@@ -1,0 +1,97 @@
+import math
+
+from jarvis.contracts import (
+    ConversationStarted,
+    Event,
+    HeartbeatTicked,
+    MaintenanceFinished,
+    PartialTranscript,
+    ProposalResolved,
+    SdkRunRecorded,
+    TurnRecord,
+    TurnRecorded,
+    TurnStateChanged,
+    VadFrame,
+    WorkerEvent,
+)
+from jarvis.ui.brain_state import BrainState
+
+DB_FLOOR = -60.0
+SPEAKING = frozenset({"bridge_speaking", "answer_speaking", "interjecting"})
+
+
+class BrainReducer:
+    """Applies bus events to a `BrainState`.
+
+    A microphone level enters the wave on a dBFS scale from `DB_FLOOR` (0) to full scale (1).
+    Partials are kept with `show_partials` set; a voice user `TurnRecorded` closes the open
+    utterances, so a late partial of a closed utterance stays hidden. Leaving the speaking
+    states clears the written clause. An event that enters a function stamps its pulse:
+    a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
+    the pulse, a maintenance pass the sleep and a delivered proposal the voice.
+    """
+
+    def __init__(self, show_partials: bool):
+        self._show_partials = show_partials
+
+    def apply(self, state: BrainState, event: Event, now: float):
+        """Updates `state` with `event`, which arrived at `now`."""
+        match event:
+            case VadFrame():
+                state.wave.pop(0)
+                state.wave.append(_level(event.rms))
+                state.heard = True
+                state.muted = event.muted
+            case PartialTranscript(utterance_id=utterance_id) if (
+                self._show_partials and utterance_id not in state.closed
+            ):
+                state.partials[utterance_id] = event.text
+            case TurnStateChanged(new=new):
+                state.turn_state = new
+                if new not in SPEAKING:
+                    state.clause = None
+            case TurnRecorded(record=record):
+                _turn(state, record, now)
+            case WorkerEvent():
+                state.workers[event.task_id] = event
+                state.pulses["hands"] = now
+            case HeartbeatTicked(record=record):
+                state.beats.append(record)
+                state.beat_ts = now
+                state.pulses["pulse"] = now
+            case MaintenanceFinished():
+                state.passes.append(event)
+                state.pulses["sleep"] = now
+            case SdkRunRecorded(record=record):
+                state.runs.append(record)
+            case ProposalResolved(outcome="delivered"):
+                state.pulses["voice"] = now
+            case ConversationStarted():
+                state.turns = 0
+
+
+def _turn(state: BrainState, record: TurnRecord, now: float):
+    if record.speaker == "user":
+        state.turns += 1
+        state.user_ts = record.t_end
+        state.pulses["responder"] = now
+        if record.channel == "voice":
+            state.closed.update(state.partials)
+            state.partials.clear()
+    else:
+        state.spoke_ts = record.t_end
+        state.bridge_text = record.bridge_text
+    if record.latency_to_first_audio_ms is not None:
+        state.latency_ms = record.latency_to_first_audio_ms
+    if record.end_of_turn_mode is not None:
+        state.end_mode = record.end_of_turn_mode
+    if record.injected_ids:
+        state.recalled = list(record.injected_ids)
+        state.recall_ts = now
+        state.pulses["memory"] = now
+
+
+def _level(rms: float) -> float:
+    if rms <= 0.0:
+        return 0.0
+    return min(1.0, max(0.0, 1.0 - 20.0 * math.log10(rms) / DB_FLOOR))

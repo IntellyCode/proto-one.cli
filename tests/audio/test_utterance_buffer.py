@@ -1,0 +1,56 @@
+import numpy as np
+import pytest
+
+from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
+from jarvis.audio.utterance_buffer import UtteranceBuffer
+
+BLOCK_S = BLOCK_SIZE / SAMPLE_RATE
+
+
+def block(value: float) -> np.ndarray:
+    return np.full(BLOCK_SIZE, value, dtype=np.float32)
+
+
+def test_begin_keeps_300_ms_of_pre_roll():
+    buffer = UtteranceBuffer(300)
+    for i in range(20):
+        buffer.push(block(i), 100.0 + i * BLOCK_S)
+    buffer.begin("U-1")
+    audio = buffer.audio()
+    assert buffer.utterance_id == "U-1"
+    assert len(audio) == 4800
+    assert audio[-1] == 19.0
+    assert buffer.start_ts == pytest.approx(100.0 + 20 * BLOCK_S - 0.3)
+
+
+def test_short_history_starts_at_the_first_block():
+    buffer = UtteranceBuffer(300)
+    buffer.push(block(1.0), 100.0)
+    buffer.push(block(2.0), 100.0 + BLOCK_S)
+    buffer.begin("U-1")
+    assert len(buffer.audio()) == 2 * BLOCK_SIZE
+    assert buffer.start_ts == pytest.approx(100.0)
+
+
+def test_open_utterance_grows_and_returns_its_tail():
+    buffer = UtteranceBuffer(300)
+    buffer.push(block(0.0), 0.0)
+    buffer.begin("U-1")
+    for i in range(1, 400):
+        buffer.push(block(0.5), i * BLOCK_S)
+    assert len(buffer.audio()) == 400 * BLOCK_SIZE
+    tail = buffer.audio(8.0)
+    assert len(tail) == 8 * SAMPLE_RATE
+    assert tail.dtype == np.float32
+
+
+def test_clear_closes_the_utterance_and_keeps_the_ring():
+    buffer = UtteranceBuffer(300)
+    buffer.push(block(1.0), 0.0)
+    buffer.begin("U-1")
+    buffer.clear()
+    assert buffer.utterance_id is None
+    assert len(buffer.audio()) == 0
+    buffer.push(block(2.0), BLOCK_S)
+    buffer.begin("U-2")
+    assert len(buffer.audio()) == 2 * BLOCK_SIZE

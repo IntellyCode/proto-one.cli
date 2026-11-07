@@ -1,0 +1,7 @@
+BG = "#12110e"
+INK = "#d9cfb6"
+INK_DIM = "#7a7262"
+INK_FAINT = "#3d3930"
+BRASS = "#c39b5c"
+STEEL = "#8ea6b8"
+WARM = "#e6dcc3"

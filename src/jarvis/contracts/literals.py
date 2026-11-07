@@ -1,0 +1,103 @@
+"""Literal type aliases shared by every Jarvis contract."""
+
+from typing import Literal
+
+TurnState = Literal[
+    "idle",
+    "user_speaking",
+    "user_paused",
+    "user_thinking",
+    "bridge_speaking",
+    "answer_speaking",
+    "interjecting",
+]
+EotMode = Literal["normal", "patient"]
+TokenClass = Literal["filler", "conjunction", "preposition", "question", "period", "other"]
+HoldReason = Literal["filler", "conjunction", "preposition", "low_p_end"]
+Speaker = Literal["user", "assistant"]
+Channel = Literal["voice", "text"]
+EndOfTurnMode = Literal[
+    "confident", "gaze_commit", "late_commit", "hold_expired", "text", "proactive", "barge_in"
+]
+BridgeSource = Literal["haiku_speculative", "clip_bank", "none"]
+Gaze = Literal["agent", "screen", "away"]
+Activity = Literal[
+    "absent",
+    "sitting",
+    "typing",
+    "reading",
+    "on_phone",
+    "leaning_back",
+    "gesturing",
+    "walking_away",
+    "standing",
+]
+Effort = Literal["low", "medium", "high"]
+ModelAlias = Literal["haiku", "sonnet", "opus"]
+Role = Literal[
+    "responder",
+    "bridge",
+    "worker",
+    "escalation",
+    "sleep_agent",
+    "sleep_light",
+    "lessons",
+    "heartbeat",
+    "verifier",
+    "personality",
+    "probe",
+]
+TaskKind = Literal["answer", "research"]
+TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
+ProposalSource = Literal["worker", "heartbeat"]
+ProposalOutcome = Literal["accepted", "deferred", "refused"]
+Lane = Literal["bridge", "answer"]
+MemoryKind = Literal[
+    "episode",
+    "fact",
+    "preference",
+    "reflection",
+    "lesson",
+    "stance",
+    "procedure",
+    "anticipation",
+    "sleep_log",
+    "gist",
+    "note",
+]
+MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
+TraitFamily = Literal[
+    "character",
+    "taste_ideas",
+    "taste_writing",
+    "humour_finds_funny",
+    "humour_lands",
+    "habit",
+    "relationship",
+    "interest",
+]
+Feeling = Literal[
+    "interest",
+    "fascination",
+    "amusement",
+    "satisfaction",
+    "admiration",
+    "warmth",
+    "boredom",
+    "frustration",
+    "confusion",
+    "embarrassment",
+    "unease",
+]
+HumourType = Literal[
+    "understatement",
+    "irony_of_convention",
+    "absurd_juxtaposition",
+    "wordplay",
+    "callback",
+    "self_deprecation",
+    "deadpan_number",
+]
+Stage = Literal["observation", "candidate", "principle"]
+LexiconState = Literal["known", "active", "retired"]
+AliasState = Literal["candidate", "active", "blocked", "retired"]

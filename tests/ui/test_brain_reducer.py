@@ -1,0 +1,102 @@
+from jarvis.contracts import (
+    ConversationStarted,
+    HeartbeatTicked,
+    MaintenanceFinished,
+    PartialTranscript,
+    ProposalResolved,
+    SdkRunRecorded,
+    TurnRecorded,
+    TurnStateChanged,
+    VadFrame,
+    WorkerEvent,
+)
+from jarvis.ui.brain_reducer import BrainReducer
+from jarvis.ui.brain_state import WAVE_LENGTH, BrainState
+from tests.contracts.samples import (
+    HEARTBEAT_RECORD,
+    SDK_RUN_RECORD,
+    TS,
+    TURN_RECORD,
+    WORKER_TASK_RECORD,
+)
+
+REDUCER = BrainReducer(show_partials=True)
+
+
+def worker(status: str) -> WorkerEvent:
+    record = WORKER_TASK_RECORD
+    return WorkerEvent(
+        ts=TS, task_id=record.task_id, conversation_id=record.conversation_id,
+        origin_turn_id=record.origin_turn_id, kind=record.kind, status=status,
+        effort=record.effort, summary=f"{record.task_id} {status}", speech=None, detail=None,
+        sources=[], priority=3, cost_usd=None, error=None,
+    )
+
+
+def turn(**fields) -> TurnRecorded:
+    return TurnRecorded(ts=TS, record=TURN_RECORD.model_copy(update=fields))
+
+
+def partial(utterance_id: str, text: str) -> PartialTranscript:
+    return PartialTranscript(ts=TS, utterance_id=utterance_id, text=text, words=[])
+
+
+def test_microphone_levels_enter_the_wave_on_a_decibel_scale():
+    state = BrainState()
+    for rms in (0.0, 0.001, 0.0316, 1.0):
+        REDUCER.apply(state, VadFrame(ts=TS, prob=0.9, rms=rms, muted=False), 5.0)
+    assert len(state.wave) == WAVE_LENGTH
+    assert [round(level, 2) for level in state.wave[-4:]] == [0.0, 0.0, 0.5, 1.0]
+    assert state.heard and not state.muted
+
+
+def test_a_voice_final_closes_its_utterance_and_hides_late_partials():
+    state = BrainState()
+    REDUCER.apply(state, partial("U-1", "what is"), 1.0)
+    assert state.partials == {"U-1": "what is"}
+    REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 2.0)
+    REDUCER.apply(state, partial("U-1", "what is risk"), 3.0)
+    REDUCER.apply(state, partial("U-2", "and"), 3.0)
+    assert state.partials == {"U-2": "and"}
+    assert state.turns == 1 and state.pulses == {"responder": 2.0}
+
+
+def test_partials_stay_out_when_disabled():
+    state = BrainState()
+    BrainReducer(show_partials=False).apply(state, partial("U-1", "what"), 1.0)
+    assert state.partials == {}
+
+
+def test_an_assistant_turn_sets_latency_bridge_and_the_recall():
+    state = BrainState()
+    REDUCER.apply(state, turn(), 7.0)
+    assert (state.latency_ms, state.end_mode, state.bridge_text) == (620.0, "confident", "Right,")
+    assert (state.recalled, state.recall_ts, state.pulses) == (["M-1", "M-2"], 7.0, {"memory": 7.0})
+    assert state.spoke_ts == TS + 2.0
+
+
+def test_leaving_the_speaking_states_clears_the_clause():
+    state = BrainState(clause="Knight calls it")
+    REDUCER.apply(state, TurnStateChanged(ts=TS, old="idle", new="answer_speaking"), 1.0)
+    assert state.clause == "Knight calls it"
+    REDUCER.apply(state, TurnStateChanged(ts=TS, old="answer_speaking", new="idle"), 2.0)
+    assert (state.turn_state, state.clause) == ("idle", None)
+
+
+def test_background_events_fill_their_functions():
+    state = BrainState(turns=3)
+    passes = MaintenanceFinished(ts=TS, role="sleep_agent", job_id="J-1", summary="2 gists",
+                                 cost_usd=0.04)
+    REDUCER.apply(state, worker("running"), 1.0)
+    REDUCER.apply(state, worker("done"), 2.0)
+    REDUCER.apply(state, HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD), 3.0)
+    REDUCER.apply(state, passes, 4.0)
+    REDUCER.apply(state, SdkRunRecorded(ts=TS, record=SDK_RUN_RECORD), 5.0)
+    REDUCER.apply(state, ProposalResolved(ts=TS, proposal_id="Q", source_ref="K",
+                                          outcome="delivered"), 6.0)
+    REDUCER.apply(state, ConversationStarted(ts=TS, conversation_id="C-2"), 7.0)
+    assert state.workers["K-1"].status == "done"
+    assert state.beats == [HEARTBEAT_RECORD] and state.beat_ts == 3.0
+    assert state.passes == [passes] and state.runs == [SDK_RUN_RECORD]
+    assert state.pulses == {"hands": 2.0, "pulse": 3.0, "sleep": 4.0, "voice": 6.0}
+    assert state.turns == 0

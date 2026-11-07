@@ -1,0 +1,105 @@
+import inspect
+
+from jarvis.contracts import FaceFrame, HumanState, TaskRequest, WorkerTaskRecord
+from tests.contracts.samples import EXPRESSION, TS
+
+HUMAN_STATE = HumanState(
+    ts=TS,
+    present=True,
+    n_people=1,
+    identity="owner",
+    identity_conf=0.9,
+    attention="screen",
+    head_yaw_deg=2.0,
+    head_pitch_deg=-5.0,
+    expression=EXPRESSION,
+    activity="typing",
+    activity_conf=0.7,
+    description="Denis is typing and looking at the screen.",
+    description_source="template",
+    description_age_s=0.5,
+)
+
+
+class FakeTasks:
+    """In-memory `TaskPort`: queues every request, or refuses it while `refuse` is set."""
+
+    def __init__(self):
+        self.records: list[WorkerTaskRecord] = []
+        self.cancelled: list[str] = []
+        self.refuse = False
+
+    async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
+        """Stores `request` as queued, or as failed while refusing, and returns its record."""
+        record = WorkerTaskRecord(
+            **request.model_dump(),
+            status="failed" if self.refuse else "queued",
+            started_ts=None,
+            finished_ts=None,
+            speech=None,
+            detail=None,
+            sources=[],
+            cost_usd=None,
+            error="daily worker budget reached" if self.refuse else None,
+            injected_ids=[],
+        )
+        self.records.append(record)
+        return record
+
+    def running(self) -> list[WorkerTaskRecord]:
+        """Returns the queued and running records."""
+        return [record for record in self.records if record.status in ("queued", "running")]
+
+    async def cancel(self, task_id: str) -> bool:
+        """Records the cancel and returns whether the task was active."""
+        self.cancelled.append(task_id)
+        return any(record.task_id == task_id for record in self.running())
+
+
+class FakeLexicon:
+    """`Lexicon` stand-in: a fixed terms line and a record of every `correct_now` call."""
+
+    def __init__(self, terms: str = "Names and terms Denis uses: Knightian, Ellsberg"):
+        self.terms = terms
+        self.corrections: list[tuple[str, str, str | None]] = []
+
+    def terms_line(self, budget_tokens: int) -> str:
+        """Returns the fixed terms line."""
+        return self.terms
+
+    async def correct_now(self, heard: str, meant: str, turn_id: str | None) -> str:
+        """Records the correction and returns the responder's line."""
+        self.corrections.append((heard, meant, turn_id))
+        return f"Saved: {heard} now reads as {meant}."
+
+
+class FakeFaces:
+    """`FaceSourcePort` holding one fixed human state."""
+
+    def __init__(self, state: HumanState | None):
+        self.state = state
+
+    def window(self, ms: int) -> list[FaceFrame]:
+        """Returns no frames."""
+        return []
+
+    def latest_state(self) -> HumanState | None:
+        """Returns the fixed state."""
+        return self.state
+
+
+def same_shape(implementation: type, port: type, names: list[str]) -> bool:
+    """Returns whether each named method of `implementation` matches `port` in parameters and kind.
+
+    A port method annotated as returning an async iterator matches an async generator.
+    """
+    for name in names:
+        ours, theirs = getattr(implementation, name), getattr(port, name)
+        if list(inspect.signature(ours).parameters) != list(inspect.signature(theirs).parameters):
+            return False
+        if inspect.iscoroutinefunction(theirs) != inspect.iscoroutinefunction(ours):
+            return False
+        streams = "AsyncIterator" in str(inspect.signature(theirs).return_annotation)
+        if streams != inspect.isasyncgenfunction(ours):
+            return False
+    return True

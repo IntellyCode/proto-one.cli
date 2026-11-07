@@ -1,0 +1,29 @@
+from typing import Protocol
+
+import numpy as np
+
+from jarvis.contracts.events.final_transcript import FinalTranscript
+
+
+class SpeechInputPort(Protocol):
+    """Microphone capture, segmentation and transcription as seen by the turn controller."""
+
+    def set_muted(self, muted: bool) -> None:
+        """Drops microphone blocks before VAD while `muted` is true."""
+        ...
+
+    def set_barge_in_mode(self, active: bool) -> None:
+        """Raises the VAD threshold to the barge-in level while `active` is true."""
+        ...
+
+    def recent_audio(self, seconds: float) -> np.ndarray:
+        """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
+        ...
+
+    async def flush(self) -> FinalTranscript:
+        """Closes the current utterance and returns its final transcript."""
+        ...
+
+    def abandon(self) -> None:
+        """Drops the current utterance."""
+        ...

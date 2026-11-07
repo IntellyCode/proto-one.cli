@@ -1,0 +1,152 @@
+import pytest
+from pydantic import ValidationError
+
+from jarvis.contracts import (
+    ConversationEnded,
+    ConversationStarted,
+    FinalTranscript,
+    HeartbeatTicked,
+    HumanState,
+    MaintenanceFinished,
+    PartialTranscript,
+    PresenceRollup,
+    PresenceTransition,
+    ProposalResolved,
+    SdkRunRecorded,
+    SpeechStarted,
+    SpeechStopped,
+    StopRequested,
+    TurnRecorded,
+    TurnStateChanged,
+    UserTextSubmitted,
+    VadFrame,
+    WorkerEvent,
+)
+from tests.contracts.samples import (
+    CORRECTION,
+    EXPRESSION,
+    HEARTBEAT_RECORD,
+    HEARTBEAT_RECORD_V2,
+    SDK_RUN_RECORD,
+    TOKEN,
+    TS,
+    TURN_RECORD,
+    TURN_RECORD_V2,
+    WORD,
+)
+
+EVENTS = [
+    VadFrame(ts=TS, prob=0.92, rms=0.03, muted=False),
+    SpeechStarted(ts=TS, utterance_id="U-1", onset_ts=TS - 0.3),
+    SpeechStopped(ts=TS, utterance_id="U-1", offset_ts=TS - 0.2),
+    PartialTranscript(ts=TS, utterance_id="U-1", text="hello", words=[WORD]),
+    PartialTranscript(ts=TS, utterance_id="U-1", text="hello", words=[WORD], tokens=[TOKEN]),
+    FinalTranscript(
+        ts=TS,
+        utterance_id="U-1",
+        text="Knight",
+        raw_text="nights",
+        words=[WORD],
+        tokens=[TOKEN],
+        corrections=[CORRECTION],
+        t_start=TS - 1.0,
+        t_end=TS,
+        mean_confidence=0.95,
+    ),
+    HumanState(
+        ts=TS,
+        present=True,
+        n_people=1,
+        identity="owner",
+        identity_conf=0.9,
+        attention="agent",
+        head_yaw_deg=2.0,
+        head_pitch_deg=-5.0,
+        expression=EXPRESSION,
+        activity="typing",
+        activity_conf=0.7,
+        description="Denis is typing and looking at the screen.",
+        description_source="template",
+        description_age_s=0.5,
+    ),
+    PresenceTransition(
+        ts=TS, present=True, identity="owner", attention="screen", activity="reading", conf=0.8
+    ),
+    PresenceRollup(
+        ts=TS,
+        window_start=TS - 300.0,
+        present_fraction=0.9,
+        dominant_activity="sitting",
+        mean_valence=None,
+        mean_arousal=0.2,
+        n_frames_with_face=4000,
+    ),
+    TurnStateChanged(ts=TS, old="idle", new="user_speaking"),
+    TurnRecorded(ts=TS, record=TURN_RECORD),
+    UserTextSubmitted(ts=TS, text="what time is it"),
+    StopRequested(ts=TS, source="key"),
+    WorkerEvent(
+        ts=TS,
+        task_id="K-1",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status="failed",
+        effort="low",
+        summary="Lookup failed.",
+        speech=None,
+        detail=None,
+        sources=[],
+        priority=2,
+        cost_usd=None,
+        error="timeout",
+    ),
+    ProposalResolved(ts=TS, proposal_id="Q-1", source_ref="K-1", outcome="delivered"),
+    ConversationStarted(ts=TS, conversation_id="C-1"),
+    ConversationEnded(
+        ts=TS, conversation_id="C-1", started_ts=TS - 600.0, ended_ts=TS, n_turns=8
+    ),
+    MaintenanceFinished(
+        ts=TS, role="sleep_agent", job_id="C-1", summary="Ingested 8 turns.", cost_usd=0.04
+    ),
+    HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD),
+    HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD_V2),
+    TurnRecorded(ts=TS, record=TURN_RECORD_V2),
+    SdkRunRecorded(ts=TS, record=SDK_RUN_RECORD),
+]
+
+
+@pytest.mark.parametrize("event", EVENTS, ids=lambda e: type(e).__name__)
+def test_event_round_trips_through_json(event):
+    assert type(event).model_validate_json(event.model_dump_json()) == event
+
+
+@pytest.mark.parametrize("event", EVENTS, ids=lambda e: type(e).__name__)
+def test_event_rejects_mutation(event):
+    with pytest.raises(ValidationError):
+        event.ts = 0.0
+
+
+def test_proposal_resolved_accepts_gate_outcome():
+    event = ProposalResolved(ts=TS, proposal_id="Q-1", source_ref="K-1", outcome="deferred")
+    assert event.outcome == "deferred"
+
+
+def test_partial_transcript_tokens_default_to_empty():
+    event = PartialTranscript(ts=TS, utterance_id="U-1", text="hello", words=[WORD])
+    assert event.tokens == []
+
+
+def test_final_transcript_requires_raw_text_tokens_and_corrections():
+    with pytest.raises(ValidationError) as error:
+        FinalTranscript(
+            ts=TS,
+            utterance_id="U-1",
+            text="hello",
+            words=[WORD],
+            t_start=TS - 1.0,
+            t_end=TS,
+            mean_confidence=None,
+        )
+    missing = {e["loc"][0] for e in error.value.errors() if e["type"] == "missing"}
+    assert missing == {"raw_text", "tokens", "corrections"}

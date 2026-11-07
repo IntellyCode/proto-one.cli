@@ -1,0 +1,498 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from jarvis.config import JarvisConfig
+
+DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
+
+MEASURED_SESSION_USD = {
+    "worker_low": 0.43,
+    "worker_medium": 0.44,
+    "worker_high": 1.06,
+    "heartbeat_tick": 0.084,
+    "sleep_ingest": 0.0212,
+    "gist_write": 0.045,
+    "sentence_check": 0.004,
+    "lessons_capture": 0.0138,
+    "appraisal": 0.019,
+    "probe_answer": 0.0003,
+    "narrator_turn": 6 * 0.0003,
+}
+
+NORMAL_DAY_USD = {
+    "heartbeat": 45 * 0.084,
+    "sleep_agent": 10 * 0.0212 + 10 * 0.02 + 0.05 + 1.6,
+    "sleep_light": 30 * 0.045 + 30 * 0.01,
+    "lessons": 10 * 0.0138,
+    "verifier": 80 * 0.004,
+    "personality": 10 * 0.019 + 0.01 + 0.5 + 2 * 0.05,
+    "probe": 2 * 60 * 0.0003,
+    "worker": 5 * 0.43 + 4 * 0.44 + 1.06,
+    "escalation": 5 * 0.2,
+}
+
+EXPECTED = {
+    "paths": {
+        "data_dir": Path.cwd() / "data",
+        "models_dir": Path.cwd() / "models",
+        "config_dir": Path.cwd() / "config",
+        "wiki_dir": Path(
+            "/Users/alex/Documents/"
+            "ResearchWikis"
+        ),
+        "wiki_sections": ["AmbiguityWiki", "PoliticalRiskWiki"],
+        "folder_description": "two research wikis on economic ambiguity and political risk",
+    },
+    "owner": {"name": "Denis"},
+    "claude": {
+        "config_dir": None,
+        "roles": {
+            "responder": "opus",
+            "bridge": "haiku",
+            "worker": "opus",
+            "escalation": "opus",
+            "sleep_agent": "sonnet",
+            "sleep_light": "sonnet",
+            "lessons": "sonnet",
+            "heartbeat": "sonnet",
+            "verifier": "haiku",
+            "personality": "sonnet",
+            "probe": "haiku",
+        },
+    },
+    "audio": {
+        "input_device": None,
+        "vad_start": 0.7,
+        "vad_stop": 0.5,
+        "vad_barge_in": 0.85,
+        "pre_roll_ms": 300,
+        "stt_engine": "parakeet",
+        "stt_chunk_s": 0.5,
+        "stt_context": (256, 256),
+        "mute_tail_ms": 300,
+        "voice_barge_in": False,
+        "barge_in_min_ms": 500,
+        "barge_in_min_words": 2,
+        "unsure_confidence": 0.5,
+    },
+    "tts": {
+        "engine": "pocket",
+        "voice": "stuart_bell",
+        "output_device": None,
+        "blocksize": 480,
+        "clause_min_words": 6,
+        "clause_deadline_ms": 500,
+        "frames_after_eos": 2,
+    },
+    "vision": {
+        "enabled": False,
+        "camera_index": 0,
+        "face_hz": 15,
+        "pose_hz": 3,
+        "affect_hz": 2,
+        "screen_cone_deg": (25.0, 15.0),
+        "agent_cone_deg": 10.0,
+        "debounce_s": 2.0,
+    },
+    "turns": {
+        "silence_enter_ms": 200,
+        "tick_ms": 100,
+        "smart_turn_every_ms": 400,
+        "conversation_idle_s": 600,
+        "smart_turn_threads": 4,
+        "eot": {
+            "mode": "normal",
+            "t_min_ms": 600,
+            "t_max_ms": 2500,
+            "t_hold_ms": 3000,
+            "t_short_utterance_ms": 900,
+            "lo": 0.3,
+            "hi": 0.9,
+            "resume_window_ms": 1500,
+            "resume_bounds_ms": (1000, 3000),
+            "risk_budget": 0.05,
+            "hard_cap_ms": 6000,
+            "patient_commit_ms": 3000,
+            "weights": {
+                "bias": -6.0,
+                "p_audio": 8.0,
+                "question": 1.0,
+                "period": 0.5,
+                "filler": 0.0,
+                "conjunction": 0.0,
+                "preposition": 0.0,
+                "wh_or_aux_question": 0.0,
+                "n_words": 0.0,
+                "utterance_s": 0.0,
+                "short_utterance": 0.0,
+                "pitch_slope_st_s": 0.0,
+                "rms_drop_db": 0.0,
+                "final_word_ratio": 0.0,
+                "rate_ratio": 0.0,
+            },
+            "bounds": {
+                "t_min_ms": (400, 900),
+                "t_max_ms": (1500, 4000),
+                "t_hold_ms": (2000, 5000),
+                "t_short_utterance_ms": (600, 1500),
+            },
+            "max_step_ms": 150,
+            "min_pauses": 150,
+            "min_resumed": 20,
+            "hold_words": {
+                "filler": ["um", "uh", "uhm", "umm", "er", "erm", "hm", "hmm", "mm"],
+                "conjunction": ["and", "but", "or", "so", "because", "that", "which"],
+                "preposition": [
+                    "of", "to", "the", "a", "an", "in", "with", "about", "for", "on"
+                ],
+            },
+            "store_audio": True,
+            "pause_audio_cap": 500,
+            "rule_version": "eot-2",
+        },
+        "commit_fast_ms": 250,
+        "commit_gaze_ms": 500,
+        "commit_late_ms": 800,
+        "hold_expire_ms": 2500,
+        "p_audio_threshold": 0.5,
+        "jaw_open_quiet": 0.1,
+        "backchannel_ms": 800,
+        "backchannel_settle_ms": 500,
+        "backchannel_words": [
+            "mm", "mhm", "mmhm", "hm", "hmm", "uh", "huh", "ah", "aha", "oh", "yeah", "yes",
+            "yep", "right", "ok", "okay", "sure", "alright", "i", "see", "got", "it", "go", "on",
+            "cool", "nice",
+        ],
+    },
+    "bridge": {
+        "enabled": True,
+        "min_words": 4,
+        "restart_every_s": 1.0,
+        "cover_slack": 3,
+        "take_deadline_s": 1.0,
+        "max_words": 14,
+        "social_max_words": 15,
+        "recycle_after": 25,
+        "clip_bank": False,
+    },
+    "responder": {
+        "effort": "medium",
+        "thinking": "adaptive",
+        "max_turns": 4,
+        "context_budget_tokens": 1730,
+        "carry_verbatim": 128000,
+        "handover_at": 500000,
+        "force_at": 800000,
+        "context_window": 1000000,
+        "summary_budget_usd": 20.0,
+    },
+    "narrator": {
+        "enabled": True,
+        "aside_gap_s": 2.0,
+        "min_gap_s": 6.0,
+        "wait_after_s": 10.0,
+        "excerpt_words": 12,
+        "max_asides": 3,
+        "excerpt_chars": 2500,
+        "min_words": 2,
+        "max_words": 12,
+        "max_budget_usd": 0.10,
+    },
+    "workers": {
+        "max_concurrent": 2,
+        "max_turns": {"low": 12, "medium": 25, "high": 40},
+        "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 20.0},
+        "tool_cap": {"low": 15, "medium": 30, "high": 50},
+        "allow_web": True,
+        "escalation_budget_usd": 2.0,
+    },
+    "memory": {
+        "embed_model": "nomic-ai/nomic-embed-text-v1.5",
+        "embed_dim": 768,
+        "recall_k": 8,
+        "recall_budget_tokens": 900,
+        "past_min_cosine": 0.68,
+        "retention_base_h": 24.0,
+        "strength_cap": 64.0,
+        "gist_min_cosine": 0.70,
+        "gists_per_turn": 2,
+        "gist_budget_tokens": 450,
+        "gist_margin": 0.05,
+        "concept_gist_cap": 40,
+        "work_gist_cap": 160,
+        "gists_per_light_pass": 3,
+        "pages_per_task": 3,
+        "review_days": [1, 3, 9, 27, 81],
+    },
+    "sleep": {
+        "light_every_min": 5,
+        "light_after_worker_s": 60,
+        "long_every_min": 90,
+        "long_stale_h": 2,
+        "daily_at": "03:30",
+        "ingest_budget_usd": 0.50,
+        "dedup_budget_usd": 1.00,
+        "daily_budget_usd": 1.00,
+        "gist_budget_usd": 1.00,
+        "check_budget_usd": 0.50,
+        "dedup_min_cosine": 0.92,
+        "audit_gists": 10,
+        "reflection_threshold": 60,
+    },
+    "lexicon": {
+        "enabled": True,
+        "seed": Path.cwd() / "config" / "lexicon.yaml",
+        "max_window": 3,
+        "min_chars": 4,
+        "threshold": 0.30,
+        "common_threshold": 0.12,
+        "max_spelling": 0.50,
+        "margin": 0.04,
+        "w_spell": 0.55,
+        "w_sound": 0.45,
+        "same_first_sound": True,
+        "max_active": 200,
+        "evidence_confidence": 0.95,
+        "accept_conversations": 2,
+        "accept_confidence": 0.7,
+        "retire_undos": 2,
+        "alias_max_words": 3,
+        "alias_min_letters": 3,
+        "alias_max_distance": 0.65,
+        "terms_line_tokens": 60,
+        "fillers": ["um", "uh", "uhm", "umm", "hm", "hmm", "mm", "er", "erm", "ah", "eh"],
+        "curate_budget_usd": 0.50,
+    },
+    "character": {
+        "enabled": True,
+        "appraisal": {
+            "max_per_conversation": 6,
+            "max_per_tick": 1,
+            "expire_days": 120,
+            "source_weight": {
+                "denis_explicit": 1.0,
+                "denis_inferred": 0.5,
+                "own_conversation": 0.5,
+                "worker_result": 0.4,
+                "heartbeat_read": 0.3,
+                "taste_duel": 0.2,
+            },
+            "denis_share_max": {
+                "taste_ideas": 0.3,
+                "taste_writing": 0.3,
+                "humour_finds_funny": 0.0,
+            },
+        },
+        "accumulation": {"half_life_days": 30, "cluster_cosine": 0.80},
+        "thresholds": {
+            "taste_ideas": (2.5, 5, 3, 7),
+            "taste_writing": (2.5, 5, 3, 7),
+            "humour_finds_funny": (2.0, 4, 3, 7),
+            "habit": (2.5, 5, 3, 10),
+            "relationship": (3.0, 6, 4, 14),
+            "character": (4.0, 8, 5, 21),
+        },
+        "humour_lands": {
+            "min_attempts": 4,
+            "min_sessions": 2,
+            "adopt_posterior_mean": 0.6,
+            "drop_posterior_mean": 0.3,
+        },
+        "interest": {
+            "window_predictions": 10,
+            "min_predictions": 20,
+            "max_active": 3,
+            "pick_share_by_lp": 0.7,
+        },
+        "rate_limits": {
+            "max_revisions_per_week": 2,
+            "max_new_traits_per_week": 1,
+            "cooldown_days": {"default": 14, "character": 42},
+            "max_strength_step": 0.2,
+            "max_trait_words": 30,
+            "max_active_traits": 24,
+        },
+        "decay_half_life_days": {
+            "character": 180,
+            "taste_ideas": 60,
+            "taste_writing": 60,
+            "humour_finds_funny": 60,
+            "humour_lands": 45,
+            "habit": 45,
+            "relationship": 120,
+            "interest": 21,
+        },
+        "stages": {"fading_below": 0.25, "retired_below": 0.10, "seed_floor": 0.5},
+        "prompt": {
+            "session_tokens": 300,
+            "session_items": 8,
+            "quotas": {
+                "character": 2,
+                "taste": 2,
+                "humour": 2,
+                "habit_or_relationship": 1,
+                "interest": 2,
+            },
+            "turn_tokens": 80,
+            "turn_items": 2,
+            "turn_cosine": 0.70,
+            "refresh_every_turns": 8,
+            "refresh_items": 3,
+            "voice_items": 4,
+        },
+        "constitution_sections": ["What I am", "Commitments", "Voice", "Boundaries", "How I grow"],
+        "seed_section": "Temperament",
+        "seed_strength": 0.8,
+        "weekly_at": "Sun 05:00",
+        "probe_gates": {
+            "revealed_taste_agreement_min": 0.70,
+            "revealed_taste_swap_consistency_min": 0.85,
+            "paraphrase_agreement_min": 0.85,
+            "constitution_drop_max": 0.05,
+            "constitution_agreement_ratio_max": 1.0,
+            "drift_ratio_max": 2.0,
+            "humour_match_target": 0.6,
+            "attribution_target": 0.8,
+        },
+        "appraise_budget_usd": 0.50,
+        "duel_budget_usd": 0.50,
+        "weekly_budget_usd": 2.00,
+        "verify_budget_usd": 0.50,
+        "probe_answer_budget_usd": 0.50,
+        "probe_judge_budget_usd": 1.00,
+        "portrait_budget_usd": 1.00,
+    },
+    "lessons": {
+        "explicit_promote_days": 7,
+        "max_injected": 12,
+        "max_injected_tokens": 700,
+        "capture_budget_usd": 0.50,
+    },
+    "heartbeat": {
+        "enabled": True,
+        "quiet_start": "23:00",
+        "quiet_end": "08:00",
+        "present_interval_min": 20,
+        "absent_interval_min": 60,
+        "after_conversation_min": 5,
+        "proactive_cooldown_min": 90,
+        "importance_to_speak": 7,
+        "tool_cap": 4,
+        "max_budget_usd": 1.00,
+        "reread_after_h": 72,
+        "presence_window_min": 60,
+    },
+    "budget": {
+        "daily_usd": {
+            "heartbeat": 80.0,
+            "sleep_agent": 50.0,
+            "sleep_light": 40.0,
+            "lessons": 5.0,
+            "verifier": 10.0,
+            "personality": 20.0,
+            "probe": 2.0,
+            "worker": 100.0,
+            "escalation": 20.0,
+        }
+    },
+    "ui": {
+        "show_partials": True,
+        "status_line": True,
+        "mode": "plate",
+        "fps": 15,
+        "color_system": "auto",
+    },
+    "time": {"timezone": None},
+}
+
+
+def test_load_returns_defaults():
+    assert JarvisConfig.load(DEFAULTS).model_dump() == EXPECTED
+
+
+def test_integer_and_fractional_character_values_keep_their_type():
+    character = JarvisConfig.load(DEFAULTS).character
+    assert type(character.humour_lands["min_attempts"]) is int
+    assert type(character.rate_limits["max_strength_step"]) is float
+
+
+def test_load_resolves_every_path_against_the_working_directory(tmp_path, monkeypatch):
+    override = tmp_path / "override.yaml"
+    override.write_text("claude:\n  config_dir: data/claude\n")
+    monkeypatch.chdir(tmp_path)
+    config = JarvisConfig.load(DEFAULTS, override)
+    paths = config.paths
+    assert (paths.data_dir, paths.models_dir, paths.config_dir) == (
+        tmp_path / "data",
+        tmp_path / "models",
+        tmp_path / "config",
+    )
+    assert paths.wiki_dir == EXPECTED["paths"]["wiki_dir"]
+    assert config.claude.config_dir == tmp_path / "data" / "claude"
+    assert config.lexicon.seed == tmp_path / "config" / "lexicon.yaml"
+
+
+def test_override_changes_one_nested_value(tmp_path):
+    override = tmp_path / "override.yaml"
+    override.write_text("workers:\n  max_turns:\n    high: 60\n")
+    config = JarvisConfig.load(DEFAULTS, override)
+    assert config.workers.max_turns == {"low": 12, "medium": 25, "high": 60}
+    workers = {**EXPECTED["workers"], "max_turns": {"low": 12, "medium": 25, "high": 60}}
+    assert config.model_dump() == {**EXPECTED, "workers": workers}
+
+
+def test_override_sets_the_owner_and_the_wiki(tmp_path):
+    wiki = tmp_path / "wiki"
+    (wiki / "OpticsWiki").mkdir(parents=True)
+    override = tmp_path / "local.yaml"
+    override.write_text(
+        f"owner:\n  name: Ada\npaths:\n  wiki_dir: {wiki}\n  wiki_sections: [OpticsWiki]\n"
+    )
+    config = JarvisConfig.load(DEFAULTS, override)
+    paths = {**EXPECTED["paths"], "wiki_dir": wiki.resolve(), "wiki_sections": ["OpticsWiki"]}
+    assert config.model_dump() == {**EXPECTED, "owner": {"name": "Ada"}, "paths": paths}
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "sleep:\n  gist_budget_usd: 0\n",
+        "heartbeat:\n  max_budget_usd: -1\n",
+        "workers:\n  max_budget_usd:\n    low: 0\n",
+        "budget:\n  daily_usd:\n    worker: 0\n",
+    ],
+)
+def test_a_cap_at_or_below_zero_is_rejected(tmp_path, override):
+    path = tmp_path / "override.yaml"
+    path.write_text(override)
+    with pytest.raises(ValidationError):
+        JarvisConfig.load(DEFAULTS, path)
+
+
+def test_every_measured_session_stays_at_a_tenth_of_its_cap():
+    config = JarvisConfig.load(DEFAULTS)
+    caps = {
+        "worker_low": config.workers.max_budget_usd["low"],
+        "worker_medium": config.workers.max_budget_usd["medium"],
+        "worker_high": config.workers.max_budget_usd["high"],
+        "heartbeat_tick": config.heartbeat.max_budget_usd,
+        "sleep_ingest": config.sleep.ingest_budget_usd,
+        "gist_write": config.sleep.gist_budget_usd,
+        "sentence_check": config.sleep.check_budget_usd,
+        "lessons_capture": config.lessons.capture_budget_usd,
+        "appraisal": config.character.appraise_budget_usd,
+        "probe_answer": config.character.probe_answer_budget_usd,
+        "narrator_turn": config.narrator.max_budget_usd,
+    }
+    assert {name: 10 * cost <= caps[name] for name, cost in MEASURED_SESSION_USD.items()} == {
+        name: True for name in MEASURED_SESSION_USD
+    }
+
+
+def test_every_daily_cap_holds_twenty_normal_days():
+    daily = JarvisConfig.load(DEFAULTS).budget.daily_usd
+    assert {role: 20 * cost <= daily[role] for role, cost in NORMAL_DAY_USD.items()} == {
+        role: True for role in NORMAL_DAY_USD
+    }

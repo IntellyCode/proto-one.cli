@@ -1,0 +1,295 @@
+import math
+import time
+from collections.abc import Callable
+
+from rich.segment import Segment
+from rich.style import Style
+from textual.binding import Binding
+from textual.events import Click
+from textual.geometry import Region
+from textual.message import Message
+from textual.strip import Strip
+from textual.timer import Timer
+from textual.widget import Widget
+
+from jarvis.ui.brain_state import BrainState
+from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
+from jarvis.ui.die_part import PARTS
+from jarvis.ui.palette import BG, BRASS, INK, STEEL, WARM
+
+LISTENING = "user_speaking"
+HOLDING = frozenset({"user_paused", "user_thinking"})
+THINKING = frozenset({"user_thinking", "answer_speaking"})
+LANE_COLORS = {"bridge_speaking": BRASS, "answer_speaking": STEEL, "interjecting": STEEL}
+RECALL_S = 3.0
+BEAT_S = 1.2
+PULSE_S = 0.6
+BREATH_S = 4.0
+VOICE_BAND = 3
+STYLES = {color: Style(color=color, bgcolor=BG) for color in PRIORITY}
+LABEL = Style(color=WARM, bgcolor=BG, bold=True)
+LABEL_SELECTED = Style(color=BG, bgcolor=WARM, bold=True)
+MOVES = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
+
+type Put = Callable[[int, int, str], None]
+
+
+class DiePlate(Widget, can_focus=True):
+    """The system-on-chip die drawn in braille, each block a click target for its function.
+
+    The engraving is rasterised once per size; one frame timer at `fps` draws the overlays of
+    the active functions and refreshes the rows they touch. Events only change the state and
+    call `wake`; the timer pauses itself once nothing animates or while the plate is hidden.
+    While Denis speaks the audio ADC draws his level as a waveform and while the floor is held
+    a drifting stipple; while Jarvis
+    speaks the audio DAC carries moving bands, brass on the bridge lane and steel on the answer
+    lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per
+    running worker, the system cache lights one star field per recall, the clock PLL beats on a
+    heartbeat tick, the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
+    pulse runs along the leader of a function an event enters.
+
+    Arrow keys move the selection to the nearest block in that direction and Enter opens it.
+    """
+
+    BINDINGS = [
+        *[Binding(key, f"move('{key}')", show=False) for key in MOVES],
+        Binding("enter", "open", show=False),
+    ]
+    DEFAULT_CSS = f"DiePlate {{ background: {BG}; width: 1fr; height: 1fr; }}"
+
+    class Selected(Message):
+        """Posted when the selection moves to `function`."""
+
+        def __init__(self, function: str):
+            super().__init__()
+            self.function = function
+
+    class Opened(Message):
+        """Posted when the block of `function` is clicked or opened with Enter."""
+
+        def __init__(self, function: str):
+            super().__init__()
+            self.function = function
+
+    def __init__(self, state: BrainState, fps: int, **kwargs):
+        super().__init__(**kwargs)
+        self.state = state
+        self.selected = "responder"
+        self._fps = fps
+        self._geometry: DieGeometry | None = None
+        self._overlay: dict[tuple[int, int], tuple[int, str]] = {}
+        self._overlay_rows: set[int] = set()
+        self._static: dict[int, Strip] = {}
+        self._timer: Timer | None = None
+
+    def on_mount(self):
+        """Creates the paused frame timer."""
+        self._timer = self.set_interval(1 / self._fps, self._tick, pause=True)
+
+    def wake(self):
+        """Resumes the frame timer."""
+        if self._timer is not None:
+            self._timer.resume()
+
+    def geometry(self) -> DieGeometry:
+        """Returns the rasterised floorplan for the current size."""
+        size = (self.size.width, self.size.height)
+        if self._geometry is None or (self._geometry.cols, self._geometry.rows) != size:
+            self._geometry = DieGeometry(*size)
+            self._overlay = {}
+            self._overlay_rows = set()
+            self._static = {}
+        return self._geometry
+
+    def select(self, function: str):
+        """Moves the selection to `function`."""
+        self.selected = function
+        self._static = {}
+        self.refresh()
+        self.post_message(self.Selected(function))
+
+    def open(self, function: str):
+        """Selects `function` and posts `Opened`."""
+        self.select(function)
+        self.post_message(self.Opened(function))
+
+    def action_move(self, key: str):
+        """Selects the nearest block in the direction of arrow `key`."""
+        dx, dy = MOVES[key]
+        col, row = self.geometry().anchor[self.selected]
+        best: tuple[float, str] | None = None
+        for function, (c, r) in self.geometry().anchor.items():
+            along = (c - col) * dx + (r - row) * 2 * dy
+            across = abs((c - col) * dy) + abs((r - row) * 2 * dx)
+            if function != self.selected and along > 0:
+                score = along + 2 * across
+                if best is None or score < best[0]:
+                    best = (score, function)
+        if best is not None:
+            self.select(best[1])
+
+    def action_open(self):
+        """Opens the selected block."""
+        self.open(self.selected)
+
+    def on_click(self, event: Click):
+        """Opens the block under the click."""
+        geometry = self.geometry()
+        if 0 <= event.y < geometry.rows and 0 <= event.x < geometry.cols:
+            function = geometry.cell_fn[event.y][event.x]
+            if function is not None:
+                self.open(function)
+
+    def render_line(self, y: int) -> Strip:
+        """Returns row `y`: the engraving, the overlays over it and the block names.
+
+        A row without overlay comes from a cache kept per size and selection.
+        """
+        geometry = self.geometry()
+        if y not in self._overlay_rows:
+            if y not in self._static:
+                self._static[y] = self._strip(geometry, y)
+            return self._static[y]
+        return self._strip(geometry, y)
+
+    def _strip(self, geometry: DieGeometry, y: int) -> Strip:
+        labels = geometry.labels.get(y, {})
+        bits_row, colors_row = geometry.bits[y], geometry.colors[y]
+        segments: list[Segment] = []
+        for col in range(geometry.cols):
+            label = labels.get(col)
+            if label is not None:
+                char, i = label
+                selected = PARTS[i].function == self.selected
+                segments.append(Segment(char, LABEL_SELECTED if selected else LABEL))
+                continue
+            bits, color = bits_row[col], colors_row[col]
+            overlay = self._overlay.get((y, col))
+            if overlay is not None:
+                bits = overlay[0] | (bits if color == INK else 0)
+                color = overlay[1]
+            segments.append(Segment(chr(0x2800 + bits) if bits else " ", STYLES[color]))
+        return Strip(Segment.simplify(segments), geometry.cols)
+
+    def _tick(self):
+        if not self.size and self._timer is not None:
+            self._timer.pause()
+            return
+        now = time.monotonic()
+        geometry = self.geometry()
+        old = self._overlay_rows
+        self._overlay = self._draw(geometry, now)
+        self._overlay_rows = {row for row, _ in self._overlay}
+        if not self._animating(now) and self._timer is not None:
+            self._timer.pause()
+        rows = sorted(old | self._overlay_rows)
+        runs: list[Region] = []
+        for row in rows:
+            if runs and runs[-1].bottom == row:
+                runs[-1] = Region(0, runs[-1].y, geometry.cols, runs[-1].height + 1)
+            else:
+                runs.append(Region(0, row, geometry.cols, 1))
+        if runs:
+            self.refresh(*runs)
+
+    def _animating(self, now: float) -> bool:
+        state = self.state
+        return (
+            state.closing
+            or state.turn_state != "idle"
+            or any(worker.status == "running" for worker in state.workers.values())
+            or now - state.recall_ts < RECALL_S
+            or now - state.beat_ts < BEAT_S
+            or any(now - ts < PULSE_S for ts in state.pulses.values())
+        )
+
+    def _draw(self, geometry: DieGeometry, now: float) -> dict[tuple[int, int], tuple[int, str]]:
+        out: dict[tuple[int, int], tuple[int, str]] = {}
+
+        def put(sx: int, sy: int, color: str):
+            key = (sy // 4, sx // 2)
+            bits, old = out.get(key, (0, color))
+            if PRIORITY[old] < PRIORITY[color]:
+                color = old
+            out[key] = (bits | BITS[sy % 4][sx % 2], color)
+
+        state = self.state
+        running = sum(worker.status == "running" for worker in state.workers.values())
+        for i, part in enumerate(PARTS):
+            interior = geometry.interior[i]
+            match part.function:
+                case "ear" if state.turn_state == LISTENING:
+                    _waveform(part.rect, interior, state.wave, put)
+                case "ear" if state.turn_state in HOLDING:
+                    _stipple(interior, int(now * 2), put)
+                case "voice" if state.turn_state in LANE_COLORS:
+                    _bands(interior, int(now * 10), LANE_COLORS[state.turn_state], put)
+                case "responder" if state.turn_state in THINKING:
+                    _hatch(interior, int(now * 6), 5, -1, put)
+                case "hands" if running:
+                    _hatch(interior, int(now * 4), 5 if running == 1 else 3, 1, put)
+                case "memory" if now - state.recall_ts < RECALL_S:
+                    lit = 6 * len(state.recalled) * (1 - (now - state.recall_ts) / RECALL_S)
+                    _stars(interior, lit, put)
+                case "sleep" if state.closing:
+                    _breath(interior, 0.5 + 0.5 * math.sin(now * 2 * math.pi / BREATH_S), put)
+                case "pulse" if now - state.beat_ts < BEAT_S / 2:
+                    for sx, sy, _, _ in interior:
+                        if (sx + sy) % 2 == 0:
+                            put(sx, sy, BRASS)
+        for function, ts in state.pulses.items():
+            if now - ts < PULSE_S and function in geometry.anchor:
+                _leader_pulse(geometry, function, (now - ts) / PULSE_S, put)
+        return out
+
+
+def _waveform(rect: tuple[float, float, float, float], interior: Interior, wave: list[float],
+              put: Put):
+    x0, y0, x1, y1 = rect
+    middle, half, n = (y0 + y1) / 2, (y1 - y0) / 2, len(wave)
+    for sx, sy, x, y in interior:
+        index = int((x - x0) / (x1 - x0) * n)
+        if sx % 2 == 0 and 0 <= index < n and abs(y - middle) < wave[index] * half:
+            put(sx, sy, WARM)
+
+
+def _stipple(interior: Interior, phase: int, put: Put):
+    for sx, sy, _, _ in interior:
+        if (sx * 7 + sy * 13 + phase) % 11 == 0:
+            put(sx, sy, WARM)
+
+
+def _bands(interior: Interior, phase: int, color: str, put: Put):
+    for sx, sy, _, _ in interior:
+        if sy % 2 == 0 and (sx + phase) % 8 < VOICE_BAND:
+            put(sx, sy, color)
+
+
+def _hatch(interior: Interior, phase: int, step: int, slope: int, put: Put):
+    for sx, sy, _, _ in interior:
+        if (sx + slope * sy + phase) % step == 0:
+            put(sx, sy, BRASS)
+
+
+def _breath(interior: Interior, depth: float, put: Put):
+    for sx, sy, _, _ in interior:
+        if sy % 4 == 0 and (sx * 31 + sy * 7) % 10 < 3 + 5 * depth:
+            put(sx, sy, BRASS)
+
+
+def _stars(interior: Interior, lit: float, put: Put):
+    for sx, sy, _, _ in interior:
+        if (sx * 7919 + sy * 104729) % 97 < lit:
+            put(sx, sy, BRASS)
+
+
+def _leader_pulse(geometry: DieGeometry, function: str, progress: float, put: Put):
+    cells = geometry.leaders[function]
+    if not cells:
+        return
+    _, row = geometry.anchor[function]
+    head = cells[-1] + (cells[0] - cells[-1]) * progress
+    for col in cells:
+        if abs(col - head) < 2:
+            put(col * 2, row * 4 + 1, BRASS)
+            put(col * 2 + 1, row * 4 + 1, BRASS)

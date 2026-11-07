@@ -1,0 +1,65 @@
+import json
+import random
+
+from jarvis.character.concern_list import ConcernList
+from jarvis.character.taste_duel import TasteDuel
+from tests.character.samples import add_items, draft, duel_choices, reply
+
+TEXTS = [
+    "One assumption yields the premium, the curves and the statics.",
+    "Twelve specifications and four sample splits keep the estimate positive.",
+    "Political risk is a jump in default intensity priced from election calendars.",
+    "A comprehensive index combines thirty-one indicators weighted by survey.",
+]
+ELEGANT = {TEXTS[0], TEXTS[2]}
+
+
+def duel(store, gateway, prompts, core, config, clock, seed: int) -> TasteDuel:
+    concerns = ConcernList(core, store.personality, config.owner.name)
+    return TasteDuel(store, gateway, prompts, concerns, config, random.Random(seed), clock)
+
+
+async def test_consistent_pairs_become_appraisals_and_scores(
+    store, gateway, prompts, core, config, clock
+):
+    await add_items(store, TEXTS)
+    gateway.script("personality", reply({"choices": {}}))
+    await duel(store, gateway, prompts, core, config, clock, 5).run()
+    layout = gateway.sessions[0].prompts[0]
+    choices = duel_choices(layout, lambda a, b: a if a in ELEGANT else b)
+    payload = {
+        "choices": choices,
+        "tags": {"I1": ["single mechanism"]},
+        "appraisals": [draft(c, salience=2) for c in choices],
+    }
+    gateway.script("personality", reply(payload))
+    await duel(store, gateway, prompts, core, config, clock, 5).run()
+    assert gateway.sessions[1].prompts[0] == layout
+    assert {o["max_budget_usd"] for o in gateway.opens} == {config.character.duel_budget_usd}
+    stored = await store.personality.appraisals(0.0)
+    assert len(stored) == 4
+    assert {a.source_kind for a in stored} == {"taste_duel"}
+    assert {a.weight for a in stored} == {0.2 * 1.0}
+    outcomes = json.loads(await store.kv.get("character.duel_outcomes"))
+    assert len(outcomes) == 4
+    btl = json.loads(await store.kv.get("character.btl"))
+    by_text = {label: btl["items"][item] for item, label in btl["labels"].items()}
+    assert by_text[TEXTS[0][:120]] > by_text[TEXTS[1][:120]]
+
+
+async def test_a_pair_chosen_differently_in_the_two_orders_has_no_winner(
+    store, gateway, prompts, core, config, clock
+):
+    items = await add_items(store, TEXTS[:2])
+    taste = duel(store, gateway, prompts, core, config, clock, 1)
+    gateway.script("personality", reply({"choices": {"c1": "A", "c2": "A"}}))
+    winners, _, asked = await taste.choose([(items[0], items[1])], "D-1", appraise=False)
+    assert winners == [None]
+    assert sorted(asked[0]) == ["c1", "c2"]
+    assert "Leave `appraisals` empty." in gateway.sessions[0].prompts[0]
+
+
+async def test_fewer_than_two_items_skip_the_duel(store, gateway, prompts, core, config, clock):
+    await add_items(store, TEXTS[:1])
+    await duel(store, gateway, prompts, core, config, clock, 1).run()
+    assert gateway.opens == []

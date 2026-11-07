@@ -1,0 +1,557 @@
+import asyncio
+import heapq
+import itertools
+from collections.abc import AsyncIterator, Awaitable
+
+import numpy as np
+
+from jarvis.contracts import (
+    BridgeSnapshot,
+    Event,
+    Expression,
+    FaceFrame,
+    FinalTranscript,
+    Gaze,
+    HumanState,
+    Lane,
+    PauseRecord,
+    PlaybackCut,
+    ProposalResolved,
+    SpeechProposal,
+    SpokenResult,
+    Token,
+    TurnRecord,
+    Word,
+)
+from jarvis.turns.turn_features import TurnFeatures
+
+WORD_S = 0.1
+
+
+async def settle():
+    """Lets every ready task and thread hop run."""
+    for _ in range(30):
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.001)
+    for _ in range(30):
+        await asyncio.sleep(0)
+
+
+async def first(*awaitables: Awaitable[object]):
+    """Waits for the first of `awaitables` and cancels the rest."""
+    tasks = [asyncio.ensure_future(a) for a in awaitables]
+    _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for task in pending:
+        task.cancel()
+
+
+class VirtualClock:
+    """Wall time that moves only through `advance`, waking sleepers in deadline order."""
+
+    def __init__(self, start: float = 1_000_000.0):
+        self.t = start
+        self._sleepers: list[tuple[float, int, asyncio.Future[None]]] = []
+        self._order = itertools.count()
+
+    def now(self) -> float:
+        """Returns the virtual time."""
+        return self.t
+
+    async def sleep(self, seconds: float):
+        """Waits until the virtual time has moved `seconds` ahead."""
+        future = asyncio.get_running_loop().create_future()
+        heapq.heappush(self._sleepers, (self.t + seconds, next(self._order), future))
+        await future
+
+    async def advance(self, seconds: float):
+        """Moves the virtual time ahead by `seconds`, letting each woken sleeper run."""
+        end = self.t + seconds
+        await settle()
+        while self._sleepers and self._sleepers[0][0] <= end:
+            deadline, _, future = heapq.heappop(self._sleepers)
+            self.t = max(self.t, deadline)
+            if not future.done():
+                future.set_result(None)
+            await settle()
+        self.t = end
+        await settle()
+
+
+class RecordingBus:
+    """Event bus that keeps every published event in `events`."""
+
+    def __init__(self):
+        self.events: list[Event] = []
+
+    def publish(self, event: Event):
+        """Records `event`."""
+        self.events.append(event)
+
+    def of[E](self, kind: type[E]) -> list[E]:
+        """Returns the published events of `kind`."""
+        return [e for e in self.events if isinstance(e, kind)]
+
+
+class FakeSpeechInput:
+    """Speech input whose `flush()` returns `final`; records mute, barge-in mode and abandons."""
+
+    def __init__(self):
+        self.muted: list[bool] = []
+        self.barge_in_mode: list[bool] = []
+        self.final: FinalTranscript | None = None
+        self.flushes = 0
+        self.abandons = 0
+
+    def set_muted(self, muted: bool):
+        """Records the call."""
+        self.muted.append(muted)
+
+    def set_barge_in_mode(self, active: bool):
+        """Records the call."""
+        self.barge_in_mode.append(active)
+
+    def recent_audio(self, seconds: float) -> np.ndarray:
+        """Returns `seconds` of silence."""
+        return np.zeros(int(seconds * 16_000), np.float32)
+
+    async def flush(self) -> FinalTranscript:
+        """Returns `final`."""
+        self.flushes += 1
+        return self.final
+
+    def abandon(self):
+        """Counts the call."""
+        self.abandons += 1
+
+
+class FakeSpeechOutput:
+    """Speech output that plays each utterance for `WORD_S` virtual seconds per word.
+
+    `stop()` cuts the latest playing utterance at half its words.
+    """
+
+    def __init__(self, clock: VirtualClock):
+        self._clock = clock
+        self._stop = asyncio.Event()
+        self._playing: dict[str, str] = {}
+        self._cuts: dict[str, PlaybackCut] = {}
+        self.said: list[tuple[Lane, str]] = []
+        self.stops = 0
+
+    async def say(self, chunks: AsyncIterator[str], lane: Lane, utterance_id: str) -> SpokenResult:
+        """Collects the chunks, then plays them until done or stopped."""
+        stop = self._stop
+        parts: list[str] = []
+
+        async def collect():
+            async for chunk in chunks:
+                parts.append(chunk)
+
+        await first(collect(), stop.wait())
+        if stop.is_set():
+            return self._result(utterance_id, "", None, True)
+        text = "".join(parts).strip()
+        self.said.append((lane, text))
+        self._playing[utterance_id] = text
+        first_audio_ts = self._clock.now()
+        await first(self._clock.sleep(WORD_S * len(text.split())), stop.wait())
+        del self._playing[utterance_id]
+        if stop.is_set():
+            cut = self._cuts.pop(utterance_id, None)
+            return self._result(
+                utterance_id, cut.spoken_prefix if cut else "", first_audio_ts, True, cut
+            )
+        return self._result(utterance_id, text, first_audio_ts, False)
+
+    async def play_clip(self, name: str, utterance_id: str) -> SpokenResult:
+        """Returns the clip name as spoken."""
+        return self._result(utterance_id, name, self._clock.now(), False)
+
+    def stop(self) -> PlaybackCut | None:
+        """Stops every utterance and cuts the latest playing one at half its words."""
+        self.stops += 1
+        self._stop.set()
+        self._stop = asyncio.Event()
+        if not self._playing:
+            return None
+        utterance_id, text = list(self._playing.items())[-1]
+        words = text.split()
+        cut = PlaybackCut(
+            utterance_id=utterance_id,
+            clause_text=text,
+            fraction_played=0.5,
+            spoken_prefix=" ".join(words[: len(words) // 2]),
+        )
+        self._cuts[utterance_id] = cut
+        return cut
+
+    def is_playing(self) -> bool:
+        """Returns whether an utterance is playing."""
+        return bool(self._playing)
+
+    def current_clause_text(self) -> str | None:
+        """Returns the latest playing utterance."""
+        return list(self._playing.values())[-1] if self._playing else None
+
+    def _result(
+        self,
+        utterance_id: str,
+        text: str,
+        first_audio_ts: float | None,
+        stopped: bool,
+        cut: PlaybackCut | None = None,
+    ) -> SpokenResult:
+        return SpokenResult(
+            utterance_id=utterance_id,
+            text_spoken=text,
+            first_audio_ts=first_audio_ts,
+            finished_ts=self._clock.now(),
+            was_stopped=stopped,
+            cut=cut,
+        )
+
+
+class FakeFaceSource:
+    """Face source with two frames 100 ms apart ending now, looking at `gaze`."""
+
+    def __init__(self, clock: VirtualClock, gaze: Gaze | None):
+        self._clock = clock
+        self.gaze = gaze
+        self.state: HumanState | None = None
+
+    def window(self, ms: int) -> list[FaceFrame]:
+        """Returns the frames, or none when `gaze` is None."""
+        if self.gaze is None:
+            return []
+        now = self._clock.now()
+        return [frame(now - 0.1, self.gaze), frame(now, self.gaze)]
+
+    def latest_state(self) -> HumanState | None:
+        """Returns `state`."""
+        return self.state
+
+
+class FakeResponder:
+    """Responder that streams `reply` after `delay_s` virtual seconds; interrupt ends the stream."""
+
+    def __init__(self, clock: VirtualClock, reply: str):
+        self._clock = clock
+        self.reply = reply
+        self.delay_s = 0.0
+        self.calls: list[tuple[TurnRecord, str | None]] = []
+        self.prepared: list[tuple[str, str]] = []
+        self.error: Exception | None = None
+        self.delivered: list[SpeechProposal] = []
+        self.interrupts = 0
+        self.last_injected_ids = ["M-1"]
+        self.last_humour_types = ["understatement"]
+        self._interrupted = asyncio.Event()
+
+    def prepare(self, conversation_id: str, text: str):
+        """Records the call."""
+        self.prepared.append((conversation_id, text))
+
+    async def respond(self, turn: TurnRecord, spoken_prefix: str | None) -> AsyncIterator[str]:
+        """Records the call and streams `reply`, then raises `error` when it is set."""
+        self.calls.append((turn, spoken_prefix))
+        async for chunk in self._stream(self.reply):
+            yield chunk
+        if self.error is not None:
+            raise self.error
+
+    async def deliver(self, proposal: SpeechProposal) -> AsyncIterator[str]:
+        """Records the proposal and streams its instruction as the phrasing."""
+        self.delivered.append(proposal)
+        async for chunk in self._stream(f"Phrased: {proposal.instruction}"):
+            yield chunk
+
+    async def interrupt(self):
+        """Ends the running stream."""
+        self.interrupts += 1
+        self._interrupted.set()
+
+    async def _stream(self, text: str) -> AsyncIterator[str]:
+        interrupted = self._interrupted = asyncio.Event()
+        if self.delay_s:
+            await first(self._clock.sleep(self.delay_s), interrupted.wait())
+        if not interrupted.is_set():
+            yield text
+
+
+class FakeBridge:
+    """Bridge that returns `ready` once from `take()` and records prefetches and cancels."""
+
+    def __init__(self):
+        self.ready: str | None = None
+        self.snapshots: list[BridgeSnapshot] = []
+        self.takes: list[str] = []
+        self.lost_line: str | None = None
+        self.social: str | None = None
+        self.cancels = 0
+
+    def prefetch(self, snapshot: BridgeSnapshot):
+        """Records the snapshot."""
+        self.snapshots.append(snapshot)
+
+    async def take(self, snapshot: BridgeSnapshot) -> str | None:
+        """Records the snapshot's words and returns `ready`, clearing it."""
+        self.takes.append(snapshot.partial_text)
+        ready, self.ready = self.ready, None
+        return ready
+
+    async def lost(self, snapshot: BridgeSnapshot) -> str | None:
+        """Returns `lost_line`."""
+        return self.lost_line
+
+    def answered(self, line: str | None) -> bool:
+        """Returns whether `line` is `social`."""
+        return line is not None and line == self.social
+
+    async def cancel(self):
+        """Counts the call."""
+        self.cancels += 1
+
+
+class FakeSmartTurn:
+    """Smart Turn returning `p` and counting its calls."""
+
+    def __init__(self, p: float):
+        self.p = p
+        self.calls = 0
+
+    def probability(self, audio: np.ndarray) -> float:
+        """Returns `p`."""
+        self.calls += 1
+        return self.p
+
+
+class FakeTurnLog:
+    """In-memory turn log."""
+
+    def __init__(self):
+        self.records: list[TurnRecord] = []
+
+    async def append(self, record: TurnRecord):
+        """Stores `record`."""
+        self.records.append(record)
+
+    async def conversation(self, conversation_id: str) -> list[TurnRecord]:
+        """Returns the turns of one conversation."""
+        return [r for r in self.records if r.conversation_id == conversation_id]
+
+
+class FakePauseLog:
+    """In-memory pause log."""
+
+    def __init__(self, records: list[PauseRecord] | None = None):
+        self.records: list[PauseRecord] = records or []
+
+    async def append(self, record: PauseRecord):
+        """Stores `record`."""
+        self.records.append(record)
+
+    async def all(self, mode: str | None = None) -> list[PauseRecord]:
+        """Returns every record."""
+        return self.records
+
+
+class FakeProsodyMeter:
+    """Prosody meter returning `slope` and `drop`; counts its warm-ups."""
+
+    def __init__(self, slope: float | None = None, drop: float = 0.0):
+        self.slope = slope
+        self.drop = drop
+        self.warms = 0
+        self.lengths: list[int] = []
+
+    def measure(self, audio: np.ndarray) -> tuple[float | None, float]:
+        """Records the audio length and returns `slope` and `drop`."""
+        self.lengths.append(len(audio))
+        return self.slope, self.drop
+
+    def warm(self):
+        """Counts the call."""
+        self.warms += 1
+
+
+class FakeProposalStore:
+    """In-memory proposal store."""
+
+    def __init__(self):
+        self.records: list[tuple[SpeechProposal, str]] = []
+
+    async def record(self, proposal: SpeechProposal, outcome: str):
+        """Stores the proposal and its outcome."""
+        self.records.append((proposal, outcome))
+
+    async def resolve(self, event: ProposalResolved):
+        """Does nothing."""
+
+
+class FakeConversationStore:
+    """In-memory conversation store."""
+
+    def __init__(self):
+        self.opened: list[tuple[str, float]] = []
+        self.closed: list[tuple[str, float, int]] = []
+
+    async def open(self, conversation_id: str, started_ts: float):
+        """Records the opening."""
+        self.opened.append((conversation_id, started_ts))
+
+    async def close(self, conversation_id: str, ended_ts: float, n_turns: int):
+        """Records the closing."""
+        self.closed.append((conversation_id, ended_ts, n_turns))
+
+
+def frame(ts: float, gaze: Gaze | None, jaw: float = 0.3, brow: float = 0.2) -> FaceFrame:
+    return FaceFrame(
+        ts=ts,
+        face_present=gaze is not None,
+        gaze=gaze,
+        gaze_conf=0.9,
+        head_yaw_deg=0.0,
+        head_pitch_deg=0.0,
+        jaw_open=jaw,
+        brow_lowerer=brow,
+        eyes_closed=0.0,
+        lip_corner_pull=0.0,
+        upper_lip_raiser=0.0,
+        mouth_funnel_or_pucker=0.0,
+    )
+
+
+def human(present: bool = True, activity: str = "sitting") -> HumanState:
+    return HumanState(
+        ts=0.0,
+        present=present,
+        n_people=int(present),
+        identity=None,
+        identity_conf=0.0,
+        attention="screen" if present else None,
+        head_yaw_deg=None,
+        head_pitch_deg=None,
+        expression=Expression(top_label=None, valence=None, arousal=None, conf=0.0),
+        activity=activity,
+        activity_conf=0.9,
+        description="Denis is at the desk.",
+        description_source="template",
+        description_age_s=0.0,
+    )
+
+
+def proposal(source: str, priority: int, now: float, ref: str = "K-1") -> SpeechProposal:
+    return SpeechProposal(
+        proposal_id=f"Q-{ref}",
+        source=source,
+        source_ref=ref,
+        priority=priority,
+        instruction="Mention the new page." if source == "heartbeat" else None,
+        text="The answer is ready." if source == "worker" else None,
+        evidence_ids=[],
+        created_ts=now,
+        expires_ts=now + 600,
+    )
+
+
+def turn(conversation_id: str, text: str = "hello") -> TurnRecord:
+    return TurnRecord(
+        turn_id="T-1",
+        conversation_id=conversation_id,
+        speaker="user",
+        channel="voice",
+        t_start=0.0,
+        t_end=1.0,
+        text=text,
+        interrupted_at_fraction=None,
+        latency_to_first_audio_ms=None,
+        stt_mean_confidence=None,
+        end_of_turn_mode="confident",
+        bridge_source=None,
+        bridge_text=None,
+        task_id=None,
+        user_valence=None,
+        user_arousal=None,
+        affect_conf=None,
+        created_ts=1.0,
+    )
+
+
+def words(text: str, end_ts: float) -> list[Word]:
+    tokens = text.split()
+    ends = [end_ts - 0.2 * (len(tokens) - 1 - i) for i in range(len(tokens))]
+    return [Word(text=t, start_ts=e - 0.2, end_ts=e) for t, e in zip(tokens, ends, strict=True)]
+
+
+def tokens(text: str, end_ts: float, punctuation_lag_s: float = 0.0) -> list[Token]:
+    """Returns Parakeet-style tokens of `text`.
+
+    Each word is one leading-space token of 0.2 s, the last ending at `end_ts`, and each trailing
+    punctuation mark is its own token stamped `punctuation_lag_s` after its word.
+    """
+    spoken = text.split()
+    result: list[Token] = []
+    for i, word in enumerate(spoken):
+        end = end_ts - 0.2 * (len(spoken) - 1 - i)
+        bare = word.rstrip(".,!?")
+        result.append(Token(text=f" {bare}", start_ts=end - 0.2, end_ts=end, confidence=0.9))
+        for mark in word[len(bare) :]:
+            lag = end + punctuation_lag_s
+            result.append(Token(text=mark, start_ts=lag, end_ts=lag + 0.08, confidence=0.9))
+    return result
+
+
+def features(**overrides: object) -> TurnFeatures:
+    """Returns pause features of a plain six-word statement, with `overrides` applied."""
+    values = {
+        "last_token_class": "other",
+        "wh_or_aux_question": False,
+        "n_words": 6,
+        "utterance_s": 1.5,
+        "short_utterance": False,
+        "pitch_slope_st_s": None,
+        "rms_drop_db": 0.0,
+        "final_word_ratio": 1.0,
+        "rate_ratio": 1.0,
+    }
+    return TurnFeatures.model_validate(values | overrides)
+
+
+def pause(
+    outcome: str,
+    p_audio: float,
+    resume_ms: float | None = None,
+    text: str = "what is the plan",
+    session: str = "C-1",
+    censored: bool = False,
+    pause_id: str = "P-1",
+    **overrides: object,
+) -> PauseRecord:
+    """Returns an `eot-2` pause record whose first tick carries `features(**overrides)`.
+
+    A resumed or false-commit pause ends `resume_ms` after its start; an end ends at 600 ms.
+    """
+    started = 1000.0
+    tick = {
+        "ts": started + 0.2,
+        "state": "user_paused",
+        "silence_ms": 200.0,
+        "p_audio": p_audio,
+        "features": features(**overrides).model_dump(),
+        "tokens": [t.model_dump() for t in tokens(text, started)],
+        "action": "wait",
+    }
+    ended = started + (0.6 if resume_ms is None else resume_ms / 1000)
+    return PauseRecord(
+        pause_id=pause_id,
+        conversation_id=session,
+        turn_id=None,
+        started_ts=started,
+        ended_ts=ended,
+        verdict="resume" if outcome == "user_resumed" else "commit",
+        end_of_turn_mode=None if outcome == "user_resumed" else "confident",
+        ticks=[tick],
+        outcome=outcome,
+        rule_version="eot-2",
+        censored=censored,
+    )

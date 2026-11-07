@@ -1,0 +1,128 @@
+from collections.abc import Callable
+from typing import Literal
+
+from loguru import logger
+
+from jarvis.bus import EventBus
+from jarvis.config.heartbeat_config import HeartbeatConfig
+from jarvis.contracts import (
+    FaceSourcePort,
+    ProposalOutcome,
+    ProposalResolved,
+    SpeechProposal,
+    WorkerEvent,
+)
+from jarvis.ids import new_id
+from jarvis.memory.proposal_store import ProposalStore
+from jarvis.turns.gate_context import GateContext
+from jarvis.turns.proposal_gate import ProposalGate
+from jarvis.turns.turn_state_machine import TurnStateMachine
+
+WORKER_EXPIRY_S = 1800.0
+
+
+class ProposalQueue:
+    """Proactive-speech proposals through the gate.
+
+    A new proposal is evaluated, stored and resolved; a deferred one waits in the queue. A retry
+    re-evaluates the waiting proposals, higher priority first, and stops at the first accepted
+    one. A waiting proposal expires at its `expires_ts`. Every resolution, delivery included, is
+    published as `ProposalResolved`. The gate reads the turn state, the idle time, the latest
+    human state, the quiet hours, the last proactive delivery and the delivered source refs.
+    """
+
+    def __init__(
+        self,
+        config: HeartbeatConfig,
+        bus: EventBus,
+        proposals: ProposalStore,
+        machine: TurnStateMachine,
+        faces: FaceSourcePort | None,
+        quiet_hours: Callable[[float], bool],
+    ):
+        self._gate = ProposalGate(config)
+        self._bus = bus
+        self._proposals = proposals
+        self._machine = machine
+        self._faces = faces
+        self._quiet_hours = quiet_hours
+        self._pending: list[SpeechProposal] = []
+        self._delivered: set[str] = set()
+        self._last_proactive_ts: float | None = None
+
+    async def propose(self, proposal: SpeechProposal, now: float) -> ProposalOutcome:
+        """Evaluates, stores and resolves `proposal`, keeping it when deferred."""
+        outcome = self._gate.evaluate(proposal, self._context(now))
+        logger.info("Proposal {} from {}: {}", proposal.proposal_id, proposal.source, outcome)
+        await self._proposals.record(proposal, outcome)
+        self._resolve(proposal, outcome, now)
+        if outcome == "deferred":
+            self._pending.append(proposal)
+        return outcome
+
+    def retry(self, now: float) -> SpeechProposal | None:
+        """Resolves the waiting proposals the gate now decides; returns the first accepted one."""
+        for proposal in sorted(self._pending, key=lambda p: (-p.priority, p.created_ts)):
+            outcome = self._gate.evaluate(proposal, self._context(now))
+            if outcome == "deferred":
+                continue
+            self._pending.remove(proposal)
+            self._resolve(proposal, outcome, now)
+            if outcome == "accepted":
+                return proposal
+        return None
+
+    def expire(self, now: float):
+        """Resolves every waiting proposal past its `expires_ts` as expired."""
+        for proposal in [p for p in self._pending if now >= p.expires_ts]:
+            self._pending.remove(proposal)
+            self._resolve(proposal, "expired", now)
+
+    def delivered(self, proposal: SpeechProposal, now: float):
+        """Records `proposal` as spoken at `now` and resolves it as delivered."""
+        self._delivered.add(proposal.source_ref)
+        self._last_proactive_ts = now
+        self._resolve(proposal, "delivered", now)
+
+    def from_worker(self, event: WorkerEvent, now: float) -> SpeechProposal:
+        """Returns the proposal for a done or failed worker event, expiring in 30 min."""
+        done = event.status == "done"
+        failure = f'Your research on "{event.summary}" failed: {event.error}'
+        return SpeechProposal(
+            proposal_id=new_id("Q"),
+            source="worker",
+            source_ref=event.task_id,
+            priority=event.priority,
+            instruction=None if done else failure,
+            text=event.speech if done else None,
+            evidence_ids=[],
+            created_ts=now,
+            expires_ts=now + WORKER_EXPIRY_S,
+        )
+
+    def _context(self, now: float) -> GateContext:
+        state = self._machine.state
+        return GateContext(
+            state=state,
+            idle_for_s=now - self._machine.idle_since if state == "idle" else 0.0,
+            human=self._faces.latest_state() if self._faces is not None else None,
+            now=now,
+            last_proactive_ts=self._last_proactive_ts,
+            quiet_hours=self._quiet_hours(now),
+            delivered_refs=self._delivered,
+        )
+
+    def _resolve(
+        self,
+        proposal: SpeechProposal,
+        outcome: ProposalOutcome | Literal["expired", "delivered"],
+        now: float,
+    ):
+        self._bus.publish(
+            ProposalResolved(
+                ts=now,
+                proposal_id=proposal.proposal_id,
+                source_ref=proposal.source_ref,
+                outcome=outcome,
+            )
+        )

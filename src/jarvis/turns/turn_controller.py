@@ -1,0 +1,305 @@
+import asyncio
+import time
+from collections.abc import Awaitable, Callable
+from typing import Literal
+
+from loguru import logger
+
+from jarvis.bus import EventBus
+from jarvis.config.audio_config import AudioConfig
+from jarvis.config.bridge_config import BridgeConfig
+from jarvis.config.heartbeat_config import HeartbeatConfig
+from jarvis.config.turns_config import TurnsConfig
+from jarvis.contracts import (
+    BridgePort,
+    Event,
+    FaceSourcePort,
+    PartialTranscript,
+    PresenceRollup,
+    ProposalOutcome,
+    ResponderPort,
+    SpeechInputPort,
+    SpeechOutputPort,
+    SpeechProposal,
+    SpeechStarted,
+    SpeechStopped,
+    StopRequested,
+    TurnState,
+    TurnView,
+    UserTextSubmitted,
+    VadFrame,
+    WorkerEvent,
+)
+from jarvis.memory.pause_log import PauseLog
+from jarvis.memory.proposal_store import ProposalStore
+from jarvis.memory.turn_log import TurnLog
+from jarvis.turns.backchannel_guard import BackchannelGuard
+from jarvis.turns.bridge_feed import BridgeFeed
+from jarvis.turns.commit_sequence import CommitSequence
+from jarvis.turns.conversation_clock import ConversationClock
+from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
+from jarvis.turns.feature_extractor import FeatureExtractor
+from jarvis.turns.half_duplex import HalfDuplex
+from jarvis.turns.interjection import Interjection
+from jarvis.turns.interruption import Interruption
+from jarvis.turns.pause_audio_store import PauseAudioStore
+from jarvis.turns.pause_judge import PauseJudge
+from jarvis.turns.pause_recorder import PauseRecorder
+from jarvis.turns.proposal_queue import ProposalQueue
+from jarvis.turns.reply_runner import ReplyRunner
+from jarvis.turns.smart_turn_model import SmartTurnModel
+from jarvis.turns.turn_recorder import TurnRecorder
+from jarvis.turns.turn_state_machine import PAUSED, SPEAKING, TurnStateMachine
+from jarvis.turns.utterance_tracker import UtteranceTracker
+
+
+class TurnController:
+    """System 1: the turn state machine, the end-of-turn decision and the proactive-speech gate.
+
+    The controller follows the bus and ticks every `tick_ms`, one event or tick at a time, and is
+    the only caller of the speech output's `say()` and `stop()`. The utterance tracker opens and
+    decides each pause, the commit sequence answers committed and typed turns, the interruption
+    handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
+    speech, retried on every idle tick. Every partial heard while the user speaks or pauses goes
+    to the bridge feed, and so does the latest one again when a pause opens; the pause
+    recorder's resume window is the policy's. A speech start
+    while nothing plays in a speaking state,
+    as while the mind thinks, waits for the backchannel guard: a backchannel leaves the turn with
+    Jarvis and drops its utterance, and any other speech is a voice barge-in from its onset, or
+    the start of an utterance once the reply has ended. Playback that begins before the verdict
+    drops the speech. Time comes from `now` and waits from `sleep`.
+    """
+
+    def __init__(
+        self,
+        config: TurnsConfig,
+        bridge_config: BridgeConfig,
+        audio_config: AudioConfig,
+        heartbeat_config: HeartbeatConfig,
+        bus: EventBus,
+        speech_in: SpeechInputPort | None,
+        speech_out: SpeechOutputPort,
+        faces: FaceSourcePort | None,
+        responder: ResponderPort,
+        bridge: BridgePort | None,
+        turns: TurnLog,
+        pauses: PauseLog,
+        proposals: ProposalStore,
+        clock: ConversationClock,
+        smart_turn: SmartTurnModel | None,
+        features: FeatureExtractor,
+        policy: EndOfTurnPolicy,
+        audio_store: PauseAudioStore | None,
+        quiet_hours: Callable[[float], bool],
+        now: Callable[[], float] = time.time,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ):
+        self._tick_s = config.tick_ms / 1000
+        self._bus = bus
+        self._speech_in = speech_in
+        self._speech_out = speech_out
+        self._guard = BackchannelGuard(config)
+        self._extractor = features
+        self._now = now
+        self._sleep = sleep
+        self._lock = asyncio.Lock()
+        bridge = bridge if bridge_config.enabled else None
+        channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
+        self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
+        self._machine = TurnStateMachine(bus, now(), self._duplex.clear)
+        self._runner = ReplyRunner(self._machine, speech_out, responder, bridge, now)
+        self._recorder = TurnRecorder(turns, bus, clock, channel, now)
+        self._pause = PauseRecorder(
+            config, speech_in, pauses, clock, audio_store, policy.resume_window_ms
+        )
+        self._judge = PauseJudge(config, speech_in, smart_turn, features, policy, self._pause)
+        self._feed = (
+            BridgeFeed(bridge_config, bridge, faces, self._recorder) if bridge is not None else None
+        )
+        self._partial: PartialTranscript | None = None
+        self._replies = CommitSequence(
+            self._machine,
+            self._runner,
+            self._recorder,
+            self._pause,
+            self._feed,
+            speech_in,
+            speech_out,
+            responder,
+            now,
+        )
+        self._utterance = UtteranceTracker(
+            config, self._machine, self._pause, self._judge, self._replies
+        )
+        self._interruption = Interruption(self._machine, self._pause, self._utterance, self._runner)
+        self._queue = ProposalQueue(
+            heartbeat_config, bus, proposals, self._machine, faces, quiet_hours
+        )
+        self._interjection = Interjection(
+            self._runner, self._recorder, self._queue, speech_out, responder, now
+        )
+
+    @property
+    def state(self) -> TurnState:
+        """The current turn state."""
+        return self._machine.state
+
+    @property
+    def view(self) -> TurnView:
+        """The state with the pause's latest `p_end` and, while thinking, its hold."""
+        return self._judge.view(self._machine.state)
+
+    async def run(self):
+        """Ticks every `tick_ms`, warms the features and follows the bus until cancelled."""
+        subscription = self._bus.subscribe(
+            VadFrame,
+            SpeechStarted,
+            SpeechStopped,
+            PartialTranscript,
+            UserTextSubmitted,
+            StopRequested,
+            WorkerEvent,
+            PresenceRollup,
+        )
+        ticker = asyncio.create_task(self._tick_loop())
+        try:
+            await asyncio.to_thread(self._extractor.warm)
+            async for event in subscription:
+                async with self._lock:
+                    await self._handle(event, self._now())
+        finally:
+            ticker.cancel()
+            subscription.close()
+
+    async def submit_text(self, text: str):
+        """Answers a typed line: writes a text user turn and starts the reply without a bridge.
+
+        A reply in progress is stopped first, as by a key barge-in.
+        """
+        async with self._lock:
+            await self._submit_text(text, self._now())
+
+    async def barge_in(self, source: Literal["key", "voice"]):
+        """Stops the speech in progress; does nothing outside the speaking states."""
+        async with self._lock:
+            await self._interruption.barge_in(source, self._now())
+
+    async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome:
+        """Evaluates `proposal` through the gate, stores it and returns the outcome.
+
+        An accepted proposal starts speaking at once; a deferred one waits for a later idle tick.
+        """
+        async with self._lock:
+            return await self._propose(proposal, self._now())
+
+    async def _handle(self, event: Event, now: float):
+        match event:
+            case VadFrame():
+                if self._machine.state in SPEAKING and self._duplex.barged_in(event):
+                    await self._interruption.barge_in("voice", now)
+            case SpeechStarted():
+                await self._on_speech_started(event.onset_ts, now)
+            case SpeechStopped():
+                self._on_speech_stopped(event.offset_ts)
+            case PartialTranscript():
+                self._on_partial(event, now)
+            case UserTextSubmitted():
+                await self._submit_text(event.text, now)
+            case StopRequested():
+                await self._interruption.barge_in("key", now)
+            case WorkerEvent(status="done" | "failed"):
+                await self._propose(self._queue.from_worker(event, now), now)
+            case PresenceRollup():
+                self._recorder.rollup = event
+
+    async def _on_speech_started(self, onset_ts: float, now: float):
+        if await self._interruption.resume(onset_ts, now):
+            self._guard.clear()
+            return
+        speaking = self._machine.state in SPEAKING
+        if self._guard.pending or (speaking and not self._speech_out.is_playing()):
+            self._guard.started(onset_ts)
+        elif not speaking:
+            await self._utterance.speech_started(onset_ts, now)
+
+    def _on_speech_stopped(self, offset_ts: float):
+        if self._guard.pending:
+            self._guard.stopped(offset_ts)
+        else:
+            self._utterance.stopped(offset_ts)
+
+    async def _settle_guard(self, now: float):
+        if not self._guard.pending:
+            return
+        if self._speech_out.is_playing():
+            self._guard.clear()
+            return
+        verdict = self._guard.verdict(now)
+        if verdict is None:
+            return
+        onset_ts, offset_ts = self._guard.onset_ts, self._guard.offset_ts
+        self._guard.clear()
+        if verdict == "backchannel":
+            logger.info("Backchannel in {} left the turn with Jarvis", self._machine.state)
+            self._speech_in.abandon()
+            return
+        if self._machine.state in SPEAKING:
+            await self._interruption.barge_in("voice", now, onset_ts)
+        else:
+            await self._utterance.speech_started(onset_ts, now)
+        if offset_ts is not None:
+            self._utterance.stopped(offset_ts)
+
+    def _on_partial(self, event: PartialTranscript, now: float):
+        if self._guard.pending:
+            self._guard.hear(event.text)
+        words = event.text.split()
+        state = self._machine.state
+        if state in SPEAKING:
+            self._duplex.hear(words)
+            return
+        if state == "idle":
+            return
+        self._utterance.heard(event.tokens)
+        self._partial = event
+        if self._feed is not None:
+            self._feed.offer(event, now, state in PAUSED)
+
+    async def _tick_loop(self):
+        while True:
+            await self._sleep(self._tick_s)
+            async with self._lock:
+                await self._tick(self._now())
+
+    async def _tick(self, now: float):
+        await self._pause.watch(now, self._speech_out.is_playing())
+        await self._settle_guard(now)
+        self._duplex.update(now)
+        self._queue.expire(now)
+        speaking = self._machine.state == "user_speaking"
+        self._utterance.open_pause(now)
+        opened = speaking and self._machine.state == "user_paused"
+        if opened and self._feed is not None and self._partial is not None:
+            self._feed.offer(self._partial, now, True)
+        if self._machine.state in PAUSED:
+            await self._utterance.decide(now)
+        elif self._machine.state == "idle":
+            accepted = self._queue.retry(now)
+            if accepted is not None:
+                self._interject(accepted, now)
+
+    async def _submit_text(self, text: str, now: float):
+        if self._machine.state in SPEAKING:
+            await self._interruption.barge_in("key", now)
+        self._machine.enter("answer_speaking", now)
+        self._runner.start(self._replies.text(text, now))
+
+    async def _propose(self, proposal: SpeechProposal, now: float) -> ProposalOutcome:
+        outcome = await self._queue.propose(proposal, now)
+        if outcome == "accepted":
+            self._interject(proposal, now)
+        return outcome
+
+    def _interject(self, proposal: SpeechProposal, now: float):
+        self._machine.enter("interjecting", now)
+        self._runner.start(self._interjection.deliver(proposal, now))

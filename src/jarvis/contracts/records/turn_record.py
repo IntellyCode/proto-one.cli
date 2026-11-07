@@ -1,0 +1,38 @@
+from pydantic import BaseModel
+
+from jarvis.contracts.literals import BridgeSource, Channel, EndOfTurnMode, HumourType, Speaker
+from jarvis.contracts.records.correction import Correction
+
+
+class TurnRecord(BaseModel):
+    """One spoken or typed turn of a conversation, as stored in the `turns` table.
+
+    `raw_text` is the Parakeet text before lexicon correction; `corrections` are stored in
+    `lexicon_events`. `humour_types` are the responder's tagged humour attempts in an assistant
+    turn, stored in `humour_attempts`.
+    """
+
+    turn_id: str
+    conversation_id: str
+    speaker: Speaker
+    channel: Channel
+    t_start: float
+    t_end: float
+    text: str
+    was_interrupted: bool = False
+    interrupted_at_fraction: float | None
+    latency_to_first_audio_ms: float | None
+    stt_mean_confidence: float | None
+    end_of_turn_mode: EndOfTurnMode | None
+    bridge_source: BridgeSource | None
+    bridge_text: str | None
+    task_id: str | None
+    user_valence: float | None
+    user_arousal: float | None
+    affect_conf: float | None
+    injected_ids: list[str] = []
+    created_ts: float
+    utterance_id: str | None = None
+    raw_text: str | None = None
+    corrections: list[Correction] = []
+    humour_types: list[HumourType] = []

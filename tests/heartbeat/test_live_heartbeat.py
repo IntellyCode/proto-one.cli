@@ -1,0 +1,58 @@
+import asyncio
+import time
+from pathlib import Path
+
+import pytest
+from loguru import logger
+
+from jarvis.bus import EventBus
+from jarvis.config import JarvisConfig
+from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
+from jarvis.heartbeat.wiki_read_tick import WikiReadTick
+from jarvis.memory.database import Database
+from jarvis.memory.sdk_run_log import SdkRunLog
+from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.sdk import ClaudeGateway
+from jarvis.wiki import WikiReader
+from tests.heartbeat.conftest import DEFAULTS, PROMPTS
+from tests.heartbeat.samples import concerns
+
+PAGE = Path("AmbiguityWiki/wiki/concepts/asymmetric-information.md")
+
+
+@pytest.mark.sdk
+async def test_one_tick_on_one_wiki_page(tmp_path: Path):
+    config = JarvisConfig.load(DEFAULTS)
+    paths = config.paths
+    database = Database()
+    await database.open(tmp_path / "jarvis.db")
+    runs = SdkRunLog(database, config.time.timezone)
+    bus = EventBus(asyncio.get_running_loop())
+    gateway = ClaudeGateway(config.claude, config.budget, runs, bus)
+    tick = WikiReadTick(
+        gateway,
+        config.heartbeat,
+        WikiReader(paths.wiki_dir, paths.wiki_sections),
+        PromptLibrary(PROMPTS, tmp_path / "run", config.owner.name),
+        concerns,
+        paths.wiki_dir,
+    )
+    started = time.monotonic()
+    read, cost = await tick.run(PAGE, "H-live")
+    rows = await database.run(
+        lambda connection: connection.execute(
+            "SELECT role, job_id, num_turns, cost_usd, stop_reason FROM sdk_runs"
+        ).fetchall()
+    )
+    await database.close()
+    logger.info(
+        "Live heartbeat: {:.1f} s, ${}, runs {}, prediction {}, outcome {}",
+        time.monotonic() - started,
+        cost,
+        [tuple(row) for row in rows],
+        None if read is None else read.prediction,
+        None if read is None else read.outcome,
+    )
+    assert read is not None
+    assert isinstance(read.outcome, HeartbeatOutcome)
+    assert [tuple(row)[:2] for row in rows] == [("heartbeat", "H-live"), ("heartbeat", "H-live")]

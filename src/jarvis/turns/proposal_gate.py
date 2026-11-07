@@ -1,0 +1,43 @@
+from jarvis.config.heartbeat_config import HeartbeatConfig
+from jarvis.contracts import ProposalOutcome, SpeechProposal
+from jarvis.turns.gate_context import GateContext
+
+WORKER_IDLE_S = 1.0
+HEARTBEAT_IDLE_S = 3.0
+BUSY = {"typing", "on_phone"}
+
+
+class ProposalGate:
+    """The rules that decide whether a speech proposal is spoken now, later or never.
+
+    A proposal whose source ref is in the delivery ledger is refused. Presence counts as true
+    without a human state. A worker result (priority 3) is accepted after 1 s of idle and
+    deferred otherwise, and while the owner is absent. A worker failure is accepted after 1 s of
+    idle and deferred otherwise. A heartbeat proposal is refused while the owner is absent and
+    during quiet hours, deferred while they type or are on the phone, before 3 s of idle, and within
+    `proactive_cooldown_min` of the last proactive speech, and accepted otherwise.
+    """
+
+    def __init__(self, config: HeartbeatConfig):
+        self._cooldown_s = config.proactive_cooldown_min * 60
+
+    def evaluate(self, proposal: SpeechProposal, ctx: GateContext) -> ProposalOutcome:
+        """Returns the outcome of `proposal` in `ctx`."""
+        if proposal.source_ref in ctx.delivered_refs:
+            return "refused"
+        present = ctx.human is None or ctx.human.present
+        idle_s = ctx.idle_for_s if ctx.state == "idle" else 0.0
+        if proposal.source == "heartbeat":
+            if not present or ctx.quiet_hours:
+                return "refused"
+            busy = ctx.human is not None and ctx.human.activity in BUSY
+            cooling = (
+                ctx.last_proactive_ts is not None
+                and ctx.now - ctx.last_proactive_ts < self._cooldown_s
+            )
+            if busy or cooling or idle_s < HEARTBEAT_IDLE_S:
+                return "deferred"
+            return "accepted"
+        if proposal.priority == 3 and not present:
+            return "deferred"
+        return "accepted" if idle_s >= WORKER_IDLE_S else "deferred"

@@ -1,0 +1,81 @@
+from pathlib import Path
+from typing import Any, Self
+
+import yaml
+from pydantic import BaseModel
+
+from jarvis.config.audio_config import AudioConfig
+from jarvis.config.bridge_config import BridgeConfig
+from jarvis.config.budget_config import BudgetConfig
+from jarvis.config.character_config import CharacterConfig
+from jarvis.config.claude_config import ClaudeConfig
+from jarvis.config.heartbeat_config import HeartbeatConfig
+from jarvis.config.lessons_config import LessonsConfig
+from jarvis.config.lexicon_config import LexiconConfig
+from jarvis.config.memory_config import MemoryConfig
+from jarvis.config.narrator_config import NarratorConfig
+from jarvis.config.owner_config import OwnerConfig
+from jarvis.config.paths_config import PathsConfig
+from jarvis.config.responder_config import ResponderConfig
+from jarvis.config.sleep_config import SleepConfig
+from jarvis.config.time_config import TimeConfig
+from jarvis.config.tts_config import TtsConfig
+from jarvis.config.turns_config import TurnsConfig
+from jarvis.config.ui_config import UiConfig
+from jarvis.config.vision_config import VisionConfig
+from jarvis.config.workers_config import WorkersConfig
+
+
+class JarvisConfig(BaseModel):
+    """The complete Jarvis configuration, one section per component."""
+
+    paths: PathsConfig
+    owner: OwnerConfig
+    claude: ClaudeConfig
+    audio: AudioConfig
+    tts: TtsConfig
+    vision: VisionConfig
+    turns: TurnsConfig
+    bridge: BridgeConfig
+    responder: ResponderConfig
+    narrator: NarratorConfig
+    workers: WorkersConfig
+    memory: MemoryConfig
+    sleep: SleepConfig
+    lexicon: LexiconConfig
+    character: CharacterConfig
+    lessons: LessonsConfig
+    heartbeat: HeartbeatConfig
+    budget: BudgetConfig
+    ui: UiConfig
+    time: TimeConfig
+
+    @classmethod
+    def load(cls, path: Path, override: Path | None = None) -> Self:
+        """Loads the configuration from a YAML defaults file and an optional override file.
+
+        Mappings in the override file merge into the defaults key by key; every other value in
+        the override replaces the default. Every configured path resolves to an absolute path
+        against the process working directory.
+
+        Args:
+            path: The defaults file, `config/jarvis.yaml`.
+            override: A YAML file holding only the values that differ from the defaults.
+
+        Returns:
+            The validated configuration.
+        """
+        data = yaml.safe_load(path.read_text())
+        if override is not None:
+            data = _merge(data, yaml.safe_load(override.read_text()))
+        return cls.model_validate(data)
+
+
+def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged

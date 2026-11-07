@@ -1,0 +1,30 @@
+# The assistant's name and the domain terms, spelled right. Each `term` is a canonical spelling;
+# `aliases` are misheard forms that map to it. Loaded at every start as source `seed`, state
+# `active`. The owner's name comes from `owner.name` in config/jarvis.yaml.
+- term: Jarvis
+  kind: name
+  aliases: [Jarba]
+- term: Varga
+  kind: name
+- term: Klibanoff
+  kind: name
+- term: Marinacci
+  kind: name
+- term: Mukerji
+  kind: name
+- term: Gilboa
+  kind: name
+  aliases: [Bilboa]
+- term: Schmeidler
+  kind: name
+- term: Ellsberg
+  kind: name
+- term: Knightian
+  kind: term
+- term: Knightian uncertainty
+  kind: phrase
+  aliases: [nation uncertainty]
+- term: maxmin
+  kind: term
+- term: ambiguity aversion
+  kind: phrase

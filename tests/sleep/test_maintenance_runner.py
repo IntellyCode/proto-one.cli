@@ -1,0 +1,285 @@
+import asyncio
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from jarvis.bus import EventBus
+from jarvis.config.sleep_config import SleepConfig
+from jarvis.contracts import WorkerEvent
+from jarvis.memory.conversation_store import ConversationStore
+from jarvis.memory.database import Database
+from jarvis.memory.kv_store import KvStore
+from jarvis.sleep.maintenance_jobs import MaintenanceJobs
+from jarvis.sleep.maintenance_runner import (
+    DAILY_KEY,
+    LONG_KEY,
+    WEEKLY_KEY,
+    MaintenanceRunner,
+)
+
+WEDNESDAY_NOON = datetime(2026, 11, 4, 12, 0)
+MIN = 60.0
+
+
+class Clock:
+    """A settable wall clock: `t` is the time it returns."""
+
+    def __init__(self, local: datetime):
+        self.t = local.timestamp()
+
+    def __call__(self) -> float:
+        """Returns `t`."""
+        return self.t
+
+
+class Jobs:
+    """Records every job call in `calls`; a job named in `failing` raises.
+
+    The `ingest` and `capture` end jobs stamp their conversation as the real passes do.
+    """
+
+    def __init__(self, conversations: ConversationStore):
+        self.calls: list[str] = []
+        self.failing: set[str] = set()
+        self._conversations = conversations
+
+    def job(self, name: str, stamp=None):
+        """Returns a job that records `name` and its arguments, then runs `stamp` on them."""
+
+        async def run(*args: str):
+            self.calls.append(" ".join([name, *args]))
+            if name in self.failing:
+                raise RuntimeError(name)
+            if stamp is not None:
+                await stamp(*args)
+
+        run.__qualname__ = name
+        return run
+
+    def tiers(self) -> MaintenanceJobs:
+        """Returns two end, two light and one job of each other tier."""
+        conversations = self._conversations
+        return MaintenanceJobs(
+            end=[
+                (conversations.pending_ingest, self.job("ingest", conversations.mark_ingested)),
+                (conversations.pending_capture, self.job("capture", conversations.mark_captured)),
+            ],
+            light=[self.job("gists"), self.job("curate")],
+            long=[self.job("long")],
+            daily=[self.job("daily")],
+            weekly=[self.job("weekly")],
+        )
+
+
+@pytest.fixture
+async def database(tmp_path: Path):
+    database = Database()
+    await database.open(tmp_path / "jarvis.db")
+    yield database
+    await database.close()
+
+
+@pytest.fixture
+def sleep_config(config) -> SleepConfig:
+    return config.sleep
+
+
+async def build(
+    database: Database,
+    config: SleepConfig,
+    local: datetime = WEDNESDAY_NOON,
+    fresh: bool = True,
+    long_age_s: float = 0.0,
+) -> SimpleNamespace:
+    clock = Clock(local)
+    kv = KvStore(database)
+    if fresh:
+        await kv.set(LONG_KEY, str(clock.t - long_age_s))
+        await kv.set(DAILY_KEY, local.date().isoformat())
+        await kv.set(WEEKLY_KEY, str(clock.t))
+    bus = EventBus(asyncio.get_running_loop())
+    conversations = ConversationStore(database)
+    jobs = Jobs(conversations)
+    runner = MaintenanceRunner(config, bus, kv, jobs.tiers(), clock, "Sun 05:00")
+    return SimpleNamespace(
+        runner=runner, clock=clock, kv=kv, jobs=jobs, bus=bus, conversations=conversations
+    )
+
+
+async def drain(runner: MaintenanceRunner) -> float:
+    while (delay := await runner.step()) == 0.0:
+        pass
+    return delay
+
+
+async def ended(conversations: ConversationStore, conversation_id: str, started_ts: float):
+    await conversations.open(conversation_id, started_ts)
+    await conversations.close(conversation_id, started_ts + 60.0, 2)
+
+
+async def test_end_jobs_run_first_for_every_pending_conversation(database, sleep_config):
+    parts = await build(database, sleep_config)
+    await ended(parts.conversations, "C-2", 2_000.0)
+    await ended(parts.conversations, "C-1", 1_000.0)
+    await parts.conversations.mark_ingested("C-2")
+    parts.clock.t += 10 * MIN
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["ingest C-1", "capture C-1", "capture C-2", "gists", "curate"]
+
+
+async def test_conversation_pending_only_capture_is_captured_once_and_never_ingested(
+    database, sleep_config
+):
+    parts = await build(database, sleep_config)
+    await ended(parts.conversations, "C-1", 1_000.0)
+    await parts.conversations.mark_ingested("C-1")
+    await parts.runner.drain_end()
+    await parts.runner.drain_end()
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["capture C-1"]
+
+
+async def test_light_job_fires_after_5_minutes_with_pending_work(database, sleep_config):
+    parts = await build(database, sleep_config)
+    await drain(parts.runner)
+    parts.clock.t += 5 * MIN - 1
+    assert await drain(parts.runner) == pytest.approx(1.0)
+    assert parts.jobs.calls == []
+    parts.clock.t += 1
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["gists", "curate"]
+    parts.clock.t += 10 * MIN
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["gists", "curate"]
+
+
+async def test_finished_worker_task_brings_the_light_job_to_60_seconds(database, sleep_config):
+    parts = await build(database, sleep_config)
+    await drain(parts.runner)
+    parts.clock.t += 6 * MIN
+    await drain(parts.runner)
+    parts.jobs.calls.clear()
+    run = asyncio.create_task(parts.runner.run())
+    await asyncio.sleep(0.05)
+    parts.bus.publish(worker_done())
+    await asyncio.sleep(0.05)
+    parts.clock.t += 59
+    await parts.runner.step()
+    assert parts.jobs.calls == []
+    parts.clock.t += 1
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["gists", "curate"]
+    run.cancel()
+    await asyncio.wait([run])
+
+
+async def test_long_job_runs_90_minutes_after_the_last(database, sleep_config):
+    parts = await build(database, sleep_config)
+    parts.clock.t += 89 * MIN
+    await drain(parts.runner)
+    assert "long" not in parts.jobs.calls
+    parts.clock.t += 1 * MIN
+    await drain(parts.runner)
+    assert parts.jobs.calls.count("long") == 1
+    assert float(await parts.kv.get(LONG_KEY)) == parts.clock.t
+
+
+async def test_long_job_runs_at_start_when_the_last_is_over_2_hours_old(database, sleep_config):
+    parts = await build(database, sleep_config, long_age_s=3 * 3600)
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["long"]
+
+
+async def test_recent_long_job_waits_90_minutes_from_the_start(database, sleep_config):
+    parts = await build(database, sleep_config, long_age_s=100 * MIN)
+    await drain(parts.runner)
+    assert parts.jobs.calls == []
+    parts.clock.t += 90 * MIN
+    await drain(parts.runner)
+    assert "long" in parts.jobs.calls
+
+
+async def test_daily_job_runs_at_0330_local(database, sleep_config):
+    parts = await build(database, sleep_config, datetime(2026, 11, 5, 3, 29))
+    await parts.kv.set(DAILY_KEY, "2026-11-04")
+    await drain(parts.runner)
+    assert "daily" not in parts.jobs.calls
+    parts.clock.t += 1 * MIN
+    await drain(parts.runner)
+    assert parts.jobs.calls.count("daily") == 1
+    assert await parts.kv.get(DAILY_KEY) == "2026-11-05"
+
+
+async def test_daily_job_runs_at_start_when_the_last_date_is_earlier(database, sleep_config):
+    parts = await build(database, sleep_config)
+    await parts.kv.set(DAILY_KEY, "2026-11-02")
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["daily"]
+    parts.clock.t += 3600
+    await drain(parts.runner)
+    assert parts.jobs.calls.count("daily") == 1
+
+
+async def test_weekly_job_runs_on_sunday_at_0500(database, sleep_config):
+    parts = await build(database, sleep_config, datetime(2026, 11, 8, 4, 59))
+    await parts.kv.set(WEEKLY_KEY, str(datetime(2026, 11, 1, 5, 1).timestamp()))
+    await drain(parts.runner)
+    assert "weekly" not in parts.jobs.calls
+    parts.clock.t += 1 * MIN
+    await drain(parts.runner)
+    assert parts.jobs.calls.count("weekly") == 1
+    parts.clock.t += 3 * 86_400
+    await parts.kv.set(DAILY_KEY, "2026-11-11")
+    await parts.kv.set(LONG_KEY, str(parts.clock.t))
+    await drain(parts.runner)
+    assert parts.jobs.calls.count("weekly") == 1
+
+
+async def test_failing_job_leaves_the_next_job_running(database, sleep_config):
+    parts = await build(database, sleep_config)
+    parts.jobs.failing.add("gists")
+    parts.clock.t += 5 * MIN
+    await drain(parts.runner)
+    assert parts.jobs.calls == ["gists", "curate"]
+
+
+async def test_two_jobs_never_run_at_once(database, sleep_config):
+    parts = await build(database, sleep_config, fresh=False)
+    running = 0
+    peak = 0
+
+    async def slow(*args: str):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+
+    end = [(parts.conversations.pending_ingest, slow)]
+    tiers = MaintenanceJobs(end=end, light=[slow], long=[slow], daily=[slow], weekly=[slow])
+    runner = MaintenanceRunner(sleep_config, parts.bus, parts.kv, tiers, parts.clock, "Sun 05:00")
+    await ended(parts.conversations, "C-1", 1_000.0)
+    parts.clock.t += 6 * MIN
+    await asyncio.gather(*(runner.step() for _ in range(5)), runner.drain_end())
+    assert peak == 1
+
+
+def worker_done() -> WorkerEvent:
+    return WorkerEvent(
+        ts=0.0,
+        task_id="K-1",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status="done",
+        effort="low",
+        summary="done",
+        speech="The answer.",
+        detail=None,
+        sources=["AmbiguityWiki/wiki/concepts/ambiguity.md"],
+        priority=2,
+        cost_usd=0.1,
+        error=None,
+    )

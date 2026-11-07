@@ -1,0 +1,118 @@
+import asyncio
+import time
+from collections.abc import Callable
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.application import get_app
+from prompt_toolkit.formatted_text import FormattedText
+from prompt_toolkit.patch_stdout import patch_stdout
+from prompt_toolkit.styles import Style
+
+from jarvis.bus import EventBus
+from jarvis.bus.subscription import Subscription
+from jarvis.config.ui_config import UiConfig
+from jarvis.contracts import (
+    HeartbeatTicked,
+    MaintenanceFinished,
+    PartialTranscript,
+    StopRequested,
+    TurnRecorded,
+    TurnView,
+    UserTextSubmitted,
+    WorkerEvent,
+)
+from jarvis.ui.transcript_printer import TranscriptPrinter
+
+PROMPT = "> "
+REFRESH_S = 0.5
+LISTENING = " …listening"
+LISTENING_STATES = frozenset({"user_paused", "user_thinking"})
+STYLE = Style.from_dict({"partial": "ansibrightblack italic", "listening": "ansibrightblack"})
+
+
+class LineUI:
+    """The line terminal: a prompt line, the transcript above it and the status line below.
+
+    A non-empty line publishes `UserTextSubmitted`; an empty line publishes
+    `StopRequested(source="key")`; Ctrl-D or Ctrl-C ends the run. Every event the transcript
+    printer formats prints above the prompt. With `show_partials` set, the partial transcript of
+    the open utterances is one dim line directly above the prompt, redrawn on each
+    `PartialTranscript` and cut to the terminal width; it ends in `…listening` while `turn()`
+    is paused or thinking. A voice user `TurnRecorded` closes those utterances and clears the
+    line, and the final prints above the prompt. With `status_line` set, `status()` renders as
+    the bottom toolbar every 0.5 s.
+    """
+
+    def __init__(
+        self,
+        bus: EventBus,
+        config: UiConfig,
+        status: Callable[[], str],
+        turn: Callable[[], TurnView],
+    ):
+        self._bus = bus
+        self._config = config
+        self._status = status
+        self._turn = turn
+        self._printer = TranscriptPrinter()
+        self._partials: dict[str, str] = {}
+        self._closed: set[str] = set()
+
+    def write(self, text: str):
+        """Prints one clause of Jarvis's speech."""
+        print(self._printer.spoken(text))
+
+    async def run(self):
+        """Reads lines until Ctrl-D or Ctrl-C, printing the transcript meanwhile."""
+        session: PromptSession[str] = PromptSession(
+            bottom_toolbar=self._status if self._config.status_line else None,
+            refresh_interval=REFRESH_S,
+            style=STYLE,
+        )
+        subscription = self._bus.subscribe(
+            TurnRecorded, PartialTranscript, WorkerEvent, HeartbeatTicked, MaintenanceFinished
+        )
+        with patch_stdout():
+            printer = asyncio.create_task(self._print(subscription, session))
+            try:
+                while True:
+                    try:
+                        line = await session.prompt_async(self._message)
+                    except (EOFError, KeyboardInterrupt):
+                        return
+                    text = line.strip()
+                    if text:
+                        self._bus.publish(UserTextSubmitted(ts=time.time(), text=text))
+                    else:
+                        self._bus.publish(StopRequested(ts=time.time(), source="key"))
+            finally:
+                printer.cancel()
+                subscription.close()
+
+    def _message(self) -> FormattedText:
+        if not self._partials:
+            return FormattedText([("", PROMPT)])
+        cue = LISTENING if self._turn().state in LISTENING_STATES else ""
+        width = get_app().output.get_size().columns - len(cue)
+        line = self._printer.partial(" ".join(self._partials.values()), width)
+        return FormattedText(
+            [("class:partial", line), ("class:listening", cue), ("", "\n" + PROMPT)]
+        )
+
+    async def _print(self, subscription: Subscription, session: PromptSession[str]):
+        async for event in subscription:
+            match event:
+                case PartialTranscript(utterance_id=utterance_id) if (
+                    self._config.show_partials and utterance_id not in self._closed
+                ):
+                    self._partials[utterance_id] = event.text
+                    session.app.invalidate()
+                case TurnRecorded(record=record) if (
+                    record.speaker == "user" and record.channel == "voice"
+                ):
+                    self._closed.update(self._partials)
+                    self._partials.clear()
+                    session.app.invalidate()
+            line = self._printer.format(event)
+            if line is not None:
+                print(line)

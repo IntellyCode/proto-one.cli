@@ -1,0 +1,54 @@
+from pathlib import Path
+
+import pytest
+
+from jarvis.config import JarvisConfig
+from jarvis.memory.conversation_store import ConversationStore
+from jarvis.memory.database import Database
+from jarvis.memory.heartbeat_log import HeartbeatLog
+from jarvis.memory.memory_repository import MemoryRepository
+from jarvis.memory.turn_log import TurnLog
+from jarvis.personality.time_sense import TimeSense
+from tests.fakes.fake_embedder import FakeEmbedder
+
+DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
+
+
+@pytest.fixture
+def config() -> JarvisConfig:
+    return JarvisConfig.load(DEFAULTS)
+
+
+@pytest.fixture
+async def database(tmp_path: Path):
+    database = Database()
+    await database.open(tmp_path / "jarvis.db")
+    yield database
+    await database.close()
+
+
+@pytest.fixture
+def turns(database: Database) -> TurnLog:
+    return TurnLog(database, FakeEmbedder())
+
+
+@pytest.fixture
+def conversations(database: Database) -> ConversationStore:
+    return ConversationStore(database)
+
+
+@pytest.fixture
+def heartbeats(database: Database) -> HeartbeatLog:
+    return HeartbeatLog(database)
+
+
+@pytest.fixture
+def repository(database: Database, config: JarvisConfig) -> MemoryRepository:
+    return MemoryRepository(database, FakeEmbedder(), config.memory)
+
+
+@pytest.fixture
+def time_sense(
+    turns: TurnLog, conversations: ConversationStore, heartbeats: HeartbeatLog
+) -> TimeSense:
+    return TimeSense(turns, conversations, heartbeats, "Europe/Berlin", "Denis")

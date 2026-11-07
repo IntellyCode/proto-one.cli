@@ -1,0 +1,153 @@
+from pathlib import Path
+
+import pytest
+
+from jarvis.config import JarvisConfig
+from jarvis.contracts import (
+    Correction,
+    FinalTranscript,
+    PlaybackCut,
+    PresenceRollup,
+    SpokenResult,
+    TurnRecorded,
+)
+from jarvis.lexicon import lexicon_curator
+from jarvis.turns.conversation_clock import ConversationClock
+from jarvis.turns.turn_recorder import TurnRecorder
+from tests.turns.fakes import (
+    FakeConversationStore,
+    FakeTurnLog,
+    RecordingBus,
+    VirtualClock,
+    tokens,
+    words,
+)
+
+TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
+REPLY_FIELDS = {"bridge_source": "none", "bridge_text": None, "task_id": None}
+
+
+def recorder(channel="voice") -> tuple[TurnRecorder, FakeTurnLog, RecordingBus, VirtualClock]:
+    time, bus, log = VirtualClock(), RecordingBus(), FakeTurnLog()
+    clock = ConversationClock(TURNS, bus, FakeConversationStore(), log, time.now, time.sleep)
+    return TurnRecorder(log, bus, clock, channel, time.now), log, bus, time
+
+
+def spoken(text: str, first_audio_ts: float | None, finished_ts: float, cut=None) -> SpokenResult:
+    return SpokenResult(
+        utterance_id="U-1",
+        text_spoken=text,
+        first_audio_ts=first_audio_ts,
+        finished_ts=finished_ts,
+        was_stopped=cut is not None,
+        cut=cut,
+    )
+
+
+async def test_voice_user_turn_carries_the_transcript_and_the_rollup_affect():
+    turns, log, bus, time = recorder()
+    turns.rollup = PresenceRollup(
+        ts=0.0,
+        window_start=0.0,
+        present_fraction=1.0,
+        dominant_activity=None,
+        mean_valence=0.4,
+        mean_arousal=0.2,
+        n_frames_with_face=3,
+    )
+    end = time.now()
+    final = FinalTranscript(
+        ts=end,
+        utterance_id="U-1",
+        text="hello there",
+        raw_text="hello there",
+        words=words("hello there", end),
+        tokens=tokens("hello there", end),
+        corrections=[],
+        t_start=end - 1,
+        t_end=end,
+        mean_confidence=0.9,
+    )
+    record = await turns.voice_user("T-1", "confident", final)
+    assert (record.turn_id, record.channel, record.text) == ("T-1", "voice", "hello there")
+    assert (record.end_of_turn_mode, record.stt_mean_confidence) == ("confident", 0.9)
+    assert (record.user_valence, record.user_arousal) == (0.4, 0.2)
+    assert log.records == [record]
+    assert [e.record for e in bus.of(TurnRecorded)] == [record]
+
+
+async def test_a_voice_turn_keeps_what_was_heard_for_the_lexicon_curator():
+    turns, log, _, time = recorder()
+    end = time.now()
+    correction = Correction(
+        raw_span="night",
+        term="Knightian",
+        term_id="L-1",
+        alias_id=None,
+        method="fuzzy",
+        cost=0.2,
+        start_ts=end - 1,
+        end_ts=end - 0.6,
+    )
+    final = FinalTranscript(
+        ts=end,
+        utterance_id="U-7",
+        text="Knightian uncertainty",
+        raw_text="night uncertainty",
+        words=words("night uncertainty", end),
+        tokens=tokens("night uncertainty", end),
+        corrections=[correction],
+        t_start=end - 1,
+        t_end=end,
+        mean_confidence=0.6,
+    )
+    record = await turns.voice_user("T-1", "confident", final)
+    (stored,) = log.records
+    assert (stored.text, stored.raw_text) == ("Knightian uncertainty", "night uncertainty")
+    assert (stored.corrections, stored.utterance_id) == ([correction], "U-7")
+    assert lexicon_curator._raw(record) == "night uncertainty"
+
+
+async def test_reply_joins_the_results_and_measures_latency_from_the_last_word():
+    turns, log, _, time = recorder()
+    now = time.now()
+    results = [spoken("Right.", now + 0.6, now + 1.0), spoken("The plan.", now + 1.0, now + 2.0)]
+    await turns.reply(results, now, now - 0.03, None, **REPLY_FIELDS)
+    (record,) = log.records
+    assert (record.speaker, record.text, record.t_start, record.t_end) == (
+        "assistant",
+        "Right. The plan.",
+        now + 0.6,
+        now + 2.0,
+    )
+    assert record.latency_to_first_audio_ms == pytest.approx(630)
+    assert (record.was_interrupted, record.end_of_turn_mode) == (False, None)
+
+
+async def test_stopped_reply_is_a_barge_in_with_the_fraction_played():
+    turns, log, _, time = recorder("text")
+    now = time.now()
+    cut = PlaybackCut(
+        utterance_id="U-1", clause_text="One two", fraction_played=0.5, spoken_prefix="One"
+    )
+    await turns.reply([spoken("One", now, now + 0.1, cut)], now, None, None, **REPLY_FIELDS)
+    (record,) = log.records
+    assert (record.channel, record.was_interrupted, record.end_of_turn_mode) == (
+        "text",
+        True,
+        "barge_in",
+    )
+    assert (record.interrupted_at_fraction, record.latency_to_first_audio_ms) == (0.5, None)
+
+
+async def test_reply_with_no_words_heard_writes_nothing():
+    turns, log, _, time = recorder()
+    await turns.reply([spoken("", None, time.now())], time.now(), None, "proactive")
+    assert log.records == []
+
+
+async def test_recent_keeps_the_last_two_turns():
+    turns, _, _, time = recorder("text")
+    written = [await turns.text_user(text, time.now()) for text in ["one", "two", "three"]]
+    assert turns.recent == written[1:]
+    assert {t.end_of_turn_mode for t in written} == {"text"}
