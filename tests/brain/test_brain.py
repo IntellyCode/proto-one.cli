@@ -90,4 +90,4 @@ async def test_the_bridge_reads_its_rendered_prompt(config, gateway, memory, tas
     [options] = gateway.opens
     assert options["system_prompt"] == config.paths.data_dir / "run" / "prompts" / "bridge.md"
     text = options["system_prompt"].read_text()
-    assert "the moment\nTheo stops" in text and "{owner}" not in text
+    assert "the moment Theo stops" in text and "{owner}" not in text

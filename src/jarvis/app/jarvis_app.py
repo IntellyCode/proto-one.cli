@@ -70,11 +70,12 @@ type EndJobs = list[tuple[Pending, Callable[[str], Awaitable[Any]]]]
 class JarvisApp:
     """Builds and wires every component, runs the terminal UI and shuts everything down.
 
-    Startup opens the database with the embedder, which migrates it, closes the conversations a
-    previous run left open, starts the shared `Lexicon` and starts `Character.seed` in the
-    background. Voice mode then loads the speech output, Smart Turn and, with the camera, the
-    vision model files in parallel, every load running to its end before the first failure
-    propagates, then opens the responder and bridge sessions, the camera and last the microphone.
+    Startup renders the terminal the moment the database, the lexicon and the components that
+    feed the first frame are ready: the lazy embedder, the brain, the character, Smart Turn and
+    the controller, whose subscription and run loop start before the frame, then the microphone
+    opens. The embedder load, the speech output load, the vision files and start and the brain's
+    sessions run behind that first frame in one gather, every load running to its end before the
+    first failure propagates.
     Text mode runs the same brain with replies written to the terminal by `TextSpeechOutput`,
     without speech input or camera; the bridge routes each typed turn and writes its first line,
     and the narrator counts written text as instant. `vision=True` adds the camera in voice mode
@@ -134,11 +135,12 @@ class JarvisApp:
         run_dir = paths.data_dir / "run"
         prompts = PromptLibrary(paths.config_dir / "prompts", run_dir, config.owner.name)
         bus = EventBus(asyncio.get_running_loop())
-        embedder = await asyncio.to_thread(Embedder, config.memory.embed_model, paths.models_dir)
+        embedder = Embedder(config.memory.embed_model, paths.models_dir)
         memory = MemoryStore(config, bus, embedder)
         started: set[str] = set()
         failed = saved = False
         tasks: list[asyncio.Task[Any]] = []
+        seeding: asyncio.Task[Any] | None = None
         try:
             await memory.open()
             orphans = await memory.conversations.close_orphans(time.time())
@@ -226,22 +228,11 @@ class JarvisApp:
             )
             smart_turn = None
             if self._voice:
-                loads: list[Awaitable[Any]] = [
-                    asyncio.to_thread(
-                        SmartTurnModel,
-                        paths.models_dir / MODEL_FILE,
-                        config.turns.smart_turn_threads,
-                    ),
-                    speech_out.start(),
-                ]
-                if vision is not None:
-                    loads.append(asyncio.to_thread(VisionModelFiles(paths.models_dir).ensure))
-                started.add("speech output")
-                results = await asyncio.gather(*loads, return_exceptions=True)
-                for result in results:
-                    if isinstance(result, BaseException):
-                        raise result
-                smart_turn = results[0]
+                smart_turn = await asyncio.to_thread(
+                    SmartTurnModel,
+                    paths.models_dir / MODEL_FILE,
+                    config.turns.smart_turn_threads,
+                )
             clock = ConversationClock(config.turns, bus, memory.conversations, memory.turns)
             quiet = QuietHours(config.heartbeat.quiet_start, config.heartbeat.quiet_end)
             calibration = paths.data_dir / "turn_calibration.json"
@@ -312,18 +303,33 @@ class JarvisApp:
                 time.time,
                 config.character.weekly_at,
             )
-            started.add("brain")
-            await brain.start()
-            if vision is not None:
-                started.add("vision")
-                await vision.start()
+            tasks.append(asyncio.create_task(controller.run(), name="controller"))
             if speech_in is not None:
                 started.add("speech input")
                 await speech_in.start()
+            started.add("terminal")
+            terminal = asyncio.create_task(ui.run(), name="terminal")
+            loads: list[Awaitable[Any]] = [asyncio.to_thread(embedder.load)]
+            if self._voice:
+                started.add("speech output")
+                loads.append(speech_out.start())
+            if vision is not None:
+                started.add("vision")
+
+                async def start_vision():
+                    await asyncio.to_thread(VisionModelFiles(paths.models_dir).ensure)
+                    await vision.start()
+
+                loads.append(start_vision())
+            started.add("brain")
+            loads.append(brain.start())
+            results = await asyncio.gather(*loads, return_exceptions=True)
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
             background = {
                 "memory": memory.run(),
                 "clock": clock.run(),
-                "controller": controller.run(),
                 "maintenance": runner.run(),
                 "signals": TurnSignalDetector(
                     bus, memory.turns, memory.personality, embedder
@@ -361,10 +367,8 @@ class JarvisApp:
                     config.heartbeat,
                     config.character.appraisal["source_weight"]["heartbeat_read"],
                 ).run()
-            tasks = [asyncio.create_task(run, name=name) for name, run in background.items()]
+            tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
             logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
-            started.add("terminal")
-            terminal = asyncio.create_task(ui.run(), name="terminal")
             done, _ = await asyncio.wait([terminal, *tasks], return_when=asyncio.FIRST_COMPLETED)
             stopped = [task for task in done if task is not terminal]
             for task in stopped:
@@ -381,10 +385,13 @@ class JarvisApp:
                     speech_in.set_muted(True)
                 if "brain" in started:
                     await _attempt("Barge-in", controller.barge_in("key"))
+                if seeding is not None:
                     seeding.cancel()
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(seeding, *tasks, return_exceptions=True)
+                for task in tasks:
+                    task.cancel()
+                cancelled = [t for t in (seeding, *tasks) if t is not None]
+                await asyncio.gather(*cancelled, return_exceptions=True)
+                if "brain" in started:
                     deadline = time.monotonic() + WORKER_GRACE_S
                     while pool.running() and time.monotonic() < deadline:
                         await asyncio.sleep(0.1)

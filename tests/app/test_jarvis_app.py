@@ -63,6 +63,13 @@ def vocabulary(config: JarvisConfig):
     path.write_text(json.dumps({"joint": {"vocabulary": PIECES}}))
 
 
+class AppEmbedder(FakeEmbedder):
+    """`FakeEmbedder` with the app's lazy `load` step."""
+
+    def load(self) -> None:
+        """Matches the app's lazy load; the fake vectors are computed on each call."""
+
+
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     rig = SimpleNamespace(gateway=FakeClaudeGateway(), buses=[], brains=[])
@@ -88,7 +95,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(jarvis_app, "EventBus", RecordingBus)
     monkeypatch.setattr(jarvis_app, "Brain", RecordingBrain)
     monkeypatch.setattr(jarvis_app, "ClaudeGateway", lambda *args: rig.gateway)
-    monkeypatch.setattr(jarvis_app, "Embedder", lambda *args: FakeEmbedder())
+    monkeypatch.setattr(jarvis_app, "Embedder", lambda *args: AppEmbedder())
     return rig
 
 
@@ -440,9 +447,57 @@ async def test_startup_failure_shuts_down_every_started_component(
         app = JarvisApp(bridged(config, vision=vision), "voice", False, vision=True)
         with pytest.raises(RuntimeError, match="camera failed to open"):
             await asyncio.wait_for(app.run(), 10.0)
-    assert stopped == ["brain", "vision", "speech_out", "database"]
+    assert stopped == ["brain", "vision", "speech_in", "speech_out", "database"]
     assert len(rig.gateway.opens) == 2
     assert all(session.closed for session in rig.gateway.sessions)
+
+
+class MicUnavailable(FakeDevice):
+    """Stand-in for speech input whose start raises, as a microphone that fails to open."""
+
+    async def start(self):
+        """Yields once, then raises `RuntimeError`."""
+        await asyncio.sleep(0)
+        raise RuntimeError("mic unavailable")
+
+
+async def test_a_failing_speech_input_start_cancels_controller_and_seed(
+    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    controller_tasks: list[asyncio.Task] = []
+    seeding_tasks: list[asyncio.Task] = []
+
+    class WaitingController:
+        """Stand-in for `TurnController` that records its run task and waits for cancellation."""
+
+        def __init__(self, *args):
+            pass
+
+        async def run(self):
+            controller_tasks.append(asyncio.current_task())
+            await asyncio.Event().wait()
+
+        async def barge_in(self, source: str):
+            """Does nothing."""
+
+    async def seed_until_cancelled(self):
+        seeding_tasks.append(asyncio.current_task())
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: MicUnavailable("speech_in", []))
+    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", []))
+    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(jarvis_app, "TurnController", WaitingController)
+    monkeypatch.setattr(Character, "seed", seed_until_cancelled)
+    rig.gateway.script("responder", [])
+    rig.gateway.script("bridge")
+    output = PlainTextOutput(io.StringIO())
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
+        app = JarvisApp(bridged(config), "voice", False)
+        with pytest.raises(RuntimeError, match="mic unavailable"):
+            await asyncio.wait_for(app.run(), 10.0)
+    assert controller_tasks and controller_tasks[0].cancelled()
+    assert seeding_tasks and seeding_tasks[0].cancelled()
 
 
 async def test_database_open_failure_stops_the_db_thread(
@@ -470,10 +525,6 @@ class SlowEngine(FakeEngine):
         super().load()
 
 
-def failing_smart_turn(*args):
-    raise RuntimeError("Smart Turn failed to load")
-
-
 async def test_failing_parallel_load_waits_for_speech_output_and_closes_it(
     config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ):
@@ -498,20 +549,23 @@ async def test_failing_parallel_load_waits_for_speech_output_and_closes_it(
         lambda device, blocksize: AudioPlayer(device, blocksize, recording_factory(streams)),
     )
     monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped))
-    monkeypatch.setattr(jarvis_app, "VisionService", lambda *args: FakeDevice("vision", stopped))
+    monkeypatch.setattr(jarvis_app, "VisionService", lambda *args: FailingCamera("vision", stopped))
     monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", failing_smart_turn)
+    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
     vision = config.vision.model_copy(update={"enabled": True})
+    rig.gateway.script("responder", [])
+    rig.gateway.script("bridge")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         app = JarvisApp(bridged(config, vision=vision), "voice", False, vision=True)
-        with pytest.raises(RuntimeError, match="Smart Turn failed to load"):
+        with pytest.raises(RuntimeError, match="camera failed to open"):
             await asyncio.wait_for(app.run(), 10.0)
     assert order == ["started", "close"]
     assert [(stream.started, stream.closed) for stream in streams] == [(True, True)]
     jarvis_threads = ("stt", "tts", "vision", "db")
     assert [t.name for t in threading.enumerate() if t.name.startswith(jarvis_threads)] == []
-    assert rig.gateway.opens == []
+    assert len(rig.gateway.opens) == 2
+    assert all(session.closed for session in rig.gateway.sessions)
 
 
 async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch, vision: bool):

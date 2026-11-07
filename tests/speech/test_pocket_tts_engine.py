@@ -2,11 +2,11 @@ import threading
 import time
 
 import numpy as np
+import pocket_tts
 import pytest
 import torch
 from loguru import logger
 
-from jarvis.speech import pocket_tts_engine
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 
 SENTENCE = "Let me check your calendar and get back to you in a moment."
@@ -30,7 +30,7 @@ class FakeModel:
 
 def test_synthesize_passes_frames_after_eos_to_the_model(monkeypatch):
     model = FakeModel()
-    monkeypatch.setattr(pocket_tts_engine.TTSModel, "load_model", lambda: model)
+    monkeypatch.setattr(pocket_tts.TTSModel, "load_model", lambda: model)
     engine = PocketTtsEngine("stuart_bell", 2)
     engine.load()
     stop = threading.Event()

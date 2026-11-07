@@ -47,6 +47,7 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
             {"allow_patterns": ["smart-turn-v3.2-cpu.onnx"], "local_dir": models},
         ),
         ("Embedder", "nomic-ai/nomic-embed-text-v1.5", models),
+        ("load",),
         ("PocketTtsEngine", "stuart_bell", 2),
         ("load",),
         ("VisionModelFiles", models),

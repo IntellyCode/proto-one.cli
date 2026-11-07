@@ -171,7 +171,7 @@ EXPECTED = {
         "min_words": 4,
         "restart_every_s": 1.0,
         "cover_slack": 3,
-        "take_deadline_s": 1.0,
+        "take_deadline_s": 1.6,
         "max_words": 14,
         "social_max_words": 15,
         "recycle_after": 25,

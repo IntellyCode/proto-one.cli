@@ -45,11 +45,13 @@ class SpeechOutput:
         self._cuts: dict[str, PlaybackCut] = {}
         self._feeds: set[asyncio.Task[None]] = set()
         self._player: AudioPlayer | None = None
+        self._ready = asyncio.Event()
 
     async def start(self) -> None:
         """Loads the engine and the clip bank on the tts thread, then opens the output stream."""
         await asyncio.get_running_loop().run_in_executor(self._executor, self._load)
         self._player = AudioPlayer(self._config.output_device, self._config.blocksize)
+        self._ready.set()
 
     async def close(self) -> None:
         """Stops playback, waits for the tts thread to finish and closes the output stream.
@@ -82,6 +84,7 @@ class SpeechOutput:
         Returns:
             The spoken text, the time of the first audio block and the cut when stopped.
         """
+        await self._ready.wait()
         stop = self._stop_event
         self._open(utterance_id)
         feed = asyncio.create_task(self._feed(chunks, lane, utterance_id, stop))
@@ -91,6 +94,7 @@ class SpeechOutput:
 
     async def play_clip(self, name: str, utterance_id: str) -> SpokenResult:
         """Plays the named clip-bank clip on the bridge lane and returns what was spoken."""
+        await self._ready.wait()
         stop = self._stop_event
         samples = self._clips.samples(name)
         self._open(utterance_id)
@@ -128,10 +132,12 @@ class SpeechOutput:
 
     def is_playing(self) -> bool:
         """Returns whether a clause is playing or waiting in either lane."""
-        return self._player.active()
+        return self._player is not None and self._player.active()
 
     def current_clause_text(self) -> str | None:
         """Returns the text of the clause being played, or None between clauses."""
+        if self._player is None:
+            return None
         for clause_id, fraction in self._player.progress().items():
             if 0.0 < fraction < 1.0:
                 utterance_id, index = self._clauses[clause_id]

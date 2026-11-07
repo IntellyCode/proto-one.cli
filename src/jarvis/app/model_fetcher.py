@@ -39,7 +39,7 @@ class ModelFetcher:
                         SMART_TURN_REPO, allow_patterns=[MODEL_FILE], local_dir=models_dir
                     )
                 case "embedder":
-                    Embedder(self._config.memory.embed_model, models_dir)
+                    Embedder(self._config.memory.embed_model, models_dir).load()
                 case "pocket-tts":
                     PocketTtsEngine(
                         self._config.tts.voice, self._config.tts.frames_after_eos

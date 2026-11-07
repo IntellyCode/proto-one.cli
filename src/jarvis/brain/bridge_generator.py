@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from loguru import logger
+from rapidfuzz.distance import Levenshtein
 
 from jarvis.brain.bridge_validator import BridgeValidator
 from jarvis.brain.floor_line import FloorLine
@@ -43,12 +44,11 @@ class BridgeGenerator:
     query while another spare opens. A prefetch that fails is logged once and discarded.
 
     `take(snapshot)` hands out the line for the owner's final words in `snapshot`: the prepared
-    line when the words it was phrased from hold the final words, up to their last
-    `cover_slack` but at most a quarter of them for a floor-taking line and all of them for a
-    social reply, else the running prefetch when
-    it does once it finishes, else the line of a fresh query on the final words; past
-    `take_deadline_s` the turn goes on without a line. A missing or rejected line is logged at
-    WARNING.
+    line when the words it was phrased from differ from the final words by at most `cover_slack`
+    word edits, capped at a quarter of the final words for a floor-taking line and at zero for a
+    social reply, else the running prefetch when it does once it finishes, else the line of a
+    fresh query on the final words; past `take_deadline_s` the turn goes on without a line. A
+    missing or rejected line is logged at WARNING.
     `answered(line)` tells whether a taken line is the whole social reply.
     """
 
@@ -70,6 +70,7 @@ class BridgeGenerator:
         self._cwd = cwd
         self._owner = owner
         self._session: SdkSession | None = None
+        self._opening: asyncio.Task[SdkSession] | None = None
         self._spare: asyncio.Task[SdkSession] | None = None
         self._retiring: asyncio.Task[None] | None = None
         self._task: asyncio.Task[None] | None = None
@@ -83,8 +84,19 @@ class BridgeGenerator:
 
     async def start(self):
         """Opens the bridge session."""
-        self._cwd.mkdir(parents=True, exist_ok=True)
-        self._session = await self._open()
+        await self._connected()
+
+    async def _connected(self) -> SdkSession:
+        """Returns the bridge session, opening it on first use with one in-flight open."""
+        if self._session is None:
+            self._cwd.mkdir(parents=True, exist_ok=True)
+            if self._opening is None:
+                self._opening = asyncio.create_task(self._open())
+            try:
+                self._session = await self._opening
+            finally:
+                self._opening = None
+        return self._session
 
     async def close(self):
         """Cancels a running prefetch and closes every session it owns, logging each failure."""
@@ -92,6 +104,15 @@ class BridgeGenerator:
             await self.cancel()
         except Exception:
             logger.exception("Bridge prefetch cancel failed")
+        if self._opening is not None:
+            opening, self._opening = self._opening, None
+            opening.cancel()
+            try:
+                await opening
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("Bridge opening session failed")
         if self._spare is not None:
             spare, self._spare = self._spare, None
             try:
@@ -108,7 +129,18 @@ class BridgeGenerator:
                 logger.exception("Bridge session close failed")
 
     def prefetch(self, snapshot: BridgeSnapshot):
-        """Starts preparing the line for `snapshot` once the running prefetch ends."""
+        """Starts preparing the line for `snapshot` once the running prefetch ends.
+
+        A prefetch holds while the running query's words already cover the offered words within
+        the edit slack.
+        """
+        offered = _words(snapshot.partial_text)
+        if (
+            self._task is not None
+            and not self._task.done()
+            and _covers(self._asked, offered, self._slack(offered))
+        ):
+            return
         self._start(snapshot, False)
 
     async def take(self, snapshot: BridgeSnapshot) -> str | None:
@@ -201,8 +233,9 @@ class BridgeGenerator:
             logger.exception("Bridge prefetch failed")
 
     async def _query(self, snapshot: BridgeSnapshot, serial: int, cut: bool, note: str | None):
+        session = await self._connected()
         if cut and self._lock.locked():
-            await self._session.interrupt()
+            await session.interrupt()
         async with self._lock:
             if serial != self._serial or serial <= self._dropped:
                 return
@@ -213,11 +246,12 @@ class BridgeGenerator:
                 else:
                     stale, self._session, self._queries = self._session, spare.result(), 0
                     self._retiring = asyncio.create_task(_retire(stale))
+            session = self._session
             logger.debug("Bridge query on {} words", len(snapshot.partial_text.split()))
             prompt = _render(snapshot, await self._voice(), self._owner, note)
             parts = [
                 message.text
-                async for message in self._session.ask(prompt)
+                async for message in session.ask(prompt)
                 if isinstance(message, TextDelta)
             ]
             self._queries += 1
@@ -269,11 +303,7 @@ def _words(text: str) -> list[str]:
 
 
 def _covers(asked: list[str], heard: list[str], slack: int) -> bool:
-    shared = next(
-        (i for i, (a, b) in enumerate(zip(asked, heard, strict=False)) if a != b),
-        min(len(asked), len(heard)),
-    )
-    return len(heard) - shared <= slack
+    return Levenshtein.distance(asked, heard, score_cutoff=slack) <= slack
 
 
 def _render(snapshot: BridgeSnapshot, voice: str, owner: str, note: str | None) -> str:

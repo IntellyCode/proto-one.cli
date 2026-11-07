@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 from loguru import logger
-from sklearn.linear_model import LogisticRegression
 
 from jarvis.config.eot_config import EotConfig
 from jarvis.contracts import PauseRecord
@@ -53,6 +52,8 @@ class TurnCalibrator:
         return await asyncio.to_thread(self._calibrate, records)
 
     def _calibrate(self, records: list[PauseRecord]) -> CalibrationReport:
+        from sklearn.linear_model import LogisticRegression
+
         eot = self._eot
         samples = [s for r in records if (s := PauseSample.from_record(r)) is not None]
         n_resumed = sum(s.label != "end" for s in samples)

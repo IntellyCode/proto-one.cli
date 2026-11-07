@@ -124,6 +124,19 @@ async def test_a_prepared_line_missing_more_than_the_slack_is_replaced_by_a_fres
     assert '"so what do you think about it"' in session.prompts[1]
 
 
+async def test_a_prepared_line_one_word_edit_away_is_taken_without_a_fresh_query(
+    bridge, gateway
+):
+    gateway.script("bridge", reply())
+    await bridge.start()
+    asked = [f"word{i}" for i in range(132)]
+    heard = asked[:60] + asked[61:]
+    bridge.prefetch(snapshot(" ".join(asked)))
+    await settle()
+    assert await bridge.take(snapshot(" ".join(heard))) == GOOD
+    assert len(gateway.sessions[0].prompts) == 1
+
+
 @pytest.fixture
 async def eager():
     loop = asyncio.get_running_loop()
@@ -245,7 +258,7 @@ async def test_a_lost_line_outside_the_social_lane_is_none(bridge, gateway):
     assert await bridge.lost(snapshot()) is None
 
 
-async def test_a_new_prefetch_waits_for_the_running_one_and_a_superseded_one_is_skipped(
+async def test_a_prefetch_holds_when_the_running_query_covers_the_offered_words(
     bridge, gateway
 ):
     gateway.script("bridge", reply("Right, the first part."), reply())
@@ -258,7 +271,7 @@ async def test_a_new_prefetch_waits_for_the_running_one_and_a_superseded_one_is_
     session = gateway.sessions[0]
     assert session.interrupts == 0
     assert len(session.prompts) == 2
-    assert '"first partial and more"' in session.prompts[1]
+    assert '"first partial and"' in session.prompts[1]
     assert await bridge.take(snapshot("first partial and more")) == GOOD
 
 
@@ -374,6 +387,36 @@ async def test_close_after_a_failed_connect_logs_nothing(bridge, gateway):
     await bridge.close()
     logger.remove(sink)
     assert errors == []
+
+
+async def test_concurrent_prefetches_before_start_share_one_session(bridge, gateway):
+    gateway.script("bridge", reply(), reply())
+    opened = asyncio.Event()
+    release = asyncio.Event()
+    original_open = bridge._open
+
+    async def slow_open():
+        opened.set()
+        await release.wait()
+        return await original_open()
+
+    bridge._open = slow_open
+    bridge.prefetch(snapshot("one two three four five six"))
+    bridge.prefetch(snapshot("six five four three two one"))
+    queries = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+    runner = asyncio.gather(*queries)
+    await opened.wait()
+    release.set()
+    await runner
+
+    assert len(gateway.opens) == 1
+    assert len(gateway.sessions) == 1
+    assert len(gateway.sessions[0].prompts) == 1
+
+    bridge.prefetch(snapshot("now seven eight nine ten words"))
+    await settle()
+    assert len(gateway.opens) == 1
+    assert len(gateway.sessions[0].prompts) == 2
 
 
 async def test_session_recycles_after_25_queries(bridge, gateway):

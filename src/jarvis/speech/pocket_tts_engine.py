@@ -3,7 +3,6 @@ from collections.abc import Iterator
 
 import numpy as np
 from loguru import logger
-from pocket_tts import TTSModel
 
 
 class PocketTtsEngine:
@@ -20,6 +19,8 @@ class PocketTtsEngine:
 
     def load(self) -> None:
         """Loads the default English model and computes the voice state."""
+        from pocket_tts import TTSModel
+
         self._model = TTSModel.load_model()
         self._state = self._model.get_state_for_audio_prompt(self._voice)
         logger.info("Pocket TTS loaded with voice {}", self._voice)
