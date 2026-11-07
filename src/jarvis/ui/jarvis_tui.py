@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import TextIO
 
@@ -86,6 +87,8 @@ KEYS = (
     "esc map ↔ input · ←/→ views when input is empty · enter open · ctrl+t transcript · "
     "ctrl+b brain · ctrl+l ledger · ctrl+d quit"
 )
+MUTE_KEY = " · esc m mute"
+MUTED = "MUTED · "
 
 
 class JarvisTui(App[None]):
@@ -106,6 +109,11 @@ class JarvisTui(App[None]):
     the brain and the ledger. A printable key pressed in a view goes to the input line, and
     opening a block returns focus there.
 
+    With `mute` set, which is voice mode, M pressed in a view toggles Denis's microphone mute
+    and calls `mute` with the new state; the top bar then leads with `MUTED` and the audio ADC
+    and its caption show the muted microphone. M pressed in the input line types, and so does M
+    anywhere without `mute`. Mute is off at launch.
+
     One subscription of `QUEUE_SIZE` events feeds the `BrainReducer`; every event wakes the
     plate's frame timer and every event apart from `VadFrame` redraws the open view and those of
     the captions, the live line and the top bar whose content changed. A poll every `POLL_S`
@@ -122,7 +130,7 @@ class JarvisTui(App[None]):
     Tabs Tab {{ color: {INK_DIM}; padding: 0 1; height: 1; }}
     Tabs Tab.-active {{ color: {WARM}; text-style: bold; }}
     Tabs Underline {{ display: none; }}
-    #status {{ width: 50; color: {INK_DIM}; text-align: right; padding: 0 1; }}
+    #status {{ width: 58; color: {INK_DIM}; text-align: right; padding: 0 1; }}
     #rule {{ height: 1; color: {INK_FAINT}; }}
     ContentSwitcher {{ height: 1fr; }}
     #live {{ height: 1; padding: 0 2; }}
@@ -139,10 +147,19 @@ class JarvisTui(App[None]):
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
+        Binding("m,M", "toggle_mute", show=False, priority=True),
     ]
 
-    def __init__(self, bus: EventBus, config: UiConfig, sources: UiSources, color_system: str):
+    def __init__(
+        self,
+        bus: EventBus,
+        config: UiConfig,
+        sources: UiSources,
+        color_system: str,
+        mute: Callable[[bool], Awaitable[None]] | None = None,
+    ):
         super().__init__(driver_class=TerminalDriver)
+        self._mute = mute
         self.console._color_system = COLOR_SYSTEMS[color_system]
         self.terminal: TextIO = sys.__stderr__
         self.quit_requested = asyncio.Event()
@@ -176,7 +193,7 @@ class JarvisTui(App[None]):
             yield LedgerView(id="ledger")
         yield Static("", id="live")
         yield Input(placeholder="type to Jarvis · empty Enter stops speech", id="input")
-        yield Static(KEYS, id="keys")
+        yield Static(KEYS if self._mute is None else KEYS + MUTE_KEY, id="keys")
 
     def on_mount(self):
         """Focuses the input line, subscribes to the bus and starts the poll."""
@@ -225,6 +242,18 @@ class JarvisTui(App[None]):
             raise SkipAction()
         current = VIEWS.index(self.query_one(ContentSwitcher).current or "brain")
         self.show_view(VIEWS[(current + delta) % len(VIEWS)])
+
+    async def action_toggle_mute(self):
+        """Toggles Denis's microphone mute in voice mode, drawn first; in text mode the key types.
+
+        The binding reaches this action from a view; the input line keeps M for typing.
+        """
+        if self._mute is None:
+            raise SkipAction()
+        self.state.user_muted = not self.state.user_muted
+        self.plate.restyle()
+        self._redraw()
+        await self._mute(self.state.user_muted)
 
     def action_toggle_focus(self):
         """Moves focus between the input line and the current view."""
@@ -303,7 +332,10 @@ class JarvisTui(App[None]):
             self._redraw()
 
     def _redraw(self):
-        self._set("#status", Text(self._status_text()))
+        status = Text(self._status_text())
+        if self.state.user_muted:
+            status.stylize(f"bold {WARM}", 0, len(MUTED) - 3)
+        self._set("#status", status)
         self._set("#live", self._live_text())
         for captions in self.query(DieCaptions):
             captions.redraw()
@@ -320,7 +352,8 @@ class JarvisTui(App[None]):
     def _status_text(self) -> str:
         now = datetime.now().strftime("%a %-d %b %H:%M")
         word = "closing" if self.state.closing else STATE_WORDS[self.state.turn_state]
-        return f"{word} · {now} · ${self.state.spent_today:.2f} today"
+        muted = MUTED if self.state.user_muted else ""
+        return f"{muted}{word} · {now} · ${self.state.spent_today:.2f} today"
 
     def _live_text(self) -> Text:
         state = self.state

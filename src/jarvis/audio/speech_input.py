@@ -28,9 +28,10 @@ PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
 class SpeechInput:
     """Microphone capture, voice activity, utterance segmentation and speech-to-text.
 
-    Every microphone block passes the half-duplex gate first: while `set_muted(True)` holds, or
-    while `playing()` returns true with `voice_barge_in` off, the block is dropped and published as
-    a muted `VadFrame`, and the first dropped block abandons an utterance open at that moment.
+    Every microphone block passes the mute gate first: while the user's `set_user_muted(True)`
+    holds, while the half-duplex `set_muted(True)` holds, or while `playing()` returns true with
+    `voice_barge_in` off, the block is dropped and published as a muted `VadFrame`, and the first
+    dropped block abandons an utterance open at that moment. The two mutes are independent flags.
     Every other block is scored by Silero VAD on the event loop and published as `VadFrame`. A
     speech start opens an utterance with the pre-roll and publishes `SpeechStarted`; a speech stop
     publishes `SpeechStopped` and leaves the utterance open, so resumed speech continues the same
@@ -52,6 +53,7 @@ class SpeechInput:
         self._lexicon = lexicon
         self._playing = playing
         self._muted = False
+        self._user_muted = False
         self._mic = MicStream(config.input_device, self._on_block)
         self._vad = VadModel()
         self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
@@ -76,6 +78,10 @@ class SpeechInput:
     def set_muted(self, muted: bool):
         """Drops microphone blocks before VAD while `muted` is true."""
         self._muted = muted
+
+    def set_user_muted(self, muted: bool):
+        """Drops microphone blocks before VAD while the user's mute `muted` is true."""
+        self._user_muted = muted
 
     def set_barge_in_mode(self, active: bool):
         """Raises the speech-start threshold to `vad_barge_in` while `active` is true."""
@@ -113,7 +119,7 @@ class SpeechInput:
 
     def _process(self, block: np.ndarray, ts: float):
         rms = float(np.sqrt(np.mean(np.square(block))))
-        if self._muted or (self._playing() and not self._config.voice_barge_in):
+        if self._user_muted or self._muted or (self._playing() and not self._config.voice_barge_in):
             if self._buffer.utterance_id is not None:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))

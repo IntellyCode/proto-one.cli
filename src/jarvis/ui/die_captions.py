@@ -174,6 +174,8 @@ def _memory(state: BrainState, now: float) -> Caption:
 
 
 def _ear(state: BrainState, view: TurnView) -> Caption:
+    if state.user_muted:
+        return "muted", INK_DIM, ["ear · microphone muted", "esc m listens again"]
     if state.turn_state == LISTENING or state.turn_state in HOLDING:
         word = "listening" if state.turn_state == LISTENING else "holding"
         heard = " ".join(state.partials.values())

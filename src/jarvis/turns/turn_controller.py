@@ -184,6 +184,21 @@ class TurnController:
         async with self._lock:
             await self._interruption.barge_in(source, self._now())
 
+    async def drop_utterance(self):
+        """Drops the user's utterance and returns to `idle`; does nothing in the other states.
+
+        The utterance's words stay uncommitted and its open pause goes unrecorded.
+        """
+        async with self._lock:
+            state = self._machine.state
+            if state != "user_speaking" and state not in PAUSED:
+                return
+            logger.info("Utterance dropped in {}", state)
+            self._speech_in.abandon()
+            self._guard.clear()
+            self._partial = None
+            self._machine.enter("idle", self._now())
+
     async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome:
         """Evaluates `proposal` through the gate, stores it and returns the outcome.
 

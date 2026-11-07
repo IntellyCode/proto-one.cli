@@ -1,7 +1,7 @@
 import asyncio
 import math
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -46,7 +46,9 @@ IDLE = held()
 
 @asynccontextmanager
 async def running(
-    clause: Callable[[], str | None] = lambda: None, turn: TurnView = IDLE
+    clause: Callable[[], str | None] = lambda: None,
+    turn: TurnView = IDLE,
+    mute: Callable[[bool], Awaitable[None]] | None = None,
 ) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot, Subscription]]:
     bus = EventBus(asyncio.get_running_loop())
     published = bus.subscribe(UserTextSubmitted, StopRequested)
@@ -57,7 +59,7 @@ async def running(
         spent_today=lambda: 0.42,
         clause=clause,
     )
-    app = JarvisTui(bus, CONFIG, sources, "truecolor")
+    app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
         yield bus, app, pilot, published
@@ -262,6 +264,79 @@ async def test_screenshots_of_idle_listening_and_speaking():
     assert {p.name for p in BUILT.glob("soc_die_*.svg")} >= {
         "soc_die_idle.svg", "soc_die_listening.svg", "soc_die_speaking.svg"
     }
+
+
+def status(app: JarvisTui) -> str:
+    return str(app.query_one("#status", Static).render())
+
+
+async def test_m_toggles_the_mute_from_every_view_in_voice_mode():
+    calls: list[bool] = []
+
+    async def mute(muted: bool):
+        calls.append(muted)
+
+    async with running(mute=mute) as (_, app, pilot, _):
+        field = app.query_one(Input)
+        assert not app.state.user_muted and not status(app).startswith("MUTED")
+        assert "esc m mute" in str(app.query_one("#keys", Static).render())
+        for view in VIEWS:
+            app.show_view(view)
+            field.focus()
+            await pilot.press("escape", "m")
+            await pilot.pause()
+            assert app.focused is not field
+            assert app.state.user_muted == (len(calls) % 2 == 1)
+            assert status(app).startswith("MUTED") == app.state.user_muted
+        assert calls == [True, False] * 3 + [True]
+        assert field.value == ""
+
+
+async def test_m_types_in_the_focused_input_line_in_voice_mode():
+    calls: list[bool] = []
+
+    async def mute(muted: bool):
+        calls.append(muted)
+
+    async with running(mute=mute) as (_, app, pilot, _):
+        await pilot.press("m", "M")
+        await pilot.pause()
+        assert app.query_one(Input).value == "mM"
+        assert calls == [] and not app.state.user_muted
+
+
+async def test_m_types_in_text_mode():
+    async with running() as (_, app, pilot, _):
+        await pilot.press("m")
+        await pilot.pause()
+        assert app.query_one(Input).value == "m"
+        assert not app.state.user_muted and not status(app).startswith("MUTED")
+        assert "mute" not in str(app.query_one("#keys", Static).render())
+
+
+async def test_screenshots_of_the_muted_ear_while_idle_and_on_the_transcript():
+    BUILT.mkdir(parents=True, exist_ok=True)
+
+    async def mute(muted: bool):
+        pass
+
+    async with running(mute=mute) as (bus, app, pilot, _):
+        for k in range(40):
+            bus.publish(VadFrame(ts=TS, prob=0.0, rms=0.02 + 0.001 * k, muted=True))
+        await pilot.press("escape", "m")
+        await pilot.pause(0.4)
+        brain = Path(app.save_screenshot(filename="muted_brain.svg", path=str(BUILT)))
+        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_speaking"))
+        await pilot.pause(0.2)
+        cell_fn = app.plate.geometry().cell_fn
+        assert not [cell for cell in app.plate._overlay if cell_fn[cell[0]][cell[1]] == "ear"]
+        await pilot.press("ctrl+t")
+        await pilot.pause(0.2)
+        pane = Path(app.save_screenshot(filename="muted_transcript.svg", path=str(BUILT)))
+    plain = brain.read_text().replace("&#160;", " ")
+    assert "MUTED" in plain and plain.count("ADC") == plain.count("AUDIO ADC")
+    assert "microphone muted" in plain
+    assert "MUTED" in pane.read_text()
 
 
 async def lag_p99(bus: EventBus) -> float:

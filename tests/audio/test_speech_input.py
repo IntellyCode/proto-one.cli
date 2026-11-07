@@ -327,6 +327,46 @@ async def test_muting_abandons_the_open_utterance(setup):
     assert len(speech.recent_audio(8.0)) == 0
 
 
+async def test_user_mute_drops_blocks_before_vad_and_unmute_listens_at_once(setup):
+    speech, events = setup
+    feed = Feeder()
+    speech.set_user_muted(True)
+    await feed(tone(0.9), tone(0.9), tone(0.9))
+    queued = await events.drain()
+    assert [(e.prob, e.muted) for e in queued] == [(0.0, True)] * 3
+    assert FakeTranscriber.last.began == []
+    speech.set_user_muted(False)
+    await feed(tone(0.9), tone(0.9))
+    assert len(edges(await events.drain())) == 1
+
+
+async def test_user_mute_abandons_the_open_utterance(setup):
+    speech, events = setup
+    feed = Feeder()
+    await feed(tone(0.9), tone(0.9))
+    speech.set_user_muted(True)
+    await feed(tone(0.9))
+    assert FakeTranscriber.last.abandoned == 1
+    assert len(speech.recent_audio(8.0)) == 0
+    await events.drain()
+    await feed(tone(0.9), tone(0.9))
+    assert edges(await events.drain()) == []
+
+
+async def test_half_duplex_mute_holds_after_user_unmute(setup):
+    speech, events = setup
+    feed = Feeder()
+    speech.set_muted(True)
+    speech.set_user_muted(True)
+    speech.set_user_muted(False)
+    await feed(tone(0.9), tone(0.9))
+    queued = await events.drain()
+    assert [(e.prob, e.muted) for e in queued] == [(0.0, True)] * 2
+    speech.set_muted(False)
+    await feed(tone(0.9), tone(0.9))
+    assert len(edges(await events.drain())) == 1
+
+
 async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)

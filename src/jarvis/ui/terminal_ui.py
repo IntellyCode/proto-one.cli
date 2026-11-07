@@ -4,7 +4,7 @@ import os
 import platform
 import sys
 import termios
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, TextIO
@@ -36,10 +36,18 @@ class TerminalUI:
     `RESET`, the terminal mode saved at the start returns, and so does descriptor 2. The line
     UI runs with descriptor 2 on `native_log` too, returned to the terminal when its run ends
     on any path, and renders its status line from `sources`. `write` shows one clause of
-    Jarvis's speech in the active UI.
+    Jarvis's speech in the active UI. `mute`, set in voice mode, is the brain view's microphone
+    mute.
     """
 
-    def __init__(self, bus: EventBus, config: UiConfig, sources: UiSources, native_log: Path):
+    def __init__(
+        self,
+        bus: EventBus,
+        config: UiConfig,
+        sources: UiSources,
+        native_log: Path,
+        mute: Callable[[bool], Awaitable[None]] | None = None,
+    ):
         self._native_log = native_log
         self._stack = ExitStack()
         self._app_run: asyncio.Task[Any] | None = None
@@ -48,7 +56,9 @@ class TerminalUI:
         self._restored = False
         self._view: JarvisTui | LineUI
         if config.mode == "plate" and sys.stdout.isatty():
-            self._view = JarvisTui(bus, config, sources, _color_system(config.color_system))
+            self._view = JarvisTui(
+                bus, config, sources, _color_system(config.color_system), mute
+            )
         else:
             status = StatusLine()
             self._view = LineUI(

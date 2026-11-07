@@ -381,6 +381,31 @@ async def test_playback_200_ms_after_the_commit_censors_the_pause(make):
     assert (pause.outcome, pause.censored) == ("committed", True)
 
 
+async def test_dropping_mid_sentence_returns_to_idle_without_a_commit(make):
+    rig = await make()
+    rig.start_speech()
+    await rig.time.advance(0.5)
+    rig.partial("so what did Knight", rig.time.now())
+    await rig.controller.drop_utterance()
+    await rig.time.advance(3.0)
+    assert rig.states() == ["user_speaking", "idle"]
+    assert rig.speech_in.abandons == 1
+    assert rig.turns.records == [] and rig.pauses.records == []
+
+
+async def test_dropping_during_a_pause_returns_to_idle_without_a_commit(make):
+    rig = await make()
+    rig.smart_turn.p = 0.96
+    await rig.speak("I would like to know the answers and")
+    await rig.time.advance(1.0)
+    assert rig.controller.state == "user_thinking"
+    await rig.controller.drop_utterance()
+    await rig.time.advance(3.0)
+    assert rig.states() == ["user_speaking", "user_paused", "user_thinking", "idle"]
+    assert rig.turns.records == [] and rig.pauses.records == []
+    assert rig.speech_out.said == []
+
+
 async def test_trailing_conjunction_holds_to_t_hold_and_commits_as_hold_expired(make):
     rig = await make()
     rig.smart_turn.p = 0.96

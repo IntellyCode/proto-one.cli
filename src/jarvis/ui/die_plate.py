@@ -15,7 +15,7 @@ from textual.widget import Widget
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
 from jarvis.ui.die_part import PARTS
-from jarvis.ui.palette import BG, BRASS, INK, STEEL, WARM
+from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 
 LISTENING = "user_speaking"
 HOLDING = frozenset({"user_paused", "user_thinking"})
@@ -29,6 +29,8 @@ VOICE_BAND = 3
 STYLES = {color: Style(color=color, bgcolor=BG) for color in PRIORITY}
 LABEL = Style(color=WARM, bgcolor=BG, bold=True)
 LABEL_SELECTED = Style(color=BG, bgcolor=WARM, bold=True)
+LABEL_MUTED = Style(color=INK_DIM, bgcolor=BG, bold=True)
+MUTED = "MUTED"
 MOVES = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 
 type Put = Callable[[int, int, str], None]
@@ -41,7 +43,8 @@ class DiePlate(Widget, can_focus=True):
     the active functions and refreshes the rows they touch. Events only change the state and
     call `wake`; the timer pauses itself once nothing animates or while the plate is hidden.
     While Denis speaks the audio ADC draws his level as a waveform and while the floor is held
-    a drifting stipple; while Jarvis
+    a drifting stipple; while Denis has muted the microphone it is drawn faint, named `MUTED`
+    and carries no overlay; while Jarvis
     speaks the audio DAC carries moving bands, brass on the bridge lane and steel on the answer
     lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per
     running worker, the system cache lights one star field per recall, the clock PLL beats on a
@@ -152,11 +155,25 @@ class DiePlate(Widget, can_focus=True):
             return self._static[y]
         return self._strip(geometry, y)
 
+    def restyle(self):
+        """Redraws the engraving for the current state and wakes the frame timer."""
+        self._static = {}
+        self.refresh()
+        self.wake()
+
     def _strip(self, geometry: DieGeometry, y: int) -> Strip:
         labels = geometry.labels.get(y, {})
         bits_row, colors_row = geometry.bits[y], geometry.colors[y]
+        muted = self.state.user_muted
+        ear_col, ear_row = geometry.anchor["ear"]
+        start = ear_col - len(MUTED) // 2
+        muted_label = dict(enumerate(MUTED, start)) if muted and y == ear_row else {}
         segments: list[Segment] = []
         for col in range(geometry.cols):
+            ear = muted and geometry.cell_fn[y][col] == "ear"
+            if ear and col in muted_label:
+                segments.append(Segment(muted_label[col], LABEL_MUTED))
+                continue
             label = labels.get(col)
             if label is not None:
                 char, i = label
@@ -168,6 +185,8 @@ class DiePlate(Widget, can_focus=True):
             if overlay is not None:
                 bits = overlay[0] | (bits if color == INK else 0)
                 color = overlay[1]
+            if ear:
+                color = INK_FAINT
             segments.append(Segment(chr(0x2800 + bits) if bits else " ", STYLES[color]))
         return Strip(Segment.simplify(segments), geometry.cols)
 
@@ -218,6 +237,8 @@ class DiePlate(Widget, can_focus=True):
         for i, part in enumerate(PARTS):
             interior = geometry.interior[i]
             match part.function:
+                case "ear" if state.user_muted:
+                    pass
                 case "ear" if state.turn_state == LISTENING:
                     _waveform(part.rect, interior, state.wave, put)
                 case "ear" if state.turn_state in HOLDING:

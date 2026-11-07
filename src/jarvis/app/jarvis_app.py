@@ -193,6 +193,12 @@ class JarvisApp:
                 config,
                 time.time,
             )
+
+            async def mute(muted: bool):
+                speech_in.set_user_muted(muted)
+                if muted:
+                    await controller.drop_utterance()
+
             ui = TerminalUI(
                 bus,
                 config.ui,
@@ -204,6 +210,7 @@ class JarvisApp:
                     clause=lambda: speech_out.current_clause_text(),
                 ),
                 paths.data_dir / "logs" / "native.log",
+                mute if self._voice else None,
             )
             speech_out = (
                 SpeechOutput(config.tts, config.bridge)
