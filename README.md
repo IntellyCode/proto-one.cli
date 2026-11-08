@@ -26,7 +26,7 @@ state in `data/`.
 ## Install
 
 ```
-git clone <url> jarvis
+git clone https://github.com/IntellyCode/jarvis jarvis
 cd jarvis
 uv sync
 uv run jarvis fetch-models
