@@ -7,10 +7,12 @@ import pytest
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.lexicon_config import LexiconConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.lexicon.ordinary_words import VOCABULARY, OrdinaryWords
 from jarvis.memory import MemoryStore
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.wiki import WikiReader
+from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 
@@ -34,8 +36,10 @@ def wiki_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def config(tmp_path: Path, models_dir: Path, wiki_dir: Path) -> JarvisConfig:
-    config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+def config(
+    base_config: JarvisConfig, tmp_path: Path, models_dir: Path, wiki_dir: Path
+) -> JarvisConfig:
+    config = base_config
     paths = config.paths.model_copy(
         update={
             "data_dir": tmp_path / "data",
@@ -51,6 +55,11 @@ def config(tmp_path: Path, models_dir: Path, wiki_dir: Path) -> JarvisConfig:
 @pytest.fixture
 def lexicon_config(config: JarvisConfig) -> LexiconConfig:
     return config.lexicon
+
+
+@pytest.fixture
+def words(config: JarvisConfig) -> WordsConfig:
+    return config.words
 
 
 @pytest.fixture(scope="session")
@@ -72,9 +81,15 @@ async def bus() -> EventBus:
 
 
 @pytest.fixture
-async def store(config: JarvisConfig, bus: EventBus):
+async def store(
+    config: JarvisConfig,
+    bus: EventBus,
+    migrated_database: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
     store = MemoryStore(config, bus, FakeEmbedder())
-    await store.open()
+    with preopened(migrated_database, config.paths.data_dir / "jarvis.db", monkeypatch):
+        await store.open()
     yield store
     await store.close()
 

@@ -39,18 +39,20 @@ class LexiconCurator:
     keeps a decision only when its span is a run of words of the turn's heard text,
     `AliasGuard` passes it, and its `meant` spells a stored term, a phrase the owner typed, or a
     phrase of Jarvis's answer that holds a stored term (stored as source `cited`); the curator
-    never invents a spelling. A mishearing into an ordinary word reaches the lexicon only as a
-    phrase alias bound to its context ("night uncertainty" for "Knightian uncertainty").
+    never invents a spelling. A typed turn spelling `meant` after the mishearing in the same
+    conversation counts as `owner_corrected`. A mishearing into an ordinary word reaches the
+    lexicon only as a phrase alias bound to its context ("night uncertainty" for "Knightian
+    uncertainty").
 
     An alias starts as `candidate` and turns `active` once its evidence comes from
     `accept_conversations` distinct conversations at `accept_confidence` or more, one more
     conversation for a phrase made only of ordinary words, or at once on an `owner_corrected`
-    signal. An undo of an alias counts against it and `retire_undos` undos retire it; undos of a
-    fuzzy correction count on the span's alias row, which `retire_undos` undos block, so the span
-    is protected from then on. A known term with a word outside the ordinary set turns `active`
-    when the owner says it or an alias of it is accepted, while fewer than `max_active` terms are
-    active. Every change is a `lexicon_revisions` row; terms, aliases, revisions, hit counts and
-    the watermark commit in one pass.
+    or `owner_repeated` signal. An undo of an alias counts against it and `retire_undos` undos
+    retire it; undos of a fuzzy correction count on the span's alias row, which `retire_undos`
+    undos block, so the span is protected from then on. A known term with a word outside the
+    ordinary set turns `active` when the owner says it or an alias of it is accepted, while fewer
+    than `max_active` terms are active. Every change is a `lexicon_revisions` row; terms, aliases,
+    revisions, hit counts and the watermark commit in one pass.
     """
 
     def __init__(
@@ -92,11 +94,11 @@ class LexiconCurator:
             run_id = new_id("R")
             decisions = await self._ask(contexts, run_id)
             typed = await self.typed_spans()
-            by_turn = {turn.turn_id: (turn, answer) for turn, answer, _ in contexts}
+            by_turn = {turn.turn_id: (turn, answer, later) for turn, answer, later in contexts}
             for decision in decisions:
                 if decision.turn_id in by_turn:
-                    turn, answer = by_turn[decision.turn_id]
-                    self._decide(decision, turn, answer, typed, run_id)
+                    turn, answer, later = by_turn[decision.turn_id]
+                    self._decide(decision, turn, answer, later, typed, run_id)
             hits = [self._hits(turn) for turn, _, _ in contexts]
             watermark = max(turn.t_start for turn, _, _ in contexts)
             await self._commit(hits, {THROUGH: str(watermark)})
@@ -162,21 +164,15 @@ class LexiconCurator:
         return contexts
 
     async def _ask(self, contexts: list[Context], run_id: str) -> list[CurationDecision]:
-        self._cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, _ = await self._gateway.ask_once(
             "sleep_light",
-            "low",
-            run_id,
-            system_prompt=self._prompts.file("lexicon_curate"),
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._config.curate_budget_usd,
-            stateless=True,
+            self._prompt(contexts),
+            self._prompts.file("lexicon_curate"),
+            self._cwd,
+            self._config.curate_budget_usd,
+            effort="low",
+            job_id=run_id,
         )
-        try:
-            text, _ = await session.text(self._prompt(contexts))
-        finally:
-            await session.close()
         return JsonReply.parse(text, CurationBatch).decisions
 
     def _prompt(self, contexts: list[Context]) -> str:
@@ -211,6 +207,7 @@ class LexiconCurator:
         decision: CurationDecision,
         turn: TurnRecord,
         answer: TurnRecord,
+        later: list[TurnRecord],
         typed: set[str],
         run_id: str | None,
     ):
@@ -247,7 +244,18 @@ class LexiconCurator:
         if (reason := self._guard.refuses(span, term, typed)) is not None:
             logger.info("Lexicon alias {!r} for {} refused: {}", span, term.term, reason)
             return
+        if self._typed_after(meant, later):
+            evidence = {**evidence, "signal": "owner_corrected"}
         self._support(span, term, evidence, "curator", run_id, decision.reason)
+
+    def _typed_after(self, meant: str, later: list[TurnRecord]) -> bool:
+        """Returns whether a typed turn among `later` spells `meant`."""
+        key = PhoneticKey.spelling(meant)
+        size = self._config.alias_max_words
+        return any(
+            other.channel == "text" and key in PhoneticKey.windows(other.text, size)
+            for other in later
+        )
 
     def _cited(self, meant: str, answer: TurnRecord) -> bool:
         size = self._config.alias_max_words
@@ -308,7 +316,7 @@ class LexiconCurator:
         self._put_alias(alias)
         self._revise(alias.alias_id, op, author, reason, [evidence], evidence["confidence"], run_id)
         if alias.state != "active" and (
-            evidence["signal"] == "owner_corrected" or len(strong) >= needed
+            evidence["signal"] in ("owner_corrected", "owner_repeated") or len(strong) >= needed
         ):
             self._put_alias(
                 alias.model_copy(

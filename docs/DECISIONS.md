@@ -949,7 +949,7 @@ interface throughout.
 
 **Decision:** Which model holds the conversation and how fast speech coexists with deep reasoning.
 
-**Chosen option:** Opus at medium effort is the conversational mind and holds the conversation history, with its thinking streamed as summaries. It launches workers through its tools with effort low, medium or high chosen per task. Haiku narrates Opus's thinking in short spoken asides while Opus thinks, falls silent when the answer starts, and stays quiet on turns without thinking. Where it works with one shared history, a quick lane lets Haiku answer greetings and short social turns directly; otherwise every turn goes to Opus. The System 1 decision port waits; today's rules stay.
+**Chosen option:** Opus at medium effort is the conversational mind and holds the conversation history, with its thinking streamed as summaries. It launches workers through its tools with effort low, medium or high chosen per task. Haiku narrates Opus's thinking in short spoken asides while Opus thinks, falls silent when the answer starts, and stays quiet on turns without thinking. A quick lane lets Haiku speak the first line of greetings and short social turns at once; the mind reads every turn, adds nothing when the line is the whole reply, calls a tool when the turn needs an action, and speaks the rest after it. The System 1 decision port waits; today's rules stay.
 
 **Alternatives considered:**
 1. Haiku as the conversational mind with Opus only in workers (the round 1 and 2 design).
@@ -1048,3 +1048,325 @@ interface throughout.
 **Reason:** Denis: a new conversation is new; past ones return only when the topic calls for them.
 
 **Status:** decided by Denis
+
+---
+
+## D-048 One listening gate, awake by name
+
+**Date:** 2026-11-08
+
+**Decision:** Where the microphone's listening state lives and how it closes and opens.
+
+**Chosen option:** One `Listening` object holds the gate and its reason. It closes `listen.idle_s` seconds after the last user turn's end, at the owner's M key, or at the assistant record of a reply that called the `mute` tool; the idle close waits for the reply record while a lane plays. The microphone keeps running while the gate is closed: blocks pass Silero and the `wake_window_s` ring of `UtteranceBuffer`, the shared Parakeet stream feeds `NameGate`, and a phonetic hit reopens one utterance from the start of the sentence carrying the name and publishes `NameHeard`. That sentence becomes the first turn. Half-duplex gating keeps priority over the wake path. Text mode keeps its typed-only path.
+
+**Alternatives considered:**
+1. Stop the microphone and the transcriber while muted.
+2. Keep the typed-only mute flag in `SpeechInput` and the display copy in the interface.
+
+**Reason:** The design contract in `research/notes/design_sentinel.md`; the owner's name is the one way back without a key.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-049 The muted path transcribes speech segments with Parakeet
+
+**Date:** 2026-11-08
+
+**Decision:** Which name-spotting path runs while the listening gate is closed, and its measured cost.
+
+**Chosen option:** Silero VAD segments the muted microphone, each segment runs through the shared streaming Parakeet instance, and its partials feed `NameGate`; the transcriber feeds while the segment is speaking. Measured on this M1 Pro with real Parakeet on recorded 10 s speech: 48.8 % of one core on nearly continuous speech (9.65 s speech, 2 segments, 0.37 % VAD, 0.21 generations per speech second), 57.4 % for a single generation over the same sample, and 31.6 % on pause-rich audio (7.82 s speech, 3 segments, 0.36 % VAD, 0.38 generations per speech second). The path ships because it reuses the loaded Parakeet instance, adds no weights, and delivers the name as a partial in about 1.0 s, which the sentence-trim path in D-048 is built around.
+
+**Alternatives considered:**
+1. Two-stage keyword spotter: an openWakeWord-class KWS always on at about 2-5 % of one core, followed by one Parakeet batch pass over 3 s around a hit to confirm and trim the sentence. The cost falls to a few percent; the accuracy ceiling becomes KWS recall on the owner's voice and on video audio, which is unmeasured, and the false-accept threshold asks for tuning.
+2. Feed the whole muted stream through Parakeet continuously: 56.4-57.4 % of one core on the measured samples, the costliest form.
+
+**Reason:** The owner's condition that the muted path transcribes speech alone; the segment-gated Parakeet path keeps the cost at roughly half a core on continuous speech and a third on pause-rich audio, and it ships this cycle with the loaded model. The keyword spotter waits for measured recall and false accepts, recorded as item 26 of `docs/BACKLOG.md`.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-050 Quiet hours run from 22:00 to 06:00
+
+**Date:** 2026-11-08
+
+**Decision:** The default quiet window in which the heartbeat holds every tick.
+
+**Chosen option:** `quiet_start: "22:00"` and `quiet_end: "06:00"` in `config/jarvis.yaml`, with the config test and the admission-policy test following.
+
+**Reason:** Denis set the window for this cycle.
+
+**Status:** decided by Denis
+
+---
+
+## D-051 An owner's repeat activates a lexicon alias at once
+
+**Date:** 2026-11-08
+
+**Decision:** The evidence an alias needs before it corrects speech.
+
+**Chosen option:** A correction the owner repeats in the same conversation activates the alias immediately; a typed spelling after a mishearing counts as `owner_corrected` and activates it as well; every other path keeps `accept_conversations` two, and three for a phrase made only of ordinary words.
+
+**Alternatives considered:**
+1. Keep the two-conversation floor for every signal: two Knightian candidates have one conversation each, which is why the dictionary held six aliases after several corrections.
+
+**Reason:** Denis's corrections are the authority on his own vocabulary, and the previous evidence floor kept them out. `research/notes/design_gloss.md` records the thresholds and the tests.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-052 A fixed connection-trouble line
+
+**Date:** 2026-11-08
+
+**Decision:** How Jarvis tells the owner that a turn reached no model because the network is the failure.
+
+**Chosen option:** `voice.connection_line` holds a list of short lines chosen in rotation. When every attempt at one answer sentence meets a connection, timeout or API failure, the voice speaks the next line, ends that answer, records the sentence as unspoken and returns to `idle`. The line is config text because generation needs a reachable model; the usage pause line is the same kind of emergency fallback. When the Opus mind loses its connection before its answer, `CommitSequence` speaks the next line through speech output, records the user turn, records the assistant turn as failed and returns to `idle`. The spoken line reaches the interface through the speech output and the transcript.
+
+**Alternatives considered:**
+1. Reuse the lost-thread line: it needs a working bridge query, which a network failure refuses.
+2. Wait in silence and retry on the next turn: the owner hears silence and learns the cause only when the next turn succeeds.
+
+**Reason:** One short line names the failure at once, and the next turn starts a fresh query.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-053 The voice session cap is a runaway guard sized from its measured cost
+
+**Date:** 2026-11-08
+
+**Decision:** How large `voice.max_budget_usd` and `voice.summary_budget_usd` are.
+
+**Chosen option:** A ten-query voice session is measured at $0.001367 on this machine; one handover summary is estimated at $0.021523. `voice.max_budget_usd` is $2.00, about 1,460 times the measured session cost, and `voice.summary_budget_usd` is $2.00, about 93 times the summary estimate, each at least ten times per D-040. When a query ends at the session cap, the voice hands over at once and the sentence retries on the new session.
+
+**Measured basis:** Ten text-mode queries in one `voice` session (role `voice`, model `haiku`, effort `low`, job `voice-measure-1794151041`) through the real gateway on this machine on 2026-11-08, with `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` removed from the shell. The ten runs sum to $0.001367 in `sdk_runs` in a scratch database, and the session context grows from 2,082 to 3,367 tokens. Role `voice` in `data/jarvis.db` holds zero rows, so the earlier $0.042496 figure has no row in its cited store. The handover-summary figure $0.021523 is an estimate; `data/jarvis.db` holds zero `voice_summary` rows.
+
+**Alternatives considered:**
+1. A cap close to the measured cost: a normal session reaches it and cuts the voice off mid-reply.
+2. No cap: a loop spends without bound.
+
+**Reason:** The cap is a runaway guard per D-040; a ten-query session uses about a fifteen-hundredth of it.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-054 Task status rendered live from the task records
+
+**Date:** 2026-11-08
+
+**Decision:** How stored episodes and the turn context carry the status of a background task.
+
+**Chosen option:** Stored episodes carry no task-status sentence; the `sleep_ingest` prompt states
+the rule. The context assembler renders the current status of each task named by a recalled
+episode in the `[finished]` section, read from `worker_tasks` and deduplicated against this
+conversation's tasks finished in the last 24 hours; queued and running tasks stay in `[tasks]`.
+`EpisodeReconciler` and `TaskStateGuard` are removed. Existing episodes holding a task-state claim
+get a one-time cleanup on the first sleep pass after a start, keyed
+`maintenance.task_state_cleaned`: `MemoryRepository.strip_task_state` supersedes an episode whose
+sentence names a task beside an open-state phrase, keeps its other sentences, and archives an
+episode left with no sentence. The cleanup runs through the repository's normal write path, so the
+successor is embedded and indexed with its text.
+
+**Alternatives considered:**
+1. A schema migration: another version bump and rebuild of `memories` for a text-only edit.
+2. The stored text alone: an episode recalled months later still states the status it had then.
+
+**Reason:** The live render reads the records at assembly time, so every recalled episode shows the
+current status; the cleanup removes the claim class that produced the day-one episode.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-055 The mind's sentence units set the spoken clause
+
+**Date:** 2026-11-08
+
+**Decision:** Which of `ClauseSplitter`'s guarantees carry over to the code that streams and
+voices an answer.
+
+**Chosen option:** `Sentences` (`src/jarvis/brain/sentences.py`) closes the mind's stream into
+`AnswerUnit`s at `. ! ?` past a closing quote or bracket and at a newline, keeping the
+abbreviations in `ABBREVIATIONS` and decimals such as "3.2" inside their unit. A comma stays
+inside its unit, so titles, lists of capitalised names and later clauses keep their commas.
+`VoiceSession` words each `AnswerUnit` whole, and `_markdown` and `_clean` strip markdown and
+humour tags from that reply.
+
+These assertions of the deleted `tests/speech/test_clause_splitter.py` are retired with the
+splitter: `test_first_clause_closes_at_comma_once_it_has_six_words` (the six-word first comma),
+`test_pronoun_i_after_a_comma_counts_as_lowercase` (the `I` exception in the capitalisation
+test), `test_comma_decision_waits_for_the_next_word` (buffering until the word after a comma),
+`test_deadline_closes_open_clause_after_last_complete_word` and
+`test_deadline_is_silent_after_the_first_clause` (the first-clause deadline). The `;` and `:`
+clause ends in `test_closes_at_sentence_punctuation`, the per-line decomposition in
+`test_strips_markdown`, and `test_a_streamed_written_answer_reaches_speech_as_prose` are retired
+as well.
+
+**Alternatives considered:**
+1. Keep the splitter in front of the voice: it splits sentences the mind has already closed and
+   pays a comma rule and a deadline for pacing the voice draws from the unit boundary.
+2. Cut each `AnswerUnit` at its first comma once it reaches six words: the unit is one complete
+   sentence, and its commas belong inside it.
+
+**Reason:** Opus closes an answer into sentences, `AnswerUnit` carries one sentence, and the
+voice words it whole, so the unit boundary sets the pace; a splitter composing clauses from a
+token stream has no work in that pipeline.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-056 Every memory records its source, and background reading ranks lower in recall
+
+**Date:** 2026-11-08
+
+**Decision:** How recall separates the owner's memories from rows Jarvis derived from its own reading.
+
+**Chosen option:** Every memory written through `MemoryRepository.apply` carries `attrs.source`, one of `owner`, `conversation`, `heartbeat`, `worker` or `reflection`. The writers set it where the content enters memory: responder remember markers and lessons rows are `owner`; sleep facts, stances, episodes and marker resolutions are `conversation`, with a fact or stance that cites a delivered worker turn marked `worker` and one that cites an `H-` finding marked `heartbeat`; gists take `worker` or `heartbeat` from their origin; an escalation answer is `reflection`. An older row whose attrs hold no source counts as `conversation`. Recall multiplies `kind_weight` by `source_weight` from config, 1.0 for `owner` and `conversation` and 0.7 for `heartbeat`, `worker` and `reflection`; `recall_deep` ignores the source factor. A heartbeat row that a conversation update supersedes takes the new row's `conversation` source.
+
+**Alternatives considered:**
+1. Weight by kind alone: repetitive heartbeat and wiki vocabulary crowds the owner's facts out of recall.
+2. Keep gists in the weighted pool: they already have their own slot, so the factor stays outside `Retriever.gists`.
+
+**Reason:** `research/notes/agent_harnesses.md` recommendation 5 and Hermes Agent's recall blindness. The ranking test is in `tests/memory/test_retriever.py`; the logged-query comparison over `data/jarvis.db` reports 34 of 98 queries with a changed top-8 and background rows falling from 34 to 1 across those slots.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-057 Memories from background sources pass an injection scan at write time
+
+**Date:** 2026-11-08
+
+**Decision:** How text that reaches memory from a worker result, the heartbeat or a reflection is checked against prompt injection.
+
+**Chosen option:** `memory.injection_scan` holds `enabled`, `untrusted_sources` (`heartbeat`, `worker`, `reflection`) and the regular expressions of five categories: `instruction`, `impersonation`, `exfiltration`, `tool_call` and `data_link`. `MemoryRepository.apply` runs the scanner over every inserted or updated memory whose resolved source is untrusted. A match stores the row with `attrs.flagged = {category, pattern}` and logs a WARNING; the row stays in the table and `recall_deep` returns it. Recall, `Retriever.gists` and `SelfModel` leave out a flagged row and a stance whose `evidence_refs` names one. Memories from `owner` and `conversation` sources are stored as written.
+
+**Alternatives considered:**
+1. Delete a matching row: a wiki page that quotes an injection as research content stays available to an explicit search.
+2. Scan every memory: the owner's own words and the conversation form the trusted source, and their text passes untouched.
+3. A classifier: the configured patterns cover the five categories now; `research/notes/agent_harnesses.md` recommendation 10 leaves classification to a later phase.
+
+**Reason:** `research/repos/hermes-agent/tools/memory_tool_store.py` and `threat_patterns.py`. The scan over the 29 existing memories whose inferred source is untrusted reports 0 hits.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-058 One vocabulary, and the mind reads what the voice said aloud
+
+**Date:** 2026-11-08
+
+**Decision:** How the prompts name Jarvis's parts, and how the mind learns what the voice spoke.
+
+**Chosen option:** `config/prompts/glossary.md` defines one term per component: the mind, the voice, the first line, an aside, the answer, what was said, the owner, a task and memory. `PromptLibrary` prepends the definitions of the terms each prompt uses and raises `ValueError` when a prompt uses a term the glossary lacks. Prompt text and per-turn labels carry these terms: `[spoken]` labels the clauses already spoken in the voice prompts and history, and the per-turn prefix reads "The first line, as the voice spoke it:". Each mind turn opens with a `[spoken]` section holding the previous assistant turn's `bridge_text` and `text`, in spoken order, then the owner's words, then "If the voice changed your meaning, say so and correct it in your reply." The assistant turn keeps the voice's words in `text` and the mind's sentences in `raw_text`. `voice.spoken_record_enabled` turns the section on, and `voice.spoken_record_tokens` caps it with the oldest sentences dropped first.
+
+**Alternatives considered:**
+1. A new turn column for the mind's text: `raw_text` holds it for assistant turns, and the turn schema stays unchanged.
+2. Per-sentence storage of the spoken record: `text` already holds the asides and answer sentences in spoken order, with the first line in `bridge_text`.
+3. A separate query to summarise the spoken turn: the record renders from stored records with no model call.
+
+**Reason:** `docs/FIDELITY.md` items 0 and 1; `research/notes/think_while_talking.md` recommendation 6 keeps the spoken log as shared history, and RelayS2S shows continuation from committed spoken text retains 99 % of answer quality. Tests cover the barge-in fraction, a rejected aside, a social turn, the first turn, a handover, a connection line, the token cap and the flag.
+
+**Amendment 2026-11-08:** The record aggregates every assistant turn of the conversation in spoken order, oldest first, with the owner's current words after it. `voice.spoken_record_tokens` leaves the config. The one-turn case keeps the previous-turn shape.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-059 Memory links leave the repository
+
+**Date:** 2026-11-08
+
+**Decision:** Whether the `links` table feeds recall or leaves the repository.
+
+**Chosen option:** the table goes. `schema.sql` creates no `links` table; `MemoryRepository.link`, `PassScope.link`, the marker `resolved_as` and `relates_to` writes, the lessons `generalised_as` and `supports` writes, the recall traversal and the daily decay go with it. A marker's outcome stays in its `sleep_log` row, and an observation carries `matches_rule_id` and `relation` in its attrs.
+
+**Alternatives considered:**
+1. Read links in recall and decay weights daily. On the 98 logged user queries the stored table holds 0 rows and appends nothing. Two graphs induced for this decision from the 84 memories in `data/jarvis.db` give its best case: cosine-neighbour edges (188 links) append 262 items, 18 at cosine 0.68 or more, mean cosine 0.5761 against 0.5864 for the next-ranked unlinked items; subject, topic and evidence relations read from memory attrs (63 links) append 32 items, none at the cutoff, mean 0.5765 against 0.5720. The graphs come from an ad-hoc construction over the stored rows; the codebase writes zero `links` rows.
+2. Keep the table with no reader: the writes and their read-back then buy nothing.
+
+**Reason:** `docs/FIDELITY.md` item 4 gates the table on a measured gain. `research/notes/memory.md` 3.4 appends one-hop neighbours and 3.5 step 7 scales weights by 0.9 and drops those under 0.05, and A-MEM (arXiv 2502.12110) reports temporal F1 45.85 against 18.41; on this data the appended set sits at or below the next-ranked unlinked items. The table reopens on a measurement over logged queries once a writer in the ingest path fills `links` during a replay of the logged conversations, so the table holds the link set the pipeline retrieves; the comparison counts appended items, their cosine against `past_min_cosine` 0.68, and the token cost.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-060 Every turn reaches the mind
+
+**Date:** 2026-11-08
+
+**Decision:** Whether a social line ends the turn or the mind reads the turn after it.
+
+**Chosen option:** Every turn reaches the mind. The bridge's line still plays at once for greetings and small talk; the mind reads the turn with the line as already said and returns an empty answer when the line is the whole reply, calls the tool when the turn needs an action, and otherwise speaks the rest after the line. An empty answer leaves the line as the assistant turn's whole text; an answer keeps the line apart as `bridge_text`. The mind receives the turn as "The first line, as the voice spoke it: <line>. Continue from it."
+
+**Alternatives considered:**
+1. The social line ends the turn: Haiku answers the greeting alone and the mind stays silent, so a social remark that needs a tool cannot act.
+2. Route social remarks to the mind lane with no line: the greeting waits for the mind's first sentence.
+
+**Reason:** Only the mind acts, so a turn it never reads cannot mute, remember or start a task. The line keeps the one-second greeting, and the empty answer keeps a greeting to one utterance.
+
+**Amendment 2026-11-08:** The mind starts at commit, beside the bridge take, so its answer forms while the line is being prepared. The same-turn first line stays out of the mind's prompt; the mind reads the owner's words, and the voice receives the line and the mind's sentences and reconciles them, starting from the new part when the first sentence restates the line. The previous turn's spoken record stays in the context unchanged. A plain greeting returns an empty answer and leaves the line as the whole reply; a greeting that genuinely invites a question may ask one.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-061 The turn path carries no prefetched line
+
+**Date:** 2026-11-08
+
+**Decision:** The shape of a turn after the mind starts at commit: whether a prefetched first line stays in the path, where the first speech comes from, and whether the responder session warms at startup.
+
+**Chosen option:** The bridge leaves the turn path. `BridgeGenerator`, `BridgeFeed`, `PrefetchPolicy`, the floor line, the bridge validator, the `bridge` prompt and role, and the `bridge` config block are deleted; `CommitSequence` enters `answer_speaking` at commit and starts the mind while the final transcript pass runs. The mind reads the owner's words alone. The voice phrases the first thinking excerpt as soon as it holds the validator's `min_words` (2), with no `excerpt_words` minimum and no `aside_gap_s` wait; that phrase is the turn's first sound as soon as the voice call returns, and the answer clauses follow. Later asides keep the existing spacing, cap and wait request. A plain greeting returns no text, so the only speech is the thinking phrase when one exists. `responder.warm_at_start` sends one minimal query when the first responder session opens and logs its cost.
+
+**Measured on 2026-11-08, text harness, model variables removed from the shell:**
+
+| Turn | Commit | First excerpt arrived | First phrase played | First answer clause |
+|---|---|---|---|---|
+| Greeting | 17:42:07.56 | 17:42:13.29 (5.73 s) | 17:42:15.77 (8.21 s) | 17:42:18.18 (10.62 s) |
+| Short question | 17:42:24.99 | none before the answer | 17:42:28.37 (3.38 s), the answer | same clause |
+| Wiki question | 17:42:32.43 | 17:42:36.39 (3.96 s) | 17:42:37.49 (5.06 s) | 17:42:43.73 (11.30 s) |
+| Task request | 17:42:50.73 | none before the answer | 17:43:05.57 (14.84 s), the answer | same clause |
+
+The remaining floor is the mind's summary arrival plus the voice call: the wiki question's excerpt arrived 3.96 s after commit and the phrase played 1.10 s later; the greeting's excerpt arrived 5.73 s after commit and the phrase played 2.48 s later. On the short question and the task request the thinking yielded no excerpt before the answer, so the answer was the first sound. One short question, same harness: first-turn latency 3.59 s with the warm-up and 4.04 s without. Warm-up cost $0.0036 in that run and $0.0340 in the four-turn run, each logged on its own line. No clause repeated the first sound.
+
+**Reason:** Every turn reaches the mind, so a prefetched line buys a fixed phrase at the cost of a second model call and a line the mind must avoid repeating. The first thinking phrase opens the turn as soon as the thinking exists; the remaining delay is the summary's own arrival and the voice call. The warm-up moves the system-prompt cache write before the first turn.
+
+**Status:** decided by the orchestrator
+
+---
+
+## D-062 The Sonnet mind, the generated opening line and the full spoken record
+
+**Date:** 2026-11-08
+
+**Decision:** Which model serves the mind, where a turn's first sound comes from, and what the mind reads of what Jarvis said aloud.
+
+**Chosen option:** The responder role runs Sonnet at high effort. Opus stays on the worker and escalation roles, and deeper thinking is reached through those subagents; teaching the mind to reach for them more readily is future work. At commit the voice asks for one short opening line from the owner's heard words alone, with the current style and the lines it said recently, and the line plays on the bridge lane as the turn's first sound. An empty reply or a failed query leaves the turn to the thinking and the answer. Asides keep the existing spacing, cap and wait request, and the first aside follows the opening line. The mind's `[spoken]` context aggregates every assistant turn of the conversation in spoken order, oldest first, with the owner's current words after it. `voice.spoken_record_enabled` switches the section, and `voice.spoken_record_tokens` leaves the config.
+
+**Measured on 2026-11-08, four spoken turns through the real Sonnet mind and Haiku voice on a scratch data directory, model variables removed from the shell:**
+
+| Turn | Commit | First sound | First aside | First answer clause |
+|---|---|---|---|---|
+| Greeting | 18:00:17 | 1.26 s | none | 2.65 s |
+| Short question | 18:00:22 | 0.95 s | none | 4.02 s |
+| Hard question | 18:00:35 | 1.23 s | 4.38 s | 6.94 s |
+| Follow-up | 18:00:53 | 0.85 s | 4.10 s | 6.00 s |
+
+The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder queries and 53 model turns. First sound landed at 0.85 to 1.26 s, inside the old line's 0.6 to 1.9 s and well ahead of the thinking-first path's 3.4 to 14.8 s. The query count exceeded the 16-call budget for the measurement because the harness ran every answer clause of each turn.
+
+**Alternatives considered:**
+1. Opus as the mind: its first token measures 2.8 to 4.3 s against Sonnet's 0.8 to 1.3 s, and the opening line already carries the first sound.
+2. A phrase list for the opening line: every word Jarvis speaks is generated.
+3. A token-capped spoken record: the mind's handover bounds its own context, and the full record keeps the mind's picture aligned with what the owner heard.
+
+**Reason:** `docs/FIDELITY.md` items 0 and 1, and `research/notes/think_while_talking.md` recommendations 1, 2 and 6. Sonnet reaches its first token earlier than Opus while the Opus workers keep the deep work. The opening line moves the first sound to commit, and the asides follow from the thinking. The full spoken record lets the mind correct a wording the owner heard and continue from it. The one-turn case keeps the previous-turn shape.
+
+**Status:** decided by the orchestrator

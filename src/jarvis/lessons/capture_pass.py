@@ -48,21 +48,15 @@ class CapturePass:
             for memory in await self._store.memories.by_kind(["preference", "lesson"])
             if memory.attrs["stage"] != "observation"
         ]
-        self._cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, result = await self._gateway.ask_once(
             "lessons",
-            "low",
-            conversation_id,
-            system_prompt=self._prompts.file("lessons_capture"),
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._max_budget_usd,
-            stateless=True,
+            self._prompt(turns, tasks, rules, notes),
+            self._prompts.file("lessons_capture"),
+            self._cwd,
+            self._max_budget_usd,
+            effort="low",
+            job_id=conversation_id,
         )
-        try:
-            text, result = await session.text(self._prompt(turns, tasks, rules, notes))
-        finally:
-            await session.close()
         return JsonReply.parse(text, CaptureResult), result
 
     def _prompt(

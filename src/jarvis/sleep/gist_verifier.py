@@ -3,7 +3,7 @@ from loguru import logger
 from jarvis.contracts import GistDraft, WikiPage
 from jarvis.contracts.literals import Role
 from jarvis.sleep.gist_writer import GistWriter
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 
 GIST_RULE = (
     "a fair paraphrase or summary of the page's claims counts as supported; a claim absent from "
@@ -14,12 +14,12 @@ GIST_RULE = (
 class GistVerifier:
     """Checks every sentence of a gist against its page, with one rewrite after a failure.
 
-    The sentences go to `SentenceChecker` with the page material as evidence under `GIST_RULE`.
+    The sentences go to `SentenceCheck` with the page material as evidence under `GIST_RULE`.
     A draft whose sentences all pass is kept; a draft with a failing sentence goes to
     `GistWriter.rewrite`, which names the failing sentences, and the rewrite is checked once more.
     """
 
-    def __init__(self, checker: SentenceChecker, writer: GistWriter):
+    def __init__(self, checker: SentenceCheck, writer: GistWriter):
         self._checker = checker
         self._writer = writer
 
@@ -47,7 +47,7 @@ class GistVerifier:
         return None
 
     async def _failing(self, draft: GistDraft, page: WikiPage) -> list[str]:
-        sentences = SentenceChecker.split(draft.text)
+        sentences = SentenceCheck.split(draft.text)
         verdicts = await self._checker.check(
             sentences, GistWriter.material(page), GIST_RULE, page.path
         )

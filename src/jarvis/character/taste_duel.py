@@ -27,10 +27,18 @@ DAY_S = 86_400.0
 type Pair = tuple[Memory, Memory]
 
 
+def _excluded(memory: Memory, flagged: set[str]) -> bool:
+    return bool(memory.attrs.get("flagged")) or (
+        memory.kind == "stance"
+        and bool(set(memory.attrs.get("evidence_refs", [])) & flagged)
+    )
+
+
 class TasteDuel:
     """The daily taste duel: Claude chooses between pairs of items it read or discussed.
 
-    The items are the active `gist` and `stance` memories. One Sonnet query at effort low, role
+    The items are the active `gist` and `stance` memories, leaving out flagged memories and a
+    stance citing one. One Sonnet query at effort low, role
     `personality`, lists the items and every pair in both orders, shuffled, and returns a
     `DuelBatch`. A pair has a winner only when both orders choose the same item. The daily run
     draws `PAIRS` pairs from items of the last `WINDOW_DAYS` days and stores, for each pair with a
@@ -62,12 +70,16 @@ class TasteDuel:
         self._now = now
 
     async def items(self, window_days: float | None) -> list[Memory]:
-        """Returns the duel items created in the last `window_days` days, or all when None."""
+        """Returns the duel items created in the last `window_days` days, or all when None.
+
+        Flagged memories and a stance whose evidence cites a flagged memory stay out.
+        """
         since = 0.0 if window_days is None else self._now() - window_days * DAY_S
+        flagged = await self._store.memories.flagged_ids()
         return [
             memory
             for memory in await self._store.memories.by_kind(ITEM_KINDS)
-            if memory.created_ts >= since
+            if memory.created_ts >= since and not _excluded(memory, flagged)
         ]
 
     async def choose(
@@ -106,24 +118,16 @@ class TasteDuel:
             if appraise
             else "Leave `appraisals` empty."
         )
-        self._cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, _ = await self._gateway.ask_once(
             "personality",
-            "low",
-            job_id,
-            system_prompt=self._prompts.file("personality_duel"),
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._max_budget_usd,
-            stateless=True,
+            f"Concerns:\n{await self._concerns.render()}\n\nItems:\n{item_lines}\n\n"
+            f"Comparisons:\n{comparison_lines}\n\n{instruction}",
+            self._prompts.file("personality_duel"),
+            self._cwd,
+            self._max_budget_usd,
+            effort="low",
+            job_id=job_id,
         )
-        try:
-            text, _ = await session.text(
-                f"Concerns:\n{await self._concerns.render()}\n\nItems:\n{item_lines}\n\n"
-                f"Comparisons:\n{comparison_lines}\n\n{instruction}"
-            )
-        finally:
-            await session.close()
         batch = JsonReply.parse(text, DuelBatch)
         by_label = {label: memory_id for memory_id, label in labels.items()}
         batch = batch.model_copy(

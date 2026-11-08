@@ -9,12 +9,11 @@ from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 class UtteranceTracker:
     """The user's utterance, from its start to the end-of-turn verdict on its pause.
 
-    The utterance keeps its start, its VAD stop and the latest partial's raw tokens. Silence is
-    clocked from the VAD stop alone: `silence_enter_ms` after it, `user_speaking` opens a pause in
-    `user_paused`. Each decision asks the pause judge; a commit runs the commit sequence with the
-    words of the latest partial and a
-    hold in `user_paused` enters `user_thinking`. A speech start in a paused state writes the
-    pause as resumed.
+    The utterance keeps its start, its VAD stop, the latest partial's raw tokens and its corrected
+    text. Silence is clocked from the VAD stop alone: `silence_enter_ms` after it, `user_speaking`
+    opens a pause in `user_paused`. Each decision asks the pause judge; a commit runs the commit
+    sequence with the corrected text of the latest partial and a hold in `user_paused` enters
+    `user_thinking`. A speech start in a paused state writes the pause as resumed.
     """
 
     def __init__(
@@ -33,12 +32,14 @@ class UtteranceTracker:
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
         self._tokens: list[Token] = []
+        self._text = ""
 
     def begin(self, start_ts: float):
         """Starts a new utterance at `start_ts`."""
         self._start_ts = start_ts
         self._vad_stop_ts = None
         self._tokens = []
+        self._text = ""
 
     async def speech_started(self, onset_ts: float, now: float):
         """Enters `user_speaking` on a speech start at `onset_ts` outside the speaking states.
@@ -59,9 +60,10 @@ class UtteranceTracker:
         if self._machine.state == "user_speaking":
             self._vad_stop_ts = offset_ts
 
-    def heard(self, tokens: list[Token]):
-        """Keeps the raw tokens of the latest partial."""
+    def heard(self, tokens: list[Token], text: str):
+        """Keeps the raw tokens and the corrected text of the latest partial."""
         self._tokens = tokens
+        self._text = text
 
     def open_pause(self, now: float):
         """Opens a pause once `silence_enter_ms` has passed since the VAD stop."""
@@ -77,7 +79,6 @@ class UtteranceTracker:
         state = self._machine.state
         verdict = await self._judge.decide(now, state, self._tokens, self._start_ts)
         if verdict.action == "commit":
-            heard = "".join(token.text for token in self._tokens).strip()
-            await self._commits.commit(verdict.mode, now, heard)
+            await self._commits.commit(verdict.mode, now, self._text)
         elif verdict.action == "hold" and state == "user_paused":
             self._machine.enter("user_thinking", now)

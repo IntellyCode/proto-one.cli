@@ -9,8 +9,9 @@ from jarvis.memory import MemoryStore
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.wiki import WikiReader
+from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.sleep.gist_samples import WIKI_PAGES
@@ -19,8 +20,8 @@ ROOT = Path(__file__).parents[2]
 
 
 @pytest.fixture
-def config(tmp_path: Path) -> JarvisConfig:
-    config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
+    config = base_config
     paths = config.paths.model_copy(update={"data_dir": tmp_path, "config_dir": ROOT / "config"})
     return config.model_copy(update={"paths": paths})
 
@@ -31,9 +32,15 @@ async def bus() -> EventBus:
 
 
 @pytest.fixture
-async def store(config: JarvisConfig, bus: EventBus):
+async def store(
+    config: JarvisConfig,
+    bus: EventBus,
+    migrated_database: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
     store = MemoryStore(config, bus, FakeEmbedder())
-    await store.open()
+    with preopened(migrated_database, config.paths.data_dir / "jarvis.db", monkeypatch):
+        await store.open()
     yield store
     await store.close()
 
@@ -74,4 +81,4 @@ def writer(
 def verifier(
     gateway: FakeClaudeGateway, prompts: PromptLibrary, writer: GistWriter, config: JarvisConfig
 ) -> GistVerifier:
-    return GistVerifier(SentenceChecker(gateway, prompts, config.sleep.check_budget_usd), writer)
+    return GistVerifier(SentenceCheck(gateway, prompts, config.sleep.check_budget_usd), writer)

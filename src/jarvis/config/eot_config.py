@@ -1,15 +1,14 @@
 from pydantic import BaseModel
 
-from jarvis.contracts.literals import EotMode, TokenClass
+from jarvis.contracts.literals import EotMode
 
 
 class EotConfig(BaseModel):
-    """End-of-turn policy: start weights, required-silence thresholds, calibration and hold words.
+    """End-of-turn policy: start weights, required-silence thresholds and calibration.
 
     `weights` holds `bias` and one weight per end-of-turn feature. `bounds` holds the calibration
     range `[low, high]` of each threshold it names. `resume_window_ms` is the starting resume
-    window after a commit, and the calibration keeps it within `resume_bounds_ms`. `hold_words`
-    lists the words of each lexical hold class.
+    window after a commit, and the calibration keeps it within `resume_bounds_ms`.
     """
 
     mode: EotMode
@@ -29,7 +28,6 @@ class EotConfig(BaseModel):
     max_step_ms: int
     min_pauses: int
     min_resumed: int
-    hold_words: dict[TokenClass, list[str]]
     store_audio: bool
     pause_audio_cap: int
     rule_version: str

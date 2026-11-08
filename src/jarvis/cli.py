@@ -95,7 +95,7 @@ async def _calibrate(config: JarvisConfig) -> str:
         lines = [f"Calibration: {report.model_dump_json(indent=2)}"]
         if report.n_pauses:
             policy = EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(path))
-            replay = PauseReplay(config.turns, policy).compare(await pauses.all())
+            replay = PauseReplay(config.turns, policy, config.words).compare(await pauses.all())
             lines.append(f"Replay: {replay.model_dump_json(indent=2, exclude=PER_PAUSE)}")
     finally:
         await database.close()

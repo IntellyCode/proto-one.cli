@@ -40,13 +40,11 @@ def test_listening_quotes_the_partial_and_the_end_of_turn_hold():
     assert ear[2] == ['ear · "…ght write about it"', "p_end 0.31 · hold: filler"]
 
 
-def test_speaking_shows_the_lane_and_the_clause():
-    state = state_after(moved("bridge_speaking"))
-    assert caption_text(state, view("idle"), 0.0)["voice"][:2] == ("bridge lane", BRASS)
+def test_speaking_shows_the_clause():
     state = state_after(moved("answer_speaking"))
     state.clause = "Knight calls it uncertainty"
     voice = caption_text(state, view("idle"), 0.0)["voice"]
-    assert voice[:2] == ("answer lane", STEEL)
+    assert voice[:2] == ("answer", STEEL)
     assert voice[2][0] == 'voice · "Knight calls it un…"'
     assert caption_text(state, view("idle"), 0.0)["responder"][0] == "composing"
 

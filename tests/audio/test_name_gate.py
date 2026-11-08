@@ -1,0 +1,138 @@
+from pathlib import Path
+
+import pytest
+
+from jarvis.audio.name_gate import NameGate
+from jarvis.config import JarvisConfig
+from jarvis.config.listen_config import ListenConfig
+from jarvis.contracts import Token
+from jarvis.lexicon.lexicon_matcher import LexiconMatcher
+from jarvis.lexicon.lexicon_seed import LexiconSeed
+from jarvis.lexicon.ordinary_words import OrdinaryWords
+from tests.lexicon.samples import alias
+from tests.turns.fakes import tokens
+
+ROOT = Path(__file__).parents[2]
+
+
+@pytest.fixture(scope="session")
+def config() -> JarvisConfig:
+    return JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+
+
+@pytest.fixture(scope="session")
+def ordinary(config: JarvisConfig) -> OrdinaryWords:
+    return OrdinaryWords(config.paths.models_dir)
+
+
+@pytest.fixture
+def lexicon(config: JarvisConfig, ordinary: OrdinaryWords) -> LexiconMatcher:
+    terms, aliases = LexiconSeed(config.lexicon.seed).load()
+    matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
+    matcher.load(terms, aliases)
+    return matcher
+
+
+@pytest.fixture
+def listen(config: JarvisConfig) -> ListenConfig:
+    return config.listen
+
+
+@pytest.fixture
+def gate(listen: ListenConfig, lexicon: LexiconMatcher) -> NameGate:
+    return NameGate(listen, lexicon)
+
+
+def confidence(items: list[Token], value: float) -> list[Token]:
+    """Returns `items` with every token confidence set to `value`."""
+    return [token.model_copy(update={"confidence": value}) for token in items]
+
+
+def word(items: list[Token], text: str) -> Token:
+    """Returns the first token whose text is `text`."""
+    return next(token for token in items if token.text.strip().lower() == text)
+
+
+def test_the_name_matches_at_the_confidence_floor(gate):
+    assert gate.match(confidence(tokens("Jarvis", 100.0), 0.5)) is not None
+
+
+def test_a_token_below_the_confidence_floor_has_no_match(gate):
+    assert gate.match(confidence(tokens("Jarvis", 100.0), 0.49)) is None
+
+
+def test_a_misheard_name_is_corrected_and_matches(gate):
+    hit = gate.match(tokens("Jervis", 100.0))
+    assert hit is not None
+    assert hit.token == "Jervis"
+
+
+def test_a_learned_alias_matches(gate, lexicon, config):
+    terms, aliases = LexiconSeed(config.lexicon.seed).load()
+    jarvis = next(term for term in terms if term.term == "Jarvis")
+    lexicon.load(terms, [*aliases, alias("Boss", jarvis.term_id, "active")])
+    assert gate.match(tokens("Boss", 100.0)) is not None
+
+
+def test_an_ordinary_phrase_has_no_name(gate):
+    assert gate.match(tokens("what time is it", 100.0)) is None
+
+
+def test_the_observed_ordinary_phrases_have_no_name(gate):
+    assert gate.match(tokens("the jar is empty", 100.0)) is None
+    assert gate.match(tokens("jar is full", 100.0)) is None
+
+
+def test_a_colliding_surname_has_no_name(gate):
+    assert gate.match(tokens("Jarvik", 100.0)) is None
+
+
+def test_a_false_name_inside_a_longer_word_has_no_match(gate):
+    assert gate.match(tokens("Jarvison", 100.0)) is None
+    assert gate.match(tokens("Jarvislike", 100.0)) is None
+
+
+def test_the_name_split_over_two_words_matches(gate):
+    hit = gate.match(tokens("Jar vis", 100.0))
+    assert hit is not None
+    assert hit.token == "Jar vis"
+
+
+def test_the_observed_split_name_matches(gate):
+    hit = gate.match(tokens("jar vis", 100.0))
+    assert hit is not None
+    assert hit.token == "jar vis"
+
+
+def test_the_name_mid_sentence_starts_at_the_sentence(gate, listen):
+    spans = tokens("so I asked Jarvis about it", 100.0)
+    hit = gate.match(spans)
+    assert hit is not None
+    assert hit.token == "Jarvis"
+    assert hit.sentence_start_ts == pytest.approx(word(spans, "so").start_ts)
+    assert hit.keep_start_ts == pytest.approx(
+        hit.sentence_start_ts - listen.wake_preroll_ms / 1000.0
+    )
+
+
+def test_a_sentence_mark_stops_the_trim(gate):
+    spans = tokens("I saw it. Then Jarvis spoke", 100.0)
+    hit = gate.match(spans)
+    assert hit is not None
+    assert hit.sentence_start_ts == pytest.approx(word(spans, "then").start_ts)
+
+
+def test_a_silence_gap_stops_the_trim(gate):
+    spans = tokens("I saw it then Jarvis spoke", 100.0)
+    jarvis = word(spans, "jarvis")
+    shifted = [
+        token.model_copy(
+            update={"start_ts": token.start_ts + 0.5, "end_ts": token.end_ts + 0.5}
+        )
+        if token.start_ts >= jarvis.start_ts - 0.01
+        else token
+        for token in spans
+    ]
+    hit = gate.match(shifted)
+    assert hit is not None
+    assert hit.sentence_start_ts == pytest.approx(jarvis.start_ts + 0.5)

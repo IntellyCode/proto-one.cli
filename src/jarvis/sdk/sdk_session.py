@@ -6,7 +6,11 @@ from typing import Any
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeSDKClient,
+    CLIConnectionError,
     Message,
+    ProcessError,
+    RateLimitEvent,
+    ResultError,
     ResultMessage,
     StreamEvent,
     TextBlock,
@@ -26,6 +30,30 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.usage_gate import UsageGate
+from jarvis.sdk.usage_paused_error import UsagePausedError
+
+LIMIT_PROSE = (
+    "5-hour limit",
+    "weekly limit",
+    "opus limit",
+    "sonnet limit",
+    "usage credit limit",
+    "usage limit reached",
+    "out of usage credits",
+    "out of extra usage",
+)
+THROTTLE = "temporarily limiting requests"
+CONNECTION_ERRORS = (CLIConnectionError, ProcessError, TimeoutError, ConnectionError)
+
+
+class ConnectionTroubleError(RuntimeError):
+    """A query ended because Claude could not be reached."""
+
+
+def connection_trouble(error: BaseException) -> bool:
+    """Returns whether `error` reports a connection, timeout or API failure."""
+    return isinstance(error, (ConnectionTroubleError, *CONNECTION_ERRORS))
 
 
 class SdkSession:
@@ -35,19 +63,34 @@ class SdkSession:
     `ResultMessage` it reads becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
     the bus. A `ResultMessage` reports the session's running total; the cost of each run, in the
     record and in its `RunResult`, is the rise of that total since the previous run.
+
+    A rejected `RateLimitEvent`, a result whose error prose reports a usage limit, and a
+    `ResultError` carrying that payload each pause the gate. `ask()` raises `UsagePausedError` with
+    the gate's refusal line after the result that reports the limit; a successful result ends the
+    pause. A query that ends in a connection, timeout or API failure raises
+    `ConnectionTroubleError`.
     """
 
     def __init__(
-        self, client: ClaudeSDKClient, role: Role, job_id: str, sink: RunSink, bus: EventBus
+        self,
+        client: ClaudeSDKClient,
+        role: Role,
+        job_id: str,
+        sink: RunSink,
+        bus: EventBus,
+        *,
+        gate: UsageGate | None = None,
     ):
         self._client = client
         self._role = role
         self._job_id = job_id
         self._sink = sink
         self._bus = bus
+        self._gate = gate
         self._messages = client.receive_messages()
         self._lock = asyncio.Lock()
         self._in_flight = False
+        self._paused = False
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
@@ -63,37 +106,50 @@ class SdkSession:
         partial = self._client.options.include_partial_messages
         self._started_ts = time.time()
         self._in_flight = True
-        await self._client.query(prompt)
-        while (message := await self._receive()) is not None:
-            match message:
-                case StreamEvent(
-                    event={"type": "content_block_delta", "delta": {"type": "text_delta"}}
-                ):
-                    yield TextDelta(text=message.event["delta"]["text"])
-                case StreamEvent(
-                    event={"type": "content_block_start", "content_block": {"type": "thinking"}}
-                ):
-                    yield ThinkingStarted()
-                case StreamEvent(
-                    event={"type": "content_block_delta", "delta": {"type": "thinking_delta"}}
-                ):
-                    yield ThinkingDelta(text=message.event["delta"].get("thinking", ""))
-                case AssistantMessage(content=blocks):
-                    for block in blocks:
-                        if isinstance(block, ToolUseBlock):
-                            yield ToolCall(name=block.name, input=block.input)
-                        elif isinstance(block, TextBlock) and not partial:
-                            yield AssistantText(text=block.text)
-                case ResultMessage():
-                    yield RunResult(
-                        session_id=message.session_id,
-                        num_turns=message.num_turns,
-                        cost_usd=self._run_usd,
-                        stop_reason=message.stop_reason,
-                        is_error=message.is_error,
-                        result=message.result,
-                        context_tokens=_context_tokens(message.usage),
-                    )
+        try:
+            await self._client.query(prompt)
+            while (message := await self._receive()) is not None:
+                match message:
+                    case StreamEvent(
+                        event={"type": "content_block_delta", "delta": {"type": "text_delta"}}
+                    ):
+                        yield TextDelta(text=message.event["delta"]["text"])
+                    case StreamEvent(
+                        event={"type": "content_block_start", "content_block": {"type": "thinking"}}
+                    ):
+                        yield ThinkingStarted()
+                    case StreamEvent(
+                        event={"type": "content_block_delta", "delta": {"type": "thinking_delta"}}
+                    ):
+                        yield ThinkingDelta(text=message.event["delta"].get("thinking", ""))
+                    case AssistantMessage(content=blocks):
+                        for block in blocks:
+                            if isinstance(block, ToolUseBlock):
+                                yield ToolCall(name=block.name, input=block.input)
+                            elif isinstance(block, TextBlock) and not partial:
+                                yield AssistantText(text=block.text)
+                    case RateLimitEvent(rate_limit_info=info) if info.status == "rejected":
+                        await self._limited(
+                            f"Rate limit rejected: {info.rate_limit_type or 'usage'}",
+                            info.resets_at,
+                        )
+                    case ResultMessage():
+                        yield RunResult(
+                            session_id=message.session_id,
+                            num_turns=message.num_turns,
+                            cost_usd=self._run_usd,
+                            stop_reason=message.stop_reason,
+                            subtype=message.subtype,
+                            is_error=message.is_error,
+                            result=message.result,
+                            context_tokens=_context_tokens(message.usage),
+                        )
+                        break
+        except CONNECTION_ERRORS as error:
+            self._in_flight = False
+            raise ConnectionTroubleError(str(error)) from error
+        if self._paused and self._gate is not None:
+            raise UsagePausedError(self._gate.refusal())
 
     async def text(self, prompt: str) -> tuple[str, RunResult]:
         """Returns the full assistant text of one query and its `RunResult`."""
@@ -122,7 +178,18 @@ class SdkSession:
         async with self._lock:
             if not self._in_flight:
                 return None
-            message = await anext(self._messages)
+            try:
+                message = await anext(self._messages)
+            except StopAsyncIteration:
+                self._in_flight = False
+                return None
+            except ResultError as error:
+                self._in_flight = False
+                detail = _limit_payload(error.data)
+                if detail is None or self._gate is None:
+                    raise
+                await self._limited(detail, None)
+                return None
             if isinstance(message, ResultMessage):
                 self._in_flight = False
                 await self._meter(message)
@@ -149,6 +216,45 @@ class SdkSession:
         )
         await self._sink.record(record)
         self._bus.publish(SdkRunRecorded(ts=record.finished_ts, record=record))
+        await self._observed(message)
+
+    async def _observed(self, message: ResultMessage):
+        if self._gate is None:
+            return
+        detail = _limit(message)
+        if detail is not None:
+            await self._limited(detail, None)
+        elif not message.is_error:
+            await self._gate.observe_success()
+            self._paused = False
+
+    async def _limited(self, detail: str, resets_at: float | None):
+        if self._gate is None:
+            return
+        await self._gate.observe_limit(detail, resets_at)
+        self._paused = True
+
+
+def _limit(message: ResultMessage) -> str | None:
+    data = {
+        "is_error": message.is_error,
+        "result": message.result,
+        "errors": message.errors,
+    }
+    return _limit_payload(data)
+
+
+def _limit_payload(data: dict[str, Any] | None) -> str | None:
+    if not data or not data.get("is_error"):
+        return None
+    texts = [data.get("result") or "", *(data.get("errors") or [])]
+    for text in texts:
+        folded = " ".join(text.lower().split())
+        if THROTTLE in folded:
+            continue
+        if any(prose in folded for prose in LIMIT_PROSE):
+            return " ".join(text.split())
+    return None
 
 
 def _context_tokens(usage: dict[str, Any] | None) -> int | None:

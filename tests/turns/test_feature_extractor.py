@@ -14,7 +14,7 @@ AUDIO = np.zeros(16_000, np.float32)
 
 def extractor(meter: FakeProsodyMeter | None = None) -> FeatureExtractor:
     return FeatureExtractor(
-        TokenClassifier(DEFAULTS.turns.eot.hold_words), meter or FakeProsodyMeter()
+        TokenClassifier(DEFAULTS.words.hold_words), meter or FakeProsodyMeter()
     )
 
 

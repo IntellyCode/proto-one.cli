@@ -64,6 +64,14 @@ async def test_start_plants_the_owner_name_as_an_owner_typed_term(
     assert lexicon.matcher.correct(heard).text == f"This is {owner}."
 
 
+async def test_a_fresh_install_knows_the_assistant_name(lexicon: Lexicon, store: MemoryStore):
+    await lexicon.start()
+    assert lexicon.matcher.correct(final("Jervis")).text == "Jarvis"
+    assert lexicon.matcher.correct(final("Jarvik")).text == "Jarvik"
+    blocked = await store.lexicon.aliases("owner", ["blocked"])
+    assert {entry.alias for entry in blocked} == {"Jarvik", "Jarvison"}
+
+
 async def test_a_second_start_keeps_one_row_per_entry_and_skips_the_harvest(
     lexicon: Lexicon, store: MemoryStore, wiki_dir: Path
 ):

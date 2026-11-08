@@ -11,6 +11,7 @@ from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.personality_store import PersonalityStore
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.wiki import WikiReader
+from tests.db_template import preopened
 from tests.fakes.fake_embedder import FakeEmbedder
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
@@ -33,8 +34,8 @@ OTHER_PAGES = [
 
 
 @pytest.fixture
-def config() -> JarvisConfig:
-    return JarvisConfig.load(DEFAULTS)
+def config(base_config: JarvisConfig) -> JarvisConfig:
+    return base_config
 
 
 @pytest.fixture
@@ -70,9 +71,13 @@ def prompts(tmp_path: Path) -> PromptLibrary:
 
 
 @pytest.fixture
-async def database(tmp_path: Path):
+async def database(
+    migrated_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "jarvis.db"
     database = Database()
-    await database.open(tmp_path / "jarvis.db")
+    with preopened(migrated_database, path, monkeypatch):
+        await database.open(path)
     yield database
     await database.close()
 

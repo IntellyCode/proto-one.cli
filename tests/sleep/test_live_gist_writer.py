@@ -12,7 +12,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.wiki import WikiReader
 from tests.sleep.conftest import ROOT
 
@@ -34,7 +34,7 @@ async def test_two_real_pages_get_verified_gists(tmp_path: Path):
     reader = WikiReader(config.paths.wiki_dir, config.paths.wiki_sections)
     writer = GistWriter(gateway, prompts, config.sleep.gist_budget_usd)
     verifier = GistVerifier(
-        SentenceChecker(gateway, prompts, config.sleep.check_budget_usd), writer
+        SentenceCheck(gateway, prompts, config.sleep.check_budget_usd), writer
     )
     verified = []
     for path in PAGES:

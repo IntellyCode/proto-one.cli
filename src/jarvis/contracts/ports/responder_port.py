@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from jarvis.contracts.literals import HumourType
+from jarvis.contracts.ports.voice_port import MindEvent, VoicePort
 from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.contracts.records.turn_record import TurnRecord
 
@@ -13,8 +14,8 @@ class ResponderPort(Protocol):
         """Starts assembling the context of the voice turn being committed, from `text`."""
         ...
 
-    def respond(self, turn: TurnRecord, spoken_prefix: str | None) -> AsyncIterator[str]:
-        """Streams the reply to `turn`, continuing from the already spoken `spoken_prefix`."""
+    def mind(self, turn: TurnRecord) -> AsyncIterator[MindEvent]:
+        """Streams the reply to `turn` as answer sentences and thinking paragraphs."""
         ...
 
     def deliver(self, proposal: SpeechProposal) -> AsyncIterator[str]:
@@ -23,6 +24,11 @@ class ResponderPort(Protocol):
 
     async def interrupt(self) -> None:
         """Interrupts the running reply and drains its stream."""
+        ...
+
+    @property
+    def voice(self) -> VoicePort:
+        """The voice that words the mind's output."""
         ...
 
     @property

@@ -37,8 +37,8 @@ async def test_live_curation_proposes_jervis_for_jarvis(
         ],
     )
     gateway = ClaudeGateway(config.claude, config.budget, FakeRunSink(), bus)
-    matcher = LexiconMatcher(config.lexicon, ordinary)
-    guard = AliasGuard(config.lexicon, ordinary)
+    matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
+    guard = AliasGuard(config.lexicon, ordinary, config.words)
     await LexiconCurator(store, gateway, prompts, config, matcher, guard, ordinary).run()
     [candidate] = await store.lexicon.aliases("owner", ["candidate"])
     assert (candidate.alias, candidate.term_id) == ("Jervis", "L-Jarvis")

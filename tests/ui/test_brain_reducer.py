@@ -67,10 +67,10 @@ def test_partials_stay_out_when_disabled():
     assert state.partials == {}
 
 
-def test_an_assistant_turn_sets_latency_bridge_and_the_recall():
+def test_an_assistant_turn_sets_latency_and_the_recall():
     state = BrainState()
     REDUCER.apply(state, turn(), 7.0)
-    assert (state.latency_ms, state.end_mode, state.bridge_text) == (620.0, "confident", "Right,")
+    assert (state.latency_ms, state.end_mode) == (620.0, "confident")
     assert (state.recalled, state.recall_ts, state.pulses) == (["M-1", "M-2"], 7.0, {"memory": 7.0})
     assert state.spoke_ts == TS + 2.0
 

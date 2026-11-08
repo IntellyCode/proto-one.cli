@@ -3,11 +3,12 @@ from pathlib import Path
 from jarvis.config import JarvisConfig
 from jarvis.turns.backchannel_guard import BackchannelGuard
 
-TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
+DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
+TURNS = DEFAULTS.turns
 
 
 def guard() -> BackchannelGuard:
-    return BackchannelGuard(TURNS.model_copy(update={"backchannel_ms": 800}))
+    return BackchannelGuard(TURNS.model_copy(update={"backchannel_ms": 800}), DEFAULTS.words)
 
 
 def test_nothing_pending_has_no_verdict():

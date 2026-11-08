@@ -8,8 +8,8 @@ ROOT = Path(__file__).parents[2]
 
 
 @pytest.fixture
-def config(tmp_path: Path) -> JarvisConfig:
-    config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
+    config = base_config
     wiki = tmp_path / "wiki"
     wiki.mkdir()
     paths = config.paths.model_copy(
@@ -20,6 +20,8 @@ def config(tmp_path: Path) -> JarvisConfig:
             "wiki_dir": wiki,
         }
     )
-    narrator = config.narrator.model_copy(update={"enabled": False})
-    bridge = config.bridge.model_copy(update={"enabled": False})
-    return config.model_copy(update={"paths": paths, "narrator": narrator, "bridge": bridge})
+    voice = config.voice.model_copy(update={"enabled": False})
+    responder = config.responder.model_copy(update={"warm_at_start": False})
+    return config.model_copy(
+        update={"paths": paths, "voice": voice, "responder": responder}
+    )

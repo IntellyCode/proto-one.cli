@@ -66,7 +66,6 @@ async def test_options_match_the_lessons_role(gateway, store, config):
             "cwd": (config.paths.data_dir / "run" / "lessons").resolve(),
             "max_turns": 1,
             "max_budget_usd": config.lessons.capture_budget_usd,
-            "stateless": True,
         }
     ]
     assert "Active rules:\nnone" in gateway.sessions[0].prompts[0]

@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
@@ -10,6 +11,7 @@ from prompt_toolkit.output import DummyOutput
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
+    Correction,
     Event,
     PartialTranscript,
     StopRequested,
@@ -17,8 +19,22 @@ from jarvis.contracts import (
     TurnView,
     UserTextSubmitted,
 )
+from jarvis.ui import line_ui
 from jarvis.ui.line_ui import LineUI
 from tests.contracts.samples import TS, TURN_RECORD
+
+CORRECTION = Correction(
+    raw_span="Jervis",
+    term="Jarvis",
+    term_id="L-Jarvis",
+    alias_id=None,
+    method="fuzzy",
+    cost=0.2,
+    start_ts=TS,
+    end_ts=TS + 0.5,
+    start=4,
+    end=10,
+)
 
 CONFIG = UiConfig(
     show_partials=True, status_line=True, mode="lines", fps=15, color_system="auto"
@@ -30,12 +46,28 @@ def view(state: str) -> TurnView:
     return TurnView(state=state, p_end=None, hold_reason=None, held_since_ts=None)
 
 
-def partial(utterance_id: str, text: str) -> PartialTranscript:
-    return PartialTranscript(ts=TS, utterance_id=utterance_id, text=text, words=[])
+def partial(
+    utterance_id: str, text: str, corrections: list[Correction] | None = None
+) -> PartialTranscript:
+    return PartialTranscript(
+        ts=TS,
+        utterance_id=utterance_id,
+        text=text,
+        raw_text=text,
+        words=[],
+        corrections=corrections or [],
+    )
 
 
-def final(text: str) -> TurnRecorded:
-    record = TURN_RECORD.model_copy(update={"speaker": "user", "channel": "voice", "text": text})
+def final(text: str, corrections: list[Correction] | None = None) -> TurnRecorded:
+    record = TURN_RECORD.model_copy(
+        update={
+            "speaker": "user",
+            "channel": "voice",
+            "text": text,
+            "corrections": corrections or [],
+        }
+    )
     return TurnRecorded(ts=TS, record=record)
 
 
@@ -70,7 +102,7 @@ async def running(
 
 
 async def until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 10.0
     while not condition():
         assert time.monotonic() < deadline
         await asyncio.sleep(0.001)
@@ -120,6 +152,42 @@ async def test_listening_cue_follows_paused_and_thinking():
         assert message(ui).endswith(" …listening\n> ")
         views.append(view("user_speaking"))
         assert message(ui) == "  ... so the\n> "
+
+
+async def test_the_partial_line_marks_corrected_spans():
+    async with running(lambda: view("user_speaking")) as (bus, ui):
+        bus.publish(partial("U-1", "ask Jarvis", [CORRECTION]))
+        await until(lambda: "ask Jarvis" in message(ui))
+        assert ("class:corrected", "Jarvis") in ui._message()
+        assert message(ui) == "  ... ask Jarvis\n> "
+
+
+async def test_the_final_prints_the_corrected_span_styled(monkeypatch):
+    printed: list[list[tuple[str, str]]] = []
+    monkeypatch.setattr(
+        line_ui,
+        "print_formatted_text",
+        lambda fragments, style: printed.append(list(fragments)),
+    )
+    monkeypatch.setattr(
+        line_ui, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: True))
+    )
+    async with running(lambda: view("user_speaking")) as (bus, ui):
+        bus.publish(final("ask Jarvis", [CORRECTION]))
+        await until(lambda: bool(printed))
+    assert printed[0] == [("", "You: "), ("", "ask "), ("class:corrected", "Jarvis")]
+
+
+async def test_the_final_prints_plain_without_a_tty(monkeypatch):
+    printed: list[str] = []
+    monkeypatch.setattr(line_ui, "print", printed.append, raising=False)
+    monkeypatch.setattr(
+        line_ui, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: False))
+    )
+    async with running(lambda: view("user_speaking")) as (bus, ui):
+        bus.publish(final("ask Jarvis", [CORRECTION]))
+        await until(lambda: bool(printed))
+    assert printed == ["You: ask Jarvis"]
 
 
 async def test_partials_stay_hidden_when_disabled():

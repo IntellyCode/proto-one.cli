@@ -13,11 +13,14 @@ class ResponderConfig(BaseModel):
     the most recent `carry_verbatim` tokens of the conversation; at `force_at` the handover runs
     without a fresh summary. `context_window` is the context window of the responder's model.
     The four satisfy `carry_verbatim < handover_at < force_at < context_window`.
-    `summary_budget_usd` caps one handover summary session in USD.
+    `summary_budget_usd` caps one handover summary session in USD. `warm_at_start` sends one
+    minimal query when the first session opens, so the system prompt is cached before the first
+    turn.
     """
 
     effort: Effort
     thinking: str
+    warm_at_start: bool
     max_turns: int
     context_budget_tokens: int
     carry_verbatim: int

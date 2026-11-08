@@ -5,6 +5,7 @@ from loguru import logger
 
 from jarvis.character.appraisal_batch import AppraisalBatch
 from jarvis.character.concern_list import ConcernList
+from jarvis.character.plays_along_batch import PlaysAlongBatch
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     Appraisal,
@@ -41,18 +42,21 @@ LIVE_STAGES = ["seed", "active", "fading"]
 class AppraisePass:
     """Appraises one ended conversation in one Sonnet query at effort low, role `personality`.
 
-    The query reads the concern list, the live traits, the transcript with turn ids and each
-    turn's signals, humour attempts and injected traits, the lessons observations of the
-    conversation by id and its finished worker tasks, and returns an `AppraisalBatch`. Code keeps
-    a draft only when its `source_ref` is a turn of the conversation or one of its finished tasks
-    and its quote, when set, appears in that turn or task; it then keeps at most
+    A Haiku query under role `verifier` first labels the owner playing along: for every humour
+    attempt still unlabelled or neutral whose next user turn carries `engaged_followup`, it names
+    the attempts the owner plays along with, and those become `landed`. The main query then reads
+    the concern list, the live traits, the transcript with turn ids and each turn's signals,
+    humour attempts and injected traits, the lessons observations of the conversation by id and
+    its finished worker tasks, and returns an `AppraisalBatch`. Code keeps a draft only when its
+    `source_ref` is a turn of the conversation or one of its finished tasks and its quote, when
+    set, appears in that turn or task; it then keeps at most
     `appraisal.max_per_conversation`. An appraisal of a turn carries as `signal_ids` the owner
     signals of that turn and, for an assistant turn, of the user turn after it. Its weight is the
     largest source weight of those signals times their confidence, `SELF_WEIGHT` for an assistant
     turn without them, and `own_conversation` otherwise; a task appraisal weighs
-    `worker_result`. The salience factor multiplies every weight. The appraisals and the
-    conversation's watermark `character.appraised.<id>` commit in one `pass_scope`; a
-    conversation with a watermark is skipped.
+    `worker_result`. The salience factor multiplies every weight. The appraisals, the played-along
+    labels and the conversation's watermark `character.appraised.<id>` commit in one
+    `pass_scope`; a conversation with a watermark is skipped.
     """
 
     def __init__(
@@ -91,6 +95,7 @@ class AppraisePass:
         turn_ids = [turn.turn_id for turn in turns]
         signals = await personality.signals(turn_ids)
         attempts = await personality.attempts(turn_ids)
+        played = await self._plays_along(turns, signals, attempts)
         traits = await personality.traits(LIVE_STAGES)
         tasks = [
             task
@@ -105,31 +110,23 @@ class AppraisePass:
             if memory.attrs.get("stage") == "observation" and memory.attrs["turn_id"] in turn_ids
         ]
         concerns = await self._concerns.concerns()
-        self._cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, result = await self._gateway.ask_once(
             "personality",
-            "low",
-            conversation_id,
-            system_prompt=self._prompts.file("personality_appraise"),
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._config.appraise_budget_usd,
-            stateless=True,
+            self._prompt(
+                await self._concerns.render(),
+                traits,
+                turns,
+                signals,
+                attempts,
+                observations,
+                tasks,
+            ),
+            self._prompts.file("personality_appraise"),
+            self._cwd,
+            self._config.appraise_budget_usd,
+            effort="low",
+            job_id=conversation_id,
         )
-        try:
-            text, result = await session.text(
-                self._prompt(
-                    await self._concerns.render(),
-                    traits,
-                    turns,
-                    signals,
-                    attempts,
-                    observations,
-                    tasks,
-                )
-            )
-        finally:
-            await session.close()
         batch = JsonReply.parse(text, AppraisalBatch)
         live = {trait.trait_id: trait.family for trait in traits}
         appraisals = []
@@ -139,12 +136,73 @@ class AppraisePass:
                 appraisals.append(appraisal)
         appraisals = appraisals[: self._config.appraisal["max_per_conversation"]]
         async with self._store.pass_scope(None, None, kv={key: str(self._now())}) as scope:
+            for turn_id in played:
+                await scope.personality.label_attempts(turn_id, "landed")
             await scope.personality.append_appraisals(appraisals)
         logger.info(
             "Appraised {}: {} appraisals (USD {})", conversation_id, len(appraisals),
             result.cost_usd,
         )
         return appraisals
+
+    async def _plays_along(
+        self, turns: list[TurnRecord], signals: list[TurnSignal], attempts: list[HumourAttempt]
+    ) -> list[str]:
+        """Returns the humour turns the owner plays along with, labelled by one Haiku query.
+
+        A candidate is an assistant turn with a humour attempt whose outcome is unlabelled or
+        `neutral`, whose next user turn carries `engaged_followup`. No candidate, or a spent
+        `verifier` budget, returns an empty list with no query. The turn ids of the candidates the
+        label names are marked `landed` on the attempts it returns.
+        """
+        engaged = {signal.turn_id for signal in signals if signal.signal == "engaged_followup"}
+        outcomes = {attempt.turn_id: attempt.outcome for attempt in attempts}
+        candidates: list[tuple[TurnRecord, TurnRecord]] = []
+        for turn in turns:
+            if turn.speaker != "assistant" or turn.turn_id not in outcomes:
+                continue
+            if outcomes[turn.turn_id] not in (None, "neutral"):
+                continue
+            after = [t for t in turns if t.speaker == "user" and t.t_start > turn.t_start]
+            if after and after[0].turn_id in engaged:
+                candidates.append((turn, after[0]))
+        if not candidates:
+            return []
+        conversation_id = turns[0].conversation_id
+        if not await self._gateway.allows("verifier"):
+            logger.info("Verifier budget spent; {} keeps its engaged attempts neutral",
+                        conversation_id)
+            return []
+        text, _ = await self._gateway.ask_once(
+            "verifier",
+            self._plays_along_prompt(candidates),
+            self._prompts.file("personality_plays_along"),
+            self._cwd,
+            self._config.appraise_budget_usd,
+            effort="low",
+            job_id=conversation_id,
+        )
+        try:
+            batch = JsonReply.parse(text, PlaysAlongBatch)
+        except ValueError:
+            logger.warning("Plays-along label of {} has no usable reply", conversation_id)
+            return []
+        allowed = {turn.turn_id for turn, _ in candidates}
+        played = list(dict.fromkeys(turn_id for turn_id in batch.plays_along
+                                    if turn_id in allowed))
+        for attempt in attempts:
+            if attempt.turn_id in played:
+                attempt.outcome = "landed"
+        logger.info("Plays along in {}: {} of {} engaged attempts", conversation_id,
+                    len(played), len(candidates))
+        return played
+
+    def _plays_along_prompt(self, candidates: list[tuple[TurnRecord, TurnRecord]]) -> str:
+        lines = [f"Humorous turns of mine and what {self._owner} said next:"]
+        for turn, after in candidates:
+            lines.append(f"[{turn.turn_id}] my turn: {turn.text}")
+            lines.append(f"    {self._owner} then said: {after.text}")
+        return "\n".join(lines)
 
     @staticmethod
     def validated(

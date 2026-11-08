@@ -14,6 +14,7 @@ from jarvis.contracts import (
     TaskPort,
     TaskRequest,
     TurnRecord,
+    WorkerTaskRecord,
 )
 from jarvis.lexicon import Lexicon
 from jarvis.memory.embedder import Embedder
@@ -30,6 +31,7 @@ GIST_HEADER = (
     "detail. The page itself is the authority."
 )
 FINISHED_WINDOW_S = 86_400
+OPEN_TASK_STATES = frozenset({"queued", "running"})
 TASK_WRITING_TRAITS = 2
 UNTOLD_ITEMS = 10
 
@@ -77,6 +79,7 @@ class ContextAssembler:
         self._gists_k = config.memory.gists_per_turn
         self._terms_tokens = config.lexicon.terms_line_tokens
         self._constitution = config.character.constitution_sections
+        self._spoken_record = config.voice.spoken_record_enabled
 
     async def for_turn(
         self,
@@ -88,12 +91,15 @@ class ContextAssembler:
     ) -> TurnContext:
         """Returns the `<jarvis-context>` block of the responder turn answering `text`.
 
-        The sections are `[time]`, `[perception]`, `[tasks]`, `[finished]`, `[delivered]`,
-        `[untold]`, `[note]`, `[memories]`, `[gists]`, `[principles]` and `[character]`, in that
-        order. `[tasks]` is always present and reads "nothing running" without a queued or
-        running task; `[perception]` is present with a face source that has a human state; every
-        other section is present when it has content. `[finished]` lists the tasks of this
-        conversation finished in the last 24 hours, `[note]` quotes the previous assistant turn
+        The sections are `[spoken]`, `[time]`, `[perception]`, `[tasks]`, `[finished]`,
+        `[delivered]`, `[untold]`, `[note]`, `[memories]`, `[gists]`, `[principles]` and
+        `[character]`, in that order. `[spoken]` carries every assistant turn's spoken words in
+        order and the owner's words now, while `voice.spoken_record_enabled` is on and an earlier
+        assistant turn exists. `[tasks]` is always present and reads "nothing running" without a
+        queued or running task; `[perception]` is present with a face source that has a human
+        state; every other section is present when it has content. `[finished]` lists the tasks
+        of this conversation finished in the last 24 hours and the finished tasks of the
+        recalled episodes, `[note]` quotes the previous assistant turn
         when it was interrupted, `[delivered]` holds the proactive assistant turns since the last
         responder turn, and `[untold]` the expired undelivered proposals, of the latest 10, that
         pass the relevance floor against `text`. `[memories]` holds the recalled items outside
@@ -126,12 +132,29 @@ class ContextAssembler:
             ingested_ts=None,
             captured_ts=None,
         )
-        fixed = [_section("time", [await self._personality.time.block(now, conversation)])]
+        tags = self._personality.scope.tags(text, channel, now)
+        block = await self._personality.self_model.for_scope(tags, exclude)
+        rules = list(zip(block.text.splitlines(), block.ids, strict=True))
+        recalled = await self._retriever.recall(
+            text, conversation_id, self._recall_k, self._recall_tokens
+        )
+        items = await self._floor.keep(recalled, {record.turn_id for record in earlier})
+        bullets = [
+            (self._item_line(item, now), item.ref if item.source == "memory" else None)
+            for item in items
+            if item.ref not in exclude and item.ref not in block.ids
+        ]
+        fixed = []
+        if (record := self._said_aloud(earlier, text)) is not None:
+            fixed.append(_section("spoken", [record]))
+        fixed.append(_section("time", [await self._personality.time.block(now, conversation)]))
         state = None if self._faces is None else self._faces.latest_state()
         if state is not None:
             fixed.append(_section("perception", [state.description]))
         fixed.append(_section("tasks", self.tasks(now) or ["nothing running"]))
-        if finished := await self._finished(now, conversation_id):
+        if finished := await self._finished(
+            now, conversation_id, [ref for _, ref in bullets if ref]
+        ):
             fixed.append(_section("finished", finished))
         if delivered := _delivered(earlier):
             fixed.append(_section("delivered", delivered))
@@ -139,20 +162,11 @@ class ContextAssembler:
             fixed.append(_section("untold", untold))
         replies = [record for record in earlier if record.speaker == "assistant"]
         if replies and replies[-1].was_interrupted:
-            note = f'Your previous reply was interrupted; {self._owner} heard: "{replies[-1].text}"'
+            note = (
+                f"Your previous answer was interrupted; {self._owner} heard: "
+                f'"{replies[-1].text}"'
+            )
             fixed.append(_section("note", [note]))
-        tags = self._personality.scope.tags(text, channel, now)
-        block = await self._personality.self_model.for_scope(tags, exclude)
-        rules = list(zip(block.text.splitlines(), block.ids, strict=True))
-        recalled = await self._retriever.recall(
-            text, conversation_id, self._recall_k, self._recall_tokens
-        )
-        items = await self._floor.keep(recalled, text, {record.turn_id for record in earlier})
-        bullets = [
-            (self._item_line(item, now), item.ref if item.source == "memory" else None)
-            for item in items
-            if item.ref not in exclude and item.ref not in block.ids
-        ]
         gists = await self._gists(text, now)
         index = 1 + sum(record.speaker == "user" for record in earlier)
         character = await self._personality.character.for_turn(text, tags, exclude, index)
@@ -169,6 +183,26 @@ class ContextAssembler:
         return TurnContext(
             text=_context(*parts),
             injected_ids=[ref for _, ref in [*bullets, *gists, *rules, *traits] if ref is not None],
+        )
+
+    def _said_aloud(self, earlier: list[TurnRecord], text: str) -> str | None:
+        """Returns every assistant turn's spoken words in order and the owner's next words."""
+        if not self._spoken_record:
+            return None
+        spoken = " ".join(
+            " ".join(part for part in (turn.bridge_text, turn.text) if part)
+            for turn in earlier
+            if turn.speaker == "assistant"
+        )
+        if not spoken:
+            return None
+        owner_words = text.strip()
+        if owner_words and owner_words[-1] not in ".!?":
+            owner_words += "."
+        return (
+            "What you said aloud, as the voice spoke it: "
+            f"{spoken} Then the owner said: {owner_words} "
+            "If the voice changed your meaning, say so and correct it in your reply."
         )
 
     async def session_prompt(
@@ -285,18 +319,33 @@ class ContextAssembler:
             for record in self._tasks.running()
         ]
 
-    async def _finished(self, now: float, conversation_id: str) -> list[str]:
+    async def _finished(
+        self, now: float, conversation_id: str, recalled: list[str]
+    ) -> list[str]:
         lines = []
+        seen = set()
         for record in await self._task_records.finished_since(now - FINISHED_WINDOW_S):
             if record.conversation_id != conversation_id:
                 continue
-            outcome = "answer delivered" if record.status == "done" else record.status
-            question = " ".join(record.question.split()[:12])
-            lines.append(
-                f"finished {self._personality.time.ago(record.finished_ts, now)}, "
-                f"{outcome}: {question}"
-            )
+            lines.append(self._finished_line(record, now))
+            seen.add(record.task_id)
+        episodes = [
+            memory for memory in await self._memories.get(recalled) if memory.kind == "episode"
+        ]
+        for episode in episodes:
+            for task_id in episode.attrs.get("task_ids", []):
+                record = await self._task_records.get(task_id)
+                if task_id in seen or record is None or record.status in OPEN_TASK_STATES:
+                    continue
+                seen.add(task_id)
+                lines.append(self._finished_line(record, now))
         return lines
+
+    def _finished_line(self, record: WorkerTaskRecord, now: float) -> str:
+        outcome = "answer delivered" if record.status == "done" else record.status
+        question = " ".join(record.question.split()[:12])
+        when = record.created_ts if record.finished_ts is None else record.finished_ts
+        return f"finished {self._personality.time.ago(when, now)}, {outcome}: {question}"
 
     async def _untold(self, text: str, now: float) -> list[str]:
         things = [

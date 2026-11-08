@@ -6,9 +6,12 @@ from loguru import logger
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import PredictionDraft
 from jarvis.heartbeat.wiki_read_tick import QUIET, WikiReadTick
+from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.wiki import WikiReader
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.fake_embedder import FakeEmbedder
+from tests.heartbeat.conftest import SECTIONS
 from tests.heartbeat.samples import GIST, concerns, prediction, read, reply, tick
 
 PAGE = Path("AmbiguityWiki/wiki/concepts/b.md")
@@ -22,7 +25,8 @@ def build(
     wiki: Path,
     concern_list=concerns,
 ) -> WikiReadTick:
-    return WikiReadTick(gateway, config, reader, prompts, concern_list, wiki)
+    topics = WikiTopics(wiki, SECTIONS, FakeEmbedder(), 0.8)
+    return WikiReadTick(gateway, config, reader, prompts, concern_list, wiki, topics)
 
 
 async def test_options_match_the_heartbeat_row(heartbeat_config, reader, prompts, wiki):
@@ -41,7 +45,6 @@ async def test_options_match_the_heartbeat_row(heartbeat_config, reader, prompts
         "confine": [wiki],
         "tool_cap": 4,
         "max_budget_usd": heartbeat_config.max_budget_usd,
-        "stateless": True,
     }
     assert opened["system_prompt"].name == "heartbeat_wiki.md"
     assert "{owner}" not in opened["system_prompt"].read_text()
@@ -52,15 +55,17 @@ async def test_options_match_the_heartbeat_row(heartbeat_config, reader, prompts
 async def test_two_queries_predict_from_the_front_matter_then_read(
     heartbeat_config, reader, prompts, wiki
 ):
+    (wiki / PAGE).write_text('---\ntitle: "b"\ncategory: "Measurement"\n---\n\n# b\n')
     gateway = FakeClaudeGateway()
     gateway.script("heartbeat", *tick(outcome="finding", importance=5, cost=0.03))
     result, cost = await build(gateway, heartbeat_config, reader, prompts, wiki).run(PAGE, "H-1")
     first, second = gateway.sessions[0].prompts
-    assert "Title: b" in first and "K-understand" in first
+    assert "Title: b" in first and "Category: Measurement" in first
+    assert "K-understand" in first
     assert f"# {PAGE}" not in first
     assert str(PAGE) in second and "H-1" in second
     assert result.page.path == str(PAGE)
-    assert result.prediction == PredictionDraft(topic="risk", text="The page defines risk.")
+    assert result.prediction == PredictionDraft(topic="Measurement", text="The page defines risk.")
     assert (result.outcome.outcome, result.outcome.importance) == ("finding", 5)
     assert result.outcome.gist.text == GIST["text"]
     assert (result.outcome.grade.outcome, result.outcome.appraisal) == ("miss", None)

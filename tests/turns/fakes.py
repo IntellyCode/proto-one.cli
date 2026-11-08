@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Awaitable
 import numpy as np
 
 from jarvis.contracts import (
-    BridgeSnapshot,
+    AnswerUnit,
     Event,
     Expression,
     FaceFrame,
@@ -18,7 +18,9 @@ from jarvis.contracts import (
     PlaybackCut,
     ProposalResolved,
     SpeechProposal,
+    SpokenClause,
     SpokenResult,
+    ThinkingParagraph,
     Token,
     TurnRecord,
     Word,
@@ -134,53 +136,68 @@ class FakeSpeechOutput:
         self._clock = clock
         self._stop = asyncio.Event()
         self._playing: dict[str, str] = {}
+        self._texts: dict[str, list[str]] = {}
         self._cuts: dict[str, PlaybackCut] = {}
         self.said: list[tuple[Lane, str]] = []
         self.stops = 0
 
-    async def say(self, chunks: AsyncIterator[str], lane: Lane, utterance_id: str) -> SpokenResult:
-        """Collects the chunks, then plays them until done or stopped."""
+    async def say(
+        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
+    ) -> SpokenResult:
+        """Plays each clause as it arrives, recording it by lane."""
         stop = self._stop
-        parts: list[str] = []
+        texts = self._texts[utterance_id] = []
+        first_audio: list[float] = []
 
-        async def collect():
-            async for chunk in chunks:
-                parts.append(chunk)
+        async def play():
+            async for clause in clauses:
+                text = clause.text.strip()
+                if stop.is_set() or not text:
+                    continue
+                self.said.append((clause.lane, text))
+                texts.append(text)
+                if not first_audio:
+                    first_audio.append(self._clock.now())
+                self._playing[utterance_id] = text
+                await first(self._clock.sleep(WORD_S * len(text.split())), stop.wait())
+                if not stop.is_set():
+                    del self._playing[utterance_id]
 
-        await first(collect(), stop.wait())
+        await first(play(), stop.wait())
+        cut = self._cuts.pop(utterance_id, None) if stop.is_set() else None
+        del self._texts[utterance_id]
         if stop.is_set():
-            return self._result(utterance_id, "", None, True)
-        text = "".join(parts).strip()
-        self.said.append((lane, text))
-        self._playing[utterance_id] = text
-        first_audio_ts = self._clock.now()
-        await first(self._clock.sleep(WORD_S * len(text.split())), stop.wait())
-        del self._playing[utterance_id]
-        if stop.is_set():
-            cut = self._cuts.pop(utterance_id, None)
             return self._result(
-                utterance_id, cut.spoken_prefix if cut else "", first_audio_ts, True, cut
+                utterance_id,
+                cut.spoken_prefix if cut else "",
+                first_audio[0] if first_audio else None,
+                True,
+                cut,
             )
-        return self._result(utterance_id, text, first_audio_ts, False)
+        return self._result(
+            utterance_id, " ".join(texts), first_audio[0] if first_audio else None, False
+        )
 
     async def play_clip(self, name: str, utterance_id: str) -> SpokenResult:
         """Returns the clip name as spoken."""
         return self._result(utterance_id, name, self._clock.now(), False)
 
     def stop(self) -> PlaybackCut | None:
-        """Stops every utterance and cuts the latest playing one at half its words."""
+        """Stops every utterance and cuts the latest playing clause at half its words."""
         self.stops += 1
         self._stop.set()
         self._stop = asyncio.Event()
         if not self._playing:
             return None
         utterance_id, text = list(self._playing.items())[-1]
+        texts = self._texts.get(utterance_id, [text])
         words = text.split()
         cut = PlaybackCut(
             utterance_id=utterance_id,
+            clause_index=len(texts) - 1,
             clause_text=text,
             fraction_played=0.5,
-            spoken_prefix=" ".join(words[: len(words) // 2]),
+            spoken_prefix=" ".join([*texts[:-1], *words[: len(words) // 2]]),
         )
         self._cuts[utterance_id] = cut
         return cut
@@ -231,31 +248,63 @@ class FakeFaceSource:
         return self.state
 
 
+class EchoVoice:
+    """Voice with no opening line that words each answer unit as its own text."""
+
+    connection_trouble = False
+
+    async def opening(self, heard: str) -> str:
+        """Returns an empty opening line."""
+        return ""
+
+    async def speak(
+        self, opener: str | None, heard: str, mind_events: AsyncIterator[AnswerUnit]
+    ) -> AsyncIterator[SpokenClause]:
+        """Yields the opening line then one clause per answer unit."""
+        if opener:
+            yield SpokenClause(text=opener, lane="bridge", opener=True)
+        async for event in mind_events:
+            if isinstance(event, AnswerUnit):
+                yield SpokenClause(text=event.text, lane="answer")
+
+    def connection_line(self) -> str:
+        """Returns the connection-trouble line."""
+        return "The connection dropped."
+
+
 class FakeResponder:
     """Responder that streams `reply` after `delay_s` virtual seconds; interrupt ends the stream."""
 
     def __init__(self, clock: VirtualClock, reply: str):
         self._clock = clock
         self.reply = reply
+        self.thinking = ""
         self.delay_s = 0.0
-        self.calls: list[tuple[TurnRecord, str | None]] = []
+        self.calls: list[TurnRecord] = []
         self.prepared: list[tuple[str, str]] = []
         self.error: Exception | None = None
         self.delivered: list[SpeechProposal] = []
         self.interrupts = 0
         self.last_injected_ids = ["M-1"]
         self.last_humour_types = ["understatement"]
+        self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
 
     def prepare(self, conversation_id: str, text: str):
         """Records the call."""
         self.prepared.append((conversation_id, text))
 
-    async def respond(self, turn: TurnRecord, spoken_prefix: str | None) -> AsyncIterator[str]:
-        """Records the call and streams `reply`, then raises `error` when it is set."""
-        self.calls.append((turn, spoken_prefix))
-        async for chunk in self._stream(self.reply):
-            yield chunk
+    async def mind(
+        self, turn: TurnRecord
+    ) -> AsyncIterator[AnswerUnit | ThinkingParagraph]:
+        """Records the call and streams `reply` as one answer unit."""
+        self.calls.append(turn)
+        if self.delay_s:
+            await first(self._clock.sleep(self.delay_s), self._interrupted.wait())
+        if not self._interrupted.is_set() and self.thinking:
+            yield ThinkingParagraph(text=self.thinking)
+        if not self._interrupted.is_set() and self.reply:
+            yield AnswerUnit(text=self.reply)
         if self.error is not None:
             raise self.error
 
@@ -278,38 +327,36 @@ class FakeResponder:
             yield text
 
 
-class FakeBridge:
-    """Bridge that returns `ready` once from `take()` and records prefetches and cancels."""
+class FakeVoice:
+    """Voice that yields its opening line and words each answer unit as `worded`."""
 
-    def __init__(self):
-        self.ready: str | None = None
-        self.snapshots: list[BridgeSnapshot] = []
-        self.takes: list[str] = []
-        self.lost_line: str | None = None
-        self.social: str | None = None
-        self.cancels = 0
+    connection_trouble = False
 
-    def prefetch(self, snapshot: BridgeSnapshot):
-        """Records the snapshot."""
-        self.snapshots.append(snapshot)
+    def __init__(self, worded: str, opening: str = ""):
+        self.worded = worded
+        self.opening_text = opening
+        self.calls: list[tuple[str | None, str]] = []
+        self.opened: list[str] = []
 
-    async def take(self, snapshot: BridgeSnapshot) -> str | None:
-        """Records the snapshot's words and returns `ready`, clearing it."""
-        self.takes.append(snapshot.partial_text)
-        ready, self.ready = self.ready, None
-        return ready
+    async def opening(self, heard: str) -> str:
+        """Records the heard words and returns the configured opening line."""
+        self.opened.append(heard)
+        return self.opening_text
 
-    async def lost(self, snapshot: BridgeSnapshot) -> str | None:
-        """Returns `lost_line`."""
-        return self.lost_line
+    async def speak(
+        self, opener: str | None, heard: str, mind_events: AsyncIterator[AnswerUnit]
+    ) -> AsyncIterator[SpokenClause]:
+        """Records the call and yields the opening line then one clause per answer unit."""
+        self.calls.append((opener, heard))
+        if opener:
+            yield SpokenClause(text=opener, lane="bridge", opener=True)
+        async for event in mind_events:
+            if isinstance(event, AnswerUnit):
+                yield SpokenClause(text=self.worded, lane="answer")
 
-    def answered(self, line: str | None) -> bool:
-        """Returns whether `line` is `social`."""
-        return line is not None and line == self.social
-
-    async def cancel(self):
-        """Counts the call."""
-        self.cancels += 1
+    def connection_line(self) -> str:
+        """Returns the connection-trouble line."""
+        return "The connection dropped."
 
 
 class FakeSmartTurn:

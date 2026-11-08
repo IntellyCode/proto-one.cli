@@ -52,3 +52,37 @@ def test_tokens_keep_every_token_with_its_confidence():
     kept = tokens_from_aligned(tokens, 1000.0)
     assert [(t.text, t.confidence) for t in kept] == [(" Jer", 0.87), ("vis", 0.95), (",", 1.0)]
     assert (kept[1].start_ts, kept[1].end_ts) == pytest.approx((1000.16, 1000.24))
+
+
+def test_punctuation_after_a_word_joins_it_and_opens_no_word():
+    tokens = [token(" word", 0.0, 0.1, 0.8), token("!", 0.1, 0.05, 0.9)]
+    words = words_from_tokens(tokens, 0.0)
+    assert [word.text for word in words] == ["word!"]
+    assert words[0].end_ts == pytest.approx(0.1)
+
+
+def test_a_multi_token_word_carries_the_mean_confidence_of_its_tokens():
+    tokens = [token(" qu", 0.0, 0.1, 0.9), token("ick", 0.1, 0.1, 0.5)]
+    [word] = words_from_tokens(tokens, 0.0)
+    assert word.text == "quick"
+    assert word.confidence == pytest.approx(0.7)
+
+
+def test_whitespace_only_tokens_join_the_current_word():
+    tokens = [token(" hi", 0.0, 0.1), token(" ", 0.1, 0.02), token(" there", 0.12, 0.1)]
+    words = words_from_tokens(tokens, 0.0)
+    assert [word.text for word in words] == ["hi", "there"]
+
+
+def test_leading_whitespace_and_punctuation_join_the_first_word():
+    tokens = [token(" ", 0.0, 0.02), token(" ,", 0.02, 0.02), token(" Hi", 0.04, 0.08)]
+    words = words_from_tokens(tokens, 0.0)
+    assert [word.text for word in words] == [", Hi"]
+    assert words[0].start_ts == pytest.approx(0.0)
+
+
+def test_a_zero_confidence_token_decides_the_word_confidence():
+    tokens = [token(" the", 0.0, 0.1, 0.9), token("re", 0.1, 0.1, 0.0)]
+    [word] = words_from_tokens(tokens, 0.0)
+    assert word.text == "there"
+    assert word.confidence == pytest.approx(0.45)

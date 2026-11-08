@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import time
 from collections import Counter
@@ -13,11 +14,16 @@ from jarvis.contracts import Memory, MemoryAuthor, MemoryKind, MemoryOp
 from jarvis.ids import new_id
 from jarvis.memory.database import Database
 from jarvis.memory.embedder import Embedder
+from jarvis.memory.injection_scan import InjectionScanner
 from jarvis.memory.lost_write_error import LostWriteError
 from jarvis.memory.read_back import require, verify
 
 LESSON_KINDS = frozenset({"preference", "lesson"})
 RESPONDER_KINDS = frozenset({"note"})
+TASK_WORD = re.compile(r"\b(task|tasks|research|worker|question|comparison)\b", re.I)
+OPEN_CLAIM = re.compile(r"\b(still|remain\w*|stays?)\b.*\b(open|running|queued|pending)\b", re.I)
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+CLEANUP_RUN_ID = "task-state-cleanup"
 
 OWNERSHIP: dict[str, frozenset[str]] = {
     "lessons": LESSON_KINDS,
@@ -43,19 +49,26 @@ COLUMNS = (
     "valid_from, valid_to, supersedes_id, confidence, status, source_turn_ids, scope"
 )
 
+MEMORY_SOURCES = frozenset({"owner", "conversation", "heartbeat", "worker", "reflection"})
+OWNER_AUTHORS = frozenset({"lessons", "responder"})
+
 
 class MemoryRepository:
-    """The only writer of `memories`, `memory_vec`, `memory_fts` and `links`.
+    """The only writer of `memories`, `memory_vec` and `memory_fts`.
 
     Author `lessons` writes kinds `preference` and `lesson`; author `responder` writes kind `note`
     with `add` ops only; author `sleep_agent` writes every other kind. Every inserted memory is
-    indexed in `memory_vec` and `memory_fts` in the transaction that inserts it.
+    indexed in `memory_vec` and `memory_fts` in the transaction that inserts it. Every inserted
+    or updated memory carries `attrs.source`; a memory of a source in
+    `memory.injection_scan.untrusted_sources` whose text matches a configured pattern carries
+    `attrs.flagged` and logs a WARNING.
     """
 
     def __init__(self, database: Database, embedder: Embedder, config: MemoryConfig):
         self._database = database
         self._embedder = embedder
         self._strength_cap = config.strength_cap
+        self._scanner = InjectionScanner(config.injection_scan)
 
     async def apply(
         self,
@@ -123,6 +136,7 @@ class MemoryRepository:
                 raise ValueError(f"update of {op.target_id} changes kind {kind!r} to {op.kind!r}")
             if op.op in ("update", "archive") and targets[op.target_id].status == "archived":
                 raise ValueError(f"{op.op} of {op.target_id} targets an archived memory")
+        ops = [self._scanned(op, author, targets) for op in ops]
         if vectors is None:
             texts = [
                 targets[op.target_id].text if op.text is None else op.text
@@ -137,6 +151,29 @@ class MemoryRepository:
         logger.info("{} applied {} memory ops in run {}", author, len(ops), run_id)
         return ids
 
+    def _scanned(self, op: MemoryOp, author: MemoryAuthor, targets: dict[str, Memory]) -> MemoryOp:
+        if op.op not in ("add", "update"):
+            return op
+        target = targets.get(op.target_id) if op.op == "update" else None
+        source = _source(op, author, target)
+        attrs = {**op.attrs, "source": source}
+        text = op.text if op.text is not None or target is None else target.text
+        hit = self._scanner.scan(text or "") if self._scanner.scans(source) else None
+        if hit is None:
+            if target is not None and "flagged" in target.attrs:
+                attrs["flagged"] = None
+        else:
+            attrs["flagged"] = {"category": hit.category, "pattern": hit.pattern}
+            logger.warning(
+                "Memory of kind {} from {} source flagged: {} matched {!r} ({})",
+                op.kind,
+                source,
+                _snippet(text or ""),
+                hit.category,
+                hit.pattern,
+            )
+        return op.model_copy(update={"attrs": attrs})
+
     async def touch(self, ids: list[str]):
         """Counts one access of each memory and doubles its `strength` up to the cap.
 
@@ -148,20 +185,26 @@ class MemoryRepository:
         now = time.time()
         await self._database.run(lambda connection: self._touch_verified(connection, ids, now))
 
-    async def link(self, src_id: str, dst_id: str, relation: str, weight: float):
-        """Stores the weighted link `src_id -> dst_id`, replacing one with the same relation.
+    async def strip_task_state(self) -> list[str]:
+        """Removes task-status claims from the stored episodes.
 
-        Raises:
-            LostWriteError: The stored link differs from the one written on read-back.
+        A sentence that names a task beside an open-state phrase leaves the episode and the other
+        sentences stay. An episode left with no sentence is archived. Every successor keeps its
+        target's kind, attrs and source turns, and its embedding is computed before the write.
+
+        Returns:
+            One id per op: the successor for a rewritten episode and the episode id for an
+            archived one.
         """
-        row = {
-            "src_id": src_id,
-            "dst_id": dst_id,
-            "relation": relation,
-            "weight": weight,
-            "created_ts": time.time(),
-        }
-        await self._database.run(lambda connection: _link(connection, row))
+        ops = []
+        for episode in await self.by_kind(["episode"]):
+            sentences = [s for s in SENTENCE_END.split(episode.text.strip()) if s]
+            kept = [sentence for sentence in sentences if not _task_state_claim(sentence)]
+            if len(kept) < len(sentences):
+                ops.append(_stripped(episode, kept))
+        texts = [op.text for op in ops if op.op == "update"]
+        vectors = await self._embedder.documents(texts) if texts else None
+        return await self.apply(ops, "sleep_agent", CLEANUP_RUN_ID, vectors)
 
     async def by_kind(self, kinds: list[MemoryKind], status: str = "active") -> list[Memory]:
         """Returns the memories of `kinds` with `status`, oldest first."""
@@ -174,26 +217,6 @@ class MemoryRepository:
         )
         return [_memory(row) for row in rows]
 
-    async def neighbours(
-        self, text: str, kind: MemoryKind, k: int, min_cosine: float
-    ) -> list[tuple[Memory, float]]:
-        """Returns up to `k` active memories of `kind` with cosine at least `min_cosine` to `text`.
-
-        The pairs are ordered by cosine, highest first.
-        """
-        vector = (await self._embedder.documents([text]))[0]
-        rows = await self._database.run(
-            lambda connection: connection.execute(
-                "SELECT m.id, 1 - vec_distance_cosine(v.embedding, ?) AS cosine "
-                "FROM memory_vec v JOIN memories m ON m.id = v.memory_id "
-                "WHERE m.kind = ? AND m.status = 'active' ORDER BY cosine DESC LIMIT ?",
-                (vector.tobytes(), kind, k),
-            ).fetchall()
-        )
-        close = [(row["id"], row["cosine"]) for row in rows if row["cosine"] >= min_cosine]
-        memories = await self.get([memory_id for memory_id, _ in close])
-        return [(memory, cosine) for memory, (_, cosine) in zip(memories, close, strict=True)]
-
     async def get(self, ids: list[str]) -> list[Memory]:
         """Returns the memories with `ids`, in the order of `ids`."""
         rows = await self._database.run(
@@ -204,6 +227,15 @@ class MemoryRepository:
         )
         by_id = {row["id"]: _memory(row) for row in rows}
         return [by_id[memory_id] for memory_id in ids if memory_id in by_id]
+
+    async def flagged_ids(self) -> set[str]:
+        """Returns the ids of the memories whose text matched an injection pattern."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT id FROM memories WHERE json_extract(attrs, '$.flagged') IS NOT NULL"
+            ).fetchall()
+        )
+        return {row[0] for row in rows}
 
     async def active_gist(self, page: str) -> Memory | None:
         """Returns the active gist of the wiki page `page`, or None when it has none."""
@@ -309,6 +341,59 @@ class MemoryRepository:
         fields["last_accessed_ts"] = now
 
 
+def _source(op: MemoryOp, author: MemoryAuthor, target: Memory | None) -> str:
+    declared = op.attrs.get("source")
+    if declared in MEMORY_SOURCES:
+        return declared
+    if target is not None and target.attrs.get("source") in MEMORY_SOURCES:
+        return target.attrs["source"]
+    if author in OWNER_AUTHORS:
+        return "owner"
+    origin = op.attrs.get("origin")
+    if origin is None and target is not None:
+        origin = target.attrs.get("origin")
+    if op.kind == "gist" and isinstance(origin, str):
+        if origin.startswith("worker:"):
+            return "worker"
+        if origin.startswith("heartbeat:"):
+            return "heartbeat"
+    if op.kind == "reflection":
+        return "reflection"
+    return "conversation"
+
+
+def _snippet(text: str) -> str:
+    return " ".join(text.split())[:80]
+
+
+def _task_state_claim(sentence: str) -> bool:
+    return TASK_WORD.search(sentence) is not None and OPEN_CLAIM.search(sentence) is not None
+
+
+def _stripped(episode: Memory, kept: list[str]) -> MemoryOp:
+    if not kept:
+        return MemoryOp(
+            op="archive",
+            kind="episode",
+            target_id=episode.id,
+            text=None,
+            attrs={},
+            importance=None,
+            confidence=None,
+            scope=None,
+        )
+    return MemoryOp(
+        op="update",
+        kind="episode",
+        target_id=episode.id,
+        text=" ".join(kept),
+        attrs={},
+        importance=None,
+        confidence=None,
+        scope=None,
+    )
+
+
 def _added(op: MemoryOp, now: float) -> Memory:
     return Memory(
         id=new_id("M"),
@@ -329,12 +414,15 @@ def _added(op: MemoryOp, now: float) -> Memory:
 
 
 def _updated(op: MemoryOp, target: Memory, now: float) -> Memory:
+    attrs = {**target.attrs, **op.attrs}
+    if op.attrs.get("flagged", False) is None:
+        attrs.pop("flagged", None)
     return target.model_copy(
         update={
             "id": new_id("M"),
             "kind": op.kind,
             "text": target.text if op.text is None else op.text,
-            "attrs": {**target.attrs, **op.attrs},
+            "attrs": attrs,
             "importance": target.importance if op.importance is None else op.importance,
             "confidence": target.confidence if op.confidence is None else op.confidence,
             "scope": target.scope if op.scope is None else op.scope,
@@ -382,15 +470,6 @@ def _annotate(connection: sqlite3.Connection, memory_id: str, attrs: dict[str, A
         "UPDATE memories SET attrs = json_patch(attrs, ?) WHERE id = ?",
         (json.dumps(attrs), memory_id),
     )
-
-
-def _link(connection: sqlite3.Connection, row: dict[str, Any]):
-    connection.execute(
-        "INSERT OR REPLACE INTO links (src_id, dst_id, relation, weight, created_ts) "
-        "VALUES (:src_id, :dst_id, :relation, :weight, :created_ts)",
-        row,
-    )
-    verify(connection, "links", ("src_id", "dst_id", "relation"), [row])
 
 
 def _target(op: MemoryOp, targets: dict[str, Memory]) -> Memory:

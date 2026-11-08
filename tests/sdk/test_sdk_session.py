@@ -5,6 +5,10 @@ import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
+    CLIConnectionError,
+    RateLimitEvent,
+    RateLimitInfo,
+    ResultError,
     ResultMessage,
     StreamEvent,
     TextBlock,
@@ -14,12 +18,15 @@ from claude_agent_sdk import (
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
 from jarvis.sdk.run_result import RunResult
-from jarvis.sdk.sdk_session import SdkSession
+from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.usage_gate import UsageGate
+from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeRunSink
+from tests.sdk.fakes import Clock, MemoryUsageStore, usage_config
 
 
 class StubClient:
@@ -104,6 +111,7 @@ RUN_RESULT = RunResult(
     num_turns=2,
     cost_usd=0.002,
     stop_reason="end_turn",
+    subtype="success",
     is_error=False,
     result="Hello there.",
 )
@@ -112,6 +120,61 @@ RUN_RESULT = RunResult(
 def session(client: StubClient, sink: FakeRunSink | None = None) -> SdkSession:
     bus = EventBus(asyncio.get_running_loop())
     return SdkSession(client, "responder", "C-1", sink or FakeRunSink(), bus)
+
+
+async def guarded() -> UsageGate:
+    async def sleep(delay: float):
+        pass
+
+    return UsageGate(usage_config(), MemoryUsageStore(), "Denis", Clock(), sleep)
+
+
+LIMIT = replace(
+    RESULT,
+    is_error=True,
+    api_error_status=429,
+    result="You've hit your 5-hour limit · resets 3:15am",
+)
+
+
+class ClosingClient(StubClient):
+    """`StubClient` whose message stream ends after its queued messages."""
+
+    def __init__(self, partial: bool, messages: list):
+        super().__init__(partial, messages)
+        self._closing = list(messages)
+
+    async def receive_messages(self):
+        """Yields the queued messages, then ends."""
+        for message in self._closing:
+            yield message
+
+
+class ConnectionClient(StubClient):
+    """`StubClient` whose message stream raises `CLIConnectionError`."""
+
+    def __init__(self):
+        super().__init__(True, [])
+
+    async def receive_messages(self):
+        """Raises the connection error."""
+        raise CLIConnectionError("connection dropped")
+        if False:
+            yield
+
+
+class ErrorClient(StubClient):
+    """`StubClient` whose message stream raises `ResultError` with `data`."""
+
+    def __init__(self, data: dict):
+        super().__init__(True, [])
+        self.data = data
+
+    async def receive_messages(self):
+        """Raises the error carrying `data`."""
+        raise ResultError("failed", self.data)
+        if False:
+            yield
 
 
 async def test_partial_stream_yields_deltas_tool_calls_and_result():
@@ -155,6 +218,17 @@ async def test_the_result_reports_the_context_of_the_last_model_call():
         result = replace(RESULT, usage=reported)
         _, run = await session(StubClient(False, [TEXT, result])).text("hi")
         assert run.context_tokens == tokens
+
+
+async def test_an_empty_stream_ends_the_query_without_an_error():
+    messages = [message async for message in session(ClosingClient(True, [])).ask("hi")]
+    assert messages == []
+
+
+async def test_a_stream_ending_after_one_sentence_ends_the_query_without_an_error():
+    client = ClosingClient(True, [delta("Hello.")])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages == [TextDelta(text="Hello.")]
 
 
 async def test_full_messages_yield_assistant_text():
@@ -205,6 +279,12 @@ async def test_close_disconnects():
     assert client.disconnected
 
 
+async def test_a_connection_failure_raises_connection_trouble():
+    client = ConnectionClient()
+    with pytest.raises(ConnectionTroubleError):
+        [message async for message in session(client).ask("hi")]
+
+
 async def test_each_run_costs_the_rise_of_the_session_running_total():
     sink = FakeRunSink()
     first, second = replace(RESULT, total_cost_usd=0.04), replace(RESULT, total_cost_usd=0.07)
@@ -227,3 +307,77 @@ async def test_an_interrupted_run_that_repeats_the_total_costs_nothing():
     await anext(stream)
     await sdk_session.interrupt()
     assert [run.cost_usd for run in sink.runs] == [0.04, 0.0]
+
+
+async def test_a_limit_result_pauses_the_gate_and_raises_the_refusal_line():
+    gate = await guarded()
+    bus = EventBus(asyncio.get_running_loop())
+    client = StubClient(True, [delta("Hi"), LIMIT])
+    stream = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, gate=gate).ask("hi")
+    assert await anext(stream) == TextDelta(text="Hi")
+    assert isinstance(await anext(stream), RunResult)
+    with pytest.raises(UsagePausedError, match="I start again after 3:15am"):
+        await anext(stream)
+    assert not gate.available
+
+
+async def test_a_successful_result_clears_a_pause():
+    gate = await guarded()
+    await gate.observe_limit(LIMIT.result)
+    bus = EventBus(asyncio.get_running_loop())
+    client = StubClient(True, [RESULT])
+    session = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, gate=gate)
+    await session.text("hi")
+    assert gate.available
+
+
+async def test_the_throttle_sentence_leaves_the_gate_available():
+    gate = await guarded()
+    throttle = replace(
+        RESULT,
+        is_error=True,
+        api_error_status=429,
+        result="Server is temporarily limiting requests (not your usage limit)",
+    )
+    bus = EventBus(asyncio.get_running_loop())
+    messages = [
+        message
+        async for message in SdkSession(
+            StubClient(True, [throttle]), "responder", "C-1", FakeRunSink(), bus, gate=gate
+        ).ask("hi")
+    ]
+    assert isinstance(messages[-1], RunResult)
+    assert gate.available
+
+
+async def test_a_rejected_rate_limit_event_pauses_until_its_reset():
+    gate = await guarded()
+    info = RateLimitInfo(status="rejected", resets_at=1_060_000.0, rate_limit_type="five_hour")
+    event = RateLimitEvent(rate_limit_info=info, uuid="u", session_id="s-1")
+    bus = EventBus(asyncio.get_running_loop())
+    client = StubClient(True, [event, LIMIT])
+    with pytest.raises(UsagePausedError):
+        [
+            message
+            async for message in SdkSession(
+                client, "responder", "C-1", FakeRunSink(), bus, gate=gate
+            ).ask("hi")
+        ]
+    assert gate.seconds_until_probe() == pytest.approx(60_060.0)
+    assert gate.state == "paused_until"
+
+
+async def test_a_result_error_carrying_a_limit_pauses_the_gate():
+    gate = await guarded()
+    client = ErrorClient(
+        {"is_error": True, "api_error_status": 429, "result": "You're out of usage credits"}
+    )
+    bus = EventBus(asyncio.get_running_loop())
+    with pytest.raises(UsagePausedError):
+        [
+            message
+            async for message in SdkSession(
+                client, "responder", "C-1", FakeRunSink(), bus, gate=gate
+            ).ask("hi")
+        ]
+    assert not gate.available

@@ -5,7 +5,7 @@ from loguru import logger
 from jarvis.bus import EventBus
 from jarvis.contracts import TurnState, TurnStateChanged
 
-SPEAKING = ("bridge_speaking", "answer_speaking", "interjecting")
+SPEAKING = ("answer_speaking", "interjecting")
 PAUSED = ("user_paused", "user_thinking")
 
 

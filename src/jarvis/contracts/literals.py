@@ -7,7 +7,6 @@ TurnState = Literal[
     "user_speaking",
     "user_paused",
     "user_thinking",
-    "bridge_speaking",
     "answer_speaking",
     "interjecting",
 ]
@@ -20,6 +19,7 @@ EndOfTurnMode = Literal[
     "confident", "gaze_commit", "late_commit", "hold_expired", "text", "proactive", "barge_in"
 ]
 BridgeSource = Literal["haiku_speculative", "clip_bank", "none"]
+ListenReason = Literal["idle", "said_for_else", "owner", "name"]
 Gaze = Literal["agent", "screen", "away"]
 Activity = Literal[
     "absent",
@@ -36,7 +36,7 @@ Effort = Literal["low", "medium", "high"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
 Role = Literal[
     "responder",
-    "bridge",
+    "voice",
     "worker",
     "escalation",
     "sleep_agent",
@@ -68,6 +68,7 @@ MemoryKind = Literal[
 MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
 TraitFamily = Literal[
     "character",
+    "voice",
     "taste_ideas",
     "taste_writing",
     "humour_finds_funny",

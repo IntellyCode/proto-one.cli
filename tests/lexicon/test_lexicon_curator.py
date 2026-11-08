@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from jarvis.config import JarvisConfig
@@ -27,7 +29,7 @@ FIXED = "as Jarvis, so my personal assistant"
 
 @pytest.fixture
 def matcher(config: JarvisConfig, ordinary: OrdinaryWords) -> LexiconMatcher:
-    return LexiconMatcher(config.lexicon, ordinary)
+    return LexiconMatcher(config.lexicon, ordinary, config.words)
 
 
 @pytest.fixture
@@ -39,7 +41,7 @@ def curator(
     matcher: LexiconMatcher,
     ordinary: OrdinaryWords,
 ) -> LexiconCurator:
-    guard = AliasGuard(config.lexicon, ordinary)
+    guard = AliasGuard(config.lexicon, ordinary, config.words)
     return LexiconCurator(store, gateway, prompts, config, matcher, guard, ordinary)
 
 
@@ -97,7 +99,7 @@ async def test_evidence_from_two_conversations_activates_an_alias(
     assert jarvis.hits == 2
 
 
-async def test_evidence_from_one_conversation_leaves_a_candidate(
+async def test_an_owner_repeat_in_one_conversation_activates_an_alias(
     store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
 ):
     await store.lexicon.upsert_term(term("Jarvis"))
@@ -120,8 +122,42 @@ async def test_evidence_from_one_conversation_leaves_a_candidate(
         ),
     )
     await curator.run()
-    [candidate] = await store.lexicon.aliases("owner", ["candidate"])
-    assert (candidate.alias, candidate.n_conversations) == ("Jervis", 1)
+    [active] = await store.lexicon.aliases("owner", ["active"])
+    assert (active.alias, active.n_conversations) == ("Jervis", 1)
+    assert [item["turn_id"] for item in active.evidence] == ["T-1", "T-3"]
+    assert await revisions(store) == [
+        ("propose_alias", "curator"),
+        ("support_alias", "curator"),
+        ("accept_alias", "curator"),
+    ]
+
+
+async def test_a_typed_spelling_after_a_mishearing_activates_the_alias(
+    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
+):
+    await seed(
+        store,
+        [
+            voice("T-1", "C-1", 100.0, "What did Jilbour write?"),
+            answer("T-2", "C-1", 102.0, "Gilboa wrote on maxmin."),
+            turn("T-3", "C-1", 104.0, "Gilboa", speaker="user", channel="text"),
+        ],
+    )
+    gateway.script(
+        "sleep_light",
+        reply([decision("T-1", "Jilbour", "Gilboa", "claude_resolved")]),
+    )
+    await curator.run()
+    [gilboa] = await store.lexicon.terms("owner", ["active", "known"])
+    [active] = await store.lexicon.aliases("owner", ["active"])
+    assert (gilboa.source, active.alias, active.term_id) == (
+        "owner_typed",
+        "Jilbour",
+        gilboa.term_id,
+    )
+    assert [item["signal"] for item in active.evidence] == ["owner_corrected"]
+    prompt = Path(__file__).parents[2] / "config" / "prompts" / "lexicon_curate.md"
+    assert "typed `meant`" in prompt.read_text()
 
 
 async def test_an_explicit_correction_activates_an_alias_at_once(

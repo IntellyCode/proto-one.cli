@@ -9,6 +9,7 @@ from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import PredictionDraft, WikiPage
 from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
 from jarvis.heartbeat.wiki_read import WikiRead
+from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
@@ -33,14 +34,15 @@ QUIET = HeartbeatOutcome(
 
 
 class WikiReadTick:
-    """Reads one wiki page in a fresh, stateless Sonnet session confined to the wiki.
+    """Reads one wiki page in a fresh Sonnet session confined to the wiki.
 
     The session runs at effort low on `heartbeat_wiki.md` with the wiki root as `cwd`, `Read`,
     `Glob` and `Grep` confined to it, the tool cap and USD cap of `HeartbeatConfig`, and at most
-    four turns per query. Two queries make the tick. The first gives the page's title and front
-    matter, read by `WikiReader`, with Jarvis's concern list, and returns a `PredictionDraft` of
-    what the page will say. The second asks Claude to read the page and returns a
-    `HeartbeatOutcome`; a reply of the bare sentinel `QUIET` is the quiet outcome `QUIET`.
+    four turns per query. Two queries make the tick. The first gives the page's title, stable
+    topic and front matter, read by `WikiReader`, with Jarvis's concern list, and returns a
+    `PredictionDraft` of what the page will say under that topic. The second asks Claude to read
+    the page and returns a `HeartbeatOutcome`; a reply of the bare sentinel `QUIET` is the quiet
+    outcome `QUIET`.
 
     Each reply is the query's final text, falling back to all its assistant text, and a JSON
     object inside prose or a code fence parses. Every failure, from the page read to a reply
@@ -56,6 +58,7 @@ class WikiReadTick:
         prompts: PromptLibrary,
         concerns: Callable[[], Awaitable[str]],
         wiki_dir: Path,
+        topics: WikiTopics,
     ):
         self._gateway = gateway
         self._config = config
@@ -63,6 +66,7 @@ class WikiReadTick:
         self._prompts = prompts
         self._concerns = concerns
         self._wiki_dir = wiki_dir
+        self._topics = topics
 
     async def run(self, page: Path, tick_id: str) -> tuple[WikiRead | None, float | None]:
         """Predicts, then reads `page`.
@@ -78,6 +82,7 @@ class WikiReadTick:
         cost = None
         try:
             wiki_page = await asyncio.to_thread(self._reader.read, page.as_posix())
+            topic = await self._topics.topic_for(page.as_posix()) or wiki_page.title
             concerns = await self._concerns()
             session = await self._gateway.open(
                 "heartbeat",
@@ -90,14 +95,14 @@ class WikiReadTick:
                 confine=[self._wiki_dir],
                 tool_cap=self._config.tool_cap,
                 max_budget_usd=self._config.max_budget_usd,
-                stateless=True,
             )
             try:
-                text, result = await session.text(_predict_prompt(wiki_page, concerns))
+                text, result = await session.text(_predict_prompt(wiki_page, concerns, topic))
                 cost = _cost(result, cost)
                 prediction = _parsed(text, result, PredictionDraft, tick_id, "prediction")
                 if prediction is None:
                     return None, cost
+                prediction = prediction.model_copy(update={"topic": topic})
                 text, result = await session.text(_read_prompt(wiki_page, tick_id))
                 cost = _cost(result, cost)
                 if _reply(text, result).strip().strip("`").strip().rstrip(".") == SENTINEL:
@@ -142,10 +147,11 @@ def _parsed[T: BaseModel](
         return None
 
 
-def _predict_prompt(page: WikiPage, concerns: str) -> str:
+def _predict_prompt(page: WikiPage, concerns: str, topic: str) -> str:
     return (
         "Step 1, before reading. Reply with the prediction JSON object alone.\n"
-        f"Page: {page.path}\nTitle: {page.title}\nAuthors: {'; '.join(page.authors) or 'none'}\n"
+        f"Page: {page.path}\nTitle: {page.title}\nCategory: {topic}\n"
+        f"Authors: {'; '.join(page.authors) or 'none'}\n"
         f"Year: {page.year or 'none'}\nTags: {', '.join(page.tags) or 'none'}\n\n"
         f"Your concerns:\n{concerns}"
     )

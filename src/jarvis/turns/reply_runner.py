@@ -2,7 +2,9 @@ import asyncio
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from jarvis.contracts import BridgePort, ResponderPort, SpeechOutputPort
+from loguru import logger
+
+from jarvis.contracts import ResponderPort, SpeechOutputPort
 from jarvis.turns.turn_state_machine import TurnStateMachine
 
 
@@ -11,8 +13,8 @@ class ReplyRunner:
 
     A started reply becomes the current one before its first step runs, under any task factory
     of the loop. A reply that finishes while current returns the state to `idle`. A cut drops
-    the current reply, stops playback, interrupts the responder and cancels the bridge. Time
-    comes from `now`.
+    the current reply, stops playback and interrupts the responder; a step that raises is logged
+    at WARNING. Time comes from `now`.
     """
 
     def __init__(
@@ -20,13 +22,11 @@ class ReplyRunner:
         machine: TurnStateMachine,
         speech_out: SpeechOutputPort,
         responder: ResponderPort,
-        bridge: BridgePort | None,
         now: Callable[[], float],
     ):
         self._machine = machine
         self._speech_out = speech_out
         self._responder = responder
-        self._bridge = bridge
         self._now = now
         self._task: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -52,6 +52,7 @@ class ReplyRunner:
         """Drops the current reply and silences it."""
         self._task = None
         self._speech_out.stop()
-        await self._responder.interrupt()
-        if self._bridge is not None:
-            await self._bridge.cancel()
+        try:
+            await self._responder.interrupt()
+        except Exception as error:
+            logger.warning("Responder interrupt failed: {}", error)

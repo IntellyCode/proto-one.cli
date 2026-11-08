@@ -1,13 +1,17 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 
 from loguru import logger
 
-from jarvis.contracts import ResponderPort, SpeechOutputPort, SpeechProposal
+from jarvis.contracts import (
+    ResponderPort,
+    SpeechOutputPort,
+    SpeechProposal,
+    SpokenClause,
+)
 from jarvis.ids import new_id
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.text_stream import once
 from jarvis.turns.turn_recorder import TurnRecorder
 
 
@@ -40,11 +44,13 @@ class Interjection:
         """Speaks `proposal`, started at `started_ts`, and writes its turn."""
         me = asyncio.current_task()
         try:
-            if proposal.text is not None:
-                chunks = once(proposal.text)
-            else:
-                chunks = self._responder.deliver(proposal)
-            result = await self._speech_out.say(chunks, "answer", new_id("U"))
+            utterance_id = new_id("U")
+            clauses = (
+                _phrased(self._responder.deliver(proposal))
+                if proposal.text is None
+                else _clause(proposal.text)
+            )
+            result = await self._speech_out.say(clauses, utterance_id)
             self._queue.delivered(proposal, self._now())
             await self._recorder.reply(
                 [result],
@@ -60,3 +66,12 @@ class Interjection:
             logger.exception("Delivering {} failed", proposal.proposal_id)
         finally:
             self._runner.finish(me)
+
+
+async def _clause(text: str) -> AsyncIterator[SpokenClause]:
+    yield SpokenClause(text=text, lane="answer")
+
+
+async def _phrased(chunks: AsyncIterator[str]) -> AsyncIterator[SpokenClause]:
+    async for text in chunks:
+        yield SpokenClause(text=text, lane="answer")

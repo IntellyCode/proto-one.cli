@@ -11,6 +11,7 @@ from jarvis.character.character_seeder import ALL_STAGES
 from jarvis.character.trait_export import LIVE_STAGES, TraitExport
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Appraisal, PersonalityVersion, Trait, TraitRevision
+from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 
@@ -36,21 +37,29 @@ class Accumulator:
 
     The run also counts the humour attempts of the window into Beta counts per type
     (`kv['character.humour']`), sets `attempts` and `landed` on `humour_lands` traits and adds a
-    candidate for a type that lands; computes absolute learning progress per prediction topic
-    (`kv['character.lp']`), sets `lp_score` on `interest` traits and adds a candidate for a topic
-    in the top `interest.max_active`; decays the strength of every unpinned live trait without
+    candidate for a type that lands; maps each prediction to its stable wiki topic, computes
+    absolute learning progress per topic (`kv['character.lp']`), sets `lp_score` on `interest`
+    traits and adds a candidate for a topic in the top `interest.max_active`; decays the strength
+    of every unpinned live trait without
     support since the last run by its family's half-life, keeping seeds at `stages.seed_floor`
     and moving other traits to `fading` and `retired` below the stage thresholds, each move a
     `fade` or `retire` revision in one new active version; and stores the due list in
     `kv['character.due']`.
     """
 
-    def __init__(self, store: MemoryStore, config: JarvisConfig, now: Callable[[], float]):
+    def __init__(
+        self,
+        store: MemoryStore,
+        config: JarvisConfig,
+        now: Callable[[], float],
+        topics: WikiTopics,
+    ):
         self._store = store
         self._config = config.character
         self._owner = config.owner.name
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
         self._now = now
+        self._topics = topics
 
     async def run(self) -> list[str]:
         """Runs the count and returns the ids of the due traits, highest absolute pressure first."""
@@ -220,7 +229,8 @@ class Accumulator:
         graded: defaultdict[str, list] = defaultdict(list)
         for prediction in await self._store.personality.predictions(since):
             if prediction.outcome is not None:
-                graded[prediction.topic].append(prediction)
+                topic = await self._topics.resolve(prediction.topic, prediction.source_ref)
+                graded[topic].append(prediction)
         lp = {}
         for topic, predictions in graded.items():
             if len(predictions) >= rule["min_predictions"]:
@@ -242,7 +252,7 @@ class Accumulator:
                     update={"lp_score": max(scores), "last_support_ts": now}
                 )
         covered = {tag for trait in interests for tag in trait.scope_tags}
-        top = sorted((topic for topic in lp if lp[topic] > 0), key=lambda t: -lp[t])
+        top = sorted((topic for topic in lp if lp[topic] > 0), key=lambda t: (-lp[t], t))
         for topic in top[: rule["max_active"]]:
             if topic not in covered:
                 trait = _candidate("interest", topic, [topic], now, now)
@@ -317,7 +327,7 @@ class Accumulator:
         active_interests = sum(
             trait.family == "interest" and trait.stage == "active" for trait in traits.values()
         )
-        top = sorted((t for t in lp if lp[t] > 0), key=lambda t: -lp[t])
+        top = sorted((t for t in lp if lp[t] > 0), key=lambda t: (-lp[t], t))
         top = top[: config.interest["max_active"]]
         due = []
         for trait in traits.values():

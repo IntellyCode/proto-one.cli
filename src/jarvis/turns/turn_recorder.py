@@ -143,6 +143,8 @@ class TurnRecorder:
             text=text,
             was_interrupted=stopped,
             interrupted_at_fraction=cut.fraction_played if cut is not None else None,
+            interrupted_clause_index=cut.clause_index if cut is not None else None,
+            interrupted_clause_text=cut.clause_text if cut is not None else None,
             latency_to_first_audio_ms=latency_ms,
             stt_mean_confidence=None,
             end_of_turn_mode=end_of_turn_mode or mode,

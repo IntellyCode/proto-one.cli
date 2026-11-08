@@ -70,13 +70,13 @@ async def row_counts(store: MemoryStore) -> dict[str, int]:
     def count(connection) -> dict[str, int]:
         return {
             table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in ("memories", "links", "principle_revisions")
+            for table in ("memories", "principle_revisions")
         }
 
     return await store.database.run(count)
 
 
-async def failing_link(src_id: str, dst_id: str, relation: str, weight: float):
+async def failing_append(revision):
     raise RuntimeError("disk I/O error")
 
 
@@ -85,10 +85,10 @@ async def test_pass_failing_at_its_third_write_leaves_nothing(
 ):
     await seed(store, FIRST_TURNS)
     gateway.script("lessons", reply(FIRST_CAPTURE))
-    monkeypatch.setattr(store.memories, "link", failing_link)
+    monkeypatch.setattr(store.revisions, "append", failing_append)
     with pytest.raises(RuntimeError, match="disk I/O error"):
         await consolidator.capture("C-1")
-    assert await row_counts(store) == {"memories": 0, "links": 0, "principle_revisions": 0}
+    assert await row_counts(store) == {"memories": 0, "principle_revisions": 0}
     assert (await store.conversations.previous()).captured_ts is None
 
 
@@ -109,7 +109,7 @@ async def test_pass_cancelled_in_its_write_phase_leaves_nothing(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert await row_counts(store) == {"memories": 0, "links": 0, "principle_revisions": 0}
+    assert await row_counts(store) == {"memories": 0, "principle_revisions": 0}
     assert (await store.conversations.previous()).captured_ts is None
 
 
@@ -119,17 +119,17 @@ async def test_retry_after_a_failed_pass_writes_one_pass(
     await seed(store, FIRST_TURNS)
     for _ in range(2):
         gateway.script("lessons", reply(FIRST_CAPTURE))
-    link = store.memories.link
-    monkeypatch.setattr(store.memories, "link", failing_link)
+    append = store.revisions.append
+    monkeypatch.setattr(store.revisions, "append", failing_append)
     with pytest.raises(RuntimeError, match="disk I/O error"):
         await consolidator.capture("C-1")
-    monkeypatch.setattr(store.memories, "link", link)
+    monkeypatch.setattr(store.revisions, "append", append)
     await consolidator.capture("C-1")
     [candidate] = await rules(store)
     [observed] = await observations(store)
     assert candidate.text == RULE_TEXT
     assert candidate.attrs["observation_ids"] == [observed.id]
-    assert await row_counts(store) == {"memories": 2, "links": 1, "principle_revisions": 1}
+    assert await row_counts(store) == {"memories": 2, "principle_revisions": 1}
     assert (await store.conversations.previous()).captured_ts is not None
 
 
@@ -326,15 +326,6 @@ def note(text: str, about: str, turn_record) -> MemoryOp:
     )
 
 
-async def generalised(store: MemoryStore) -> list[tuple[str, str]]:
-    rows = await store.database.run(
-        lambda connection: connection.execute(
-            "SELECT src_id, dst_id FROM links WHERE relation = 'generalised_as' ORDER BY src_id"
-        ).fetchall()
-    )
-    return [tuple(row) for row in rows]
-
-
 async def test_fact_and_preference_notes_become_a_fact_and_an_explicit_observation(
     store, gateway, bus, config, consolidator
 ):
@@ -403,4 +394,3 @@ async def test_fact_and_preference_notes_become_a_fact_and_an_explicit_observati
     assert observed.attrs["explicit"]
     [candidate] = await rules(store)
     assert candidate.text == "Keep morning answers short."
-    assert await generalised(store) == [(preference_note, observed.id)]

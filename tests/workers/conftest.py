@@ -7,19 +7,22 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import TaskRequest
 from jarvis.memory.database import Database
 from jarvis.memory.task_store import TaskStore
-
-DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
-
-
-@pytest.fixture
-def config() -> JarvisConfig:
-    return JarvisConfig.load(DEFAULTS)
+from tests.db_template import preopened
 
 
 @pytest.fixture
-async def database(tmp_path: Path):
+def config(base_config: JarvisConfig) -> JarvisConfig:
+    return base_config
+
+
+@pytest.fixture
+async def database(
+    migrated_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "jarvis.db"
     database = Database()
-    await database.open(tmp_path / "jarvis.db")
+    with preopened(migrated_database, path, monkeypatch):
+        await database.open(path)
     yield database
     await database.close()
 

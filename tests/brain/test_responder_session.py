@@ -6,6 +6,7 @@ from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
+from jarvis.contracts import AnswerUnit, ThinkingParagraph
 from jarvis.memory import MemoryStore
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
@@ -56,7 +57,7 @@ async def session(gateway: FakeClaudeGateway, tools: JarvisTools, config: Jarvis
 async def test_open_passes_the_responder_options(session, gateway, tools, tmp_path):
     [options] = gateway.opens
     assert options["role"] == "responder"
-    assert options["effort"] == "medium"
+    assert options["effort"] == "high"
     assert options["job_id"] == "responder-1"
     assert options["system_prompt"] == tmp_path / "prompt.md"
     assert options["cwd"] == tmp_path
@@ -69,14 +70,12 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert "tools" not in options
 
 
-async def test_stream_yields_text_and_thinking_and_serves_the_context(session, gateway):
+async def test_stream_yields_answer_sentences_and_thinking_paragraphs(session, gateway):
     context = TurnContext(text="<jarvis-context>\n[time] Now\n</jarvis-context>", injected_ids=[])
     events = [event async for event in session.stream("Anything running?", context)]
     assert events == [
-        ThinkingStarted(),
-        ThinkingDelta(text="Checking the task list.\n\n"),
-        TextDelta(text="All "),
-        TextDelta(text="quiet."),
+        ThinkingParagraph(text="Checking the task list.\n\n"),
+        AnswerUnit(text="All quiet."),
     ]
     assert session.result == RESULT
     assert gateway.sessions[0].prompts == ["Anything running?"]

@@ -1,8 +1,9 @@
 import asyncio
+import sys
 import time
 from collections.abc import Callable
 
-from prompt_toolkit import PromptSession
+from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.application import get_app
 from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.patch_stdout import patch_stdout
@@ -16,6 +17,7 @@ from jarvis.contracts import (
     MaintenanceFinished,
     PartialTranscript,
     StopRequested,
+    TurnRecord,
     TurnRecorded,
     TurnView,
     UserTextSubmitted,
@@ -27,7 +29,13 @@ PROMPT = "> "
 REFRESH_S = 0.5
 LISTENING = " …listening"
 LISTENING_STATES = frozenset({"user_paused", "user_thinking"})
-STYLE = Style.from_dict({"partial": "ansibrightblack italic", "listening": "ansibrightblack"})
+STYLE = Style.from_dict(
+    {
+        "partial": "ansibrightblack italic",
+        "listening": "ansibrightblack",
+        "corrected": "ansigreen bold",
+    }
+)
 
 
 class LineUI:
@@ -37,10 +45,11 @@ class LineUI:
     `StopRequested(source="key")`; Ctrl-D or Ctrl-C ends the run. Every event the transcript
     printer formats prints above the prompt. With `show_partials` set, the partial transcript of
     the open utterances is one dim line directly above the prompt, redrawn on each
-    `PartialTranscript` and cut to the terminal width; it ends in `…listening` while `turn()`
+    `PartialTranscript` and cut to the terminal width; each corrected span carries the
+    `corrected` class, and the line ends in `…listening` while `turn()`
     is paused or thinking. A voice user `TurnRecorded` closes those utterances and clears the
-    line, and the final prints above the prompt. With `status_line` set, `status()` renders as
-    the bottom toolbar every 0.5 s.
+    line, and the final prints above the prompt with its corrected spans styled. With
+    `status_line` set, `status()` renders as the bottom toolbar every 0.5 s.
     """
 
     def __init__(
@@ -55,7 +64,7 @@ class LineUI:
         self._status = status
         self._turn = turn
         self._printer = TranscriptPrinter()
-        self._partials: dict[str, str] = {}
+        self._partials: dict[str, PartialTranscript] = {}
         self._closed: set[str] = set()
 
     def write(self, text: str):
@@ -94,10 +103,24 @@ class LineUI:
             return FormattedText([("", PROMPT)])
         cue = LISTENING if self._turn().state in LISTENING_STATES else ""
         width = get_app().output.get_size().columns - len(cue)
-        line = self._printer.partial(" ".join(self._partials.values()), width)
-        return FormattedText(
-            [("class:partial", line), ("class:listening", cue), ("", "\n" + PROMPT)]
-        )
+        segments: list[tuple[str, str]] = []
+        for partial in self._partials.values():
+            if segments:
+                segments.append(("", " "))
+            segments.extend(self._printer.segments(partial.text, partial.corrections))
+        line = self._printer.partial_segments(segments, width)
+        fragments = [(style or "class:partial", text) for style, text in line]
+        return FormattedText([*fragments, ("class:listening", cue), ("", "\n" + PROMPT)])
+
+    def _print_final(self, record: TurnRecord):
+        fragments: list[tuple[str, str]] = [
+            ("", "You: "),
+            *self._printer.segments(record.text, record.corrections),
+        ]
+        if sys.stdout.isatty():
+            print_formatted_text(FormattedText(fragments), style=STYLE)
+        else:
+            print("".join(text for _, text in fragments))
 
     async def _print(self, subscription: Subscription, session: PromptSession[str]):
         async for event in subscription:
@@ -105,7 +128,7 @@ class LineUI:
                 case PartialTranscript(utterance_id=utterance_id) if (
                     self._config.show_partials and utterance_id not in self._closed
                 ):
-                    self._partials[utterance_id] = event.text
+                    self._partials[utterance_id] = event
                     session.app.invalidate()
                 case TurnRecorded(record=record) if (
                     record.speaker == "user" and record.channel == "voice"
@@ -113,6 +136,8 @@ class LineUI:
                     self._closed.update(self._partials)
                     self._partials.clear()
                     session.app.invalidate()
+                    self._print_final(record)
+                    continue
             line = self._printer.format(event)
             if line is not None:
                 print(line)

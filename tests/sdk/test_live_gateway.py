@@ -32,7 +32,6 @@ async def test_one_haiku_query_streams_and_meters(tmp_path):
         max_turns=1,
         partial=True,
         thinking="disabled",
-        stateless=True,
     )
     messages = [m async for m in session.ask("Say hello to Denis.")]
     await session.close()
@@ -62,7 +61,6 @@ async def test_one_sonnet_wiki_read_stays_confined(tmp_path):
         max_turns=3,
         tools=["Read", "Glob", "Grep"],
         confine=[wiki],
-        stateless=True,
     )
     reads = []
     async with ClaudeSDKClient(options) as client:

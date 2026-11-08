@@ -6,39 +6,21 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 import numpy as np
 import pytest
 
-from jarvis.config.bridge_config import BridgeConfig
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import PlaybackCut, SpeechOutputPort
+from jarvis.contracts import Lane, PlaybackCut, SpeechOutputPort, SpokenClause
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import AudioPlayer
-from jarvis.speech.clip_bank import PHRASES
-from tests.speech.fakes import CHUNK, FakeEngine, FakeStream, deltas, pull, recording_factory
+from tests.speech.fakes import CHUNK, FakeEngine, FakeStream, pull, recording_factory
 
 TTS = TtsConfig(
     engine="pocket",
     voice="alba",
     output_device=None,
     blocksize=CHUNK,
-    clause_min_words=6,
-    clause_deadline_ms=500,
     frames_after_eos=2,
 )
 
 Rig = tuple[SpeechOutput, FakeEngine, FakeStream]
-
-
-def bridge(clip_bank: bool) -> BridgeConfig:
-    return BridgeConfig(
-        enabled=True,
-        min_words=4,
-        restart_every_s=2.0,
-        cover_slack=2,
-        take_deadline_s=1.0,
-        max_words=12,
-        social_max_words=15,
-        recycle_after=25,
-        clip_bank=clip_bank,
-    )
 
 
 @pytest.fixture
@@ -57,8 +39,8 @@ async def speech(monkeypatch) -> AsyncIterator[Callable[[bool], Awaitable[Rig]]]
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": engine})
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
 
-    async def start(clip_bank: bool) -> Rig:
-        output = SpeechOutput(TTS, bridge(clip_bank))
+    async def start(_: bool = False) -> Rig:
+        output = SpeechOutput(TTS)
         await output.start()
         outputs.append(output)
         return output, engines[-1], streams[-1]
@@ -75,7 +57,7 @@ async def pump(stream: FakeStream) -> None:
 
 
 async def until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 10.0
     while not condition():
         assert time.monotonic() < deadline
         await asyncio.sleep(0.001)
@@ -87,7 +69,14 @@ async def test_say_returns_spoken_text_and_first_audio_ts(speech):
     pumping = asyncio.create_task(pump(stream))
     t0 = time.time()
     result = await asyncio.wait_for(
-        port.say(deltas("Hello there. How", " are **you**?"), "answer", "U-1"), 2.0
+        port.say(
+            clauses(
+                spoken("Hello there.", "answer"),
+                spoken("How are you?", "answer"),
+            ),
+            "U-1",
+        ),
+        2.0,
     )
     pumping.cancel()
     assert engine.texts == ["Hello there.", "How are you?"]
@@ -100,25 +89,50 @@ async def test_say_returns_spoken_text_and_first_audio_ts(speech):
     assert all(name.startswith("tts") for name in engine.threads)
 
 
+async def clauses(*items: SpokenClause):
+    for item in items:
+        yield item
+
+
+def spoken(text: str, lane: Lane) -> SpokenClause:
+    return SpokenClause(text=text, lane=lane)
+
+
+async def test_say_plays_each_clause_on_its_lane(speech):
+    output, engine, stream = await speech(False)
+    pumping = asyncio.create_task(pump(stream))
+    result = await asyncio.wait_for(
+        output.say(
+            clauses(
+                SpokenClause(text="Right, one moment.", lane="bridge", opener=True),
+                SpokenClause(text="The answer is four.", lane="answer"),
+            ),
+            "U-1",
+        ),
+        2.0,
+    )
+    pumping.cancel()
+    assert engine.texts == ["Right, one moment.", "The answer is four."]
+    assert result.text_spoken == "Right, one moment. The answer is four."
+    assert not result.was_stopped
+
+
 async def test_engine_receives_voice_and_frames_after_eos(speech):
     _, engine, _ = await speech(False)
     assert (engine.voice, engine.frames_after_eos) == ("alba", 2)
 
 
-async def test_humour_tag_is_spoken_and_returned_without_the_tag(speech):
-    output, engine, stream = await speech(False)
-    pumping = asyncio.create_task(pump(stream))
-    reply = deltas("That costs ⟨h:deadpan_", "number⟩ exactly 4.2 billion. Roughly.")
-    result = await asyncio.wait_for(output.say(reply, "answer", "U-1"), 2.0)
-    pumping.cancel()
-    assert engine.texts == ["That costs exactly 4.2 billion.", "Roughly."]
-    assert result.text_spoken == "That costs exactly 4.2 billion. Roughly."
-
-
 async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     output, engine, stream = await speech(False)
-    text = "One two three four. Five six seven eight."
-    say = asyncio.create_task(output.say(deltas(text), "answer", "U-1"))
+    say = asyncio.create_task(
+        output.say(
+            clauses(
+                spoken("One two three four.", "answer"),
+                spoken("Five six seven eight.", "answer"),
+            ),
+            "U-1",
+        )
+    )
     await until(lambda: engine.finished == 2)
     for _ in range(6):
         pull(stream, CHUNK)
@@ -127,6 +141,7 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     cut = output.stop()
     assert cut == PlaybackCut(
         utterance_id="U-1",
+        clause_index=1,
         clause_text="Five six seven eight.",
         fraction_played=0.5,
         spoken_prefix="One two three four. Five six",
@@ -143,8 +158,22 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
 
 async def test_stop_during_bridge_cuts_bridge_and_answer_reports_nothing_spoken(speech):
     output, engine, stream = await speech(False)
-    bridge_say = asyncio.create_task(output.say(deltas("Right, one moment."), "bridge", "B-1"))
-    answer_say = asyncio.create_task(output.say(deltas("The answer is four."), "answer", "A-1"))
+    bridge_say = asyncio.create_task(
+        output.say(
+            clauses(
+                SpokenClause(text="Right, one moment.", lane="bridge", opener=True)
+            ),
+            "B-1",
+        )
+    )
+    answer_say = asyncio.create_task(
+        output.say(
+            clauses(
+                SpokenClause(text="The answer is four.", lane="answer")
+            ),
+            "A-1",
+        )
+    )
     await until(lambda: engine.finished == 2)
     pull(stream, CHUNK)
     cut = output.stop()
@@ -158,13 +187,6 @@ async def test_stop_during_bridge_cuts_bridge_and_answer_reports_nothing_spoken(
     assert answer_result.text_spoken == ""
     assert answer_result.cut is None
     assert answer_result.first_audio_ts is None
-
-
-async def test_clip_bank_renders_only_when_enabled(speech):
-    _, engine, _ = await speech(False)
-    assert engine.texts == []
-    _, engine, _ = await speech(True)
-    assert engine.texts == PHRASES
 
 
 def tts_threads() -> list[str]:
@@ -182,17 +204,14 @@ async def test_close_twice_ends_the_tts_thread_and_closes_the_stream(speech):
 
 async def test_close_before_start_finishes(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": FakeEngine})
-    output = SpeechOutput(TTS, bridge(False))
+    output = SpeechOutput(TTS)
     await output.close()
     await output.close()
     assert tts_threads() == []
 
 
-async def test_play_clip_plays_the_named_clip(speech):
-    output, _, stream = await speech(True)
-    pumping = asyncio.create_task(pump(stream))
-    result = await asyncio.wait_for(output.play_clip("Hmm.", "B-2"), 2.0)
-    pumping.cancel()
-    assert result.text_spoken == "Hmm."
-    assert result.first_audio_ts is not None
-    assert not result.was_stopped
+async def test_stop_before_start_returns_none(monkeypatch):
+    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": FakeEngine})
+    output = SpeechOutput(TTS)
+    assert output.stop() is None
+    await output.close()

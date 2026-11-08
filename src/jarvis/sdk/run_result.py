@@ -12,6 +12,7 @@ class RunResult(BaseModel):
     num_turns: int
     cost_usd: float | None
     stop_reason: str | None
+    subtype: str = "success"
     is_error: bool
     result: str | None
     context_tokens: int | None = None

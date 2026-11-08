@@ -3,7 +3,6 @@ import asyncio
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import (
-    FakeBridge,
     FakeResponder,
     FakeSpeechOutput,
     RecordingBus,
@@ -12,12 +11,12 @@ from tests.turns.fakes import (
 )
 
 
-def rig() -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder, FakeBridge]:
+def rig() -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder]:
     time = VirtualClock()
     machine = TurnStateMachine(RecordingBus(), time.now(), lambda: None)
-    speech_out, responder, bridge = FakeSpeechOutput(time), FakeResponder(time, "Ok."), FakeBridge()
-    runner = ReplyRunner(machine, speech_out, responder, bridge, time.now)
-    return runner, machine, speech_out, responder, bridge
+    speech_out, responder = FakeSpeechOutput(time), FakeResponder(time, "Ok.")
+    runner = ReplyRunner(machine, speech_out, responder, time.now)
+    return runner, machine, speech_out, responder
 
 
 async def test_the_current_reply_returns_to_idle_when_it_finishes():
@@ -74,8 +73,8 @@ async def test_a_superseded_reply_leaves_the_state():
     assert machine.state == "answer_speaking"
 
 
-async def test_cut_drops_the_reply_and_silences_every_lane():
-    runner, machine, speech_out, responder, bridge = rig()
+async def test_cut_drops_the_reply_and_silences_the_speaker():
+    runner, machine, speech_out, responder = rig()
     machine.enter("answer_speaking", 0.0)
     seen: list[bool] = []
     gate = asyncio.Event()
@@ -92,4 +91,18 @@ async def test_cut_drops_the_reply_and_silences_every_lane():
     await settle()
     assert seen == [False]
     assert machine.state == "answer_speaking"
-    assert (speech_out.stops, responder.interrupts, bridge.cancels) == (1, 1, 1)
+    assert (speech_out.stops, responder.interrupts) == (1, 1)
+
+
+async def test_cut_returns_when_the_responder_raises():
+    runner, machine, speech_out, responder = rig()
+    machine.enter("answer_speaking", 0.0)
+
+    async def broken_interrupt():
+        raise RuntimeError("responder broke")
+
+    responder.interrupt = broken_interrupt
+    await runner.cut()
+    assert speech_out.stops == 1
+    assert runner._task is None
+    assert machine.state == "answer_speaking"

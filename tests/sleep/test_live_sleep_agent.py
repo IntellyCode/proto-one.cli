@@ -6,7 +6,7 @@ from jarvis.sleep import SleepAgent
 from jarvis.workers.escalation_result import EscalationResult
 from tests.fakes import FakeRunSink
 from tests.memory.samples import turn
-from tests.sleep.marker_samples import LZ, gists, links, mark
+from tests.sleep.marker_samples import LZ, gists, mark
 from tests.sleep.samples import seed
 
 LINES = [
@@ -62,5 +62,3 @@ async def test_live_pass_resolves_denis_example_into_a_fact_about_the_paper(stor
     logger.info("Live marker fact: {} {} (USD {:.4f})", fact.text, fact.attrs, report.cost_usd)
     assert "Moreau" in fact.text and "Overconcentration" in fact.text
     assert fact.attrs["source_note_ids"] == [marker.id]
-    assert (marker.id, fact.id, "resolved_as") in await links(store)
-    assert (fact.id, paper, "relates_to") in await links(store)

@@ -52,14 +52,6 @@ TIDE_TASKS = [
          kind="research", effort="high", created_ts=7_089.0, started_ts=7_089.0,
          finished_ts=7_184.0),
 ]
-STALE_EPISODE = (
-    "Denis asked about weather versus climate, then about the harmonic tide "
-    "versus the spectral tide model. Jarvis answered both, and the wiki comparison was also "
-    "queued as a worker task. Two queued research tasks (the model comparison and the cross-wiki "
-    "spring tide study) are still open, and no mood signal was recorded."
-)
-
-
 def verdicts(n: int, unsupported: Sequence[int] = ()) -> dict[str, Any]:
     return {
         "verdicts": [

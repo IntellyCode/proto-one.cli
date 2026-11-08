@@ -50,7 +50,6 @@ class ClientFactory:
         max_budget_usd: float | None = None,
         partial: bool = False,
         thinking: Literal["adaptive", "disabled"] | None = None,
-        stateless: bool = False,
         auto_compact: bool = True,
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
@@ -70,7 +69,6 @@ class ClientFactory:
             max_budget_usd: The USD cap of the client.
             partial: Whether text streams as `StreamEvent` deltas.
             thinking: The thinking mode; `None` uses the CLI default.
-            stateless: Unused; every session is transcript-free.
             auto_compact: Whether the CLI compacts the conversation near its window; False sets
                 `DISABLE_AUTO_COMPACT=1` in the env.
 

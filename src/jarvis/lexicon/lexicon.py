@@ -39,8 +39,8 @@ class Lexicon:
         self._store = store
         self._owner = config.owner.name
         ordinary = OrdinaryWords(config.paths.models_dir)
-        self.matcher = LexiconMatcher(config.lexicon, ordinary)
-        self._guard = AliasGuard(config.lexicon, ordinary)
+        self.matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
+        self._guard = AliasGuard(config.lexicon, ordinary, config.words)
         self._seed = LexiconSeed(config.lexicon.seed)
         self._harvest = WikiHarvest(reader, store)
         self._curator = LexiconCurator(
@@ -132,7 +132,12 @@ class Lexicon:
                 if (term_id, PhoneticKey.spelling(alias.alias)) not in stored_aliases:
                     await scope.lexicon.upsert_alias(alias.model_copy(update={"term_id": term_id}))
                     await scope.lexicon.append_revision(
-                        _revision(alias.alias_id, "accept_alias", now, "seed")
+                        _revision(
+                            alias.alias_id,
+                            "block_alias" if alias.state == "blocked" else "accept_alias",
+                            now,
+                            "seed",
+                        )
                     )
 
     def _owner_terms(self) -> list[LexiconTerm]:

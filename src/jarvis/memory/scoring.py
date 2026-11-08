@@ -18,6 +18,27 @@ KIND_WEIGHTS: dict[str, float] = {
 }
 
 TURN_IMPORTANCE = 0.5
+DEFAULT_SOURCE = "conversation"
+
+
+def source_factor(
+    source: str | None, source_weights: dict[str, float], *, deep: bool = False
+) -> float:
+    """Returns the recall factor of `source`, 1.0 in a deep recall.
+
+    A memory with no source counts as `DEFAULT_SOURCE`. A source absent from `source_weights`
+    takes the factor of `DEFAULT_SOURCE`.
+    """
+    if deep:
+        return 1.0
+    return source_weights.get(source or DEFAULT_SOURCE, source_weights.get(DEFAULT_SOURCE, 1.0))
+
+
+def kind_weight(
+    kind: str, source: str | None, source_weights: dict[str, float], *, deep: bool = False
+) -> float:
+    """Returns `KIND_WEIGHTS[kind]` times the source factor of `source`."""
+    return KIND_WEIGHTS[kind] * source_factor(source, source_weights, deep=deep)
 
 
 def retention(age_h: float, strength: float, base_h: float) -> float:

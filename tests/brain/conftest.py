@@ -12,6 +12,7 @@ from jarvis.memory import MemoryStore
 from jarvis.personality import Personality
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.brain.fakes import FakeTasks
+from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 
@@ -19,15 +20,15 @@ REPO_CONFIG = Path(__file__).parents[2] / "config"
 
 
 @pytest.fixture
-def config(tmp_path: Path) -> JarvisConfig:
+def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     config_dir = tmp_path / "config"
     (config_dir / "prompts").mkdir(parents=True)
     (config_dir / "personality").mkdir()
     shutil.copy(REPO_CONFIG / "personality" / "core.md", config_dir / "personality")
-    for name in ("responder.md", "bridge.md", "narrator.md"):
+    for name in ("responder.md", "voice.md", "glossary.md"):
         shutil.copy(REPO_CONFIG / "prompts" / name, config_dir / "prompts")
     (config_dir / "prompts" / "worker.md").write_text("Answer as JSON.\n")
-    defaults = JarvisConfig.load(REPO_CONFIG / "jarvis.yaml")
+    defaults = base_config
     paths = defaults.paths.model_copy(
         update={"data_dir": tmp_path / "data", "config_dir": config_dir}
     )
@@ -42,9 +43,15 @@ async def bus() -> EventBus:
 
 
 @pytest.fixture
-async def memory(config: JarvisConfig, bus: EventBus):
+async def memory(
+    config: JarvisConfig,
+    bus: EventBus,
+    migrated_database: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
     store = MemoryStore(config, bus, FakeEmbedder())
-    await store.open()
+    with preopened(migrated_database, config.paths.data_dir / "jarvis.db", monkeypatch):
+        await store.open()
     yield store
     await store.close()
 

@@ -9,7 +9,7 @@ class TurnsConfig(BaseModel):
     `commit_fast_ms`, `commit_gaze_ms`, `commit_late_ms`, `hold_expire_ms`, `p_audio_threshold`
     and `jaw_open_quiet` parameterise the fusion-rule baseline that pause replay scores. Speech
     that stops within `backchannel_ms` of its onset and whose words, heard until
-    `backchannel_settle_ms` after its stop, all belong to `backchannel_words` is a backchannel.
+    `backchannel_settle_ms` after its stop, all belong to `words.acknowledgment` is a backchannel.
     """
 
     silence_enter_ms: int
@@ -26,4 +26,3 @@ class TurnsConfig(BaseModel):
     jaw_open_quiet: float
     backchannel_ms: int
     backchannel_settle_ms: int
-    backchannel_words: list[str]

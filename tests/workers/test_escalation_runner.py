@@ -30,7 +30,6 @@ async def test_one_tool_free_query_answers_the_escalation(tmp_path):
             "cwd": cwd,
             "max_turns": 1,
             "max_budget_usd": 2.5,
-            "stateless": True,
         }
     ]
     [session] = gateway.sessions

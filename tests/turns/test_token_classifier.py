@@ -25,15 +25,21 @@ DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml
     ],
 )
 def test_last_word_class(text: str, expected: str):
-    classifier = TokenClassifier(DEFAULTS.turns.eot.hold_words)
+    classifier = TokenClassifier(DEFAULTS.words.hold_words)
     assert classifier.classify(tokens(text, 10.0)) == expected
+
+
+def test_filler_and_conjunction_words_hold_the_turn():
+    classifier = TokenClassifier(DEFAULTS.words.hold_words)
+    assert classifier.classify(tokens("the answer is, um", 10.0)) == "filler"
+    assert classifier.classify(tokens("the answers and", 10.0)) == "conjunction"
 
 
 def test_sub_word_tokens_join_into_the_last_word():
     pieces = tokens("I mean the", 10.0)
     pieces[-1] = pieces[-1].model_copy(update={"text": " the"})
     pieces.append(pieces[-1].model_copy(update={"text": "rapy"}))
-    classifier = TokenClassifier(DEFAULTS.turns.eot.hold_words)
+    classifier = TokenClassifier(DEFAULTS.words.hold_words)
     assert TokenClassifier.last_word(pieces) == "therapy"
     assert classifier.classify(pieces) == "other"
 

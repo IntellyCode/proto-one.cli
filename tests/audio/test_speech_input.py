@@ -111,25 +111,36 @@ class FakeTranscriber:
 
 
 class FakeMatcher:
-    """`LexiconMatcher` that spells "hello" as "Hello" and records the finals it receives."""
+    """`LexiconMatcher` that spells "hello" as "Hello" and records the words and finals."""
 
     def __init__(self):
         self.received: list[FinalTranscript] = []
+        self.words: list[list[Word]] = []
+
+    def correct_words(self, words: list[Word]) -> tuple[str, list[Correction]]:
+        """Records `words` and returns them as "Hello" with its correction."""
+        self.words.append(words)
+        return "Hello", [_hello()]
 
     def correct(self, final: FinalTranscript) -> FinalTranscript:
         """Records `final` and returns it with "hello" corrected to "Hello"."""
         self.received.append(final)
-        correction = Correction(
-            raw_span="hello",
-            term="Hello",
-            term_id="L-1",
-            alias_id=None,
-            method="fuzzy",
-            cost=0.1,
-            start_ts=final.t_start,
-            end_ts=final.t_end,
-        )
-        return final.model_copy(update={"text": "Hello", "corrections": [correction]})
+        return final.model_copy(update={"text": "Hello", "corrections": [_hello()]})
+
+
+def _hello() -> Correction:
+    return Correction(
+        raw_span="hello",
+        term="Hello",
+        term_id="L-1",
+        alias_id=None,
+        method="fuzzy",
+        cost=0.1,
+        start_ts=100.0,
+        end_ts=100.3,
+        start=0,
+        end=5,
+    )
 
 
 class Playback:
@@ -143,9 +154,27 @@ class Playback:
         return self.on
 
 
+class Gate:
+    """The owner's listening mute, as `SpeechInput` reads it."""
+
+    def __init__(self):
+        self.muted = False
+
+
+def mute(speech: SpeechInput, gate: Gate, muted: bool):
+    """Moves the owner's gate and applies its reset, as `Listening` does."""
+    gate.muted = muted
+    speech.set_user_muted(muted)
+
+
 @pytest.fixture
 def playback() -> Playback:
     return Playback()
+
+
+@pytest.fixture
+def gate() -> Gate:
+    return Gate()
 
 
 @pytest.fixture
@@ -159,13 +188,21 @@ def config() -> JarvisConfig:
 
 
 @pytest.fixture
-async def setup(monkeypatch, config, matcher, playback):
+async def setup(monkeypatch, config, matcher, playback, gate):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
-    speech = SpeechInput(config.audio, Path("models"), bus, matcher, playback.playing)
+    speech = SpeechInput(
+        config.audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        playback.playing,
+        lambda: gate.muted,
+    )
     await speech.start()
     yield speech, events
     await speech.stop()
@@ -247,7 +284,7 @@ async def test_resumed_speech_continues_the_same_utterance(setup):
     assert len(FakeTranscriber.last.began) == 1
 
 
-async def test_partials_are_published_for_the_open_utterance(setup):
+async def test_partials_are_published_for_the_open_utterance(setup, matcher):
     speech, events = setup
     feed = Feeder()
     await feed(tone(0.9), tone(0.9))
@@ -261,12 +298,14 @@ async def test_partials_are_published_for_the_open_utterance(setup):
     await asyncio.sleep(0)
     [partial] = [e for e in await events.drain() if isinstance(e, PartialTranscript)]
     [(utterance_id, _)] = FakeTranscriber.last.began
-    assert (partial.utterance_id, partial.text, partial.words, partial.tokens) == (
+    assert (partial.utterance_id, partial.text, partial.raw_text) == (
         utterance_id,
+        "Hello",
         "hello",
-        [word],
-        [token],
     )
+    assert (partial.words, partial.tokens) == ([word], [token])
+    assert [correction.term for correction in partial.corrections] == ["Hello"]
+    assert matcher.words == [[word]]
 
 
 async def test_flush_publishes_the_corrected_final_and_closes_the_utterance(setup, matcher):
@@ -327,24 +366,24 @@ async def test_muting_abandons_the_open_utterance(setup):
     assert len(speech.recent_audio(8.0)) == 0
 
 
-async def test_user_mute_drops_blocks_before_vad_and_unmute_listens_at_once(setup):
+async def test_user_mute_routes_blocks_to_vad_and_unmute_listens_at_once(setup, gate):
     speech, events = setup
     feed = Feeder()
-    speech.set_user_muted(True)
+    mute(speech, gate, True)
     await feed(tone(0.9), tone(0.9), tone(0.9))
     queued = await events.drain()
-    assert [(e.prob, e.muted) for e in queued] == [(0.0, True)] * 3
-    assert FakeTranscriber.last.began == []
-    speech.set_user_muted(False)
+    assert [(round(e.prob, 2), e.muted) for e in queued] == [(0.9, True)] * 3
+    assert len(FakeTranscriber.last.began) == 1
+    mute(speech, gate, False)
     await feed(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
 
 
-async def test_user_mute_abandons_the_open_utterance(setup):
+async def test_user_mute_abandons_the_open_utterance(setup, gate):
     speech, events = setup
     feed = Feeder()
     await feed(tone(0.9), tone(0.9))
-    speech.set_user_muted(True)
+    mute(speech, gate, True)
     await feed(tone(0.9))
     assert FakeTranscriber.last.abandoned == 1
     assert len(speech.recent_audio(8.0)) == 0
@@ -353,12 +392,12 @@ async def test_user_mute_abandons_the_open_utterance(setup):
     assert edges(await events.drain()) == []
 
 
-async def test_half_duplex_mute_holds_after_user_unmute(setup):
+async def test_half_duplex_mute_holds_after_user_unmute(setup, gate):
     speech, events = setup
     feed = Feeder()
     speech.set_muted(True)
-    speech.set_user_muted(True)
-    speech.set_user_muted(False)
+    mute(speech, gate, True)
+    mute(speech, gate, False)
     await feed(tone(0.9), tone(0.9))
     queued = await events.drain()
     assert [(e.prob, e.muted) for e in queued] == [(0.0, True)] * 2
@@ -374,7 +413,9 @@ async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, conf
     audio = config.audio.model_copy(update={"voice_barge_in": True})
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
-    speech = SpeechInput(audio, Path("models"), bus, matcher, lambda: True)
+    speech = SpeechInput(
+        audio, config.listen, Path("models"), bus, matcher, lambda: True, lambda: False
+    )
     await speech.start()
     await Feeder()(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
@@ -409,7 +450,15 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
     monkeypatch.setattr(streaming_transcriber, "from_pretrained", lambda path: object())
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     bus = EventBus(asyncio.get_running_loop())
-    speech = SpeechInput(config.audio, Path("models"), bus, matcher, lambda: False)
+    speech = SpeechInput(
+        config.audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        lambda: False,
+        lambda: False,
+    )
     with pytest.raises(sd.PortAudioError, match="permission denied"):
         await speech.start()
     assert "stt" in [thread.name for thread in threading.enumerate()]

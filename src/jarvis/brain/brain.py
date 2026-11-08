@@ -3,39 +3,37 @@ from collections.abc import Callable
 
 import numpy as np
 
-from jarvis.brain.aside_validator import AsideValidator
-from jarvis.brain.bridge_generator import BridgeGenerator
-from jarvis.brain.bridge_validator import BridgeValidator
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.responder import Responder
-from jarvis.brain.thinking_narrator import ThinkingNarrator
-from jarvis.brain.voice_traits import VoiceTraits
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import FaceSourcePort, TaskPort
+from jarvis.contracts import FaceSourcePort, ListeningPort, TaskPort
 from jarvis.lexicon import Lexicon
 from jarvis.memory import MemoryStore
 from jarvis.personality import Personality
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.voice import Voice
+from jarvis.voice.aside_validator import AsideValidator
+from jarvis.voice.voice_style import VoiceStyle
 
 
 class Brain:
-    """The mind and its Haiku voice: personality, context, tools, responder and bridge, wired.
+    """The mind and its Haiku voice: personality, context, tools and responder, wired.
 
-    `responder` implements `ResponderPort`, with the thinking `narrator`, the bridge as its
-    router and the `hearing` notes; `bridge` implements `BridgePort` and is None when the bridge
-    is disabled in the configuration. The narrator and the bridge run in `<data_dir>/run/bridge`
-    with their prompts `narrator.md` and `bridge.md`, and both read Jarvis's voice from
-    `VoiceTraits`, the `character.prompt.voice_items` strongest habit and writing traits. The
-    narrator reads whether Jarvis is speaking from `playing`.
-    `context.for_task` builds worker task prompts. The
-    app passes the shared `Lexicon` as `lexicon`, which gives the responder its `lexicon_correct`
-    tool and the session prompt its terms line; without it both are absent. `frames` is the
-    camera frame provider of the camera stage, which gives the responder its `look` tool.
+    `responder` implements `ResponderPort`, with the `hearing` notes. `voice` words every clause
+    and the responder streams complete sentences and thinking paragraphs through `mind`. The
+    voice runs in `<data_dir>/run/voice` with `voice.md`. The voice reads its style from
+    `VoiceStyle` and the `## Voice` section of `core.md`, and reads whether Jarvis is speaking
+    from `playing`. `context.for_task` builds worker task prompts.
+    The app passes the shared `Lexicon` as `lexicon`, which gives the responder its
+    `lexicon_correct` tool and the session prompt its terms line; without it both are absent.
+    `listening` gives the responder
+    its `mute` tool and is the app's one `Listening` gate in voice mode. `frames` is the camera
+    frame provider of the camera stage, which gives the responder its `look` tool.
     """
 
     def __init__(
@@ -50,6 +48,7 @@ class Brain:
         playing: Callable[[], bool],
         *,
         lexicon: Lexicon | None = None,
+        listening: ListeningPort | None = None,
     ):
         run_dir = config.paths.data_dir / "run"
         owner = config.owner.name
@@ -79,34 +78,22 @@ class Brain:
             memory.embedder,
             lexicon,
             lambda: self.responder.job_id,
+            listening=listening,
         )
-        narrator = config.narrator
-        voice = VoiceTraits(
-            memory.personality, self.personality.core, config.character.prompt["voice_items"]
+        style = VoiceStyle(
+            memory.personality, self.personality.core, config.voice.style_items
         )
-        self.narrator = ThinkingNarrator(
+        validator = AsideValidator(config.voice.min_words, config.voice.max_words, owner)
+        self.voice = Voice(
             gateway,
-            narrator,
-            AsideValidator(narrator.min_words, narrator.max_words, owner),
-            voice.text,
+            config.voice,
+            validator,
+            style.text,
             playing,
-            prompts.file("narrator"),
-            run_dir / "bridge",
+            prompts.file("voice"),
+            run_dir / "voice",
             owner,
-        )
-        bridge = config.bridge
-        self.bridge = (
-            BridgeGenerator(
-                gateway,
-                bridge,
-                BridgeValidator(bridge.max_words, bridge.social_max_words),
-                voice.text,
-                prompts.file("bridge"),
-                run_dir / "bridge",
-                owner,
-            )
-            if bridge.enabled
-            else None
+            ConversationSummarizer(gateway, prompts, config.voice.summary_budget_usd),
         )
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
         self.responder = Responder(
@@ -114,34 +101,30 @@ class Brain:
             self.context,
             self.tools,
             ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd),
-            self.narrator,
-            self.bridge,
             self.hearing,
             config.responder,
             bus,
             run_dir / "responder",
             owner,
+            voice=self.voice,
         )
         self._listening: asyncio.Task[None] | None = None
 
     async def start(self):
-        """Starts hearing notes and opens the responder, narrator and bridge sessions."""
+        """Starts hearing notes and opens the responder and voice sessions."""
         self._listening = asyncio.create_task(self.hearing.run())
         await self.responder.start()
-        self.narrator.start()
-        if self.bridge is not None:
-            await self.bridge.start()
+        await self.voice.start()
 
     async def close(self):
-        """Closes the bridge, the narrator and the responder; each closes when an earlier raises."""
+        """Closes the voice and the responder.
+
+        Each closes when the earlier one raises.
+        """
         if self._listening is not None:
             self._listening.cancel()
             await asyncio.gather(self._listening, return_exceptions=True)
         try:
-            if self.bridge is not None:
-                await self.bridge.close()
+            await self.voice.close()
         finally:
-            try:
-                await self.narrator.close()
-            finally:
-                await self.responder.close()
+            await self.responder.close()

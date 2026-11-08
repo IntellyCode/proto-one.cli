@@ -100,14 +100,23 @@ def test_ops_per_outcome(resolver):
     assert (add.op, add.kind, add.text, add.importance, add.source_turn_ids) == (
         "add", "fact", "Moreau wrote it.", 0.7, ["T-0", "T-1"],
     )
-    assert add.attrs == {"subject": "paper", "source_note_ids": ["M-a"], "related_ids": ["M-g"]}
+    assert add.attrs == {
+        "subject": "paper",
+        "source_note_ids": ["M-a"],
+        "related_ids": ["M-g"],
+        "source": "owner",
+    }
     strengthen = resolver.op(
         resolution(["M-a"], "strengthen", target_id="M-f", importance=9), markers, related
     )
     assert (strengthen.op, strengthen.target_id, strengthen.text, strengthen.importance) == (
         "update", "M-f", FACT.text, 0.9,
     )
-    assert strengthen.attrs == {"source_note_ids": ["M-old", "M-a"], "related_ids": []}
+    assert strengthen.attrs == {
+        "source_note_ids": ["M-old", "M-a"],
+        "related_ids": [],
+        "source": "conversation",
+    }
     weaker = resolver.op(
         resolution(["M-a"], "strengthen", target_id="M-f", importance=2), markers, related
     )
@@ -126,5 +135,6 @@ def test_ops_per_outcome(resolver):
         "conversation_id": "C-1",
         "note_ids": ["M-a", "M-b"],
         "reason": "it could mean two papers.",
+        "source": "conversation",
     }
     assert resolver.op(resolution(["M-a"], "lessons"), markers, related) is None

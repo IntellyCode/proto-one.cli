@@ -103,6 +103,14 @@ that round's plan and its line here records the round.
     src/jarvis/character/character_pass.py (598 lines) into small one-responsibility classes, as
     done for the turn controller; remove the unread lexicon.evidence_confidence key.
 
+26. **Two-stage keyword spotter for the muted path.** A cheaper wake path than the segment-gated
+    Parakeet transcription of D-049: an openWakeWord-class KWS always on at about 2-5 % of one
+    core, then one Parakeet batch pass over 3 s around a hit to confirm and trim the sentence.
+    Before adoption, measure KWS recall on Denis's voice over the same 60-clip set used for the
+    name gate and on a 10-minute video audio recording, and set the false-accept threshold from
+    that measurement. The shipped path costs 49 % of one core on continuous speech and 32 % on
+    pause-rich audio, with VAD under 0.4 %.
+
 ## Adopted
 
 - Round 2: text-first end-of-turn, dictionary, task-status fix, remember tool, consolidation

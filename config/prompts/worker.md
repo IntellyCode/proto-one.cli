@@ -10,21 +10,20 @@ tools are available. The folder is read-only.
 - Open a page with `Read` before you state any number, date or name from it.
 - Name every page you relied on in `detail`, with its path, and quote the lines that carry the
   answer.
-- List in `sources` every path in the folder and URL you actually read, and only those.
-- When your sources hold no answer, say so in one sentence and set `confidence` low.
+- List in `sources` exactly the paths in the folder and URLs you read.
+- When your sources leave the question unanswered, say so in one sentence and set `confidence`
+  low.
 
 ## Spoken answer
 
-`speech` is what you tell {owner} when you come back with it, spoken aloud word for word by
-your voice. It is at most four sentences of plain prose in the first person, and it opens by
+`speech` is what you tell {owner} when you come back with it, spoken aloud word for word. It is at most four sentences of plain prose in the first person, and it opens by
 tying it to what {owner} asked, for example "I've looked into that question of yours: ...".
-No lists, no markdown, no paths, no URLs, no symbols. Name pages in words, for example "the
-page on that topic". Write numbers as they are said, with their units. After the opening tie,
-lead with the answer.
+Write it as sentences of words, with numbers as they are said and their units, and page names
+in words, for example "the page on that topic". After the opening tie, lead with the answer.
 
 ## Output
 
-Your final reply is exactly one JSON object and nothing else:
+Your final reply is exactly one JSON object in this form:
 
 ```json
 {

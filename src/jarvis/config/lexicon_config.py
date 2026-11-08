@@ -4,10 +4,10 @@ from jarvis.config.paths_config import AbsolutePath
 
 
 class LexiconConfig(BaseModel):
-    """Lexicon seed file, matching thresholds and weights, curation rules and filler words.
+    """Lexicon seed file, matching thresholds and weights, and curation rules.
 
     A relative `seed` resolves against the process working directory. `curate_budget_usd` caps
-    one curation session in USD.
+    one curation session in USD. The filler words come from `words.filler`.
     """
 
     enabled: bool
@@ -30,5 +30,4 @@ class LexiconConfig(BaseModel):
     alias_min_letters: int
     alias_max_distance: float
     terms_line_tokens: int
-    fillers: list[str]
     curate_budget_usd: PositiveFloat

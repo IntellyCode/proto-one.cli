@@ -7,12 +7,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import numpy as np
 from loguru import logger
 
-from jarvis.config.bridge_config import BridgeConfig
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import Lane, PlaybackCut, SpokenResult
+from jarvis.contracts import Lane, PlaybackCut, SpokenClause, SpokenResult
 from jarvis.speech.audio_player import AudioPlayer
-from jarvis.speech.clause_splitter import ClauseSplitter
-from jarvis.speech.clip_bank import PHRASES, ClipBank
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 
 ENGINES: dict[str, type[PocketTtsEngine]] = {"pocket": PocketTtsEngine}
@@ -21,21 +18,17 @@ EMPTY = np.zeros(0, np.float32)
 
 
 class SpeechOutput:
-    """Streamed text to speech on the bridge and answer lanes; implements `SpeechOutputPort`.
+    """Streamed clauses to speech on the bridge and answer lanes; implements `SpeechOutputPort`.
 
-    `say()` splits the streamed text into clauses and hands each closed clause to the tts
-    thread, which synthesises it with the engine named by `tts.engine` in the voice `tts.voice`
-    and feeds its chunks into the clause's lane of the player. Every clause in flight shares one
-    stop event; `stop()` sets it, empties both lanes and starts a fresh event for later
-    utterances. With `bridge.clip_bank` on, `start()` renders the clip bank on the tts thread
-    after the engine loads.
+    `say()` hands each clause to the tts thread, which synthesises it with the engine named by
+    `tts.engine` in the voice `tts.voice` and feeds its chunks into the clause's lane of the
+    player. Every clause in flight shares one stop event; `stop()` sets it, empties both lanes
+    and starts a fresh event for later utterances.
     """
 
-    def __init__(self, config: TtsConfig, bridge_config: BridgeConfig):
+    def __init__(self, config: TtsConfig):
         self._config = config
-        self._bridge_config = bridge_config
         self._engine = ENGINES[config.engine](config.voice, config.frames_after_eos)
-        self._clips = ClipBank()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -70,16 +63,17 @@ class SpeechOutput:
                 if player is not None:
                     player.close()
 
-    async def say(self, chunks: AsyncIterator[str], lane: Lane, utterance_id: str) -> SpokenResult:
-        """Speaks the streamed text on `lane`.
+    async def say(
+        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
+    ) -> SpokenResult:
+        """Speaks the clauses on their lanes.
 
         Returns once the last clause has played or `stop()` has cut the utterance. After a stop
-        the remaining chunks are consumed and discarded in the background.
+        the remaining clauses are consumed and discarded in the background.
 
         Args:
-            chunks: Text deltas of the reply.
-            lane: The player lane for the utterance.
-            utterance_id: Identifies the utterance in the result and in a playback cut.
+            clauses: The clauses of one turn, in spoken order.
+            utterance_id: Identifies the utterance in a result and in a playback cut.
 
         Returns:
             The spoken text, the time of the first audio block and the cut when stopped.
@@ -87,20 +81,10 @@ class SpeechOutput:
         await self._ready.wait()
         stop = self._stop_event
         self._open(utterance_id)
-        feed = asyncio.create_task(self._feed(chunks, lane, utterance_id, stop))
+        feed = asyncio.create_task(self._feed(clauses, utterance_id, stop))
         self._feeds.add(feed)
         feed.add_done_callback(self._feeds.discard)
         return await self._follow(utterance_id, stop, feed)
-
-    async def play_clip(self, name: str, utterance_id: str) -> SpokenResult:
-        """Plays the named clip-bank clip on the bridge lane and returns what was spoken."""
-        await self._ready.wait()
-        stop = self._stop_event
-        samples = self._clips.samples(name)
-        self._open(utterance_id)
-        clause_id = self._register(utterance_id, name)
-        self._enqueue("bridge", clause_id, samples, True, stop)
-        return await self._follow(utterance_id, stop, None)
 
     def stop(self) -> PlaybackCut | None:
         """Stops synthesis and both lanes.
@@ -112,7 +96,8 @@ class SpeechOutput:
         with self._lock:
             self._stop_event.set()
             self._stop_event = threading.Event()
-            cut = self._player.stop()
+            player = self._player
+            cut = None if player is None else player.stop()
         if cut is None:
             return None
         clause_id, fraction = cut
@@ -122,6 +107,7 @@ class SpeechOutput:
         heard = words[: round(fraction * len(words))]
         playback_cut = PlaybackCut(
             utterance_id=utterance_id,
+            clause_index=index,
             clause_text=texts[index],
             fraction_played=fraction,
             spoken_prefix=" ".join([*texts[:index], *heard]),
@@ -146,8 +132,6 @@ class SpeechOutput:
 
     def _load(self) -> None:
         self._engine.load()
-        if self._bridge_config.clip_bank:
-            self._clips.render(self._engine, PHRASES)
 
     def _open(self, utterance_id: str) -> None:
         self._texts[utterance_id] = []
@@ -161,24 +145,24 @@ class SpeechOutput:
         return clause_id
 
     async def _feed(
-        self, chunks: AsyncIterator[str], lane: Lane, utterance_id: str, stop: threading.Event
+        self,
+        clauses: AsyncIterator[SpokenClause],
+        utterance_id: str,
+        stop: threading.Event,
     ) -> None:
-        splitter = ClauseSplitter(
-            self._config.clause_min_words, self._config.clause_deadline_ms / 1000
-        )
-        async for delta in chunks:
+        async for clause in clauses:
             if not stop.is_set():
-                self._submit(lane, utterance_id, splitter.feed(delta, time.monotonic()), stop)
-        if not stop.is_set():
-            self._submit(lane, utterance_id, splitter.flush(), stop)
+                self._submit_clause(clause.lane, clause.text, utterance_id, stop)
 
-    def _submit(
-        self, lane: Lane, utterance_id: str, clauses: list[str], stop: threading.Event
+    def _submit_clause(
+        self, lane: Lane, text: str, utterance_id: str, stop: threading.Event
     ) -> None:
-        for text in clauses:
-            clause_id = self._register(utterance_id, text)
-            job = self._executor.submit(self._synthesize, lane, clause_id, text, stop)
-            self._jobs[utterance_id].append(job)
+        text = text.strip()
+        if not text:
+            return
+        clause_id = self._register(utterance_id, text)
+        job = self._executor.submit(self._synthesize, lane, clause_id, text, stop)
+        self._jobs[utterance_id].append(job)
 
     def _synthesize(self, lane: Lane, clause_id: str, text: str, stop: threading.Event) -> None:
         if stop.is_set():

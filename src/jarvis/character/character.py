@@ -1,6 +1,5 @@
 import json
 import random
-import re
 from collections.abc import Awaitable, Callable
 
 from loguru import logger
@@ -14,11 +13,11 @@ from jarvis.character.consistency_check import ConsistencyCheck
 from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.portrait_pass import PortraitPass
 from jarvis.character.probe_suite import ProbeSuite
-from jarvis.character.revision_verifier import RevisionVerifier
 from jarvis.character.taste_duel import TasteDuel
 from jarvis.character.trait_export import TraitExport
 from jarvis.config import JarvisConfig
 from jarvis.contracts import PersonalityVersion, Trait, TraitRevision
+from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.memory.memory_repository import MemoryRepository
@@ -26,6 +25,7 @@ from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 
@@ -59,17 +59,23 @@ class Character:
         self._config = config.character
         self._owner = config.owner.name
         self._now = now
+        self._topics = WikiTopics(
+            config.paths.wiki_dir,
+            config.paths.wiki_sections,
+            store.embedder,
+            config.character.accumulation["cluster_cosine"],
+        )
         self._concerns = ConcernList(core, store.personality, config.owner.name)
         self._appraise = AppraisePass(store, gateway, prompts, self._concerns, config, now)
         self._duel = TasteDuel(store, gateway, prompts, self._concerns, config, rng, now)
-        self._accumulator = Accumulator(store, config, now)
+        self._accumulator = Accumulator(store, config, now, self._topics)
         self._character = CharacterPass(
             store,
             gateway,
             prompts,
             core,
             escalate,
-            RevisionVerifier(gateway, prompts, config.character.verify_budget_usd),
+            SentenceCheck(gateway, prompts, config.character.verify_budget_usd),
             ConsistencyCheck(self._duel, store.kv, rng),
             lexicon,
             config,
@@ -228,10 +234,11 @@ class Character:
         return await self._concerns.render()
 
     async def interest_page(self, candidates: list[str]) -> str | None:
-        """Returns the first candidate page on the active interest topic of most learning progress.
+        """Returns the first candidate page on the interest topic of most learning progress.
 
-        A page is on a topic when its path, lower-cased, holds a scope tag of the interest trait
-        as a hyphenated slug. Returns None with no active interest or no page on its topic.
+        A page is on a topic when its wiki category, declared or nearest by embedding, is a scope
+        tag of an active interest trait at the highest `lp_score`; every interest trait at that
+        score contributes its tags. Returns None with no active interest or no page on the topic.
         """
         interests = [
             trait
@@ -240,11 +247,14 @@ class Character:
         ]
         if not interests:
             return None
-        top = max(interests, key=lambda trait: trait.lp_score)
-        slugs = [re.sub(r"\W+", "-", tag.lower()).strip("-") for tag in top.scope_tags]
-        return next(
-            (page for page in candidates for slug in slugs if slug and slug in page.lower()), None
-        )
+        top = max(trait.lp_score for trait in interests)
+        tags = {
+            tag for trait in interests if trait.lp_score == top for tag in trait.scope_tags
+        }
+        for page in candidates:
+            if await self._topics.topic_for(page) in tags:
+                return page
+        return None
 
     async def _baseline(self, version: PersonalityVersion):
         scores = await self._probes.score(version)

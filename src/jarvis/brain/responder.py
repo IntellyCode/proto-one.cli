@@ -1,14 +1,10 @@
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import get_args
 
 from loguru import logger
 
-from jarvis.brain.aside import Aside
-from jarvis.brain.bridge_generator import BridgeGenerator
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
@@ -16,59 +12,72 @@ from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.self_reference_check import SelfReferenceCheck
 from jarvis.brain.session_prompt import SessionPrompt
-from jarvis.brain.thinking_narrator import ThinkingNarrator
 from jarvis.brain.turn_context import TurnContext
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.responder_config import ResponderConfig
-from jarvis.contracts import ConversationEnded, HumourType, SpeechProposal, TurnRecord
+from jarvis.contracts import (
+    AnswerUnit,
+    ConversationEnded,
+    HumourType,
+    MindEvent,
+    SpeechProposal,
+    TurnRecord,
+    VoicePort,
+)
 from jarvis.ids import new_id
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.run_result import RunResult
-from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
+from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.voice.rolling_handover import RollingHandover
 
-HUMOUR_TAG = re.compile(r"⟨h:\s*(\w+)\s*⟩")
-HUMOUR_TYPES = frozenset(get_args(HumourType))
-CHARS_PER_TOKEN = 4
 PRIME = "This session continues the conversation above. Reply with the single word: ready."
+WARM = "Reply with the single word: ready."
 EMPTY = TurnContext(text="", injected_ids=[])
 
 
 class Responder:
-    """The mind: answers turns and phrases proposals, one session per conversation.
+    """The mind: answers every turn and phrases proposals, one session per conversation.
 
-    A turn whose spoken prefix `router.answered()` names its whole social reply is answered by
-    that line: the exchange joins the conversation's lines and the catch-up lines, and the mind
-    stays silent. Every other turn goes to the mind, whose reply streams through the narrator:
-    its spoken asides come first, each as its own line, then the answer. The asides join the
-    conversation's lines and the catch-up lines too, so the mind reads them at the start of its
-    next prompt. `prepare()` starts assembling a voice turn's context from the words heard at
-    commit, and the turn's reply uses it when it answers a turn of that conversation; the
-    `[hearing]` section of `hearing` joins every turn's context.
+    Every turn reaches the mind. The voice phrases the mind's thinking into asides and words each
+    answer sentence; the mind reads the owner's words alone in its prompt, returns an empty
+    answer when it has nothing to add, calls a tool when the turn needs an action, and otherwise
+    answers. The previous turn's spoken record stays in the turn's context as the records carry
+    it. `mind()` streams its reply as complete answer sentences and thinking paragraphs for the
+    voice. Each exchange joins the conversation's lines
+    and the catch-up lines, so the mind reads it at the start of its next prompt. `prepare()`
+    starts assembling a voice turn's context from the words heard at commit, and the turn's reply
+    uses it when it answers a turn of that conversation; the `[hearing]` section of `hearing`
+    joins every turn's context.
 
     Queries run one at a time under a lock. On `ConversationEnded` the session closes and the next
     one opens in the background with a fresh session prompt, so the next turn finds a connected
     client. A rotation that fails is logged, and the next turn opens the fresh session itself.
     Each turn's `injected_ids` are the session prompt's ids followed by the turn context's. Each
-    finished reply sets `last_humour_types` from its `⟨h:<type>⟩` tags, and every internal name
-    in it that `SelfReferenceCheck` matches is logged at WARNING with the turn or proposal it
-    answers. A reply that ends without answer text, as an error or without a result, raises
-    `RuntimeError` unless `interrupt()` cut it.
+    finished reply sets `last_humour_types` from the voice's tags, and every internal name in it
+    that `SelfReferenceCheck` matches is
+    logged at WARNING with the turn or proposal it answers. A reply that ends without answer
+    text, as an error or without a result, raises `RuntimeError` unless `interrupt()` cut it.
+
+    A turn refused while Claude usage is spent raises `UsagePausedError` carrying the gate's
+    refusal line. A limit that lands mid-turn ends the turn, raises the line when no text has
+    been produced, and discards the session. A query that meets a connection, timeout or API
+    failure is logged at WARNING, discards the session and raises `ConnectionTroubleError`; the
+    next turn opens a fresh session.
 
     Within one conversation the context rolls; a rotation clears the conversation's lines and
     summary, so each conversation starts clean. Every exchange adds one line per speaker to the
-    conversation's lines. When a reply reports a context of at least `handover_at` tokens, a
-    background handover summarises the lines before the most recent `carry_verbatim` tokens
-    (4 characters per token) into the rolling summary, opens the next session seeded with the
-    summary and those recent lines, primes its prompt cache with one query, and swaps it in under
-    the lock, between two replies. The lines exchanged in the old session while the handover ran
-    open the first prompt of the new session. A reply reporting at least `force_at` tokens starts
-    a forced handover, which keeps the previous summary and carries the recent lines without
-    summarising the ones before them. The first handover ready for the live session swaps in; a
-    handover whose source session has been replaced or closed closes the session it opened. A
-    failed handover, an unusable summary among its causes, is logged and keeps the live
-    session; it starts again on the next reply at or above `handover_at`, or `force_at` for the
-    forced one. `context_tokens` is the context size the latest reply reported.
+    conversation's lines. `RollingHandover` describes the handover at `handover_at` and
+    `force_at`: a new session is seeded with the summary and the most recent lines, primed with
+    one query, and swapped in under the lock between two replies. The lines exchanged in the old
+    session while the handover ran open the first prompt of the new session. The first handover
+    ready for the live session swaps in; a handover whose source session has been replaced or
+    closed closes the session it opened. A failed handover, an unusable summary among its causes,
+    is logged and retried with a doubling backoff; the live session stays. A normal handover runs
+    once per session, and a forced one runs again on a later reply at or above `force_at`. A
+    session opened after a usage pause carries the summary and the most recent lines.
+    `context_tokens` is the context size the latest reply reported.
     """
 
     def __init__(
@@ -77,20 +86,18 @@ class Responder:
         context: ContextAssembler,
         tools: JarvisTools,
         summarizer: ConversationSummarizer,
-        narrator: ThinkingNarrator,
-        router: BridgeGenerator | None,
         hearing: HearingNotes,
         config: ResponderConfig,
         bus: EventBus,
         cwd: Path,
         owner: str,
+        voice: VoicePort,
     ):
         self._gateway = gateway
         self._context = context
         self._tools = tools
         self._summarizer = summarizer
-        self._narrator = narrator
-        self._router = router
+        self._voice = voice
         self._hearing = hearing
         self._config = config
         self._prepared: tuple[str, asyncio.Task[TurnContext]] | None = None
@@ -100,20 +107,30 @@ class Responder:
         self._owner = owner
         self._check = SelfReferenceCheck()
         self._lock = asyncio.Lock()
+        self._opening = asyncio.Lock()
         self._origin: tuple[str | None, str | None] = (None, None)
         self._injected: list[str] = []
-        self._humour: list[HumourType] = []
-        self._session: ResponderSession | None = None
-        self._prompt: SessionPrompt
-        self._job_id: str
+        self._prompt: SessionPrompt | None = None
         self._subscription: Subscription | None = None
         self._rotation: asyncio.Task[None] | None = None
-        self._lines: list[str] = []
-        self._summary: str | None = None
         self._catch_up: list[str] = []
-        self._handovers: set[asyncio.Task[None]] = set()
-        self._tried: str | None = None
-        self._forcing: asyncio.Task[None] | None = None
+        self._handover: RollingHandover[ResponderSession, SessionPrompt] = RollingHandover(
+            handover_at=config.handover_at,
+            force_at=config.force_at,
+            carry_verbatim=config.carry_verbatim,
+            summarise=self._summarise,
+            open_session=self._connect,
+            close=lambda session: session.close(),
+            prime=self._prime,
+            install=self._install,
+            lock=self._lock,
+            label="Responder",
+        )
+
+    @property
+    def voice(self) -> VoicePort:
+        """Returns the voice that words the mind's output."""
+        return self._voice
 
     @property
     def origin(self) -> tuple[str | None, str | None]:
@@ -123,7 +140,7 @@ class Responder:
     @property
     def job_id(self) -> str:
         """Returns the job id of the current session, the run id of the notes it saves."""
-        return self._job_id
+        return self._handover.job_id or ""
 
     @property
     def last_injected_ids(self) -> list[str]:
@@ -132,13 +149,14 @@ class Responder:
 
     @property
     def last_humour_types(self) -> list[HumourType]:
-        """Returns the humour types tagged in the latest reply, in reply order."""
-        return self._humour
+        """Returns the humour types the voice tagged."""
+        return self._voice.last_humour_types
 
     @property
     def last_result(self) -> RunResult | None:
         """Returns the `RunResult` of the latest completed query of the current session."""
-        return None if self._session is None else self._session.result
+        session = self._handover.session
+        return None if session is None else session.result
 
     @property
     def context_tokens(self) -> int | None:
@@ -147,9 +165,22 @@ class Responder:
         return None if result is None else result.context_tokens
 
     async def start(self):
-        """Opens the session of the first conversation and starts rotating on conversation end."""
+        """Opens the session of the first conversation and starts rotating on conversation end.
+
+        A session refused while usage is spent leaves the responder closed; the next turn asks
+        again.
+        """
         self._cwd.mkdir(parents=True, exist_ok=True)
-        await self._open()
+        try:
+            await self._open()
+            if self._config.warm_at_start:
+                await self._warm()
+        except UsagePausedError:
+            logger.info("Responder session stays closed: usage paused")
+        except Exception as error:
+            if not connection_trouble(error):
+                raise
+            logger.warning("Responder session stays closed: {}", error)
         self._subscription = self._bus.subscribe(ConversationEnded)
         self._rotation = asyncio.create_task(self._rotate(self._subscription))
 
@@ -165,45 +196,32 @@ class Responder:
             if self._rotation is not None:
                 rotation, self._rotation = self._rotation, None
                 await rotation
-            handovers = list(self._handovers)
-            for handover in handovers:
-                handover.cancel()
-            await asyncio.gather(*handovers, return_exceptions=True)
         finally:
-            session, self._session = self._session, None
-            if session is not None:
-                await session.close()
+            await self._handover.close()
 
     def prepare(self, conversation_id: str, text: str):
         """Starts assembling the context of the voice turn being committed, from `text`."""
-        exclude = set(self._prompt.injected_ids) if self._session is not None else set()
+        exclude = (
+            set(self._prompt.injected_ids)
+            if self._prompt is not None and self._handover.session is not None
+            else set()
+        )
         task = asyncio.create_task(
             self._context.for_turn(conversation_id, text, "voice", time.time(), exclude)
         )
         self._prepared = (conversation_id, task)
 
-    async def respond(self, turn: TurnRecord, spoken_prefix: str | None) -> AsyncIterator[str]:
-        """Streams the reply to `turn`, humour tags included.
+    async def mind(self, turn: TurnRecord) -> AsyncIterator[MindEvent]:
+        """Streams the mind's output to `turn` as complete sentences and thinking paragraphs."""
+        async for event in self._exchange(turn):
+            yield event
 
-        Args:
-            turn: The user turn to answer.
-            spoken_prefix: The bridge sentence already played, which the reply continues.
-
-        Yields:
-            The text deltas of the reply.
-        """
+    async def _exchange(self, turn: TurnRecord) -> AsyncIterator[MindEvent]:
         prepared, self._prepared = self._prepared, None
         async with self._lock:
             session = await self._connected()
             self._origin = (turn.conversation_id, turn.turn_id)
             heard = f"{self._owner}: {turn.text}"
-            if self._router is not None and self._router.answered(spoken_prefix):
-                self._injected, self._humour = [], []
-                exchange = [heard, f"Jarvis: {spoken_prefix}"]
-                self._lines += exchange
-                self._catch_up += exchange
-                logger.info("Turn {} answered in the social lane", turn.turn_id)
-                return
             if prepared is not None and prepared[0] == turn.conversation_id:
                 context = await prepared[1]
             else:
@@ -212,33 +230,66 @@ class Responder:
                     turn.text,
                     turn.channel,
                     turn.t_start,
-                    set(self._prompt.injected_ids),
+                    self._prompt_ids(),
                 )
             context = self._hearing.annotate(context, turn.text)
-            self._injected = list(dict.fromkeys(self._prompt.injected_ids + context.injected_ids))
-            text = turn.text
-            if spoken_prefix is not None:
-                said = spoken_prefix.rstrip(".")
-                text = f"Already said aloud: {said}. Continue from it.\n\n{turn.text}"
-            self._lines.append(heard)
-            stream = self._stream(session, text, context, turn.turn_id, spoken_prefix, turn.text)
-            async for chunk in stream:
-                yield chunk
+            self._injected = list(
+                dict.fromkeys(self._prompt_ids() + context.injected_ids)
+            )
+            self._handover.lines.append(heard)
+            stream = self._stream(session, turn.text, context, turn.turn_id)
+            spoken = False
+            try:
+                async for item in stream:
+                    spoken = True
+                    yield item
+            except UsagePausedError:
+                await self._drop(session)
+                if not spoken:
+                    raise
+            except ConnectionTroubleError as error:
+                logger.warning("Responder query failed (role responder): {}", error)
+                await self._drop(session)
+                raise
 
     async def deliver(self, proposal: SpeechProposal) -> AsyncIterator[str]:
         """Streams the phrasing of the instruction of `proposal`, without asides."""
         async with self._lock:
-            session = await self._connected()
-            self._injected = list(self._prompt.injected_ids)
+            try:
+                session = await self._connected()
+            except UsagePausedError as paused:
+                yield str(paused)
+                return
+            except Exception as error:
+                if not connection_trouble(error):
+                    raise
+                logger.warning("Responder deliver could not open (role responder): {}", error)
+                yield self._voice.connection_line()
+                return
+            self._injected = list(self._prompt_ids())
             text = f"Tell {self._owner} now: {proposal.instruction}"
-            async for chunk in self._stream(session, text, EMPTY, proposal.proposal_id, None, None):
-                yield chunk
+            spoken = False
+            try:
+                async for event in self._stream(session, text, EMPTY, proposal.proposal_id):
+                    if isinstance(event, AnswerUnit):
+                        spoken = True
+                        yield event.text
+            except UsagePausedError as paused:
+                await self._drop(session)
+                if not spoken:
+                    yield str(paused)
+            except ConnectionTroubleError as error:
+                logger.warning("Responder deliver failed (role responder): {}", error)
+                await self._drop(session)
+                if not spoken:
+                    yield self._voice.connection_line()
 
     async def interrupt(self):
         """Interrupts the running reply of the mind and drains its stream."""
         self._cut = True
-        if self._session is not None:
-            await self._session.interrupt()
+        session = self._handover.session
+        if session is not None:
+            await session.interrupt()
 
     async def _stream(
         self,
@@ -246,151 +297,115 @@ class Responder:
         text: str,
         context: TurnContext,
         ref: str,
-        prefix: str | None,
-        question: str | None,
-    ) -> AsyncIterator[str]:
-        self._humour = []
+    ) -> AsyncIterator[MindEvent]:
         if self._catch_up:
             text = "Before this message, the conversation went on:\n{}\n\n{}".format(
                 "\n".join(self._catch_up), text
             )
             self._catch_up = []
         chunks: list[str] = []
-        asides: list[str] = []
         self._cut = False
         before = session.result
-        events = session.stream(text, context)
         try:
-            said = [prefix] if prefix is not None else []
-            async for item in self._narrator.narrate(question, said, events, session.interrupt):
-                match item:
-                    case Aside():
-                        asides.append(item.text)
-                        yield f"{item.text}\n"
-                    case TextDelta():
-                        chunks.append(item.text)
-                        yield item.text
+            async for item in session.stream(text, context):
+                if isinstance(item, AnswerUnit):
+                    chunks.append(item.text)
+                yield item
         finally:
-            for aside in asides:
-                line = f"Jarvis, thinking aloud: {aside}"
-                self._lines.append(line)
-                self._catch_up.append(line)
-            if said := " ".join(filter(None, [prefix, "".join(chunks)])):
-                self._lines.append(f"Jarvis: {said}")
+            if said := "".join(chunks):
+                self._handover.lines.append(f"Jarvis: {said}")
         reply = "".join(chunks)
         result = session.result
         if not reply.strip() and not self._cut and (result is before or result.is_error):
-            raise RuntimeError(f"The mind's reply to {ref} ended without an answer: {result!r}")
-        self._humour = [kind for kind in HUMOUR_TAG.findall(reply) if kind in HUMOUR_TYPES]
+            raise ConnectionTroubleError(
+                f"The mind's reply to {ref} ended without an answer: {result!r}"
+            )
         for match in self._check.matches(reply):
             logger.warning("Reply to {} names its internals: {!r}", ref, match)
-        if session.result is not None and session.result.context_tokens is not None:
-            self._watch(session.result.context_tokens)
+        if session.result is not None:
+            self._handover.watch(session.result.context_tokens)
 
-    def _watch(self, tokens: int):
-        if tokens >= self._config.force_at and (self._forcing is None or self._forcing.done()):
-            logger.warning("Responder {} at {} tokens forces a handover", self._job_id, tokens)
-            self._forcing = self._spawn(forced=True)
-        elif tokens >= self._config.handover_at and self._tried != self._job_id:
-            logger.info("Responder {} at {} tokens starts a handover", self._job_id, tokens)
-            self._tried = self._job_id
-            self._spawn(forced=False)
+    def _prompt_ids(self) -> list[str]:
+        return [] if self._prompt is None else self._prompt.injected_ids
 
-    def _spawn(self, forced: bool) -> asyncio.Task[None]:
-        task = asyncio.create_task(self._hand_over(forced))
-        self._handovers.add(task)
-        task.add_done_callback(self._handovers.discard)
-        return task
+    async def _summarise(
+        self, summary: str | None, aged: list[str], job_id: str
+    ) -> str | None:
+        return await self._summarizer.summarize(summary, aged, job_id)
 
-    async def _hand_over(self, forced: bool):
-        source, snapshot = self._job_id, len(self._lines)
-        cut = _cut(self._lines, CHARS_PER_TOKEN * self._config.carry_verbatim)
-        aged, carried, summary = self._lines[:cut], self._lines[cut:], self._summary
-        try:
-            if aged and forced:
-                logger.warning(
-                    "Forced handover from {} carries {} lines and leaves {} earlier lines "
-                    "unsummarised",
-                    source,
-                    len(carried),
-                    len(aged),
-                )
-            elif aged:
-                summary = await self._summarizer.summarize(summary, aged, source)
-            session, prompt, job_id = await self._connect(summary, carried)
-        except Exception:
-            logger.exception(
-                "Responder handover from {} failed; the session stays and the handover runs "
-                "again on the next reply",
-                source,
-            )
-            if not forced and self._tried == source:
-                self._tried = None
+    async def _warm(self):
+        """Sends one minimal query so the system prompt is cached before the first turn."""
+        session = self._handover.session
+        if session is None:
             return
         try:
-            async for _ in session.stream(PRIME, EMPTY):
+            async for _ in session.stream(WARM, EMPTY):
                 pass
-            async with self._lock:
-                old = self._session if self._job_id == source else None
-                if old is not None:
-                    self._session, self._prompt, self._job_id = session, prompt, job_id
-                    self._summary, self._catch_up = summary, self._lines[snapshot:]
-                    self._lines = self._lines[cut:]
-        except asyncio.CancelledError:
-            await session.close()
-            raise
-        except Exception:
-            logger.exception("Responder handover from {} failed", source)
-            await session.close()
+        except Exception as error:
+            logger.warning("Responder warm-up failed: {}", error)
             return
-        if old is None:
-            logger.info("Handover from {} found its session closed", source)
-            await session.close()
-            return
-        logger.info(
-            "Responder handed over from {} to {}: {} lines summarised, {} carried, {} caught up",
-            source,
-            job_id,
-            0 if forced else len(aged),
-            len(carried),
-            len(self._catch_up),
-        )
-        await old.close()
+        result = session.result
+        if result is not None:
+            logger.info("Responder warm-up cost ${:.4f}", result.cost_usd)
+
+    async def _prime(self, session: ResponderSession):
+        async for _ in session.stream(PRIME, EMPTY):
+            pass
+
+    async def _install(
+        self, session: ResponderSession, prompt: SessionPrompt, caught_up: list[str]
+    ):
+        self._prompt = prompt
+        self._catch_up = caught_up
 
     async def _connected(self) -> ResponderSession:
-        if self._session is None:
+        if self._handover.session is None:
             await self._open()
-        return self._session
+        session = self._handover.session
+        if session is None:
+            raise ConnectionTroubleError("Responder session is closed")
+        return session
+
+    async def _drop(self, session: ResponderSession):
+        if self._handover.session is session:
+            self._handover.detach()
+        try:
+            await session.close()
+        except Exception:
+            logger.exception("Responder session close after a usage limit failed")
 
     async def _rotate(self, subscription: Subscription):
         async for _ in subscription:
             async with self._lock:
-                session, self._session = self._session, None
-                self._lines, self._summary, self._catch_up = [], None, []
+                session = self._handover.session
+                self._handover.clear()
+                self._catch_up = []
                 try:
                     if session is not None:
                         await session.close()
                     await self._open()
-                except Exception:
-                    logger.exception("Responder session rotation failed")
+                except UsagePausedError:
+                    logger.info("Responder session stays closed after rotation: usage paused")
+                except Exception as error:
+                    if connection_trouble(error):
+                        logger.warning("Responder rotation failed: {}", error)
+                    else:
+                        logger.exception("Responder session rotation failed")
 
     async def _open(self):
-        self._session, self._prompt, self._job_id = await self._connect(None, [])
+        async with self._opening:
+            if self._handover.session is None:
+                session, job_id, prompt = await self._connect(
+                    self._handover.summary, self._handover.carried()
+                )
+                self._handover.attach(session, job_id)
+                self._prompt = prompt
 
     async def _connect(
         self, summary: str | None, carried: list[str]
-    ) -> tuple[ResponderSession, SessionPrompt, str]:
+    ) -> tuple[ResponderSession, str, SessionPrompt]:
         job_id = new_id("responder")
         prompt = await self._context.session_prompt(job_id, summary, carried)
         session = ResponderSession(self._gateway, self._tools, self._config, self._cwd, job_id)
         await session.open(prompt)
-        return session, prompt, job_id
-
-
-def _cut(lines: list[str], chars: int) -> int:
-    total = 0
-    for index in range(len(lines) - 1, -1, -1):
-        total += len(lines[index]) + 1
-        if total > chars:
-            return index + 1
-    return 0
+        return session, job_id, prompt

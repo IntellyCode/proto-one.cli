@@ -19,6 +19,7 @@ STAGES = frozenset(get_args(Trait.model_fields["stage"].annotation))
 LINE = re.compile(r"^(TR-\S+) \| (\w+) \| (\w+) \| ([0-9.]+) \| \d+ revisions? \| (.*)$")
 QUOTA_FAMILIES = {
     "character": ("character",),
+    "voice": ("voice",),
     "taste": ("taste_ideas", "taste_writing"),
     "humour": ("humour_finds_funny", "humour_lands"),
     "habit_or_relationship": ("habit", "relationship"),

@@ -12,7 +12,7 @@ from jarvis.memory import MemoryStore, scoring
 from jarvis.sdk import ClaudeGateway
 from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.wiki import WikiReader
 
 ROLE: Role = "sleep_agent"
@@ -67,7 +67,7 @@ class GistLongPass:
         gists = await store.memories.by_kind(["gist"])
         if not gists:
             return
-        if not (await self._gateway.allows(ROLE) and await self._gateway.allows("verifier")):
+        if not await self._gateway.allows(ROLE, "verifier"):
             logger.info("Long gist pass held by the budget")
             return
         now = time.time()
@@ -230,13 +230,18 @@ def _targets(ops: list[MemoryOp]) -> set[str | None]:
 
 
 def _keeps(old: str, new: str) -> bool:
-    before = [_plain(sentence) for sentence in SentenceChecker.split(old)]
-    after = [_plain(sentence) for sentence in SentenceChecker.split(new)]
+    before = [_plain(sentence) for sentence in SentenceCheck.split(old)]
+    after = [_plain(sentence) for sentence in SentenceCheck.split(new)]
     return set(before) <= set(after) and len(after) - len(before) <= MAX_ADDED
 
 
 def _plain(sentence: str) -> str:
     return re.sub(r"\s+", " ", sentence).strip()
+
+
+def _origin_source(gist: Memory) -> str:
+    origin = gist.attrs.get("origin", "")
+    return "worker" if isinstance(origin, str) and origin.startswith("worker:") else "heartbeat"
 
 
 def _draft(gist: Memory) -> GistDraft:
@@ -292,6 +297,7 @@ def _rewritten(gist: Memory, draft: GistDraft, page: WikiPage, now: float) -> Me
             "concept_slugs": draft.concept_slugs,
             "cues": draft.cues,
             "relation": draft.relation,
+            "source": gist.attrs.get("source") or _origin_source(gist),
             "page_sha256": page.sha256,
             "verified_sha256": page.sha256,
             "verified_ts": now,

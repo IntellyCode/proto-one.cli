@@ -7,9 +7,18 @@ from jarvis.contracts import (
     WorkerEvent,
 )
 from jarvis.ui.transcript_printer import TranscriptPrinter
-from tests.contracts.samples import HEARTBEAT_RECORD, TS, TURN_RECORD, WORKER_TASK_RECORD
+from tests.contracts.samples import (
+    CORRECTION,
+    HEARTBEAT_RECORD,
+    TS,
+    TURN_RECORD,
+    WORKER_TASK_RECORD,
+)
 
 PRINTER = TranscriptPrinter()
+JARVIS = CORRECTION.model_copy(
+    update={"raw_span": "Jervis", "term": "Jarvis", "start": 4, "end": 10}
+)
 
 
 def worker_event(**fields) -> WorkerEvent:
@@ -40,6 +49,29 @@ def test_voice_turns_print_with_their_speaker():
     assert PRINTER.format(assistant) == "Jarvis: Here is the answer."
 
 
+def test_segments_mark_each_corrected_span():
+    assert PRINTER.segments("Ask Jarvis.", [JARVIS]) == [
+        ("", "Ask "),
+        ("class:corrected", "Jarvis"),
+        ("", "."),
+    ]
+
+
+def test_a_voice_turn_prints_corrected_spans_with_no_extra_characters():
+    user = TURN_RECORD.model_copy(
+        update={"speaker": "user", "text": "Ask Jarvis.", "corrections": [JARVIS]}
+    )
+    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Ask Jarvis."
+
+
+def test_the_partial_cut_keeps_each_segment_style():
+    line = PRINTER.partial_segments(
+        [("", "one two three "), ("class:corrected", "Jarvis")], 20
+    )
+    assert line[-1] == ("class:corrected", "Jarvis")
+    assert "".join(text for _, text in line) == "  ... … three Jarvis"
+
+
 def test_text_turns_print_nothing():
     typed = TURN_RECORD.model_copy(update={"channel": "text"})
     assert PRINTER.format(TurnRecorded(ts=TS, record=typed)) is None
@@ -51,8 +83,11 @@ def test_partials_print_nothing():
 
 
 def test_partial_line_fits_the_width():
-    assert PRINTER.partial("what is", 80) == "  ... what is"
-    line = PRINTER.partial("one two three four five six", 20)
+    short = PRINTER.partial_segments([("", "what is")], 80)
+    assert "".join(text for _, text in short) == "  ... what is"
+    line = "".join(
+        text for _, text in PRINTER.partial_segments([("", "one two three four five six")], 20)
+    )
     assert line == "  ... …four five six"
     assert len(line) == 20
 

@@ -10,7 +10,7 @@ from jarvis.contracts import PersonalityVersion, Trait, TraitRevision
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.personality.core_character import CoreCharacter
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 
 ALL_STAGES = list(get_args(Trait.model_fields["stage"].annotation))
 
@@ -44,7 +44,7 @@ class CharacterSeeder:
         """Seeds or re-seeds the traits and returns the version written, or None."""
         section = self._core.section(self._config.seed_section)
         sha = hashlib.sha256(section.encode()).hexdigest()
-        sentences = [" ".join(sentence.split()) for sentence in SentenceChecker.split(section)]
+        sentences = [" ".join(sentence.split()) for sentence in SentenceCheck.split(section)]
         personality = self._store.personality
         traits = await personality.traits(ALL_STAGES)
         if traits and await self._store.kv.get("character.seed_sha256") == sha:

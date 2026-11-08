@@ -5,10 +5,12 @@ from collections.abc import Iterator
 from rapidfuzz.distance import Levenshtein
 
 from jarvis.config.lexicon_config import LexiconConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
 from jarvis.contracts.records.lexicon_term import LexiconTerm
+from jarvis.contracts.records.word import Word
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.lexicon.phonetic_key import PhoneticKey
 
@@ -20,10 +22,11 @@ type Candidate = tuple[float, int, int, LexiconTerm | None, LexiconAlias | None]
 
 
 class LexiconMatcher:
-    """Corrects final transcripts towards the lexicon's canonical terms.
+    """Corrects transcripts towards the lexicon's canonical terms.
 
-    `correct` reads windows of 1 to `max_window` words that stay inside one clause and hold no
-    filler. A window whose spelling key equals an active or known term, or a blocked alias,
+    `correct_words` reads windows of 1 to `max_window` words that stay inside one clause and
+    hold no filler, and `correct` applies it to a final transcript. A window whose spelling key
+    equals an active or known term, or a blocked alias,
     protects its words; one equal to an active alias maps to its term at cost 0; any other window
     is scored against the active terms of its bucket (first sound symbol and key length) as
     `w_spell * spelling distance + w_sound * sound distance`, both normalised Levenshtein. A fuzzy
@@ -34,10 +37,10 @@ class LexiconMatcher:
     at equal cost, without overlap; each replaced window keeps its trailing punctuation.
     """
 
-    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords):
+    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig):
         self._config = config
         self._ordinary = ordinary
-        self._fillers = set(config.fillers)
+        self._fillers = set(words.filler)
         self.load([], [])
 
     def load(self, terms: list[LexiconTerm], aliases: list[LexiconAlias]):
@@ -71,20 +74,34 @@ class LexiconMatcher:
         """
         if not self._config.enabled:
             return final
-        words = final.words
+        text, corrections = self.correct_words(final.words)
+        if not corrections:
+            return final
+        return final.model_copy(update={"text": text, "corrections": corrections})
+
+    def correct_words(self, words: list[Word]) -> tuple[str, list[Correction]]:
+        """Returns the corrected text of `words` and one `Correction` per replaced window.
+
+        Each correction's `start` and `end` are its term's offsets in the returned text. With
+        the lexicon disabled, or with nothing to replace, the words join as they came.
+        """
+        if not self._config.enabled:
+            return " ".join(word.text for word in words), []
         chosen = {
             start: (cost, size, term, alias)
             for cost, start, size, term, alias in self._chosen([word.text for word in words])
             if term is not None
         }
         if not chosen:
-            return final
+            return " ".join(word.text for word in words), []
         texts: list[str] = []
         corrections: list[Correction] = []
+        offset = 0
         i = 0
         while i < len(words):
             if i not in chosen:
                 texts.append(words[i].text)
+                offset += len(words[i].text) + 1
                 i += 1
                 continue
             cost, size, term, alias = chosen[i]
@@ -102,10 +119,13 @@ class LexiconMatcher:
                     cost=round(cost, 3),
                     start_ts=span[0].start_ts,
                     end_ts=span[-1].end_ts,
+                    start=offset,
+                    end=offset + len(term.term),
                 )
             )
+            offset += len(term.term) + len(tail) + 1
             i += size
-        return final.model_copy(update={"text": " ".join(texts), "corrections": corrections})
+        return " ".join(texts), corrections
 
     def mentions(self, text: str) -> list[LexiconTerm]:
         """Returns the active and known terms that windows of `text` spell exactly."""

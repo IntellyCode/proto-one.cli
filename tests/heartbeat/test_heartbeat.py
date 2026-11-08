@@ -14,6 +14,7 @@ from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from jarvis.heartbeat.heartbeat import POLL_S, PROPOSAL_TTL_S
 from jarvis.heartbeat.wiki_picker import WikiPicker
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
+from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
 from jarvis.memory.heartbeat_log import HeartbeatLog
@@ -25,7 +26,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.wiki import WikiReader
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.heartbeat.conftest import PAGES
+from tests.heartbeat.conftest import PAGES, SECTIONS
 from tests.heartbeat.samples import (
     APPRAISAL,
     GIST,
@@ -65,7 +66,15 @@ def build(
     heartbeat = Heartbeat(
         AdmissionPolicy(config),
         WikiPicker(reader, log, kv, memories, config.reread_after_h, no_interest, 0.7, 0),
-        WikiReadTick(gateway, config, reader, prompts, concerns, wiki),
+        WikiReadTick(
+            gateway,
+            config,
+            reader,
+            prompts,
+            concerns,
+            wiki,
+            WikiTopics(wiki, SECTIONS, FakeEmbedder(), 0.8),
+        ),
         log,
         proposals,
         Faces(human(True)),
@@ -158,7 +167,9 @@ async def test_quiet_tick_writes_one_row_with_its_gist_and_publishes_it(parts: S
 async def test_tick_stores_a_graded_prediction_and_one_weighted_appraisal(
     parts: SimpleNamespace,
 ):
-    (parts.wiki / PAGES[0]).write_text(f"# Knight\n\n{KNIGHT}\n")
+    (parts.wiki / PAGES[0]).write_text(
+        f'---\ntitle: "Knight"\ncategory: "Measurement"\n---\n\n# Knight\n\n{KNIGHT}\n'
+    )
     quote = "uncertainty in the strong   sense"
     parts.gateway.script("heartbeat", *tick(grade="miss", quote=quote, appraisal=APPRAISAL))
     await parts.heartbeat.step(time.time())
@@ -169,6 +180,7 @@ async def test_tick_stores_a_graded_prediction_and_one_weighted_appraisal(
     assert (prediction["outcome"], prediction["quote_verified"]) == ("miss", 1)
     assert prediction["evidence_quote"] == "uncertainty in the strong   sense"
     assert prediction["source_ref"] == PAGES[0]
+    assert prediction["topic"] == "Measurement"
     assert appraisal["appraisal_id"] == row["appraisal_id"]
     assert (appraisal["source_kind"], appraisal["source_ref"]) == ("heartbeat_read", PAGES[0])
     assert appraisal["weight"] == pytest.approx(0.3 * 1.5)

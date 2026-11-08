@@ -6,7 +6,7 @@ from pydantic import BaseModel
 class MarkerResolution(BaseModel):
     """The ingest query's decision on one or more remember markers that ask for one thing.
 
-    `add` stores `text` as a new fact about `subject` that links to `related_ids`; `strengthen`
+    `add` stores `text` as a new fact about `subject` that carries `related_ids`; `strengthen`
     raises the importance of the fact `target_id`, which already states it; `update` replaces the
     fact or episode `target_id` with `text`; `lessons` leaves the markers to the lessons
     consolidator; `unresolved` stores a question for the next conversation built from `reason`.

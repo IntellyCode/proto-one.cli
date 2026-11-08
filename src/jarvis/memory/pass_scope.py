@@ -45,10 +45,6 @@ class PassScope:
         """Applies `ops` as `MemoryRepository.apply` does and returns one id per op."""
         return await self._memories.apply(ops, author, run_id, vectors)
 
-    async def link(self, src_id: str, dst_id: str, relation: str, weight: float):
-        """Stores the weighted link `src_id -> dst_id`, replacing one with the same relation."""
-        await self._memories.link(src_id, dst_id, relation, weight)
-
     async def append_revision(self, revision: PrincipleRevision):
         """Stores `revision` in the principle history."""
         await self._revisions.append(revision)

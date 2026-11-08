@@ -12,8 +12,8 @@ class RelevanceFloor:
 
     A recalled item is from the past when it is a turn of an earlier conversation, or an episode
     or fact none of whose source turns belongs to the current conversation; a stance is held to
-    the same rule wherever it came from. Such an item stays only when the cosine of its text to
-    the turn's text is at least `min_cosine`; every other item stays. Each cosine is logged at
+    the same rule wherever it came from. Such an item stays only when the cosine the recall
+    search produced is at least `min_cosine`; every other item stays. Each cosine is logged at
     DEBUG.
     """
 
@@ -22,14 +22,11 @@ class RelevanceFloor:
         self._memories = memories
         self._min_cosine = min_cosine
 
-    async def keep(
-        self, items: list[RecalledItem], text: str, current: set[str]
-    ) -> list[RecalledItem]:
-        """Returns the items of `items` that may enter a turn of `text`, in their order.
+    async def keep(self, items: list[RecalledItem], current: set[str]) -> list[RecalledItem]:
+        """Returns the items of `items` that may enter a turn of the current conversation.
 
         Args:
-            items: The recalled items.
-            text: The turn's text.
+            items: The recalled items, each carrying the cosine of its recall search.
             current: The turn ids of the current conversation.
         """
         sources = {
@@ -38,18 +35,18 @@ class RelevanceFloor:
                 [item.ref for item in items if item.source == "memory"]
             )
         }
-        held = [item for item in items if self._held(item, sources.get(item.ref, set()), current)]
-        if not held:
-            return items
-        query = await self._embedder.query(text)
-        vectors = await self._embedder.documents([item.text for item in held])
-        cosines = dict(zip((item.ref for item in held), (vectors @ query).tolist(), strict=True))
-        for ref, cosine in cosines.items():
-            logger.debug("Recall floor {}: cosine {:.3f}", ref, cosine)
+        held = {
+            (item.ref, item.source)
+            for item in items
+            if self._held(item, sources.get(item.ref, set()), current)
+        }
+        for item in items:
+            if (item.ref, item.source) in held:
+                logger.debug("Recall floor {}: cosine {:.3f}", item.ref, item.cosine)
         return [
             item
             for item in items
-            if item.ref not in cosines or cosines[item.ref] >= self._min_cosine
+            if (item.ref, item.source) not in held or item.cosine >= self._min_cosine
         ]
 
     async def matching(self, texts: list[str], text: str) -> list[str]:

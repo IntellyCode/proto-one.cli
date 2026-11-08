@@ -2,6 +2,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
+
 from jarvis.contracts import ConversationRecord
 
 type Pending = Callable[[], Awaitable[list[ConversationRecord]]]
@@ -21,3 +23,20 @@ class MaintenanceJobs:
     long: list[Callable[[], Awaitable[Any]]]
     daily: list[Callable[[], Awaitable[Any]]]
     weekly: list[Callable[[], Awaitable[Any]]]
+
+    async def drain_end(self) -> None:
+        """Runs each end job over the conversations its paired query returns."""
+        for pending, job in self.end:
+            for record in await pending():
+                name = f"{job.__qualname__} over {record.conversation_id}"
+                await _attempt(name, job(record.conversation_id))
+
+
+async def _attempt(name: str, step: Awaitable[Any]) -> bool:
+    """Awaits `step`, logging a failure under `name` and returning whether it completed."""
+    try:
+        await step
+    except Exception:
+        logger.exception("{} failed", name)
+        return False
+    return True

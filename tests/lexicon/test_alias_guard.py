@@ -1,6 +1,7 @@
 import pytest
 
 from jarvis.config.lexicon_config import LexiconConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.lexicon.alias_guard import AliasGuard
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from tests.lexicon.samples import term
@@ -11,8 +12,10 @@ MUKERJI = term("Mukerji")
 
 
 @pytest.fixture
-def guard(lexicon_config: LexiconConfig, ordinary: OrdinaryWords) -> AliasGuard:
-    guard = AliasGuard(lexicon_config, ordinary)
+def guard(
+    lexicon_config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig
+) -> AliasGuard:
+    guard = AliasGuard(lexicon_config, ordinary, words)
     guard.load([JARVIS, KNIGHTIAN, MUKERJI, term("Mukherjee", "known"), term("Gilbo", "retired")])
     return guard
 

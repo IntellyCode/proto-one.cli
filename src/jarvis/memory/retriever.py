@@ -3,7 +3,7 @@ import re
 import sqlite3
 import time
 from collections import defaultdict
-from typing import Any
+from typing import Any, NamedTuple
 
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.contracts import Memory, MemoryKind, RecalledItem
@@ -21,33 +21,52 @@ MEMORY_FILTER = (
     "(m.status = 'active' OR :deep) "
     "AND (:since IS NULL OR m.created_ts >= :since) AND (:until IS NULL OR m.created_ts <= :until) "
     "AND m.id NOT IN (SELECT supersedes_id FROM memories WHERE supersedes_id IS NOT NULL) "
+    "AND (:deep OR json_extract(m.attrs, '$.flagged') IS NULL) "
     "AND (:deep OR m.kind != 'gist') "
     "AND (m.kind != 'note' "
     "OR (NOT :deep AND json_extract(m.attrs, '$.conversation_id') = :exclude))"
 )
 
-GIST_CANDIDATES = 5
-RELATED_CANDIDATES = 20
-AUTHOR_BONUS = 0.05
+KIND_FILTER = (
+    "m.kind IN (SELECT value FROM json_each(:kinds)) AND m.status = 'active' "
+    "AND (:deep OR json_extract(m.attrs, '$.flagged') IS NULL)"
+)
 
 TURN_FILTER = (
     "t.conversation_id IS NOT :exclude "
     "AND (:since IS NULL OR t.t_start >= :since) AND (:until IS NULL OR t.t_start <= :until)"
 )
 
+MEMORY_CANDIDATES = 40
+TURN_CANDIDATES = 20
+GIST_CANDIDATES = 5
+RELATED_CANDIDATES = 20
+AUTHOR_BONUS = 0.05
+
+
+class SearchHit(NamedTuple):
+    """One candidate of `Retriever.search`: its recalled item and, for a memory, its stored row."""
+
+    item: RecalledItem
+    memory: Memory | None
+
 
 class Retriever:
     """Hybrid recall over long-term memories and the turns of past conversations.
 
-    Candidates are the top 40 memories by cosine, the top 40 memories by BM25 and the top 20 turns
-    by cosine. Their ranks fuse by reciprocal rank fusion into `relevance`, and each candidate
-    scores `scoring.score(relevance, retention, importance, kind_weight)`. Memory retention decays
-    from `last_accessed_ts` with the memory's `strength`; turn retention decays from `created_ts`
-    with strength 1, and turns carry importance `scoring.TURN_IMPORTANCE` and confidence 1. Each
-    `supersedes_id` chain contributes its newest memory only. `recall` leaves out gists, which
-    `gists` serves in their own slot, and keeps a note only within the conversation that recorded
-    it; `recall_deep` leaves out every note. `related` serves the sleep pass. `RECALL_HEADER`
-    opens the rendered block of recalled items.
+    `search` is the one similarity query. It embeds the text once, takes the candidates by
+    cosine and, when asked, by BM25, and fuses their ranks by reciprocal rank fusion into each
+    item's `score`; each item carries the cosine the search produced. `recall` scores the
+    candidates of the top 40 memories and top 20 turns by retention, importance and kind;
+    `gists` scores the top 5 gists by cosine and retention; `related` returns the top 20
+    memories of its kinds; `neighbours` returns the active memories of one kind above a cosine.
+    Memory retention decays from `last_accessed_ts` with the memory's `strength`; turn retention
+    decays from `created_ts` with strength 1, and turns carry importance
+    `scoring.TURN_IMPORTANCE` and confidence 1. Each `supersedes_id` chain contributes its newest
+    memory only. `recall` leaves out gists, which `gists` serves in their own slot, and keeps a
+    note only within the conversation that recorded it; `recall_deep` leaves out every note.
+    Recall leaves out flagged memories and a stance whose evidence names a flagged memory;
+    `recall_deep` includes them. `RECALL_HEADER` opens the rendered block of recalled items.
     """
 
     def __init__(
@@ -62,6 +81,108 @@ class Retriever:
         self._repository = repository
         self._base_h = config.retention_base_h
         self._config = config
+
+    async def search(
+        self,
+        text: str,
+        *,
+        with_bm25: bool,
+        kinds: list[MemoryKind] | None = None,
+        deep: bool = False,
+        exclude_conversation: str | None = None,
+        since: float | None = None,
+        until: float | None = None,
+        limit: int = MEMORY_CANDIDATES,
+        with_turns: bool = False,
+        as_document: bool = False,
+    ) -> list[SearchHit]:
+        """Returns the candidates for `text`, each with its cosine and its ranking score.
+
+        The candidates are the top `limit` memories by cosine and, with `with_bm25`, the top
+        `limit` by BM25; with `with_turns`, the top 20 turns by cosine follow. `kinds` restricts
+        the memories to those active kinds; without it the memories follow the recall filters
+        over `deep`, `since`, `until` and `exclude_conversation`. `as_document` embeds `text` as
+        a stored text, the comparison `neighbours` makes. Each item's `score` is the reciprocal
+        rank fusion of its candidate ranks.
+
+        Args:
+            text: The text to search for.
+            with_bm25: Whether the BM25 candidates join the search.
+            kinds: The memory kinds to search, or None for the recall filters.
+            deep: Whether archived memories join the recall candidates.
+            exclude_conversation: The current conversation, whose turns stay out and whose notes
+                are the only notes among the recall candidates.
+            since: The earliest creation time, when set.
+            until: The latest creation time, when set.
+            limit: The maximum candidates per ranking.
+            with_turns: Whether turns of past conversations join the candidates.
+            as_document: Whether `text` is embedded as a stored text.
+
+        Returns:
+            The candidates, memories first, each with its cosine and ranking score.
+        """
+        vector = (
+            (await self._embedder.documents([text]))[0]
+            if as_document
+            else await self._embedder.query(text)
+        )
+        params = {
+            "vector": vector.tobytes(),
+            "fts": _fts_query(text),
+            "kinds": None if kinds is None else json.dumps(kinds),
+            "exclude": exclude_conversation,
+            "since": since,
+            "until": until,
+            "deep": deep,
+            "limit": limit,
+            "turn_limit": TURN_CANDIDATES,
+        }
+        where = MEMORY_FILTER if kinds is None else KIND_FILTER
+        by_cosine, by_bm25, turns = await self._database.run(
+            lambda connection: _search(
+                connection, params, where=where, with_bm25=with_bm25, with_turns=with_turns
+            )
+        )
+        rows = {row["id"]: row for row in by_cosine}
+        ranks: dict[str, list[int]] = defaultdict(list)
+        for rank, row in enumerate(by_cosine, start=1):
+            ranks[row["id"]].append(rank)
+        for rank, row in enumerate(by_bm25, start=1):
+            rows.setdefault(row["id"], row)
+            ranks[row["id"]].append(rank)
+        hits = [
+            SearchHit(
+                item=RecalledItem(
+                    ref=memory.id,
+                    source="memory",
+                    kind=memory.kind,
+                    text=memory.text,
+                    created_ts=memory.created_ts,
+                    confidence=memory.confidence,
+                    cosine=rows[memory.id]["cosine"],
+                    score=scoring.rrf(ranks[memory.id]),
+                ),
+                memory=memory,
+            )
+            for memory in await self._repository.get(list(rows))
+        ]
+        hits += [
+            SearchHit(
+                item=RecalledItem(
+                    ref=turn["turn_id"],
+                    source="turn",
+                    kind="turn",
+                    text=f"{turn['speaker']}: {turn['text']}",
+                    created_ts=turn["created_ts"],
+                    confidence=1.0,
+                    cosine=turn["cosine"],
+                    score=scoring.rrf([rank]),
+                ),
+                memory=None,
+            )
+            for rank, turn in enumerate(turns, start=1)
+        ]
+        return hits
 
     async def recall(
         self, query: str, exclude_conversation: str | None, k: int, budget_tokens: int
@@ -109,16 +230,14 @@ class Retriever:
             The gists, highest score first, each with `score` as above.
         """
         config = self._config
-        params = {
-            "vector": (await self._embedder.query(query)).tobytes(),
-            "fts": _fts_query(query),
-            "limit": GIST_CANDIDATES,
-        }
-        cosines = await self._database.run(lambda connection: _gist_search(connection, params))
+        hits = await self.search(query, with_bm25=True, kinds=["gist"], limit=GIST_CANDIDATES)
         now = time.time()
         scored = []
-        for memory in await self._repository.get(list(cosines)):
-            cosine = cosines[memory.id]
+        for hit in hits:
+            memory = hit.memory
+            if memory is None:
+                continue
+            cosine = hit.item.cosine
             if cosine < config.gist_min_cosine:
                 continue
             age_h = (now - memory.last_accessed_ts) / 3600
@@ -126,12 +245,12 @@ class Retriever:
             score = cosine * (0.9 + 0.1 * retention)
             if _names(query, memory.attrs.get("authors", []), memory.attrs.get("year")):
                 score += AUTHOR_BONUS
-            scored.append((score, memory))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
+            scored.append((score, cosine, memory))
+        scored.sort(key=lambda triple: triple[0], reverse=True)
         items = []
         pages = set()
         chars = 0
-        for score, memory in scored:
+        for score, cosine, memory in scored:
             page = memory.attrs.get("page")
             if len(items) == k or chars + len(memory.text) > 4 * config.gist_budget_tokens:
                 break
@@ -148,6 +267,7 @@ class Retriever:
                     created_ts=memory.created_ts,
                     confidence=memory.confidence,
                     score=score,
+                    cosine=cosine,
                 )
             )
         await self._repository.touch([item.ref for item in items])
@@ -167,21 +287,34 @@ class Retriever:
         """Returns up to `k` active memories of `kinds` that bear on `query`, best first.
 
         The top 20 by cosine and the top 20 by BM25 fuse by reciprocal rank fusion. Access counts
-        and strengths stay as they are.
+        and strengths stay as they are. A stance whose evidence names a flagged memory stays out.
         """
-        params = {
-            "vector": (await self._embedder.query(query)).tobytes(),
-            "fts": _fts_query(query),
-            "kinds": json.dumps(kinds),
-            "limit": RELATED_CANDIDATES,
-        }
-        refs = await self._database.run(lambda connection: _related_search(connection, params))
-        ranks: dict[str, list[int]] = defaultdict(list)
-        for ranked in refs:
-            for rank, ref in enumerate(ranked, start=1):
-                ranks[ref].append(rank)
-        best = sorted(ranks, key=lambda ref: scoring.rrf(ranks[ref]), reverse=True)
-        return await self._repository.get(best[:k])
+        hits = await self.search(
+            query, with_bm25=True, kinds=kinds, limit=RELATED_CANDIDATES
+        )
+        flagged = await self._repository.flagged_ids()
+        best = sorted(hits, key=lambda hit: hit.item.score, reverse=True)
+        return [
+            hit.memory
+            for hit in best
+            if hit.memory is not None and not _cites_flagged(hit.memory, flagged)
+        ][:k]
+
+    async def neighbours(
+        self, text: str, kind: MemoryKind, k: int, min_cosine: float
+    ) -> list[tuple[Memory, float]]:
+        """Returns up to `k` active memories of `kind` with cosine at least `min_cosine`.
+
+        `text` is embedded as a stored text. The pairs are ordered by cosine, highest first.
+        """
+        hits = await self.search(
+            text, with_bm25=False, kinds=[kind], limit=k, as_document=True
+        )
+        return [
+            (hit.memory, hit.item.cosine)
+            for hit in hits
+            if hit.memory is not None and hit.item.cosine >= min_cosine
+        ]
 
     async def _ranked(
         self,
@@ -191,122 +324,89 @@ class Retriever:
         until: float | None,
         deep: bool,
     ) -> list[RecalledItem]:
-        params = {
-            "vector": (await self._embedder.query(query)).tobytes(),
-            "fts": _fts_query(query),
-            "exclude": exclude_conversation,
-            "since": since,
-            "until": until,
-            "deep": deep,
-        }
-        by_cosine, by_bm25, turns = await self._database.run(
-            lambda connection: _search(connection, params)
+        hits = await self.search(
+            query,
+            with_bm25=True,
+            deep=deep,
+            exclude_conversation=exclude_conversation,
+            since=since,
+            until=until,
+            with_turns=True,
         )
-        ranks: dict[str, list[int]] = defaultdict(list)
-        for refs in (by_cosine, by_bm25, [turn["turn_id"] for turn in turns]):
-            for rank, ref in enumerate(refs, start=1):
-                ranks[ref].append(rank)
         now = time.time()
+        flagged = set() if deep else await self._repository.flagged_ids()
         items = []
-        for memory in await self._repository.get(list(dict.fromkeys(by_cosine + by_bm25))):
-            age_h = (now - memory.last_accessed_ts) / 3600
-            retention = 1.0 if deep else scoring.retention(age_h, memory.strength, self._base_h)
-            items.append(
-                RecalledItem(
-                    ref=memory.id,
-                    source="memory",
-                    kind=memory.kind,
-                    text=memory.text,
-                    created_ts=memory.created_ts,
-                    confidence=memory.confidence,
-                    score=scoring.score(
-                        scoring.rrf(ranks[memory.id]),
-                        retention,
-                        memory.importance,
-                        scoring.KIND_WEIGHTS[memory.kind],
-                    ),
+        for hit in hits:
+            if hit.memory is None:
+                age_h = (now - hit.item.created_ts) / 3600
+                retention = 1.0 if deep else scoring.retention(age_h, 1.0, self._base_h)
+                importance = scoring.TURN_IMPORTANCE
+                kind = "turn"
+                source = None
+            else:
+                memory = hit.memory
+                if _cites_flagged(memory, flagged):
+                    continue
+                age_h = (now - memory.last_accessed_ts) / 3600
+                retention = (
+                    1.0 if deep else scoring.retention(age_h, memory.strength, self._base_h)
                 )
-            )
-        for turn in turns:
-            age_h = (now - turn["created_ts"]) / 3600
-            retention = 1.0 if deep else scoring.retention(age_h, 1.0, self._base_h)
+                importance = memory.importance
+                kind = memory.kind
+                source = memory.attrs.get("source")
             items.append(
-                RecalledItem(
-                    ref=turn["turn_id"],
-                    source="turn",
-                    kind="turn",
-                    text=f"{turn['speaker']}: {turn['text']}",
-                    created_ts=turn["created_ts"],
-                    confidence=1.0,
-                    score=scoring.score(
-                        scoring.rrf(ranks[turn["turn_id"]]),
-                        retention,
-                        scoring.TURN_IMPORTANCE,
-                        scoring.KIND_WEIGHTS["turn"],
-                    ),
+                hit.item.model_copy(
+                    update={
+                        "score": scoring.score(
+                            hit.item.score,
+                            retention,
+                            importance,
+                            scoring.kind_weight(
+                                kind, source, self._config.source_weight, deep=deep
+                            ),
+                        )
+                    }
                 )
             )
         return sorted(items, key=lambda item: item.score, reverse=True)
 
-
 def _search(
-    connection: sqlite3.Connection, params: dict[str, Any]
-) -> tuple[list[str], list[str], list[sqlite3.Row]]:
+    connection: sqlite3.Connection,
+    params: dict[str, Any],
+    *,
+    where: str,
+    with_bm25: bool,
+    with_turns: bool,
+) -> tuple[list[sqlite3.Row], list[sqlite3.Row], list[sqlite3.Row]]:
     by_cosine = connection.execute(
-        "SELECT m.id FROM memory_vec v JOIN memories m ON m.id = v.memory_id "
-        f"WHERE {MEMORY_FILTER} ORDER BY vec_distance_cosine(v.embedding, :vector) LIMIT 40",
+        "SELECT m.id, 1 - vec_distance_cosine(v.embedding, :vector) AS cosine "
+        "FROM memory_vec v JOIN memories m ON m.id = v.memory_id "
+        f"WHERE {where} ORDER BY cosine DESC LIMIT :limit",
         params,
     ).fetchall()
     by_bm25 = []
-    if params["fts"]:
-        by_bm25 = connection.execute(
-            "SELECT m.id FROM memory_fts JOIN memories m ON m.rowid = memory_fts.rowid "
-            f"WHERE memory_fts MATCH :fts AND {MEMORY_FILTER} ORDER BY bm25(memory_fts) LIMIT 40",
-            params,
-        ).fetchall()
-    turns = connection.execute(
-        "SELECT t.turn_id, t.speaker, t.text, t.created_ts FROM turn_vec v "
-        f"JOIN turns t ON t.turn_id = v.turn_id WHERE {TURN_FILTER} "
-        "ORDER BY vec_distance_cosine(v.embedding, :vector) LIMIT 20",
-        params,
-    ).fetchall()
-    return [row["id"] for row in by_cosine], [row["id"] for row in by_bm25], turns
-
-
-def _gist_search(connection: sqlite3.Connection, params: dict[str, Any]) -> dict[str, float]:
-    by_cosine = connection.execute(
-        "SELECT m.id, 1 - vec_distance_cosine(v.embedding, :vector) AS cosine FROM memory_vec v "
-        "JOIN memories m ON m.id = v.memory_id WHERE m.kind = 'gist' AND m.status = 'active' "
-        "ORDER BY cosine DESC LIMIT :limit",
-        params,
-    ).fetchall()
-    by_bm25 = []
-    if params["fts"]:
+    if with_bm25 and params["fts"]:
         by_bm25 = connection.execute(
             "SELECT m.id, 1 - vec_distance_cosine(v.embedding, :vector) AS cosine "
             "FROM memory_fts JOIN memories m ON m.rowid = memory_fts.rowid "
-            "JOIN memory_vec v ON v.memory_id = m.id WHERE memory_fts MATCH :fts "
-            "AND m.kind = 'gist' AND m.status = 'active' ORDER BY bm25(memory_fts) LIMIT :limit",
+            "JOIN memory_vec v ON v.memory_id = m.id "
+            f"WHERE memory_fts MATCH :fts AND {where} ORDER BY bm25(memory_fts) LIMIT :limit",
             params,
         ).fetchall()
-    return {row["id"]: row["cosine"] for row in [*by_cosine, *by_bm25]}
-
-
-def _related_search(connection: sqlite3.Connection, params: dict[str, Any]) -> list[list[str]]:
-    by_kind = "m.kind IN (SELECT value FROM json_each(:kinds)) AND m.status = 'active'"
-    by_cosine = connection.execute(
-        f"SELECT m.id FROM memory_vec v JOIN memories m ON m.id = v.memory_id WHERE {by_kind} "
-        "ORDER BY vec_distance_cosine(v.embedding, :vector) LIMIT :limit",
-        params,
-    ).fetchall()
-    by_bm25 = []
-    if params["fts"]:
-        by_bm25 = connection.execute(
-            "SELECT m.id FROM memory_fts JOIN memories m ON m.rowid = memory_fts.rowid "
-            f"WHERE memory_fts MATCH :fts AND {by_kind} ORDER BY bm25(memory_fts) LIMIT :limit",
+    turns = []
+    if with_turns:
+        turns = connection.execute(
+            "SELECT t.turn_id, t.speaker, t.text, t.created_ts, "
+            "1 - vec_distance_cosine(v.embedding, :vector) AS cosine "
+            "FROM turn_vec v JOIN turns t ON t.turn_id = v.turn_id "
+            f"WHERE {TURN_FILTER} ORDER BY cosine DESC LIMIT :turn_limit",
             params,
         ).fetchall()
-    return [[row["id"] for row in by_cosine], [row["id"] for row in by_bm25]]
+    return by_cosine, by_bm25, turns
+
+
+def _cites_flagged(memory: Memory, flagged: set[str]) -> bool:
+    return memory.kind == "stance" and bool(set(memory.attrs.get("evidence_refs", [])) & flagged)
 
 
 def _names(query: str, authors: list[str], year: int | None) -> bool:

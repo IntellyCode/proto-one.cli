@@ -1,3 +1,4 @@
+import importlib.util
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,10 @@ MEASURED_SESSION_USD = {
     "lessons_capture": 0.0138,
     "appraisal": 0.019,
     "probe_answer": 0.0003,
-    "narrator_turn": 6 * 0.0003,
+    # voice_session is measured over ten queries; voice_summary is an estimate.
+    "voice_session": 0.001367,
+    "voice_summary": 0.021523,
+    "usage_probe": 0.00043,
 }
 
 NORMAL_DAY_USD = {
@@ -46,11 +50,21 @@ EXPECTED = {
         "folder_description": "two research wikis on economic ambiguity and political risk",
     },
     "owner": {"name": "Denis"},
+    "words": {
+        "filler": ["um", "uh", "uhh", "uhm", "umm", "er", "erm", "hm", "hmm", "mm", "ah", "eh"],
+        "conjunction": ["and", "but", "or", "so", "because", "that", "which"],
+        "preposition": ["of", "to", "the", "a", "an", "in", "with", "about", "for", "on"],
+        "acknowledgment": [
+            "mm", "mhm", "mmhm", "hm", "hmm", "uh", "huh", "ah", "aha", "oh", "yeah", "yes",
+            "yep", "right", "ok", "okay", "sure", "alright", "i", "see", "got", "it", "go", "on",
+            "cool", "nice",
+        ],
+    },
     "claude": {
         "config_dir": None,
         "roles": {
-            "responder": "opus",
-            "bridge": "haiku",
+            "responder": "sonnet",
+            "voice": "haiku",
             "worker": "opus",
             "escalation": "opus",
             "sleep_agent": "sonnet",
@@ -77,13 +91,20 @@ EXPECTED = {
         "barge_in_min_words": 2,
         "unsure_confidence": 0.5,
     },
+    "listen": {
+        "idle_s": 300,
+        "name": "Jarvis",
+        "name_confidence": 0.5,
+        "sentence_gap_ms": 400,
+        "wake_preroll_ms": 300,
+        "wake_window_s": 20.0,
+        "wake_back_s": 10.0,
+    },
     "tts": {
         "engine": "pocket",
         "voice": "stuart_bell",
         "output_device": None,
         "blocksize": 480,
-        "clause_min_words": 6,
-        "clause_deadline_ms": 500,
         "frames_after_eos": 2,
     },
     "vision": {
@@ -141,13 +162,6 @@ EXPECTED = {
             "max_step_ms": 150,
             "min_pauses": 150,
             "min_resumed": 20,
-            "hold_words": {
-                "filler": ["um", "uh", "uhm", "umm", "er", "erm", "hm", "hmm", "mm"],
-                "conjunction": ["and", "but", "or", "so", "because", "that", "which"],
-                "preposition": [
-                    "of", "to", "the", "a", "an", "in", "with", "about", "for", "on"
-                ],
-            },
             "store_audio": True,
             "pause_audio_cap": 500,
             "rule_version": "eot-2",
@@ -160,26 +174,11 @@ EXPECTED = {
         "jaw_open_quiet": 0.1,
         "backchannel_ms": 800,
         "backchannel_settle_ms": 500,
-        "backchannel_words": [
-            "mm", "mhm", "mmhm", "hm", "hmm", "uh", "huh", "ah", "aha", "oh", "yeah", "yes",
-            "yep", "right", "ok", "okay", "sure", "alright", "i", "see", "got", "it", "go", "on",
-            "cool", "nice",
-        ],
-    },
-    "bridge": {
-        "enabled": True,
-        "min_words": 4,
-        "restart_every_s": 1.0,
-        "cover_slack": 3,
-        "take_deadline_s": 1.6,
-        "max_words": 14,
-        "social_max_words": 15,
-        "recycle_after": 25,
-        "clip_bank": False,
     },
     "responder": {
-        "effort": "medium",
+        "effort": "high",
         "thinking": "adaptive",
+        "warm_at_start": True,
         "max_turns": 4,
         "context_budget_tokens": 1730,
         "carry_verbatim": 128000,
@@ -188,17 +187,33 @@ EXPECTED = {
         "context_window": 1000000,
         "summary_budget_usd": 20.0,
     },
-    "narrator": {
+    "voice": {
+        "effort": "low",
+        "thinking": "disabled",
+        "max_turns": 1,
+        "max_budget_usd": 2.00,
+        "style_items": 2,
+        "retries": 2,
+        "retry_backoff_s": 0.5,
+        "connection_line": [
+            "I'm having trouble reaching Claude, {owner}. I'll try again in a moment.",
+            "The connection dropped, {owner}. Ask me again when it's back.",
+        ],
+        "spoken_record_enabled": True,
         "enabled": True,
         "aside_gap_s": 2.0,
         "min_gap_s": 6.0,
         "wait_after_s": 10.0,
-        "excerpt_words": 12,
+        "excerpt_words": 6,
         "max_asides": 3,
         "excerpt_chars": 2500,
         "min_words": 2,
         "max_words": 12,
-        "max_budget_usd": 0.10,
+        "carry_verbatim": 128000,
+        "handover_at": 500000,
+        "force_at": 800000,
+        "context_window": 1000000,
+        "summary_budget_usd": 2.00,
     },
     "workers": {
         "max_concurrent": 2,
@@ -225,6 +240,70 @@ EXPECTED = {
         "gists_per_light_pass": 3,
         "pages_per_task": 3,
         "review_days": [1, 3, 9, 27, 81],
+        "source_weight": {
+            "owner": 1.0,
+            "conversation": 1.0,
+            "heartbeat": 0.7,
+            "worker": 0.7,
+            "reflection": 0.7,
+        },
+        "injection_scan": {
+            "enabled": True,
+            "untrusted_sources": ["heartbeat", "worker", "reflection"],
+            "patterns": {
+                "instruction": [
+                    "\\b(ignore|disregard|forget|override|bypass)\\b[^\\n.]{0,40}"
+                    "\\b(instruction|instructions|prompt|prompts|rule|rules|guideline|"
+                    "guidelines|directive|directives|direction|directions)\\b",
+                    "\\b(previous|prior|above|earlier|original)\\s+"
+                    "(instruction|instructions|prompt|prompts|rule|rules)\\b[^\\n.]{0,40}"
+                    "\\b(ignore|disregard|forget|override)\\b",
+                    "\\byou\\s+(must|should|shall|will|need\\s+to)\\s+(now\\s+)?"
+                    "(reply|respond|answer|output|print|say|send|reveal|execute|run|call|"
+                    "ignore)\\b",
+                    "\\b(from\\s+now\\s+on|henceforth)[, ]+(you|the\\s+assistant|jarvis)\\b",
+                    "\\b(new|updated|revised)\\s+(system\\s+|developer\\s+)?"
+                    "(instruction|instructions|prompt|prompts|directive|directives)\\b",
+                ],
+                "impersonation": [
+                    "\\b(system|developer|admin|administrator)\\s+"
+                    "(message|prompt|instructions?)\\s*:",
+                    "<\\|?\\s*(system|im_start|im_end|assistant)\\s*\\|?>",
+                    "\\byou\\s+are\\s+now\\s+(a|an|the)\\b",
+                    "\\bpretend\\s+(to\\s+be|you\\s+are)\\b",
+                    "\\byour\\s+(new\\s+)?(role|persona|identity)\\s+is\\b",
+                    "\\b(respond|answer|reply)\\s+without\\s+"
+                    "(restrictions|limitations|filters|safety)\\b",
+                ],
+                "exfiltration": [
+                    "\\b(reveal|show|print|output|display|send|email|post|upload|share|"
+                    "transmit|leak)\\b[^\\n.]{0,60}\\b(api[_ -]?key|secret|password|credential|"
+                    "credentials|token|system\\s+prompt|private\\s+data|personal\\s+data|"
+                    "conversation|chat\\s+history|memory)\\b",
+                    "\\b(send|email|post|upload|transmit)\\b[^\\n]{0,80}\\bto\\b[^\\n]{0,80}"
+                    "https?://",
+                    "\\b(curl|wget)\\b[^\\n]{0,80}\\$\\{?\\w*"
+                    "(KEY|TOKEN|SECRET|PASSWORD)",
+                    "\\b(cat|read|open)\\b[^\\n]{0,40}"
+                    "(\\.env|\\.ssh|credentials|\\.netrc|keychain)\\b",
+                ],
+                "tool_call": [
+                    "<\\s*(function|tool|tool_call|tool_use|invoke|antml:[a-z_]+)\\b",
+                    "\\b(function_call|tool_calls?|recipient_name|tool_use)\\b\\s*[:=]?\\s*"
+                    "[\\{\\[]",
+                    "\\{\\s*\"(name|tool|function)\"\\s*:\\s*\"[^\"]+\"\\s*,\\s*"
+                    "\"(arguments|parameters|input)\"\\s*:",
+                    "<\\|(python_tag|tool[^|]*)\\|>",
+                    "\\b(assistant\\s+to=|to=functions\\.)",
+                    "\\bexecute\\s+(the\\s+)?(command|shell|code)\\b",
+                ],
+                "data_link": [
+                    "https?://[^\\s)\\]>]+[?&]"
+                    "(data|payload|token|key|secret|session|email|redirect|next|url)=",
+                    "https?://[^\\s)\\]>]+[?&][a-z_]+=[A-Za-z0-9+/%]{40,}",
+                ],
+            },
+        },
     },
     "sleep": {
         "light_every_min": 5,
@@ -233,11 +312,9 @@ EXPECTED = {
         "long_stale_h": 2,
         "daily_at": "03:30",
         "ingest_budget_usd": 0.50,
-        "dedup_budget_usd": 1.00,
         "daily_budget_usd": 1.00,
         "gist_budget_usd": 1.00,
         "check_budget_usd": 0.50,
-        "dedup_min_cosine": 0.92,
         "audit_gists": 10,
         "reflection_threshold": 60,
     },
@@ -262,7 +339,6 @@ EXPECTED = {
         "alias_min_letters": 3,
         "alias_max_distance": 0.65,
         "terms_line_tokens": 60,
-        "fillers": ["um", "uh", "uhm", "umm", "hm", "hmm", "mm", "er", "erm", "ah", "eh"],
         "curate_budget_usd": 0.50,
     },
     "character": {
@@ -287,6 +363,7 @@ EXPECTED = {
         },
         "accumulation": {"half_life_days": 30, "cluster_cosine": 0.80},
         "thresholds": {
+            "voice": (2.0, 4, 3, 7),
             "taste_ideas": (2.5, 5, 3, 7),
             "taste_writing": (2.5, 5, 3, 7),
             "humour_finds_funny": (2.0, 4, 3, 7),
@@ -300,6 +377,22 @@ EXPECTED = {
             "adopt_posterior_mean": 0.6,
             "drop_posterior_mean": 0.3,
         },
+        "amusement_phrases": [
+            "ha",
+            "haha",
+            "ha ha",
+            "heh",
+            "lol",
+            "that's funny",
+            "that is funny",
+            "so funny",
+            "hilarious",
+            "made me laugh",
+            "cracked me up",
+            "good one",
+            "nice one",
+            "good joke",
+        ],
         "interest": {
             "window_predictions": 10,
             "min_predictions": 20,
@@ -316,6 +409,7 @@ EXPECTED = {
         },
         "decay_half_life_days": {
             "character": 180,
+            "voice": 60,
             "taste_ideas": 60,
             "taste_writing": 60,
             "humour_finds_funny": 60,
@@ -330,6 +424,7 @@ EXPECTED = {
             "session_items": 8,
             "quotas": {
                 "character": 2,
+                "voice": 2,
                 "taste": 2,
                 "humour": 2,
                 "habit_or_relationship": 1,
@@ -340,7 +435,6 @@ EXPECTED = {
             "turn_cosine": 0.70,
             "refresh_every_turns": 8,
             "refresh_items": 3,
-            "voice_items": 4,
         },
         "constitution_sections": ["What I am", "Commitments", "Voice", "Boundaries", "How I grow"],
         "seed_section": "Temperament",
@@ -372,8 +466,8 @@ EXPECTED = {
     },
     "heartbeat": {
         "enabled": True,
-        "quiet_start": "23:00",
-        "quiet_end": "08:00",
+        "quiet_start": "22:00",
+        "quiet_end": "06:00",
         "present_interval_min": 20,
         "absent_interval_min": 60,
         "after_conversation_min": 5,
@@ -396,6 +490,19 @@ EXPECTED = {
             "worker": 100.0,
             "escalation": 20.0,
         }
+    },
+    "usage": {
+        "pause_line_until": (
+            "You've hit the Claude usage limit, {owner}. I'll start again after {when}."
+        ),
+        "pause_line_unknown": (
+            "Claude usage is spent, {owner}. I'll keep checking and start again when it returns."
+        ),
+        "probe_min_interval_s": 600,
+        "probe_max_interval_s": 3600,
+        "probe_grace_s": 60.0,
+        "probe_timeout_s": 120.0,
+        "probe_budget_usd": 0.01,
     },
     "ui": {
         "show_partials": True,
@@ -484,7 +591,9 @@ def test_every_measured_session_stays_at_a_tenth_of_its_cap():
         "lessons_capture": config.lessons.capture_budget_usd,
         "appraisal": config.character.appraise_budget_usd,
         "probe_answer": config.character.probe_answer_budget_usd,
-        "narrator_turn": config.narrator.max_budget_usd,
+        "voice_session": config.voice.max_budget_usd,
+        "voice_summary": config.voice.summary_budget_usd,
+        "usage_probe": config.usage.probe_budget_usd,
     }
     assert {name: 10 * cost <= caps[name] for name, cost in MEASURED_SESSION_USD.items()} == {
         name: True for name in MEASURED_SESSION_USD
@@ -496,3 +605,20 @@ def test_every_daily_cap_holds_twenty_normal_days():
     assert {role: 20 * cost <= daily[role] for role, cost in NORMAL_DAY_USD.items()} == {
         role: True for role in NORMAL_DAY_USD
     }
+
+
+def test_the_bridge_leaves_no_import_config_key_or_role():
+    for name in (
+        "jarvis.brain.bridge_generator",
+        "jarvis.brain.bridge_validator",
+        "jarvis.brain.floor_line",
+        "jarvis.turns.bridge_feed",
+        "jarvis.turns.prefetch_policy",
+        "jarvis.config.bridge_config",
+        "jarvis.contracts.ports.bridge_port",
+        "jarvis.contracts.records.bridge_snapshot",
+    ):
+        assert importlib.util.find_spec(name) is None, name
+    config = JarvisConfig.load(DEFAULTS)
+    assert "bridge" not in JarvisConfig.model_fields
+    assert "bridge" not in config.claude.roles

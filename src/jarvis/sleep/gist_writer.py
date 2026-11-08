@@ -111,22 +111,15 @@ class GistWriter:
         self, role: Role, effort: Effort, prompt: str, message: str, job_id: str
     ) -> GistDraft:
         system_prompt = self._prompts.file(prompt)
-        cwd = system_prompt.parents[1] / role
-        cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, _ = await self._gateway.ask_once(
             role,
-            effort,
-            job_id,
-            system_prompt=system_prompt,
-            cwd=cwd,
-            max_turns=1,
-            max_budget_usd=self._max_budget_usd,
-            stateless=True,
+            message,
+            system_prompt,
+            system_prompt.parents[1] / role,
+            self._max_budget_usd,
+            effort=effort,
+            job_id=job_id,
         )
-        try:
-            text, _ = await session.text(message)
-        finally:
-            await session.close()
         return JsonReply.parse(text, GistDraft)
 
 

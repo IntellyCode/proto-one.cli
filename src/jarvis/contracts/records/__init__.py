@@ -1,6 +1,6 @@
+from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.appraisal import Appraisal
 from jarvis.contracts.records.appraisal_draft import AppraisalDraft
-from jarvis.contracts.records.bridge_snapshot import BridgeSnapshot
 from jarvis.contracts.records.conversation_record import ConversationRecord
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.expression import Expression
@@ -13,6 +13,7 @@ from jarvis.contracts.records.lexicon_revision import LexiconRevision
 from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.contracts.records.memory import Memory
 from jarvis.contracts.records.memory_op import MemoryOp
+from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.pause_record import PauseRecord
 from jarvis.contracts.records.personality_version import PersonalityVersion
 from jarvis.contracts.records.playback_cut import PlaybackCut
@@ -23,8 +24,10 @@ from jarvis.contracts.records.principle_revision import PrincipleRevision
 from jarvis.contracts.records.recalled_item import RecalledItem
 from jarvis.contracts.records.sdk_run_record import SdkRunRecord
 from jarvis.contracts.records.speech_proposal import SpeechProposal
+from jarvis.contracts.records.spoken_clause import SpokenClause
 from jarvis.contracts.records.spoken_result import SpokenResult
 from jarvis.contracts.records.task_request import TaskRequest
+from jarvis.contracts.records.thinking_paragraph import ThinkingParagraph
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.trait import Trait
 from jarvis.contracts.records.trait_revision import TraitRevision
@@ -36,9 +39,9 @@ from jarvis.contracts.records.word import Word
 from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
 
 __all__ = [
+    "AnswerUnit",
     "Appraisal",
     "AppraisalDraft",
-    "BridgeSnapshot",
     "ConversationRecord",
     "Correction",
     "Expression",
@@ -51,6 +54,7 @@ __all__ = [
     "LexiconTerm",
     "Memory",
     "MemoryOp",
+    "NameHit",
     "PauseRecord",
     "PersonalityVersion",
     "PlaybackCut",
@@ -61,8 +65,10 @@ __all__ = [
     "RecalledItem",
     "SdkRunRecord",
     "SpeechProposal",
+    "SpokenClause",
     "SpokenResult",
     "TaskRequest",
+    "ThinkingParagraph",
     "Token",
     "Trait",
     "TraitRevision",

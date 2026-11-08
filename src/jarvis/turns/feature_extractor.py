@@ -1,5 +1,6 @@
 import numpy as np
 
+from jarvis.audio.words import word_groups
 from jarvis.contracts import Token
 from jarvis.turns.prosody_meter import ProsodyMeter
 from jarvis.turns.token_classifier import TokenClassifier
@@ -66,12 +67,10 @@ class FeatureExtractor:
 
 def _words(tokens: list[Token]) -> list[tuple[str, float, float]]:
     words: list[tuple[str, float, float]] = []
-    for token in tokens:
-        if not any(char.isalnum() for char in token.text):
+    for group in word_groups(tokens):
+        letters = [token for token in group if any(char.isalnum() for char in token.text)]
+        if not letters:
             continue
-        if token.text.startswith(" ") or not words:
-            words.append((token.text.strip().lower(), token.start_ts, token.end_ts))
-        else:
-            text, start, _ = words[-1]
-            words[-1] = (text + token.text.strip().lower(), start, token.end_ts)
-    return [(text.strip(".,!?;:"), start, end) for text, start, end in words]
+        text = "".join(token.text.strip() for token in letters).lower().strip(".,!?;:")
+        words.append((text, letters[0].start_ts, letters[-1].end_ts))
+    return words

@@ -15,6 +15,7 @@ from jarvis.sleep.maintenance_jobs import MaintenanceJobs
 from jarvis.sleep.maintenance_runner import (
     DAILY_KEY,
     LONG_KEY,
+    POLL_S,
     WEEKLY_KEY,
     MaintenanceRunner,
 )
@@ -102,9 +103,18 @@ async def build(
     bus = EventBus(asyncio.get_running_loop())
     conversations = ConversationStore(database)
     jobs = Jobs(conversations)
-    runner = MaintenanceRunner(config, bus, kv, jobs.tiers(), clock, "Sun 05:00")
+    ready = [True]
+    runner = MaintenanceRunner(
+        config, bus, kv, jobs.tiers(), clock, "Sun 05:00", lambda: ready[0]
+    )
     return SimpleNamespace(
-        runner=runner, clock=clock, kv=kv, jobs=jobs, bus=bus, conversations=conversations
+        runner=runner,
+        clock=clock,
+        kv=kv,
+        jobs=jobs,
+        bus=bus,
+        conversations=conversations,
+        ready=ready,
     )
 
 
@@ -245,6 +255,20 @@ async def test_failing_job_leaves_the_next_job_running(database, sleep_config):
     assert parts.jobs.calls == ["gists", "curate"]
 
 
+async def test_a_failing_end_job_leaves_the_other_end_jobs_running(database, sleep_config):
+    parts = await build(database, sleep_config)
+    await ended(parts.conversations, "C-2", 2_000.0)
+    await ended(parts.conversations, "C-1", 1_000.0)
+    parts.jobs.failing.add("ingest")
+    await parts.runner.drain_end()
+    assert parts.jobs.calls == [
+        "ingest C-1",
+        "ingest C-2",
+        "capture C-1",
+        "capture C-2",
+    ]
+
+
 async def test_two_jobs_never_run_at_once(database, sleep_config):
     parts = await build(database, sleep_config, fresh=False)
     running = 0
@@ -259,11 +283,27 @@ async def test_two_jobs_never_run_at_once(database, sleep_config):
 
     end = [(parts.conversations.pending_ingest, slow)]
     tiers = MaintenanceJobs(end=end, light=[slow], long=[slow], daily=[slow], weekly=[slow])
-    runner = MaintenanceRunner(sleep_config, parts.bus, parts.kv, tiers, parts.clock, "Sun 05:00")
+    runner = MaintenanceRunner(
+        sleep_config, parts.bus, parts.kv, tiers, parts.clock, "Sun 05:00", lambda: True
+    )
     await ended(parts.conversations, "C-1", 1_000.0)
     parts.clock.t += 6 * MIN
     await asyncio.gather(*(runner.step() for _ in range(5)), runner.drain_end())
     assert peak == 1
+
+
+async def test_a_paused_gate_holds_every_tier_and_stamps_nothing(database, sleep_config):
+    parts = await build(database, sleep_config, long_age_s=3 * 3600)
+    await ended(parts.conversations, "C-1", 1_000.0)
+    parts.ready[0] = False
+    before = await parts.kv.get(LONG_KEY)
+    assert await parts.runner.step() == POLL_S
+    assert parts.jobs.calls == []
+    assert await parts.kv.get(LONG_KEY) == before
+    parts.ready[0] = True
+    await drain(parts.runner)
+    assert parts.jobs.calls[:2] == ["ingest C-1", "capture C-1"]
+    assert "long" in parts.jobs.calls
 
 
 def worker_done() -> WorkerEvent:

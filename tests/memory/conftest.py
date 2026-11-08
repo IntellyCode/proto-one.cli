@@ -7,14 +7,13 @@ from jarvis.config.memory_config import MemoryConfig
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
 from jarvis.memory.memory_repository import MemoryRepository
+from tests.db_template import preopened
 from tests.fakes.fake_embedder import FakeEmbedder
-
-DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 
 
 @pytest.fixture
-def config() -> JarvisConfig:
-    return JarvisConfig.load(DEFAULTS)
+def config(base_config: JarvisConfig) -> JarvisConfig:
+    return base_config
 
 
 @pytest.fixture
@@ -28,9 +27,13 @@ def embedder() -> FakeEmbedder:
 
 
 @pytest.fixture
-async def database(tmp_path: Path):
+async def database(
+    migrated_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "jarvis.db"
     database = Database()
-    await database.open(tmp_path / "jarvis.db")
+    with preopened(migrated_database, path, monkeypatch):
+        await database.open(path)
     yield database
     await database.close()
 

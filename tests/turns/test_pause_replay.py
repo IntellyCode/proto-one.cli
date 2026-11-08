@@ -7,11 +7,27 @@ from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.pause_replay import PauseReplay
 from tests.turns.fakes import pause
 
-TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
+DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
+TURNS = DEFAULTS.turns
 
 
 def replay() -> PauseReplay:
-    return PauseReplay(TURNS, EndOfTurnPolicy(TURNS.eot, None))
+    return PauseReplay(TURNS, EndOfTurnPolicy(TURNS.eot, None), DEFAULTS.words)
+
+
+def test_hold_recall_reads_the_shared_filler_list():
+    samples = [
+        pause(
+            "user_resumed",
+            0.963,
+            2000,
+            text="the answer is, uhh",
+            last_token_class="filler",
+            pause_id="P-UHH",
+        )
+    ]
+    report = replay().compare(samples)
+    assert (report.baseline_hold_recall, report.policy_hold_recall) == (0.0, 1.0)
 
 
 def logged():

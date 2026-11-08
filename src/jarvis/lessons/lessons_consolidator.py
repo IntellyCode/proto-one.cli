@@ -33,12 +33,12 @@ class LessonsConsolidator:
     A capture pass over an ended conversation writes each observation `CapturePass` returns for a
     turn of the owner as a memory with `attrs.stage="observation"`. The conversation's notes about
     a preference or a correction go into the capture input; an observation naming one of them in
-    `note_id` is explicit, takes the note's quote and turn id, and gets a `generalised_as` link
-    from the note. Of the observations naming one note the first is kept, and a turn with a
-    note-derived observation keeps that one alone. An observation that matches an active rule
-    joins the rule's evidence in `attrs.observation_ids`, counts as support or as a
-    contradiction, and is linked to the rule with its relation. An explicit observation phrased as
-    a general rule that matches no rule creates a candidate at confidence 0.8. `applied` and
+    `note_id` is explicit and takes the note's quote and turn id. Of the observations naming one
+    note the first is kept, and a turn with a note-derived observation keeps that one alone. An
+    observation that matches an active rule joins the rule's evidence in
+    `attrs.observation_ids` and counts as support or as a contradiction. An explicit observation
+    phrased as a general rule that matches no rule creates a candidate at confidence 0.8.
+    `applied` and
     `violated` labels count into `times_applied` and `times_violated`; retracted rules retire with
     `retired_reason="user_retracted"`. `PromotionPolicy` then promotes and demotes.
 
@@ -97,11 +97,8 @@ class LessonsConsolidator:
             attrs = {rule_id: dict(rule.attrs) for rule_id, rule in rules.items()}
             changed: dict[str, None] = {}
             supported: dict[str, None] = {}
-            links = []
             created = []
             for draft, observation_id in zip(drafts, observation_ids, strict=True):
-                if draft.note_id in notes:
-                    await scope.link(draft.note_id, observation_id, "generalised_as", 1.0)
                 rule_id = draft.matches_rule_id
                 if rule_id in rules:
                     rule_attrs = attrs[rule_id]
@@ -115,7 +112,6 @@ class LessonsConsolidator:
                         rule_attrs["last_support_ts"] = now
                         supported[rule_id] = None
                     changed[rule_id] = None
-                    links.append((observation_id, rule_id, draft.relation or "supports"))
                 elif draft.explicit and draft.general_rule_text:
                     created.append((draft, observation_id))
             for rule_id in supported:
@@ -159,12 +155,9 @@ class LessonsConsolidator:
             ]
             ids = await scope.apply(candidates + updates, "lessons", conversation_id)
             current = dict(zip(changed, ids[len(candidates):], strict=True))
-            for observation_id, rule_id, relation in links:
-                await scope.link(observation_id, current[rule_id], relation, 1.0)
             for (_, observation_id), candidate, candidate_id in zip(
                 created, candidates, ids, strict=False
             ):
-                await scope.link(observation_id, candidate_id, "supports", 1.0)
                 await self._revise(
                     scope, candidate_id, "create", 1, "explicit general statement", None,
                     candidate.text, candidate.attrs, [observation_id], now, conversation_id,

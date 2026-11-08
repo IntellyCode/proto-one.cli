@@ -13,6 +13,9 @@ class CharacterConfig(BaseModel):
     carries verbatim; `seed_section` is the section split into seed traits of strength
     `seed_strength`. `weekly_at` is the local `Ddd HH:MM` of the weekly character pass.
 
+    `amusement_phrases` are the phrases an owner turn carries as explicit amusement, matched as
+    whole words at confidence 0.5.
+
     The `*_budget_usd` values cap one Claude session each in USD: `appraise_budget_usd` an
     appraisal, `duel_budget_usd` a taste duel, `weekly_budget_usd` the weekly character pass
     session with all its queries, `verify_budget_usd` a revision check, `probe_answer_budget_usd`
@@ -36,6 +39,22 @@ class CharacterConfig(BaseModel):
     accumulation: dict[str, int | float]
     thresholds: dict[TraitFamily, tuple[float, int, int, int]]
     humour_lands: dict[str, int | float]
+    amusement_phrases: list[str] = [
+        "ha",
+        "haha",
+        "ha ha",
+        "heh",
+        "lol",
+        "that's funny",
+        "that is funny",
+        "so funny",
+        "hilarious",
+        "made me laugh",
+        "cracked me up",
+        "good one",
+        "nice one",
+        "good joke",
+    ]
     interest: dict[str, int | float]
     rate_limits: dict[str, int | float | dict[str, int]]
     decay_half_life_days: dict[TraitFamily, int]

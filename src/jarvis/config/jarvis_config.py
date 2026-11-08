@@ -5,15 +5,14 @@ import yaml
 from pydantic import BaseModel
 
 from jarvis.config.audio_config import AudioConfig
-from jarvis.config.bridge_config import BridgeConfig
 from jarvis.config.budget_config import BudgetConfig
 from jarvis.config.character_config import CharacterConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.lessons_config import LessonsConfig
 from jarvis.config.lexicon_config import LexiconConfig
+from jarvis.config.listen_config import ListenConfig
 from jarvis.config.memory_config import MemoryConfig
-from jarvis.config.narrator_config import NarratorConfig
 from jarvis.config.owner_config import OwnerConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.config.responder_config import ResponderConfig
@@ -22,7 +21,10 @@ from jarvis.config.time_config import TimeConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.config.ui_config import UiConfig
+from jarvis.config.usage_config import UsageConfig
 from jarvis.config.vision_config import VisionConfig
+from jarvis.config.voice_config import VoiceConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.config.workers_config import WorkersConfig
 
 
@@ -31,14 +33,15 @@ class JarvisConfig(BaseModel):
 
     paths: PathsConfig
     owner: OwnerConfig
+    words: WordsConfig
     claude: ClaudeConfig
     audio: AudioConfig
+    listen: ListenConfig
     tts: TtsConfig
     vision: VisionConfig
     turns: TurnsConfig
-    bridge: BridgeConfig
     responder: ResponderConfig
-    narrator: NarratorConfig
+    voice: VoiceConfig
     workers: WorkersConfig
     memory: MemoryConfig
     sleep: SleepConfig
@@ -47,6 +50,7 @@ class JarvisConfig(BaseModel):
     lessons: LessonsConfig
     heartbeat: HeartbeatConfig
     budget: BudgetConfig
+    usage: UsageConfig
     ui: UiConfig
     time: TimeConfig
 

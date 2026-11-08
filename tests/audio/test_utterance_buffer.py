@@ -12,7 +12,7 @@ def block(value: float) -> np.ndarray:
 
 
 def test_begin_keeps_300_ms_of_pre_roll():
-    buffer = UtteranceBuffer(300)
+    buffer = UtteranceBuffer(300, 20.0)
     for i in range(20):
         buffer.push(block(i), 100.0 + i * BLOCK_S)
     buffer.begin("U-1")
@@ -24,7 +24,7 @@ def test_begin_keeps_300_ms_of_pre_roll():
 
 
 def test_short_history_starts_at_the_first_block():
-    buffer = UtteranceBuffer(300)
+    buffer = UtteranceBuffer(300, 20.0)
     buffer.push(block(1.0), 100.0)
     buffer.push(block(2.0), 100.0 + BLOCK_S)
     buffer.begin("U-1")
@@ -33,7 +33,7 @@ def test_short_history_starts_at_the_first_block():
 
 
 def test_open_utterance_grows_and_returns_its_tail():
-    buffer = UtteranceBuffer(300)
+    buffer = UtteranceBuffer(300, 20.0)
     buffer.push(block(0.0), 0.0)
     buffer.begin("U-1")
     for i in range(1, 400):
@@ -45,7 +45,7 @@ def test_open_utterance_grows_and_returns_its_tail():
 
 
 def test_clear_closes_the_utterance_and_keeps_the_ring():
-    buffer = UtteranceBuffer(300)
+    buffer = UtteranceBuffer(300, 20.0)
     buffer.push(block(1.0), 0.0)
     buffer.begin("U-1")
     buffer.clear()
@@ -54,3 +54,22 @@ def test_clear_closes_the_utterance_and_keeps_the_ring():
     buffer.push(block(2.0), BLOCK_S)
     buffer.begin("U-2")
     assert len(buffer.audio()) == 2 * BLOCK_SIZE
+
+
+def test_slice_starts_at_the_requested_sample():
+    buffer = UtteranceBuffer(300, 20.0)
+    for i in range(10):
+        buffer.push(block(float(i)), 100.0 + i * BLOCK_S)
+    audio = buffer.slice(100.0 + 3.5 * BLOCK_S)
+    assert len(audio) == 10 * BLOCK_SIZE - round(3.5 * BLOCK_SIZE)
+    assert audio[0] == 3.0
+    assert audio[-1] == 9.0
+
+
+def test_the_ring_keeps_its_last_seconds():
+    buffer = UtteranceBuffer(300, 1.0)
+    for i in range(40):
+        buffer.push(block(float(i)), 100.0 + i * BLOCK_S)
+    audio = buffer.slice(0.0)
+    assert len(audio) == 32 * BLOCK_SIZE
+    assert audio[0] == 8.0

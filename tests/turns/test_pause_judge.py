@@ -10,7 +10,8 @@ from jarvis.turns.pause_judge import PauseJudge
 from jarvis.turns.token_classifier import TokenClassifier
 from tests.turns.fakes import FakeProsodyMeter, FakeSmartTurn, FakeSpeechInput, tokens
 
-TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
+DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
+TURNS = DEFAULTS.turns
 STOP = 1_000_000.0
 
 
@@ -39,7 +40,7 @@ class Rig:
         self.pause = Ticks()
         self.smart_turn = FakeSmartTurn(p)
         self.meter = FakeProsodyMeter()
-        extractor = FeatureExtractor(TokenClassifier(config.eot.hold_words), self.meter)
+        extractor = FeatureExtractor(TokenClassifier(DEFAULTS.words.hold_words), self.meter)
         policy = EndOfTurnPolicy(config.eot, None)
         self.judge = PauseJudge(
             config, FakeSpeechInput(), self.smart_turn, extractor, policy, self.pause

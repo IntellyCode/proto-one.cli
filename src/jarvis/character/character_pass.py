@@ -10,7 +10,6 @@ from jarvis.character.candidate_decision import CandidateDecision
 from jarvis.character.character_seeder import ALL_STAGES
 from jarvis.character.consistency_check import ConsistencyCheck
 from jarvis.character.drift_lexicon import DriftLexicon
-from jarvis.character.revision_verifier import RevisionVerifier
 from jarvis.character.taste_duel import Pair
 from jarvis.character.trait_export import LIVE_STAGES, TraitExport
 from jarvis.config import JarvisConfig
@@ -21,6 +20,7 @@ from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 
@@ -67,7 +67,8 @@ class CharacterPass:
     `max_trait_words` words; the epistemic lock `EPISTEMIC`; the drift lexicon; and, for a new
     trait of a duel family, the consistency check. Every refused or declined candidate gets a
     `decline` revision with Claude's reason; a candidate Claude declines starts its cooldown. The
-    applied revisions go to `RevisionVerifier`, and each failure gets a `revert` revision. The
+    applied revisions go to `SentenceCheck` under `personality_verify`, and each failure gets a
+    `revert` revision. The
     revisions and a `shadow` version of the resulting trait set commit in one `pass_scope`; a run
     with no applied revision writes its version as `held`.
     """
@@ -79,7 +80,7 @@ class CharacterPass:
         prompts: PromptLibrary,
         core: CoreCharacter,
         escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]],
-        verifier: RevisionVerifier,
+        verifier: SentenceCheck,
         consistency: ConsistencyCheck,
         lexicon: DriftLexicon,
         config: JarvisConfig,
@@ -212,11 +213,15 @@ class CharacterPass:
             revisions += decision.op in REVISION_OPS
             new_traits += decision.op in NEW_TRAIT_OPS
             live += decision.op in NEW_TRAIT_OPS
-        verdicts = await self._verifier.verify(
-            [text for _, _, text, _ in applied],
-            [evidence for _, _, _, evidence in applied],
+        verdicts = await self._verifier.check(
+            [
+                f"{text}\n    cited appraisals:\n{evidence}"
+                for _, _, text, evidence in applied
+            ],
             self._core.sections(["Commitments", "Boundaries"]),
+            "",
             job_id,
+            rule_prompt="personality_verify",
         )
         kept: list[TraitRevision] = []
         for (applied_rows, changed, _, _), verdict in zip(applied, verdicts, strict=True):
@@ -276,7 +281,6 @@ class CharacterPass:
             cwd=self._cwd,
             max_turns=1,
             max_budget_usd=self._config.weekly_budget_usd,
-            stateless=True,
         )
         decisions = {}
         try:

@@ -66,7 +66,7 @@ async def open_and_close(path: Path, backups: Path):
         await database.close()
 
 
-async def test_migration_keeps_every_row_rowid_index_and_link(tmp_path: Path):
+async def test_migration_keeps_every_row_and_rowid(tmp_path: Path):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     version_1(path)
     before = counts(path)
@@ -156,6 +156,26 @@ async def test_a_count_mismatch_raises_and_leaves_the_database_at_version_1(
     assert schema(path) == tables
     [snapshot] = backups.iterdir()
     assert counts(snapshot) == before
+
+
+def version_1_with_links(path: Path):
+    """Builds a round-1 database carrying the retired `links` table."""
+    version_1(path)
+    connection = connect(path)
+    with connection:
+        connection.execute("CREATE TABLE links (source_id TEXT, target_id TEXT, weight REAL)")
+        connection.execute("INSERT INTO links VALUES ('M-1', 'M-2', 1.0)")
+    connection.close()
+
+
+def test_the_migration_drops_the_retired_links_table(tmp_path: Path):
+    path = tmp_path / "jarvis.db"
+    version_1_with_links(path)
+    connection = connect(path)
+    migrator.Migrator(connection, path, tmp_path / "backups").run()
+    connection.close()
+    assert user_version(path) == 2
+    assert "links" not in schema(path)
 
 
 def test_the_migration_commits_version_2_with_its_schema_changes(tmp_path: Path):

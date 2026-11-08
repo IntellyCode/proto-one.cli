@@ -3,6 +3,7 @@ from collections.abc import Callable
 import numpy as np
 
 from jarvis.config.turns_config import TurnsConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.contracts import PauseRecord, TurnState
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.eot_verdict import EotVerdict
@@ -12,7 +13,6 @@ from jarvis.turns.fusion_verdict import FusionVerdict
 from jarvis.turns.pause_sample import PauseSample
 from jarvis.turns.replay_report import ReplayReport
 
-HOLD_RECALL_WORDS = frozenset({"and", "um", "uh"})
 BOOTSTRAP_DRAWS = 2000
 
 type Decide = Callable[[float, TurnState], FusionVerdict | EotVerdict]
@@ -26,10 +26,11 @@ class PauseReplay:
     hold, until the rule commits; the silence at that tick is the replayed commit silence.
     """
 
-    def __init__(self, config: TurnsConfig, policy: EndOfTurnPolicy):
+    def __init__(self, config: TurnsConfig, policy: EndOfTurnPolicy, words: WordsConfig):
         self._config = config
         self._fusion = FusionRule(config)
         self._policy = policy
+        self._hold_recall_words = frozenset(words.filler) | frozenset(words.conjunction)
 
     def compare(self, pauses: list[PauseRecord]) -> ReplayReport:
         """Scores both rules on the samples of `pauses`."""
@@ -38,7 +39,7 @@ class PauseReplay:
         policy = np.array([self._commit_ms(self._policy_decide(s)) for s in samples])
         end = np.array([s.label == "end" for s in samples])
         resume = np.array([np.inf if s.resume_ms is None else s.resume_ms for s in samples])
-        recall = ~end & np.array([s.last_word in HOLD_RECALL_WORDS for s in samples])
+        recall = ~end & np.array([s.last_word in self._hold_recall_words for s in samples])
         false_base = ~end & (baseline < resume)
         false_policy = ~end & (policy < resume)
         sessions = [s.session for s in samples]

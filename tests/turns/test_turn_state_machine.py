@@ -31,6 +31,6 @@ def test_entering_the_current_state_does_nothing():
 def test_every_speaking_state_entered_calls_on_speaking():
     bus, speaking = RecordingBus(), []
     states = machine(bus, speaking)
-    for new in ["bridge_speaking", "answer_speaking", "answer_speaking", "idle", "interjecting"]:
+    for new in ["answer_speaking", "interjecting", "idle"]:
         states.enter(new, 11.0)
-    assert speaking == ["speaking"] * 3
+    assert speaking == ["speaking"] * 2

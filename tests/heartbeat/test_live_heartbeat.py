@@ -9,7 +9,9 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
+from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.memory.database import Database
+from jarvis.memory.embedder import Embedder
 from jarvis.memory.sdk_run_log import SdkRunLog
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
@@ -29,6 +31,7 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
     runs = SdkRunLog(database, config.time.timezone)
     bus = EventBus(asyncio.get_running_loop())
     gateway = ClaudeGateway(config.claude, config.budget, runs, bus)
+    embedder = Embedder(config.memory.embed_model, paths.models_dir)
     tick = WikiReadTick(
         gateway,
         config.heartbeat,
@@ -36,6 +39,12 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
         PromptLibrary(PROMPTS, tmp_path / "run", config.owner.name),
         concerns,
         paths.wiki_dir,
+        WikiTopics(
+            paths.wiki_dir,
+            paths.wiki_sections,
+            embedder,
+            config.character.accumulation["cluster_cosine"],
+        ),
     )
     started = time.monotonic()
     read, cost = await tick.run(PAGE, "H-live")

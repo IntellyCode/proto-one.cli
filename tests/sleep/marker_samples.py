@@ -59,12 +59,3 @@ async def mark(
 def resolution(note_ids: list[str], outcome: str, **fields: Any) -> dict[str, Any]:
     """Returns one item of the ingest reply's `markers` list."""
     return {"note_ids": note_ids, "outcome": outcome, "reason": f"{outcome} it", **fields}
-
-
-async def links(store: MemoryStore) -> set[tuple[str, str, str]]:
-    """Returns every stored link as `(src_id, dst_id, relation)`."""
-    rows = await store.database.run(
-        lambda connection: connection.execute("SELECT src_id, dst_id, relation FROM links")
-        .fetchall()
-    )
-    return {tuple(row) for row in rows}

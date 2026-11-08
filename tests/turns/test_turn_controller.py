@@ -4,12 +4,9 @@ from pathlib import Path
 import pytest
 import soundfile
 
-from jarvis.brain.bridge_generator import BridgeGenerator
-from jarvis.brain.bridge_validator import BridgeValidator
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
-    BridgePort,
     ConversationEnded,
     Event,
     FinalTranscript,
@@ -24,17 +21,13 @@ from jarvis.contracts import (
     VadFrame,
     WorkerEvent,
 )
-from jarvis.sdk.run_result import RunResult
-from jarvis.sdk.text_delta import TextDelta
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.feature_extractor import FeatureExtractor
 from jarvis.turns.pause_audio_store import PauseAudioStore
 from jarvis.turns.token_classifier import TokenClassifier
-from tests.fakes import FakeClaudeGateway
 from tests.turns.fakes import (
-    FakeBridge,
     FakeConversationStore,
     FakeFaceSource,
     FakePauseLog,
@@ -55,7 +48,6 @@ from tests.turns.fakes import (
 
 DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
 REPLY = "One two three four five six seven eight nine ten."
-BRIDGE = "Right, the plan for today."
 QUESTION = "what is the plan for today?"
 
 
@@ -74,7 +66,6 @@ class Rig:
         idle_s: int,
         eot: dict[str, object],
         audio_store: PauseAudioStore | None,
-        bridge: BridgePort | None,
     ):
         turns = DEFAULTS.turns.model_copy(update={"eot": DEFAULTS.turns.eot.model_copy(update=eot)})
         self.time = VirtualClock()
@@ -84,7 +75,6 @@ class Rig:
         self.speech_out = FakeSpeechOutput(self.time)
         self.faces = FakeFaceSource(self.time, None) if voice else None
         self.responder = FakeResponder(self.time, REPLY)
-        self.bridge = FakeBridge() if bridge is None else bridge
         self.smart_turn = FakeSmartTurn(0.95) if voice else None
         self.meter = FakeProsodyMeter()
         self.turns = FakeTurnLog()
@@ -101,7 +91,7 @@ class Rig:
         )
         self.controller = TurnController(
             turns,
-            DEFAULTS.bridge,
+            DEFAULTS.words,
             DEFAULTS.audio.model_copy(update={"voice_barge_in": voice_barge_in}),
             DEFAULTS.heartbeat,
             self.bus,
@@ -109,13 +99,12 @@ class Rig:
             self.speech_out,
             self.faces,
             self.responder,
-            self.bridge if voice else None,
             self.turns,
             self.pauses,
             self.proposals,
             self.clock,
             self.smart_turn,
-            FeatureExtractor(TokenClassifier(turns.eot.hold_words), self.meter),
+            FeatureExtractor(TokenClassifier(DEFAULTS.words.hold_words), self.meter),
             EndOfTurnPolicy(turns.eot, None),
             audio_store,
             lambda now: quiet,
@@ -158,6 +147,7 @@ class Rig:
                 ts=self.time.now(),
                 utterance_id="U-1",
                 text=text,
+                raw_text=text,
                 words=words(text, end),
                 tokens=tokens(text, end, punctuation_lag_s),
             )
@@ -203,9 +193,8 @@ async def make():
         idle_s=600,
         eot=None,
         audio_store=None,
-        bridge=None,
     ) -> Rig:
-        rigs.append(Rig(voice, voice_barge_in, quiet, idle_s, eot or {}, audio_store, bridge))
+        rigs.append(Rig(voice, voice_barge_in, quiet, idle_s, eot or {}, audio_store))
         await settle()
         return rigs[-1]
 
@@ -240,29 +229,25 @@ async def test_controller_satisfies_proposal_port(make):
     assert rig.meter.warms == 1
 
 
-async def test_question_commits_at_t_min_plays_the_bridge_and_streams_the_reply(make):
+async def test_question_commits_at_t_min_and_streams_the_reply(make):
     rig = await make()
-    rig.bridge.ready = BRIDGE
     end = await rig.commit()
     await rig.time.advance(2.0)
     assert rig.states() == [
         "user_speaking",
         "user_paused",
-        "bridge_speaking",
         "answer_speaking",
         "idle",
     ]
-    assert [s.partial_text for s in rig.bridge.snapshots] == [QUESTION]
-    assert sorted(rig.speech_out.said) == [("answer", REPLY), ("bridge", BRIDGE)]
+    assert rig.speech_out.said == [("answer", REPLY)]
     user, assistant = rig.turns.records
     assert (user.speaker, user.text, user.end_of_turn_mode) == ("user", QUESTION, "confident")
-    assert rig.responder.calls == [(user, BRIDGE)]
+    assert rig.responder.calls == [user]
     assert assistant.text == REPLY
-    assert (assistant.bridge_source, assistant.bridge_text) == ("haiku_speculative", BRIDGE)
+    assert (assistant.bridge_source, assistant.bridge_text) == ("none", None)
     assert assistant.injected_ids == ["M-1"]
     assert assistant.humour_types == ["understatement"]
     assert assistant.latency_to_first_audio_ms == pytest.approx(630, abs=1)
-    assert rig.bridge.takes == [QUESTION]
     (pause,) = rig.pauses.records
     assert (pause.verdict, pause.outcome, pause.end_of_turn_mode) == (
         "commit",
@@ -282,70 +267,6 @@ async def test_question_commits_at_t_min_plays_the_bridge_and_streams_the_reply(
     assert first["features"]["n_words"] == 6
     assert [t["text"] for t in first["tokens"]][-2:] == [" today", "?"]
     assert rig.smart_turn.calls == 2
-
-
-async def test_a_real_bridge_prefetches_from_live_partials_and_plays_at_commit(make, tmp_path):
-    gateway = FakeClaudeGateway()
-    result = RunResult(
-        session_id="s", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False,
-        result="",
-    )
-    line = TextDelta(text=f'{{"lane": "mind", "say": "{BRIDGE}"}}')
-    gateway.script("bridge", *([line, result] for _ in range(4)))
-    bridge = BridgeGenerator(
-        gateway,
-        DEFAULTS.bridge,
-        BridgeValidator(DEFAULTS.bridge.max_words, DEFAULTS.bridge.social_max_words),
-        voice,
-        tmp_path / "bridge.md",
-        tmp_path / "run",
-        "Denis",
-    )
-    await bridge.start()
-    rig = await make(bridge=bridge)
-    start = rig.time.now()
-    rig.publish(SpeechStarted(ts=start, utterance_id="U-1", onset_ts=start))
-    spoken = QUESTION.split()
-    for count in range(1, len(spoken) + 1):
-        await rig.time.advance(0.5)
-        rig.partial(" ".join(spoken[:count]), rig.time.now())
-    end = rig.time.now()
-    asked = len(gateway.sessions[0].prompts)
-    assert asked >= 1
-    rig.publish(SpeechStopped(ts=end, utterance_id="U-1", offset_ts=end))
-    rig.speech_in.final = FinalTranscript(
-        ts=end,
-        utterance_id="U-1",
-        text=QUESTION,
-        raw_text=QUESTION,
-        words=words(QUESTION, end),
-        tokens=tokens(QUESTION, end),
-        corrections=[],
-        t_start=start,
-        t_end=end,
-        mean_confidence=None,
-    )
-    await rig.time.advance(3.0)
-    prompts = gateway.sessions[0].prompts
-    assert len(prompts) == asked + 1
-    assert f'"{QUESTION}"' in prompts[-1]
-    assert ("bridge", BRIDGE) in rig.speech_out.said
-    _, assistant = rig.turns.records
-    assert assistant.latency_to_first_audio_ms < 750
-
-
-async def test_the_latest_partial_is_prefetched_again_when_the_pause_opens(make):
-    rig = await make()
-    start = rig.time.now()
-    rig.publish(SpeechStarted(ts=start, utterance_id="U-1", onset_ts=start))
-    await rig.time.advance(0.5)
-    rig.partial("what is the plan", rig.time.now())
-    await rig.time.advance(0.5)
-    rig.partial(QUESTION, rig.time.now())
-    end = rig.time.now()
-    rig.publish(SpeechStopped(ts=end, utterance_id="U-1", offset_ts=end))
-    await rig.time.advance(0.3)
-    assert [s.partial_text for s in rig.bridge.snapshots] == ["what is the plan", QUESTION]
 
 
 async def test_end_without_playback_in_the_window_is_stored_uncensored(make):
@@ -417,7 +338,7 @@ async def test_trailing_conjunction_holds_to_t_hold_and_commits_as_hold_expired(
     assert view.held_since_ts == pytest.approx(end + 0.23, abs=0.001)
     assert view.p_end == pytest.approx(1 / (1 + 2.718281828 ** -(-6.0 + 8.0 * 0.96)))
     await rig.time.advance(0.2)
-    assert rig.states()[:4] == ["user_speaking", "user_paused", "user_thinking", "bridge_speaking"]
+    assert rig.states()[:4] == ["user_speaking", "user_paused", "user_thinking", "answer_speaking"]
     assert rig.turns.records[0].end_of_turn_mode == "hold_expired"
     await rig.time.advance(1.6)
     (pause,) = rig.pauses.records
@@ -473,13 +394,11 @@ async def test_a_late_partial_leaves_the_silence_clock_monotonic(make):
     assert pause.ticks[-1]["tokens"][-1]["text"] == "."
 
 
-async def test_speech_300_ms_after_a_commit_during_the_bridge_stops_it_and_marks_the_pause(make):
+async def test_speech_300_ms_after_a_commit_stops_it_and_marks_the_pause(make):
     rig = await make()
-    rig.bridge.ready = BRIDGE
-    rig.responder.delay_s = 3.0
     await rig.commit()
     await rig.time.advance(0.23)
-    assert rig.controller.state == "bridge_speaking"
+    assert rig.controller.state == "answer_speaking"
     commit_ts = rig.of(TurnStateChanged)[2].ts
     rig.start_speech()
     resume_ts = rig.time.now()
@@ -488,7 +407,6 @@ async def test_speech_300_ms_after_a_commit_during_the_bridge_stops_it_and_marks
     assert rig.controller.state == "user_speaking"
     assert rig.speech_out.stops == 1
     assert rig.responder.interrupts == 1
-    assert rig.bridge.cancels == 1
     (pause,) = rig.pauses.records
     assert (pause.outcome, pause.ended_ts, pause.censored) == (
         "committed_then_resumed",
@@ -614,7 +532,11 @@ async def test_voice_barge_in_after_the_window_enters_user_speaking(make):
     assert rig.pauses.records[0].outcome == "committed"
     now = rig.time.now()
     rig.start_speech()
-    rig.publish(PartialTranscript(ts=now, utterance_id="U-2", text="no wait stop", words=[]))
+    rig.publish(
+        PartialTranscript(
+            ts=now, utterance_id="U-2", text="no wait stop", raw_text="no wait stop", words=[]
+        )
+    )
     for i in range(17):
         rig.publish(VadFrame(ts=now + i * 0.032, prob=0.9, rms=0.1, muted=False))
     await rig.time.advance(0.05)
@@ -716,17 +638,16 @@ async def test_conversation_ends_once_after_the_idle_timeout(make):
     assert {t.conversation_id for t in rig.turns.records} == {ended.conversation_id}
 
 
-async def test_typed_text_turn_runs_without_a_bridge(make):
+async def test_typed_text_turn_runs_in_text_mode(make):
     rig = await make(voice=False)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="hello there"))
     await rig.time.advance(2.0)
     user, assistant = rig.turns.records
     assert (user.channel, user.end_of_turn_mode, user.text) == ("text", "text", "hello there")
-    assert rig.responder.calls == [(user, None)]
+    assert rig.responder.calls == [user]
     assert (assistant.channel, assistant.bridge_source) == ("text", "none")
     assert assistant.humour_types == ["understatement"]
     assert rig.speech_out.said == [("answer", REPLY)]
-    assert rig.bridge.takes == []
     assert rig.states() == ["answer_speaking", "idle"]
 
 
@@ -803,3 +724,61 @@ async def test_speech_stopped_before_its_verdict_opens_its_pause_after_the_barge
     assert rig.responder.interrupts == 1
     await rig.time.advance(0.2)
     assert rig.controller.state in ("user_paused", "user_thinking")
+
+
+async def test_the_guard_and_duplex_read_the_raw_words_of_a_partial(make):
+    rig = await thinking_rig(make)
+    rig.start_speech()
+    await settle()
+    raw = "what did Jilbo write"
+    corrected = "what did Gilboa write"
+    rig.publish(
+        PartialTranscript(
+            ts=rig.time.now(),
+            utterance_id="U-2",
+            text=corrected,
+            raw_text=raw,
+            words=words(corrected, rig.time.now()),
+            tokens=tokens(raw, rig.time.now()),
+        )
+    )
+    await settle()
+    assert rig.controller._duplex._partial_words == raw.split()
+    assert rig.controller._guard._heard == raw.lower().split()
+
+
+async def test_a_commit_hands_the_corrected_text_to_the_mind(make):
+    rig = await make()
+    start = rig.time.now()
+    rig.publish(SpeechStarted(ts=start, utterance_id="U-1", onset_ts=start))
+    await rig.time.advance(1.07)
+    end = rig.time.now()
+    raw = "what did Jilbo write about night uncertainty"
+    corrected = "what did Gilboa write about Knightian uncertainty"
+    rig.publish(
+        PartialTranscript(
+            ts=end,
+            utterance_id="U-1",
+            text=corrected,
+            raw_text=raw,
+            words=words(corrected, end),
+            tokens=tokens(raw, end),
+        )
+    )
+    rig.publish(SpeechStopped(ts=end, utterance_id="U-1", offset_ts=end))
+    rig.speech_in.final = FinalTranscript(
+        ts=end,
+        utterance_id="U-1",
+        text=corrected,
+        raw_text=raw,
+        words=words(corrected, end),
+        tokens=tokens(raw, end),
+        corrections=[],
+        t_start=start,
+        t_end=end,
+        mean_confidence=None,
+    )
+    await rig.time.advance(1.0)
+    user = rig.turns.records[0]
+    assert (user.text, user.raw_text) == (corrected, raw)
+    assert rig.responder.prepared[-1][1] == corrected

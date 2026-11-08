@@ -68,7 +68,6 @@ class TaskWorker:
             confine=[self._wiki_dir],
             tool_cap=self._config.tool_cap[effort],
             max_budget_usd=self._config.max_budget_usd[effort],
-            stateless=True,
         )
         self._sessions[record.task_id] = session
         try:

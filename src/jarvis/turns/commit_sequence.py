@@ -1,45 +1,51 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from loguru import logger
 
 from jarvis.contracts import (
+    AnswerUnit,
     EndOfTurnMode,
+    FinalTranscript,
     HumourType,
+    MindEvent,
     ResponderPort,
     SpeechInputPort,
     SpeechOutputPort,
+    SpokenClause,
     SpokenResult,
     TurnRecord,
 )
 from jarvis.ids import new_id
-from jarvis.turns.bridge_feed import BridgeFeed
+from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
+from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.text_stream import once
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
+
+END = object()
 
 
 class CommitSequence:
     """The reply to a committed user turn, run as the current reply.
 
-    A voice commit enters `bridge_speaking` with a bridge feed and `answer_speaking` without one,
-    starts the voice reply and closes the pause as committed. The voice reply starts the final
-    transcript pass and, beside it, the context of the turn from the words heard and the line
-    the bridge hands out for them; the line plays on the bridge lane as soon as it exists. Once
-    the pass is done it writes the user turn and streams the responder's reply, which continues
-    from the line, on the answer lane while the reply is current. A turn whose bridge line is its
-    whole social reply streams nothing further. The end of the bridge line, or its absence,
-    moves `bridge_speaking` to `answer_speaking`. The first answer text, or the reply's end,
-    tells the pause recorder that the answer has begun.
+    A voice commit enters `answer_speaking`, starts the voice reply and closes the pause as
+    committed. The reply asks the voice for one short opening line from the heard words and the
+    line plays on the bridge lane as soon as it is worded; an empty line leaves the turn to the
+    thinking and the answer. The reply starts the mind at commit while the final transcript pass
+    runs and the user turn is written. The voice speaks the asides it phrases from the mind's
+    thinking and the words of the mind's answer, on the answer lane while the reply is current.
+    The first answer text, or the reply's end, tells the pause recorder that the answer has
+    begun.
 
-    The assistant turn holds the words of the answer; a floor-taking line before it is kept as
-    `bridge_text` and counts toward the latency to first audio. A reply that raises is logged at
-    ERROR and recorded as interrupted with what the mind spoke; when it spoke nothing, the
-    bridge's lost-thread line plays on the bridge lane and stays out of the record. Every reply
-    ends by returning the controller to `idle`. A typed turn writes the user turn and runs the
-    same reply, with the bridge line written first. Time comes from `now`.
+    The assistant turn holds the words of the voice's clauses, with the mind's sentences in
+    `raw_text`. A reply that raises is logged at ERROR and recorded as interrupted with what the
+    voice spoke. A mind error leaves the turn silent when nothing played. A reply a usage limit
+    refuses or cuts before any answer speaks the gate's line. A mind that loses its connection
+    speaks the voice's connection line through speech output and records the assistant turn as
+    failed. Every reply ends by returning the controller to `idle`. A typed turn writes the user
+    turn and runs the same reply. Time comes from `now`.
     """
 
     def __init__(
@@ -48,7 +54,6 @@ class CommitSequence:
         runner: ReplyRunner,
         recorder: TurnRecorder,
         pause: PauseRecorder,
-        feed: BridgeFeed | None,
         speech_in: SpeechInputPort | None,
         speech_out: SpeechOutputPort,
         responder: ResponderPort,
@@ -58,136 +63,335 @@ class CommitSequence:
         self._runner = runner
         self._recorder = recorder
         self._pause = pause
-        self._feed = feed
         self._speech_in = speech_in
         self._speech_out = speech_out
         self._responder = responder
         self._now = now
+        self._voice = responder.voice
 
     async def commit(self, mode: EndOfTurnMode, now: float, heard: str):
         """Commits the paused user turn at `now` as `mode`, `heard` being its words so far."""
         turn_id = new_id("T")
         logger.info("Committed turn {} ({})", turn_id, mode)
-        self._machine.enter("bridge_speaking" if self._feed else "answer_speaking", now)
+        self._machine.enter("answer_speaking", now)
         self._runner.start(self.voice(turn_id, mode, heard, now))
-        await self._pause.close(now, "commit", mode, turn_id, "committed")
+        try:
+            await self._pause.close(now, "commit", mode, turn_id, "committed")
+        except Exception:
+            logger.exception("Closing the pause of {} failed", turn_id)
 
     async def voice(self, turn_id: str, mode: EndOfTurnMode, heard: str, commit_ts: float):
         """Replies to the spoken turn `turn_id`, committed at `commit_ts` as `mode`."""
         me = asyncio.current_task()
+        mind_task: asyncio.Task[None] | None = None
+        opening: asyncio.Task[str] | None = None
         try:
+            finals: list[FinalTranscript] = []
+            turns: list[TurnRecord] = []
+            broken: list[BaseException] = []
+            answered: list[bool] = []
+            failed: list[bool] = []
+            paused: list[str] = []
+            connection: list[bool] = []
+            mind_text: list[str] = []
+            humour_clauses: list[int] = []
             flush = asyncio.create_task(self._speech_in.flush())
+            opening = asyncio.create_task(self._voice.opening(heard))
+            written = asyncio.create_task(
+                self._written(turn_id, mode, flush, commit_ts, finals, turns, broken)
+            )
             self._responder.prepare(await self._recorder.conversation(commit_ts), heard)
-            line, bridge_say = await self._floor(heard, commit_ts, me)
-            final = await flush
-            logger.debug("Final transcript of {} at {:.2f} s", turn_id, self._now() - commit_ts)
-            user_turn = await self._recorder.voice_user(turn_id, mode, final)
-            answer, failed = await self._answer(me, user_turn, line)
-            bridge = await bridge_say if bridge_say is not None else None
+            mind, mind_task = self._ahead(
+                me, written, failed, paused, connection, mind_text
+            )
+            clauses = self._speech(
+                me, heard, opening, mind, answered, failed, humour_clauses
+            )
+            answer, failed_any = await self._answer(
+                me, turn_id, clauses, answered, failed, paused, connection
+            )
+            await written
+            if broken:
+                raise broken[0]
+            final = finals[0]
             last_word_end = final.words[-1].end_ts if final.words else final.t_end
-            await self._record(answer, bridge, line, commit_ts, last_word_end, failed)
+            await self._record(
+                answer,
+                commit_ts,
+                last_word_end,
+                failed_any,
+                "".join(mind_text),
+                humour_clauses,
+            )
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
         finally:
+            await _settle(opening)
+            await self._stop_mind(mind_task)
             self._pause.answered()
             self._runner.finish(me)
 
     async def text(self, text: str, now: float):
         """Replies to `text`, typed at `now`."""
         me = asyncio.current_task()
+        mind_task: asyncio.Task[None] | None = None
+        opening: asyncio.Task[str] | None = None
         try:
             user_turn = await self._recorder.text_user(text, now)
-            line, bridge_say = await self._floor(text, now, me)
-            answer, failed = await self._answer(me, user_turn, line)
-            bridge = await bridge_say if bridge_say is not None else None
-            await self._record(answer, bridge, line, now, None, failed)
+            answered: list[bool] = []
+            failed: list[bool] = []
+            paused: list[str] = []
+            connection: list[bool] = []
+            mind_text: list[str] = []
+            humour_clauses: list[int] = []
+            opening = asyncio.create_task(self._voice.opening(text))
+            prepared = asyncio.create_task(_prepared(user_turn))
+            mind, mind_task = self._ahead(
+                me, prepared, failed, paused, connection, mind_text
+            )
+            clauses = self._speech(
+                me, text, opening, mind, answered, failed, humour_clauses
+            )
+            answer, failed_any = await self._answer(
+                me, user_turn.turn_id, clauses, answered, failed, paused, connection
+            )
+            await self._record(
+                answer, now, None, failed_any, "".join(mind_text), humour_clauses
+            )
         except Exception:
             logger.exception("Text reply failed")
         finally:
+            await _settle(opening)
+            await self._stop_mind(mind_task)
             self._runner.finish(me)
 
-    async def _floor(
-        self, heard: str, ts: float, me: asyncio.Task[None] | None
-    ) -> tuple[str | None, asyncio.Task[SpokenResult] | None]:
-        line = await self._feed.floor(heard, ts) if self._feed is not None and heard else None
-        logger.info("Floor line {:.2f} s after the commit: {!r}", self._now() - ts, line)
-        if line is None or not self._runner.is_current(me):
-            self._bridge_played(me)
-            return None, None
-        bridge_say = asyncio.create_task(self._speech_out.say(once(line), "bridge", new_id("U")))
-        bridge_say.add_done_callback(lambda _: self._bridge_played(me))
-        return line, bridge_say
+    async def _written(
+        self,
+        turn_id: str,
+        mode: EndOfTurnMode,
+        flush: asyncio.Task[FinalTranscript],
+        commit_ts: float,
+        finals: list[FinalTranscript],
+        turns: list[TurnRecord],
+        broken: list[BaseException],
+    ) -> TurnRecord | None:
+        """Returns the user turn once the flush and its write complete, or None on failure."""
+        try:
+            final = await flush
+            finals.append(final)
+            logger.debug("Final transcript of {} at {:.2f} s", turn_id, self._now() - commit_ts)
+            user_turn = await self._recorder.voice_user(turn_id, mode, final)
+        except Exception as error:
+            broken.append(error)
+            return None
+        turns.append(user_turn)
+        return user_turn
 
-    async def _answer(
-        self, me: asyncio.Task[None] | None, user_turn: TurnRecord, line: str | None
-    ) -> tuple[SpokenResult | None, bool]:
+    def _ahead(
+        self,
+        me: asyncio.Task[None] | None,
+        prepared: Awaitable[TurnRecord | None],
+        failed: list[bool],
+        paused: list[str],
+        connection: list[bool],
+        mind_text: list[str],
+    ) -> tuple[AsyncIterator[MindEvent], asyncio.Task[None]]:
+        """Starts the mind on `prepared` and returns its events and the running task."""
+        queue: asyncio.Queue[object] = asyncio.Queue()
+
+        async def pump():
+            try:
+                turn = await prepared
+                if turn is None or not self._runner.is_current(me):
+                    return
+                events = self._mind(
+                    self._responder.mind(turn), turn, failed, paused, connection, mind_text
+                )
+                async for event in events:
+                    queue.put_nowait(event)
+            except UsagePausedError as error:
+                queue.put_nowait(error)
+            finally:
+                queue.put_nowait(END)
+
+        return _queued(queue), asyncio.create_task(pump())
+
+    async def _stop_mind(self, task: asyncio.Task[None] | None):
+        """Ends the mind's pump once the reply no longer reads it."""
+        if task is None:
+            return
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def _speech(
+        self,
+        me: asyncio.Task[None] | None,
+        heard: str,
+        opening: Awaitable[str],
+        mind: AsyncIterator[MindEvent],
+        answered: list[bool],
+        failed: list[bool],
+        humour_clauses: list[int],
+    ) -> AsyncIterator[SpokenClause]:
+        """Yields the opening line, the asides and the answer clauses for the mind's events.
+
+        `humour_clauses` collects the clause index of each humour type in the order the voice
+        tags it, in the same numbering the speech output gives each non-empty clause.
+        """
         if not self._runner.is_current(me):
             self._pause.answered()
-            return None, False
-        failed: list[bool] = []
-        reply = self._guarded(self._responder.respond(user_turn, line), user_turn, failed)
-        answer = await self._speech_out.say(reply, "answer", new_id("U"))
-        if failed and not answer.text_spoken and self._runner.is_current(me):
-            if (lost := await self._lost(user_turn)) is not None:
-                await self._speech_out.say(once(lost), "bridge", new_id("U"))
+            return
+        said = await opening
+        if not self._runner.is_current(me):
+            self._pause.answered()
+            return
+        index = 0
+        tagged = 0
+        async for clause in self._voice.speak(said or None, heard, mind):
+            current = None
+            if clause.text.strip():
+                current = index
+                index += 1
+            humour = self._responder.last_humour_types
+            if len(humour) > tagged:
+                added = len(humour) - tagged
+                tagged = len(humour)
+                if current is not None:
+                    humour_clauses.extend([current] * added)
+            answered.append(True)
+            yield clause
+        if self._voice.connection_trouble:
+            failed.append(True)
+
+    async def _answer(
+        self,
+        me: asyncio.Task[None] | None,
+        turn_id: str,
+        clauses: AsyncIterator[SpokenClause],
+        answered: list[bool],
+        failed: list[bool],
+        paused: list[str],
+        connection: list[bool],
+    ) -> tuple[SpokenResult | None, bool]:
+        try:
+            answer = await self._speech_out.say(clauses, new_id("U"))
+        except UsagePausedError as error:
+            logger.info("Voice reply to {} paused by usage", turn_id)
+            failed.append(True)
+            paused.append(str(error))
+            answer = None
+        except Exception:
+            logger.exception("Voice reply to {} failed", turn_id)
+            failed.append(True)
+            answer = None
+        if self._runner.is_current(me):
+            if paused and not answered:
+                await self._speech_out.say(_one(paused[0]), new_id("U"))
+            elif connection and not self._voice.connection_trouble:
+                fallback = await self._speech_out.say(
+                    _one(self._voice.connection_line()), new_id("U")
+                )
+                if answer is None or not answer.text_spoken:
+                    answer = fallback
+                else:
+                    said = " ".join(
+                        part for part in (answer.text_spoken, fallback.text_spoken) if part
+                    )
+                    answer = answer.model_copy(update={"text_spoken": said})
         return answer, bool(failed)
 
-    async def _guarded(
-        self, reply: AsyncIterator[str], turn: TurnRecord, failed: list[bool]
-    ) -> AsyncIterator[str]:
+    async def _mind(
+        self,
+        events: AsyncIterator[MindEvent],
+        turn: TurnRecord,
+        failed: list[bool],
+        paused: list[str],
+        connection: list[bool],
+        mind_text: list[str],
+    ) -> AsyncIterator[MindEvent]:
         try:
-            async for chunk in reply:
-                if chunk.strip():
-                    self._pause.answered()
-                yield chunk
-        except Exception:
-            logger.exception("Reply to {} failed", turn.turn_id)
+            async for event in events:
+                self._pause.answered()
+                if isinstance(event, AnswerUnit):
+                    mind_text.append(event.text)
+                yield event
+        except UsagePausedError as error:
             failed.append(True)
-        finally:
-            self._pause.answered()
-
-    async def _lost(self, turn: TurnRecord) -> str | None:
-        if self._feed is None:
-            return None
-        try:
-            return await self._feed.lost(turn.text, self._now())
-        except Exception:
-            logger.exception("The lost-thread line for {} failed", turn.turn_id)
-            return None
+            paused.append(str(error))
+            raise
+        except ConnectionTroubleError as error:
+            logger.warning(
+                "Reply to {} lost its connection (role responder): {}", turn.turn_id, error
+            )
+            failed.append(True)
+            connection.append(True)
+        except Exception as error:
+            if connection_trouble(error):
+                logger.warning(
+                    "Reply to {} lost its connection (role responder): {}", turn.turn_id, error
+                )
+                connection.append(True)
+            else:
+                logger.exception("Reply to {} failed", turn.turn_id)
+            failed.append(True)
 
     async def _record(
         self,
         answer: SpokenResult | None,
-        bridge: SpokenResult | None,
-        line: str | None,
         started_ts: float,
         last_word_end: float | None,
         failed: bool,
+        mind_text: str,
+        humour_clauses: list[int],
     ):
         injected_ids: list[str] = []
         humour_types: list[HumourType] = []
         if answer is not None:
             injected_ids = self._responder.last_injected_ids
             humour_types = self._responder.last_humour_types
-        filler = bridge
-        results = [answer] if answer is not None and answer.text_spoken else []
-        social = self._feed is not None and self._feed.answered(line)
-        if not results and bridge is not None and social and not failed:
-            results, filler = [bridge], None
+        spoken = answer is not None and bool(answer.text_spoken)
+        results = [answer] if spoken else []
         await self._recorder.reply(
             results,
             started_ts,
             last_word_end,
             end_of_turn_mode=None,
-            filler=filler,
+            filler=None,
             failed=failed,
-            bridge_source="haiku_speculative" if line is not None else "none",
-            bridge_text=line if filler is not None else None,
+            bridge_source="none",
+            bridge_text=None,
             task_id=None,
             injected_ids=injected_ids,
             humour_types=humour_types,
+            humour_clause_indices=list(humour_clauses)[: len(humour_types)],
+            raw_text=mind_text or None,
         )
 
-    def _bridge_played(self, task: asyncio.Task[None] | None):
-        if self._runner.is_current(task) and self._machine.state == "bridge_speaking":
-            self._machine.enter("answer_speaking", self._now())
+
+async def _settle(opening: asyncio.Task[str] | None):
+    """Ends an opening query the reply no longer waits for."""
+    if opening is None:
+        return
+    if not opening.done():
+        opening.cancel()
+    await asyncio.gather(opening, return_exceptions=True)
+
+
+async def _queued(queue: asyncio.Queue[object]) -> AsyncIterator[MindEvent]:
+    """Yields the mind's events from `queue` and raises the error among them."""
+    while True:
+        item = await queue.get()
+        if item is END:
+            return
+        if isinstance(item, BaseException):
+            raise item
+        yield item
+
+
+async def _prepared(turn: TurnRecord) -> TurnRecord:
+    return turn
+
+
+async def _one(text: str) -> AsyncIterator[SpokenClause]:
+    yield SpokenClause(text=text, lane="answer")

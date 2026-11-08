@@ -8,7 +8,7 @@ from tests.brain.fakes import FakeLexicon, FakeTasks
 from tests.fakes import FakeClaudeGateway
 
 
-async def test_close_closes_the_responder_when_the_bridge_raises(
+async def test_close_closes_the_responder_when_the_voice_raises(
     config: JarvisConfig,
     gateway: FakeClaudeGateway,
     memory: MemoryStore,
@@ -16,16 +16,15 @@ async def test_close_closes_the_responder_when_the_bridge_raises(
     bus: EventBus,
 ):
     gateway.script("responder")
-    for _ in range(3):
-        gateway.script("bridge")
+    gateway.script("voice")
     brain = Brain(config, gateway, memory, tasks, None, lambda n: [], bus, lambda: False)
     await brain.start()
 
     async def failing_close():
-        raise RuntimeError("bridge close failed")
+        raise RuntimeError("voice close failed")
 
-    brain.bridge.close = failing_close
-    with pytest.raises(RuntimeError, match="bridge close failed"):
+    brain.voice.close = failing_close
+    with pytest.raises(RuntimeError, match="voice close failed"):
         await brain.close()
     [responder] = [
         session
@@ -62,32 +61,30 @@ async def test_the_shared_lexicon_brings_lexicon_correct_and_the_terms_line(
     assert (terms in prompt.path.read_text()) is (lexicon is not None)
 
 
-async def test_the_narrator_and_the_bridge_connect_with_their_prompts(
-    config, gateway, memory, tasks, bus
-):
-    brain = Brain(config, gateway, memory, tasks, None, None, bus, lambda: False)
+async def test_the_voice_connects_with_its_prompt(config, gateway, memory, tasks, bus):
     gateway.script("responder")
-    gateway.script("bridge")
-    gateway.script("bridge")
+    gateway.script("voice")
+    brain = Brain(config, gateway, memory, tasks, None, None, bus, lambda: False)
     await brain.start()
     await brain.close()
-    lanes = [options for options in gateway.opens if options["role"] == "bridge"]
-    names = sorted(options["system_prompt"].name for options in lanes)
-    assert names == ["bridge.md", "narrator.md"]
-    assert all(session.closed for session in gateway.sessions)
-    run = config.paths.data_dir / "run"
-    assert (run / "prompts" / "narrator.md").read_text().startswith("You are Jarvis.")
+    lanes = [options["role"] for options in gateway.opens]
+    assert lanes.count("voice") == 1
+    voice = next(options for options in gateway.opens if options["role"] == "voice")
+    assert (voice["effort"], voice["thinking"], voice["max_turns"]) == ("low", "disabled", 1)
+    prompt = voice["system_prompt"]
+    assert prompt.name.startswith("voice-")
+    assert "## How I talk now" in prompt.read_text()
 
 
-async def test_the_bridge_reads_its_rendered_prompt(config, gateway, memory, tasks, bus):
+async def test_the_voice_reads_its_rendered_prompt(config, gateway, memory, tasks, bus):
     theo = config.model_copy(
         update={"owner": config.owner.model_copy(update={"name": "Theo"})}
     )
     brain = Brain(theo, gateway, memory, tasks, None, None, bus, lambda: False)
-    gateway.script("bridge")
-    await brain.bridge.start()
-    await brain.bridge.close()
+    gateway.script("voice")
+    await brain.voice.start()
+    await brain.voice.close()
     [options] = gateway.opens
-    assert options["system_prompt"] == config.paths.data_dir / "run" / "prompts" / "bridge.md"
+    assert options["system_prompt"].name.startswith("voice-")
     text = options["system_prompt"].read_text()
-    assert "the moment Theo stops" in text and "{owner}" not in text
+    assert "Theo" in text and "{owner}" not in text

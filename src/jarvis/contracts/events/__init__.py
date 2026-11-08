@@ -4,7 +4,9 @@ from jarvis.contracts.events.event import Event
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.heartbeat_ticked import HeartbeatTicked
 from jarvis.contracts.events.human_state import HumanState
+from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.maintenance_finished import MaintenanceFinished
+from jarvis.contracts.events.name_heard import NameHeard
 from jarvis.contracts.events.partial_transcript import PartialTranscript
 from jarvis.contracts.events.presence_rollup import PresenceRollup
 from jarvis.contracts.events.presence_transition import PresenceTransition
@@ -26,7 +28,9 @@ __all__ = [
     "FinalTranscript",
     "HeartbeatTicked",
     "HumanState",
+    "ListeningChanged",
     "MaintenanceFinished",
+    "NameHeard",
     "PartialTranscript",
     "PresenceRollup",
     "PresenceTransition",

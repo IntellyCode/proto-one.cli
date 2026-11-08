@@ -26,7 +26,6 @@ async def test_write_sends_the_page_and_its_concept_gists_to_sonnet_low(
         "cwd": (run / "sleep_light").absolute(),
         "max_turns": 1,
         "max_budget_usd": config.sleep.gist_budget_usd,
-        "stateless": True,
     }
     assert "{owner}" not in opened["system_prompt"].read_text()
     [message] = gateway.sessions[0].prompts

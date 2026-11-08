@@ -9,7 +9,12 @@ class TurnRecord(BaseModel):
 
     `raw_text` is the Parakeet text before lexicon correction; `corrections` are stored in
     `lexicon_events`. `humour_types` are the responder's tagged humour attempts in an assistant
-    turn, stored in `humour_attempts`.
+    turn, stored in `humour_attempts`; `humour_clause_indices` gives the spoken clause that
+    carries each attempt, in the same order.
+
+    An interrupted assistant turn carries the clause that playback cut: its position
+    `interrupted_clause_index`, counting from zero among the utterance's clauses, and its text
+    `interrupted_clause_text`.
     """
 
     turn_id: str
@@ -21,6 +26,8 @@ class TurnRecord(BaseModel):
     text: str
     was_interrupted: bool = False
     interrupted_at_fraction: float | None
+    interrupted_clause_index: int | None = None
+    interrupted_clause_text: str | None = None
     latency_to_first_audio_ms: float | None
     stt_mean_confidence: float | None
     end_of_turn_mode: EndOfTurnMode | None
@@ -36,3 +43,4 @@ class TurnRecord(BaseModel):
     raw_text: str | None = None
     corrections: list[Correction] = []
     humour_types: list[HumourType] = []
+    humour_clause_indices: list[int] = []

@@ -6,7 +6,7 @@ from jarvis.character.accumulator import Accumulator
 from jarvis.character.character_pass import CharacterPass
 from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.character.drift_lexicon import DriftLexicon
-from jarvis.character.revision_verifier import RevisionVerifier
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_result import EscalationResult
 from tests.character.samples import DAY, add_items, appraisal, bearing, reply, trait
 
@@ -74,7 +74,7 @@ def escalations() -> Escalations:
 def weekly(store, gateway, prompts, core, config, clock, consistency, escalations):
     return CharacterPass(
         store, gateway, prompts, core, escalations,
-        RevisionVerifier(gateway, prompts, config.character.verify_budget_usd),
+        SentenceCheck(gateway, prompts, config.character.verify_budget_usd),
         consistency, DriftLexicon("Denis"), config, clock,
     )
 
@@ -89,7 +89,7 @@ async def all_revisions(store, *trait_ids):
 
 
 async def test_the_worked_example_adopts_a_taste_at_half_strength(
-    weekly, store, gateway, core, config, clock, consistency
+    weekly, store, gateway, core, config, clock, consistency, topics
 ):
     await CharacterSeeder(store, core, config, clock).seed()
     consistency.items = await add_items(store, ["Item one.", "Item two."])
@@ -100,7 +100,7 @@ async def test_the_worked_example_adopts_a_taste_at_half_strength(
         appraisal("A-4", clock.t - 4 * DAY + 60, "C-2", 0.5, bearing(), salience=2),
         appraisal("A-5", clock.t, "C-3", 0.5, bearing(), salience=2),
     ])
-    [candidate_id] = await Accumulator(store, config, clock).run()
+    [candidate_id] = await Accumulator(store, config, clock, topics).run()
     predictions = {"P1": "A", "P2": "A", "P3": "B", "P4": "A"}
     gateway.script("personality", reply(decision(candidate_id, "adopt", T07,
                                                  predictions=predictions)))

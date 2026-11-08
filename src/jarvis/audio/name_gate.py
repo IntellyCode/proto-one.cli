@@ -1,0 +1,131 @@
+from jarvis.config.listen_config import ListenConfig
+from jarvis.contracts.records.correction import Correction
+from jarvis.contracts.records.name_hit import NameHit
+from jarvis.contracts.records.token import Token
+from jarvis.contracts.records.word import Word
+from jarvis.lexicon.lexicon_matcher import LexiconMatcher
+from jarvis.lexicon.phonetic_key import PhoneticKey
+
+SENTENCE_MARKS = ".!?"
+WINDOW = 2
+
+type Span = tuple[str, float, float, float]
+type NameWindow = tuple[int, int]
+
+
+class NameGate:
+    """Finds the owner's name in a partial transcript through the lexicon.
+
+    `match` rebuilds the partial's words from its tokens by their leading spaces and corrects
+    them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
+    two-word window spells it, ignoring case and punctuation, or when a correction replaced a
+    window with it. A hit keeps a window whose every token confidence is at least
+    `name_confidence`; its sentence starts at the first word after a sentence mark or
+    `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
+    `wake_preroll_ms` earlier.
+    """
+
+    def __init__(self, config: ListenConfig, lexicon: LexiconMatcher):
+        self._lexicon = lexicon
+        self._name = PhoneticKey.spelling(config.name)
+        self._confidence = config.name_confidence
+        self._gap_s = config.sentence_gap_ms / 1000.0
+        self._preroll_s = config.wake_preroll_ms / 1000.0
+        self._back_s = config.wake_back_s
+
+    def match(self, tokens: list[Token]) -> NameHit | None:
+        """Returns the first name hit in `tokens`, or None when the name is absent."""
+        spans = _spans(tokens)
+        words = [Word(text=text, start_ts=start, end_ts=end) for text, start, end, _ in spans]
+        corrected, corrections = self._lexicon.correct_words(words)
+        if self._name not in PhoneticKey.windows(corrected, WINDOW):
+            return None
+        for start, size in self._windows(spans, corrections):
+            window = spans[start : start + size]
+            if any(span[3] < self._confidence for span in window):
+                continue
+            return self._hit(spans, start, window)
+        return None
+
+    def _windows(self, spans: list[Span], corrections: list[Correction]) -> list[NameWindow]:
+        found: list[NameWindow] = []
+        for correction in corrections:
+            if PhoneticKey.spelling(correction.term) != self._name:
+                continue
+            first = _index(spans, correction.start_ts, 1)
+            last = _index(spans, correction.end_ts, 2)
+            if first is not None and last is not None:
+                found.append((first, last - first + 1))
+        found += _exact(spans, self._name)
+        return sorted(set(found))
+
+    def _hit(self, spans: list[Span], start: int, window: list[Span]) -> NameHit:
+        sentence_start_ts = self._sentence_start(spans, start)
+        return NameHit(
+            token=" ".join(span[0] for span in window),
+            start_ts=window[0][1],
+            end_ts=window[-1][2],
+            sentence_start_ts=sentence_start_ts,
+            keep_start_ts=sentence_start_ts - self._preroll_s,
+            confidence=min(span[3] for span in window),
+        )
+
+    def _sentence_start(self, spans: list[Span], start: int) -> float:
+        floor = max(spans[0][1], spans[start][1] - self._back_s)
+        sentence_start_ts = spans[start][1]
+        for i in range(start, 0, -1):
+            previous = spans[i - 1]
+            if previous[0].rstrip()[-1:] in SENTENCE_MARKS:
+                break
+            if spans[i][1] - previous[2] >= self._gap_s:
+                break
+            sentence_start_ts = max(previous[1], floor)
+            if sentence_start_ts == floor:
+                break
+        return sentence_start_ts
+
+
+def _exact(spans: list[Span], name: str) -> list[NameWindow]:
+    windows: list[NameWindow] = []
+    for start in range(len(spans)):
+        for size in range(1, WINDOW + 1):
+            window = spans[start : start + size]
+            if len(window) < size:
+                break
+            key = "".join(PhoneticKey.spelling(span[0]) for span in window)
+            if key == name:
+                windows.append((start, size))
+    return windows
+
+
+def _index(spans: list[Span], ts: float, field: int) -> int | None:
+    return next((i for i, span in enumerate(spans) if span[field] == ts), None)
+
+
+def _spans(tokens: list[Token]) -> list[Span]:
+    groups: list[list[Token]] = []
+    for token in tokens:
+        if not token.text.strip():
+            continue
+        if groups and not (token.text.startswith(" ") and _has_letters(token)):
+            groups[-1].append(token)
+        else:
+            groups.append([token])
+    spans: list[Span] = []
+    for group in groups:
+        letters = [token for token in group if _has_letters(token)]
+        if not letters:
+            continue
+        spans.append(
+            (
+                "".join(token.text for token in group).strip(),
+                group[0].start_ts,
+                letters[-1].end_ts,
+                min(token.confidence for token in group),
+            )
+        )
+    return spans
+
+
+def _has_letters(token: Token) -> bool:
+    return any(character.isalnum() for character in token.text)

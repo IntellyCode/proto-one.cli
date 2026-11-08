@@ -34,7 +34,6 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
             "confine": [wiki],
             "tool_cap": tool_cap,
             "max_budget_usd": max_budget_usd,
-            "stateless": True,
         }
     ]
 

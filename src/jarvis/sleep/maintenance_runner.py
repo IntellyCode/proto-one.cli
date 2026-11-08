@@ -12,7 +12,7 @@ from jarvis.bus.subscription import Subscription
 from jarvis.config.sleep_config import SleepConfig
 from jarvis.contracts import ConversationEnded, HeartbeatTicked, TurnRecorded, WorkerEvent
 from jarvis.memory.kv_store import KvStore
-from jarvis.sleep.maintenance_jobs import MaintenanceJobs
+from jarvis.sleep.maintenance_jobs import MaintenanceJobs, _attempt
 
 LONG_KEY = "maintenance.last_long_ts"
 DAILY_KEY = "maintenance.last_daily_date"
@@ -41,7 +41,8 @@ class MaintenanceRunner:
 
     A job that raises is logged and the tier goes on with its next job. The long, daily and
     weekly tiers stamp their run in `kv` under `LONG_KEY`, `DAILY_KEY` and `WEEKLY_KEY` once their
-    jobs return. Local time is the system's.
+    jobs return. While `ready` returns False, `step` runs and stamps nothing and returns
+    `POLL_S`. Local time is the system's.
     """
 
     def __init__(
@@ -52,12 +53,14 @@ class MaintenanceRunner:
         jobs: MaintenanceJobs,
         now: Callable[[], float],
         weekly_at: str,
+        ready: Callable[[], bool],
     ):
         self._config = config
         self._bus = bus
         self._kv = kv
         self._jobs = jobs
         self._now = now
+        self._ready = ready
         day, at = weekly_at.split()
         self._weekly_day = DAYS.index(day)
         self._weekly_at = clock.fromisoformat(at)
@@ -85,13 +88,16 @@ class MaintenanceRunner:
         """Runs the first due tier, or none.
 
         Returns:
-            0 after a tier ran, or the seconds until the next tier falls due, at most `POLL_S`.
+            0 after a tier ran, or `POLL_S` while usage is unavailable, or the seconds until the
+            next tier falls due, at most `POLL_S`.
         """
         async with self._lock:
+            if not self._ready():
+                return POLL_S
             now = self._now()
             if self._end_pending:
                 self._end_pending = False
-                await self._drain_end()
+                await self._jobs.drain_end()
                 return 0.0
             if self._light_pending and now >= self._light_at:
                 self._light_pending = False
@@ -127,20 +133,16 @@ class MaintenanceRunner:
                 due.append(self._light_at)
             return max(0.0, min(POLL_S, min(due) - now))
 
-    async def drain_end(self):
+    async def drain_end(self) -> None:
         """Runs each end job over the conversations its paired query returns."""
         async with self._lock:
-            await self._drain_end()
-
-    async def _drain_end(self):
-        for pending, job in self._jobs.end:
-            for record in await pending():
-                await _attempt("end", job, record.conversation_id)
+            await self._jobs.drain_end()
 
     async def _tier(self, name: str, jobs: list[Callable[[], Awaitable[Any]]]):
         logger.info("Maintenance {} tier starts", name)
         for job in jobs:
-            await _attempt(name, job)
+            qualname = getattr(job, "__qualname__", repr(job))
+            await _attempt(f"Maintenance {name} job {qualname}", job())
 
     async def _long_at(self) -> float:
         last = await self._kv.get(LONG_KEY)
@@ -183,11 +185,3 @@ class MaintenanceRunner:
                 case _:
                     continue
             self._wake.set()
-
-
-async def _attempt(tier: str, job: Callable[..., Awaitable[Any]], *args: str):
-    name = getattr(job, "__qualname__", repr(job))
-    try:
-        await job(*args)
-    except Exception:
-        logger.exception("Maintenance {} job {} failed", tier, name)

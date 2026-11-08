@@ -11,23 +11,23 @@ couple of seconds and shutdown under a second.
 
 The floor: a fresh SDK session's first text delta measures 1075 ms on Haiku, 1478 ms on Sonnet
 and 1993 ms on Opus (perf_prior_art). A line prepared before Denis stops is the only path under
-700 ms; a fresh query starts above that. The bridge lane stays silent every turn, because a
-fresh Haiku query takes 969 to 1816 ms against a 1000 ms take deadline, and at commit `_covers`
-rejects the in-flight prefetch on one divergent word, interrupts it and starts fresh (perf_turn).
-Opus then answers 7.4 to 8.4 s after commit and first audio lands 9 to 12 s after commit
-(perf_turn).
+700 ms; a fresh query starts above that. The bridge lane is gated by Haiku's latency against
+the 1600 ms take deadline: a fresh query takes 969 to 1816 ms, and at commit `_covers` measures
+word-level Levenshtein distance between the prefetched words and the final words against
+`cover_slack`, so a prefetch that finishes inside the deadline carries the line (perf_turn). Opus
+then answers 7.4 to 8.4 s after commit and first audio lands 9 to 12 s after commit (perf_turn).
 
-1. **Coverage rule.** At commit the prefetch covers 132 words against 131 heard, and `_covers`
-   rejects it on that one divergent word, interrupts the in-flight ask and starts a fresh query
-   (perf_turn). The covering prefetch finishes in 1.0 to 1.6 s and carries the first line, so
-   accepting it recovers the whole bridge line, about 1.0 to 1.6 s.
+1. **Coverage rule.** At commit the prefetch holds 132 words against 131 heard, and `_covers`
+   scores the difference as word-level Levenshtein distance inside `cover_slack` (3), capped at a
+   quarter of the words for a floor-taking line, so the prefetch carries the first line. The
+   covering prefetch finishes in 1.0 to 1.6 s (perf_turn).
 2. **The interrupt that returns an empty reply.** The take path interrupts the in-flight ask,
    which drains to a result with zero text deltas in 48 ms and returns an empty floor line
    (perf_turn). The turn then records an empty bridge line and opens in silence. Fixing the
    interrupt keeps the prefetched line in play.
-3. **The deadline against Haiku's floor.** Every fresh take query runs 969 to 1816 ms and
-   exceeds the 1000 ms deadline, so take() ends empty at 1.0 s (perf_turn). Raising the deadline
-   to about 1.6 s lets the fresh query finish and speak at 1.0 to 1.8 s.
+3. **The deadline against Haiku's floor.** A fresh take query runs 969 to 1816 ms, and
+   `take_deadline_s` (1.6) bounds the wait for it, so a query that finishes inside the deadline
+   speaks at 1.0 to 1.8 s (perf_turn).
 4. **Speaking at first token, ahead of the JSON.** The bridge speaks only after the full JSON
    reply parses into a FloorLine (perf_turn). Streaming the text as the tokens arrive shaves the
    tail of the 969 to 1816 ms query.

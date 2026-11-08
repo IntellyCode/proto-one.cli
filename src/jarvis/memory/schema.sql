@@ -55,11 +55,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_vec USING vec0(
   memory_id TEXT PRIMARY KEY, embedding float[768], kind TEXT, status TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text, content='memories', content_rowid='rowid');
 
-CREATE TABLE IF NOT EXISTS links (
-  src_id TEXT NOT NULL, dst_id TEXT NOT NULL, relation TEXT NOT NULL, weight REAL NOT NULL,
-  created_ts REAL NOT NULL, PRIMARY KEY (src_id, dst_id, relation)
-);
-
 CREATE TABLE IF NOT EXISTS principle_revisions (
   rev_id TEXT PRIMARY KEY, principle_id TEXT NOT NULL REFERENCES memories(id),
   version INTEGER NOT NULL,

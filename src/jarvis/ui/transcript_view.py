@@ -19,14 +19,17 @@ class TranscriptView(RichLog):
         super().__init__(wrap=True, markup=False, highlight=False, **kwargs)
         self.printed: list[str] = []
 
-    def add(self, line: str, dim: bool = False):
+    def add(self, line: str | Text, dim: bool = False):
         """Appends `line`, which may span several terminal lines, to the pane and `printed`.
 
-        A `dim` line draws dim whoever said it.
+        A string draws in its speaker's colour, dim for a `dim` line; a `Text` keeps the styles
+        it carries.
         """
-        self.printed.append(line)
-        style = INK_DIM if dim else _style(line)
-        self.write(Text(line, style=style), scroll_end=self.is_vertical_scroll_end)
+        text = line if isinstance(line, Text) else Text(
+            line, style=INK_DIM if dim else _style(line)
+        )
+        self.printed.append(text.plain)
+        self.write(text, scroll_end=self.is_vertical_scroll_end)
 
 
 def _style(line: str) -> str:

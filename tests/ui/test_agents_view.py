@@ -25,12 +25,11 @@ def test_rows_follow_the_session_events():
         REDUCER.apply(state, event, 1.0)
     rows = agent_rows(state)
     assert rows[0] == ("responder", "haiku", "composing", "turn 0", "0.010")
-    assert rows[1][:3] == ("bridge", "—", "ready")
-    assert rows[2] == ("worker K-1", "claude-opus high", "done", "K-1 done", "0.420")
-    assert rows[3][0] == "lessons" and rows[3][3] == "1 lesson"
+    assert rows[1] == ("worker K-1", "claude-opus high", "done", "K-1 done", "0.420")
+    assert rows[2][0] == "lessons" and rows[2][3] == "1 lesson"
     assert latest_task(state)[2:] == ["K-1 done", "Long form.", "source: a.md", "source: b.md"]
 
 
 def test_an_empty_session_lists_the_live_agents_only():
-    assert [row[0] for row in agent_rows(BrainState())] == ["responder", "bridge"]
+    assert [row[0] for row in agent_rows(BrainState())] == ["responder"]
     assert latest_task(BrainState()) == []

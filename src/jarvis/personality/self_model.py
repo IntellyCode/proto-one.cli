@@ -27,7 +27,12 @@ class SelfModel:
         It holds up to 6 principles about style scoped `global`, up to 3 explicit candidates and
         the 10 most recently touched active stances, in that order.
         """
-        rules = await self._memories.by_kind(["preference", "lesson"])
+        flagged = await self._memories.flagged_ids()
+        rules = [
+            memory
+            for memory in await self._memories.by_kind(["preference", "lesson"])
+            if not _excluded(memory, flagged)
+        ]
         principles = [
             memory
             for memory in rules
@@ -41,7 +46,11 @@ class SelfModel:
             if memory.attrs["stage"] == "candidate" and memory.attrs["explicit"]
         ]
         stances = sorted(
-            await self._memories.by_kind(["stance"]),
+            (
+                memory
+                for memory in await self._memories.by_kind(["stance"])
+                if not _excluded(memory, flagged)
+            ),
             key=lambda memory: memory.last_accessed_ts,
             reverse=True,
         )
@@ -57,12 +66,14 @@ class SelfModel:
         Returns:
             The self-model block of the matching rules.
         """
+        flagged = await self._memories.flagged_ids()
         matched = [
             memory
             for memory in await self._memories.by_kind(["preference", "lesson"])
             if memory.attrs["stage"] in ("principle", "candidate")
             and memory.id not in exclude
             and set(memory.attrs["scope_tags"]) & set(tags)
+            and not _excluded(memory, flagged)
         ]
         return self._block(_ranked(matched)[:4])
 
@@ -94,6 +105,13 @@ class SelfModel:
             notes.append(f"violated {violated}x, last {last:%Y-%m-%d}")
         suffix = f" ({', '.join(notes)})" if notes else ""
         return f"- {memory.id}: {memory.text}{suffix}"
+
+
+def _excluded(memory: Memory, flagged: set[str]) -> bool:
+    return bool(memory.attrs.get("flagged")) or (
+        memory.kind == "stance"
+        and bool(set(memory.attrs.get("evidence_refs", [])) & flagged)
+    )
 
 
 def _ranked(rules: list[Memory]) -> list[Memory]:

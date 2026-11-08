@@ -80,26 +80,18 @@ class PortraitPass:
             f"{a.reason}"
             for a in salient
         ]
-        self._cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, _ = await self._gateway.ask_once(
             "personality",
-            "medium",
-            f"portrait-{month}",
-            system_prompt=self._prompts.file("personality_portrait"),
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._max_budget_usd,
-            stateless=True,
+            "Trait revisions and declines this month:\n"
+            f"{chr(10).join(revision_lines) or 'none'}\n\n"
+            "My most salient appraisals this month:\n"
+            f"{chr(10).join(appraisal_lines) or 'none'}",
+            self._prompts.file("personality_portrait"),
+            self._cwd,
+            self._max_budget_usd,
+            effort="medium",
+            job_id=f"portrait-{month}",
         )
-        try:
-            text, _ = await session.text(
-                "Trait revisions and declines this month:\n"
-                f"{chr(10).join(revision_lines) or 'none'}\n\n"
-                "My most salient appraisals this month:\n"
-                f"{chr(10).join(appraisal_lines) or 'none'}"
-            )
-        finally:
-            await session.close()
         draft = JsonReply.parse(text, PortraitDraft)
         proposal = SpeechProposal(
             proposal_id=new_id("Q"),

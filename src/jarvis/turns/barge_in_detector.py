@@ -26,8 +26,8 @@ class BargeInDetector:
             return False
         if self._speech_since is None:
             self._speech_since = ts
-        played = set(_words(clause_text or ""))
-        novel = [word for word in _words(" ".join(partial_words)) if word not in played]
+        played = set(words(clause_text or ""))
+        novel = [word for word in words(" ".join(partial_words)) if word not in played]
         return ts - self._speech_since >= self._min_s and len(novel) >= self._min_words
 
     def reset(self):
@@ -35,5 +35,6 @@ class BargeInDetector:
         self._speech_since = None
 
 
-def _words(text: str) -> list[str]:
+def words(text: str) -> list[str]:
+    """Returns the words of `text`, lowercased, with an apostrophe kept inside a word."""
     return re.findall(r"[\w']+", text.lower())

@@ -6,12 +6,14 @@ from pathlib import Path
 import numpy as np
 
 from jarvis.audio.mic_stream import MicStream
+from jarvis.audio.muted_name_search import MutedNameSearch
 from jarvis.audio.streaming_transcriber import StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.audio.vad_model import VadModel
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
+from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.partial_transcript import PartialTranscript
 from jarvis.contracts.events.speech_started import SpeechStarted
@@ -28,38 +30,52 @@ PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
 class SpeechInput:
     """Microphone capture, voice activity, utterance segmentation and speech-to-text.
 
-    Every microphone block passes the mute gate first: while the user's `set_user_muted(True)`
-    holds, while the half-duplex `set_muted(True)` holds, or while `playing()` returns true with
-    `voice_barge_in` off, the block is dropped and published as a muted `VadFrame`, and the first
-    dropped block abandons an utterance open at that moment. The two mutes are independent flags.
-    Every other block is scored by Silero VAD on the event loop and published as `VadFrame`. A
-    speech start opens an utterance with the pre-roll and publishes `SpeechStarted`; a speech stop
-    publishes `SpeechStopped` and leaves the utterance open, so resumed speech continues the same
-    utterance. The open utterance streams to Parakeet, and each raw partial result is published
-    as `PartialTranscript` with its tokens. `flush()` closes the utterance and publishes its
-    lexicon-corrected `FinalTranscript`. Implements `SpeechInputPort`.
+    Half-duplex gating comes first: while `set_muted(True)` holds, or while `playing()` returns
+    true with `voice_barge_in` off, the block is dropped and published as a muted `VadFrame`, and
+    an utterance open at that moment is abandoned. While `user_muted()` returns true, the block
+    goes to `MutedNameSearch`, which keeps it in the retained window and searches it for the
+    owner's name; the bus sees `VadFrame`s alone until a hit reopens one utterance and publishes
+    `NameHeard`. Every other block is scored by Silero VAD on the event loop and published as
+    `VadFrame`. A speech start opens an utterance with the pre-roll and publishes `SpeechStarted`;
+    a speech stop publishes `SpeechStopped` and leaves the utterance open, so resumed speech
+    continues the same utterance. The open utterance streams to Parakeet, and each partial is
+    published as `PartialTranscript` with its raw text, tokens and lexicon corrections. `flush()`
+    closes the utterance and publishes its lexicon-corrected `FinalTranscript`. Implements
+    `SpeechInputPort`.
     """
 
     def __init__(
         self,
         config: AudioConfig,
+        listen: ListenConfig,
         models_dir: Path,
         bus: EventBus,
         lexicon: LexiconMatcher,
         playing: Callable[[], bool],
+        user_muted: Callable[[], bool],
     ):
         self._config = config
         self._bus = bus
         self._lexicon = lexicon
         self._playing = playing
+        self._user_muted = user_muted
         self._muted = False
-        self._user_muted = False
         self._mic = MicStream(config.input_device, self._on_block)
         self._vad = VadModel()
         self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
-        self._buffer = UtteranceBuffer(config.pre_roll_ms)
+        self._buffer = UtteranceBuffer(config.pre_roll_ms, listen.wake_window_s)
         self._transcriber = StreamingTranscriber(
             models_dir / PARAKEET_DIR, config.stt_chunk_s, config.stt_context
+        )
+        self._search = MutedNameSearch(
+            config,
+            listen,
+            bus,
+            self._buffer,
+            self._transcriber,
+            self._vad,
+            self._hysteresis,
+            lexicon,
         )
 
     async def start(self):
@@ -80,8 +96,16 @@ class SpeechInput:
         self._muted = muted
 
     def set_user_muted(self, muted: bool):
-        """Drops microphone blocks before VAD while the user's mute `muted` is true."""
-        self._user_muted = muted
+        """Resets the wake path as the owner's gate moves to `muted`.
+
+        Closing the gate drops an open utterance and returns the VAD edges to silence; opening
+        it leaves the audio already retained by a name hit in place.
+        """
+        if muted:
+            self.abandon()
+            return
+        self._search.reset()
+        self._hysteresis.reset()
 
     def set_barge_in_mode(self, active: bool):
         """Raises the speech-start threshold to `vad_barge_in` while `active` is true."""
@@ -106,10 +130,11 @@ class SpeechInput:
         return final
 
     def abandon(self):
-        """Drops the current utterance."""
+        """Drops the current utterance and any wake segment in progress."""
         self._transcriber.abandon()
         self._buffer.clear()
         self._hysteresis.reset()
+        self._search.reset()
 
     def _on_block(self, block: np.ndarray, ts: float):
         self._loop.call_soon_threadsafe(self._process, block, ts)
@@ -119,10 +144,13 @@ class SpeechInput:
 
     def _process(self, block: np.ndarray, ts: float):
         rms = float(np.sqrt(np.mean(np.square(block))))
-        if self._user_muted or self._muted or (self._playing() and not self._config.voice_barge_in):
+        if self._muted or (self._playing() and not self._config.voice_barge_in):
             if self._buffer.utterance_id is not None:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))
+            return
+        if self._user_muted() and self._buffer.utterance_id is None:
+            self._search.feed(block, ts, rms)
             return
         self._buffer.push(block, ts)
         prob = self._vad.probability(block)
@@ -143,13 +171,18 @@ class SpeechInput:
 
     def _publish_partial(self, text: str, words: list[Word], tokens: list[Token]):
         if self._buffer.utterance_id is None:
+            if self._user_muted():
+                self._search.hear(tokens)
             return
+        corrected, corrections = self._lexicon.correct_words(words)
         self._bus.publish(
             PartialTranscript(
                 ts=time.time(),
                 utterance_id=self._buffer.utterance_id,
-                text=text,
+                text=corrected,
                 words=words,
                 tokens=tokens,
+                raw_text=text,
+                corrections=corrections,
             )
         )

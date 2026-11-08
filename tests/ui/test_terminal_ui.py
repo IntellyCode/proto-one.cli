@@ -1,5 +1,6 @@
 import asyncio
 import os
+import time
 from functools import partialmethod
 from pathlib import Path
 
@@ -30,11 +31,20 @@ def sources() -> UiSources:
         running=lambda: [],
         spent_today=lambda: 0.25,
         clause=lambda: None,
+        connection_trouble=lambda: False,
     )
 
 
 def tty(monkeypatch: pytest.MonkeyPatch, value: bool):
     monkeypatch.setattr(module.sys.stdout, "isatty", lambda: value)
+
+
+async def started(ui: TerminalUI) -> None:
+    """Returns once the brain view has started."""
+    deadline = time.monotonic() + 10.0
+    while ui._app_run is None or not ui._view.is_running:
+        assert time.monotonic() < deadline, "the brain view did not start"
+        await asyncio.sleep(0)
 
 
 async def test_a_pipe_gets_the_line_ui_with_the_status_line_from_the_sources(monkeypatch):
@@ -79,7 +89,7 @@ async def test_close_runs_once_and_restoration_is_safe_to_repeat(monkeypatch, tm
     before = os.fstat(2).st_ino
     ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
     run = asyncio.create_task(ui.run())
-    await asyncio.sleep(0.5)
+    await started(ui)
     await ui._view.run_action("quit")
     await asyncio.wait_for(run, 2.0)
     await ui.close("Jarvis stopped.")
@@ -96,7 +106,7 @@ async def test_a_cancelled_close_still_restores_fd_2(monkeypatch, tmp_path):
     before = os.fstat(2).st_ino
     ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
     run = asyncio.create_task(ui.run())
-    await asyncio.sleep(0.5)
+    await started(ui)
     closing = asyncio.create_task(ui.close("Jarvis stopped."))
     await asyncio.sleep(0)
     closing.cancel()

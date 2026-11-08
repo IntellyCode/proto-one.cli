@@ -176,6 +176,8 @@ def _memory(state: BrainState, now: float) -> Caption:
 def _ear(state: BrainState, view: TurnView) -> Caption:
     if state.user_muted:
         return "muted", INK_DIM, ["ear · microphone muted", "esc m listens again"]
+    if state.connection_trouble:
+        return "trouble", WARM, ["ear · connection lost", "the next reply retries"]
     if state.turn_state == LISTENING or state.turn_state in HOLDING:
         word = "listening" if state.turn_state == LISTENING else "holding"
         heard = " ".join(state.partials.values())
@@ -195,11 +197,9 @@ def _ear(state: BrainState, view: TurnView) -> Caption:
 def _voice(state: BrainState) -> Caption:
     if state.turn_state in LANE_COLORS:
         word = state.turn_state.removesuffix("_speaking").replace("_", " ")
-        word = f"{word} lane" if word in ("bridge", "answer") else word
         clause = state.clause or ""
         quote = clause if len(clause) <= QUOTE else clause[: QUOTE - 1] + "…"
-        bridge = f'bridge: "{state.bridge_text}"' if state.bridge_text else ""
-        return word, STEEL if word != "bridge lane" else BRASS, [f'voice · "{quote}"', bridge]
+        return word, STEEL, [f'voice · "{quote}"']
     return "quiet", INK_DIM, ["voice · ready", f"last spoke {_clock(state.spoke_ts)}"]
 
 

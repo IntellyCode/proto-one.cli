@@ -3,36 +3,34 @@ import time
 from collections.abc import AsyncIterator, Callable
 
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import Lane, PlaybackCut, SpokenResult
-from jarvis.speech.clause_splitter import ClauseSplitter
+from jarvis.contracts import PlaybackCut, SpokenClause, SpokenResult
 
 
 class TextSpeechOutput:
-    """The speech output port for text mode: each reply is written clause by clause.
+    """The speech output port for text mode: each clause is written as it arrives.
 
-    Clauses close at the same boundaries as in `SpeechOutput`, set by `tts.clause_min_words`
-    and `tts.clause_deadline_ms`, and each one is written as soon as it closes. `stop()` ends
-    writing after the clause last written; a written clause counts as fully played.
+    `say()` writes the clauses of one turn as they arrive. `stop()` ends writing after the clause
+    last written; a written clause counts as fully played.
     """
 
     def __init__(self, write: Callable[[str], None], config: TtsConfig):
         self._write = write
-        self._config = config
         self._stop_event = asyncio.Event()
         self._written: dict[str, list[str]] = {}
         self._last: str | None = None
         self._cuts: dict[str, PlaybackCut] = {}
         self._feeds: set[asyncio.Task[None]] = set()
 
-    async def say(self, chunks: AsyncIterator[str], lane: Lane, utterance_id: str) -> SpokenResult:
-        """Writes the streamed text clause by clause.
+    async def say(
+        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
+    ) -> SpokenResult:
+        """Writes the clauses as they arrive.
 
         Returns once the stream ends or `stop()` has cut the reply. After a stop the remaining
-        chunks are consumed and discarded in the background.
+        clauses are consumed and discarded in the background.
 
         Args:
-            chunks: Text deltas of the reply.
-            lane: The lane of the reply.
+            clauses: The clauses of one turn, in spoken order.
             utterance_id: Identifies the reply in the result and in a cut.
 
         Returns:
@@ -40,7 +38,7 @@ class TextSpeechOutput:
         """
         stop = self._stop_event
         written = self._written[utterance_id] = []
-        feed = asyncio.create_task(self._feed(chunks, utterance_id, written, stop))
+        feed = asyncio.create_task(self._feed(clauses, utterance_id, written, stop))
         self._feeds.add(feed)
         feed.add_done_callback(self._feeds.discard)
         stopped = asyncio.create_task(stop.wait())
@@ -51,11 +49,6 @@ class TextSpeechOutput:
             feed.result()
         cut = self._cuts.pop(utterance_id, None)
         return _result(utterance_id, " ".join(written), stop.is_set(), cut)
-
-    async def play_clip(self, name: str, utterance_id: str) -> SpokenResult:
-        """Writes the clip's phrase and returns it as spoken."""
-        self._write(name)
-        return _result(utterance_id, name, False, None)
 
     def stop(self) -> PlaybackCut | None:
         """Ends every reply in progress after its last written clause.
@@ -72,6 +65,7 @@ class TextSpeechOutput:
             return None
         cut = PlaybackCut(
             utterance_id=self._last,
+            clause_index=len(written) - 1,
             clause_text=written[-1],
             fraction_played=1.0,
             spoken_prefix=" ".join(written),
@@ -90,19 +84,14 @@ class TextSpeechOutput:
 
     async def _feed(
         self,
-        chunks: AsyncIterator[str],
+        clauses: AsyncIterator[SpokenClause],
         utterance_id: str,
         written: list[str],
         stop: asyncio.Event,
     ) -> None:
-        splitter = ClauseSplitter(
-            self._config.clause_min_words, self._config.clause_deadline_ms / 1000
-        )
-        async for delta in chunks:
-            if not stop.is_set():
-                self._emit(utterance_id, written, splitter.feed(delta, time.monotonic()))
-        if not stop.is_set():
-            self._emit(utterance_id, written, splitter.flush())
+        async for clause in clauses:
+            if not stop.is_set() and (text := clause.text.strip()):
+                self._emit(utterance_id, written, [text])
 
     def _emit(self, utterance_id: str, written: list[str], clauses: list[str]) -> None:
         for clause in clauses:

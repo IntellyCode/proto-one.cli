@@ -22,7 +22,7 @@ async def context() -> str:
 
 ROLES = {
     "responder": (
-        "opus",
+        "sonnet",
         "medium",
         dict(
             cwd=RUN / "responder",
@@ -35,11 +35,6 @@ ROLES = {
             auto_compact=False,
         ),
     ),
-    "bridge": (
-        "haiku",
-        "low",
-        dict(cwd=RUN / "bridge", max_turns=1, partial=True, thinking="disabled", stateless=True),
-    ),
     "worker": (
         "opus",
         "medium",
@@ -50,23 +45,22 @@ ROLES = {
             confine=[WIKI],
             tool_cap=30,
             max_budget_usd=1.5,
-            stateless=True,
         ),
     ),
     "escalation": (
         "opus",
         "high",
-        dict(cwd=RUN / "escalation", max_turns=1, max_budget_usd=1.0, stateless=True),
+        dict(cwd=RUN / "escalation", max_turns=1, max_budget_usd=1.0),
     ),
     "sleep_agent": (
         "sonnet",
         "medium",
-        dict(cwd=RUN / "sleep", max_turns=1, max_budget_usd=0.30, stateless=True),
+        dict(cwd=RUN / "sleep", max_turns=1, max_budget_usd=0.30),
     ),
     "lessons": (
         "sonnet",
         "low",
-        dict(cwd=RUN / "lessons", max_turns=1, max_budget_usd=0.10, stateless=True),
+        dict(cwd=RUN / "lessons", max_turns=1, max_budget_usd=0.10),
     ),
     "heartbeat": (
         "sonnet",
@@ -78,7 +72,6 @@ ROLES = {
             confine=[WIKI],
             tool_cap=4,
             max_budget_usd=0.05,
-            stateless=True,
         ),
     ),
 }
@@ -149,7 +142,6 @@ async def test_prompt_context_becomes_additional_context():
         ("responder", "adaptive", {"type": "adaptive", "display": "summarized"}),
         ("responder", "disabled", {"type": "disabled"}),
         ("escalation", "adaptive", {"type": "adaptive"}),
-        ("bridge", "disabled", {"type": "disabled"}),
     ],
 )
 def test_only_the_mind_role_streams_summarized_thinking(role, thinking, expected):

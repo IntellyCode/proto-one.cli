@@ -26,7 +26,8 @@ class DailyPass:
 
     For each previous local day after `kv[DAY_KEY]`, one Sonnet query at effort medium (role
     `sleep_agent`, no tools, `max_turns=1`, a cap of `sleep.daily_budget_usd`, `sleep_daily.md`)
-    reads the session episodes of yesterday and the memories written that day. Its summary
+    reads the session episodes of yesterday and the memories written that day, leaving out
+    flagged memories and a stance that cites one. Its summary
     becomes an `episode` with `attrs.day` and `attrs.episode_ids` citing the session episodes;
     when the day's summed
     importance, on the 1 to 10 scale, exceeds `reflection_threshold`, its reflection becomes a
@@ -63,9 +64,7 @@ class DailyPass:
 
     async def run(self):
         """Runs the daily pass for yesterday."""
-        if not (
-            await self._gateway.allows("sleep_agent") and await self._gateway.allows("verifier")
-        ):
+        if not await self._gateway.allows("sleep_agent", "verifier"):
             logger.info("Daily pass held by the budget")
             return
         store = self._store
@@ -95,10 +94,11 @@ class DailyPass:
     async def _summaries(self, day: date) -> list[MemoryOp]:
         start = datetime.combine(day, clock.min, self._zone).timestamp()
         end = start + 86_400.0
+        flagged = await self._store.memories.flagged_ids()
         memories = [
             memory
             for memory in await self._store.memories.by_kind(DAY_KINDS)
-            if start <= memory.created_ts < end
+            if start <= memory.created_ts < end and not _excluded(memory, flagged)
         ]
         episodes = [
             memory
@@ -149,22 +149,15 @@ class DailyPass:
 
     async def _ask(self, message: str) -> DaySummaryDraft:
         system_prompt = self._prompts.file("sleep_daily")
-        cwd = system_prompt.parents[1] / "sleep"
-        cwd.mkdir(parents=True, exist_ok=True)
-        session = await self._gateway.open(
+        text, _ = await self._gateway.ask_once(
             "sleep_agent",
-            "medium",
-            "daily",
-            system_prompt=system_prompt,
-            cwd=cwd,
-            max_turns=1,
-            max_budget_usd=self._config.sleep.daily_budget_usd,
-            stateless=True,
+            message,
+            system_prompt,
+            system_prompt.parents[1] / "sleep",
+            self._config.sleep.daily_budget_usd,
+            effort="medium",
+            job_id="daily",
         )
-        try:
-            text, _ = await session.text(message)
-        finally:
-            await session.close()
         return JsonReply.parse(text, DaySummaryDraft)
 
     def _decayed(self, episodes: list[Memory], now: float) -> list[MemoryOp]:
@@ -186,6 +179,13 @@ class DailyPass:
             * episode.importance
             < DECAY_FLOOR
         ]
+
+
+def _excluded(memory: Memory, flagged: set[str]) -> bool:
+    return bool(memory.attrs.get("flagged")) or (
+        memory.kind == "stance"
+        and bool(set(memory.attrs.get("evidence_refs", [])) & flagged)
+    )
 
 
 def _cleared(gist: Memory) -> MemoryOp:

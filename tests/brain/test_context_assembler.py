@@ -130,9 +130,12 @@ async def test_turn_context_emits_every_section_in_order(config, memory, tasks):
         )
     )
     context = await answer(assembler(config, memory, tasks, FakeFaces(HUMAN_STATE)), current, set())
-    assert context.text.startswith("<jarvis-context>\n[time] Now: ")
+    assert context.text.startswith(
+        "<jarvis-context>\n[spoken] What you said aloud, as the voice spoke it:"
+    )
     assert context.text.endswith("\n</jarvis-context>")
     assert tags(context.text) == [
+        "spoken",
         "time",
         "perception",
         "tasks",
@@ -152,7 +155,7 @@ async def test_turn_context_emits_every_section_in_order(config, memory, tasks):
     ) in context.text
     assert "[delivered] The worker found two urns." in context.text
     assert (
-        '[note] Your previous reply was interrupted; Denis heard: "The worker found two urns."'
+        '[note] Your previous answer was interrupted; Denis heard: "The worker found two urns."'
         in context.text
     )
     assert f"[memories] {RECALL_HEADER}\n- {fact} | fact | " in context.text
@@ -170,6 +173,107 @@ async def test_tasks_read_nothing_running_and_empty_sections_are_omitted(config,
     assert tags(context.text) == ["time", "tasks"]
     assert "[tasks] nothing running" in context.text
     assert context.injected_ids == []
+
+
+async def test_an_old_episode_saying_still_open_renders_its_finished_tasks_live(
+    config, memory, tasks
+):
+    now = time.time()
+    [episode] = await memory.memories.apply(
+        [
+            memory_op(
+                "episode",
+                "Two research tasks are still open.",
+                conversation_id="C-old",
+                t_start=now - 9_000.0,
+                t_end=now - 8_000.0,
+                task_ids=["K-done", "K-cancelled"],
+            )
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    await memory.tasks.upsert(
+        WORKER_TASK_RECORD.model_copy(
+            update={
+                "task_id": "K-done",
+                "conversation_id": "C-old",
+                "question": "How do the two ambiguity models differ?",
+                "status": "done",
+                "created_ts": now - 9_500.0,
+                "started_ts": now - 9_400.0,
+                "finished_ts": now - 7_000.0,
+            }
+        )
+    )
+    await memory.tasks.upsert(
+        WORKER_TASK_RECORD.model_copy(
+            update={
+                "task_id": "K-cancelled",
+                "conversation_id": "C-old",
+                "question": "Can ambiguity aversion explain the premium?",
+                "status": "cancelled",
+                "created_ts": now - 9_600.0,
+                "started_ts": now - 9_500.0,
+                "finished_ts": now - 7_500.0,
+            }
+        )
+    )
+    current = turn(
+        "T-1", "C-new", now - 5.0, "How do the two ambiguity models differ?", speaker="user"
+    )
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert episode in block.injected_ids
+    assert "still open" in block.text
+    assert "answer delivered: How do the two ambiguity models differ?" in block.text
+    assert "cancelled: Can ambiguity aversion explain the premium?" in block.text
+    assert block.text.index("[finished]") < block.text.index("[memories]")
+
+
+async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
+    config, memory, tasks
+):
+    now = time.time()
+    [episode] = await memory.memories.apply(
+        [
+            memory_op(
+                "episode",
+                "Jarvis started a lookup of the last train.",
+                conversation_id="C-old",
+                task_ids=["K-run"],
+            )
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    await tasks.submit(
+        TASK_REQUEST.model_copy(
+            update={
+                "task_id": "K-run",
+                "conversation_id": "C-old",
+                "question": "When does the last train leave?",
+                "created_ts": now - 60.0,
+            }
+        )
+    )
+    current = turn("T-1", "C-new", now, "When does the last train leave?", speaker="user")
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert episode in block.injected_ids
+    assert "[tasks] K-run | queued |" in block.text
+    assert "finished" not in tags(block.text)
+
+
+async def test_a_recalled_episode_without_tasks_adds_no_finished_line(config, memory, tasks):
+    now = time.time()
+    [episode] = await memory.memories.apply(
+        [memory_op("episode", "Denis asked about the weather.", conversation_id="C-old")],
+        "sleep_agent",
+        "S-1",
+    )
+    current = turn("T-1", "C-new", now, "What is the weather?", speaker="user")
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert episode in block.injected_ids
+    assert "finished" not in tags(block.text)
 
 
 async def test_session_ids_stay_out_of_the_principles(config, memory, tasks):
@@ -279,13 +383,14 @@ async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
     text = prompt.path.read_text()
     core = context._personality.core
     constitution = core.sections(CONSTITUTION)
-    assert text.startswith(constitution + "\n\n## How you speak\n")
+    assert text.startswith(constitution + "\n\n# Glossary\n")
+    assert "\n\n## How you think\n" in text
     assert all(f"## {title}\n{core.section(title)}" in constitution for title in CONSTITUTION)
     assert "## Temperament" not in text
     order = [
-        "## How you speak",
+        "## How you think",
         "## Who I am now\n- TR-1 (seed): I am curious about mechanisms.\nTraits describe me; ",
-        "## My body\nI think with Claude Opus, at medium effort.",
+        "## My body\nI think here, on this computer, at high effort.",
         "## Where I live\nThe folder I was given holds two research wikis on economic ambiguity "
         "and political risk: AmbiguityWiki, PoliticalRiskWiki.",
         f"## Your self-model\n- {principle}: Stop when the content is done.",
@@ -372,9 +477,9 @@ async def test_session_prompt_names_the_configured_owner(config, memory, tasks):
     await memory.personality.upsert_traits([trait("TR-1", "habit", "I keep it short.", 0.6)])
     prompt = await assembler(theo, memory, tasks).session_prompt("responder-3", None, [])
     text = prompt.path.read_text()
-    assert "You are Jarvis, talking with Theo." in text
+    assert "Theo" in text
     assert "Theo's principles below describe what Theo wants and come first." in text
-    assert "Denis" not in text.split("## How you speak", 1)[1]
+    assert "Denis" not in text.split("## How you think", 1)[1]
 
 
 async def test_task_context_carries_contract_voice_principles_time_and_conversation(
@@ -518,7 +623,172 @@ async def test_the_body_follows_the_config(config, memory, tasks):
     changed = config.model_copy(update={"tts": tts})
     text = (await assembler(changed, memory, tasks).session_prompt("r-3", None, [])).path
     body = text.read_text().split("## My body\n", 1)[1].split("\n\n", 1)[0]
-    for name in ("Claude Opus", "Claude Haiku", "Parakeet", "Pocket TTS voice alba"):
+    for name in ("Parakeet", "Pocket TTS voice alba"):
         assert name in body
+    for name in ("Claude", "Opus", "Sonnet", "Haiku"):
+        assert name not in body
     assert "stuart_bell" not in body
     assert "The camera is off." in body
+
+
+async def test_a_turn_embeds_once_for_recall_and_once_for_gists(config, memory, tasks):
+    now = time.time()
+    current = await seed_conversation(memory, now)
+    await memory.memories.apply(
+        [memory_op("fact", "Ellsberg used two urns in the experiment.")], "sleep_agent", "S-1"
+    )
+    await add_gist(
+        memory, current.text, "Ellsberg's paradox", "AmbiguityWiki/ellsberg.md", "Two urns."
+    )
+    context = assembler(config, memory, tasks, floor=0.0)
+    calls = []
+    embedder = memory.embedder
+    query, documents = embedder.query, embedder.documents
+
+    async def counted_query(text):
+        calls.append("query")
+        return await query(text)
+
+    async def counted_documents(texts):
+        calls.append("documents")
+        return await documents(texts)
+
+    embedder.query, embedder.documents = counted_query, counted_documents
+    await answer(context, current, set())
+    assert calls == ["query", "query"]
+
+
+BANNED = re.compile(
+    r"\b(narrator|mouth|haiku|opus|sonnet|bridge|floor line|opener|voice model)\b",
+    re.IGNORECASE,
+)
+RECORD = "What you said aloud, as the voice spoke it: "
+CORRECTION = "If the voice changed your meaning, say so and correct it in your reply."
+
+
+def with_voice(config: JarvisConfig, **updates) -> JarvisConfig:
+    """Returns `config` with its voice section updated."""
+    return config.model_copy(update={"voice": config.voice.model_copy(update=updates)})
+
+
+async def previous_turn(
+    memory: MemoryStore,
+    now: float,
+    text: str,
+    bridge_text: str | None = None,
+    turn_id: str = "T-a",
+):
+    """Stores the previous assistant turn and returns the current user turn."""
+    await memory.conversations.open("C-1", now - 600)
+    await memory.turns.append(
+        turn(
+            turn_id,
+            "C-1",
+            now - 20,
+            text,
+            speaker="assistant",
+            bridge_text=bridge_text,
+            was_interrupted=False,
+        )
+    )
+    current = turn("T-b", "C-1", now - 5, "And then?", speaker="user")
+    await memory.turns.append(current)
+    return current
+
+
+async def test_the_spoken_record_opens_the_turn_in_spoken_order(config, memory, tasks):
+    now = time.time()
+    current = await previous_turn(
+        memory,
+        now,
+        "Hm, whether the kink carries it. The urn holds more.",
+        bridge_text="Right, two urns.",
+    )
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert block.text.startswith(f"<jarvis-context>\n[spoken] {RECORD}")
+    assert (
+        f"[spoken] {RECORD}Right, two urns. Hm, whether the kink carries it. "
+        "The urn holds more. Then the owner said: And then? " + CORRECTION in block.text
+    )
+
+
+async def test_a_barge_in_records_only_the_fraction_the_voice_played(config, memory, tasks):
+    now = time.time()
+    current = await previous_turn(memory, now, "The urn holds", bridge_text="Right,")
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert "Right, The urn holds Then the owner said" in block.text
+    assert "a wide margin" not in block.text
+
+
+async def test_a_rejected_aside_is_left_out_of_the_record(config, memory, tasks):
+    now = time.time()
+    current = await previous_turn(memory, now, "The urn holds more.", bridge_text="Right,")
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert "whether the kink carries it" not in block.text
+    assert "Right, The urn holds more. Then the owner said" in block.text
+
+
+async def test_a_social_turn_is_recorded_as_the_voice_spoke_it(config, memory, tasks):
+    now = time.time()
+    current = await previous_turn(memory, now, "Hello, Denis.")
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert f"{RECORD}Hello, Denis. Then the owner said" in block.text
+
+
+async def test_a_connection_line_is_recorded_as_spoken(config, memory, tasks):
+    now = time.time()
+    current = await previous_turn(
+        memory, now, "The urn holds more. The connection dropped, Denis."
+    )
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert "The connection dropped, Denis. Then the owner said" in block.text
+
+
+async def test_the_first_turn_has_no_spoken_record(config, memory, tasks):
+    now = time.time()
+    await memory.conversations.open("C-1", now - 60)
+    current = turn("T-1", "C-1", now - 5, "How are you?", speaker="user")
+    await memory.turns.append(current)
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert "spoken" not in tags(block.text)
+
+
+async def test_the_spoken_record_aggregates_every_turn_oldest_first(config, memory, tasks):
+    now = time.time()
+    await memory.conversations.open("C-1", now - 600)
+    for index, text in enumerate(
+        ("First old sentence.", "Second old sentence.", "Third new sentence."), start=1
+    ):
+        await memory.turns.append(
+            turn(
+                f"T-a{index}",
+                "C-1",
+                now - 40 + index,
+                text,
+                speaker="assistant",
+                bridge_text=None,
+                was_interrupted=False,
+            )
+        )
+    current = turn("T-b", "C-1", now - 5, "And then?", speaker="user")
+    await memory.turns.append(current)
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert (
+        f"{RECORD}First old sentence. Second old sentence. Third new sentence. "
+        "Then the owner said" in block.text
+    )
+
+
+async def test_the_spoken_record_flag_turns_the_record_off(config, memory, tasks):
+    now = time.time()
+    current = await previous_turn(memory, now, "The urn holds more.")
+    off = with_voice(config, spoken_record_enabled=False)
+    block = await answer(assembler(off, memory, tasks), current, set())
+    assert "spoken" not in tags(block.text)
+
+
+async def test_no_rendered_turn_context_uses_a_banned_term(config, memory, tasks):
+    now = time.time()
+    current = await seed_conversation(memory, now)
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert BANNED.findall(block.text) == []

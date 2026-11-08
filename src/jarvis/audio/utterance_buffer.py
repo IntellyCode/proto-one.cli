@@ -1,23 +1,23 @@
-import math
 from collections import deque
 
 import numpy as np
 
-from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
+from jarvis.audio.mic_stream import SAMPLE_RATE
 
 
 class UtteranceBuffer:
-    """A pre-roll ring of the latest blocks plus the audio of the open utterance at 16 kHz.
+    """A timestamped ring of the latest audio plus the audio of the open utterance at 16 kHz.
 
-    `begin` opens an utterance that starts with the last `pre_roll_ms` of audio; `start_ts` is the
-    wall-clock time of its first sample.
+    `push` appends a block whose first sample is at `ts` and drops blocks whose end lies more
+    than `window_s` behind the newest block. `slice(start_s)` returns the retained audio from
+    `start_s` on. `begin` opens an utterance that starts with the last `pre_roll_ms` of audio;
+    `start_ts` is the wall-clock time of its first sample.
     """
 
-    def __init__(self, pre_roll_ms: int):
+    def __init__(self, pre_roll_ms: int, window_s: float):
         self._pre_roll_samples = pre_roll_ms * SAMPLE_RATE // 1000
-        self._ring: deque[tuple[np.ndarray, float]] = deque(
-            maxlen=math.ceil(self._pre_roll_samples / BLOCK_SIZE)
-        )
+        self._window_s = window_s
+        self._ring: deque[tuple[np.ndarray, float]] = deque()
         self._blocks: list[np.ndarray] = []
         self.utterance_id: str | None = None
         self.start_ts = 0.0
@@ -25,6 +25,12 @@ class UtteranceBuffer:
     def push(self, block: np.ndarray, ts: float):
         """Appends `block`, whose first sample is at `ts`, to the ring and the open utterance."""
         self._ring.append((block, ts))
+        horizon = ts + len(block) / SAMPLE_RATE - self._window_s
+        while self._ring:
+            first, first_ts = self._ring[0]
+            if first_ts + len(first) / SAMPLE_RATE > horizon:
+                break
+            self._ring.popleft()
         if self.utterance_id is not None:
             self._blocks.append(block)
 
@@ -35,6 +41,23 @@ class UtteranceBuffer:
         self.start_ts = last_ts + (len(last_block) - len(pre_roll)) / SAMPLE_RATE
         self._blocks = [pre_roll]
         self.utterance_id = utterance_id
+
+    def reopen(self, utterance_id: str, audio: np.ndarray, start_ts: float):
+        """Opens utterance `utterance_id` with `audio`, whose first sample is at `start_ts`."""
+        self._blocks = [audio]
+        self.utterance_id = utterance_id
+        self.start_ts = start_ts
+
+    def slice(self, start_s: float) -> np.ndarray:
+        """Returns the retained audio from `start_s` on as float32 samples."""
+        parts = [
+            block[max(0, round((start_s - ts) * SAMPLE_RATE)) :]
+            for block, ts in self._ring
+            if ts + len(block) / SAMPLE_RATE > start_s
+        ]
+        if not parts:
+            return np.zeros(0, dtype=np.float32)
+        return np.concatenate(parts)
 
     def audio(self, seconds: float | None = None) -> np.ndarray:
         """Returns the open utterance, or its last `seconds`, as float32 samples."""

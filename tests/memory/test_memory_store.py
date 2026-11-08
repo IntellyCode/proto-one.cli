@@ -35,11 +35,8 @@ async def store(config: JarvisConfig, tmp_path: Path):
 
 async def lessons_pass(store: MemoryStore, fail: bool):
     async with store.pass_scope("C-1", marker="captured") as scope:
-        [observation_id] = await scope.apply(
-            [add("lesson", "Denis said: be brief")], "lessons", "C-1"
-        )
+        await scope.apply([add("lesson", "Denis said: be brief")], "lessons", "C-1")
         [rule_id] = await scope.apply([add("lesson", "Be brief.")], "lessons", "C-1")
-        await scope.link(observation_id, rule_id, "supports", 1.0)
         await scope.append_revision(
             PRINCIPLE_REVISION.model_copy(update={"principle_id": rule_id})
         )
@@ -50,7 +47,7 @@ async def lessons_pass(store: MemoryStore, fail: bool):
 
 async def table_counts(store: MemoryStore) -> dict[str, int]:
     def counts(connection) -> dict[str, int]:
-        tables = ["memories", "memory_vec", "memory_fts", "links", "principle_revisions"]
+        tables = ["memories", "memory_vec", "memory_fts", "principle_revisions"]
         return {
             table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in tables
@@ -59,8 +56,8 @@ async def table_counts(store: MemoryStore) -> dict[str, int]:
     return await store.database.run(counts)
 
 
-EMPTY = {"memories": 0, "memory_vec": 0, "memory_fts": 0, "links": 0, "principle_revisions": 0}
-ONE_PASS = {"memories": 2, "memory_vec": 2, "memory_fts": 2, "links": 1, "principle_revisions": 1}
+EMPTY = {"memories": 0, "memory_vec": 0, "memory_fts": 0, "principle_revisions": 0}
+ONE_PASS = {"memories": 2, "memory_vec": 2, "memory_fts": 2, "principle_revisions": 1}
 
 
 async def test_pass_scope_commits_writes_and_marker_together(store: MemoryStore):

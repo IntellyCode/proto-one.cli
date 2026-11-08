@@ -10,6 +10,7 @@ from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
 from jarvis.memory.task_store import TaskStore
 from jarvis.sdk.claude_gateway import ClaudeGateway
+from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -48,7 +49,8 @@ class WorkerPool:
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
         """Queues `request` and returns its task record.
 
-        A worker role at its daily cap yields a failed record with the error
+        A task submitted while usage is spent yields a failed record with the error
+        `usage paused`. A worker role at its daily cap yields a failed record with the error
         `daily worker budget reached`.
         """
         record = WorkerTaskRecord(
@@ -63,6 +65,9 @@ class WorkerPool:
             error=None,
             injected_ids=[],
         )
+        if not self._gateway.available:
+            logger.info("Refused task {}: usage paused", request.task_id)
+            return record.model_copy(update={"status": "failed", "error": "usage paused"})
         if not await self._gateway.allows("worker"):
             logger.info("Refused task {}: daily worker budget reached", request.task_id)
             return record.model_copy(
@@ -127,6 +132,14 @@ class WorkerPool:
                 answer=stored.detail.removeprefix(f"{record.detail}\n\n"),
                 cost_usd=stored.cost_usd,
             )
+        if not self._gateway.available:
+            error = "usage paused"
+            await self._tasks.upsert(
+                record.model_copy(
+                    update={"status": "failed", "finished_ts": time.time(), "error": error}
+                )
+            )
+            raise RuntimeError(error)
         if not await self._gateway.allows("escalation"):
             error = "daily escalation budget reached"
             await self._tasks.upsert(
@@ -176,6 +189,11 @@ class WorkerPool:
         except asyncio.CancelledError:
             await self._change(record, status="cancelled", finished_ts=time.time())
             raise
+        except UsagePausedError:
+            logger.info("Task {} failed: usage paused", record.task_id)
+            await self._change(
+                record, status="failed", finished_ts=time.time(), error="usage paused"
+            )
         except Exception as error:
             logger.exception("Task {} failed", record.task_id)
             await self._change(

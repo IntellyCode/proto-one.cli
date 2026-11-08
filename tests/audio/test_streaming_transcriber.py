@@ -176,7 +176,7 @@ def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(
     assert partials.empty()
 
 
-def test_stop_returns_within_the_timeout_while_the_worker_is_blocked(
+def test_stop_gives_up_on_a_blocked_worker_after_the_timeout(
     transcriber, model, monkeypatch
 ):
     assert transcriber._thread.daemon
@@ -191,7 +191,7 @@ def test_stop_returns_within_the_timeout_while_the_worker_is_blocked(
     transcriber.stop()
     elapsed = time.perf_counter() - started
     logger.remove(sink)
-    assert elapsed < 0.5
+    assert elapsed >= streaming_transcriber.STOP_TIMEOUT_S
     assert transcriber._thread.is_alive()
     assert len(warnings) == 1
     model.gate.set()

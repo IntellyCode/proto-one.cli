@@ -1,7 +1,8 @@
-import re
 from typing import Literal
 
 from jarvis.config.turns_config import TurnsConfig
+from jarvis.config.words_config import WordsConfig
+from jarvis.turns.barge_in_detector import words
 
 
 class BackchannelGuard:
@@ -9,15 +10,15 @@ class BackchannelGuard:
 
     The speech runs from its first onset; a later start before the verdict continues it. It is
     `speech` once it has run `backchannel_ms` without stopping, or once a word outside
-    `backchannel_words` is heard. Stopped within `backchannel_ms`, with every word heard in
-    `backchannel_words`, it is a `backchannel` once `backchannel_settle_ms` have passed since the
-    stop, which leaves time for the transcript of its last words.
+    `words.acknowledgment` is heard. Stopped within `backchannel_ms`, with every word heard in
+    `words.acknowledgment`, it is a `backchannel` once `backchannel_settle_ms` have passed since
+    the stop, which leaves time for the transcript of its last words.
     """
 
-    def __init__(self, config: TurnsConfig):
+    def __init__(self, config: TurnsConfig, words: WordsConfig):
         self._max_s = config.backchannel_ms / 1000
         self._settle_s = config.backchannel_settle_ms / 1000
-        self._words = frozenset(config.backchannel_words)
+        self._words = frozenset(words.acknowledgment)
         self.onset_ts: float | None = None
         self.offset_ts: float | None = None
         self._heard: list[str] = []
@@ -39,7 +40,7 @@ class BackchannelGuard:
 
     def hear(self, text: str):
         """Keeps the words of the latest partial transcript of the speech."""
-        self._heard = re.findall(r"[\w']+", text.lower())
+        self._heard = words(text)
 
     def verdict(self, now: float) -> Literal["backchannel", "speech"] | None:
         """Returns the verdict at `now`, or None while it is open."""

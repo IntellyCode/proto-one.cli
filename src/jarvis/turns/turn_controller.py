@@ -7,11 +7,10 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
-from jarvis.config.bridge_config import BridgeConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.turns_config import TurnsConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.contracts import (
-    BridgePort,
     Event,
     FaceSourcePort,
     PartialTranscript,
@@ -34,7 +33,6 @@ from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.backchannel_guard import BackchannelGuard
-from jarvis.turns.bridge_feed import BridgeFeed
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
@@ -60,9 +58,8 @@ class TurnController:
     the only caller of the speech output's `say()` and `stop()`. The utterance tracker opens and
     decides each pause, the commit sequence answers committed and typed turns, the interruption
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
-    speech, retried on every idle tick. Every partial heard while the user speaks or pauses goes
-    to the bridge feed, and so does the latest one again when a pause opens; the pause
-    recorder's resume window is the policy's. A speech start
+    speech, retried on every idle tick. The pause recorder's resume window is the policy's. A
+    speech start
     while nothing plays in a speaking state,
     as while the mind thinks, waits for the backchannel guard: a backchannel leaves the turn with
     Jarvis and drops its utterance, and any other speech is a voice barge-in from its onset, or
@@ -73,7 +70,7 @@ class TurnController:
     def __init__(
         self,
         config: TurnsConfig,
-        bridge_config: BridgeConfig,
+        words: WordsConfig,
         audio_config: AudioConfig,
         heartbeat_config: HeartbeatConfig,
         bus: EventBus,
@@ -81,7 +78,6 @@ class TurnController:
         speech_out: SpeechOutputPort,
         faces: FaceSourcePort | None,
         responder: ResponderPort,
-        bridge: BridgePort | None,
         turns: TurnLog,
         pauses: PauseLog,
         proposals: ProposalStore,
@@ -98,31 +94,25 @@ class TurnController:
         self._bus = bus
         self._speech_in = speech_in
         self._speech_out = speech_out
-        self._guard = BackchannelGuard(config)
+        self._guard = BackchannelGuard(config, words)
         self._extractor = features
         self._now = now
         self._sleep = sleep
         self._lock = asyncio.Lock()
-        bridge = bridge if bridge_config.enabled else None
         channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
         self._machine = TurnStateMachine(bus, now(), self._duplex.clear)
-        self._runner = ReplyRunner(self._machine, speech_out, responder, bridge, now)
+        self._runner = ReplyRunner(self._machine, speech_out, responder, now)
         self._recorder = TurnRecorder(turns, bus, clock, channel, now)
         self._pause = PauseRecorder(
             config, speech_in, pauses, clock, audio_store, policy.resume_window_ms
         )
         self._judge = PauseJudge(config, speech_in, smart_turn, features, policy, self._pause)
-        self._feed = (
-            BridgeFeed(bridge_config, bridge, faces, self._recorder) if bridge is not None else None
-        )
-        self._partial: PartialTranscript | None = None
         self._replies = CommitSequence(
             self._machine,
             self._runner,
             self._recorder,
             self._pause,
-            self._feed,
             speech_in,
             speech_out,
             responder,
@@ -172,7 +162,7 @@ class TurnController:
             subscription.close()
 
     async def submit_text(self, text: str):
-        """Answers a typed line: writes a text user turn and starts the reply without a bridge.
+        """Answers a typed line: writes a text user turn and starts the reply.
 
         A reply in progress is stopped first, as by a key barge-in.
         """
@@ -196,7 +186,6 @@ class TurnController:
             logger.info("Utterance dropped in {}", state)
             self._speech_in.abandon()
             self._guard.clear()
-            self._partial = None
             self._machine.enter("idle", self._now())
 
     async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome:
@@ -267,18 +256,14 @@ class TurnController:
 
     def _on_partial(self, event: PartialTranscript, now: float):
         if self._guard.pending:
-            self._guard.hear(event.text)
-        words = event.text.split()
+            self._guard.hear(event.raw_text)
         state = self._machine.state
         if state in SPEAKING:
-            self._duplex.hear(words)
+            self._duplex.hear(event.raw_text.split())
             return
         if state == "idle":
             return
-        self._utterance.heard(event.tokens)
-        self._partial = event
-        if self._feed is not None:
-            self._feed.offer(event, now, state in PAUSED)
+        self._utterance.heard(event.tokens, event.text)
 
     async def _tick_loop(self):
         while True:
@@ -291,11 +276,7 @@ class TurnController:
         await self._settle_guard(now)
         self._duplex.update(now)
         self._queue.expire(now)
-        speaking = self._machine.state == "user_speaking"
         self._utterance.open_pause(now)
-        opened = speaking and self._machine.state == "user_paused"
-        if opened and self._feed is not None and self._partial is not None:
-            self._feed.offer(self._partial, now, True)
         if self._machine.state in PAUSED:
             await self._utterance.decide(now)
         elif self._machine.state == "idle":

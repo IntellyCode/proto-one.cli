@@ -154,6 +154,7 @@ async def test_remember_marks_the_current_turn_with_its_exact_words(
         "quote": "Remember that I liked both answers, okay?",
         "turn_id": "T-4",
         "conversation_id": "C-1",
+        "source": "owner",
     }
     assert (note.importance, note.confidence, note.source_turn_ids) == (0.9, 1.0, ["T-4"])
     [(author, run_id, vectors)] = applied

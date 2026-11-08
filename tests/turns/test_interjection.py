@@ -35,7 +35,7 @@ class Rig:
         self.responder = FakeResponder(self.time, "unused")
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
         self.runner = ReplyRunner(
-            self.machine, self.speech_out, self.responder, None, self.time.now
+            self.machine, self.speech_out, self.responder, self.time.now
         )
         clock = ConversationClock(
             CONFIG.turns, self.bus, FakeConversationStore(), self.log, self.time.now
@@ -70,7 +70,7 @@ async def test_worker_text_is_spoken_verbatim_and_carries_the_task_id():
 async def test_a_failing_delivery_is_logged_and_returns_to_idle():
     rig = Rig()
 
-    async def broken(chunks, lane, utterance_id):
+    async def broken(clauses, utterance_id):
         raise RuntimeError("mind failed")
 
     rig.speech_out.say = broken

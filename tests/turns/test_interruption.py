@@ -65,7 +65,7 @@ async def test_speech_outside_the_window_leaves_everything():
 
 
 async def test_voice_barge_in_ends_the_window_and_starts_an_utterance():
-    cut_in, machine, pause, utterance, runner = interruption("bridge_speaking", False)
+    cut_in, machine, pause, utterance, runner = interruption("answer_speaking", False)
     await cut_in.barge_in("voice", NOW)
     assert (machine.state, pause.resumes, utterance.begins, runner.cuts) == (
         "user_speaking",

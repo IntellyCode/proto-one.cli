@@ -4,6 +4,7 @@ from jarvis.contracts import (
     ConversationStarted,
     Event,
     HeartbeatTicked,
+    ListeningChanged,
     MaintenanceFinished,
     PartialTranscript,
     ProposalResolved,
@@ -17,7 +18,7 @@ from jarvis.contracts import (
 from jarvis.ui.brain_state import BrainState
 
 DB_FLOOR = -60.0
-SPEAKING = frozenset({"bridge_speaking", "answer_speaking", "interjecting"})
+SPEAKING = frozenset({"answer_speaking", "interjecting"})
 
 
 class BrainReducer:
@@ -26,7 +27,8 @@ class BrainReducer:
     A microphone level enters the wave on a dBFS scale from `DB_FLOOR` (0) to full scale (1).
     Partials are kept with `show_partials` set; a voice user `TurnRecorded` closes the open
     utterances, so a late partial of a closed utterance stays hidden. Leaving the speaking
-    states clears the written clause. An event that enters a function stamps its pulse:
+    states clears the written clause. A `ListeningChanged` sets the microphone mute and its
+    reason. An event that enters a function stamps its pulse:
     a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
     the pulse, a maintenance pass the sleep and a delivered proposal the voice.
     """
@@ -46,6 +48,13 @@ class BrainReducer:
                 self._show_partials and utterance_id not in state.closed
             ):
                 state.partials[utterance_id] = event.text
+                state.partial_corrections[utterance_id] = event.corrections
+            case ListeningChanged():
+                state.user_muted = event.muted
+                state.listen_reason = event.reason
+                if event.muted:
+                    state.partials.clear()
+                    state.partial_corrections.clear()
             case TurnStateChanged(new=new):
                 state.turn_state = new
                 if new not in SPEAKING:
@@ -78,9 +87,9 @@ def _turn(state: BrainState, record: TurnRecord, now: float):
         if record.channel == "voice":
             state.closed.update(state.partials)
             state.partials.clear()
+            state.partial_corrections.clear()
     else:
         state.spoke_ts = record.t_end
-        state.bridge_text = record.bridge_text
     if record.latency_to_first_audio_ms is not None:
         state.latency_ms = record.latency_to_first_audio_ms
     if record.end_of_turn_mode is not None:

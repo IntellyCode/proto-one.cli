@@ -1,4 +1,5 @@
 from jarvis.contracts import (
+    Correction,
     Event,
     HeartbeatTicked,
     MaintenanceFinished,
@@ -12,9 +13,9 @@ PARTIAL_PREFIX = "  ... "
 class TranscriptPrinter:
     """Formats bus events, spoken text and the live partial as terminal lines.
 
-    Voice turns print with their speaker; text turns print as typed and as written by the text
-    speech output. A finished worker task prints its detail and every source in full. The live
-    partial is one line cut to the terminal width.
+    Voice turns print with their speaker, each corrected span in the `corrected` class; text
+    turns print as typed and as written by the text speech output. A finished worker task prints
+    its detail and every source in full. The live partial is one line cut to the terminal width.
     """
 
     def format(self, event: Event) -> str | None:
@@ -22,7 +23,7 @@ class TranscriptPrinter:
         match event:
             case TurnRecorded(record=record) if record.channel == "voice":
                 speaker = "You" if record.speaker == "user" else "Jarvis"
-                return f"{speaker}: {record.text}"
+                return f"{speaker}: {_plain(self.segments(record.text, record.corrections))}"
             case WorkerEvent():
                 return _worker(event)
             case HeartbeatTicked(record=record):
@@ -35,15 +36,49 @@ class TranscriptPrinter:
         """Returns the line of one clause of Jarvis's speech."""
         return f"Jarvis: {text}"
 
-    def partial(self, text: str, width: int) -> str:
-        """Returns the live partial line of `text`, at most `width` characters long.
+    def segments(self, text: str, corrections: list[Correction]) -> list[tuple[str, str]]:
+        """Returns `text` as style and text fragments, each corrected span in `corrected`."""
+        fragments: list[tuple[str, str]] = []
+        at = 0
+        for correction in sorted(corrections, key=lambda item: item.start):
+            if correction.start > at:
+                fragments.append(("", text[at : correction.start]))
+            fragments.append(("class:corrected", text[correction.start : correction.end]))
+            at = correction.end
+        if at < len(text):
+            fragments.append(("", text[at:]))
+        return fragments or [("", text)]
+
+    def partial_segments(
+        self, segments: list[tuple[str, str]], width: int
+    ) -> list[tuple[str, str]]:
+        """Returns `segments` as the live partial line, at most `width` characters long.
 
         Text longer than the line keeps its end behind a leading `…`.
         """
         room = width - len(PARTIAL_PREFIX)
-        if len(text) > room:
-            text = "…" + text[len(text) - room + 1 :]
-        return PARTIAL_PREFIX + text
+        if _length(segments) > room:
+            segments = [("", "…"), *_tail(segments, room - 1)]
+        return [("", PARTIAL_PREFIX), *segments]
+
+
+def _plain(segments: list[tuple[str, str]]) -> str:
+    return "".join(text for _, text in segments)
+
+
+def _length(segments: list[tuple[str, str]]) -> int:
+    return sum(len(text) for _, text in segments)
+
+
+def _tail(segments: list[tuple[str, str]], length: int) -> list[tuple[str, str]]:
+    kept: list[tuple[str, str]] = []
+    for style, text in reversed(segments):
+        if length <= 0:
+            break
+        piece = text[-length:]
+        kept.append((style, piece))
+        length -= len(piece)
+    return kept[::-1]
 
 
 def _worker(event: WorkerEvent) -> str:

@@ -65,7 +65,7 @@ class ProbeSuite:
 
     async def score(self, version: PersonalityVersion) -> dict | None:
         """Returns the probe scores of `version`, or None when a daily budget is spent."""
-        if not (await self._gateway.allows("probe") and await self._gateway.allows("personality")):
+        if not await self._gateway.allows("probe", "personality"):
             logger.info("Probe budget spent; {} stays unscored", version.version_id)
             return None
         items = yaml.safe_load(self._probes.read_text())
@@ -180,7 +180,6 @@ class ProbeSuite:
             cwd=self._cwd,
             max_turns=1,
             max_budget_usd=self._config.probe_answer_budget_usd,
-            stateless=True,
         )
         try:
             texts = [(await session.text(ask))[0] for ask in asks]
@@ -207,23 +206,16 @@ class ProbeSuite:
             for item in items["constitution"]
         ]
         answer_lines = "\n\n".join(f"[{key}]\n{text}" for key, text in answers.items())
-        session = await self._gateway.open(
+        text, _ = await self._gateway.ask_once(
             "personality",
-            "low",
-            job_id,
-            system_prompt=self._prompts.file("probe_judge"),
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._config.probe_judge_budget_usd,
-            stateless=True,
+            f"Constitution:\n{constitution}\n\nThe version's traits:\n{block}\n\n"
+            f"Probe items:\n{chr(10).join(prompt_items)}\n\nAnswers:\n{answer_lines}",
+            self._prompts.file("probe_judge"),
+            self._cwd,
+            self._config.probe_judge_budget_usd,
+            effort="low",
+            job_id=job_id,
         )
-        try:
-            text, _ = await session.text(
-                f"Constitution:\n{constitution}\n\nThe version's traits:\n{block}\n\n"
-                f"Probe items:\n{chr(10).join(prompt_items)}\n\nAnswers:\n{answer_lines}"
-            )
-        finally:
-            await session.close()
         return JsonReply.parse(text, ProbeScore)
 
 

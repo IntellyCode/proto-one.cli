@@ -128,7 +128,11 @@ async def test_stopped_reply_is_a_barge_in_with_the_fraction_played():
     turns, log, _, time = recorder("text")
     now = time.now()
     cut = PlaybackCut(
-        utterance_id="U-1", clause_text="One two", fraction_played=0.5, spoken_prefix="One"
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="One two",
+        fraction_played=0.5,
+        spoken_prefix="One",
     )
     await turns.reply([spoken("One", now, now + 0.1, cut)], now, None, None, **REPLY_FIELDS)
     (record,) = log.records

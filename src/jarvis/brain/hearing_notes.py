@@ -12,10 +12,10 @@ LETTERS = re.compile(r"[\w'’-]+")
 class HearingNotes:
     """Which words of the latest final transcript were heard poorly.
 
-    `run()` follows the bus and keeps the latest `FinalTranscript`. A word is the run of tokens
-    from one that opens with a space up to the next such token, and it is heard poorly when its
-    lowest token confidence is below `unsure_confidence`. `annotate()` adds a `[hearing]` section
-    naming those words to the context of the turn whose text is that transcript's.
+    `run()` follows the bus and keeps the latest `FinalTranscript`. Each word is one `Word` from
+    `audio.words.words_from_tokens`, and it is heard poorly when its mean token confidence is
+    below `unsure_confidence`. `annotate()` adds a `[hearing]` section naming those words to the
+    context of the turn whose text is that transcript's.
     """
 
     def __init__(self, bus: EventBus, unsure_confidence: float):
@@ -38,14 +38,7 @@ class HearingNotes:
         final = self._final
         if final is None or final.text != text:
             return []
-        words: list[tuple[str, float]] = []
-        for token in final.tokens:
-            if token.text.startswith(" ") or not words:
-                words.append((token.text, token.confidence))
-            else:
-                piece, confidence = words[-1]
-                words[-1] = (piece + token.text, min(confidence, token.confidence))
-        heard = [(" ".join(LETTERS.findall(word)), conf) for word, conf in words]
+        heard = [(" ".join(LETTERS.findall(word.text)), word.confidence) for word in final.words]
         return [word for word, confidence in heard if word and confidence < self._unsure]
 
     def annotate(self, context: TurnContext, text: str) -> TurnContext:

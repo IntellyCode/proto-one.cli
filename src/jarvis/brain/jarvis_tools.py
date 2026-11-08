@@ -14,7 +14,7 @@ from claude_agent_sdk import (
 )
 
 from jarvis.brain.context_assembler import ContextAssembler
-from jarvis.contracts import MemoryOp, TaskPort, TaskRequest
+from jarvis.contracts import ListeningPort, MemoryOp, TaskPort, TaskRequest
 from jarvis.ids import new_id
 from jarvis.lexicon import Lexicon
 from jarvis.memory.embedder import Embedder
@@ -92,6 +92,8 @@ REMEMBER_SCHEMA = {
     "required": ["about"],
 }
 
+MUTE_SCHEMA = {"type": "object", "properties": {}}
+
 LEXICON_CORRECT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -129,8 +131,9 @@ class JarvisTools:
     `start_task`, `task_status` and `cancel_task` drive background worker tasks through the task
     port; `recall_deep` searches every saved memory and past turn; `remember` marks the current
     turn as a request to remember with a `note` memory, which recall serves within the
-    conversation and the sleep pass resolves at its end; `lexicon_correct`, present with a
-    lexicon, records the owner's correction of a heard
+    conversation and the sleep pass resolves at its end; `mute`, present with a listening port,
+    closes the listening gate when the owner's words were meant for someone else;
+    `lexicon_correct`, present with a lexicon, records the owner's correction of a heard
     name or term; `look`, present with a frame provider, returns recent camera frames as JPEG
     images. `conversation` returns the conversation id and turn id of the turn being answered,
     `frames(n)` returns up to `n` recent frames as `(timestamp, RGB uint8 array)` pairs, and
@@ -148,6 +151,7 @@ class JarvisTools:
         embedder: Embedder,
         lexicon: Lexicon | None,
         job_id: Callable[[], str],
+        listening: ListeningPort | None = None,
     ):
         self._tasks = tasks
         self._context = context
@@ -158,6 +162,7 @@ class JarvisTools:
         self._embedder = embedder
         self._lexicon = lexicon
         self._job_id = job_id
+        self._listening = listening
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "start_task",
@@ -190,6 +195,15 @@ class JarvisTools:
                 REMEMBER_SCHEMA,
             )(self._remember),
         ]
+        if listening is not None:
+            self.tools.append(
+                tool(
+                    "mute",
+                    "Stops listening when the words you just heard were meant for someone "
+                    "else; you acknowledge it, say you will stop listening, then call this.",
+                    MUTE_SCHEMA,
+                )(self._mute)
+            )
         if lexicon is not None:
             self.tools.append(
                 tool(
@@ -276,6 +290,10 @@ class JarvisTools:
             [note], author="responder", run_id=self._job_id(), vectors=vectors
         )
         return _text("Marked.")
+
+    async def _mute(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._listening.request_mute("said_for_else")
+        return _text("You will stop listening when this reply ends.")
 
     async def _lexicon_correct(self, args: dict[str, Any]) -> dict[str, Any]:
         _, turn_id = self._conversation()

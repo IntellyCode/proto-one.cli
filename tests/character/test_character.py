@@ -4,7 +4,14 @@ import pytest
 
 from jarvis.character import Character
 from jarvis.character.trait_export import TraitExport
+from jarvis.contracts import Prediction
 from jarvis.workers.escalation_result import EscalationResult
+from tests.character.conftest import (
+    AVERSION_PAGE,
+    MEASUREMENT_PAGE,
+    SURVEY_PAGE,
+    UNCATEGORISED_PAGE,
+)
 from tests.character.samples import judge, reply, script_probes, trait
 
 
@@ -113,16 +120,62 @@ async def test_passing_probes_activate_and_a_revert_restores_the_earlier_text(
 async def test_interest_page_follows_the_active_interest_of_most_progress(
     character, store, clock
 ):
-    pages = ["concepts/smooth-ambiguity.md", "papers/sovereign-spreads-2019.md"]
+    pages = [SURVEY_PAGE, AVERSION_PAGE, MEASUREMENT_PAGE, UNCATEGORISED_PAGE]
     assert await character.interest_page(pages) is None
     await store.personality.upsert_traits([
-        trait("TR-1", "interest", "Sovereign spreads.", clock.t, scope_tags=["sovereign spreads"],
+        trait("TR-1", "interest", "Measurement.", clock.t, scope_tags=["Measurement"],
               lp_score=0.4),
-        trait("TR-2", "interest", "Ambiguity.", clock.t, scope_tags=["smooth ambiguity"],
-              lp_score=0.1),
+        trait("TR-2", "interest", "Ambiguity aversion.", clock.t,
+              scope_tags=["Ambiguity Aversion"], lp_score=0.1),
     ])
-    assert await character.interest_page(pages) == "papers/sovereign-spreads-2019.md"
-    assert await character.interest_page(["concepts/smooth-ambiguity.md"]) is None
+    assert await character.interest_page(pages) == MEASUREMENT_PAGE
+    assert await character.interest_page([SURVEY_PAGE]) is None
+    assert await character.interest_page([UNCATEGORISED_PAGE]) == UNCATEGORISED_PAGE
+
+
+async def test_a_tie_between_topics_takes_the_first_candidate_page(character, store, clock):
+    await store.personality.upsert_traits([
+        trait("TR-1", "interest", "Measurement.", clock.t, scope_tags=["Measurement"],
+              lp_score=0.4),
+        trait("TR-2", "interest", "Ambiguity aversion.", clock.t,
+              scope_tags=["Ambiguity Aversion"], lp_score=0.4),
+    ])
+    assert await character.interest_page([AVERSION_PAGE, MEASUREMENT_PAGE]) == AVERSION_PAGE
+
+
+async def test_three_category_predictions_score_per_category_and_drive_the_pick(
+    character, store, clock
+):
+    spread = {
+        MEASUREMENT_PAGE: ["miss"] * 10 + ["hit"] * 10,
+        SURVEY_PAGE: ["hit"] * 20,
+        AVERSION_PAGE: ["partial"] * 10 + ["hit"] * 10,
+    }
+    n = 0
+    for page, outcomes in spread.items():
+        for outcome in outcomes:
+            ts = clock.t - (60 - n) * 60.0
+            await store.personality.append_prediction(
+                Prediction(prediction_id=f"PR-{n}", ts=ts, topic="fresh topic",
+                           source_ref=page, text="It says something.",
+                           outcome=outcome, evidence_quote="q", graded_ts=ts,
+                           quote_verified=True)
+            )
+            n += 1
+    await character.accumulate()
+    lp = json.loads(await store.kv.get("character.lp"))
+    assert lp == {
+        "Measurement": 1.0,
+        "Books and Reviews": 0.0,
+        "Ambiguity Aversion": 0.5,
+    }
+    await store.personality.upsert_traits([
+        trait("TR-I", "interest", "Measurement.", clock.t, scope_tags=["Measurement"],
+              lp_score=lp["Measurement"]),
+    ])
+    assert await character.interest_page([SURVEY_PAGE, AVERSION_PAGE, MEASUREMENT_PAGE]) == (
+        MEASUREMENT_PAGE
+    )
 
 
 async def test_concerns_render_the_concern_list(character):

@@ -56,7 +56,8 @@ class Migrator:
     copies the database to `<backups_dir>/jarvis-v1-<UTC>.db` through the SQLite backup API and
     checks every table's row count in the copy, then rebuilds `memories` with the version-2 kind
     CHECK by the table-rebuild procedure of sqlite.org/lang_altertable.html section 7, keeping
-    every rowid, adds the version-2 columns and sets `user_version` to 2, all in one transaction.
+    every rowid, drops the retired `links` table, adds the version-2 columns and sets
+    `user_version` to 2, all in one transaction.
     """
 
     def __init__(self, connection: sqlite3.Connection, path: Path, backups_dir: Path):
@@ -113,6 +114,7 @@ class Migrator:
             if copied != source:
                 raise MigrationError("memories", source, copied)
             connection.execute("DROP TABLE memories")
+            connection.execute("DROP TABLE IF EXISTS links")
             connection.execute("ALTER TABLE memories_v2 RENAME TO memories")
             connection.execute(MEMORIES_INDEX)
             violations = connection.execute("PRAGMA foreign_key_check").fetchall()

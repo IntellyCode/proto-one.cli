@@ -67,7 +67,7 @@ class GistLightPass:
         tasks = await store.tasks.ungisted_done()
         if not ticks and not tasks:
             return
-        if not (await self._gateway.allows(ROLE) and await self._gateway.allows("verifier")):
+        if not await self._gateway.allows(ROLE, "verifier"):
             logger.info("Light budget spent; {} drafts and {} tasks wait", len(ticks), len(tasks))
             return
         now = time.time()
@@ -224,6 +224,7 @@ def _stored(
             "cues": draft.cues,
             "relation": draft.relation,
             "origin": origin,
+            "source": "worker" if origin.startswith("worker:") else "heartbeat",
             "page_sha256": page.sha256,
             "verified_sha256": page.sha256,
             "verified_ts": now,

@@ -1,6 +1,7 @@
 from rapidfuzz.distance import Levenshtein
 
 from jarvis.config.lexicon_config import LexiconConfig
+from jarvis.config.words_config import WordsConfig
 from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.lexicon.phonetic_key import PhoneticKey
@@ -16,10 +17,10 @@ class AliasGuard:
     term only inside a phrase alias that carries its context, such as "night uncertainty".
     """
 
-    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords):
+    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig):
         self._config = config
         self._ordinary = ordinary
-        self._fillers = set(config.fillers)
+        self._fillers = set(words.filler)
         self.load([])
 
     def load(self, terms: list[LexiconTerm]):

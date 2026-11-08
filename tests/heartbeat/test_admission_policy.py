@@ -50,7 +50,7 @@ def test_first_tick_is_admitted(policy: AdmissionPolicy):
 def test_quiet_hours_reject_until_their_end(policy: AdmissionPolicy):
     admission = decide(policy, local=datetime(2026, 11, 6, 23, 30))
     assert (admission.admit, admission.reason) == (False, "quiet hours")
-    assert admission.next_check_s == 8.5 * 3600
+    assert admission.next_check_s == 6.5 * 3600
 
 
 def test_open_conversation_rejects(policy: AdmissionPolicy):

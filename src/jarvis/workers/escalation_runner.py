@@ -6,7 +6,7 @@ from jarvis.workers.escalation_result import EscalationResult
 
 
 class EscalationRunner:
-    """Answers one escalation with one Opus query in its own tool-free, stateless session.
+    """Answers one escalation with one Opus query in its own tool-free session.
 
     Args:
         gateway: The Claude gateway.
@@ -20,27 +20,19 @@ class EscalationRunner:
         self._prompt = prompt
         self._cwd = cwd
         self._max_budget_usd = max_budget_usd
-        cwd.mkdir(parents=True, exist_ok=True)
 
     async def run(self, request: EscalationRequest) -> EscalationResult:
         """Sends the question and evidence of `request` and returns the reply text as the answer."""
-        session = await self._gateway.open(
+        text, result = await self._gateway.ask_once(
             "escalation",
-            request.effort,
-            request.escalation_id,
-            system_prompt=self._prompt,
-            cwd=self._cwd,
-            max_turns=1,
-            max_budget_usd=self._max_budget_usd,
-            stateless=True,
+            f"Flagged by the {request.origin_role} pass.\n\n"
+            f"Question: {request.question}\n\nEvidence:\n{request.evidence}",
+            self._prompt,
+            self._cwd,
+            self._max_budget_usd,
+            effort=request.effort,
+            job_id=request.escalation_id,
         )
-        try:
-            text, result = await session.text(
-                f"Flagged by the {request.origin_role} pass.\n\n"
-                f"Question: {request.question}\n\nEvidence:\n{request.evidence}"
-            )
-        finally:
-            await session.close()
         return EscalationResult(
             escalation_id=request.escalation_id, answer=text, cost_usd=result.cost_usd
         )

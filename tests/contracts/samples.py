@@ -1,7 +1,6 @@
 from jarvis.contracts import (
     Appraisal,
     AppraisalDraft,
-    BridgeSnapshot,
     ConversationRecord,
     Correction,
     Expression,
@@ -183,17 +182,9 @@ SPEECH_PROPOSAL = SpeechProposal(
     expires_ts=TS + 600.0,
 )
 
-BRIDGE_SNAPSHOT = BridgeSnapshot(
-    partial_text="so what do you think about",
-    partial_ts=TS,
-    last_turns=[TURN_RECORD],
-    gaze="agent",
-    activity="sitting",
-    memory_hint="Denis studies physics.",
-)
-
 PLAYBACK_CUT = PlaybackCut(
     utterance_id="U-1",
+    clause_index=0,
     clause_text="Here is the answer.",
     fraction_played=0.5,
     spoken_prefix="Right, here is",
@@ -483,7 +474,6 @@ RECORDS = [
     TASK_REQUEST,
     WORKER_TASK_RECORD,
     SPEECH_PROPOSAL,
-    BRIDGE_SNAPSHOT,
     SPOKEN_RESULT,
     PLAYBACK_CUT,
     SDK_RUN_RECORD,

@@ -28,7 +28,6 @@ INSERT INTO memories (rowid, id, kind, text, attrs, importance, last_accessed_ts
   author, run_id) VALUES (12, 'M-3', 'lesson', 'Keep answers brief.', '{"stage": "principle"}',
   0.7, 1100.0, 1100.0, 'lessons', 'S-1');
 INSERT INTO memory_fts (rowid, text) SELECT rowid, text FROM memories;
-INSERT INTO links VALUES ('M-2', 'M-1', 'supersedes', 1.0, 1100.0);
 INSERT INTO principle_revisions (rev_id, principle_id, version, op, author, reason, ts)
   VALUES ('R-1', 'M-3', 1, 'create', 'lessons', 'Denis asked for brevity.', 1100.0);
 INSERT INTO worker_tasks (task_id, conversation_id, kind, question, effort, status, created_ts,

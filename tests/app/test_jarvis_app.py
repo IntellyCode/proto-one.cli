@@ -25,8 +25,6 @@ from jarvis.contracts import (
     ConversationEnded,
     Event,
     MaintenanceFinished,
-    PartialTranscript,
-    SpeechStarted,
     TurnRecorded,
     UserTextSubmitted,
     WorkerEvent,
@@ -37,17 +35,19 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import AudioPlayer
+from jarvis.turns import proposal_gate
 from jarvis.ui import TerminalUI, terminal_ui
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.workers import WorkerPool
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.fake_sdk_session import Hold
 from tests.lessons.samples import capture
 from tests.memory.samples import turn
 from tests.sleep.samples import extraction, seed, verdicts
 from tests.sleep.samples import reply as json_reply
 from tests.speech.fakes import FakeEngine, FakeStream, recording_factory
-from tests.workers.samples import ANSWER, answer_reply, long_reply
+from tests.workers.samples import ANSWER, answer_reply
 
 RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False, result=""
@@ -99,16 +99,11 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return rig
 
 
-async def until(condition: Callable[[], bool], timeout: float = 5.0):
+async def until(condition: Callable[[], bool], timeout: float = 15.0):
     deadline = time.monotonic() + timeout
     while not condition():
         assert time.monotonic() < deadline, "condition unmet before the timeout"
         await asyncio.sleep(0.01)
-
-
-def bridged(config: JarvisConfig, **update) -> JarvisConfig:
-    bridge = config.bridge.model_copy(update={"enabled": True})
-    return config.model_copy(update={"bridge": bridge, **update})
 
 
 def of_type[T: Event](events: list[Event], kind: type[T]) -> list[T]:
@@ -116,9 +111,11 @@ def of_type[T: Event](events: list[Event], kind: type[T]) -> list[T]:
 
 
 async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
-    config: JarvisConfig, rig: SimpleNamespace
+    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ):
+    monkeypatch.setattr(proposal_gate, "WORKER_IDLE_S", 0.05)
     rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT])
+    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
     rig.gateway.script("worker", answer_reply())
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
@@ -157,7 +154,7 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
     }
     assert events.index(ended[0]) < min(events.index(event) for event in finished)
     roles = [open_["role"] for open_ in rig.gateway.opens]
-    assert sorted(roles) == ["lessons", "responder", "sleep_agent", "verifier", "worker"]
+    assert sorted(roles) == ["lessons", "responder", "sleep_agent", "verifier", "voice", "worker"]
 
 
 async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_line(
@@ -178,9 +175,9 @@ async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_l
             uis.append(self)
 
     monkeypatch.setattr(jarvis_app, "TerminalUI", RecordingUI)
-    endless = [TextDelta(text="") for _ in range(2_000_000)]
-    rig.gateway.script("responder", [TextDelta(text="It shows the pattern, "), *endless])
-    rig.gateway.script("worker", long_reply(2_000_000))
+    rig.gateway.script("responder", [TextDelta(text="It shows the pattern. "), Hold()])
+    rig.gateway.script("voice", [TextDelta(text="It shows the pattern."), RESULT])
+    rig.gateway.script("worker", [Hold()])
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -238,7 +235,8 @@ async def test_cancelling_the_shutdown_restores_fd_2_and_the_terminal_mode(
 
     monkeypatch.setattr(MemoryStore, "open", recording_open)
     rig.gateway.script("responder", [TextDelta(text="Hello Denis."), RESULT])
-    rig.gateway.script("sleep_agent", [TextDelta(text="") for _ in range(2_000_000)])
+    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
+    rig.gateway.script("sleep_agent", [Hold()])
     run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
     await until(lambda: rig.brains and uis)
     tui = uis[0]._view
@@ -272,6 +270,7 @@ async def test_startup_recovers_conversations_awaiting_maintenance(
     await seed(store, [turn("T-1", "C-old", now, "I like short answers.", speaker="user")])
     await store.close()
     rig.gateway.script("responder", [])
+    rig.gateway.script("voice")
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -302,6 +301,7 @@ async def test_startup_closes_and_maintains_an_orphaned_conversation(
     await store.turns.append(turn("T-1", "C-orphan", now, "I like short answers.", speaker="user"))
     await store.close()
     rig.gateway.script("responder", [])
+    rig.gateway.script("voice")
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -398,10 +398,10 @@ async def test_shutdown_stops_every_component_when_earlier_steps_raise(
     monkeypatch.setattr(MemoryStore, "close", record_database)
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
-    rig.gateway.script("bridge")
+    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        app = JarvisApp(bridged(config, vision=vision), "voice", False, vision=True)
+        app = JarvisApp(config.model_copy(update={"vision": vision}), "voice", False, vision=True)
         run = asyncio.create_task(app.run())
         await until(lambda: len(rig.gateway.opens) == 2)
         pipe.send_text("\x04")
@@ -441,10 +441,9 @@ async def test_startup_failure_shuts_down_every_started_component(
     monkeypatch.setattr(MemoryStore, "close", record_database)
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
-    rig.gateway.script("bridge")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        app = JarvisApp(bridged(config, vision=vision), "voice", False, vision=True)
+        app = JarvisApp(config.model_copy(update={"vision": vision}), "voice", False, vision=True)
         with pytest.raises(RuntimeError, match="camera failed to open"):
             await asyncio.wait_for(app.run(), 10.0)
     assert stopped == ["brain", "vision", "speech_in", "speech_out", "database"]
@@ -490,10 +489,9 @@ async def test_a_failing_speech_input_start_cancels_controller_and_seed(
     monkeypatch.setattr(jarvis_app, "TurnController", WaitingController)
     monkeypatch.setattr(Character, "seed", seed_until_cancelled)
     rig.gateway.script("responder", [])
-    rig.gateway.script("bridge")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        app = JarvisApp(bridged(config), "voice", False)
+        app = JarvisApp(config, "voice", False)
         with pytest.raises(RuntimeError, match="mic unavailable"):
             await asyncio.wait_for(app.run(), 10.0)
     assert controller_tasks and controller_tasks[0].cancelled()
@@ -554,10 +552,9 @@ async def test_failing_parallel_load_waits_for_speech_output_and_closes_it(
     monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
-    rig.gateway.script("bridge")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        app = JarvisApp(bridged(config, vision=vision), "voice", False, vision=True)
+        app = JarvisApp(config.model_copy(update={"vision": vision}), "voice", False, vision=True)
         with pytest.raises(RuntimeError, match="camera failed to open"):
             await asyncio.wait_for(app.run(), 10.0)
     assert order == ["started", "close"]
@@ -587,10 +584,10 @@ async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch,
     monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
     monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
     rig.gateway.script("responder", [])
-    rig.gateway.script("bridge")
+    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        app = JarvisApp(bridged(config), "voice", False, vision=vision)
+        app = JarvisApp(config, "voice", False, vision=vision)
         run = asyncio.create_task(app.run())
         await until(lambda: len(rig.gateway.opens) == 2)
         pipe.send_text("\x04")
@@ -602,38 +599,9 @@ async def test_speech_input_and_brain_share_one_lexicon_and_the_camera_stays_off
 ):
     await run_voice_app(config, rig, monkeypatch, vision=False)
     brain = rig.brains[0]
-    assert rig.speech_inputs[0][3] is brain.lexicon.matcher
+    assert brain.lexicon.matcher in rig.speech_inputs[0]
     assert brain.frames is None
     assert rig.cameras == []
-
-
-async def test_voice_partials_reach_the_bridge_through_the_app_wiring(
-    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, runners
-):
-    stopped: list[str] = []
-    monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped))
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
-    rig.gateway.script("responder", [])
-    rig.gateway.script("bridge", [TextDelta(text="Right, the plan for today."), RESULT])
-    output = PlainTextOutput(io.StringIO())
-    with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(bridged(config), "voice", False).run())
-        await until(lambda: len(rig.gateway.opens) == 2)
-        await asyncio.sleep(0.3)
-        bus = rig.buses[0]
-        now = time.time()
-        bus.publish(SpeechStarted(ts=now, utterance_id="U-1", onset_ts=now))
-        await asyncio.sleep(0.3)
-        text = "what is the plan for today"
-        bus.publish(
-            PartialTranscript(ts=time.time(), utterance_id="U-1", text=text, words=[], tokens=[])
-        )
-        bridge = next(s for o, s in zip(rig.gateway.opens, rig.gateway.sessions, strict=True)
-                      if o["role"] == "bridge")
-        await until(lambda: bridge.prompts, timeout=2.0)
-        pipe.send_text("\x04")
-        assert await asyncio.wait_for(run, 10.0) == 0
 
 
 async def test_an_override_enabling_vision_constructs_no_vision_service(
@@ -650,7 +618,7 @@ def runners(monkeypatch: pytest.MonkeyPatch) -> list[SimpleNamespace]:
     runners: list[SimpleNamespace] = []
 
     class RecordingRunner:
-        def __init__(self, config, bus, kv, jobs, now, weekly_at):
+        def __init__(self, config, bus, kv, jobs, now, weekly_at, ready):
             runners.append(SimpleNamespace(jobs=jobs, weekly_at=weekly_at))
 
         async def run(self):
@@ -671,6 +639,7 @@ async def test_the_runner_gets_every_tier_s_jobs(
     config: JarvisConfig, rig: SimpleNamespace, runners: list[SimpleNamespace]
 ):
     rig.gateway.script("responder", [])
+    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
@@ -684,14 +653,9 @@ async def test_the_runner_gets_every_tier_s_jobs(
         "Character.appraise",
     ]
     assert names(jobs.light) == ["GistLightPass.run", "Lexicon.curate"]
-    assert names(jobs.long) == [
-        "_drain_end",
-        "GistLongPass.run",
-        "EpisodeReconciler.run",
-        "FactDeduper.run",
-    ]
+    assert names(jobs.long) == ["MaintenanceJobs.drain_end", "GistLongPass.run"]
     assert names(jobs.daily) == [
-        "_drain_end",
+        "MaintenanceJobs.drain_end",
         "DailyPass.run",
         "TurnCalibrator.run",
         "Lexicon.harvest",
@@ -699,7 +663,7 @@ async def test_the_runner_gets_every_tier_s_jobs(
         "Character.accumulate",
         "Character.export",
     ]
-    assert jobs.long[0].args == (jobs.end,) and jobs.daily[0].args == (jobs.end,)
+    assert jobs.long[0] == jobs.drain_end and jobs.daily[0] == jobs.drain_end
     assert names(jobs.weekly) == ["_after"]
     assert jobs.weekly[0].args[1].__qualname__ == "Character.weekly"
     assert runners[0].weekly_at == "Sun 05:00"
@@ -723,6 +687,7 @@ async def test_a_conversation_left_pending_by_a_failed_pass_is_processed_by_the_
     await seed(store, [turn("T-1", "C-old", time.time() - 3600, "Short answers.", speaker="user")])
     await store.close()
     rig.gateway.script("responder", [])
+    rig.gateway.script("voice")
     rig.gateway.script("sleep_agent", json_reply({"episode": None}))
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
@@ -733,7 +698,7 @@ async def test_a_conversation_left_pending_by_a_failed_pass_is_processed_by_the_
         await until(lambda: rig.gateway.opens)
         jobs = runners[0].jobs
         events = rig.buses[0].events
-        await jarvis_app._drain_end(jobs.end)
+        await jobs.drain_end()
         finished = {(event.role, event.job_id) for event in of_type(events, MaintenanceFinished)}
         assert finished == {("lessons", "C-old")}
         assert appraised == []

@@ -9,16 +9,17 @@ from jarvis.ids import new_id
 
 
 class LexiconSeed:
-    """The owner's seed file of terms, each with its kind and known aliases.
+    """The owner's seed file of terms, each with its kind, aliases and blocked spellings.
 
-    Each entry of the YAML list holds `term`, `kind` (`name`, `term` or `phrase`) and `aliases`.
+    Each entry of the YAML list holds `term`, `kind` (`name`, `term` or `phrase`), `aliases` and
+    `blocked`. An alias maps a mishearing to the term; a blocked spelling stays as heard.
     """
 
     def __init__(self, path: Path):
         self._path = path
 
     def load(self) -> tuple[list[LexiconTerm], list[LexiconAlias]]:
-        """Returns the seed terms, source `seed` and state `active`, and their active aliases.
+        """Returns the seed terms, source `seed` and state `active`, with their aliases.
 
         Every term and alias carries a new id; aliases are stamped accepted now at confidence 1.
         """
@@ -38,21 +39,29 @@ class LexiconSeed:
             )
             terms.append(term)
             aliases += [
-                LexiconAlias(
-                    alias_id=new_id("AL"),
-                    term_id=term.term_id,
-                    alias=alias,
-                    state="active",
-                    confidence=1.0,
-                    evidence=[],
-                    n_conversations=0,
-                    hits=0,
-                    undone=0,
-                    created_ts=now,
-                    accepted_ts=now,
-                    retired_ts=None,
-                    retired_reason=None,
-                )
+                _alias(term.term_id, alias, "active", now)
                 for alias in entry.get("aliases") or []
             ]
+            aliases += [
+                _alias(term.term_id, alias, "blocked", now)
+                for alias in entry.get("blocked") or []
+            ]
         return terms, aliases
+
+
+def _alias(term_id: str, alias: str, state: str, now: float) -> LexiconAlias:
+    return LexiconAlias(
+        alias_id=new_id("AL"),
+        term_id=term_id,
+        alias=alias,
+        state=state,
+        confidence=1.0,
+        evidence=[],
+        n_conversations=0,
+        hits=0,
+        undone=0,
+        created_ts=now,
+        accepted_ts=now,
+        retired_ts=None,
+        retired_reason=None,
+    )

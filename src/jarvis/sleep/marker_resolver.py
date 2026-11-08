@@ -4,6 +4,7 @@ from jarvis.contracts import Memory, MemoryOp
 from jarvis.sleep.marker_resolution import MarkerResolution
 
 UPDATE_KINDS = frozenset({"fact", "episode"})
+UNTRUSTED_SOURCES = ("worker", "heartbeat", "reflection")
 ANTICIPATION_IMPORTANCE = 0.8
 UNCLEAR = "what it refers to stayed unclear."
 UNCLEAR_TARGET = "which memory it corrects or confirms stayed unclear."
@@ -99,7 +100,7 @@ class MarkerResolver:
         return kept
 
     def unresolved(self, resolution: MarkerResolution, reason: str) -> MarkerResolution:
-        """Returns `resolution` as `unresolved` with `reason`, keeping its markers and links."""
+        """Returns `resolution` as `unresolved` with `reason`, keeping its ids."""
         return MarkerResolution(
             note_ids=resolution.note_ids,
             outcome="unresolved",
@@ -112,20 +113,25 @@ class MarkerResolver:
         resolution: MarkerResolution,
         markers: dict[str, Memory],
         related: dict[str, Memory],
+        turn_sources: dict[str, str] | None = None,
     ) -> MemoryOp | None:
         """Returns the memory op of a validated resolution, or None for `lessons`.
 
-        `add` adds a fact with `attrs` `{subject, source_note_ids, related_ids}`. `strengthen`
-        and `update` update the target, keeping its text for `strengthen`, raising its
-        importance to the resolution's when lower and merging the marker and related ids into its
-        `source_note_ids` and `related_ids`. `unresolved` adds an `anticipation` that asks the
-        owner what the first marker's words meant, with the reason. Every op carries the turns
-        the resolution names and the markers' turns.
+        `add` adds a fact with `attrs` `{subject, source_note_ids, related_ids}`. Its `source` is
+        `worker` when a turn it cites delivered a worker answer, the first untrusted source of a
+        related memory it names, or `owner`. `strengthen` and `update` update the target, keeping
+        its text for `strengthen`, raising its importance to the resolution's when lower and
+        merging the marker and related ids into its `source_note_ids` and `related_ids`.
+        `unresolved` adds an `anticipation` that asks the owner what the first marker's words
+        meant, with the reason. Every op carries the turns the resolution names and the markers'
+        turns.
 
         Args:
             resolution: A resolution returned by `validated`.
             markers: The conversation's markers, by id.
             related: Every memory offered with a marker, by id.
+            turn_sources: The source of each turn, `worker` for a turn that delivered a worker
+                answer.
         """
         notes = [markers[i] for i in resolution.note_ids]
         turn_ids = list(
@@ -143,6 +149,9 @@ class MarkerResolver:
                         "subject": resolution.subject,
                         "source_note_ids": resolution.note_ids,
                         "related_ids": resolution.related_ids,
+                        "source": _add_source(
+                            resolution, turn_ids, related, turn_sources or {}
+                        ),
                     },
                     importance=importance,
                     confidence=None,
@@ -160,6 +169,7 @@ class MarkerResolver:
                     attrs={
                         "source_note_ids": _merged(target, "source_note_ids", resolution.note_ids),
                         "related_ids": _merged(target, "related_ids", resolution.related_ids),
+                        "source": "conversation",
                     },
                     importance=max(target.importance, importance),
                     confidence=None,
@@ -178,6 +188,7 @@ class MarkerResolver:
                         "conversation_id": notes[0].attrs["conversation_id"],
                         "note_ids": resolution.note_ids,
                         "reason": resolution.reason,
+                        "source": "conversation",
                     },
                     importance=ANTICIPATION_IMPORTANCE,
                     confidence=None,
@@ -185,6 +196,25 @@ class MarkerResolver:
                     scope=None,
                 )
         return None
+
+
+def _add_source(
+    resolution: MarkerResolution,
+    turn_ids: list[str],
+    related: dict[str, Memory],
+    turn_sources: dict[str, str],
+) -> str:
+    if any(turn_sources.get(turn_id) == "worker" for turn_id in turn_ids):
+        return "worker"
+    sources = {
+        related[memory_id].attrs.get("source")
+        for memory_id in resolution.related_ids
+        if memory_id in related
+    }
+    for source in UNTRUSTED_SOURCES:
+        if source in sources:
+            return source
+    return "owner"
 
 
 def _broken(resolution: MarkerResolution, offered: dict[str, Memory]) -> str | None:

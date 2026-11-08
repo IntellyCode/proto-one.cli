@@ -19,11 +19,13 @@ from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     ConversationStarted,
     HeartbeatTicked,
+    ListeningChanged,
     MaintenanceFinished,
     PartialTranscript,
     ProposalResolved,
     SdkRunRecorded,
     StopRequested,
+    TurnRecord,
     TurnRecorded,
     TurnStateChanged,
     UserTextSubmitted,
@@ -66,21 +68,26 @@ EVENTS = (
     TurnRecorded,
     WorkerEvent,
     HeartbeatTicked,
+    ListeningChanged,
     MaintenanceFinished,
     SdkRunRecorded,
     ProposalResolved,
     ConversationStarted,
 )
+LISTEN_REASONS = {
+    "idle": "idle",
+    "said_for_else": "for another",
+    "owner": "by you",
+}
 STATE_WORDS = {
     "idle": "idle",
     "user_speaking": "listening",
     "user_paused": "holding",
     "user_thinking": "thinking",
-    "bridge_speaking": "speaking",
     "answer_speaking": "speaking",
     "interjecting": "interjecting",
 }
-SPEAKING = frozenset({"bridge_speaking", "answer_speaking", "interjecting"})
+SPEAKING = frozenset({"answer_speaking", "interjecting"})
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
@@ -89,6 +96,7 @@ KEYS = (
 )
 MUTE_KEY = " · esc m mute"
 MUTED = "MUTED · "
+TROUBLE = "TROUBLE · "
 
 
 class JarvisTui(App[None]):
@@ -98,9 +106,9 @@ class JarvisTui(App[None]):
     day; clicking the spend opens the ledger. Clicking a block or caption opens its function's
     view. Every view sits above the shared live line, which shows the partial transcript while
     Denis speaks and the clause while Jarvis speaks, and the input line, where typing starts.
+    Words the lexicon corrected draw in bold brass, in the live partial and in a voice user turn.
     A non-empty line publishes `UserTextSubmitted`, an empty line `StopRequested(source="key")`,
-    and the transcript pane records the line as typed. A spoken reply's quick first line enters
-    the pane dim, on its own line before the reply. Ctrl-D or Ctrl-C sets `quit_requested`;
+    and the transcript pane records the line as typed. Ctrl-D or Ctrl-C sets `quit_requested`;
     `show_closing` then turns the brain view to its closing state, with the passes that finish
     counted on the live line and the power manager, until the owner exits the app.
 
@@ -111,15 +119,19 @@ class JarvisTui(App[None]):
 
     With `mute` set, which is voice mode, M pressed in a view toggles Denis's microphone mute
     and calls `mute` with the new state; the top bar then leads with `MUTED` and the audio ADC
-    and its caption show the muted microphone. M pressed in the input line types, and so does M
-    anywhere without `mute`. Mute is off at launch.
+    and its caption show the muted microphone. A `ListeningChanged` carries the gate's reason
+    into the top bar and the live line, which read `idle`, `for another` or `by you`.
+    While the voice reports a lost connection on its latest turn, read on the poll, the top bar
+    leads with `TROUBLE` and the ear caption shows its trouble state. Both clear on the poll
+    after the next reply starts. M pressed in the input line types, and so does M anywhere
+    without `mute`. Mute is off at launch.
 
     One subscription of `QUEUE_SIZE` events feeds the `BrainReducer`; every event wakes the
     plate's frame timer and every event apart from `VadFrame` redraws the open view and those of
     the captions, the live line and the top bar whose content changed. A poll every `POLL_S`
-    seconds reads the spend and the clause being spoken and redraws when either or the clock
-    changed. Frames go to `terminal`, the process's stderr unless the caller sets another stream
-    on the terminal before the run.
+    seconds reads the spend, the clause being spoken and the voice's connection trouble, and
+    redraws when either or the clock changed. Frames go to `terminal`, the process's stderr
+    unless the caller sets another stream on the terminal before the run.
     """
 
     CSS = f"""
@@ -171,7 +183,7 @@ class JarvisTui(App[None]):
         self._reducer = BrainReducer(config.show_partials)
         self._printer = TranscriptPrinter()
         self._polled: tuple[str, str | None] | None = None
-        self._shown: dict[str, tuple[str, str]] = {}
+        self._shown: dict[str, tuple[str, str, tuple[tuple[int, int, str], ...]]] = {}
 
     def compose(self) -> ComposeResult:
         """Yields the top bar, the views, the live line, the input line and the key line."""
@@ -312,18 +324,18 @@ class JarvisTui(App[None]):
                 continue
             match event:
                 case TurnRecorded(record=record) if (
-                    record.speaker == "assistant"
-                    and record.channel == "voice"
-                    and record.bridge_text
+                    record.speaker == "user" and record.channel == "voice"
                 ):
-                    self.transcript.add(self._printer.spoken(record.bridge_text), dim=True)
-            line = self._printer.format(event)
-            if line is not None:
-                self.transcript.add(line)
+                    self.transcript.add(self._marked(record))
+                case _:
+                    line = self._printer.format(event)
+                    if line is not None:
+                        self.transcript.add(line)
             self._redraw()
 
     def _poll(self):
         self.state.spent_today = self._sources.spent_today()
+        self.state.connection_trouble = self._sources.connection_trouble()
         if self.state.turn_state in SPEAKING:
             self.state.clause = self._sources.clause() or self.state.clause
         polled = (self._status_text(), self.state.clause)
@@ -333,8 +345,12 @@ class JarvisTui(App[None]):
 
     def _redraw(self):
         status = Text(self._status_text())
+        start = 0
         if self.state.user_muted:
             status.stylize(f"bold {WARM}", 0, len(MUTED) - 3)
+            start = len(MUTED)
+        if self.state.connection_trouble:
+            status.stylize(f"bold {WARM}", start, start + len(TROUBLE) - 3)
         self._set("#status", status)
         self._set("#live", self._live_text())
         for captions in self.query(DieCaptions):
@@ -344,16 +360,27 @@ class JarvisTui(App[None]):
             self.query_one(f"#{current}", PlateView).show(self.state)
 
     def _set(self, selector: str, text: Text):
-        shown = (text.plain, str(text.style))
+        spans = tuple((span.start, span.end, str(span.style)) for span in text.spans)
+        shown = (text.plain, str(text.style), spans)
         if self._shown.get(selector) != shown:
             self._shown[selector] = shown
             self.query_one(selector, Static).update(text, layout=False)
 
+    def _marked(self, record: TurnRecord) -> Text:
+        marked = Text("You: ", style=WARM)
+        for style, piece in self._printer.segments(record.text, record.corrections):
+            marked.append(piece, style=f"bold {BRASS}" if style else None)
+        return marked
+
     def _status_text(self) -> str:
         now = datetime.now().strftime("%a %-d %b %H:%M")
         word = "closing" if self.state.closing else STATE_WORDS[self.state.turn_state]
-        muted = MUTED if self.state.user_muted else ""
-        return f"{muted}{word} · {now} · ${self.state.spent_today:.2f} today"
+        muted = ""
+        if self.state.user_muted:
+            why = LISTEN_REASONS.get(self.state.listen_reason or "", "")
+            muted = f"MUTED · {why} · " if why else MUTED
+        trouble = TROUBLE if self.state.connection_trouble else ""
+        return f"{muted}{trouble}{word} · {now} · ${self.state.spent_today:.2f} today"
 
     def _live_text(self) -> Text:
         state = self.state
@@ -361,11 +388,25 @@ class JarvisTui(App[None]):
             done = len(state.passes) - state.closing_from
             line = f"  Saving the conversation · {done} passes done"
             return Text(line, style=f"italic {BRASS}")
+        if state.user_muted:
+            why = LISTEN_REASONS.get(state.listen_reason or "", "")
+            line = f"  Not listening · {why}" if why else "  Not listening"
+            return Text(line, style=f"italic {INK_DIM}")
         if state.clause:
             return Text("  " + self._printer.spoken(state.clause), style=f"italic {STEEL}")
         if state.partials:
             cue = LISTENING if state.turn_state in HOLDING else ""
             width = self.query_one("#live").content_size.width - len(cue)
-            line = self._printer.partial(" ".join(state.partials.values()), width)
-            return Text(line + cue, style=f"italic {WARM}")
+            segments: list[tuple[str, str]] = []
+            for utterance_id, text in state.partials.items():
+                if segments:
+                    segments.append(("", " "))
+                corrections = state.partial_corrections.get(utterance_id, [])
+                segments.extend(self._printer.segments(text, corrections))
+            line = self._printer.partial_segments(segments, width)
+            marked = Text(style=f"italic {WARM}")
+            for style, piece in line:
+                marked.append(piece, style=f"bold {BRASS}" if style else None)
+            marked.append(cue)
+            return marked
         return Text("")

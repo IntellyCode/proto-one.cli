@@ -1,9 +1,11 @@
 # The assistant's name and the domain terms, spelled right. Each `term` is a canonical spelling;
-# `aliases` are misheard forms that map to it. Loaded at every start as source `seed`, state
-# `active`. The owner's name comes from `owner.name` in config/jarvis.yaml.
+# `aliases` are misheard forms that map to it; `blocked` spellings stay as heard. Loaded at every
+# start as source `seed`, state `active`. The owner's name comes from `owner.name` in
+# config/jarvis.yaml.
 - term: Jarvis
   kind: name
   aliases: [Jarba]
+  blocked: [Jarvik, Jarvison]
 - term: Varga
   kind: name
 - term: Klibanoff

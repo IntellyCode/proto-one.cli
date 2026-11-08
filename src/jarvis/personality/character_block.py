@@ -12,6 +12,7 @@ STAGES = ["seed", "active"]
 
 QUOTA_GROUPS = {
     "character": "character",
+    "voice": "voice",
     "taste_ideas": "taste",
     "taste_writing": "taste",
     "humour_finds_funny": "humour",

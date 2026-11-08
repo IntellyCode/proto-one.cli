@@ -8,6 +8,7 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TaskPort, WorkerEvent, WorkerTaskRecord
 from jarvis.memory.task_store import TaskStore
+from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -177,6 +178,56 @@ async def test_submit_refuses_at_the_daily_cap(config, tasks: TaskStore, gateway
     assert pool.running() == []
     events.close()
     assert [event async for event in events] == []
+
+
+async def test_submit_reports_a_usage_pause(config, tasks: TaskStore, gateway, bus, escalations):
+    gateway.available = False
+    worker = GatedWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    events = bus.subscribe(WorkerEvent)
+    record = await pool.submit(request())
+    await settle()
+    assert record.status == "failed"
+    assert record.error == "usage paused"
+    assert worker.started == []
+    assert gateway.opens == []
+    assert pool.running() == []
+    events.close()
+    assert [event async for event in events] == []
+
+
+async def test_a_limit_during_a_task_fails_it_as_a_usage_pause(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class PausedWorker:
+        """Worker whose run meets the usage limit."""
+
+        async def run(self, record: WorkerTaskRecord) -> WorkerTaskRecord:
+            """Raises the refusal."""
+            raise UsagePausedError("Claude usage is spent.")
+
+        async def interrupt(self, task_id: str):
+            """Does nothing."""
+
+    pool = pool_of(PausedWorker(), escalations, tasks, gateway, bus, config)
+    await pool.submit(request())
+    async with asyncio.timeout(1.0):
+        while (await tasks.get("K-1")).status != "failed":
+            await asyncio.sleep(0.001)
+    stored = await tasks.get("K-1")
+    assert stored.error == "usage paused"
+    assert stored.finished_ts is not None
+
+
+async def test_escalate_reports_a_usage_pause(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    gateway.available = False
+    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
+    with pytest.raises(RuntimeError, match="usage paused"):
+        await pool.escalate(ESCALATION)
+    stored = await tasks.get(ESCALATION_ID)
+    assert (stored.status, stored.error) == ("failed", "usage paused")
 
 
 async def test_cancel_interrupts_the_running_session(

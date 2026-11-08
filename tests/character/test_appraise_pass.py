@@ -100,3 +100,74 @@ async def test_an_appraised_conversation_is_skipped(appraiser, store, gateway):
     assert len(await appraiser.run("C-1")) == 1
     assert await appraiser.run("C-1") == []
     assert len(gateway.opens) == 1
+
+
+PLAY_ALONG_TURNS = [
+    turn("T-1", "C-1", 1_000.0, "Tell me about Knightian uncertainty.", speaker="user"),
+    turn("T-2", "C-1", 1_010.0,
+         "It is the uncertainty you cannot put a number on, unlike a coin.", speaker="assistant",
+         humour_types=["understatement"]),
+    turn("T-3", "C-1", 1_020.0,
+         "So it is the uncertainty you cannot put a number on, but for a prior?", speaker="user"),
+]
+
+
+async def seed_engaged_attempt(store):
+    await seed_turns(store, PLAY_ALONG_TURNS)
+    await store.personality.label_attempts("T-2", "neutral")
+    await store.personality.append_signals(
+        [TurnSignal(turn_id="T-3", signal="engaged_followup", confidence=0.72,
+                    detector="embedding", ts=1_021.0)]
+    )
+
+
+async def test_plays_along_labels_an_engaged_attempt_landed(
+    appraiser, store, gateway, config
+):
+    await seed_engaged_attempt(store)
+    gateway.script("verifier", reply({"plays_along": ["T-2"]}))
+    gateway.script("personality", reply({"appraisals": []}))
+    assert await appraiser.run("C-1") == []
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome == "landed"
+    labelled, appraised = gateway.opens
+    assert (labelled["role"], labelled["effort"]) == ("verifier", "low")
+    assert labelled["max_budget_usd"] == config.character.appraise_budget_usd
+    assert appraised["role"] == "personality"
+    prompt = gateway.sessions[0].prompts[0]
+    assert "[T-2] my turn: It is the uncertainty" in prompt
+    assert "Denis then said: So it is the uncertainty" in prompt
+
+
+async def test_a_serious_answer_leaves_an_engaged_attempt_neutral(appraiser, store, gateway):
+    await seed_engaged_attempt(store)
+    gateway.script("verifier", reply({"plays_along": []}))
+    gateway.script("personality", reply({"appraisals": []}))
+    await appraiser.run("C-1")
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome == "neutral"
+
+
+async def test_an_attempt_without_an_engaged_followup_gets_no_label_query(
+    appraiser, store, gateway
+):
+    await seed_turns(store, PLAY_ALONG_TURNS)
+    gateway.script("personality", reply({"appraisals": []}))
+    await appraiser.run("C-1")
+    [opened] = gateway.opens
+    assert opened["role"] == "personality"
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome is None
+
+
+async def test_a_spent_verifier_budget_leaves_an_engaged_attempt_neutral(
+    appraiser, store, gateway
+):
+    await seed_engaged_attempt(store)
+    gateway.denied = {"verifier"}
+    gateway.script("personality", reply({"appraisals": []}))
+    await appraiser.run("C-1")
+    [opened] = gateway.opens
+    assert opened["role"] == "personality"
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome == "neutral"

@@ -6,7 +6,7 @@ from jarvis.ui.palette import BRASS, INK, INK_DIM
 from jarvis.ui.plate_view import PlateView
 
 COLUMNS = ["agent", "model", "now", "doing", "usd"]
-LIVE = ("responder", "bridge", "worker")
+LIVE = ("responder", "worker")
 
 
 class AgentsView(PlateView):
@@ -35,8 +35,8 @@ class AgentsView(PlateView):
 def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
     """Returns the agent rows.
 
-    The responder and the bridge come first, then every worker task, then every other role that
-    ran or reported this session.
+    The responder comes first, then every worker task, then every other role that ran or
+    reported this session.
     """
     cost: dict[str, float] = {}
     model: dict[str, str] = {}
@@ -47,9 +47,6 @@ def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
     rows = [
         ("responder", model.get("responder", "—"), "composing" if composing else "ready",
          f"turn {state.turns}", f"{cost.get('responder', 0.0):.3f}"),
-        ("bridge", model.get("bridge", "—"),
-         "speaking" if state.turn_state == "bridge_speaking" else "ready",
-         state.bridge_text or "—", f"{cost.get('bridge', 0.0):.3f}"),
     ]
     for worker in state.workers.values():
         rows.append((f"worker {worker.task_id}", f"{model.get('worker', '—')} {worker.effort}",

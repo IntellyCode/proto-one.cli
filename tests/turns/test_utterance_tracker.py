@@ -94,7 +94,7 @@ def test_a_vad_stop_outside_user_speaking_is_ignored():
 
 async def test_speech_from_idle_begins_an_utterance():
     utterance, machine, pause, judge, _ = tracker()
-    utterance.heard(tokens("old words", NOW))
+    utterance.heard(tokens("old words", NOW), "old words")
     await utterance.speech_started(NOW + 1, NOW + 1)
     machine.enter("user_paused", NOW + 2)
     await utterance.decide(NOW + 2)
@@ -122,7 +122,7 @@ async def test_decide_passes_the_utterance_and_commits():
     utterance, machine, _, judge, commits = tracker()
     heard = tokens("what is the plan", NOW + 1)
     utterance.begin(NOW)
-    utterance.heard(heard)
+    utterance.heard(heard, "what is the plan")
     machine.enter("user_paused", NOW + 1.2)
     await utterance.decide(NOW + 1.3)
     judge.action = "commit"
@@ -130,6 +130,18 @@ async def test_decide_passes_the_utterance_and_commits():
     assert judge.calls[0] == (NOW + 1.3, "user_paused", heard, NOW)
     assert commits.commits == [("confident", NOW + 1.4)]
     assert commits.heard == ["what is the plan"]
+
+
+async def test_a_commit_carries_the_corrected_text_beside_the_raw_tokens():
+    utterance, machine, _, judge, commits = tracker()
+    raw = tokens("what did Jilbo write", NOW + 1)
+    utterance.begin(NOW)
+    utterance.heard(raw, "what did Gilboa write")
+    machine.enter("user_paused", NOW + 1.2)
+    judge.action = "commit"
+    await utterance.decide(NOW + 1.3)
+    assert judge.calls[0][2] == raw
+    assert commits.heard == ["what did Gilboa write"]
 
 
 async def test_a_hold_enters_user_thinking_only_from_user_paused():

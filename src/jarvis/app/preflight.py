@@ -11,7 +11,7 @@ from jarvis.turns.smart_turn_model import MODEL_FILE
 RUN_DIRS = (
     "responder",
     "worker",
-    "bridge",
+    "voice",
     "escalation",
     "sleep",
     "sleep_agent",

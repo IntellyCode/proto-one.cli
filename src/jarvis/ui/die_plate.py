@@ -20,7 +20,7 @@ from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 LISTENING = "user_speaking"
 HOLDING = frozenset({"user_paused", "user_thinking"})
 THINKING = frozenset({"user_thinking", "answer_speaking"})
-LANE_COLORS = {"bridge_speaking": BRASS, "answer_speaking": STEEL, "interjecting": STEEL}
+LANE_COLORS = {"answer_speaking": STEEL, "interjecting": STEEL}
 RECALL_S = 3.0
 BEAT_S = 1.2
 PULSE_S = 0.6
