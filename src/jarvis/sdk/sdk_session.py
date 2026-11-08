@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -59,7 +60,12 @@ def connection_trouble(error: BaseException) -> bool:
 class SdkSession:
     """One connected `ClaudeSDKClient`, translated into `SdkMessage`s and metered.
 
-    A single message reader serves both `ask()` and `interrupt()`, guarded by a lock. Every
+    A single message reader serves both `ask()` and `interrupt()`, guarded by a lock. The reader
+    keeps its pending read of the client's message stream as session state and awaits it through
+    `asyncio.shield`, so a cancelled `ask()` or `interrupt()` leaves the read running and the next
+    reader takes its message. An `ask()` that starts while an earlier query is still in flight
+    first interrupts and drains that query. A message stream that ends during an `ask()` marks the
+    session lost and raises `ConnectionTroubleError`; `interrupt()` returns when it ends. Every
     `ResultMessage` it reads becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
     the bus. A `ResultMessage` reports the session's running total; the cost of each run, in the
     record and in its `RunResult`, is the rise of that total since the previous run.
@@ -88,6 +94,8 @@ class SdkSession:
         self._bus = bus
         self._gate = gate
         self._messages = client.receive_messages()
+        self._pending: asyncio.Future[Message | None] | None = None
+        self._ended = False
         self._lock = asyncio.Lock()
         self._in_flight = False
         self._paused = False
@@ -103,6 +111,7 @@ class SdkSession:
         `ThinkingStarted` and its streamed text as `ThinkingDelta`s. The stream ends with the
         `RunResult`, or ends early when `interrupt()` drains the query.
         """
+        await self.interrupt()
         partial = self._client.options.include_partial_messages
         self._started_ts = time.time()
         self._in_flight = True
@@ -148,6 +157,8 @@ class SdkSession:
         except CONNECTION_ERRORS as error:
             self._in_flight = False
             raise ConnectionTroubleError(str(error)) from error
+        if self._ended:
+            raise ConnectionTroubleError("The Claude message stream ended")
         if self._paused and self._gate is not None:
             raise UsagePausedError(self._gate.refusal())
 
@@ -179,10 +190,7 @@ class SdkSession:
             if not self._in_flight:
                 return None
             try:
-                message = await anext(self._messages)
-            except StopAsyncIteration:
-                self._in_flight = False
-                return None
+                message = await self._next()
             except ResultError as error:
                 self._in_flight = False
                 detail = _limit_payload(error.data)
@@ -190,10 +198,21 @@ class SdkSession:
                     raise
                 await self._limited(detail, None)
                 return None
-            if isinstance(message, ResultMessage):
+            if message is None:
+                self._in_flight = False
+                self._ended = True
+            elif isinstance(message, ResultMessage):
                 self._in_flight = False
                 await self._meter(message)
             return message
+
+    async def _next(self) -> Message | None:
+        if self._pending is None:
+            self._pending = asyncio.ensure_future(anext(self._messages, None))
+        with contextlib.suppress(Exception):
+            await asyncio.shield(self._pending)
+        pending, self._pending = self._pending, None
+        return pending.result()
 
     async def _meter(self, message: ResultMessage):
         total = message.total_cost_usd

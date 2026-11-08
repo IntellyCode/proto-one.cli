@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -8,11 +9,12 @@ from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts import Token
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 from jarvis.lexicon.lexicon_seed import LexiconSeed
-from jarvis.lexicon.ordinary_words import OrdinaryWords
+from jarvis.lexicon.ordinary_words import VOCABULARY, OrdinaryWords
 from tests.lexicon.samples import alias
 from tests.turns.fakes import tokens
 
 ROOT = Path(__file__).parents[2]
+PIECES = ["<unk>", "▁the", "▁um", "▁uh", "▁jar", "▁is", "▁empty", "▁full"]
 
 
 @pytest.fixture(scope="session")
@@ -21,8 +23,11 @@ def config() -> JarvisConfig:
 
 
 @pytest.fixture(scope="session")
-def ordinary(config: JarvisConfig) -> OrdinaryWords:
-    return OrdinaryWords(config.paths.models_dir)
+def ordinary(tmp_path_factory: pytest.TempPathFactory) -> OrdinaryWords:
+    models = tmp_path_factory.mktemp("models")
+    (models / VOCABULARY).parent.mkdir(parents=True)
+    (models / VOCABULARY).write_text(json.dumps({"joint": {"vocabulary": PIECES}}))
+    return OrdinaryWords(models)
 
 
 @pytest.fixture

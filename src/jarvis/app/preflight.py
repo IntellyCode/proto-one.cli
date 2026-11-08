@@ -48,6 +48,8 @@ class Preflight:
             errors.append(
                 "ANTHROPIC_API_KEY is set; unset it so Claude runs on the subscription login"
             )
+        if not paths.wiki_dir.is_dir():
+            errors.append(f"wiki directory {paths.wiki_dir} is missing")
         errors.extend(self.check_writes(config))
         data_dir = paths.data_dir.resolve()
         existing = next(path for path in (data_dir, *data_dir.parents) if path.exists())
@@ -67,22 +69,18 @@ class Preflight:
         Each location of `write_locations`, existing or not, is resolved through its symlinks
         and compared with the wiki by filesystem identity, `(st_dev, st_ino)`, across its
         existing ancestors and the wiki's; a location inside the wiki or containing it is an
-        error. Every entry under the data and models directories is walked: a symlink is an
-        error when it resolves outside both directories, and a regular file is an error when it
-        has a second hard link. A missing wiki is reported as the only error.
+        error. A wiki directory that is absent is compared by resolved path name: a location
+        equal to the configured wiki path, inside it, or containing it is an error. Every entry
+        under the data and models directories is walked: a symlink is an error when it resolves
+        outside both directories, and a regular file is an error when it has a second hard link.
         """
         paths = config.paths
         wiki = paths.wiki_dir
-        if not wiki.is_dir():
-            return [f"wiki directory {wiki} is missing"]
-        wiki_identity = _identity(wiki)
-        wiki_ancestry = _ancestry(wiki)
         errors = []
         for name, path in self.write_locations(config).items():
-            real = path.resolve()
-            if wiki_identity in _ancestry(path):
+            if _inside(path, wiki):
                 errors.append(f"{name} {path} lies inside the read-only wiki {wiki}")
-            elif real.exists() and _identity(real) in wiki_ancestry:
+            elif _contains(path, wiki):
                 errors.append(f"{name} {path} contains the read-only wiki {wiki}")
         roots = (paths.data_dir, paths.models_dir)
         identities = {_identity(root) for root in roots if root.exists()}
@@ -138,6 +136,20 @@ class Preflight:
             if login
             else Path.home() / ".claude.json",
         }
+
+
+def _inside(path: Path, wiki: Path) -> bool:
+    if wiki.is_dir():
+        return _identity(wiki) in _ancestry(path)
+    real = path.resolve()
+    return wiki.resolve() in (real, *real.parents)
+
+
+def _contains(path: Path, wiki: Path) -> bool:
+    real = path.resolve()
+    if wiki.is_dir():
+        return real.exists() and _identity(real) in _ancestry(wiki)
+    return real in wiki.resolve().parents
 
 
 def _identity(path: Path) -> tuple[int, int]:

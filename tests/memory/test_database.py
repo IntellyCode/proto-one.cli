@@ -139,8 +139,8 @@ async def test_run_rolls_back_when_fn_raises(database: Database):
     assert count == 0
 
 
-def db_threads() -> list[str]:
-    return [thread.name for thread in threading.enumerate() if thread.name.startswith("db")]
+def db_threads(database: Database) -> list[str]:
+    return [thread.name for thread in database._executor._threads if thread.is_alive()]
 
 
 async def test_close_after_a_failed_open_stops_the_db_thread(tmp_path: Path, monkeypatch):
@@ -160,7 +160,7 @@ async def test_close_after_a_failed_open_stops_the_db_thread(tmp_path: Path, mon
         await database.open(tmp_path / "jarvis.db")
     await database.close()
     await database.close()
-    assert db_threads() == []
+    assert db_threads(database) == []
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         connections[0].execute("SELECT 1")
 
@@ -170,4 +170,4 @@ async def test_close_twice_stops_the_db_thread(tmp_path: Path):
     await database.open(tmp_path / "jarvis.db")
     await database.close()
     await database.close()
-    assert db_threads() == []
+    assert db_threads(database) == []

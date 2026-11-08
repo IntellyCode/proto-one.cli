@@ -84,8 +84,8 @@ turns:
     t_max_ms: 2500
     t_hold_ms: 3000
     t_short_utterance_ms: 900
-    lo: 0.3
-    hi: 0.9
+    lo: 0.2
+    hi: 0.6
     resume_window_ms: 1500
     resume_bounds_ms: [1000, 3000]
     risk_budget: 0.05

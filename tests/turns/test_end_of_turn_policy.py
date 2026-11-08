@@ -20,8 +20,8 @@ def policy(**overrides: object) -> EndOfTurnPolicy:
     [
         (0.95, {"last_token_class": "question"}, 600),
         (0.96, {"last_token_class": "period", "n_words": 2, "short_utterance": True}, 900),
-        (0.93, {"last_token_class": "period"}, 681),
-        (0.69, {"last_token_class": "period"}, 1850),
+        (0.93, {"last_token_class": "period"}, 600),
+        (0.69, {"last_token_class": "period"}, 1051),
         (0.96, {"last_token_class": "conjunction"}, 3000),
         (0.006, {"last_token_class": "conjunction"}, 3000),
     ],

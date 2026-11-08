@@ -110,9 +110,15 @@ that round's plan and its line here records the round.
     name gate and on a 10-minute video audio recording, and set the false-accept threshold from
     that measurement. The shipped path costs 49 % of one core on continuous speech and 32 % on
     pause-rich audio, with VAD under 0.4 %.
+27. **Jarvis reloads itself.** Jarvis loads new code while it runs: either a reload inside the
+    same process, or a fresh process that takes over the terminal it was started in, with the
+    conversation, memory and calibration carried across. It serves fast development (edit, reload,
+    keep talking), a clean start of a new conversation on request, and later self-improvement,
+    where Jarvis proposes a change to its own code, Denis approves it, and Jarvis reloads into it.
 
 ## Adopted
 
 - Round 2: text-first end-of-turn, dictionary, task-status fix, remember tool, consolidation
   schedule, responder framing, clause splitter, voice choice, single-line partials, wiki gists,
-  evolving personality, brain-view interface (soc_die), README for a second user.
+  evolving personality, brain-view interface (soc_die), README for a second user, commands that
+  run without the wiki.

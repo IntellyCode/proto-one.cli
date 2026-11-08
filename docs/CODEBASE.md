@@ -288,14 +288,13 @@ section to the classes that read it:
   Tests use synthetic audio and images only.
 - Markers (`pyproject.toml`): `models` needs downloaded weights, `sdk` makes a live Claude call
   (the `test_live_*.py` files), `perf` is sensitive to machine load (the brain view's loop-delay
-  test). `uv run pytest -q` deselects `models` and `sdk`; `-m sdk` and `-m models` run them.
+  test). `uv run pytest -q` deselects `models`, `sdk` and `perf`; `-m sdk`, `-m models` and
+  `-m perf` run them.
 - Configuration tests load the real `config/jarvis.yaml`; `tests/config/test_jarvis_config.py`
   holds the measured basis of every cap.
 - The done gate is `uv run ruff check src tests` clean and `uv run pytest -q` green.
 
 Known flaky tests: the database-thread checks
-`tests/memory/test_database.py::test_close_after_a_failed_open_stops_the_db_thread`,
-`tests/memory/test_database.py::test_close_twice_stops_the_db_thread`,
 `tests/app/test_jarvis_app.py::test_database_open_failure_stops_the_db_thread` and
 `tests/app/test_jarvis_app.py::test_failing_parallel_load_waits_for_speech_output_and_closes_it`
 enumerate live threads by name; in a full run a thread of another test can still be alive at that

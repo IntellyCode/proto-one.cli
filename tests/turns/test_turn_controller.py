@@ -55,6 +55,12 @@ async def voice() -> str:
     return "- I speak plainly."
 
 
+async def until(condition):
+    async with asyncio.timeout(5.0):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
 class Rig:
     """A running controller wired to fakes on a virtual clock."""
 
@@ -452,6 +458,7 @@ async def test_patient_mode_commits_at_patient_commit_ms_and_stores_the_audio(ma
     await rig.time.advance(0.2)
     assert rig.turns.records[0].end_of_turn_mode == "late_commit"
     await rig.time.advance(1.6)
+    await until(lambda: rig.pauses.records)
     (pause,) = rig.pauses.records
     assert (pause.end_of_turn_mode, pause.mode) == ("late_commit", "patient")
     assert 3.0 <= pause.ended_ts - end < 3.1
@@ -466,6 +473,7 @@ async def test_store_audio_saves_resumed_pauses(make, tmp_path):
     await rig.time.advance(0.3)
     rig.start_speech()
     await rig.time.advance(0.05)
+    await until(lambda: rig.pauses.records)
     (pause,) = rig.pauses.records
     assert pause.audio_path == str(tmp_path / f"{pause.pause_id}.flac")
 

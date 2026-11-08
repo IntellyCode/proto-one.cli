@@ -346,6 +346,20 @@ async def test_a_connection_failure_drops_the_session_and_the_next_clause_reopen
     assert len(gateway.opens) == 2
 
 
+async def test_a_session_lost_mid_reply_is_dropped_and_the_next_clause_reopens(tmp_path: Path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text="Half"), Fail(ConnectionTroubleError("stream ended"))])
+    gateway.script("voice", [TextDelta(text="Whole."), RESULT])
+    session = make_session(gateway, tmp_path)
+    await session.start()
+    with pytest.raises(ConnectionTroubleError):
+        await session.word("first")
+    assert gateway.sessions[0].closed
+    assert session._handover.session is None
+    assert await session.word("second") == "Whole."
+    await session.close()
+
+
 async def test_the_nothing_sentinel_is_not_stored_as_said(tmp_path: Path):
     gateway = FakeClaudeGateway()
     gateway.script("voice", [TextDelta(text="<|nothing|>"), RESULT])

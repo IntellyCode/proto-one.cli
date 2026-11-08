@@ -69,4 +69,4 @@ markers = [
     "sdk: makes a live Claude call",
     "perf: timing budget sensitive to machine load",
 ]
-addopts = "-m 'not models and not sdk'"
+addopts = "-m 'not models and not sdk and not perf'"

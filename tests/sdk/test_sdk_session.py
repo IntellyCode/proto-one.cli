@@ -220,15 +220,27 @@ async def test_the_result_reports_the_context_of_the_last_model_call():
         assert run.context_tokens == tokens
 
 
-async def test_an_empty_stream_ends_the_query_without_an_error():
-    messages = [message async for message in session(ClosingClient(True, [])).ask("hi")]
-    assert messages == []
+async def test_an_ended_stream_raises_connection_trouble():
+    """An ended stream yields what arrived and raises `ConnectionTroubleError`.
+
+    The cases are an empty stream and a stream ending after one sentence.
+    """
+    for scripted, expected in (([], []), ([delta("Hello.")], [TextDelta(text="Hello.")])):
+        messages = []
+        with pytest.raises(ConnectionTroubleError):
+            async for message in session(ClosingClient(True, scripted)).ask("hi"):
+                messages.append(message)
+        assert messages == expected
 
 
-async def test_a_stream_ending_after_one_sentence_ends_the_query_without_an_error():
-    client = ClosingClient(True, [delta("Hello.")])
-    messages = [message async for message in session(client).ask("hi")]
-    assert messages == [TextDelta(text="Hello.")]
+async def test_interrupt_returns_when_the_stream_ends():
+    client = ClosingClient(True, [delta("One ")])
+    sdk_session = session(client)
+    stream = sdk_session.ask("count")
+    assert await anext(stream) == TextDelta(text="One ")
+    await sdk_session.interrupt()
+    assert client.interrupts == 1
+    await stream.aclose()
 
 
 async def test_full_messages_yield_assistant_text():
@@ -265,6 +277,50 @@ async def test_interrupt_drains_and_meters_the_running_query():
     assert client.interrupts == 1
     assert client.queue.empty()
     assert len(sink.runs) == 1
+
+
+async def parked(client: StubClient, prompts: int):
+    while len(client.prompts) < prompts:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+
+STALE = replace(RESULT, result="Stale.", total_cost_usd=0.001)
+FRESH = replace(RESULT, result="Fresh.", total_cost_usd=0.003)
+
+
+async def test_a_query_after_a_cancelled_query_gets_its_own_reply():
+    client = StubClient(True, [])
+    sdk_session = session(client)
+    first = asyncio.create_task(sdk_session.text("one"))
+    await parked(client, 1)
+    first.cancel()
+    await asyncio.gather(first, return_exceptions=True)
+    for message in (delta("Stale."), STALE, delta("Fresh."), FRESH):
+        client.queue.put_nowait(message)
+    messages = [message async for message in sdk_session.ask("two")]
+    assert messages[:-1] == [TextDelta(text="Fresh.")]
+    assert messages[-1].result == "Fresh."
+    assert client.interrupts == 1
+
+
+async def test_a_query_after_a_cancelled_interrupt_gets_its_own_reply():
+    client = StubClient(True, [delta("Stale.")])
+    sdk_session = session(client)
+    stream = sdk_session.ask("one")
+    assert await anext(stream) == TextDelta(text="Stale.")
+    drain = asyncio.create_task(sdk_session.interrupt())
+    while client.interrupts < 1:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    drain.cancel()
+    await asyncio.gather(drain, return_exceptions=True)
+    await stream.aclose()
+    for message in (STALE, delta("Fresh."), FRESH):
+        client.queue.put_nowait(message)
+    messages = [message async for message in sdk_session.ask("two")]
+    assert messages[:-1] == [TextDelta(text="Fresh.")]
+    assert messages[-1].result == "Fresh."
 
 
 async def test_interrupt_while_idle_sends_nothing():

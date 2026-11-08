@@ -76,6 +76,7 @@ async def running(
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
     async with app.run_test(size=SIZE) as pilot:
+        app._poll()
         await relayout(pilot)
         yield bus, app, pilot, published
 

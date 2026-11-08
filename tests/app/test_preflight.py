@@ -90,6 +90,37 @@ def test_reports_a_missing_wiki(config: JarvisConfig, tmp_path: Path):
     assert errors == [f"wiki directory {tmp_path / 'absent'} is missing"]
 
 
+def absent_wiki(config: JarvisConfig, tmp_path: Path, **paths: Path) -> JarvisConfig:
+    update = {"wiki_dir": tmp_path / "absent"} | paths
+    return config.model_copy(update={"paths": config.paths.model_copy(update=update)})
+
+
+def test_check_writes_accepts_write_locations_elsewhere_when_the_wiki_is_absent(
+    config: JarvisConfig, tmp_path: Path
+):
+    """Replaces the assertion that `check_writes` returns the missing-wiki error alone."""
+    assert Preflight().check_writes(absent_wiki(config, tmp_path)) == []
+
+
+def test_check_writes_reports_a_models_dir_inside_the_configured_wiki_path(
+    config: JarvisConfig, tmp_path: Path
+):
+    models = tmp_path / "absent" / "models"
+    errors = Preflight().check_writes(absent_wiki(config, tmp_path, models_dir=models))
+    assert errors == [
+        f"models directory {models} lies inside the read-only wiki {tmp_path / 'absent'}"
+    ]
+
+
+def test_check_writes_reports_a_write_location_containing_the_configured_wiki_path(
+    config: JarvisConfig, tmp_path: Path
+):
+    errors = Preflight().check_writes(absent_wiki(config, tmp_path, models_dir=tmp_path))
+    assert errors == [
+        f"models directory {tmp_path} contains the read-only wiki {tmp_path / 'absent'}"
+    ]
+
+
 def test_reports_a_data_dir_inside_the_wiki(config: JarvisConfig):
     data = config.paths.wiki_dir / "x"
     paths = config.paths.model_copy(update={"data_dir": data})

@@ -100,7 +100,9 @@ async def test_the_transcript_marks_a_corrected_voice_user_turn():
         bus.publish(TurnRecorded(ts=TS, record=record))
         await pilot.pause()
         await pilot.press("ctrl+t")
-        await pilot.pause()
+        async with asyncio.timeout(5.0):
+            while not app.transcript.lines:
+                await pilot.pause()
         strips = list(app.transcript.lines)
     segments = [segment for strip in strips for segment in strip._segments]
     assert "".join(segment.text for segment in segments).strip() == "You: ask Jarvis now"
