@@ -6,7 +6,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from jarvis.config.heartbeat_config import HeartbeatConfig
-from jarvis.contracts import PredictionDraft, WikiPage
+from jarvis.contracts import PredictionDraft, SignalLine, WikiPage
 from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
 from jarvis.heartbeat.wiki_read import WikiRead
 from jarvis.heartbeat.wiki_topics import WikiTopics
@@ -14,6 +14,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.run_result import RunResult
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.wiki import WikiReader
 
 TOOLS = ["Read", "Glob", "Grep"]
@@ -148,17 +149,29 @@ def _parsed[T: BaseModel](
 
 
 def _predict_prompt(page: WikiPage, concerns: str, topic: str) -> str:
-    return (
-        "Step 1, before reading. Reply with the prediction JSON object alone.\n"
-        f"Page: {page.path}\nTitle: {page.title}\nCategory: {topic}\n"
-        f"Authors: {'; '.join(page.authors) or 'none'}\n"
-        f"Year: {page.year or 'none'}\nTags: {', '.join(page.tags) or 'none'}\n\n"
-        f"Your concerns:\n{concerns}"
+    return SignalRenderer().render(
+        [
+            SignalLine(
+                tag="Context",
+                label=None,
+                text="Step 1, before reading. Reply with the prediction JSON object alone.\n"
+                f"Page: {page.path}\nTitle: {page.title}\nCategory: {topic}\n"
+                f"Authors: {'; '.join(page.authors) or 'none'}\n"
+                f"Year: {page.year or 'none'}\nTags: {', '.join(page.tags) or 'none'}",
+            ),
+            SignalLine(tag="Context", label=None, text=f"My concerns:\n{concerns}"),
+        ]
     )
 
 
 def _read_prompt(page: WikiPage, tick_id: str) -> str:
-    return (
-        f"Step 2. Read {page.path} now, then reply with the read JSON object alone. The "
-        f"prediction_id of your prediction is {tick_id}."
+    return SignalRenderer().render(
+        [
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=f"Step 2. Read {page.path} now, then reply with the read JSON object alone. "
+                f"The prediction_id of my prediction is {tick_id}.",
+            )
+        ]
     )

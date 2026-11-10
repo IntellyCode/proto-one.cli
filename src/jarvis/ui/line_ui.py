@@ -27,7 +27,7 @@ from jarvis.ui.transcript_printer import TranscriptPrinter
 
 PROMPT = "> "
 REFRESH_S = 0.5
-LISTENING = " …listening"
+HOLDING_CUE = " …holding"
 LISTENING_STATES = frozenset({"user_paused", "user_thinking"})
 STYLE = Style.from_dict(
     {
@@ -46,7 +46,7 @@ class LineUI:
     printer formats prints above the prompt. With `show_partials` set, the partial transcript of
     the open utterances is one dim line directly above the prompt, redrawn on each
     `PartialTranscript` and cut to the terminal width; each corrected span carries the
-    `corrected` class, and the line ends in `…listening` while `turn()`
+    `corrected` class, and the line ends in `…holding` while `turn()`
     is paused or thinking. A voice user `TurnRecorded` closes those utterances and clears the
     line, and the final prints above the prompt with its corrected spans styled. With
     `status_line` set, `status()` renders as the bottom toolbar every 0.5 s.
@@ -101,7 +101,7 @@ class LineUI:
     def _message(self) -> FormattedText:
         if not self._partials:
             return FormattedText([("", PROMPT)])
-        cue = LISTENING if self._turn().state in LISTENING_STATES else ""
+        cue = HOLDING_CUE if self._turn().state in LISTENING_STATES else ""
         width = get_app().output.get_size().columns - len(cue)
         segments: list[tuple[str, str]] = []
         for partial in self._partials.values():

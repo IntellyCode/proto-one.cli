@@ -7,6 +7,7 @@ from jarvis.character.concern_list import ConcernList
 from jarvis.sdk import ClaudeGateway
 from tests.character.samples import seed_turns, turn
 from tests.fakes import FakeRunSink
+from tests.fakes.owner import owner
 
 LINES = [
     ("user", "What is the weakest link in the claim that elections raise sovereign spreads?"),
@@ -19,7 +20,7 @@ LINES = [
 
 @pytest.mark.sdk
 async def test_live_appraisal_of_a_short_conversation(store, bus, config, prompts, core, clock):
-    await CharacterSeeder(store, core, config, clock).seed()
+    await CharacterSeeder(store, core, owner(), config, clock).seed()
     await seed_turns(
         store,
         [
@@ -29,8 +30,9 @@ async def test_live_appraisal_of_a_short_conversation(store, bus, config, prompt
     )
     sink = FakeRunSink()
     gateway = ClaudeGateway(config.claude, config.budget, sink, bus)
-    concerns = ConcernList(core, store.personality, config.owner.name)
-    stored = await AppraisePass(store, gateway, prompts, concerns, config, clock).run("C-live")
+    concerns = ConcernList(core, store.personality, owner())
+    appraiser = AppraisePass(store, gateway, prompts, concerns, owner(), config, clock)
+    stored = await appraiser.run("C-live")
     for appraisal in stored:
         logger.info("Live appraisal: {}", appraisal.model_dump_json())
     logger.info("Live appraisal cost: {} USD", sum(run.cost_usd or 0.0 for run in sink.runs))

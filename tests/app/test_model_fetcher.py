@@ -22,14 +22,19 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     def snapshot_download(repo_id, **kwargs):
         calls.append(("snapshot_download", repo_id, kwargs))
 
+    def urlretrieve(url, path):
+        calls.append(("urlretrieve", url, path.name))
+        path.write_bytes(b"onnx")
+
     monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
+    monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
     for name in ("Embedder", "PocketTtsEngine", "VisionModelFiles"):
         monkeypatch.setattr(model_fetcher, name, type(name, (Recorder,), {}))
     return calls
 
 
 def test_the_default_set_leaves_vision_out():
-    assert MODEL_NAMES == ["parakeet", "smart-turn", "embedder", "pocket-tts"]
+    assert MODEL_NAMES == ["parakeet", "smart-turn", "embedder", "pocket-tts", "speaker"]
 
 
 def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[tuple]):
@@ -50,6 +55,12 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
         ("load",),
         ("PocketTtsEngine", "stuart_bell", 2),
         ("load",),
+        (
+            "urlretrieve",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+            "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+            "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx.part",
+        ),
         ("VisionModelFiles", models),
         ("ensure",),
     ]

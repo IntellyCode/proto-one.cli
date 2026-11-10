@@ -24,14 +24,15 @@ def sources(trouble: list[bool]) -> UiSources:
         turn=lambda: IDLE,
         human=lambda: None,
         running=lambda: [],
-        spent_today=lambda: 0.42,
         clause=lambda: None,
         connection_trouble=lambda: trouble[0],
+        playing=lambda: False,
+        systems=lambda: {},
     )
 
 
 def ear(app: JarvisTui) -> Caption:
-    return caption_text(app.state, IDLE, time.monotonic())["ear"]
+    return caption_text(app.state, time.monotonic())["ear"]
 
 
 async def test_the_status_and_the_ear_caption_show_trouble_until_it_clears():
@@ -42,10 +43,10 @@ async def test_the_status_and_the_ear_caption_show_trouble_until_it_clears():
     async with app.run_test(size=SIZE) as pilot:
         app._poll()
         await pilot.pause()
-        assert str(app.query_one("#status", Static).render()).startswith("TROUBLE · ")
+        assert "TROUBLE" in str(app.query_one("#status", Static).render())
         assert ear(app)[:2] == ("trouble", WARM)
         trouble[0] = False
         app._poll()
         await pilot.pause()
-        assert not str(app.query_one("#status", Static).render()).startswith("TROUBLE")
-        assert ear(app)[0] == "at rest"
+        assert "TROUBLE" not in str(app.query_one("#status", Static).render())
+        assert ear(app)[0] == "idle"

@@ -2,19 +2,24 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
 
+from loguru import logger
+
+from jarvis.bus import EventBus
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import PlaybackCut, SpokenClause, SpokenResult
+from jarvis.contracts import PlaybackChanged, PlaybackCut, SpokenClause, SpokenResult
 
 
 class TextSpeechOutput:
     """The speech output port for text mode: each clause is written as it arrives.
 
     `say()` writes the clauses of one turn as they arrive. `stop()` ends writing after the clause
-    last written; a written clause counts as fully played.
+    last written; a written clause counts as fully played. A reply publishes `PlaybackChanged`
+    playing when its first clause is written and idle when `say()` ends.
     """
 
-    def __init__(self, write: Callable[[str], None], config: TtsConfig):
+    def __init__(self, write: Callable[[str], None], config: TtsConfig, bus: EventBus):
         self._write = write
+        self._bus = bus
         self._stop_event = asyncio.Event()
         self._written: dict[str, list[str]] = {}
         self._last: str | None = None
@@ -44,6 +49,8 @@ class TextSpeechOutput:
         stopped = asyncio.create_task(stop.wait())
         await asyncio.wait({feed, stopped}, return_when=asyncio.FIRST_COMPLETED)
         stopped.cancel()
+        if written:
+            self._publish(False, utterance_id)
         del self._written[utterance_id]
         if not stop.is_set():
             feed.result()
@@ -95,9 +102,17 @@ class TextSpeechOutput:
 
     def _emit(self, utterance_id: str, written: list[str], clauses: list[str]) -> None:
         for clause in clauses:
+            if not written:
+                self._publish(True, utterance_id)
             self._write(clause)
             written.append(clause)
             self._last = utterance_id
+
+    def _publish(self, playing: bool, utterance_id: str):
+        logger.info("Playback {} for utterance {}", "playing" if playing else "idle", utterance_id)
+        self._bus.publish(
+            PlaybackChanged(ts=time.time(), playing=playing, utterance_id=utterance_id)
+        )
 
 
 def _result(

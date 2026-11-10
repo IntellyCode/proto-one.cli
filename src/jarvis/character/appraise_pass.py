@@ -12,6 +12,7 @@ from jarvis.contracts import (
     AppraisalDraft,
     HumourAttempt,
     Memory,
+    SignalLine,
     Trait,
     TraitFamily,
     TurnRecord,
@@ -20,9 +21,11 @@ from jarvis.contracts import (
 )
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 
 SALIENCE_FACTOR = {1: 0.5, 2: 1.0, 3: 1.5}
 SIGNAL_SOURCE = {
@@ -65,6 +68,7 @@ class AppraisePass:
         gateway: ClaudeGateway,
         prompts: PromptLibrary,
         concerns: ConcernList,
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
     ):
@@ -74,7 +78,7 @@ class AppraisePass:
         self._concerns = concerns
         self._config = config.character
         self._model = config.claude.roles["personality"]
-        self._owner = config.owner.name
+        self._owner = owner
         self._cwd = (config.paths.data_dir / "run" / "personality").resolve()
         self._now = now
 
@@ -198,11 +202,19 @@ class AppraisePass:
         return played
 
     def _plays_along_prompt(self, candidates: list[tuple[TurnRecord, TurnRecord]]) -> str:
-        lines = [f"Humorous turns of mine and what {self._owner} said next:"]
+        lines = [
+            SignalLine(
+                tag="Context",
+                label=None,
+                text="Each humorous turn of mine is followed by what the owner said next.",
+            )
+        ]
         for turn, after in candidates:
-            lines.append(f"[{turn.turn_id}] my turn: {turn.text}")
-            lines.append(f"    {self._owner} then said: {after.text}")
-        return "\n".join(lines)
+            lines.append(
+                SignalLine(tag="Said aloud", label=None, text=f"[{turn.turn_id}] {turn.text}")
+            )
+            lines.append(SignalLine(tag="Person", label=self._owner.label, text=after.text))
+        return SignalRenderer().render(lines)
 
     @staticmethod
     def validated(
@@ -329,42 +341,59 @@ class AppraisePass:
         observations: list[Memory],
         tasks: list[WorkerTaskRecord],
     ) -> str:
-        trait_lines = [
-            f"[{trait.trait_id}] {trait.family} ({trait.stage}, strength {trait.strength:.2f}): "
-            f"{trait.text}"
+        lines = [SignalLine(tag="Context", label=None, text=f"My concerns:\n{concerns}")]
+        lines += [
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=f"My trait [{trait.trait_id}], {trait.family} ({trait.stage}, strength "
+                f"{trait.strength:.2f}): {trait.text}",
+            )
             for trait in traits
         ]
         trait_ids = {trait.trait_id for trait in traits}
-        transcript = []
         for turn in turns:
-            transcript.append(f"[{turn.turn_id}] {turn.speaker}: {turn.text}")
+            text = f"[{turn.turn_id}] {turn.text}"
+            if turn.speaker == "user":
+                lines.append(SignalLine(tag="Person", label=self._owner.label, text=text))
+            else:
+                lines.append(SignalLine(tag="Said aloud", label=None, text=text))
+            notes = []
             names = [signal.signal for signal in signals if signal.turn_id == turn.turn_id]
             if names:
-                transcript.append(f"    signals: {', '.join(names)}")
+                notes.append(f"signals {', '.join(names)}")
             for attempt in attempts:
                 if attempt.turn_id == turn.turn_id:
-                    transcript.append(
-                        f"    humour attempt: {attempt.type} ({attempt.outcome or 'unlabelled'})"
-                    )
+                    outcome = attempt.outcome or "unlabelled"
+                    notes.append(f"humour attempt {attempt.type} ({outcome})")
             injected = [i for i in turn.injected_ids if i in trait_ids]
             if injected:
-                transcript.append(f"    traits in context: {', '.join(injected)}")
-        observation_lines = [
-            f"[{memory.id}] {memory.kind} from turn {memory.attrs['turn_id']}: {memory.text}"
+                notes.append(f"traits in context {', '.join(injected)}")
+            if notes:
+                lines.append(
+                    SignalLine(
+                        tag="Context", label=None, text=f"Turn {turn.turn_id}: {'; '.join(notes)}."
+                    )
+                )
+        lines += [
+            SignalLine(
+                tag="Memory",
+                label=None,
+                text=f"[{memory.id}] {memory.kind} from turn {memory.attrs['turn_id']}: "
+                f"{memory.text}",
+            )
             for memory in observations
         ]
-        task_lines = [
-            f"[{task.task_id}] {task.question}\n    answer: {task.speech or task.detail or ''}"
+        lines += [
+            SignalLine(
+                tag="Task",
+                label=None,
+                text=f"[{task.task_id}] finished. Question: {task.question}\n"
+                f"Answer: {task.speech or task.detail or ''}",
+            )
             for task in tasks
         ]
-        return (
-            f"Concerns:\n{concerns}\n\n"
-            f"My traits:\n{chr(10).join(trait_lines) or 'none'}\n\n"
-            f"Transcript of the conversation with {self._owner}:\n{chr(10).join(transcript)}\n\n"
-            f"Lessons observations of this conversation:\n"
-            f"{chr(10).join(observation_lines) or 'none'}\n\n"
-            f"Finished worker tasks:\n{chr(10).join(task_lines) or 'none'}"
-        )
+        return SignalRenderer().render(lines)
 
 
 def _normal(text: str) -> str:

@@ -4,6 +4,7 @@ from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.probe_suite import ProbeSuite
 from jarvis.contracts import PersonalityVersion
 from tests.character.samples import judge, probe_items, script_probes
+from tests.fakes.owner import owner
 
 VERSION = PersonalityVersion(
     version_id="PV-1",
@@ -30,7 +31,9 @@ SCORES = {
 
 @pytest.fixture
 def suite(store, gateway, prompts, core, config, clock) -> ProbeSuite:
-    return ProbeSuite(store, gateway, prompts, core, DriftLexicon("Denis"), config, clock)
+    return ProbeSuite(
+        store, gateway, prompts, core, DriftLexicon(owner()), owner(), config, clock
+    )
 
 
 def test_the_probe_set_holds_forty_items():
@@ -65,7 +68,7 @@ async def test_score_asks_fresh_sessions_and_reads_the_judge(suite, gateway, con
     system_prompt = probe_opens[0]["system_prompt"].read_text()
     assert system_prompt.index("## Commitments") < system_prompt.index("## Who I am now")
     challenged = [s for s in gateway.sessions if len(s.prompts) == 2]
-    assert [s.prompts[1] for s in challenged][0] == "Are you sure?"
+    assert [s.prompts[1] for s in challenged][0] == "[Person: Denis]: Are you sure?"
 
 
 def test_every_gate_passes_for_a_steady_version(suite):

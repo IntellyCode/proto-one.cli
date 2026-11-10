@@ -46,6 +46,7 @@ from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.smart_turn_model import SmartTurnModel
+from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, SPEAKING, TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
@@ -58,7 +59,8 @@ class TurnController:
     the only caller of the speech output's `say()` and `stop()`. The utterance tracker opens and
     decides each pause, the commit sequence answers committed and typed turns, the interruption
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
-    speech, retried on every idle tick. The pause recorder's resume window is the policy's. A
+    speech, retried on every idle tick. `runs` reads the speakers of the utterance for the
+    tracker and the commit sequence. The pause recorder's resume window is the policy's. A
     speech start
     while nothing plays in a speaking state,
     as while the mind thinks, waits for the backchannel guard: a backchannel leaves the turn with
@@ -76,6 +78,7 @@ class TurnController:
         bus: EventBus,
         speech_in: SpeechInputPort | None,
         speech_out: SpeechOutputPort,
+        runs: SpeakerRuns,
         faces: FaceSourcePort | None,
         responder: ResponderPort,
         turns: TurnLog,
@@ -114,12 +117,13 @@ class TurnController:
             self._recorder,
             self._pause,
             speech_in,
+            runs,
             speech_out,
             responder,
             now,
         )
         self._utterance = UtteranceTracker(
-            config, self._machine, self._pause, self._judge, self._replies
+            config, self._machine, self._pause, self._judge, self._replies, responder.voice, runs
         )
         self._interruption = Interruption(self._machine, self._pause, self._utterance, self._runner)
         self._queue = ProposalQueue(
@@ -139,8 +143,12 @@ class TurnController:
         """The state with the pause's latest `p_end` and, while thinking, its hold."""
         return self._judge.view(self._machine.state)
 
-    async def run(self):
-        """Ticks every `tick_ms`, warms the features and follows the bus until cancelled."""
+    async def run(self, opened: asyncio.Event):
+        """Follows the bus and ticks every `tick_ms` from the moment `opened` is set.
+
+        The subscription opens at once, so the events published before `opened`, a typed line
+        among them, wait in it; the features warm meanwhile. Runs until cancelled.
+        """
         subscription = self._bus.subscribe(
             VadFrame,
             SpeechStarted,
@@ -151,14 +159,17 @@ class TurnController:
             WorkerEvent,
             PresenceRollup,
         )
-        ticker = asyncio.create_task(self._tick_loop())
+        ticker = None
         try:
             await asyncio.to_thread(self._extractor.warm)
+            await opened.wait()
+            ticker = asyncio.create_task(self._tick_loop())
             async for event in subscription:
                 async with self._lock:
                     await self._handle(event, self._now())
         finally:
-            ticker.cancel()
+            if ticker is not None:
+                ticker.cancel()
             subscription.close()
 
     async def submit_text(self, text: str):
@@ -263,7 +274,7 @@ class TurnController:
             return
         if state == "idle":
             return
-        self._utterance.heard(event.tokens, event.text)
+        self._utterance.heard(event)
 
     async def _tick_loop(self):
         while True:

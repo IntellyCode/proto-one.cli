@@ -26,6 +26,7 @@ from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeRunSink
+from tests.fakes.owner import owner
 from tests.sdk.fakes import Clock, MemoryUsageStore, usage_config
 
 
@@ -126,7 +127,7 @@ async def guarded() -> UsageGate:
     async def sleep(delay: float):
         pass
 
-    return UsageGate(usage_config(), MemoryUsageStore(), "Denis", Clock(), sleep)
+    return UsageGate(usage_config(), MemoryUsageStore(), owner(), Clock(), sleep)
 
 
 LIMIT = replace(

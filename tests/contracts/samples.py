@@ -6,6 +6,8 @@ from jarvis.contracts import (
     Expression,
     FaceFrame,
     GistDraft,
+    Heard,
+    HeardRun,
     HeartbeatRecord,
     HumourAttempt,
     LexiconAlias,
@@ -14,6 +16,7 @@ from jarvis.contracts import (
     Memory,
     MemoryOp,
     PauseRecord,
+    Person,
     PersonalityVersion,
     PlaybackCut,
     Prediction,
@@ -21,9 +24,14 @@ from jarvis.contracts import (
     PredictionGrade,
     PrincipleRevision,
     RecalledItem,
+    Reply,
     SdkRunRecord,
+    SignalLine,
+    SpeakerLabel,
     SpeechProposal,
+    SpokenClause,
     SpokenResult,
+    SystemStatus,
     TaskRequest,
     Token,
     Trait,
@@ -31,6 +39,7 @@ from jarvis.contracts import (
     TurnRecord,
     TurnSignal,
     TurnView,
+    VoiceProfile,
     WikiPage,
     Word,
     WorkerTaskRecord,
@@ -249,7 +258,7 @@ CORRECTION = Correction(
 )
 
 TURN_VIEW = TurnView(
-    state="user_thinking", p_end=0.42, hold_reason="conjunction", held_since_ts=TS
+    state="user_thinking", p_end=0.42, hold_reason="low_p_end", held_since_ts=TS
 )
 
 GIST_DRAFT = GistDraft(
@@ -461,6 +470,49 @@ WORKER_TASK_RECORD_V2 = WORKER_TASK_RECORD.model_copy(update={"gisted_ts": TS + 
 
 MEMORY_OP_V2 = MEMORY_OP.model_copy(update={"op": "annotate", "kind": "gist"})
 
+TURN_RECORD_V3 = TURN_RECORD.model_copy(update={"person_id": "P-1", "addressee_id": "owner"})
+
+SIGNAL_LINE = SignalLine(tag="Person", label="Denis", text="Who wrote that paper?")
+
+REPLY = Reply(text="It was Landau?", humour=["deadpan_number"], nothing=False)
+
+PERSON = Person(
+    person_id="P-1", name=None, guest_number=1, created_ts=TS, last_spoken_ts=TS + 30.0
+)
+
+VOICE_PROFILE = VoiceProfile(
+    person_id="P-1",
+    centroid=[0.6, 0.8],
+    embeddings=[[0.6, 0.8], [0.8, 0.6]],
+    n_updates=2,
+    updated_ts=TS,
+)
+
+SPEAKER_LABEL = SpeakerLabel(
+    segment_id="S-1",
+    start_ts=TS,
+    end_ts=TS + 1.4,
+    person_id="owner",
+    display="Denis",
+    band="known",
+    score=0.82,
+)
+
+HEARD_RUN = HeardRun(
+    person_id=None,
+    display="Guest 1",
+    band="unknown",
+    text="I think it was Landau.",
+    start_ts=TS,
+    end_ts=TS + 1.4,
+)
+
+HEARD = Heard(runs=[HEARD_RUN])
+
+SYSTEM_STATUS = SystemStatus(system="parakeet", status="ready", detail=None, took_s=1.2)
+
+SPOKEN_CLAUSE = SpokenClause(text="It was Landau.", lane="answer")
+
 RECORDS = [
     WORD,
     FACE_FRAME,
@@ -502,4 +554,14 @@ RECORDS = [
     HEARTBEAT_RECORD_V2,
     WORKER_TASK_RECORD_V2,
     MEMORY_OP_V2,
+    TURN_RECORD_V3,
+    SIGNAL_LINE,
+    REPLY,
+    PERSON,
+    VOICE_PROFILE,
+    SPEAKER_LABEL,
+    HEARD_RUN,
+    HEARD,
+    SYSTEM_STATUS,
+    SPOKEN_CLAUSE,
 ]

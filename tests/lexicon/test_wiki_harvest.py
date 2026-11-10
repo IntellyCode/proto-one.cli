@@ -23,7 +23,7 @@ async def test_stores_titles_surnames_and_tags_as_known_terms(
 ):
     write_wiki(wiki_dir)
     await WikiHarvest(reader, store).run()
-    terms = await store.lexicon.terms("owner", ["known", "active"])
+    terms = await store.lexicon.terms("shared", ["known", "active"])
     assert sorted((t.term, t.kind, t.source, t.state) for t in terms) == [
         ("Gilboa", "name", "wiki", "known"),
         ("Knightian Uncertainty", "phrase", "wiki", "known"),
@@ -47,6 +47,6 @@ async def test_stored_spellings_stay_as_stored(
     harvest = WikiHarvest(reader, store)
     await harvest.run()
     await harvest.run()
-    terms = await store.lexicon.terms("owner", ["known", "active"])
+    terms = await store.lexicon.terms("shared", ["known", "active"])
     assert len(terms) == 5
     assert [t for t in terms if t.term == "Gilboa"] == [term("Gilboa")]

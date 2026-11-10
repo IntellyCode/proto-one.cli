@@ -6,22 +6,27 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from jarvis.config.voice_config import VoiceConfig
+from jarvis.contracts import SignalLine, SystemPhase
 from jarvis.ids import new_id
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession, connection_trouble
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.signals.reply_reader import NOTHING
+from jarvis.signals.signal_parser import SignalParser
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.voice.rolling_handover import RollingHandover
 
 if TYPE_CHECKING:
     from jarvis.brain.conversation_summarizer import ConversationSummarizer
 
-INPUT_TAGS = ("[mind]", "[thinking]")
-HEARD = "[heard] "
-SAID = "[spoken] "
-NOTHING = "<|nothing|>"
+SPEECH_TAGS = frozenset({"Person", "Guest"})
+INPUT_TAGS = SPEECH_TAGS | {"Thinking", "Unspoken"}
+CONVERSATION_TAGS = SPEECH_TAGS | {"Said aloud"}
 BUDGET_SPENT = "error_max_budget_usd"
+PARSER = SignalParser()
+RENDERER = SignalRenderer()
 
 
 class BudgetSpentError(RuntimeError):
@@ -34,10 +39,16 @@ class VoiceSession:
     The session runs as role `voice` at the configured effort and thinking mode, with a system
     prompt holding the `voice.md` contract and the current style, and no tools. `word()` sends one
     segment and returns its reply. One query runs at a time under a lock, and the conversation
-    the session holds carries across turns. `remember()` adds a line the voice said before its
-    next query. `interrupt()` stops the running query and drains it.
+    the session holds carries across turns. `said()` adds a line the voice spoke before its next
+    query. `unspoken()` queues a line the voice wrote that the room never heard; the next query
+    opens with it as an `[Unspoken]` line. `word(draft=True)` leaves its reply out of the history
+    until `said()` adds it. `interrupt()` stops the running query and drains it.
 
-    Each prompt's mind lines and each spoken reply join the session history. A query that meets a
+    The session history holds paradigm lines: each prompt's speech lines, a speech line once
+    while it repeats from prompt to prompt, its `[Thinking]` and `[Unspoken]` lines, and each
+    reply other than `<|nothing|>` as a `[Said aloud]` line. The handover summary reads the
+    speech and
+    `[Said aloud]` lines. A query that meets a
     connection failure drops the session and raises `ConnectionTroubleError`; the next clause
     opens a fresh session seeded with the summary and the most recent `carry_verbatim` lines.
     `RollingHandover` describes the handover at `handover_at` and `force_at`. The swap waits for
@@ -56,7 +67,6 @@ class VoiceSession:
         cwd: Path,
         style: Callable[[], Awaitable[str]],
         summarizer: "ConversationSummarizer",
-        owner: str,
     ):
         self._gateway = gateway
         self._config = config
@@ -64,9 +74,9 @@ class VoiceSession:
         self._cwd = cwd
         self._style = style
         self._summarizer = summarizer
-        self._owner = owner
         self._lock = asyncio.Lock()
         self._opening = asyncio.Lock()
+        self._discarded: list[str] = []
         self._handover: RollingHandover[SdkSession, None] = RollingHandover(
             handover_at=config.handover_at,
             force_at=config.force_at,
@@ -88,29 +98,52 @@ class VoiceSession:
         """Returns the gate's refusal line, empty when the gateway runs without a usage gate."""
         return self._gateway.refusal
 
-    async def start(self):
-        """Connects the session, leaving it closed while usage is spent or Claude is unreachable."""
+    async def start(self) -> SystemPhase:
+        """Connects the session, leaving it closed while usage is spent or Claude is unreachable.
+
+        Returns:
+            `ready` once the session is connected, `usage_paused` while usage is spent, and
+            `failed` after connection trouble.
+        """
         try:
             await self._connected()
         except UsagePausedError:
             logger.info("Voice session stays closed: usage paused")
+            return "usage_paused"
         except Exception as error:
             if not connection_trouble(error):
                 raise
             logger.warning("Voice session stays closed: {}", error)
+            return "failed"
+        return "ready"
 
     async def close(self):
         """Stops a running handover and disconnects the session."""
         await self._handover.close()
 
-    def remember(self, line: str):
-        """Adds a line the voice said or heard to its history."""
-        self._handover.lines.append(line)
+    def said(self, text: str):
+        """Adds `text`, a line the voice spoke, to its history as a `[Said aloud]` line."""
+        self._handover.lines.append(
+            RENDERER.render([SignalLine(tag="Said aloud", label=None, text=text)])
+        )
 
-    async def word(self, prompt: str) -> str:
-        """Sends `prompt` and returns the reply text, or the refusal line while usage is spent."""
+    def unspoken(self, text: str):
+        """Queues `text`, a line the room never heard, as an `[Unspoken]` line of the next query."""
+        self._discarded.append(text)
+
+    async def word(self, prompt: str, draft: bool = False) -> str:
+        """Sends `prompt` and returns the reply text, or the refusal line while usage is spent.
+
+        A `draft` reply joins the history through `said()` once the room hears it.
+        """
         if not self._gateway.available:
             return self._gateway.refusal
+        carried = len(self._discarded)
+        if carried:
+            unspoken = [
+                SignalLine(tag="Unspoken", label=None, text=line) for line in self._discarded
+            ]
+            prompt = f"{RENDERER.render(unspoken)}\n{prompt}"
         session: SdkSession | None = None
         result: RunResult | None = None
         parts: list[str] = []
@@ -137,11 +170,12 @@ class VoiceSession:
                 await self._drop(session)
             raise BudgetSpentError(f"Voice session ended at its budget: {result.result!r}")
         reply = "".join(parts)
-        self._handover.lines.extend(
-            line for line in prompt.splitlines() if line.startswith(INPUT_TAGS)
-        )
-        if reply and reply != NOTHING:
-            self._handover.lines.append(f"[spoken] {reply}")
+        del self._discarded[:carried]
+        for line in PARSER.parse(prompt):
+            if line.tag in INPUT_TAGS:
+                self._keep(line)
+        if reply and reply.strip() != NOTHING and not draft:
+            self.said(reply)
         self._handover.watch(None if result is None else result.context_tokens)
         return reply
 
@@ -150,6 +184,14 @@ class VoiceSession:
         session = self._handover.session
         if session is not None:
             await session.interrupt()
+
+    def _keep(self, line: SignalLine):
+        text = RENDERER.render([line])
+        if line.tag in SPEECH_TAGS:
+            heard = [kept for kept in self._handover.lines if _tag(kept) in SPEECH_TAGS]
+            if heard and heard[-1] == text:
+                return
+        self._handover.lines.append(text)
 
     async def _connected(self) -> SdkSession:
         async with self._opening:
@@ -211,7 +253,7 @@ class VoiceSession:
         self, summary: str | None, aged: list[str], job_id: str
     ) -> str | None:
         """Returns the summary of the conversation through `aged`, or `summary` without one."""
-        conversation = _conversation(aged, self._owner)
+        conversation = [line for line in aged if _tag(line) in CONVERSATION_TAGS]
         if not conversation:
             return summary
         return await self._summarizer.summarize(summary, conversation, job_id)
@@ -222,11 +264,7 @@ def _budget_spent(result: RunResult) -> bool:
     return result.subtype == BUDGET_SPENT
 
 
-def _conversation(lines: list[str], owner: str) -> list[str]:
-    conversation = []
-    for line in lines:
-        if line.startswith(HEARD):
-            conversation.append(f"{owner}: {line[len(HEARD) :]}")
-        elif line.startswith(SAID):
-            conversation.append(f"Jarvis: {line[len(SAID) :]}")
-    return conversation
+def _tag(line: str) -> str | None:
+    """Returns the tag of the history line `line`."""
+    parsed = PARSER.parse(line)
+    return parsed[0].tag if parsed else None

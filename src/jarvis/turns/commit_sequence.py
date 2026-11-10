@@ -7,6 +7,7 @@ from jarvis.contracts import (
     AnswerUnit,
     EndOfTurnMode,
     FinalTranscript,
+    Heard,
     HumourType,
     MindEvent,
     ResponderPort,
@@ -21,6 +22,7 @@ from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.reply_runner import ReplyRunner
+from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
 
@@ -31,21 +33,25 @@ class CommitSequence:
     """The reply to a committed user turn, run as the current reply.
 
     A voice commit enters `answer_speaking`, starts the voice reply and closes the pause as
-    committed. The reply asks the voice for one short opening line from the heard words and the
-    line plays on the bridge lane as soon as it is worded; an empty line leaves the turn to the
-    thinking and the answer. The reply starts the mind at commit while the final transcript pass
-    runs and the user turn is written. The voice speaks the asides it phrases from the mind's
-    thinking and the words of the mind's answer, on the answer lane while the reply is current.
-    The first answer text, or the reply's end, tells the pause recorder that the answer has
-    begun.
+    committed. The heard words arrive as the runs of each speaker so far. The reply takes the
+    voice's first line for the heard words, the pause's draft when
+    its words cover them, and the line plays on the bridge lane as soon as it is ready; an empty
+    line, a `<|nothing|>` draft among them, leaves the turn to the thinking and the answer. The
+    reply starts the mind at commit while the final transcript pass runs, `SpeakerRuns` splits it
+    into the runs of each speaker, and one user turn per run is written; the mind answers the
+    last. The voice speaks the asides it phrases from the mind's thinking and the words of the
+    mind's answer, on the answer lane while the reply is current. The first answer text, or the
+    reply's end, tells the pause recorder that the answer has begun.
 
     The assistant turn holds the words of the voice's clauses, with the mind's sentences in
-    `raw_text`. A reply that raises is logged at ERROR and recorded as interrupted with what the
-    voice spoke. A mind error leaves the turn silent when nothing played. A reply a usage limit
-    refuses or cuts before any answer speaks the gate's line. A mind that loses its connection
-    speaks the voice's connection line through speech output and records the assistant turn as
-    failed. Every reply ends by returning the controller to `idle`. A typed turn writes the user
-    turn and runs the same reply. Time comes from `now`.
+    `raw_text`, and addresses the person of the user turn it answers. A turn whose opening and
+    answer are both `<|nothing|>` speaks nothing and writes no assistant turn. A reply that
+    raises is logged at ERROR and recorded as interrupted with what the voice spoke. A mind error
+    leaves the turn silent when nothing played. A reply a usage limit refuses or cuts before any
+    answer speaks the gate's line. A mind that loses its connection speaks the voice's connection
+    line through speech output and records the assistant turn as failed. Every reply ends by
+    returning the controller to `idle`. A typed turn writes the owner's user turn and runs the
+    same reply on one run of the owner. Time comes from `now`.
     """
 
     def __init__(
@@ -55,6 +61,7 @@ class CommitSequence:
         recorder: TurnRecorder,
         pause: PauseRecorder,
         speech_in: SpeechInputPort | None,
+        runs: SpeakerRuns,
         speech_out: SpeechOutputPort,
         responder: ResponderPort,
         now: Callable[[], float],
@@ -64,13 +71,14 @@ class CommitSequence:
         self._recorder = recorder
         self._pause = pause
         self._speech_in = speech_in
+        self._runs = runs
         self._speech_out = speech_out
         self._responder = responder
         self._now = now
         self._voice = responder.voice
 
-    async def commit(self, mode: EndOfTurnMode, now: float, heard: str):
-        """Commits the paused user turn at `now` as `mode`, `heard` being its words so far."""
+    async def commit(self, mode: EndOfTurnMode, now: float, heard: Heard):
+        """Commits the paused user turn at `now` as `mode`, `heard` being its runs so far."""
         turn_id = new_id("T")
         logger.info("Committed turn {} ({})", turn_id, mode)
         self._machine.enter("answer_speaking", now)
@@ -80,7 +88,7 @@ class CommitSequence:
         except Exception:
             logger.exception("Closing the pause of {} failed", turn_id)
 
-    async def voice(self, turn_id: str, mode: EndOfTurnMode, heard: str, commit_ts: float):
+    async def voice(self, turn_id: str, mode: EndOfTurnMode, heard: Heard, commit_ts: float):
         """Replies to the spoken turn `turn_id`, committed at `commit_ts` as `mode`."""
         me = asyncio.current_task()
         mind_task: asyncio.Task[None] | None = None
@@ -100,7 +108,10 @@ class CommitSequence:
             written = asyncio.create_task(
                 self._written(turn_id, mode, flush, commit_ts, finals, turns, broken)
             )
-            self._responder.prepare(await self._recorder.conversation(commit_ts), heard)
+            self._responder.prepare(
+                await self._recorder.conversation(commit_ts),
+                " ".join(run.text for run in heard.runs),
+            )
             mind, mind_task = self._ahead(
                 me, written, failed, paused, connection, mind_text
             )
@@ -122,6 +133,7 @@ class CommitSequence:
                 failed_any,
                 "".join(mind_text),
                 humour_clauses,
+                turns[-1].person_id,
             )
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
@@ -144,19 +156,26 @@ class CommitSequence:
             connection: list[bool] = []
             mind_text: list[str] = []
             humour_clauses: list[int] = []
-            opening = asyncio.create_task(self._voice.opening(text))
+            heard = self._runs.owner_heard(text, now)
+            opening = asyncio.create_task(self._voice.opening(heard))
             prepared = asyncio.create_task(_prepared(user_turn))
             mind, mind_task = self._ahead(
                 me, prepared, failed, paused, connection, mind_text
             )
             clauses = self._speech(
-                me, text, opening, mind, answered, failed, humour_clauses
+                me, heard, opening, mind, answered, failed, humour_clauses
             )
             answer, failed_any = await self._answer(
                 me, user_turn.turn_id, clauses, answered, failed, paused, connection
             )
             await self._record(
-                answer, now, None, failed_any, "".join(mind_text), humour_clauses
+                answer,
+                now,
+                None,
+                failed_any,
+                "".join(mind_text),
+                humour_clauses,
+                user_turn.person_id,
             )
         except Exception:
             logger.exception("Text reply failed")
@@ -175,17 +194,22 @@ class CommitSequence:
         turns: list[TurnRecord],
         broken: list[BaseException],
     ) -> TurnRecord | None:
-        """Returns the user turn once the flush and its write complete, or None on failure."""
+        """Returns the last user turn once the flush and its runs' writes complete.
+
+        Returns:
+            The turn the mind answers, or None on failure.
+        """
         try:
             final = await flush
             finals.append(final)
             logger.debug("Final transcript of {} at {:.2f} s", turn_id, self._now() - commit_ts)
-            user_turn = await self._recorder.voice_user(turn_id, mode, final)
+            heard = self._runs.heard(final)
+            user_turns = await self._recorder.voice_user(turn_id, mode, final, heard)
         except Exception as error:
             broken.append(error)
             return None
-        turns.append(user_turn)
-        return user_turn
+        turns.extend(user_turns)
+        return user_turns[-1]
 
     def _ahead(
         self,
@@ -227,7 +251,7 @@ class CommitSequence:
     async def _speech(
         self,
         me: asyncio.Task[None] | None,
-        heard: str,
+        heard: Heard,
         opening: Awaitable[str],
         mind: AsyncIterator[MindEvent],
         answered: list[bool],
@@ -344,6 +368,7 @@ class CommitSequence:
         failed: bool,
         mind_text: str,
         humour_clauses: list[int],
+        addressee_id: str | None,
     ):
         injected_ids: list[str] = []
         humour_types: list[HumourType] = []
@@ -366,6 +391,7 @@ class CommitSequence:
             humour_types=humour_types,
             humour_clause_indices=list(humour_clauses)[: len(humour_types)],
             raw_text=mind_text or None,
+            addressee_id=addressee_id,
         )
 
 

@@ -26,6 +26,13 @@ def test_leaders_run_from_the_block_to_the_edge():
         assert cells == sorted(cells) or cells == sorted(cells, reverse=True)
 
 
+def test_every_leader_carries_dots_on_its_row_even_when_blocks_share_the_row():
+    geometry = DieGeometry(58, 37)
+    for function, (_, row) in geometry.anchor.items():
+        margin = [c for c in geometry.leaders[function] if geometry.cell_fn[row][c] is None]
+        assert any(geometry.bits[row][c] for c in margin), function
+
+
 def test_every_block_has_an_interior_at_small_sizes():
     geometry = DieGeometry(40, 24)
     assert all(geometry.interior[i] for i in range(len(PARTS)))

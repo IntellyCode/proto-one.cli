@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.config import JarvisConfig
+from jarvis.contracts import Person
 from jarvis.lexicon.alias_guard import AliasGuard
 from jarvis.lexicon.lexicon_curator import LexiconCurator
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
@@ -10,6 +11,7 @@ from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.memory import MemoryStore
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.owner import owner
 from tests.lexicon.samples import (
     alias,
     answer,
@@ -42,7 +44,7 @@ def curator(
     ordinary: OrdinaryWords,
 ) -> LexiconCurator:
     guard = AliasGuard(config.lexicon, ordinary, config.words)
-    return LexiconCurator(store, gateway, prompts, config, matcher, guard, ordinary)
+    return LexiconCurator(store, gateway, prompts, owner(), config, matcher, guard, ordinary)
 
 
 def jervis(turn_id: str, conversation_id: str, t_start: float, **fields):
@@ -93,9 +95,9 @@ async def test_evidence_from_two_conversations_activates_an_alias(
     [opened] = gateway.opens
     assert (opened["role"], opened["effort"], opened["max_turns"]) == ("sleep_light", "low", 1)
     assert opened["max_budget_usd"] == config.lexicon.curate_budget_usd
-    assert f"heard: {HEARD}\n" in gateway.sessions[0].prompts[0]
+    assert f"[Person: Denis]: {HEARD}\n" in gateway.sessions[0].prompts[0]
     assert await store.kv.get("lexicon.through_ts") == "200.0"
-    [jarvis] = await store.lexicon.terms("owner", ["active"])
+    [jarvis] = await store.lexicon.terms("shared", ["active"])
     assert jarvis.hits == 2
 
 
@@ -148,7 +150,7 @@ async def test_a_typed_spelling_after_a_mishearing_activates_the_alias(
         reply([decision("T-1", "Jilbour", "Gilboa", "claude_resolved")]),
     )
     await curator.run()
-    [gilboa] = await store.lexicon.terms("owner", ["active", "known"])
+    [gilboa] = await store.lexicon.terms("shared", ["active", "known"])
     [active] = await store.lexicon.aliases("owner", ["active"])
     assert (gilboa.source, active.alias, active.term_id) == (
         "owner_typed",
@@ -244,7 +246,7 @@ async def test_a_spelling_from_no_authoritative_source_writes_nothing(
     )
     await curator.run()
     assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
-    assert await store.lexicon.terms("owner", ["known", "active"]) == [term("Jarvis")]
+    assert await store.lexicon.terms("shared", ["known", "active"]) == [term("Jarvis")]
     assert await revisions(store) == []
 
 
@@ -261,7 +263,7 @@ async def test_a_typed_spelling_becomes_an_owner_typed_term(
     )
     gateway.script("sleep_light", reply([decision("T-1", "Jilbour", "Gilboa", "claude_resolved")]))
     await curator.run()
-    [gilboa] = await store.lexicon.terms("owner", ["active"])
+    [gilboa] = await store.lexicon.terms("shared", ["active"])
     assert (gilboa.term, gilboa.source) == ("Gilboa", "owner_typed")
     [candidate] = await store.lexicon.aliases("owner", ["candidate"])
     assert (candidate.alias, candidate.term_id) == ("Jilbour", gilboa.term_id)
@@ -354,12 +356,12 @@ async def test_an_ordinary_word_mishearing_becomes_a_phrase_alias(
         reply([decision(f"T-{n}a", phrase, meant, "claude_resolved") for n in range(3)]),
     )
     await curator.run()
-    [cited] = [t for t in await store.lexicon.terms("owner", ["active"]) if t.term == meant]
+    [cited] = [t for t in await store.lexicon.terms("shared", ["active"]) if t.term == meant]
     assert (cited.source, cited.kind) == ("cited", "phrase")
     [learned] = await store.lexicon.aliases("owner", ["active"])
     assert (learned.alias, learned.term_id, learned.n_conversations) == (phrase, cited.term_id, 3)
     matcher.load(
-        await store.lexicon.terms("owner", ["active"]),
+        await store.lexicon.terms("shared", ["active"]),
         await store.lexicon.aliases("owner", ["active"]),
     )
     [applied] = matcher.correct(final(heard)).corrections
@@ -441,9 +443,9 @@ async def test_saying_a_known_term_promotes_it(
         ],
     )
     await curator.run()
-    [promoted] = await store.lexicon.terms("owner", ["active"])
+    [promoted] = await store.lexicon.terms("shared", ["active"])
     assert (promoted.term, promoted.hits) == ("Mukherjee", 1)
-    assert [t.term for t in await store.lexicon.terms("owner", ["known"])] == ["uncertainty"]
+    assert [t.term for t in await store.lexicon.terms("shared", ["known"])] == ["uncertainty"]
     assert await revisions(store) == [("promote", "curator")]
 
 
@@ -461,7 +463,7 @@ async def test_every_answered_turn_reaches_the_model_in_full(
     gateway.script("sleep_light", reply([]))
     await curator.run()
     [prompt] = gateway.sessions[0].prompts
-    assert "heard: Good night, how are you?\n" in prompt
+    assert "[Person: Denis]: Good night, how are you?\n" in prompt
     assert "[T-3]" not in prompt
     assert await store.kv.get("lexicon.through_ts") == "100.0"
     assert await revisions(store) == []
@@ -487,3 +489,32 @@ async def test_a_spent_budget_leaves_the_watermark(
     await curator.run()
     assert gateway.opens == []
     assert await store.kv.get("lexicon.through_ts") is None
+
+
+async def test_a_guests_alias_is_stored_under_the_guest_and_its_prompt_line_names_the_guest(
+    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
+):
+    guest = Person(person_id="PN-G", name=None, guest_number=1, created_ts=1.0, last_spoken_ts=None)
+    await store.persons.add(guest)
+    await store.lexicon.upsert_term(term("Jarvis"))
+    await seed(
+        store,
+        [
+            jervis("T-1", "C-1", 100.0, person_id="PN-G"),
+            answer("T-2", "C-1", 102.0, "I am Jarvis."),
+        ],
+    )
+    gateway.script("sleep_light", reply([decision("T-1", "Jervis", "Jarvis", "owner_corrected")]))
+    await curator.run()
+    assert f"[Guest 1]: {HEARD}\n" in gateway.sessions[0].prompts[0]
+    assert await store.lexicon.aliases("owner", ["active", "candidate"]) == []
+    [learned] = await store.lexicon.aliases("PN-G", ["active"])
+    assert (learned.alias, learned.person_id) == ("Jervis", "PN-G")
+    assert {person for person in await revision_people(store)} == {"PN-G"}
+
+
+async def revision_people(store: MemoryStore) -> list[str]:
+    rows = await store.database.run(
+        lambda connection: connection.execute("SELECT person_id FROM lexicon_revisions").fetchall()
+    )
+    return [row[0] for row in rows]

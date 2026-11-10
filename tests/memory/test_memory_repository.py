@@ -256,7 +256,16 @@ async def test_get_preserves_the_order_of_its_ids(repository: MemoryRepository):
 
 @pytest.mark.parametrize(
     "assignment",
-    ["importance = 0.01", "confidence = 0.01", "attrs = '{\"other\": 1}'", "scope = 'other'"],
+    [
+        "importance = 0.01",
+        "confidence = 0.01",
+        "attrs = '{\"other\": 1}'",
+        "scope = 'other'",
+        "speaker_id = 'P-X'",
+        "subject_id = NULL",
+        "visibility = 'shared'",
+        "core_rank = 1",
+    ],
 )
 async def test_apply_rolls_back_an_add_with_a_column_changed_on_write(
     repository: MemoryRepository, database: Database, assignment: str
@@ -264,10 +273,43 @@ async def test_apply_rolls_back_an_add_with_a_column_changed_on_write(
     await corrupt(database, "memories", "INSERT", assignment)
     with pytest.raises(LostWriteError) as error:
         await repository.apply(
-            [add("fact", "a fact", attrs={"page": "p.md"})], "sleep_agent", "S-1"
+            [PRIVATE_FACT.model_copy(update={"attrs": {"page": "p.md"}})], "sleep_agent", "S-1"
         )
     assert error.value.table == "memories"
     assert await memory_count(database) == 0
+
+
+PRIVATE_FACT = add(
+    "fact", "Varga sleeps badly", speaker_id="owner", subject_id="P-L", visibility="private"
+)
+
+
+async def test_an_add_stores_its_person_attributes(repository: MemoryRepository):
+    [memory_id] = await repository.apply([PRIVATE_FACT], "sleep_agent", "S-1")
+    [memory] = await repository.get([memory_id])
+    assert (memory.speaker_id, memory.subject_id, memory.visibility, memory.core_rank) == (
+        "owner",
+        "P-L",
+        "private",
+        None,
+    )
+
+
+async def test_an_update_keeps_the_person_attributes_it_leaves_unset(
+    repository: MemoryRepository,
+):
+    [target] = await repository.apply([PRIVATE_FACT], "sleep_agent", "S-1")
+    [kept] = await repository.apply(
+        [op("update", "fact", target, text="Varga sleeps well")], "sleep_agent", "S-2"
+    )
+    [shared] = await repository.apply(
+        [op("update", "fact", kept, subject_id="owner", visibility="shared")], "sleep_agent", "S-3"
+    )
+    memories = await repository.get([kept, shared])
+    assert [(m.speaker_id, m.subject_id, m.visibility) for m in memories] == [
+        ("owner", "P-L", "private"),
+        ("owner", "owner", "shared"),
+    ]
 
 
 async def test_touch_rejects_an_absent_memory(repository: MemoryRepository):
@@ -294,6 +336,50 @@ async def test_touch_counts_a_repeated_id_twice(repository: MemoryRepository):
     await repository.touch([memory_id, memory_id])
     [memory] = await repository.get([memory_id])
     assert memory.access_count == 2
+
+
+async def test_rank_core_sets_the_ranks_and_clears_the_rest(repository: MemoryRepository):
+    ids = await repository.apply(
+        [add("fact", f"fact {i}") for i in range(3)], "sleep_agent", "S-1"
+    )
+    await repository.rank_core({ids[0]: 2, ids[1]: 1})
+    assert [memory.id for memory in await repository.core()] == [ids[1], ids[0]]
+    await repository.rank_core({ids[2]: 1})
+    assert [memory.core_rank for memory in await repository.get(ids)] == [None, None, 1]
+
+
+async def test_core_leaves_out_archived_and_flagged_memories(
+    repository: MemoryRepository, database: Database
+):
+    ids = await repository.apply(
+        [add("fact", "kept"), add("fact", "gone"), add("fact", "flagged")], "sleep_agent", "S-1"
+    )
+    await repository.rank_core({memory_id: rank for rank, memory_id in enumerate(ids, 1)})
+    await repository.apply([op("archive", "fact", ids[1])], "sleep_agent", "S-2")
+    await database.run(
+        lambda connection: connection.execute(
+            "UPDATE memories SET attrs = json_set(attrs, '$.flagged', json('{}')) WHERE id = ?",
+            (ids[2],),
+        )
+    )
+    assert [memory.id for memory in await repository.core()] == [ids[0]]
+
+
+async def test_rank_core_rejects_an_absent_memory(repository: MemoryRepository):
+    with pytest.raises(ValueError, match="M-404"):
+        await repository.rank_core({"M-404": 1})
+
+
+async def test_rank_core_rolls_back_a_rank_changed_on_write(
+    repository: MemoryRepository, database: Database
+):
+    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
+    await corrupt(database, "memories", "UPDATE", "core_rank = core_rank + 1")
+    with pytest.raises(LostWriteError) as error:
+        await repository.rank_core({memory_id: 1})
+    assert (error.value.table, error.value.ids) == ("memories", [memory_id])
+    [memory] = await repository.get([memory_id])
+    assert memory.core_rank is None
 
 
 async def test_responder_adds_a_note(repository: MemoryRepository, database: Database):

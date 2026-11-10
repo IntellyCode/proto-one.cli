@@ -1,3 +1,4 @@
+import re
 import time
 
 from jarvis.brain.body_facts import BodyFacts
@@ -10,7 +11,13 @@ from jarvis.contracts import (
     Channel,
     ConversationRecord,
     FaceSourcePort,
+    Heard,
+    IdentityBand,
+    ListeningPort,
+    Memory,
     RecalledItem,
+    SignalLine,
+    SignalTag,
     TaskPort,
     TaskRequest,
     TurnRecord,
@@ -18,30 +25,39 @@ from jarvis.contracts import (
 )
 from jarvis.lexicon import Lexicon
 from jarvis.memory.embedder import Embedder
+from jarvis.memory.memory_index import MemoryIndex
 from jarvis.memory.memory_repository import MemoryRepository
+from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.retriever import RECALL_HEADER, Retriever
 from jarvis.memory.task_store import TaskStore
+from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.memory.turn_log import TurnLog
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality import Personality
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.signals.signal_renderer import SignalRenderer
 
-GIST_HEADER = (
-    "What you remember from reading the wiki: recollections, right in substance and thin on "
-    "detail. The page itself is the authority."
-)
 FINISHED_WINDOW_S = 86_400
 OPEN_TASK_STATES = frozenset({"queued", "running"})
 TASK_WRITING_TRAITS = 2
 UNTOLD_ITEMS = 10
+PRESENT: dict[str, IdentityBand] = {OWNER: "assumed"}
+GUEST = re.compile(r"Guest (\d+)")
+UNKNOWN_OWNER = "The owner's name is unknown."
+WOKEN_BY_NAME = "Your name just woke you."
+RENDERER = SignalRenderer()
 
 
 class ContextAssembler:
     """The prompts Claude reads about the owner, Jarvis and the moment, per session, turn and task.
 
-    Budgets count 4 characters per token. Prompt files go to `<data_dir>/run/responder/` and
+    Every per-turn and per-task text is paradigm lines written through `SignalRenderer`. Budgets
+    count 4 characters per token. Prompt files go to `<data_dir>/run/responder/` and
     `<data_dir>/run/worker/`; role prompts come from the prompt library. `lexicon` supplies the
-    terms line of the session prompt, which is left out without it.
+    terms line of the session prompt, which is left out without it. `persons` names the speakers
+    of stored turns. The session prompt's `[Index]` lines come from a `MemoryIndex` over
+    `memories`.
     """
 
     def __init__(
@@ -57,8 +73,14 @@ class ContextAssembler:
         proposals: ProposalStore,
         lexicon: Lexicon | None,
         prompts: PromptLibrary,
+        persons: PersonStore,
+        owner: OwnerName,
         config: JarvisConfig,
+        listening: ListeningPort | None = None,
     ):
+        self._listening = listening
+        self._persons = persons
+        self._transcripts = TranscriptRenderer(owner)
         self._personality = personality
         self._retriever = retriever
         self._floor = RelevanceFloor(embedder, memories, config.memory.past_min_cosine)
@@ -71,11 +93,13 @@ class ContextAssembler:
         self._proposals = proposals
         self._lexicon = lexicon
         self._prompts = prompts
-        self._owner = config.owner.name
+        self._owner = owner
         self._run_dir = config.paths.data_dir / "run"
         self._turn_chars = 4 * config.responder.context_budget_tokens
         self._recall_k = config.memory.recall_k
         self._recall_tokens = config.memory.recall_budget_tokens
+        self._recall_guard = config.memory.recall_guard_items
+        self._index = MemoryIndex(memories)
         self._gists_k = config.memory.gists_per_turn
         self._terms_tokens = config.lexicon.terms_line_tokens
         self._constitution = config.character.constitution_sections
@@ -89,34 +113,32 @@ class ContextAssembler:
         before: float,
         exclude: set[str],
     ) -> TurnContext:
-        """Returns the `<jarvis-context>` block of the responder turn answering `text`.
+        """Returns the paradigm lines of context of the responder turn answering `text`.
 
-        The sections are `[spoken]`, `[time]`, `[perception]`, `[tasks]`, `[finished]`,
-        `[delivered]`, `[untold]`, `[note]`, `[memories]`, `[gists]`, `[principles]` and
-        `[character]`, in that order. `[spoken]` carries every assistant turn's spoken words in
-        order and the owner's words now, while `voice.spoken_record_enabled` is on and an earlier
-        assistant turn exists. `[tasks]` is always present and reads "nothing running" without a
-        queued or running task; `[perception]` is present with a face source that has a human
-        state; every other section is present when it has content. `[finished]` lists the tasks
-        of this conversation finished in the last 24 hours and the finished tasks of the
-        recalled episodes, `[note]` quotes the previous assistant turn
-        when it was interrupted, `[delivered]` holds the proactive assistant turns since the last
-        responder turn, and `[untold]` the expired undelivered proposals, of the latest 10, that
-        pass the relevance floor against `text`. `[memories]` holds the recalled items outside
-        the session prompt and the turn's principles that pass the relevance floor; `[gists]`
-        the gist slot; `[character]` the scoped traits and, on every refresh turn, the refresh
-        lines. At the token budget the lowest-scored memories go first, then the second gist,
-        then the last principles, then the refresh lines.
+        The lines come in this order. `[Said aloud]`: every earlier assistant turn's spoken
+        words, one line per turn, while `voice.spoken_record_enabled` is on. `[Context]`: the time
+        block, then the human state of a face source that has one. `[Task]`: one line per queued
+        or running task, or "nothing running"; the tasks of this conversation finished in the
+        last 24 hours and the finished tasks of the recalled episodes; the proactive assistant
+        turns since the last responder turn, as delivered; the expired undelivered proposals, of
+        the latest 10, that pass the relevance floor against `text`, as still to tell.
+        `[Context]`: the previous assistant turn's words when it was interrupted. `[Memory]`: the
+        recalled items outside `exclude` that pass the relevance floor, at most
+        `memory.recall_guard_items` within the turn's token budget, the gist slot outside
+        `exclude`, and the turn's principles. `[Style]`: the scoped traits and, on every refresh
+        turn, the refresh lines. At the token budget the lowest-scored memories go first, then
+        the second gist, then the last principles, then the refresh lines.
 
         Args:
             conversation_id: The conversation of the turn.
-            text: What the owner said.
-            channel: The channel the owner said it on.
+            text: What the speaker said.
+            channel: The channel it was said on.
             before: The turn's start; the turns of the conversation before it are its past.
-            exclude: The memory and trait ids already in the session prompt.
+            exclude: The memory and trait ids the session already holds, in its prompt and its
+                earlier turns.
 
         Returns:
-            The context block and the memory and trait ids it injects.
+            The context lines and the memory and trait ids they inject.
         """
         now = time.time()
         earlier = [
@@ -136,74 +158,113 @@ class ContextAssembler:
         block = await self._personality.self_model.for_scope(tags, exclude)
         rules = list(zip(block.text.splitlines(), block.ids, strict=True))
         recalled = await self._retriever.recall(
-            text, conversation_id, self._recall_k, self._recall_tokens
+            text,
+            conversation_id,
+            self._recall_guard,
+            self._turn_chars // 4,
+            present=PRESENT,
+            turn_text=text,
+            exclude=exclude,
         )
         items = await self._floor.keep(recalled, {record.turn_id for record in earlier})
         bullets = [
             (self._item_line(item, now), item.ref if item.source == "memory" else None)
             for item in items
-            if item.ref not in exclude and item.ref not in block.ids
+            if item.ref not in block.ids
         ]
-        fixed = []
-        if (record := self._said_aloud(earlier, text)) is not None:
-            fixed.append(_section("spoken", [record]))
-        fixed.append(_section("time", [await self._personality.time.block(now, conversation)]))
+        fixed = self._said_aloud(earlier)
+        fixed.append(_line("Context", await self._personality.time.block(now, conversation)))
         state = None if self._faces is None else self._faces.latest_state()
         if state is not None:
-            fixed.append(_section("perception", [state.description]))
-        fixed.append(_section("tasks", self.tasks(now) or ["nothing running"]))
-        if finished := await self._finished(
-            now, conversation_id, [ref for _, ref in bullets if ref]
-        ):
-            fixed.append(_section("finished", finished))
-        if delivered := _delivered(earlier):
-            fixed.append(_section("delivered", delivered))
-        if untold := await self._untold(text, now):
-            fixed.append(_section("untold", untold))
+            fixed.append(_line("Context", state.description))
+        fixed += [_line("Task", task) for task in self.tasks(now) or ["nothing running"]]
+        finished = await self._finished(now, conversation_id, [ref for _, ref in bullets if ref])
+        fixed += [_line("Task", line) for line in finished]
+        fixed += [_line("Task", f"delivered: {line}") for line in _delivered(earlier)]
+        fixed += [
+            _line("Task", f"still to tell {self._owner.label}: {thing}")
+            for thing in await self._untold(text, now)
+        ]
         replies = [record for record in earlier if record.speaker == "assistant"]
         if replies and replies[-1].was_interrupted:
-            note = (
-                f"Your previous answer was interrupted; {self._owner} heard: "
-                f'"{replies[-1].text}"'
-            )
-            fixed.append(_section("note", [note]))
-        gists = await self._gists(text, now)
+            note = f'Your previous answer was interrupted; what was heard: "{replies[-1].text}"'
+            fixed.append(_line("Context", note))
+        gists = await self._gists(text, now, exclude)
         index = 1 + sum(record.speaker == "user" for record in earlier)
         character = await self._personality.character.for_turn(text, tags, exclude, index)
-        traits = list(zip(character.text.splitlines(), character.ids, strict=True))
-        parts = (fixed, bullets, gists, rules, traits)
+        traits = [
+            (_line("Style", line.removeprefix("- ")), ref)
+            for line, ref in zip(character.text.splitlines(), character.ids, strict=True)
+        ]
+        principles = [
+            (_line("Memory", f"principle | {line.removeprefix('- ')}"), ref) for line, ref in rules
+        ]
+        parts = (fixed, bullets, gists, principles, traits)
         while len(_context(*parts)) > self._turn_chars and bullets:
             bullets.pop()
         while len(_context(*parts)) > self._turn_chars and len(gists) > 1:
             gists.pop()
-        while len(_context(*parts)) > self._turn_chars and rules:
-            rules.pop()
+        while len(_context(*parts)) > self._turn_chars and principles:
+            principles.pop()
         while len(_context(*parts)) > self._turn_chars and traits and traits[-1][1] in exclude:
             traits.pop()
         return TurnContext(
             text=_context(*parts),
-            injected_ids=[ref for _, ref in [*bullets, *gists, *rules, *traits] if ref is not None],
+            injected_ids=[
+                ref for _, ref in [*bullets, *gists, *principles, *traits] if ref is not None
+            ],
         )
 
-    def _said_aloud(self, earlier: list[TurnRecord], text: str) -> str | None:
-        """Returns every assistant turn's spoken words in order and the owner's next words."""
+    def speakers(self, turn: TurnRecord, heard: Heard | None, present: list[str]) -> list[str]:
+        """Returns the `[Context]` lines of who spoke the turn and who is present.
+
+        The lines name the channel, "The owner's name is unknown." while it is, "Your name just
+        woke you." while the listening gate reports a wake by name, the people `present`, each
+        change of speaker within `heard`, and the identity band of each speaker of `heard` at its
+        first run, in order of first speech.
+        """
+        channel = "spoken" if turn.channel == "voice" else "typed"
+        lines = [_line("Context", f"Channel: {channel}.")]
+        if self._owner.name is None:
+            lines.append(_line("Context", UNKNOWN_OWNER))
+        if self._listening is not None and self._listening.woken_by_name:
+            lines.append(_line("Context", WOKEN_BY_NAME))
+        if present:
+            lines.append(_line("Context", f"Present: {', '.join(present)}."))
+        if heard is not None:
+            runs = heard.runs
+            lines += [
+                _line("Context", f"Speaker changed from {a.display} to {b.display}.")
+                for a, b in zip(runs, runs[1:], strict=False)
+            ]
+            bands: dict[str, IdentityBand] = {}
+            for run in runs:
+                bands.setdefault(run.display, run.band)
+            identity = ", ".join(f"{name} {band}" for name, band in bands.items())
+            lines.append(_line("Context", f"Identity: {identity}."))
+        return [RENDERER.render([line]) for line in lines]
+
+    def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]:
+        """Returns the turn's speech lines, one per run of `heard`.
+
+        A run of a guest without a name reads `[Guest N]`, every other run `[Person: name]`.
+        Without `heard` the turn is the owner's words.
+        """
+        if heard is None:
+            lines = [SignalLine(tag="Person", label=self._owner.label, text=turn.text)]
+        else:
+            lines = [_speech(run.display, run.text) for run in heard.runs]
+        return [RENDERER.render([line]) for line in lines]
+
+    def _said_aloud(self, earlier: list[TurnRecord]) -> list[SignalLine]:
+        """Returns every earlier assistant turn's spoken words, one line per turn."""
         if not self._spoken_record:
-            return None
-        spoken = " ".join(
-            " ".join(part for part in (turn.bridge_text, turn.text) if part)
+            return []
+        return [
+            _line("Said aloud", " ".join(part for part in (turn.bridge_text, turn.text) if part))
             for turn in earlier
             if turn.speaker == "assistant"
-        )
-        if not spoken:
-            return None
-        owner_words = text.strip()
-        if owner_words and owner_words[-1] not in ".!?":
-            owner_words += "."
-        return (
-            "What you said aloud, as the voice spoke it: "
-            f"{spoken} Then the owner said: {owner_words} "
-            "If the voice changed your meaning, say so and correct it in your reply."
-        )
+        ]
 
     async def session_prompt(
         self, job_id: str, summary: str | None, carried: list[str]
@@ -212,9 +273,11 @@ class ContextAssembler:
 
         The file holds, in order: the constitution sections of `core.md` byte for byte,
         `responder.md`, "## Who I am now", "## My body" and "## Where I live" from the running
-        config, the session self-model without its stances, which reach a turn only through
-        recall, the terms line, and, for a session that continues a conversation, "## This
-        conversation so far" with `summary` and the `carried` lines word for word.
+        config, one `[Core]` line per core memory in rank order, one `[Index]` line per topic of
+        the `MemoryIndex`, the terms line, and, for a session that continues a conversation,
+        "## This conversation so far" with `summary` and the `carried` lines word for word. A
+        core rule reads as its self-model line, every other core memory as
+        `<id> | <kind> | <text>`.
 
         Args:
             job_id: The job id of the session, the name of the file.
@@ -234,16 +297,12 @@ class ContextAssembler:
             parts.append(f"## Who I am now\n{character.text}")
             ids += character.ids
         parts += [self._body.body(), self._body.home()]
-        block = await self._personality.self_model.for_session()
-        stances = {m.id for m in await self._memories.get(block.ids) if m.kind == "stance"}
-        rules = [
-            (line, ref)
-            for line, ref in zip(block.text.splitlines(), block.ids, strict=True)
-            if ref not in stances
-        ]
-        if rules:
-            parts.append("## Your self-model\n" + "\n".join(line for line, _ in rules))
-            ids += [ref for _, ref in rules]
+        core = await self._memories.core()
+        if core:
+            parts.append(RENDERER.render([_line("Core", self._core_line(m)) for m in core]))
+            ids += [memory.id for memory in core]
+        if index := await self._index.lines():
+            parts.append(RENDERER.render([_line("Index", line) for line in index]))
         if self._lexicon is not None and (line := self._lexicon.terms_line(self._terms_tokens)):
             parts.append(line)
         path = self._run_dir / "responder" / f"{job_id}.md"
@@ -260,8 +319,9 @@ class ContextAssembler:
         The system prompt holds `worker.md`, "## Where I live", the `Voice` section of `core.md`
         with at most 2
         `taste_writing` trait lines, the principles scoped `wiki_fact` or `wiki_summary`, and the
-        time block. The user prompt holds the question, the last 6 turns of its conversation, and
-        the other memories recalled for it.
+        time block. The user prompt is paradigm lines: the question as `[Intent]`, the last 6
+        turns of its conversation as speech and `[Said aloud]` lines, and the other memories
+        recalled for it as `[Memory]` lines after the recall header as `[Context]`.
         """
         now = time.time()
         block = await self._personality.self_model.for_scope(["wiki_fact", "wiki_summary"], set())
@@ -274,17 +334,23 @@ class ContextAssembler:
         path = self._run_dir / "worker" / f"{request.task_id}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n\n".join(system) + "\n")
-        prompt = [f"Question: {request.question}"]
+        prompt = [RENDERER.render([_line("Intent", request.question)])]
         if request.conversation_id is not None:
             turns = (await self._turns.conversation(request.conversation_id))[-6:]
-            lines = [f"{self._speaker(record)}: {record.text}" for record in turns]
-            prompt.append("Recent conversation:\n" + "\n".join(lines))
+            persons = await self._persons.persons()
+            prompt.append(self._transcripts.render(turns, with_ids=False, persons=persons))
         recalled = await self._retriever.recall(
-            request.question, request.conversation_id, self._recall_k, self._recall_tokens
+            request.question,
+            request.conversation_id,
+            self._recall_k,
+            self._recall_tokens,
+            present=PRESENT,
+            turn_text=request.question,
         )
         items = [item for item in recalled if item.ref not in block.ids]
         if items:
-            prompt.append("\n".join([RECALL_HEADER, *(self._item_line(i, now) for i in items)]))
+            header = _line("Context", RECALL_HEADER)
+            prompt.append(RENDERER.render([header, *(self._item_line(i, now) for i in items)]))
         return TaskContext(
             system_prompt_path=path,
             prompt="\n\n".join(prompt),
@@ -294,10 +360,10 @@ class ContextAssembler:
         )
 
     async def recall_deep(self, query: str, since: str | None, until: str | None) -> str:
-        """Returns the deep-recall block for `query`: active and archived memories and past turns.
+        """Returns the deep-recall `[Memory]` lines for `query`: memories and past turns.
 
-        `since` and `until` are ISO 8601 dates or date-times in local time that bound the creation
-        time when set.
+        The lines cover active and archived memories and past turns. `since` and `until` are
+        ISO 8601 dates or date-times in local time that bound the creation time when set.
         """
         now = time.time()
         parse = self._personality.time.parse
@@ -308,7 +374,7 @@ class ContextAssembler:
         )
         if not items:
             return "No saved memories or past turns match."
-        return "\n".join([RECALL_HEADER, *(self._item_line(item, now) for item in items)])
+        return RENDERER.render([self._item_line(item, now) for item in items])
 
     def tasks(self, now: float) -> list[str]:
         """Returns one line per queued or running task: id, status, age, effort and question."""
@@ -353,21 +419,25 @@ class ContextAssembler:
             for proposal in await self._proposals.pending()
             if proposal.expires_ts <= now
         ][-UNTOLD_ITEMS:]
-        relevant = await self._floor.matching(things, text)
-        if not relevant:
-            return []
-        return [f"Things you wanted to tell {self._owner}:", *(f"- {thing}" for thing in relevant)]
+        return await self._floor.matching(things, text)
 
-    async def _gists(self, query: str, now: float) -> list[tuple[str, str | None]]:
-        items = await self._retriever.gists(query, self._gists_k)
+    async def _gists(
+        self, query: str, now: float, exclude: set[str]
+    ) -> list[tuple[SignalLine, str | None]]:
+        items = await self._retriever.gists(
+            query, self._gists_k, present=PRESENT, turn_text=query, exclude=exclude
+        )
         titles = {
             memory.id: memory.attrs["title"]
             for memory in await self._memories.get([item.ref for item in items])
         }
         return [
             (
-                f"- {item.ref} | gist | {titles[item.ref]} | read "
-                f"{self._personality.time.ago(item.created_ts, now)} | {item.text}",
+                _line(
+                    "Memory",
+                    f"{item.ref} | gist | {titles[item.ref]} | read "
+                    f"{self._personality.time.ago(item.created_ts, now)} | {item.text}",
+                ),
                 item.ref,
             )
             for item in items
@@ -376,8 +446,7 @@ class ContextAssembler:
     def _conversation(self, summary: str | None, carried: list[str]) -> str:
         lines = [
             "## This conversation so far",
-            f"You are in the middle of a conversation with {self._owner}; the next message "
-            "continues it.",
+            "You are in the middle of a conversation; the next message continues it.",
         ]
         if summary is not None:
             lines += ["Earlier, in summary:", summary]
@@ -385,37 +454,39 @@ class ContextAssembler:
             lines += ["Most recently, word for word:", *carried]
         return "\n".join(lines) + "\n"
 
-    def _item_line(self, item: RecalledItem, now: float) -> str:
-        return (
-            f"- {item.ref} | {item.kind} | {self._personality.time.ago(item.created_ts, now)} | "
-            f"confidence {item.confidence:.2f} | {item.text}"
+    def _core_line(self, memory: Memory) -> str:
+        if memory.kind in ("preference", "lesson"):
+            return self._personality.self_model.line(memory)
+        return f"{memory.id} | {memory.kind} | {memory.text}"
+
+    def _item_line(self, item: RecalledItem, now: float) -> SignalLine:
+        return _line(
+            "Memory",
+            f"{item.ref} | {item.kind} | {self._personality.time.ago(item.created_ts, now)} | "
+            f"confidence {item.confidence:.2f} | {item.text}",
         )
 
-    def _speaker(self, record: TurnRecord) -> str:
-        return self._owner if record.speaker == "user" else "Jarvis"
+
+def _line(tag: SignalTag, text: str) -> SignalLine:
+    return SignalLine(tag=tag, label=None, text=text)
 
 
-def _section(tag: str, lines: list[str]) -> str:
-    return f"[{tag}] " + "\n".join(lines)
+def _speech(display: str, text: str) -> SignalLine:
+    """Returns the speech line of `text` said by the speaker labelled `display`."""
+    if guest := GUEST.fullmatch(display):
+        return SignalLine(tag="Guest", label=guest[1], text=text)
+    return SignalLine(tag="Person", label=display, text=text)
 
 
 def _context(
-    fixed: list[str],
-    bullets: list[tuple[str, str | None]],
-    gists: list[tuple[str, str | None]],
-    rules: list[tuple[str, str]],
-    traits: list[tuple[str, str]],
+    fixed: list[SignalLine],
+    bullets: list[tuple[SignalLine, str | None]],
+    gists: list[tuple[SignalLine, str | None]],
+    principles: list[tuple[SignalLine, str]],
+    traits: list[tuple[SignalLine, str]],
 ) -> str:
-    sections = list(fixed)
-    if bullets:
-        sections.append(_section("memories", [RECALL_HEADER, *(line for line, _ in bullets)]))
-    if gists:
-        sections.append(_section("gists", [GIST_HEADER, *(line for line, _ in gists)]))
-    if rules:
-        sections.append(_section("principles", [line for line, _ in rules]))
-    if traits:
-        sections.append(_section("character", [line for line, _ in traits]))
-    return "\n".join(["<jarvis-context>", *sections, "</jarvis-context>"])
+    tagged = [line for group in (bullets, gists, principles, traits) for line, _ in group]
+    return RENDERER.render([*fixed, *tagged])
 
 
 def _delivered(turns: list[TurnRecord]) -> list[str]:

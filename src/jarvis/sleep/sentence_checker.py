@@ -2,9 +2,11 @@ import re
 
 from loguru import logger
 
+from jarvis.contracts import SignalLine
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.sleep.sentence_verdict import SentenceVerdict
 from jarvis.sleep.sentence_verdicts import SentenceVerdicts
 
@@ -83,9 +85,13 @@ class SentenceCheck:
 
 
 def _prompt(items: list[str], context: str, rule: str) -> str:
-    numbered = "\n".join(f"[{index}] {item}" for index, item in enumerate(items))
-    header = f"Rule: {rule}\n\n" if rule else ""
-    return f"{header}Context:\n{context}\n\nItems:\n{numbered}"
+    lines = [SignalLine(tag="Context", label=None, text=f"Rule: {rule}")] if rule else []
+    lines.append(SignalLine(tag="Context", label=None, text=f"Evidence:\n{context}"))
+    lines += [
+        SignalLine(tag="Memory", label=None, text=f"[{index}] {item}")
+        for index, item in enumerate(items)
+    ]
+    return SignalRenderer().render(lines)
 
 
 SentenceChecker = SentenceCheck

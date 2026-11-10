@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 from jarvis.character.portrait_pass import PortraitPass
 from tests.character.samples import reply
+from tests.fakes.owner import owner
 
 SENTENCES = ["I weigh evidence more.", "I speak less.", "I notice ambiguity."]
 
@@ -16,7 +17,7 @@ def first_sunday(config) -> tuple[float, str]:
 async def test_the_portrait_asks_one_sonnet_query_and_closes_it(store, gateway, prompts, config):
     now, month = first_sunday(config)
     gateway.script("personality", reply({"sentences": SENTENCES}))
-    portrait = PortraitPass(store, gateway, prompts, config, lambda: now)
+    portrait = PortraitPass(store, gateway, prompts, owner(), config, lambda: now)
     proposal = await portrait.run()
     assert proposal is not None
     [opened] = gateway.opens

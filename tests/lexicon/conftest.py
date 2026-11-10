@@ -15,6 +15,7 @@ from jarvis.wiki import WikiReader
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 
 ROOT = Path(__file__).parents[2]
 PIECES = ["<unk>", "▁the", "▁um", "▁uh", "▁Um", "▁zorblax", "quuxen"]
@@ -102,7 +103,7 @@ def gateway() -> FakeClaudeGateway:
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
     paths = config.paths
-    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", "Denis")
+    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner())
 
 
 @pytest.fixture

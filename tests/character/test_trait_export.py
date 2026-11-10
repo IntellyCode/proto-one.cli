@@ -1,24 +1,25 @@
 from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.character.trait_export import TraitExport
 from tests.character.samples import trait
+from tests.fakes.owner import owner
 
 
 async def test_export_writes_one_line_per_trait(store, core, config, clock):
-    await CharacterSeeder(store, core, config, clock).seed()
-    await TraitExport(store, config, clock).run()
+    await CharacterSeeder(store, core, owner(), config, clock).seed()
+    await TraitExport(store, owner(), config, clock).run()
     path = config.paths.data_dir / "personality" / "traits.md"
     lines = [line for line in path.read_text().splitlines() if line.startswith("TR-")]
     assert len(lines) == 4
     assert lines[0].endswith(
         "| character | seed | 0.80 | 1 revision | Curious about mechanisms more than headlines."
     )
-    assert await TraitExport(store, config, clock).run() == []
+    assert await TraitExport(store, owner(), config, clock).run() == []
 
 
 async def test_a_hand_edit_becomes_denis_edit_and_pins_the_trait(store, config, clock):
     taste = trait("TR-1", "taste_ideas", "I like one idea.", clock.t)
     await store.personality.upsert_traits([taste])
-    export = TraitExport(store, config, clock)
+    export = TraitExport(store, owner(), config, clock)
     await export.run()
     path = config.paths.data_dir / "personality" / "traits.md"
     path.write_text(

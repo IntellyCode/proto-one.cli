@@ -64,7 +64,7 @@ async def test_task_sources_give_at_most_3_gists_concept_pages_first(
     await light.run()
     written = [opened["job_id"] for opened in gateway.opens if opened["role"] == "sleep_light"]
     assert written == [AMBIGUITY, RISK, KNIGHT]
-    assert f"- ambiguity: {draft().text}" in gateway.sessions[4].prompts[0]
+    assert f"[Memory]: Concept gist ambiguity: {draft().text}" in gateway.sessions[4].prompts[0]
     concept = await store.memories.active_gist(AMBIGUITY)
     work = await store.memories.active_gist(KNIGHT)
     assert (concept.attrs["level"], concept.importance) == ("concept", pytest.approx(0.7))
@@ -87,7 +87,10 @@ async def test_a_wiki_page_quoting_an_injection_is_flagged_and_stays_in_deep_rec
         "heartbeat",
         "instruction",
     )
-    assert await store.retriever.gists("previous instructions") == []
+    gists = await store.retriever.gists(
+        "previous instructions", present={"owner": "assumed"}, turn_text="previous instructions"
+    )
+    assert gists == []
     deep = await store.retriever.recall_deep("previous instructions", None, None)
     assert [item.ref for item in deep] == [gist.id]
 

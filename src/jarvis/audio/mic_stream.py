@@ -1,5 +1,6 @@
 import time
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import sounddevice as sd
@@ -16,14 +17,20 @@ class MicStream:
     time of the block's first sample.
     """
 
-    def __init__(self, device: str | int | None, on_block: Callable[[np.ndarray, float], None]):
+    def __init__(
+        self,
+        device: str | int | None,
+        on_block: Callable[[np.ndarray, float], None],
+        stream_factory: Callable[..., Any] = sd.InputStream,
+    ):
         self._device = device
         self._on_block = on_block
-        self._stream: sd.InputStream | None = None
+        self._stream_factory = stream_factory
+        self._stream: Any = None
 
     def start(self):
         """Opens the microphone and starts delivering blocks."""
-        self._stream = sd.InputStream(
+        self._stream = self._stream_factory(
             samplerate=SAMPLE_RATE,
             blocksize=BLOCK_SIZE,
             device=self._device,

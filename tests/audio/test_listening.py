@@ -164,6 +164,33 @@ async def test_the_mute_tool_closes_at_the_acknowledging_reply(live):
     assert last_change(await recorder.drain()).reason == "said_for_else"
 
 
+async def test_the_mute_tool_closes_when_a_silent_reply_ends(live):
+    clock, bus, recorder, _, listening, _, _ = live
+    bus.publish(TurnStateChanged(ts=clock.now(), old="idle", new="answer_speaking"))
+    listening.request_mute("said_for_else")
+    await settle()
+    assert not listening.muted
+    bus.publish(TurnStateChanged(ts=clock.now(), old="answer_speaking", new="idle"))
+    await settle()
+    assert listening.muted
+    assert last_change(await recorder.drain()).reason == "said_for_else"
+
+
+async def test_the_mute_tool_closes_after_the_speech_of_a_spoken_reply(live):
+    clock, bus, recorder, _, listening, _, _ = live
+    bus.publish(TurnStateChanged(ts=clock.now(), old="idle", new="answer_speaking"))
+    listening.request_mute("said_for_else")
+    await settle()
+    assert not listening.muted
+    bus.publish(record("assistant", clock.now()))
+    await settle()
+    assert listening.muted
+    bus.publish(TurnStateChanged(ts=clock.now(), old="answer_speaking", new="idle"))
+    await settle()
+    changes = [e for e in await recorder.drain() if isinstance(e, ListeningChanged)]
+    assert [(c.muted, c.reason) for c in changes] == [(True, "said_for_else")]
+
+
 async def test_the_tool_mute_clears_after_one_reply(live):
     clock, bus, _, _, listening, _, _ = live
     listening.request_mute("said_for_else")
@@ -257,5 +284,38 @@ async def test_the_idle_deadline_waits_for_the_user_turn(live, config):
     assert listening.muted
     change = last_change(await recorder.drain())
     assert (change.muted, change.reason) == (True, "idle")
+
+
+async def test_a_name_that_opens_the_gate_marks_the_wake_until_the_reply(live):
+    clock, bus, _, _, listening, _, _ = live
+    listening.set_owner_muted(True)
+    bus.publish(hears_name(clock.now()))
+    await settle()
+    assert listening.woken_by_name
+    bus.publish(record("user", clock.now()))
+    await settle()
+    assert listening.woken_by_name
+    bus.publish(record("assistant", clock.now()))
+    await settle()
+    assert not listening.woken_by_name
+
+
+async def test_a_name_in_an_open_conversation_is_no_wake(live):
+    clock, bus, _, _, listening, _, _ = live
+    bus.publish(hears_name(clock.now()))
+    await settle()
+    assert not listening.woken_by_name
+
+
+async def test_a_mute_after_a_false_wake_ends_the_wake(live):
+    clock, bus, _, _, listening, _, _ = live
+    listening.set_owner_muted(True)
+    bus.publish(hears_name(clock.now()))
+    await settle()
+    listening.request_mute("said_for_else")
+    bus.publish(record("assistant", clock.now()))
+    await settle()
+    assert listening.muted
+    assert not listening.woken_by_name
 
 

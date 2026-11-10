@@ -1,6 +1,7 @@
 from loguru import logger
 
 from jarvis.contracts import Memory, MemoryOp
+from jarvis.people.owner_name import OwnerName
 from jarvis.sleep.marker_resolution import MarkerResolution
 
 UPDATE_KINDS = frozenset({"fact", "episode"})
@@ -17,10 +18,10 @@ class MarkerResolver:
     outcome; `op` turns a resolution into the memory op of its outcome.
 
     Args:
-        owner: The owner's name, used in the question an unresolved marker leaves.
+        owner: The owner's name, whose label opens the question an unresolved marker leaves.
     """
 
-    def __init__(self, owner: str):
+    def __init__(self, owner: OwnerName):
         self._owner = owner
 
     def validated(
@@ -119,8 +120,9 @@ class MarkerResolver:
 
         `add` adds a fact with `attrs` `{subject, source_note_ids, related_ids}`. Its `source` is
         `worker` when a turn it cites delivered a worker answer, the first untrusted source of a
-        related memory it names, or `owner`. `strengthen` and `update` update the target, keeping
-        its text for `strengthen`, raising its importance to the resolution's when lower and
+        related memory it names, or `owner`. `add` and `update` carry the resolution's
+        `speaker_id`, `subject_id` and `visibility`. `strengthen` and `update` update the target,
+        keeping its text for `strengthen`, raising its importance to the resolution's when lower and
         merging the marker and related ids into its `source_note_ids` and `related_ids`.
         `unresolved` adds an `anticipation` that asks the owner what the first marker's words
         meant, with the reason. Every op carries the turns the resolution names and the markers'
@@ -157,6 +159,7 @@ class MarkerResolver:
                     confidence=None,
                     source_turn_ids=turn_ids,
                     scope=None,
+                    **_person_attrs(resolution),
                 )
             case "strengthen" | "update":
                 target = related[resolution.target_id]
@@ -175,6 +178,7 @@ class MarkerResolver:
                     confidence=None,
                     source_turn_ids=turn_ids,
                     scope=None,
+                    **_person_attrs(resolution),
                 )
             case "unresolved":
                 quote = notes[0].attrs["quote"]
@@ -182,7 +186,7 @@ class MarkerResolver:
                     op="add",
                     kind="anticipation",
                     target_id=None,
-                    text=f'Ask {self._owner} what he meant by "{quote}": {resolution.reason}',
+                    text=f'Ask {self._owner.label} what he meant by "{quote}": {resolution.reason}',
                     attrs={
                         "trigger": "unresolved_marker",
                         "conversation_id": notes[0].attrs["conversation_id"],
@@ -196,6 +200,17 @@ class MarkerResolver:
                     scope=None,
                 )
         return None
+
+
+def _person_attrs(resolution: MarkerResolution) -> dict[str, str | None]:
+    """Returns the person fields of an `add` or `update` op; a `strengthen` op carries none."""
+    if resolution.outcome == "strengthen":
+        return {}
+    return {
+        "speaker_id": resolution.speaker_id,
+        "subject_id": resolution.subject_id,
+        "visibility": resolution.visibility,
+    }
 
 
 def _add_source(

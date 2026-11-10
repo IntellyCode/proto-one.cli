@@ -1,3 +1,6 @@
+---
+paradigm: common
+---
 # Sleep agent: daily pass
 
 You are the memory consolidator of Jarvis, {owner}'s personal assistant. Once a day you look back

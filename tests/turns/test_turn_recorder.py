@@ -1,11 +1,14 @@
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     Correction,
     FinalTranscript,
+    Heard,
+    HeardRun,
     PlaybackCut,
     PresenceRollup,
     SpokenResult,
@@ -31,6 +34,19 @@ def recorder(channel="voice") -> tuple[TurnRecorder, FakeTurnLog, RecordingBus, 
     time, bus, log = VirtualClock(), RecordingBus(), FakeTurnLog()
     clock = ConversationClock(TURNS, bus, FakeConversationStore(), log, time.now, time.sleep)
     return TurnRecorder(log, bus, clock, channel, time.now), log, bus, time
+
+
+def one(final: FinalTranscript) -> Heard:
+    """Returns `final` heard as one run of the owner."""
+    run = HeardRun(
+        person_id="owner",
+        display="Denis",
+        band="assumed",
+        text=final.text,
+        start_ts=final.t_start,
+        end_ts=final.t_end,
+    )
+    return Heard(runs=[run])
 
 
 def spoken(text: str, first_audio_ts: float | None, finished_ts: float, cut=None) -> SpokenResult:
@@ -68,12 +84,103 @@ async def test_voice_user_turn_carries_the_transcript_and_the_rollup_affect():
         t_end=end,
         mean_confidence=0.9,
     )
-    record = await turns.voice_user("T-1", "confident", final)
+    (record,) = await turns.voice_user("T-1", "confident", final, one(final))
     assert (record.turn_id, record.channel, record.text) == ("T-1", "voice", "hello there")
     assert (record.end_of_turn_mode, record.stt_mean_confidence) == ("confident", 0.9)
     assert (record.user_valence, record.user_arousal) == (0.4, 0.2)
+    assert (record.person_id, record.t_start, record.t_end) == ("owner", end - 1, end)
     assert log.records == [record]
     assert [e.record for e in bus.of(TurnRecorded)] == [record]
+
+
+async def test_a_recorded_turn_is_logged_with_its_person_and_addressee():
+    turns, _, _, time = recorder()
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    end = time.now()
+    final = FinalTranscript(
+        ts=end,
+        utterance_id="U-1",
+        text="hello there",
+        raw_text="hello there",
+        words=words("hello there", end),
+        tokens=tokens("hello there", end),
+        corrections=[],
+        t_start=end - 1,
+        t_end=end,
+        mean_confidence=0.9,
+    )
+    await turns.voice_user("T-1", "confident", final, one(final))
+    logger.remove(sink)
+    assert lines == ["Turn recorded: T-1 user person_id=owner addressee_id=None"]
+
+
+async def test_each_run_is_one_user_turn_with_its_person_words_and_corrections():
+    turns, log, _, time = recorder()
+    end = time.now()
+    correction = Correction(
+        raw_span="night",
+        term="Knightian",
+        term_id="L-1",
+        alias_id=None,
+        method="fuzzy",
+        cost=0.2,
+        start_ts=end - 0.4,
+        end_ts=end - 0.2,
+    )
+    final = FinalTranscript(
+        ts=end,
+        utterance_id="U-2",
+        text="so what Knightian uncertainty",
+        raw_text="so what night uncertainty",
+        words=words("so what night uncertainty", end),
+        tokens=tokens("so what night uncertainty", end),
+        corrections=[correction],
+        t_start=end - 1,
+        t_end=end,
+        mean_confidence=0.8,
+    )
+    heard = Heard(
+        runs=[
+            HeardRun(
+                person_id="owner",
+                display="Denis",
+                band="known",
+                text="so what",
+                start_ts=end - 0.8,
+                end_ts=end - 0.4,
+            ),
+            HeardRun(
+                person_id=None,
+                display="Guest 1",
+                band="unknown",
+                text="Knightian uncertainty",
+                start_ts=end - 0.4,
+                end_ts=end,
+            ),
+        ]
+    )
+    first, second = await turns.voice_user("T-9", "confident", final, heard)
+    assert log.records == [first, second]
+    assert (first.person_id, first.text, first.raw_text, first.corrections) == (
+        "owner",
+        "so what",
+        "so what",
+        [],
+    )
+    assert (second.turn_id, second.person_id, second.raw_text) == (
+        "T-9",
+        None,
+        "night uncertainty",
+    )
+    assert (second.corrections, second.utterance_id) == ([correction], "U-2")
+    assert first.turn_id != "T-9"
+
+
+async def test_a_typed_turn_belongs_to_the_owner():
+    turns, _, _, time = recorder("text")
+    record = await turns.text_user("hello", time.now())
+    assert record.person_id == "owner"
 
 
 async def test_a_voice_turn_keeps_what_was_heard_for_the_lexicon_curator():
@@ -101,7 +208,7 @@ async def test_a_voice_turn_keeps_what_was_heard_for_the_lexicon_curator():
         t_end=end,
         mean_confidence=0.6,
     )
-    record = await turns.voice_user("T-1", "confident", final)
+    (record,) = await turns.voice_user("T-1", "confident", final, one(final))
     (stored,) = log.records
     assert (stored.text, stored.raw_text) == ("Knightian uncertainty", "night uncertainty")
     assert (stored.corrections, stored.utterance_id) == ([correction], "U-7")

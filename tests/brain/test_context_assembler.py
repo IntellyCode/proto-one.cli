@@ -2,16 +2,19 @@ import math
 import re
 import time
 
-from jarvis.brain.context_assembler import GIST_HEADER, ContextAssembler
+from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.config import JarvisConfig
-from jarvis.contracts import TaskRequest, TurnRecord
+from jarvis.contracts import Heard, HeardRun, TaskRequest, TurnRecord
 from jarvis.memory import MemoryStore
 from jarvis.memory.retriever import RECALL_HEADER
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality import Personality
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.sleep.core_pass import CorePass
 from tests.brain.fakes import HUMAN_STATE, FakeFaces, FakeLexicon, FakeTasks
 from tests.contracts.samples import SPEECH_PROPOSAL, TASK_REQUEST, WORKER_TASK_RECORD
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 from tests.memory.samples import turn
 from tests.personality.samples import memory as memory_op
 from tests.personality.samples import rule, trait
@@ -27,7 +30,10 @@ def assembler(
     budget_tokens: int | None = None,
     lexicon: FakeLexicon | None = None,
     floor: float = 0.0,
+    named: OwnerName | None = None,
+    listening: object | None = None,
 ) -> ContextAssembler:
+    named = owner() if named is None else named
     if budget_tokens is not None:
         responder = config.responder.model_copy(update={"context_budget_tokens": budget_tokens})
         config = config.model_copy(update={"responder": responder})
@@ -35,7 +41,7 @@ def assembler(
     config = config.model_copy(update={"memory": memory_config})
     paths = config.paths
     return ContextAssembler(
-        Personality(config, memory),
+        Personality(config, memory, named),
         memory.retriever,
         memory.embedder,
         memory.memories,
@@ -45,8 +51,11 @@ def assembler(
         faces,
         memory.proposals,
         lexicon,
-        PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", config.owner.name),
+        PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", named),
+        memory.persons,
+        named,
         config,
+        listening,
     )
 
 
@@ -57,7 +66,7 @@ async def answer(context: ContextAssembler, current: TurnRecord, exclude: set[st
 
 
 def tags(text: str) -> list[str]:
-    return re.findall(r"^\[(\w+)\]", text, flags=re.MULTILINE)
+    return re.findall(r"^\[([^\]]+)\]: ", text, flags=re.MULTILINE)
 
 
 async def add_gist(memory: MemoryStore, query: str, title: str, page: str, text: str) -> str:
@@ -130,38 +139,36 @@ async def test_turn_context_emits_every_section_in_order(config, memory, tasks):
         )
     )
     context = await answer(assembler(config, memory, tasks, FakeFaces(HUMAN_STATE)), current, set())
-    assert context.text.startswith(
-        "<jarvis-context>\n[spoken] What you said aloud, as the voice spoke it:"
-    )
-    assert context.text.endswith("\n</jarvis-context>")
+    assert context.text.startswith("[Said aloud]: Right, It is about urns.\n")
     assert tags(context.text) == [
-        "spoken",
-        "time",
-        "perception",
-        "tasks",
-        "finished",
-        "delivered",
-        "note",
-        "memories",
-        "gists",
-        "principles",
-        "character",
+        "Said aloud",
+        "Said aloud",
+        "Context",
+        "Context",
+        "Task",
+        "Task",
+        "Task",
+        "Context",
+        "Memory",
+        "Memory",
+        "Memory",
+        "Style",
     ]
-    assert "[perception] Denis is typing and looking at the screen." in context.text
-    assert "[tasks] K-1 | queued | " in context.text
+    assert "[Context]: Denis is typing and looking at the screen." in context.text
+    assert "[Task]: K-1 | queued | " in context.text
     assert (
-        "[finished] finished 9 min ago, answer delivered: "
+        "[Task]: finished 9 min ago, answer delivered: "
         "What does the wiki say about ambiguity aversion?"
     ) in context.text
-    assert "[delivered] The worker found two urns." in context.text
+    assert "[Task]: delivered: The worker found two urns." in context.text
     assert (
-        '[note] Your previous answer was interrupted; Denis heard: "The worker found two urns."'
-        in context.text
+        '[Context]: Your previous answer was interrupted; what was heard: "The worker found '
+        'two urns."' in context.text
     )
-    assert f"[memories] {RECALL_HEADER}\n- {fact} | fact | " in context.text
-    assert f"[gists] {GIST_HEADER}\n- {gist} | gist | Ellsberg's paradox | read " in context.text
-    assert f"[principles] - {principle}: Open the page before quoting it." in context.text
-    assert "[character] - TR-7: I like one assumption that explains a lot." in context.text
+    assert f"[Memory]: {fact} | fact | " in context.text
+    assert f"[Memory]: {gist} | gist | Ellsberg's paradox | read " in context.text
+    assert f"[Memory]: principle | {principle}: Open the page before quoting it." in context.text
+    assert "[Style]: TR-7: I like one assumption that explains a lot." in context.text
     assert context.injected_ids == [fact, gist, principle, "TR-7"]
 
 
@@ -170,8 +177,8 @@ async def test_tasks_read_nothing_running_and_empty_sections_are_omitted(config,
     await memory.conversations.open("C-1", now - 60)
     current = turn("T-1", "C-1", now - 2, "How are you?", speaker="user", was_interrupted=False)
     context = await answer(assembler(config, memory, tasks), current, set())
-    assert tags(context.text) == ["time", "tasks"]
-    assert "[tasks] nothing running" in context.text
+    assert tags(context.text) == ["Context", "Task"]
+    assert "[Task]: nothing running" in context.text
     assert context.injected_ids == []
 
 
@@ -227,7 +234,7 @@ async def test_an_old_episode_saying_still_open_renders_its_finished_tasks_live(
     assert "still open" in block.text
     assert "answer delivered: How do the two ambiguity models differ?" in block.text
     assert "cancelled: Can ambiguity aversion explain the premium?" in block.text
-    assert block.text.index("[finished]") < block.text.index("[memories]")
+    assert block.text.index("[Task]: finished") < block.text.index("[Memory]")
 
 
 async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
@@ -259,8 +266,8 @@ async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
     current = turn("T-1", "C-new", now, "When does the last train leave?", speaker="user")
     block = await answer(assembler(config, memory, tasks), current, set())
     assert episode in block.injected_ids
-    assert "[tasks] K-run | queued |" in block.text
-    assert "finished" not in tags(block.text)
+    assert "[Task]: K-run | queued |" in block.text
+    assert "[Task]: finished" not in block.text
 
 
 async def test_a_recalled_episode_without_tasks_adds_no_finished_line(config, memory, tasks):
@@ -273,7 +280,7 @@ async def test_a_recalled_episode_without_tasks_adds_no_finished_line(config, me
     current = turn("T-1", "C-new", now, "What is the weather?", speaker="user")
     block = await answer(assembler(config, memory, tasks), current, set())
     assert episode in block.injected_ids
-    assert "finished" not in tags(block.text)
+    assert "[Task]: finished" not in block.text
 
 
 async def test_session_ids_stay_out_of_the_principles(config, memory, tasks):
@@ -282,7 +289,7 @@ async def test_session_ids_stay_out_of_the_principles(config, memory, tasks):
     )
     current = turn("T-1", "C-9", time.time(), "Hello there.", speaker="user")
     context = await answer(assembler(config, memory, tasks), current, {principle})
-    assert "principles" not in tags(context.text)
+    assert "principle |" not in context.text
 
 
 async def test_memories_are_trimmed_first_at_the_budget(config, memory, tasks):
@@ -303,7 +310,7 @@ async def test_memories_are_trimmed_first_at_the_budget(config, memory, tasks):
     assert trimmed.injected_ids[-1] == principle
     assert len(trimmed.text) <= 4 * 300
     bare = await answer(assembler(config, memory, tasks, budget_tokens=30), current, set())
-    assert tags(bare.text) == ["time", "tasks"]
+    assert tags(bare.text) == ["Context", "Task"]
     assert bare.injected_ids == []
 
 
@@ -318,14 +325,38 @@ async def test_gists_follow_memories_and_the_second_drops_before_principles(conf
     )
     current = turn("T-1", "C-9", time.time(), query, speaker="user")
     full = await answer(assembler(config, memory, tasks), current, set())
-    assert tags(full.text)[-2:] == ["gists", "principles"]
+    assert [line.split(" | ")[1] for line in full.text.splitlines()[-3:]] == [
+        "gist",
+        "gist",
+        f"{principle}: Name the page you remember.",
+    ]
     assert set(full.injected_ids) == gists | {principle}
     line = next(line for line in full.text.splitlines() if " | gist | " in line)
     budget = math.ceil((len(full.text) - len(line) - 1) / 4)
     trimmed = await answer(assembler(config, memory, tasks, budget_tokens=budget), current, set())
     assert len(trimmed.injected_ids) == 2
     assert trimmed.injected_ids[0] in gists and trimmed.injected_ids[1] == principle
-    assert tags(trimmed.text)[-2:] == ["gists", "principles"]
+    assert " | gist | " in trimmed.text.splitlines()[-2]
+
+
+async def test_held_memories_and_gists_leave_the_turn_to_the_rest(config, memory, tasks):
+    query = "What does the wiki say about Knightian uncertainty?"
+    gists = [
+        await add_gist(memory, query, f"Knight page {page}", f"A/{page}.md", "Risk differs.")
+        for page in "ABC"
+    ]
+    [fact] = await memory.memories.apply(
+        [memory_op("fact", "Knight separated risk from uncertainty.")], "sleep_agent", "S-1"
+    )
+    current = turn("T-1", "C-9", time.time(), query, speaker="user")
+    context = assembler(config, memory, tasks)
+    first = await answer(context, current, set())
+    assert fact in first.injected_ids
+    second = await answer(context, current, set(first.injected_ids))
+    assert fact not in second.injected_ids
+    held = [ref for ref in first.injected_ids if ref in gists]
+    [left] = [ref for ref in second.injected_ids if ref in gists]
+    assert len(held) == 2 and left not in held
 
 
 async def test_character_holds_two_scoped_traits_and_refreshes_on_the_eighth_turn(
@@ -354,7 +385,7 @@ async def test_character_holds_two_scoped_traits_and_refreshes_on_the_eighth_tur
     eighth = turn("T-8", "C-1", now - 5, "How are you?", speaker="user")
     late = await answer(context, eighth, session)
     assert late.injected_ids == ["TR-a", "TR-b", "TR-s1", "TR-s2", "TR-s3"]
-    assert "\n- TR-s1 (seed): Calm when wrong.\n" in late.text
+    assert "\n[Style]: TR-s1 (seed): Calm when wrong.\n" in late.text
 
 
 async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
@@ -365,6 +396,15 @@ async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
     [principle] = await memory.memories.apply(
         [rule("Stop when the content is done.")], "lessons", "S-1"
     )
+    [fact, stance] = await memory.memories.apply(
+        [
+            memory_op("fact", "Denis works on ambiguity.", subject="Denis's work"),
+            memory_op("stance", "Ambiguity explains the premium.", topic="premium"),
+        ],
+        "sleep_agent",
+        "S-2",
+    )
+    await CorePass(memory.memories, config.memory).run()
     expired = SPEECH_PROPOSAL.model_copy(
         update={
             "instruction": "Tell Denis the Ellsberg page was revised.",
@@ -383,8 +423,9 @@ async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
     text = prompt.path.read_text()
     core = context._personality.core
     constitution = core.sections(CONSTITUTION)
-    assert text.startswith(constitution + "\n\n# Glossary\n")
+    assert text.startswith(constitution + "\n\n### Lines\n")
     assert "\n\n## How you think\n" in text
+    assert "mute yourself with the `mute` tool" in text
     assert all(f"## {title}\n{core.section(title)}" in constitution for title in CONSTITUTION)
     assert "## Temperament" not in text
     order = [
@@ -393,16 +434,19 @@ async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
         "## My body\nI think here, on this computer, at high effort.",
         "## Where I live\nThe folder I was given holds two research wikis on economic ambiguity "
         "and political risk: AmbiguityWiki, PoliticalRiskWiki.",
-        f"## Your self-model\n- {principle}: Stop when the content is done.",
+        f"[Core]: {principle}: Stop when the content is done.\n"
+        f"[Core]: {fact} | fact | Denis works on ambiguity.\n\n",
+        "[Index]: premium | 1 stance\n\n",
         "Names and terms Denis uses: Knightian, Ellsberg",
     ]
     positions = [text.index(part) for part in order]
     assert positions == sorted(positions)
+    assert stance not in text
     assert "Things you wanted to tell" not in text
     assert "The research is done." not in text
     assert "{owner}" not in text
     assert "## This conversation so far" not in text
-    assert prompt.injected_ids == ["TR-1", principle]
+    assert prompt.injected_ids == ["TR-1", principle, fact]
 
 
 async def test_a_new_conversation_starts_without_the_previous_one(config, memory, tasks):
@@ -435,14 +479,14 @@ async def test_a_handover_prompt_ends_with_the_summary_and_the_carried_lines(
         update={"instruction": "Tell Denis the page was revised.", "text": None, "expires_ts": 0}
     )
     await memory.proposals.record(expired, "expired")
-    carried = ["Denis: " + "Ellsberg " * 3_000, "Jarvis: Two urns."]
+    carried = ["[Person: Denis]: " + "Ellsberg " * 3_000, "[Said aloud]: Two urns."]
     prompt = await assembler(config, memory, tasks).session_prompt(
         "responder-4", "Denis is comparing ambiguity models.", carried
     )
     text = prompt.path.read_text()
     assert text.endswith(
         "## This conversation so far\n"
-        "You are in the middle of a conversation with Denis; the next message continues it.\n"
+        "You are in the middle of a conversation; the next message continues it.\n"
         "Earlier, in summary:\nDenis is comparing ambiguity models.\n"
         "Most recently, word for word:\n" + "\n".join(carried) + "\n"
     )
@@ -461,25 +505,62 @@ async def test_untold_results_enter_a_turn_only_by_relevance(config, memory, tas
     context = assembler(config, memory, tasks, floor=0.68)
     now = time.time()
     greeting = turn("T-1", "C-1", now, "hi there", speaker="user")
-    assert "untold" not in tags((await answer(context, greeting, set())).text)
+    assert "still to tell" not in (await answer(context, greeting, set())).text
     near = turn("T-2", "C-1", now, "Was the Ellsberg page revised, Denis?", speaker="user")
     block = (await answer(context, near, set())).text
-    assert (
-        "[untold] Things you wanted to tell Denis:\n- Tell Denis the Ellsberg page was revised."
-        in block
-    )
+    assert "[Task]: still to tell Denis: Tell Denis the Ellsberg page was revised." in block
 
 
-async def test_session_prompt_names_the_configured_owner(config, memory, tasks):
-    theo = config.model_copy(
-        update={"owner": config.owner.model_copy(update={"name": "Theo"})}
-    )
+async def test_session_prompt_names_the_owner_before_and_after_the_name_is_known(
+    config, memory, tasks
+):
+    named = owner(None)
+    context = assembler(config, memory, tasks, named=named)
     await memory.personality.upsert_traits([trait("TR-1", "habit", "I keep it short.", 0.6)])
-    prompt = await assembler(theo, memory, tasks).session_prompt("responder-3", None, [])
-    text = prompt.path.read_text()
-    assert "Theo" in text
+    before = (await context.session_prompt("responder-3", None, [])).path.read_text()
+    assert "the owner's principles below describe what the owner wants and come first." in before
+    assert "Denis" not in before.split("## How you think", 1)[1]
+    named.name = "Theo"
+    text = (await context.session_prompt("responder-4", None, [])).path.read_text()
     assert "Theo's principles below describe what Theo wants and come first." in text
     assert "Denis" not in text.split("## How you think", 1)[1]
+
+
+async def test_the_turn_says_the_owner_is_unnamed_until_the_name_is_learned(
+    config, memory, tasks
+):
+    named = owner(None)
+    context = assembler(config, memory, tasks, named=named)
+    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
+    assert context.speakers(typed, None, []) == [
+        "[Context]: Channel: typed.",
+        "[Context]: The owner's name is unknown.",
+    ]
+    assert context.speech(typed, None) == ["[Person: the owner]: Hello."]
+    named.name = "Denis"
+    assert context.speakers(typed, None, []) == ["[Context]: Channel: typed."]
+    assert context.speech(typed, None) == ["[Person: Denis]: Hello."]
+
+
+class WokenGate:
+    """Listening gate whose wake flag the test sets."""
+
+    def __init__(self):
+        self.woken_by_name = False
+
+
+async def test_the_turn_says_the_name_woke_jarvis_while_the_gate_reports_it(
+    config, memory, tasks
+):
+    gate = WokenGate()
+    context = assembler(config, memory, tasks, listening=gate)
+    spoken = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
+    assert context.speakers(spoken, None, []) == ["[Context]: Channel: spoken."]
+    gate.woken_by_name = True
+    assert context.speakers(spoken, None, []) == [
+        "[Context]: Channel: spoken.",
+        "[Context]: Your name just woke you.",
+    ]
 
 
 async def test_task_context_carries_contract_voice_principles_time_and_conversation(
@@ -525,10 +606,10 @@ async def test_task_context_carries_contract_voice_principles_time_and_conversat
     positions = [system.index(part) for part in order]
     assert positions == sorted(positions)
     assert "TR-w3" not in system and "TR-c" not in system
-    assert task.prompt.startswith("Question: How many urns does the Ellsberg page list?")
-    assert "Recent conversation:\nJarvis: Turn number 2." in task.prompt
+    assert task.prompt.startswith("[Intent]: How many urns does the Ellsberg page list?\n\n")
+    assert "\n\n[Said aloud]: Turn number 2.\n[Said aloud]: Turn number 3." in task.prompt
     assert "Turn number 1." not in task.prompt
-    assert f"{RECALL_HEADER}\n- {fact} | fact | " in task.prompt
+    assert f"[Context]: {RECALL_HEADER}\n[Memory]: {fact} | fact | " in task.prompt
     assert task.injected_ids == [principle, "TR-w1", "TR-w2", fact]
 
 
@@ -541,7 +622,7 @@ async def test_recall_deep_renders_items_and_reports_none(config, memory, tasks)
         [memory_op("fact", "Ellsberg used two urns.")], "sleep_agent", "S-1"
     )
     block = await context.recall_deep("Ellsberg urns", "2026-01-01", None)
-    assert block.startswith(f"{RECALL_HEADER}\n- {fact} | fact | 0 s ago | confidence 0.70 | ")
+    assert block.startswith(f"[Memory]: {fact} | fact | 0 s ago | confidence 0.70 | ")
     assert await context.recall_deep("Ellsberg urns", None, "2026-01-01") == (
         "No saved memories or past turns match."
     )
@@ -573,7 +654,7 @@ async def test_a_greeting_in_a_new_conversation_leaves_earlier_conversations_out
     greeting = turn("T-1", "C-new", now, GREETING, speaker="user")
     block = await answer(context, greeting, set())
     assert episode not in block.injected_ids and fact not in block.injected_ids
-    assert "finished" not in tags(block.text)
+    assert "[Task]: finished" not in block.text
     topical = turn("T-2", "C-new", now, TOPIC, speaker="user")
     block = await answer(context, topical, set())
     assert episode in block.injected_ids
@@ -662,8 +743,7 @@ BANNED = re.compile(
     r"\b(narrator|mouth|haiku|opus|sonnet|bridge|floor line|opener|voice model)\b",
     re.IGNORECASE,
 )
-RECORD = "What you said aloud, as the voice spoke it: "
-CORRECTION = "If the voice changed your meaning, say so and correct it in your reply."
+SAID = "[Said aloud]: "
 
 
 def with_voice(config: JarvisConfig, **updates) -> JarvisConfig:
@@ -705,10 +785,8 @@ async def test_the_spoken_record_opens_the_turn_in_spoken_order(config, memory, 
         bridge_text="Right, two urns.",
     )
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert block.text.startswith(f"<jarvis-context>\n[spoken] {RECORD}")
-    assert (
-        f"[spoken] {RECORD}Right, two urns. Hm, whether the kink carries it. "
-        "The urn holds more. Then the owner said: And then? " + CORRECTION in block.text
+    assert block.text.startswith(
+        f"{SAID}Right, two urns. Hm, whether the kink carries it. The urn holds more.\n"
     )
 
 
@@ -716,7 +794,7 @@ async def test_a_barge_in_records_only_the_fraction_the_voice_played(config, mem
     now = time.time()
     current = await previous_turn(memory, now, "The urn holds", bridge_text="Right,")
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert "Right, The urn holds Then the owner said" in block.text
+    assert f"{SAID}Right, The urn holds\n" in block.text
     assert "a wide margin" not in block.text
 
 
@@ -725,14 +803,14 @@ async def test_a_rejected_aside_is_left_out_of_the_record(config, memory, tasks)
     current = await previous_turn(memory, now, "The urn holds more.", bridge_text="Right,")
     block = await answer(assembler(config, memory, tasks), current, set())
     assert "whether the kink carries it" not in block.text
-    assert "Right, The urn holds more. Then the owner said" in block.text
+    assert f"{SAID}Right, The urn holds more.\n" in block.text
 
 
 async def test_a_social_turn_is_recorded_as_the_voice_spoke_it(config, memory, tasks):
     now = time.time()
     current = await previous_turn(memory, now, "Hello, Denis.")
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert f"{RECORD}Hello, Denis. Then the owner said" in block.text
+    assert f"{SAID}Hello, Denis.\n" in block.text
 
 
 async def test_a_connection_line_is_recorded_as_spoken(config, memory, tasks):
@@ -741,7 +819,7 @@ async def test_a_connection_line_is_recorded_as_spoken(config, memory, tasks):
         memory, now, "The urn holds more. The connection dropped, Denis."
     )
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert "The connection dropped, Denis. Then the owner said" in block.text
+    assert f"{SAID}The urn holds more. The connection dropped, Denis.\n" in block.text
 
 
 async def test_the_first_turn_has_no_spoken_record(config, memory, tasks):
@@ -750,7 +828,7 @@ async def test_the_first_turn_has_no_spoken_record(config, memory, tasks):
     current = turn("T-1", "C-1", now - 5, "How are you?", speaker="user")
     await memory.turns.append(current)
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert "spoken" not in tags(block.text)
+    assert "Said aloud" not in tags(block.text)
 
 
 async def test_the_spoken_record_aggregates_every_turn_oldest_first(config, memory, tasks):
@@ -773,9 +851,8 @@ async def test_the_spoken_record_aggregates_every_turn_oldest_first(config, memo
     current = turn("T-b", "C-1", now - 5, "And then?", speaker="user")
     await memory.turns.append(current)
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert (
-        f"{RECORD}First old sentence. Second old sentence. Third new sentence. "
-        "Then the owner said" in block.text
+    assert block.text.startswith(
+        f"{SAID}First old sentence.\n{SAID}Second old sentence.\n{SAID}Third new sentence.\n"
     )
 
 
@@ -784,7 +861,45 @@ async def test_the_spoken_record_flag_turns_the_record_off(config, memory, tasks
     current = await previous_turn(memory, now, "The urn holds more.")
     off = with_voice(config, spoken_record_enabled=False)
     block = await answer(assembler(off, memory, tasks), current, set())
-    assert "spoken" not in tags(block.text)
+    assert "Said aloud" not in tags(block.text)
+
+
+def heard(*runs: tuple[str | None, str, str, str]) -> Heard:
+    return Heard(
+        runs=[
+            HeardRun(
+                person_id=person_id, display=display, band=band, text=text, start_ts=0, end_ts=1
+            )
+            for person_id, display, band, text in runs
+        ]
+    )
+
+
+async def test_the_turn_reads_one_speech_line_per_run_with_its_context(config, memory, tasks):
+    context = assembler(config, memory, tasks)
+    current = turn("T-1", "C-1", time.time(), "Did you call her?", speaker="user")
+    runs = heard(
+        ("owner", "Denis", "known", "Shall we eat?"),
+        (None, "Guest 1", "unknown", "Did you call her?"),
+    )
+    assert context.speech(current, runs) == [
+        "[Person: Denis]: Shall we eat?",
+        "[Guest 1]: Did you call her?",
+    ]
+    assert context.speakers(current, runs, ["Denis", "Guest 1"]) == [
+        "[Context]: Channel: spoken.",
+        "[Context]: Present: Denis, Guest 1.",
+        "[Context]: Speaker changed from Denis to Guest 1.",
+        "[Context]: Identity: Denis known, Guest 1 unknown.",
+    ]
+
+
+async def test_a_typed_turn_is_the_owners_line(config, memory, tasks):
+    context = assembler(config, memory, tasks)
+    typed = turn("T-1", "C-1", time.time(), "Hello there.", speaker="user")
+    typed = typed.model_copy(update={"channel": "text"})
+    assert context.speech(typed, None) == ["[Person: Denis]: Hello there."]
+    assert context.speakers(typed, None, []) == ["[Context]: Channel: typed."]
 
 
 async def test_no_rendered_turn_context_uses_a_banned_term(config, memory, tasks):

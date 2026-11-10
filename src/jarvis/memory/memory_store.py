@@ -14,6 +14,7 @@ from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.pass_scope import PassScope
 from jarvis.memory.pause_log import PauseLog
+from jarvis.memory.person_store import PersonStore
 from jarvis.memory.personality_store import PersonalityStore
 from jarvis.memory.presence_store import PresenceStore
 from jarvis.memory.proposal_store import ProposalStore
@@ -21,8 +22,8 @@ from jarvis.memory.retriever import Retriever
 from jarvis.memory.revision_log import RevisionLog
 from jarvis.memory.sdk_run_log import SdkRunLog
 from jarvis.memory.task_store import TaskStore
-from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.memory.turn_log import TurnLog
+from jarvis.memory.voice_profile_store import VoiceProfileStore
 
 
 class MemoryStore:
@@ -34,6 +35,7 @@ class MemoryStore:
 
     def __init__(self, config: JarvisConfig, bus: EventBus, embedder: Embedder):
         self._path = config.paths.data_dir / "jarvis.db"
+        self._config_dir = config.paths.config_dir
         self._bus = bus
         self.database = Database()
         self.embedder = embedder
@@ -41,7 +43,11 @@ class MemoryStore:
         self.pauses = PauseLog(self.database)
         self.memories = MemoryRepository(self.database, embedder, config.memory)
         self.revisions = RevisionLog(self.database)
-        self.retriever = Retriever(self.database, embedder, self.memories, config.memory)
+        self.persons = PersonStore(self.database)
+        self.voices = VoiceProfileStore(self.database)
+        self.retriever = Retriever(
+            self.database, embedder, self.memories, self.persons, config.memory
+        )
         self.kv = KvStore(self.database)
         self.presence = PresenceStore(self.database)
         self.tasks = TaskStore(self.database)
@@ -51,15 +57,17 @@ class MemoryStore:
         self.conversations = ConversationStore(self.database)
         self.lexicon = LexiconStore(self.database)
         self.personality = PersonalityStore(self.database)
-        self.transcripts = TranscriptRenderer()
 
     async def open(self):
-        """Creates the data directory and opens the database, migrating it to version 2.
+        """Creates the data directory, opens and migrates the database and seeds the owner.
 
-        The pre-migration snapshot goes to `<data_dir>/backups/`.
+        The pre-migration snapshot goes to `<data_dir>/backups/`, and a migrated database's owner
+        takes the name the config directory's YAML files give it. The owner is person `owner`,
+        stored without a name when absent.
         """
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        await self.database.open(self._path, self._path.parent / "backups")
+        await self.database.open(self._path, self._path.parent / "backups", self._config_dir)
+        await self.persons.seed_owner()
 
     @asynccontextmanager
     async def pass_scope(

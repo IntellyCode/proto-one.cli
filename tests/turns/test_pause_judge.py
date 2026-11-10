@@ -7,11 +7,13 @@ from jarvis.config import JarvisConfig
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.feature_extractor import FeatureExtractor
 from jarvis.turns.pause_judge import PauseJudge
-from jarvis.turns.token_classifier import TokenClassifier
 from tests.turns.fakes import FakeProsodyMeter, FakeSmartTurn, FakeSpeechInput, tokens
+from tests.turns.samples import WORKED_EOT
 
 DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
-TURNS = DEFAULTS.turns
+TURNS = DEFAULTS.turns.model_copy(
+    update={"eot": DEFAULTS.turns.eot.model_copy(update=WORKED_EOT)}
+)
 STOP = 1_000_000.0
 
 
@@ -40,7 +42,7 @@ class Rig:
         self.pause = Ticks()
         self.smart_turn = FakeSmartTurn(p)
         self.meter = FakeProsodyMeter()
-        extractor = FeatureExtractor(TokenClassifier(DEFAULTS.words.hold_words), self.meter)
+        extractor = FeatureExtractor(self.meter)
         policy = EndOfTurnPolicy(config.eot, None)
         self.judge = PauseJudge(
             config, FakeSpeechInput(), self.smart_turn, extractor, policy, self.pause
@@ -69,16 +71,16 @@ async def test_each_tick_records_its_inputs_and_verdict():
     first, last = rig.pause.ticks
     assert first["silence_ms"] == pytest.approx(200, abs=0.01)
     assert (first["state"], first["p_audio"], first["required_ms"]) == ("user_paused", 0.95, 600)
-    assert first["features"]["last_token_class"] == "question"
+    assert first["features"]["closing_mark"] == "question"
     assert [t["text"] for t in first["tokens"]][-2:] == [" today", "?"]
     assert (last["action"], last["mode"]) == ("commit", "confident")
     assert rig.judge.p_end == last["p_end"]
 
 
 async def test_a_hold_in_user_paused_keeps_its_reason_and_time():
-    rig = Rig(0.96, "I would like to know the answers and")
+    rig = Rig(0.2, "I would like to know the answers")
     assert await rig.ticks(0.2) == ["hold"]
-    assert (rig.judge.hold_reason, rig.judge.held_since) == ("conjunction", STOP + 0.2)
+    assert (rig.judge.hold_reason, rig.judge.held_since) == ("low_p_end", STOP + 0.2)
     assert await rig.ticks(0.3, state="user_thinking") == ["hold"]
     assert rig.judge.held_since == STOP + 0.2
     rig.judge.reset()
@@ -86,11 +88,11 @@ async def test_a_hold_in_user_paused_keeps_its_reason_and_time():
 
 
 async def test_view_shows_p_end_while_paused_and_the_hold_while_thinking():
-    rig = Rig(0.96, "I would like to know the answers and")
+    rig = Rig(0.2, "I would like to know the answers")
     await rig.ticks(0.2)
     paused, thinking, idle = (rig.judge.view(s) for s in ["user_paused", "user_thinking", "idle"])
     assert (paused.p_end, paused.hold_reason, paused.held_since_ts) == (rig.judge.p_end, None, None)
-    assert (thinking.hold_reason, thinking.held_since_ts) == ("conjunction", STOP + 0.2)
+    assert (thinking.hold_reason, thinking.held_since_ts) == ("low_p_end", STOP + 0.2)
     assert (idle.state, idle.p_end, idle.hold_reason) == ("idle", None, None)
 
 
@@ -101,6 +103,6 @@ async def test_patient_mode_commits_only_at_patient_commit_ms():
 
 
 async def test_patient_mode_keeps_a_hold():
-    rig = Rig(0.96, "I would like to know the answers and", mode="patient")
+    rig = Rig(0.2, "I would like to know the answers", mode="patient")
     assert await rig.ticks(0.2, 3.01) == ["hold", "commit"]
     assert rig.pause.ticks[0]["mode"] is None

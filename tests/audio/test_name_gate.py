@@ -59,24 +59,24 @@ def word(items: list[Token], text: str) -> Token:
 
 
 def test_the_name_matches_at_the_confidence_floor(gate):
-    assert gate.match(confidence(tokens("Jarvis", 100.0), 0.5)) is not None
+    assert gate.match(confidence(tokens("Jarvis?", 100.0), 0.5)) is not None
 
 
 def test_a_token_below_the_confidence_floor_has_no_match(gate):
-    assert gate.match(confidence(tokens("Jarvis", 100.0), 0.49)) is None
+    assert gate.match(confidence(tokens("Jarvis?", 100.0), 0.49)) is None
 
 
 def test_a_misheard_name_is_corrected_and_matches(gate):
-    hit = gate.match(tokens("Jervis", 100.0))
+    hit = gate.match(tokens("Jervis,", 100.0))
     assert hit is not None
-    assert hit.token == "Jervis"
+    assert hit.token == "Jervis,"
 
 
 def test_a_learned_alias_matches(gate, lexicon, config):
     terms, aliases = LexiconSeed(config.lexicon.seed).load()
     jarvis = next(term for term in terms if term.term == "Jarvis")
     lexicon.load(terms, [*aliases, alias("Boss", jarvis.term_id, "active")])
-    assert gate.match(tokens("Boss", 100.0)) is not None
+    assert gate.match(tokens("Boss!", 100.0)) is not None
 
 
 def test_an_ordinary_phrase_has_no_name(gate):
@@ -89,31 +89,81 @@ def test_the_observed_ordinary_phrases_have_no_name(gate):
 
 
 def test_a_colliding_surname_has_no_name(gate):
-    assert gate.match(tokens("Jarvik", 100.0)) is None
+    assert gate.match(tokens("Jarvik,", 100.0)) is None
 
 
 def test_a_false_name_inside_a_longer_word_has_no_match(gate):
-    assert gate.match(tokens("Jarvison", 100.0)) is None
-    assert gate.match(tokens("Jarvislike", 100.0)) is None
+    assert gate.match(tokens("Jarvison,", 100.0)) is None
+    assert gate.match(tokens("Jarvislike,", 100.0)) is None
 
 
 def test_the_name_split_over_two_words_matches(gate):
-    hit = gate.match(tokens("Jar vis", 100.0))
+    hit = gate.match(tokens("Jar vis,", 100.0))
     assert hit is not None
-    assert hit.token == "Jar vis"
+    assert hit.token == "Jar vis,"
 
 
 def test_the_observed_split_name_matches(gate):
-    hit = gate.match(tokens("jar vis", 100.0))
+    hit = gate.match(tokens("jar vis?", 100.0))
     assert hit is not None
-    assert hit.token == "jar vis"
+    assert hit.token == "jar vis?"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Jarvis, what time is it",
+        "What time is it, Jarvis.",
+        "What time is it, Jarvis",
+        "What time is it, Jarvis?",
+        "Stop that, Jarvis!",
+        "So, Jarvis, what time is it",
+        "I saw it. Jarvis, hello",
+        "Jarvis?",
+        "Jarvis!",
+        "Jarvis.",
+        "I asked. Jarvis? Please",
+        "Hey Jarvis, you there?",
+        "Hello Jarvis, what time is it",
+        "I told Max, Jarvis is great",
+    ],
+)
+def test_the_name_spoken_to_jarvis_wakes(gate, text):
+    assert gate.match(tokens(text, 100.0)) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Jarvis",
+        "Jarvis what time is it",
+        "I told Max about Jarvis",
+        "I told Max about Jarvis.",
+        "Is that Jarvis?",
+        "Jarvis is great, Max",
+        "Look alive Jarvis",
+        "Hey Jarvis what time is it",
+        "Hello Jarvis",
+    ],
+)
+def test_the_name_mentioned_stays_asleep(gate, text):
+    assert gate.match(tokens(text, 100.0)) is None
+
+
+def test_a_comma_spaced_before_the_name_wakes(gate):
+    spans = tokens("what time is it", 100.0)
+    spans += [
+        Token(text=" ,", start_ts=100.0, end_ts=100.1, confidence=0.9),
+        Token(text=" Jarvis", start_ts=100.2, end_ts=100.4, confidence=0.9),
+    ]
+    assert gate.match(spans) is not None
 
 
 def test_the_name_mid_sentence_starts_at_the_sentence(gate, listen):
-    spans = tokens("so I asked Jarvis about it", 100.0)
+    spans = tokens("so I asked, Jarvis, about it", 100.0)
     hit = gate.match(spans)
     assert hit is not None
-    assert hit.token == "Jarvis"
+    assert hit.token == "Jarvis,"
     assert hit.sentence_start_ts == pytest.approx(word(spans, "so").start_ts)
     assert hit.keep_start_ts == pytest.approx(
         hit.sentence_start_ts - listen.wake_preroll_ms / 1000.0
@@ -121,14 +171,14 @@ def test_the_name_mid_sentence_starts_at_the_sentence(gate, listen):
 
 
 def test_a_sentence_mark_stops_the_trim(gate):
-    spans = tokens("I saw it. Then Jarvis spoke", 100.0)
+    spans = tokens("I saw it. Then, Jarvis, spoke", 100.0)
     hit = gate.match(spans)
     assert hit is not None
     assert hit.sentence_start_ts == pytest.approx(word(spans, "then").start_ts)
 
 
 def test_a_silence_gap_stops_the_trim(gate):
-    spans = tokens("I saw it then Jarvis spoke", 100.0)
+    spans = tokens("I saw it then, Jarvis, spoke", 100.0)
     jarvis = word(spans, "jarvis")
     shifted = [
         token.model_copy(

@@ -9,7 +9,7 @@ from jarvis.lessons.promotion_policy import PromotionPolicy
 DAY = 86_400.0
 POLICY = PromotionPolicy(
     LessonsConfig(
-        explicit_promote_days=7, max_injected=12, max_injected_tokens=700, capture_budget_usd=0.5
+        explicit_promote_days=7, capture_budget_usd=0.5
     )
 )
 

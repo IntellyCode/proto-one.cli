@@ -8,9 +8,11 @@ from jarvis.contracts import AnswerUnit, ThinkingParagraph
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.voice import Voice
-from jarvis.voice.aside_validator import AsideValidator
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold
+from tests.fakes.owner import owner
+from tests.turns.fakes import heard
+from tests.voice.fakes import READER
 
 CONFIG = VoiceConfig(
     effort="low",
@@ -30,7 +32,6 @@ CONFIG = VoiceConfig(
     max_asides=3,
     excerpt_chars=2500,
     min_words=2,
-    max_words=12,
     carry_verbatim=128000,
     handover_at=500000,
     force_at=800000,
@@ -42,7 +43,7 @@ RESULT = RunResult(
 )
 STYLE = "- I say actually when I change course."
 BASE_PROMPT = "You are Jarvis's voice.\n"
-HEARD = "What did Ellsberg show?"
+HEARD = heard("What did Ellsberg show?")
 OPENER = "Right, the urns."
 OPUS = "The urn holds more than the lottery, by a wide margin."
 WORDED = "The urn carries more than the lottery."
@@ -102,20 +103,21 @@ def make_voice(
     tmp_path: Path,
     config: VoiceConfig = CONFIG,
     playing=lambda: False,
+    now=None,
 ) -> Voice:
     prompt = tmp_path / "voice.md"
     prompt.write_text(BASE_PROMPT)
     return Voice(
         gateway,
         config,
-        AsideValidator(config.min_words, config.max_words, "Denis"),
+        READER,
         style,
         playing,
         prompt,
         tmp_path / "voice",
-        "Denis",
+        owner(),
         Summarizer(),
-        now=SteppingClock().now,
+        now=now or SteppingClock().now,
     )
 
 
@@ -126,9 +128,7 @@ async def collect(voice: Voice, mind) -> list:
 async def test_a_quick_answer_after_thinking_speaks_no_aside(tmp_path):
     gateway = FakeClaudeGateway()
     gateway.script("voice", [TextDelta(text=ASIDE), RESULT], [TextDelta(text=WORDED), RESULT])
-    voice = make_voice(
-        gateway, tmp_path, CONFIG.model_copy(update={"aside_gap_s": 1000.0})
-    )
+    voice = make_voice(gateway, tmp_path, CONFIG.model_copy(update={"min_gap_s": 1000.0}))
     await voice.start()
     session = gateway.sessions[0]
 
@@ -165,9 +165,9 @@ async def test_a_thought_is_worded_as_an_aside_after_aside_gap_s(tmp_path):
         (False, "answer", WORDED),
     ]
     aside_prompt, answer_prompt = session.prompts
-    assert aside_prompt.startswith(f"[voice] {STYLE}\n")
-    assert '[heard] Denis said: "What did Ellsberg show?"' in aside_prompt
-    assert "kink at zero holding" in aside_prompt
+    assert aside_prompt.startswith(f"[Style]: {STYLE}\n")
+    assert "[Person: Denis]: What did Ellsberg show?" in aside_prompt
+    assert "[Thinking]: I am recalling" in aside_prompt
 
 
 async def test_a_held_aside_waits_while_jarvis_speaks_and_drops_at_the_answer(tmp_path):
@@ -195,14 +195,22 @@ async def test_asides_keep_min_gap_s_start_to_start(tmp_path):
         [TextDelta(text=ASIDE_TWO), RESULT],
         [TextDelta(text=WORDED), RESULT],
     )
-    voice = make_voice(gateway, tmp_path, CONFIG.model_copy(update={"min_gap_s": 1000.0}))
+    time = {"now": 0.0}
+    voice = make_voice(
+        gateway,
+        tmp_path,
+        CONFIG.model_copy(update={"min_gap_s": 5.0}),
+        now=lambda: time["now"],
+    )
     await voice.start()
     session = gateway.sessions[0]
     first_aside = asyncio.Event()
 
     async def mind():
         yield ThinkingParagraph(text=THOUGHT)
+        time["now"] = 5.0
         await spin(first_aside.is_set)
+        time["now"] = 9.9
         yield ThinkingParagraph(text=SECOND_THOUGHT)
         await phrased(session, 2)
         yield AnswerUnit(text=OPUS)
@@ -215,24 +223,16 @@ async def test_asides_keep_min_gap_s_start_to_start(tmp_path):
     await voice.close()
     assert [clause.text for clause in clauses] == [OPENER, f"{ASIDE}.", WORDED]
     assert len(session.prompts) == 3
-    assert "[thinking]" in session.prompts[0]
-    assert "[thinking]" in session.prompts[1]
-    assert "[mind]" in session.prompts[2]
+    assert "[Thinking]" in session.prompts[0]
+    assert "[Thinking]" in session.prompts[1]
+    assert "[Intent]: Word this complete sentence" in session.prompts[2]
 
 
-@pytest.mark.parametrize(
-    "reply",
-    [
-        "<|nothing|>",
-        "Checking the 73 newton tension",
-        "Taking a careful moment with this one",
-        "Denis is reaching for a name here",
-        "So the answer is the kink at zero",
-    ],
-)
-async def test_rejected_and_skipped_asides_stay_silent(tmp_path, reply):
+async def test_a_skipped_aside_stays_silent(tmp_path):
     gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=reply), RESULT], [TextDelta(text=WORDED), RESULT])
+    gateway.script(
+        "voice", [TextDelta(text="<|nothing|>"), RESULT], [TextDelta(text=WORDED), RESULT]
+    )
     voice = make_voice(gateway, tmp_path)
     await voice.start()
     session = gateway.sessions[0]
@@ -247,7 +247,34 @@ async def test_rejected_and_skipped_asides_stay_silent(tmp_path, reply):
     assert [clause.opener for clause in clauses] == [True, False]
 
 
-async def test_a_long_aside_is_spoken_as_its_first_clause(tmp_path):
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Checking the 73 newton tension",
+        "Taking a careful moment with this one",
+        "Denis is reaching for a name here",
+        "So the answer is the kink at zero",
+    ],
+)
+async def test_every_worded_aside_is_spoken(tmp_path, reply):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=reply), RESULT], [TextDelta(text=WORDED), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    session = gateway.sessions[0]
+
+    async def mind():
+        yield ThinkingParagraph(text=THOUGHT)
+        await phrased(session)
+        yield AnswerUnit(text=OPUS)
+
+    clauses = await collect(voice, mind)
+    await voice.close()
+    assert [clause.opener for clause in clauses] == [True, False, False]
+    assert clauses[1].text.startswith(reply)
+
+
+async def test_a_long_aside_plays_whole(tmp_path):
     gateway = FakeClaudeGateway()
     gateway.script("voice", [TextDelta(text=LONG), RESULT], [TextDelta(text=WORDED), RESULT])
     voice = make_voice(gateway, tmp_path)
@@ -261,11 +288,7 @@ async def test_a_long_aside_is_spoken_as_its_first_clause(tmp_path):
 
     clauses = await collect(voice, mind)
     await voice.close()
-    assert [clause.text for clause in clauses] == [
-        OPENER,
-        "Kinks in the utility are where the band comes from.",
-        WORDED,
-    ]
+    assert [clause.text for clause in clauses] == [OPENER, f"{LONG}.", WORDED]
 
 
 async def test_a_long_think_without_an_excerpt_asks_once_for_more_time(tmp_path):
@@ -322,7 +345,7 @@ async def test_thinking_after_the_answer_starts_is_left_unnarrated(tmp_path):
     await voice.close()
     assert [clause.opener for clause in clauses] == [True, False]
     assert len(session.prompts) == 1
-    assert "[mind]" in session.prompts[0]
+    assert "[Intent]: Word this complete sentence" in session.prompts[0]
 
 
 async def test_a_disabled_narrator_words_the_answer_without_asides(tmp_path):

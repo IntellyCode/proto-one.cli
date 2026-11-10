@@ -3,15 +3,10 @@ import numpy as np
 from jarvis.audio.words import word_groups
 from jarvis.contracts import Token
 from jarvis.turns.prosody_meter import ProsodyMeter
-from jarvis.turns.token_classifier import TokenClassifier
-from jarvis.turns.turn_features import TurnFeatures
+from jarvis.turns.turn_features import CLOSING_MARKS, TurnFeatures
 
 SHORT_UTTERANCE_WORDS = 3
 RATE_WINDOW_S = 2.0
-WH_OR_AUX = frozenset(
-    "what who whom whose where when why how which is are am was were do does did can could will "
-    "would shall should may might must have has had".split()
-)
 
 
 class FeatureExtractor:
@@ -19,12 +14,11 @@ class FeatureExtractor:
 
     Words are built from the letter tokens: a token that starts with a space starts a word, and
     punctuation-only tokens join no word, so their timestamps leave word spans unchanged. The
-    last token class comes from `TokenClassifier` on every token; pitch and intensity come from
-    `ProsodyMeter`.
+    closing mark is the entry of `CLOSING_MARKS` that the token text ends with; pitch and
+    intensity come from `ProsodyMeter`.
     """
 
-    def __init__(self, classifier: TokenClassifier, meter: ProsodyMeter):
-        self._classifier = classifier
+    def __init__(self, meter: ProsodyMeter):
         self._meter = meter
 
     def at_onset(
@@ -49,8 +43,7 @@ class FeatureExtractor:
             window_s = min(RATE_WINDOW_S, utterance_s)
             rate_ratio = (recent / window_s) / (len(words) / utterance_s)
         return TurnFeatures(
-            last_token_class=self._classifier.classify(tokens),
-            wh_or_aux_question=bool(words) and words[0][0] in WH_OR_AUX,
+            closing_mark=closing_mark(tokens),
             n_words=len(words),
             utterance_s=utterance_s,
             short_utterance=len(words) <= SHORT_UTTERANCE_WORDS,
@@ -63,6 +56,12 @@ class FeatureExtractor:
     def warm(self):
         """Compiles the prosody meter."""
         self._meter.warm()
+
+
+def closing_mark(tokens: list[Token]) -> str | None:
+    """Returns the name of the `CLOSING_MARKS` entry that the text of `tokens` ends with."""
+    text = "".join(token.text for token in tokens).rstrip()
+    return next((name for name, ends in CLOSING_MARKS.items() if text.endswith(ends)), None)
 
 
 def _words(tokens: list[Token]) -> list[tuple[str, float, float]]:

@@ -1,0 +1,141 @@
+from jarvis.contracts import (
+    FinalTranscript,
+    Heard,
+    HeardRun,
+    PartialTranscript,
+    PeoplePort,
+    SpeakerLabel,
+    Word,
+)
+from jarvis.memory.person_store import OWNER
+from jarvis.people.display import display
+from jarvis.people.owner_name import OwnerName
+
+BANDS = ("known", "tentative", "assumed", "unknown")
+
+
+class SpeakerRuns:
+    """The speakers of a voice turn and the people present, read from `people`.
+
+    `heard()` joins the final transcript's words with the utterance's segment labels, and
+    `partial()` joins a partial transcript's words with the labels so far. Each word belongs to
+    the label whose span holds the word's midpoint, or to the label nearest the midpoint when no
+    span holds it. Consecutive words of one speaker form one `HeardRun`, with the speaker's person
+    and display, the weakest band of its labels in the order known, tentative, assumed, unknown,
+    and the span of its words. A temporary guest's run carries the guest's temporary person id
+    from the roster. A run's text is its words with the lexicon's corrections applied; a turn of
+    one run carries the transcript's text and span whole. A transcript without labels or without
+    words is one run of the owner, displayed by the label of `owner` at the run, band `assumed`,
+    as is `owner_heard()`. The
+    latest `Heard` of `heard()` stays for `of()`, which the mind reads its turn from.
+    `present()` lists the labels of the people present.
+    """
+
+    def __init__(self, people: PeoplePort, owner: OwnerName):
+        self._people = people
+        self._owner = owner
+        self._latest: tuple[str, Heard] | None = None
+
+    def heard(self, final: FinalTranscript) -> Heard:
+        """Returns the runs of `final` and keeps them as the utterance's `Heard`."""
+        heard = self._runs(final, final.t_start, final.t_end)
+        self._latest = (final.utterance_id, heard)
+        return heard
+
+    def partial(self, partial: PartialTranscript) -> Heard:
+        """Returns the runs of `partial`, the utterance's words so far."""
+        words = partial.words
+        return self._runs(partial, words[0].start_ts if words else partial.ts, partial.ts)
+
+    def owner_heard(self, text: str, ts: float) -> Heard:
+        """Returns `text` at `ts` as one run of the owner."""
+        return Heard(runs=[self._owner_run(text, ts, ts)])
+
+    def of(self, utterance_id: str | None) -> Heard | None:
+        """Returns the `Heard` of `utterance_id` when it is the latest built, or None."""
+        if self._latest is None or self._latest[0] != utterance_id:
+            return None
+        return self._latest[1]
+
+    def present(self) -> list[str]:
+        """Returns the labels of the people present, in order of first speech."""
+        return [display(person) for person in self._people.roster]
+
+    def _runs(
+        self, transcript: FinalTranscript | PartialTranscript, t_start: float, t_end: float
+    ) -> Heard:
+        labels = self._people.labels(transcript.utterance_id)
+        groups: list[tuple[list[SpeakerLabel], list[Word]]] = []
+        if labels:
+            for word in transcript.words:
+                label = _label(labels, (word.start_ts + word.end_ts) / 2)
+                if groups and groups[-1][0][-1].display == label.display:
+                    groups[-1][0].append(label)
+                    groups[-1][1].append(word)
+                else:
+                    groups.append(([label], [word]))
+        if len(groups) > 1:
+            runs = [
+                self._run(group, _text(words, transcript), words[0].start_ts, words[-1].end_ts)
+                for group, words in groups
+            ]
+        elif groups:
+            runs = [self._run(groups[0][0], transcript.text, t_start, t_end)]
+        else:
+            runs = [self._owner_run(transcript.text, t_start, t_end)]
+        return Heard(runs=runs)
+
+    def _run(
+        self, labels: list[SpeakerLabel], text: str, start_ts: float, end_ts: float
+    ) -> HeardRun:
+        """Returns the run of one speaker's `labels`, with the weakest of their bands."""
+        person_id = labels[0].person_id
+        if person_id is None:
+            person_id = next(
+                person.person_id
+                for person in self._people.roster
+                if display(person) == labels[0].display
+            )
+        return HeardRun(
+            person_id=person_id,
+            display=labels[0].display,
+            band=max((label.band for label in labels), key=BANDS.index),
+            text=text,
+            start_ts=start_ts,
+            end_ts=end_ts,
+        )
+
+    def _owner_run(self, text: str, start_ts: float, end_ts: float) -> HeardRun:
+        return HeardRun(
+            person_id=OWNER,
+            display=self._owner.label,
+            band="assumed",
+            text=text,
+            start_ts=start_ts,
+            end_ts=end_ts,
+        )
+
+
+def _label(labels: list[SpeakerLabel], midpoint: float) -> SpeakerLabel:
+    """Returns the label whose span holds `midpoint`, or the label nearest it."""
+    return min(
+        labels, key=lambda label: max(label.start_ts - midpoint, midpoint - label.end_ts, 0.0)
+    )
+
+
+def _text(words: list[Word], transcript: FinalTranscript | PartialTranscript) -> str:
+    """Returns `words` joined, each corrected span of `transcript` in its corrected form."""
+    parts: list[str] = []
+    index = 0
+    while index < len(words):
+        start = words[index].start_ts
+        correction = next((c for c in transcript.corrections if c.start_ts == start), None)
+        if correction is None:
+            parts.append(words[index].text)
+            index += 1
+            continue
+        stop = transcript.text.find(" ", correction.end)
+        parts.append(transcript.text[correction.start : None if stop < 0 else stop])
+        while index < len(words) and words[index].end_ts <= correction.end_ts:
+            index += 1
+    return " ".join(parts)

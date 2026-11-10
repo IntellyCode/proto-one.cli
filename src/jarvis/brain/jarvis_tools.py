@@ -12,9 +12,10 @@ from claude_agent_sdk import (
     create_sdk_mcp_server,
     tool,
 )
+from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
-from jarvis.contracts import ListeningPort, MemoryOp, TaskPort, TaskRequest
+from jarvis.contracts import ListeningPort, MemoryOp, PeoplePort, TaskPort, TaskRequest
 from jarvis.ids import new_id
 from jarvis.lexicon import Lexicon
 from jarvis.memory.embedder import Embedder
@@ -94,6 +95,44 @@ REMEMBER_SCHEMA = {
 
 MUTE_SCHEMA = {"type": "object", "properties": {}}
 
+INTRODUCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "label": {
+            "type": "string",
+            "description": "The label the voice carries in your lines now, for example 'Guest 1'.",
+        },
+        "name": {"type": "string", "description": "The person's name, for example 'Varga'."},
+    },
+    "required": ["label", "name"],
+}
+
+CORRECT_SPEAKER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "said_by": {
+            "type": "string",
+            "description": "The name of the person who really spoke, for example 'Angela'.",
+        },
+        "turn": {
+            "type": "string",
+            "enum": ["this", "previous"],
+            "description": (
+                "this for the turn you are answering, previous for the spoken turn before it."
+            ),
+        },
+    },
+    "required": ["said_by", "turn"],
+}
+
+FORGET_PERSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "description": "The name of the person to forget."},
+    },
+    "required": ["name"],
+}
+
 LEXICON_CORRECT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -132,12 +171,15 @@ class JarvisTools:
     port; `recall_deep` searches every saved memory and past turn; `remember` marks the current
     turn as a request to remember with a `note` memory, which recall serves within the
     conversation and the sleep pass resolves at its end; `mute`, present with a listening port,
-    closes the listening gate when the owner's words were meant for someone else;
+    closes the listening gate after a false wake or at a request to stop listening;
     `lexicon_correct`, present with a lexicon, records the owner's correction of a heard
-    name or term; `look`, present with a frame provider, returns recent camera frames as JPEG
-    images. `conversation` returns the conversation id and turn id of the turn being answered,
-    `frames(n)` returns up to `n` recent frames as `(timestamp, RGB uint8 array)` pairs, and
-    `job_id` returns the job id of the current responder session.
+    name or term; `introduce`, `correct_speaker` and `forget_person`, present with `people`,
+    name a voice and keep it, record who really spoke a turn, and delete a person with their
+    voice profile; `look`, present with a frame provider,
+    returns recent camera frames as JPEG images. `conversation` returns the conversation id and
+    turn id of the turn being answered, `frames(n)` returns up to `n` recent frames as
+    `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
+    responder session.
     """
 
     def __init__(
@@ -152,7 +194,9 @@ class JarvisTools:
         lexicon: Lexicon | None,
         job_id: Callable[[], str],
         listening: ListeningPort | None = None,
+        people: PeoplePort | None = None,
     ):
+        self._people = people
         self._tasks = tasks
         self._context = context
         self._conversation = conversation
@@ -199,8 +243,12 @@ class JarvisTools:
             self.tools.append(
                 tool(
                     "mute",
-                    "Stops listening when the words you just heard were meant for someone "
-                    "else; you acknowledge it, say you will stop listening, then call this.",
+                    "Mutes you whenever the speech in front of you is meant for someone else, "
+                    "whether people talk among themselves or speak to another person, and "
+                    "whether the gate opened by your name, by the key or was open. Reply "
+                    "<|nothing|> and call this. Also when someone asks you to stop listening: "
+                    "say briefly that you will stop listening, then call this. Denis brings "
+                    "you back with your name followed by a comma.",
                     MUTE_SCHEMA,
                 )(self._mute)
             )
@@ -213,6 +261,27 @@ class JarvisTools:
                     LEXICON_CORRECT_SCHEMA,
                 )(self._lexicon_correct)
             )
+        if people is not None:
+            self.tools += [
+                tool(
+                    "introduce",
+                    "Names a voice when someone introduces a person or gives their own name, as "
+                    'in "this is my colleague, Varga"; the voice is kept under that name from now on.',
+                    INTRODUCE_SCHEMA,
+                )(self._introduce),
+                tool(
+                    "correct_speaker",
+                    "Records who really spoke a turn when someone corrects whose words they "
+                    'were, as in "that was me, Angela" or "that wasn\'t me, it was Sam"; the '
+                    "voices learn from it overnight.",
+                    CORRECT_SPEAKER_SCHEMA,
+                )(self._correct_speaker),
+                tool(
+                    "forget_person",
+                    "Deletes a person and their voice profile when they ask to be forgotten.",
+                    FORGET_PERSON_SCHEMA,
+                )(self._forget_person),
+            ]
         if frames is not None:
             self.tools.append(
                 tool(
@@ -292,8 +361,35 @@ class JarvisTools:
         return _text("Marked.")
 
     async def _mute(self, args: dict[str, Any]) -> dict[str, Any]:
+        logger.info("Mind mutes itself: the speech is meant for someone else")
         self._listening.request_mute("said_for_else")
         return _text("You will stop listening when this reply ends.")
+
+    async def _introduce(self, args: dict[str, Any]) -> dict[str, Any]:
+        person = await self._people.introduce(args["label"], args["name"])
+        return _text(f"{args['label']} is {person.name} from now on.")
+
+    async def _correct_speaker(self, args: dict[str, Any]) -> dict[str, Any]:
+        conversation_id, turn_id = self._conversation()
+        turn = await self._turns.get(turn_id)
+        if args["turn"] == "previous":
+            earlier = [
+                record
+                for record in await self._turns.conversation(conversation_id)
+                if record.speaker == "user" and record.t_start < turn.t_start
+            ]
+            if not earlier:
+                return _text("This is the first turn of the conversation.")
+            turn = earlier[-1]
+        corrected = await self._people.correct_speaker(args["said_by"], turn)
+        if corrected is None:
+            return _text(f"You know nobody named {args['said_by']}; introduce them first.")
+        return _text(f"Recorded: {args['said_by']} spoke that turn.")
+
+    async def _forget_person(self, args: dict[str, Any]) -> dict[str, Any]:
+        if await self._people.forget_person(args["name"]):
+            return _text(f"{args['name']} and their voice are forgotten.")
+        return _text(f"You know nobody named {args['name']}.")
 
     async def _lexicon_correct(self, args: dict[str, Any]) -> dict[str, Any]:
         _, turn_id = self._conversation()

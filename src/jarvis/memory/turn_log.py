@@ -32,6 +32,8 @@ TURN_COLUMNS = (
     "created_ts",
     "utterance_id",
     "raw_text",
+    "person_id",
+    "addressee_id",
 )
 
 EVENT_COLUMNS = (
@@ -52,7 +54,8 @@ class TurnLog:
     """The `turns` table, with each turn indexed in `turn_vec` and `turn_fts`.
 
     A turn's lexicon corrections live in `lexicon_events` and its humour attempts in
-    `humour_attempts`; every read returns them on the `TurnRecord`.
+    `humour_attempts`; every read returns them on the `TurnRecord`. A user turn carries the
+    `person_id` of its speaker and an assistant turn the `addressee_id` of the person it answers.
     """
 
     def __init__(self, database: Database, embedder: Embedder):

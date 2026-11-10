@@ -7,12 +7,14 @@ from loguru import logger
 from jarvis.character.character_seeder import ALL_STAGES
 from jarvis.character.portrait_draft import PortraitDraft
 from jarvis.config import JarvisConfig
-from jarvis.contracts import SpeechProposal
+from jarvis.contracts import SignalLine, SpeechProposal
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 
 MONTH_S = 31 * 86_400.0
 EXPIRES_S = 7 * 86_400.0
@@ -34,13 +36,14 @@ class PortraitPass:
         store: MemoryStore,
         gateway: ClaudeGateway,
         prompts: PromptLibrary,
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
     ):
         self._store = store
         self._gateway = gateway
         self._prompts = prompts
-        self._owner = config.owner.name
+        self._owner = owner
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
         self._cwd = (config.paths.data_dir / "run" / "personality").resolve()
         self._max_budget_usd = config.character.portrait_budget_usd
@@ -71,21 +74,38 @@ class PortraitPass:
             key=lambda appraisal: (-appraisal.salience, -appraisal.weight),
         )[:SALIENT]
         revision_lines = [
-            f"[{r.rev_id}] {datetime.fromtimestamp(r.ts):%Y-%m-%d} {r.op} of {r.trait_id} "
-            f"({traits[r.trait_id].family}): {r.old_text!r} -> {r.new_text!r}. Reason: {r.reason}"
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=f"Trait revision [{r.rev_id}], {datetime.fromtimestamp(r.ts):%Y-%m-%d} "
+                f"{r.op} of {r.trait_id} ({traits[r.trait_id].family}): {r.old_text!r} -> "
+                f"{r.new_text!r}. Reason: {r.reason}",
+            )
             for r in sorted(revisions, key=lambda revision: revision.ts)
         ]
         appraisal_lines = [
-            f"[{a.appraisal_id}] {a.feeling}, salience {a.salience}: {a.episode} My reason: "
-            f"{a.reason}"
+            SignalLine(
+                tag="Memory",
+                label=None,
+                text=f"[{a.appraisal_id}] {a.feeling}, salience {a.salience}: {a.episode} My "
+                f"reason: {a.reason}",
+            )
             for a in salient
         ]
         text, _ = await self._gateway.ask_once(
             "personality",
-            "Trait revisions and declines this month:\n"
-            f"{chr(10).join(revision_lines) or 'none'}\n\n"
-            "My most salient appraisals this month:\n"
-            f"{chr(10).join(appraisal_lines) or 'none'}",
+            SignalRenderer().render(
+                [
+                    SignalLine(
+                        tag="Context",
+                        label=None,
+                        text="This month's trait revisions and declines, then my most salient "
+                        "appraisals.",
+                    ),
+                    *revision_lines,
+                    *appraisal_lines,
+                ]
+            ),
             self._prompts.file("personality_portrait"),
             self._cwd,
             self._max_budget_usd,
@@ -99,7 +119,7 @@ class PortraitPass:
             source_ref=f"portrait-{month}",
             priority=1,
             instruction=(
-                f"Tell {self._owner}, in your own voice, how you have changed this month: "
+                f"Tell {self._owner.label}, in your own voice, how you have changed this month: "
                 + " ".join(draft.sentences[:3])
             ),
             text=None,

@@ -22,6 +22,7 @@ from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.turn_log import TurnLog
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
@@ -49,15 +50,16 @@ class Character:
         prompts: PromptLibrary,
         core: CoreCharacter,
         escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]],
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
     ):
         rng = random.Random()
-        lexicon = DriftLexicon(config.owner.name)
+        lexicon = DriftLexicon(owner)
         self._store = store
         self._enabled = config.character.enabled
         self._config = config.character
-        self._owner = config.owner.name
+        self._owner = owner
         self._now = now
         self._topics = WikiTopics(
             config.paths.wiki_dir,
@@ -65,10 +67,10 @@ class Character:
             store.embedder,
             config.character.accumulation["cluster_cosine"],
         )
-        self._concerns = ConcernList(core, store.personality, config.owner.name)
-        self._appraise = AppraisePass(store, gateway, prompts, self._concerns, config, now)
+        self._concerns = ConcernList(core, store.personality, owner)
+        self._appraise = AppraisePass(store, gateway, prompts, self._concerns, owner, config, now)
         self._duel = TasteDuel(store, gateway, prompts, self._concerns, config, rng, now)
-        self._accumulator = Accumulator(store, config, now, self._topics)
+        self._accumulator = Accumulator(store, owner, config, now, self._topics)
         self._character = CharacterPass(
             store,
             gateway,
@@ -78,13 +80,14 @@ class Character:
             SentenceCheck(gateway, prompts, config.character.verify_budget_usd),
             ConsistencyCheck(self._duel, store.kv, rng),
             lexicon,
+            owner,
             config,
             now,
         )
-        self._probes = ProbeSuite(store, gateway, prompts, core, lexicon, config, now)
-        self._portrait = PortraitPass(store, gateway, prompts, config, now)
-        self._export = TraitExport(store, config, now)
-        self._seeder = CharacterSeeder(store, core, config, now)
+        self._probes = ProbeSuite(store, gateway, prompts, core, lexicon, owner, config, now)
+        self._portrait = PortraitPass(store, gateway, prompts, owner, config, now)
+        self._export = TraitExport(store, owner, config, now)
+        self._seeder = CharacterSeeder(store, core, owner, config, now)
 
     async def seed(self):
         """Seeds or re-seeds the traits, and scores a first version as the week-0 baseline."""
@@ -199,7 +202,9 @@ class Character:
                         "author": "denis",
                         "model": None,
                         "effort": None,
-                        "reason": f"{self._owner} asked to go back to {target.parent_version}.",
+                        "reason": (
+                            f"{self._owner.label} asked to go back to {target.parent_version}."
+                        ),
                         "old_text": trait.text,
                         "new_text": restored.text,
                         "old_strength": trait.strength,
@@ -216,7 +221,7 @@ class Character:
             version_id=version_id,
             ts=now,
             trait_hash=TraitExport.trait_hash(list(traits.values())),
-            block_text=TraitExport.block(list(traits.values()), self._config, self._owner),
+            block_text=TraitExport.block(list(traits.values()), self._config, self._owner.label),
             rev_ids=[revision.rev_id for revision in reverts],
             probe_scores={"gate": "revert", "restores": target.parent_version},
             status="active",

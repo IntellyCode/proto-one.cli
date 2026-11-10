@@ -13,6 +13,7 @@ from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.usage_config import UsageConfig
 from jarvis.contracts.literals import Effort, Role
 from jarvis.memory.kv_store import KvStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.sdk.budget_ledger import BudgetLedger
 from jarvis.sdk.client_factory import ClientFactory
 from jarvis.sdk.run_result import RunResult
@@ -44,7 +45,7 @@ class ClaudeGateway:
         bus: EventBus,
         usage: UsageConfig | None = None,
         store: KvStore | None = None,
-        owner: str = "",
+        owner: OwnerName | None = None,
         probe_prompt: Path | None = None,
         probe_cwd: Path | None = None,
         now: Callable[[], float] = time.time,

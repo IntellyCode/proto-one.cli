@@ -26,7 +26,7 @@ def test_matches_name_the_internals_of_a_reply(text, matches):
 
 def test_the_responder_prompt_names_no_internal_component():
     text = RESPONDER_PROMPT.read_text()
-    assert {match.lower() for match in SelfReferenceCheck().matches(text)} == {"jarvis-context"}
+    assert SelfReferenceCheck().matches(text) == []
     lowered = text.lower()
     assert not [word for word in ("transcript", "speech recognition", "audio") if word in lowered]
     assert "Denis" not in text

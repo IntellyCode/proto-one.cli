@@ -8,6 +8,7 @@ from jarvis.lessons import LessonsConsolidator, lessons_consolidator
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.owner import owner
 from tests.lessons.samples import capture, observation
 from tests.memory.samples import add, turn
 from tests.sleep.samples import extraction, reply, seed, verdicts
@@ -26,7 +27,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
 
 @pytest.fixture
 def consolidator(gateway, store, bus, config) -> LessonsConsolidator:
-    return LessonsConsolidator(gateway, store, bus, config)
+    return LessonsConsolidator(gateway, store, bus, owner(), config)
 
 
 async def rules(store: MemoryStore) -> list[Memory]:
@@ -157,7 +158,8 @@ async def test_store_serves_other_calls_while_the_capture_query_runs(store, bus,
     gateway = GatedGateway()
     await seed(store, FIRST_TURNS)
     gateway.script("lessons", reply(FIRST_CAPTURE))
-    task = asyncio.create_task(LessonsConsolidator(gateway, store, bus, config).capture("C-1"))
+    consolidator = LessonsConsolidator(gateway, store, bus, owner(), config)
+    task = asyncio.create_task(consolidator.capture("C-1"))
     await asyncio.wait_for(gateway.asked.wait(), 1.0)
     await asyncio.wait_for(
         store.turns.append(turn("T-0413", "C-1", T0 + 5, "Thanks.", speaker="user")), 1.0
@@ -363,7 +365,7 @@ async def test_fact_and_preference_notes_become_a_fact_and_an_explicit_observati
         ),
     )
     gateway.script("verifier", reply(verdicts(2)))
-    await SleepAgent(gateway, store, bus, config, escalate).ingest("C-1")
+    await SleepAgent(gateway, store, bus, owner(), config, escalate).ingest("C-1")
     ingest_prompt = gateway.sessions[0].prompts[0]
     assert f'[{fact_note}] turn T-1, about fact: "Remember that I moved' in ingest_prompt
     assert f"[{preference_note}] turn T-3, about preference:" in ingest_prompt

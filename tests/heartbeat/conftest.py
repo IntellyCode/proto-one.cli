@@ -13,6 +13,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.wiki import WikiReader
 from tests.db_template import preopened
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
@@ -67,7 +68,7 @@ def reader(wiki: Path) -> WikiReader:
 
 @pytest.fixture
 def prompts(tmp_path: Path) -> PromptLibrary:
-    return PromptLibrary(PROMPTS, tmp_path / "run", "Denis")
+    return PromptLibrary(PROMPTS, tmp_path / "run", owner())
 
 
 @pytest.fixture

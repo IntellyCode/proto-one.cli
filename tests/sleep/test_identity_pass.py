@@ -1,0 +1,131 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from jarvis.config import JarvisConfig
+from jarvis.contracts import Person
+from jarvis.memory.database import Database
+from jarvis.memory.kv_store import KvStore
+from jarvis.memory.person_store import OWNER, PersonStore
+from jarvis.memory.speaker_correction_store import SpeakerCorrection, SpeakerCorrectionStore
+from jarvis.memory.voice_profile_store import VoiceProfileStore
+from jarvis.people.speaker_bands import SpeakerBands
+from jarvis.people.voice_gallery import VoiceGallery
+from jarvis.sleep.identity_pass import IdentityPass
+from tests.db_template import preopened
+from tests.people.voices import DENIS, VARGA, OTHER, STRANGER, voice
+
+MISHEARD = voice(VARGA, 0.9, towards=STRANGER)
+OWNER_VOICES = [voice(DENIS, c, towards=OTHER) for c in (0.85, 0.88, 0.9, 0.92, 0.95, 1.0)]
+VARGA_VOICES = [voice(VARGA, c, towards=OTHER) for c in (0.86, 0.89, 0.91, 0.94, 0.97, 1.0)]
+
+
+@pytest.fixture
+async def database(migrated_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = tmp_path / "jarvis.db"
+    database = Database()
+    with preopened(migrated_database, path, monkeypatch):
+        await database.open(path)
+    yield database
+    await database.close()
+
+
+@pytest.fixture
+async def gallery(database: Database, base_config: JarvisConfig) -> VoiceGallery:
+    persons = PersonStore(database)
+    await persons.seed_owner()
+    await persons.rename("owner", "Denis")
+    await persons.add(
+        Person(person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0, last_spoken_ts=None)
+    )
+    gallery = VoiceGallery(VoiceProfileStore(database), KvStore(database), base_config.people)
+    await gallery.enrol(OWNER, [*OWNER_VOICES, MISHEARD])
+    await gallery.enrol("PN-L", VARGA_VOICES)
+    return gallery
+
+
+@pytest.fixture
+async def corrections(database: Database, gallery: VoiceGallery) -> SpeakerCorrectionStore:
+    store = SpeakerCorrectionStore(database)
+    await store.add(
+        [
+            SpeakerCorrection(
+                segment_id="SG-7",
+                start_ts=10.0,
+                end_ts=12.5,
+                attributed_id=OWNER,
+                corrected_id="PN-L",
+                turn_id="T-3",
+                ts=20.0,
+                score=0.8,
+                embedding=MISHEARD.tolist(),
+                applied_ts=None,
+            )
+        ]
+    )
+    return store
+
+
+async def test_a_corrected_segment_moves_to_the_right_gallery(
+    gallery: VoiceGallery, corrections: SpeakerCorrectionStore, base_config
+):
+    before = gallery.scores(voice(DENIS))[OWNER]
+    await IdentityPass(corrections, gallery, base_config.people, now=lambda: 30.0).run()
+    assert len(gallery.embeddings(OWNER)) == len(OWNER_VOICES)
+    assert len(gallery.embeddings("PN-L")) == len(VARGA_VOICES) + 1
+    assert max(MISHEARD @ e for e in gallery.embeddings("PN-L")) == pytest.approx(1.0)
+    assert gallery.scores(voice(DENIS))[OWNER] > before
+    assert gallery.scores(MISHEARD)[OWNER] == pytest.approx(0.0, abs=1e-6)
+    assert await corrections.pending() == []
+    assert (await corrections.corrections())[0].applied_ts == 30.0
+
+
+async def test_the_refit_bands_separate_same_and_different_speaker_scores(
+    gallery: VoiceGallery, corrections: SpeakerCorrectionStore, database: Database, base_config
+):
+    bands = await IdentityPass(corrections, gallery, base_config.people).run()
+    same = [gallery.scores(e)[p] for p in (OWNER, "PN-L") for e in gallery.embeddings(p)]
+    different = [
+        gallery.scores(e)[q]
+        for p, q in ((OWNER, "PN-L"), ("PN-L", OWNER))
+        for e in gallery.embeddings(p)
+    ]
+    assert max(different) < bands.t_lo <= bands.t_hi <= min(same)
+    assert bands.tie_margin == pytest.approx(base_config.people.tie_margin)
+    reloaded = VoiceGallery(VoiceProfileStore(database), KvStore(database), base_config.people)
+    await reloaded.load()
+    assert reloaded.bands == bands
+
+
+async def test_without_scores_the_bands_stay_at_the_prior(database: Database, base_config):
+    gallery = VoiceGallery(VoiceProfileStore(database), KvStore(database), base_config.people)
+    people = base_config.people
+    bands = await IdentityPass(SpeakerCorrectionStore(database), gallery, people).run()
+    assert bands == SpeakerBands(t_hi=people.t_hi, t_lo=people.t_lo, tie_margin=people.tie_margin)
+
+
+async def test_a_lead_of_a_misattribution_widens_the_tie_margin(
+    gallery: VoiceGallery, database: Database, base_config
+):
+    store = SpeakerCorrectionStore(database)
+    alike = np.asarray(voice(DENIS, 0.9, towards=VARGA))
+    correction = SpeakerCorrection(
+        segment_id="SG-8",
+        start_ts=10.0,
+        end_ts=12.0,
+        attributed_id=OWNER,
+        corrected_id="PN-L",
+        turn_id="T-3",
+        ts=20.0,
+        score=0.83,
+        embedding=alike.tolist(),
+        applied_ts=None,
+    )
+    await store.add([correction])
+    prior = base_config.people.tie_margin
+    bands = await IdentityPass(store, gallery, base_config.people).run()
+    scores = gallery.scores(alike)
+    lead = scores[OWNER] - scores["PN-L"]
+    assert lead > prior
+    assert bands.tie_margin == pytest.approx((lead + 20 * prior) / 21)

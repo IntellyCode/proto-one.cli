@@ -5,6 +5,7 @@ import pytest
 from jarvis.contracts import ConversationRecord, HeartbeatRecord
 from jarvis.personality.time_sense import TimeSense
 from tests.contracts.samples import CONVERSATION_RECORD, HEARTBEAT_RECORD
+from tests.fakes.owner import owner
 from tests.memory.samples import turn
 from tests.personality.samples import BERLIN, NOW
 
@@ -87,10 +88,14 @@ async def test_block_renders_the_clock_in_words(time_sense, turns, conversations
     )
 
 
-async def test_block_names_the_configured_owner(turns, conversations, heartbeats):
-    time_sense = TimeSense(turns, conversations, heartbeats, "Europe/Berlin", "Theo")
+async def test_block_names_the_owner_by_the_current_name(turns, conversations, heartbeats):
+    named = owner(None)
+    time_sense = TimeSense(turns, conversations, heartbeats, "Europe/Berlin", named)
     await conversations.open("C-1", NOW - 60)
     await turns.append(turn("T-1", "C-1", NOW - 42, "Hello.", speaker="user"))
+    block = await time_sense.block(NOW, None)
+    assert block.endswith("\nLast message from the owner: 41 s ago.")
+    named.name = "Theo"
     block = await time_sense.block(NOW, None)
     assert block.endswith("\nLast message from Theo: 41 s ago.")
 

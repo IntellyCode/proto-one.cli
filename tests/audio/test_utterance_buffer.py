@@ -66,6 +66,17 @@ def test_slice_starts_at_the_requested_sample():
     assert audio[-1] == 9.0
 
 
+def test_between_cuts_the_open_utterance_by_time():
+    buffer = UtteranceBuffer(300, 20.0)
+    buffer.push(block(0.0), 100.0)
+    buffer.begin("U-1")
+    for i in range(1, 6):
+        buffer.push(block(float(i)), 100.0 + i * BLOCK_S)
+    audio = buffer.between(100.0 + 2 * BLOCK_S, 100.0 + 4 * BLOCK_S)
+    assert len(audio) == 2 * BLOCK_SIZE
+    assert (audio[0], audio[-1]) == (2.0, 3.0)
+
+
 def test_the_ring_keeps_its_last_seconds():
     buffer = UtteranceBuffer(300, 1.0)
     for i in range(40):

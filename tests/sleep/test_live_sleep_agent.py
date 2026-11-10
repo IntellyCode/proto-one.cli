@@ -5,6 +5,7 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sleep import SleepAgent
 from jarvis.workers.escalation_result import EscalationResult
 from tests.fakes import FakeRunSink
+from tests.fakes.owner import owner
 from tests.memory.samples import turn
 from tests.sleep.marker_samples import LZ, gists, mark
 from tests.sleep.samples import seed
@@ -41,7 +42,7 @@ async def test_live_pass_ingests_one_episode(store, bus, config):
         ],
     )
     gateway = ClaudeGateway(config.claude, config.budget, FakeRunSink(), bus)
-    report = await SleepAgent(gateway, store, bus, config, escalate).ingest("C-live")
+    report = await SleepAgent(gateway, store, bus, owner(), config, escalate).ingest("C-live")
     assert report.ingested
     [episode] = await store.memories.by_kind(["episode"])
     assert episode.attrs["n_turns"] == 5
@@ -57,7 +58,7 @@ async def test_live_pass_resolves_denis_example_into_a_fact_about_the_paper(stor
     await seed(store, turns)
     marker = await mark(store, turns[2], hint="the main author of the paper")
     gateway = ClaudeGateway(config.claude, config.budget, FakeRunSink(), bus)
-    report = await SleepAgent(gateway, store, bus, config, escalate).ingest(LZ)
+    report = await SleepAgent(gateway, store, bus, owner(), config, escalate).ingest(LZ)
     [fact] = await store.memories.by_kind(["fact"])
     logger.info("Live marker fact: {} {} (USD {:.4f})", fact.text, fact.attrs, report.cost_usd)
     assert "Moreau" in fact.text and "Overconcentration" in fact.text

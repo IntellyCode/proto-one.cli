@@ -3,6 +3,7 @@ from typing import Protocol
 
 from jarvis.contracts.literals import HumourType
 from jarvis.contracts.records.answer_unit import AnswerUnit
+from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.spoken_clause import SpokenClause
 from jarvis.contracts.records.thinking_paragraph import ThinkingParagraph
 
@@ -10,14 +11,25 @@ MindEvent = AnswerUnit | ThinkingParagraph
 
 
 class VoicePort(Protocol):
-    """The one voice that words every spoken clause of a turn."""
+    """The one voice that words every spoken clause of a turn.
 
-    async def opening(self, heard: str) -> str:
+    The words heard arrive as `Heard`, one run per speaker, in spoken order.
+    """
+
+    async def opening(self, heard: Heard) -> str:
         """Returns the short line spoken at commit from `heard`, empty when none is worded."""
         ...
 
+    def draft(self, heard: Heard) -> None:
+        """Starts drafting the turn's first line from `heard`, replacing any earlier draft."""
+        ...
+
+    def discard_draft(self) -> None:
+        """Cancels the current draft and drops its line."""
+        ...
+
     def speak(
-        self, opener: str | None, heard: str, mind_events: AsyncIterator[MindEvent]
+        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[MindEvent]
     ) -> AsyncIterator[SpokenClause]:
         """Yields the turn's clauses in spoken order, the opener first."""
         ...

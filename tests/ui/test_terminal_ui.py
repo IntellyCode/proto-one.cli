@@ -29,9 +29,10 @@ def sources() -> UiSources:
         turn=lambda: IDLE,
         human=lambda: None,
         running=lambda: [],
-        spent_today=lambda: 0.25,
         clause=lambda: None,
         connection_trouble=lambda: False,
+        playing=lambda: False,
+        systems=lambda: {},
     )
 
 
@@ -51,7 +52,7 @@ async def test_a_pipe_gets_the_line_ui_with_the_status_line_from_the_sources(mon
     tty(monkeypatch, False)
     ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), LOG)
     assert isinstance(ui._view, LineUI)
-    assert ui._view._status() == "idle | tasks: none | $0.25 today"
+    assert ui._view._status() == "● LISTENING | tasks: none"
 
 
 async def test_a_terminal_gets_the_brain_view_in_plate_mode_and_lines_on_request(monkeypatch):

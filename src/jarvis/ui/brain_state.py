@@ -7,6 +7,7 @@ from jarvis.contracts import (
     ListenReason,
     MaintenanceFinished,
     SdkRunRecord,
+    SystemStatus,
     TurnState,
     WorkerEvent,
 )
@@ -24,11 +25,16 @@ class BrainState(BaseModel):
     turn. `partials` maps the open utterances to their
     partial text, `partial_corrections` maps them to the spans the lexicon replaced, and `closed`
     holds the utterances a final closed. `clause` is the clause written
-    in text mode. `workers` holds the latest event of every task of the session. `recalled`
+    in text mode. `reply` holds the clauses of the utterance `reply_utterance` whose playback
+    started, each as its text, the monotonic time it started and its seconds when known.
+    `workers` holds the latest event of every task of the session. `recalled`
     holds the memory ids injected into the last turn at `recall_ts`; `beat_ts` is the time of
     the last heartbeat tick. `pulses` maps a function to the time an event last entered it.
     `spent_today` is the pulled spend of the day. `closing` is set while Jarvis shuts down; the
-    passes from index `closing_from` on finished during the shutdown.
+    passes from index `closing_from` on finished during the shutdown. `systems` holds the latest
+    status of every registered system, `reported_at` the monotonic time each system last left
+    the waiting and loading phases, `playing` is whether audio reaches the device and
+    `speech_active` whether the voice activity detector sees speech.
     """
 
     turn_state: TurnState = "idle"
@@ -42,6 +48,8 @@ class BrainState(BaseModel):
     partial_corrections: dict[str, list[Correction]] = {}
     closed: set[str] = set()
     clause: str | None = None
+    reply: list[tuple[str, float, float | None]] = []
+    reply_utterance: str | None = None
     turns: int = 0
     latency_ms: float | None = None
     end_mode: EndOfTurnMode | None = None
@@ -58,3 +66,7 @@ class BrainState(BaseModel):
     spent_today: float = 0.0
     closing: bool = False
     closing_from: int = 0
+    systems: dict[str, SystemStatus] = {}
+    reported_at: dict[str, float] = {}
+    playing: bool = False
+    speech_active: bool = False

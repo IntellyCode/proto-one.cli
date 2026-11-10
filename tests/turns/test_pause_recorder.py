@@ -11,8 +11,12 @@ from tests.turns.fakes import (
     FakeTurnLog,
     RecordingBus,
 )
+from tests.turns.samples import WORKED_EOT
 
-TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
+DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
+TURNS = DEFAULTS.turns.model_copy(
+    update={"eot": DEFAULTS.turns.eot.model_copy(update=WORKED_EOT)}
+)
 START = 1_000_000.0
 
 
@@ -40,7 +44,7 @@ async def test_a_resumed_pause_is_written_at_once_with_its_ticks():
     assert (record.verdict, record.outcome, record.turn_id) == ("resume", "user_resumed", None)
     assert (record.started_ts, record.ended_ts) == (START, START + 0.5)
     assert [t["action"] for t in record.ticks] == ["wait", "hold"]
-    assert (record.mode, record.rule_version, record.audio_path) == ("normal", "eot-2", None)
+    assert (record.mode, record.rule_version, record.audio_path) == ("normal", "eot-3", None)
 
 
 async def test_a_committed_pause_waits_for_its_window_and_the_answer_and_is_censored():

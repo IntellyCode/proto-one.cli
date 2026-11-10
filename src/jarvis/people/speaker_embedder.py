@@ -1,0 +1,38 @@
+from pathlib import Path
+
+import numpy as np
+import sherpa_onnx
+
+SAMPLE_RATE = 16000
+POOL_SAMPLES = 2 * SAMPLE_RATE
+MODEL_FILE = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+MODEL_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+    + MODEL_FILE
+)
+
+
+class SpeakerEmbedder:
+    """The CAM++ speaker embedding model, run through sherpa-onnx on the CPU.
+
+    `embed` maps 16 kHz mono float32 samples to a unit vector of 512 values. The model pools its
+    frames over windows of `POOL_SAMPLES`, and `embed` repeats the samples cyclically up to a whole
+    number of windows.
+    """
+
+    def __init__(self, model_path: Path, num_threads: int = 1):
+        config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=str(model_path), num_threads=num_threads
+        )
+        self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
+
+    def embed(self, samples: np.ndarray) -> np.ndarray:
+        """Returns the unit speaker embedding of 16 kHz float32 `samples`."""
+        windows = -(-len(samples) // POOL_SAMPLES)
+        stream = self._extractor.create_stream()
+        stream.accept_waveform(
+            sample_rate=SAMPLE_RATE, waveform=np.resize(samples, windows * POOL_SAMPLES)
+        )
+        stream.input_finished()
+        vector = np.asarray(self._extractor.compute(stream), dtype=np.float32)
+        return vector / np.linalg.norm(vector)

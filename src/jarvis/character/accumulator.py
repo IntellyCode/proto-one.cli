@@ -14,6 +14,7 @@ from jarvis.contracts import Appraisal, PersonalityVersion, Trait, TraitRevision
 from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 
 DAY_S = 86_400.0
 OUTCOME_SCORE = {"hit": 1.0, "partial": 0.5, "miss": 0.0}
@@ -50,13 +51,14 @@ class Accumulator:
     def __init__(
         self,
         store: MemoryStore,
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
         topics: WikiTopics,
     ):
         self._store = store
         self._config = config.character
-        self._owner = config.owner.name
+        self._owner = owner
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
         self._now = now
         self._topics = topics
@@ -99,7 +101,7 @@ class Accumulator:
                 version_id=version_id,
                 ts=now,
                 trait_hash=TraitExport.trait_hash(list(traits.values())),
-                block_text=TraitExport.block(list(traits.values()), config, self._owner),
+                block_text=TraitExport.block(list(traits.values()), config, self._owner.label),
                 rev_ids=[revision.rev_id for revision in revisions],
                 probe_scores={"gate": "decay"},
                 status="active",

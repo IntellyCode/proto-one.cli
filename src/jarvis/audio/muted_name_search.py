@@ -11,6 +11,7 @@ from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.events.name_heard import NameHeard
+from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
@@ -32,8 +33,9 @@ class MutedNameSearch:
     `hear(tokens)` takes one partial of that generation. It corrects and matches the tokens
     with `gate`;
     a hit cuts the retained audio from `hit.keep_start_ts`, reopens `buffer` with that audio,
-    begins the generation again there, resets `speech_hysteresis`, publishes `SpeechStarted`
-    and `SpeechStopped` when the segment had stopped, and publishes `NameHeard`.
+    begins the generation again there, resets `speech_hysteresis`, publishes `SpeechStarted`,
+    `SpeechStopped` and the `SpeechSegment` from `hit.keep_start_ts` to the offset when the
+    segment had stopped, and publishes `NameHeard`.
 
     `reset()` clears the segment and returns the VAD edge to silence.
     """
@@ -100,14 +102,19 @@ class MutedNameSearch:
         self._speech_hysteresis.reset()
         now = time.time()
         if not self._hysteresis.speaking:
+            offset_ts = self._offset_ts or self._onset_ts
             self._bus.publish(
                 SpeechStarted(ts=now, utterance_id=utterance_id, onset_ts=self._onset_ts)
             )
+            self._bus.publish(SpeechStopped(ts=now, utterance_id=utterance_id, offset_ts=offset_ts))
             self._bus.publish(
-                SpeechStopped(
+                SpeechSegment(
                     ts=now,
                     utterance_id=utterance_id,
-                    offset_ts=self._offset_ts or self._onset_ts,
+                    segment_id=new_id("SG"),
+                    start_ts=hit.keep_start_ts,
+                    end_ts=offset_ts,
+                    samples=self._buffer.between(hit.keep_start_ts, offset_ts),
                 )
             )
         self._bus.publish(NameHeard(ts=now, utterance_id=utterance_id, hit=hit))

@@ -1,0 +1,15 @@
+from pydantic import BaseModel
+
+from jarvis.contracts.literals import SignalTag
+
+
+class SignalLine(BaseModel):
+    """One `[tag]: text` line of the prompt paradigm.
+
+    `label` is the person's name of a `Person` line and the guest number of a `Guest` line, and
+    `None` on every signal line. `text` may span several lines.
+    """
+
+    tag: SignalTag
+    label: str | None
+    text: str

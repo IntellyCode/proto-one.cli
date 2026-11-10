@@ -1370,3 +1370,183 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 **Reason:** `docs/FIDELITY.md` items 0 and 1, and `research/notes/think_while_talking.md` recommendations 1, 2 and 6. Sonnet reaches its first token earlier than Opus while the Opus workers keep the deep work. The opening line moves the first sound to commit, and the asides follow from the thinking. The full spoken record lets the mind correct a wording the owner heard and continue from it. The one-turn case keeps the previous-turn shape.
 
 **Status:** decided by the orchestrator
+
+## D-063 The Homebrew rubberband CLI as the time-stretch measurement tool
+
+**Date:** 2026-11-10
+
+**Decision:** Which tool measures time-stretch quality and cost for measurement E9 of `docs/PLAN_ROUND3.md`.
+
+**Chosen option:** The Homebrew `rubberband` command-line tool, version 4.0.0 (`rubberband --version`), installed at `/opt/homebrew/bin/rubberband`, runs the R2 (`--fast`) and R3 (`--fine`) engines on 24 kHz mono WAV clauses at factors 0.85, 0.92, 1.08 and 1.15. `tools/delivery_samples.py` calls it as a subprocess on files in the session scratchpad. The tool serves measurement only; the Jarvis source tree, `pyproject.toml` and `uv.lock` carry no dependency on it. Denis approved the run on 2026-11-10. The adoption of a stretch engine in `PocketTtsEngine` follows the E9 numbers and is a separate decision.
+
+**Reason:** `research/notes/expressive_tts.md` section 3 and open item M3.
+
+**Status:** pending Denis's review
+
+## D-064 sherpa-onnx and the CAM++ voiceprint model
+
+**Date:** 2026-11-10
+
+**Decision:** Which runtime and weights produce speaker embeddings for `SpeakerEmbedderPort`.
+
+**Chosen option:** `sherpa-onnx` 2.0.1 (with `sherpa-onnx-core` 2.0.1, cp313 macOS arm64 wheel, Apache-2.0 as published on PyPI), added through `uv add`. The model is `3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` (29,596,978 bytes, 512-value embedding), downloaded from `https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` into `models/` by `jarvis fetch-models speaker`. The release page states "Each model has its own license"; the 3D-Speaker repository (`modelscope/3D-Speaker`) publishes its code under Apache-2.0 and states no separate weight licence. `src/jarvis/people/speaker_embedder.py` wraps the extractor. Denis approved the install and download on 2026-11-10.
+
+**Reason:** `research/notes/speaker_identity.md` recommendation and measurement E3 of `docs/PLAN_ROUND3.md`; numbers in `research/notes/speaker_embedder_e3.md`.
+
+**Status:** pending Denis's review
+
+## D-065 The paradigm and the nothing token decide address
+
+**Date:** 2026-11-10
+
+**Decision:** How Jarvis decides whether speech is meant for it, and how every prompt is shaped.
+
+**Chosen option:** Every prompt follows `config/prompts/PARADIGM.md`: lines of the shape `[tag]: text`, human speech named by its speaker (`[Person: Denis]`, `[Guest 1]`), signal tags for what the parts of Jarvis tell each other, rendered and parsed through `Signals`. Every final transcript reaches both the voice and the mind. The mind takes the speech as possibly addressed to Jarvis and replies `<|nothing|>` alone when the speech is meant for someone else; the voice replies `<|nothing|>` for a first line that stays unsaid, which leaves the turn to the mind. A turn whose first line and answer are both `<|nothing|>` ends unspoken. The mind mutes itself with `mute` when the room talks among itself. Code supplies timing, identity bands and `[Context]` lines as evidence.
+
+**Basis:** Denis's resolution of F7 and F8 on 2026-11-10. A language model deciding address by itself scores near chance on a multi-party benchmark (`research/notes/people.md` 2.8), so measurement E12 labels 50 multi-person turns for the precision and recall of the nothing token; the live runs of waves 2 and 3 show a named turn and a silent turn between two speakers.
+
+**Status:** decided by Denis; E12 pending
+
+## D-066 Sonnet as the mind
+
+**Date:** 2026-11-10
+
+**Decision:** Which model serves the mind in round 3, and where output length comes from.
+
+**Chosen option:** The responder role stays on Sonnet at effort `high` (D-062). The opening line's length and the answer's length are learned style: a rule such as "be briefer" reaches the mind through tier 1 of the memory tiers after consolidation, and code applies no length limit to what the mind returns.
+
+**Basis:** Denis's resolution of F1 on 2026-11-10; first-token times of 0.8 to 1.3 s on Sonnet against 2.8 to 4.3 s on Opus (D-062).
+
+**Status:** decided by Denis
+
+## D-067 Model output reaches the speaker whole and prompts state positive rules
+
+**Date:** 2026-11-10
+
+**Decision:** Where behaviour of the voice and the mind comes from.
+
+**Chosen option:** Code keeps every line a model returns. `ReplyReader` is the one reader of a reply: it recognises `<|nothing|>`, removes markdown, reads humour tags and ends unfinished text with a full stop. The aside validator, the opener-length instruction, `voice.max_words` and the word caps leave. Behaviour is shaped by prompting: every rule of every prompt is a positive statement of what to do (an aside names what the mind is weighing, in the mind's own words, and leaves the numbers, names and conclusions to the answer). `tests/personality/test_prompt_phrasing.py` scans `config/prompts/` for negated rule phrasing and lists each reviewed exception. Every cap, count and size bound on model input or output is a runaway guard sized at ten times or more the measured use (D-040); `max_asides` (30) and `excerpt_chars` (2500) follow that rule.
+
+**Basis:** Denis, 2026-11-10 ("we never limit LLM output"; "we only add positive rules"), recorded in `.claude/memory/feedback-positive-prompts.md` and `.claude/memory/feedback-caps-are-guards.md`.
+
+**Status:** decided by Denis
+
+## D-068 The wake reads punctuation only
+
+**Date:** 2026-11-10
+
+**Decision:** How a muted Jarvis wakes on its name.
+
+**Chosen option:** While the gate is closed, `NameGate` wakes on the configured name when the punctuation around it addresses it: a comma directly after it, a comma directly before it, or the name as a whole sentence with its own sentence mark. The rule reads Parakeet's punctuated tokens and holds no word list, so it is the same in every language. A mention inside a sentence ("I told Max about Jarvis") leaves the gate closed. While muted, everything heard stays on the machine.
+
+**Basis:** Denis's resolution of F7 and F8 on 2026-11-10; tests over each rule form and its mentions; measurement E6 (30 addressing and 30 mentioning sentences, English and a second language) reports precision, recall and false wakes per hour.
+
+**Status:** decided by Denis; E6 pending
+
+## D-069 End of turn without word lists
+
+**Date:** 2026-11-10
+
+**Decision:** The inputs of the end-of-turn policy.
+
+**Chosen option:** The policy fuses Smart Turn with prosody, length and the closing punctuation mark of the transcript. The marks (ellipsis, trailing comma, full stop, question mark, exclamation mark) are the code constant `CLOSING_MARKS`, the same across European languages, and enter as features. The word lists, the lexical hold, `t_hold_ms`, `TokenClassifier`, `wh_or_aux_question` and `words.conjunction` and `words.preposition` leave. The calibrator learns every weight from the logged pauses, so a cue without predictive value fades to a near-zero weight, and it fits every threshold, `lo` and `hi` included, under `risk_budget` (0.05). `user_thinking` remains the low-`p_end` hold, shown as HOLDING. The rule version is `eot-3`; the config starts `lo` at 0.3 and `hi` at 0.9.
+
+**Basis:** Denis's resolution on 2026-11-10 ("slightly longer, like before"); measurement E1 replays the 166 stored pauses with and without the word features and compares Smart Turn alone against Smart Turn plus punctuation.
+
+**Status:** decided by Denis; E1 numbers in the replay report
+
+## D-070 The first line drafts at the pause on a warm spare session
+
+**Date:** 2026-11-10
+
+**Decision:** When and where the turn's first line is worded.
+
+**Chosen option:** At each pause onset `Voice.draft` has `LineDrafter` draft the first line from the speaker runs heard so far, on a warm spare Haiku session (role `voice`, the voice prompt, no tools) that is connected ahead; a replacement spare connects at once, and each spare serves one draft. A resume discards the draft. At commit the draft plays when its source words cover the committed words (`covers`: the drafted words begin with every committed word, in order); a fresh line is worded when they fall short. A draft lives only in memory, so a discarded draft reaches no history, no `TurnLog` and no context.
+
+**Basis:** `research/notes/line_draft.md`, `tools/draft_probe.py` on 2026-11-10, 20 live drafts per variant: the warm spare answers in a median 1.28 s (p90 1.85 s) and covers 0.673 of the 65 logged commit pauses; a single-use session answers in 1.80 s (p90 2.39 s) and covers 0.398. Onset-to-commit time over those pauses: median 1.69 s. A draft started at every onset is discarded at a resume in 101 of 166 pauses (0.608).
+
+**Status:** decided by the orchestrator
+
+## D-071 Voice identification with CAM++ and 2-second padding
+
+**Date:** 2026-11-10
+
+**Decision:** How a speech segment becomes a speaker embedding.
+
+**Chosen option:** `SpeakerEmbedder` runs CAM++ (D-064) and pools the model's frames over windows of 2 seconds (`POOL_SAMPLES`). `embed` repeats the samples cyclically up to the next multiple of 2 seconds, so every clip reaches the model as whole windows and its embedding follows its speech; every vector is normalised to unit length. A 3-second clip embeds in 52 ms and the extractor loads in 0.17 s at 336 MB peak RSS, inside the 6 GB ceiling.
+
+**Basis:** `research/notes/speaker_embedder_e3.md`. The cosine of the first L seconds of one 6-second clip against the whole clip, without padding: 2.0 s 0.847, 2.5 s 0.039, 3.0 s 0.188, 4.0 s 0.948, 5.0 s 0.165. With the padding of `embed`, two 8-second clips score 0.44 and 0.32 at 0.5 s, 0.79 and 0.75 at 2 s, 0.86 and 0.85 at 3 s, 0.92 and 0.95 at 4 s, 0.98 and 0.99 at 6 s, with vector norms of 17 to 30 throughout. Timings: Denis's 166 pause clips, 20 runs per clip length.
+
+**Status:** decided by the orchestrator
+
+## D-072 Pooled tracks, Hungarian assignment, corrections that recalibrate the bands
+
+**Date:** 2026-11-10
+
+**Decision:** How segments become people, and how the identity bands improve.
+
+**Chosen option:** `TrackAssigner` pools the segments of a conversation into anonymous tracks, each track's mean weighted by seconds; a segment joins the current track unless another track matches it better by 0.10; a segment of at least 1.5 s that matches its track below cosine 0.25 opens a new track; tracks whose means agree at cosine 0.35 merge. Tracks map to people one to one with the Hungarian algorithm, each track carrying its own unknown column priced at one minus `t_lo`. The bands start at `t_hi` 0.45, `t_lo` 0.25 and tie margin 0.03, and the owner enrols on 6.0 seconds of speech; a `tentative` score updates nothing. When a person corrects an attribution, the mind calls `correct_speaker`; the nightly `IdentityPass` moves each corrected embedding to the right gallery, recomputes the centroids and refits the three values from confirmed and corrected labels, each fit averaged with its starting value by the scores behind it. A voice that gives a name or holds a conversation with Jarvis becomes a permanent guest; every other voice is forgotten at conversation end; a permanent guest nobody spoke with for 30 days is deleted. With the embedder absent every segment labels as the owner with band `assumed`.
+
+**Basis:** Denis's resolutions F3 and F6 on 2026-11-10; the same-voice and different-voice cosine scores of `research/notes/speaker_embedder_e3.md` (pooled tracks of the same voice: 5th percentile 0.46 to 0.72; different voices: at most 0.15); the corrections replace a recording session as the source of the bands.
+
+**Status:** decided by Denis; band accuracy grows with the corrections people make
+
+## D-073 Per-person memory with privacy
+
+**Date:** 2026-11-10
+
+**Decision:** How memories know who said them, whom they concern and who may hear them.
+
+**Chosen option:** `memories` carries `speaker_id`, `subject_id` and `visibility` (`private` or `shared`); `turns` carries `person_id` and `addressee_id`. The sleep ingest writes the three attributes on every memory, `PersonLabels` validating each label against the speakers of the transcript. The paradigm's common part states the rule: Jarvis raises a person's private memories when that person asks, and when someone else asks it checks with the person the memory is about, whose own confirmation counts only in a voice with identity band `known`. `Retriever` applies the same rule to automatic injection: a private memory joins the candidates when its subject is present with a `known` band or the turn names its subject (the recorded name, the person's aliases or the names learned for them). The lexicon's terms belong to `shared`, and each alias to the person whose speech produced it; the matcher loads shared terms plus the aliases of the people present.
+
+**Basis:** Denis's resolution F4 on 2026-11-10; tests of the naming rule with a partial name and a guest label; a sleep test on a two-person transcript with a colleague's opinion stored with the colleague as speaker and subject.
+
+**Status:** decided by Denis
+
+## D-074 Memory tiers within one token budget
+
+**Date:** 2026-11-10
+
+**Decision:** How memory reaches the mind.
+
+**Chosen option:** Four tiers. Tier 1, the core (conduct and safety rules, style, standing promises, open threads, important recent facts, in that order), enters the session prompt once as `[Core]`; `CorePass` ranks it within `memory.core_budget_tokens` (25000). Tier 2, memories similar to the turn at cosine 0.68 or above, enters per turn as `[Memory]`, each memory once per session until a handover, under the runaway guard `memory.recall_guard_items`. Tier 3, one line per topic, enters the session prompt as `[Index]` through `MemoryIndex`. Tier 4, the archive, is reached through `recall_deep`, which returns any memory, repeats included. The tiers replace the fixed injection counts.
+
+**Basis:** Denis's resolution F11 on 2026-11-10; measurement E7 reports the tokens of the core set `CorePass` selects on `data/jarvis.db` and the mind's first-token time with it; the guard value follows the largest per-turn tier-2 count on the logged turns.
+
+**Status:** decided by Denis; E7 pending
+
+## D-075 Auto mode for workers, set per instance
+
+**Date:** 2026-11-10
+
+**Decision:** Which sessions may write.
+
+**Chosen option:** Each Jarvis instance has one wiki and one `claude.permissions` value. `safe`, the shipped default, opens every session read-only (`setting_sources=[]`, `permission_mode="dontAsk"`, the four mutating built-ins disallowed). `auto`, set in a local config, opens worker sessions with `setting_sources=["project"]`, `permission_mode="auto"`, the mutating tools available and the project's CLAUDE.md files loaded; the mind, the voice, the line drafter and every internal pass stay `safe`. In both modes `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false` and `WikiConfinementHook` on every read tool hold. In `auto`, a worker's writes rest on the auto permission mode and the project settings of its folder.
+
+**Basis:** Denis's resolution F9 on 2026-11-10; `tests/sdk/test_client_factory.py` over the built options per role and mode; five independent verifiers check that every role other than `worker` opens `safe` and that MCP servers and connectors stay off.
+
+**Status:** decided by Denis
+
+## D-076 Three pages and no spend display
+
+**Date:** 2026-11-10
+
+**Decision:** The pages of the terminal and what the status shows.
+
+**Chosen option:** The brain view has three pages: Brain, Transcript and Work. The ledger page and every spend display leave; the budget ledger keeps guarding the caps. A two-row `StatusBar` is docked on every page: the state word (LOADING, LISTENING, HEARING, HOLDING, THINKING, SPEAKING, MUTED, CLOSING), the elapsed time, the microphone level, the flags and the date, then the heard text, the thinking progress or the clause. SPEAKING shows only while samples reach the audio device (`PlaybackChanged`); THINKING shows from commit until the first samples and between lines of an open reply. The Work page shows what each agent is doing, the heartbeat ticks, the maintenance passes and the recalled memory. Every line on every page wraps within its widget; the transcript shows speaker labels; the live partial holds three rows; the margins widen; the text keeps the terminal's font. The mind and the voice each report `ready`, `usage_paused` or `failed` before the input opens.
+
+**Basis:** Denis's resolutions F2 and F10 on 2026-11-10; `research/notes/ui_round3.md`; `tools/tui_harness.py` screenshots of startup, thinking, speaking and closing.
+
+**Status:** decided by Denis
+
+## D-077 Pocket TTS unchanged after the listening test
+
+**Date:** 2026-11-10
+
+**Decision:** Whether the speech engine's output is shaped.
+
+**Chosen option:** The Pocket TTS voice `stuart_bell` speaks every clause as synthesised. The delivery tags, the `Delivery` record, `SpokenClause.delivery` and the delivery step of `ReplyReader` leave, and `speech.delivery` retires. A better expressive engine waits in `docs/BACKLOG.md`.
+
+**Basis:** Measurements E8 and E9 (`research/notes/expressive_tts.md`, `research/notes/delivery_samples.md`, `tools/delivery_samples.py`): temperature, `frames_after_eos`, spliced pauses and punctuation shaping gave no audible difference, and time-stretch (D-063) sounded artificial. Denis's resolution F5 on 2026-11-10.
+
+**Status:** decided by Denis

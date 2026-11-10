@@ -1,6 +1,5 @@
 import pytest
 
-from jarvis.audio import mic_stream
 from jarvis.audio.mic_stream import MicStream
 
 
@@ -25,10 +24,9 @@ class FailingStream:
         FailingStream.calls.append("close")
 
 
-def test_stop_closes_a_stream_that_failed_to_start_once(monkeypatch):
+def test_stop_closes_a_stream_that_failed_to_start_once():
     FailingStream.calls.clear()
-    monkeypatch.setattr(mic_stream.sd, "InputStream", FailingStream)
-    mic = MicStream(None, lambda block, ts: None)
+    mic = MicStream(None, lambda block, ts: None, FailingStream)
     with pytest.raises(RuntimeError, match="failed to start"):
         mic.start()
     mic.stop()

@@ -43,9 +43,10 @@ def sources() -> UiSources:
         turn=lambda: IDLE,
         human=lambda: None,
         running=lambda: [],
-        spent_today=lambda: 0.0,
         clause=lambda: None,
         connection_trouble=lambda: False,
+        playing=lambda: False,
+        systems=lambda: {},
     )
 
 
@@ -80,7 +81,7 @@ async def test_the_live_line_marks_corrected_words():
         await pilot.pause()
         live = app.query_one("#live", Static).render()
     assert isinstance(live, Text | Content)
-    assert live.plain == "  ... ask Jarvis now"
+    assert live.plain == "You         ask Jarvis now"
     assert marked(live) == ["Jarvis"]
 
 
@@ -105,7 +106,7 @@ async def test_the_transcript_marks_a_corrected_voice_user_turn():
                 await pilot.pause()
         strips = list(app.transcript.lines)
     segments = [segment for strip in strips for segment in strip._segments]
-    assert "".join(segment.text for segment in segments).strip() == "You: ask Jarvis now"
+    assert "".join(segment.text for segment in segments).split() == ["You", "ask", "Jarvis", "now"]
     assert any(
         "Jarvis" in segment.text and BRASS in str(segment.style) for segment in segments
     )

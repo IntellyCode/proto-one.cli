@@ -22,7 +22,6 @@ class LexiconConfig(BaseModel):
     w_sound: float
     same_first_sound: bool
     max_active: int
-    evidence_confidence: float
     accept_conversations: int
     accept_confidence: float
     retire_undos: int

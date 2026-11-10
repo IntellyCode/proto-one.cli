@@ -26,11 +26,13 @@ from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.feature_extractor import FeatureExtractor
 from jarvis.turns.pause_audio_store import PauseAudioStore
-from jarvis.turns.token_classifier import TokenClassifier
+from jarvis.turns.speaker_runs import SpeakerRuns
+from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
     FakeFaceSource,
     FakePauseLog,
+    FakePeople,
     FakeProposalStore,
     FakeProsodyMeter,
     FakeResponder,
@@ -45,6 +47,7 @@ from tests.turns.fakes import (
     tokens,
     words,
 )
+from tests.turns.samples import WORKED_EOT
 
 DEFAULTS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
 REPLY = "One two three four five six seven eight nine ten."
@@ -73,7 +76,8 @@ class Rig:
         eot: dict[str, object],
         audio_store: PauseAudioStore | None,
     ):
-        turns = DEFAULTS.turns.model_copy(update={"eot": DEFAULTS.turns.eot.model_copy(update=eot)})
+        worked = DEFAULTS.turns.eot.model_copy(update=WORKED_EOT | eot)
+        turns = DEFAULTS.turns.model_copy(update={"eot": worked})
         self.time = VirtualClock()
         self.bus = EventBus(asyncio.get_running_loop())
         self.events: list[Event] = []
@@ -103,6 +107,7 @@ class Rig:
             self.bus,
             self.speech_in,
             self.speech_out,
+            SpeakerRuns(FakePeople(), owner()),
             self.faces,
             self.responder,
             self.turns,
@@ -110,7 +115,7 @@ class Rig:
             self.proposals,
             self.clock,
             self.smart_turn,
-            FeatureExtractor(TokenClassifier(DEFAULTS.words.hold_words), self.meter),
+            FeatureExtractor(self.meter),
             EndOfTurnPolicy(turns.eot, None),
             audio_store,
             lambda now: quiet,
@@ -118,6 +123,8 @@ class Rig:
             self.time.sleep,
         )
         subscription = self.bus.subscribe(Event)
+        opened = asyncio.Event()
+        opened.set()
 
         async def collect():
             async for event in subscription:
@@ -125,7 +132,7 @@ class Rig:
 
         self.tasks = [
             asyncio.create_task(collect()),
-            asyncio.create_task(self.controller.run()),
+            asyncio.create_task(self.controller.run(opened)),
             asyncio.create_task(self.clock.run()),
         ]
 
@@ -260,7 +267,7 @@ async def test_question_commits_at_t_min_and_streams_the_reply(make):
         "committed",
         "confident",
     )
-    assert (pause.mode, pause.rule_version, pause.audio_path) == ("normal", "eot-2", None)
+    assert (pause.mode, pause.rule_version, pause.audio_path) == ("normal", "eot-3", None)
     assert pause.censored
     assert pause.turn_id == user.turn_id
     assert pause.started_ts == end
@@ -269,7 +276,7 @@ async def test_question_commits_at_t_min_and_streams_the_reply(make):
     assert [t["required_ms"] for t in pause.ticks] == [600.0] * 5
     first = pause.ticks[0]
     assert first["silence_ms"] == pytest.approx(230, abs=1)
-    assert (first["p_audio"], first["features"]["last_token_class"]) == (0.95, "question")
+    assert (first["p_audio"], first["features"]["closing_mark"]) == (0.95, "question")
     assert first["features"]["n_words"] == 6
     assert [t["text"] for t in first["tokens"]][-2:] == [" today", "?"]
     assert rig.smart_turn.calls == 2
@@ -322,8 +329,8 @@ async def test_dropping_mid_sentence_returns_to_idle_without_a_commit(make):
 
 async def test_dropping_during_a_pause_returns_to_idle_without_a_commit(make):
     rig = await make()
-    rig.smart_turn.p = 0.96
-    await rig.speak("I would like to know the answers and")
+    rig.smart_turn.p = 0.2
+    await rig.speak("I would like to know the answers")
     await rig.time.advance(1.0)
     assert rig.controller.state == "user_thinking"
     await rig.controller.drop_utterance()
@@ -333,34 +340,34 @@ async def test_dropping_during_a_pause_returns_to_idle_without_a_commit(make):
     assert rig.speech_out.said == []
 
 
-async def test_trailing_conjunction_holds_to_t_hold_and_commits_as_hold_expired(make):
+async def test_low_p_end_holds_to_t_max_and_commits_as_hold_expired(make):
     rig = await make()
-    rig.smart_turn.p = 0.96
-    end = await rig.speak("I would like to know the answers and")
-    await rig.time.advance(2.9)
+    rig.smart_turn.p = 0.2
+    end = await rig.speak("I would like to know the answers")
+    await rig.time.advance(2.4)
     assert rig.controller.state == "user_thinking"
     view = rig.controller.view
-    assert (view.state, view.hold_reason) == ("user_thinking", "conjunction")
+    assert (view.state, view.hold_reason) == ("user_thinking", "low_p_end")
     assert view.held_since_ts == pytest.approx(end + 0.23, abs=0.001)
-    assert view.p_end == pytest.approx(1 / (1 + 2.718281828 ** -(-6.0 + 8.0 * 0.96)))
+    assert view.p_end == pytest.approx(1 / (1 + 2.718281828 ** -(-6.0 + 8.0 * 0.2)))
     await rig.time.advance(0.2)
     assert rig.states()[:4] == ["user_speaking", "user_paused", "user_thinking", "answer_speaking"]
     assert rig.turns.records[0].end_of_turn_mode == "hold_expired"
     await rig.time.advance(1.6)
     (pause,) = rig.pauses.records
     assert pause.end_of_turn_mode == "hold_expired"
-    assert 3.0 <= pause.ended_ts - end < 3.1
+    assert 2.5 <= pause.ended_ts - end < 2.6
     assert [t["state"] for t in pause.ticks][:2] == ["user_paused", "user_thinking"]
-    assert {t["hold_reason"] for t in pause.ticks} == {"conjunction"}
+    assert {t["hold_reason"] for t in pause.ticks} == {"low_p_end"}
 
 
-async def test_trailing_filler_holds(make):
+async def test_a_low_smart_turn_score_holds(make):
     rig = await make()
     rig.smart_turn.p = 0.006
     await rig.speak("the real question is, um")
-    await rig.time.advance(2.5)
+    await rig.time.advance(2.4)
     view = rig.controller.view
-    assert (view.state, view.hold_reason) == ("user_thinking", "filler")
+    assert (view.state, view.hold_reason) == ("user_thinking", "low_p_end")
     assert view.p_end < DEFAULTS.turns.eot.lo
     assert rig.turns.records == []
 

@@ -1,9 +1,12 @@
 import json
 import random
+from typing import get_args
 
 from jarvis.character.concern_list import ConcernList
 from jarvis.character.taste_duel import TasteDuel
+from jarvis.contracts import AppraisalDraft
 from tests.character.samples import add_items, draft, duel_choices, reply
+from tests.fakes.owner import owner
 from tests.memory.samples import add
 
 TEXTS = [
@@ -16,7 +19,7 @@ ELEGANT = {TEXTS[0], TEXTS[2]}
 
 
 def duel(store, gateway, prompts, core, config, clock, seed: int) -> TasteDuel:
-    concerns = ConcernList(core, store.personality, config.owner.name)
+    concerns = ConcernList(core, store.personality, owner())
     return TasteDuel(store, gateway, prompts, concerns, config, random.Random(seed), clock)
 
 
@@ -46,6 +49,14 @@ async def test_consistent_pairs_become_appraisals_and_scores(
     btl = json.loads(await store.kv.get("character.btl"))
     by_text = {label: btl["items"][item] for item, label in btl["labels"].items()}
     assert by_text[TEXTS[0][:120]] > by_text[TEXTS[1][:120]]
+
+
+def test_the_duel_prompt_names_every_allowed_value_of_each_appraisal_field(prompts):
+    text = prompts.text("personality_duel")
+    for field in ("novelty", "conduciveness", "coping", "norm_fit", "feeling"):
+        annotation = AppraisalDraft.model_fields[field].annotation
+        for value in get_args(getattr(annotation, "__value__", annotation)):
+            assert value in text, (field, value)
 
 
 async def test_a_pair_chosen_differently_in_the_two_orders_has_no_winner(

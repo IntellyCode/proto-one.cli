@@ -1,12 +1,15 @@
 import asyncio
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any
 
 import numpy as np
+import sounddevice
 from loguru import logger
 
+from jarvis.bus import EventBus
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import Lane, PlaybackCut, SpokenClause, SpokenResult
 from jarvis.speech.audio_player import AudioPlayer
@@ -23,11 +26,19 @@ class SpeechOutput:
     `say()` hands each clause to the tts thread, which synthesises it with the engine named by
     `tts.engine` in the voice `tts.voice` and feeds its chunks into the clause's lane of the
     player. Every clause in flight shares one stop event; `stop()` sets it, empties both lanes
-    and starts a fresh event for later utterances.
+    and starts a fresh event for later utterances. The player publishes `PlaybackChanged` on
+    `bus`; an utterance stays open to the player from `say()` until its last clause has played.
     """
 
-    def __init__(self, config: TtsConfig):
+    def __init__(
+        self,
+        config: TtsConfig,
+        bus: EventBus,
+        stream_factory: Callable[..., Any] = sounddevice.OutputStream,
+    ):
         self._config = config
+        self._bus = bus
+        self._stream_factory = stream_factory
         self._engine = ENGINES[config.engine](config.voice, config.frames_after_eos)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
         self._lock = threading.Lock()
@@ -43,7 +54,13 @@ class SpeechOutput:
     async def start(self) -> None:
         """Loads the engine and the clip bank on the tts thread, then opens the output stream."""
         await asyncio.get_running_loop().run_in_executor(self._executor, self._load)
-        self._player = AudioPlayer(self._config.output_device, self._config.blocksize)
+        self._player = AudioPlayer(
+            self._config.output_device,
+            self._config.blocksize,
+            self._bus,
+            asyncio.get_running_loop(),
+            self._stream_factory,
+        )
         self._ready.set()
 
     async def close(self) -> None:
@@ -81,10 +98,14 @@ class SpeechOutput:
         await self._ready.wait()
         stop = self._stop_event
         self._open(utterance_id)
-        feed = asyncio.create_task(self._feed(clauses, utterance_id, stop))
+        self._player.begin_utterance(utterance_id)
+        feed =asyncio.create_task(self._feed(clauses, utterance_id, stop))
         self._feeds.add(feed)
         feed.add_done_callback(self._feeds.discard)
-        return await self._follow(utterance_id, stop, feed)
+        try:
+            return await self._follow(utterance_id, stop, feed)
+        finally:
+            self._player.end_utterance(utterance_id)
 
     def stop(self) -> PlaybackCut | None:
         """Stops synthesis and both lanes.
@@ -142,6 +163,7 @@ class SpeechOutput:
         clause_id = _clause_id(utterance_id, len(texts))
         self._clauses[clause_id] = (utterance_id, len(texts))
         texts.append(text)
+        self._player.label(clause_id, text)
         return clause_id
 
     async def _feed(
@@ -176,7 +198,8 @@ class SpeechOutput:
     ) -> None:
         with self._lock:
             if not stop.is_set():
-                self._player.enqueue(lane, clause_id, samples, final)
+                utterance_id = self._clauses[clause_id][0]
+                self._player.enqueue(lane, clause_id, utterance_id, samples, final)
 
     async def _follow(
         self, utterance_id: str, stop: threading.Event, feed: asyncio.Task[None] | None

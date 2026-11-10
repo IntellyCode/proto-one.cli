@@ -10,7 +10,7 @@ from jarvis.lexicon.phonetic_key import PhoneticKey
 from jarvis.memory import MemoryStore
 from jarvis.wiki import WikiReader
 
-OWNER = "owner"
+SHARED = "shared"
 
 
 class WikiHarvest:
@@ -31,7 +31,7 @@ class WikiHarvest:
         Each new term gets an `add_term` revision by `harvest`.
         """
         found = await asyncio.to_thread(self._scan)
-        stored = await self._store.lexicon.terms(OWNER, ["known", "active", "retired"])
+        stored = await self._store.lexicon.terms(SHARED, ["known", "active", "retired"])
         keys = {PhoneticKey.spelling(term.term) for term in stored}
         now = time.time()
         added = []
@@ -43,6 +43,7 @@ class WikiHarvest:
                         term_id=new_id("L"),
                         term=text,
                         kind=kind,
+                        person_id=SHARED,
                         source="wiki",
                         state="known",
                         hits=0,
@@ -56,7 +57,7 @@ class WikiHarvest:
                 await scope.lexicon.append_revision(
                     LexiconRevision(
                         rev_id=new_id("X"),
-                        person_id=OWNER,
+                        person_id=SHARED,
                         target_id=term.term_id,
                         op="add_term",
                         author="harvest",

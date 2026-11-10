@@ -2,9 +2,11 @@ import importlib.util
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+import yaml
+from pydantic import BaseModel, ValidationError
 
 from jarvis.config import JarvisConfig
+from jarvis.config.claude_config import ClaudeConfig
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 
@@ -49,11 +51,8 @@ EXPECTED = {
         "wiki_sections": ["AmbiguityWiki", "PoliticalRiskWiki"],
         "folder_description": "two research wikis on economic ambiguity and political risk",
     },
-    "owner": {"name": "Denis"},
     "words": {
         "filler": ["um", "uh", "uhh", "uhm", "umm", "er", "erm", "hm", "hmm", "mm", "ah", "eh"],
-        "conjunction": ["and", "but", "or", "so", "because", "that", "which"],
-        "preposition": ["of", "to", "the", "a", "an", "in", "with", "about", "for", "on"],
         "acknowledgment": [
             "mm", "mhm", "mmhm", "hm", "hmm", "uh", "huh", "ah", "aha", "oh", "yeah", "yes",
             "yep", "right", "ok", "okay", "sure", "alright", "i", "see", "got", "it", "go", "on",
@@ -62,6 +61,7 @@ EXPECTED = {
     },
     "claude": {
         "config_dir": None,
+        "permissions": "safe",
         "roles": {
             "responder": "sonnet",
             "voice": "haiku",
@@ -107,6 +107,13 @@ EXPECTED = {
         "blocksize": 480,
         "frames_after_eos": 2,
     },
+    "people": {
+        "t_hi": 0.45,
+        "t_lo": 0.25,
+        "tie_margin": 0.03,
+        "owner_enrol_s": 6.0,
+        "guest_retention_days": 30,
+    },
     "vision": {
         "enabled": False,
         "camera_index": 0,
@@ -125,38 +132,37 @@ EXPECTED = {
         "smart_turn_threads": 4,
         "eot": {
             "mode": "normal",
-            "t_min_ms": 600,
-            "t_max_ms": 2500,
-            "t_hold_ms": 3000,
-            "t_short_utterance_ms": 900,
-            "lo": 0.2,
-            "hi": 0.6,
-            "resume_window_ms": 1500,
+            "t_min_ms": 450,
+            "t_max_ms": 2350,
+            "t_short_utterance_ms": 750,
+            "lo": 0.3,
+            "hi": 0.9,
+            "lo_bounds": (0.1, 0.5),
+            "hi_bounds": (0.5, 0.95),
+            "resume_window_ms": 1650,
             "resume_bounds_ms": (1000, 3000),
             "risk_budget": 0.05,
             "hard_cap_ms": 6000,
             "patient_commit_ms": 3000,
             "weights": {
-                "bias": -6.0,
-                "p_audio": 8.0,
-                "question": 1.0,
-                "period": 0.5,
-                "filler": 0.0,
-                "conjunction": 0.0,
-                "preposition": 0.0,
-                "wh_or_aux_question": 0.0,
-                "n_words": 0.0,
-                "utterance_s": 0.0,
-                "short_utterance": 0.0,
-                "pitch_slope_st_s": 0.0,
-                "rms_drop_db": 0.0,
-                "final_word_ratio": 0.0,
-                "rate_ratio": 0.0,
+                "bias": -3.0474,
+                "p_audio": 1.3822,
+                "ellipsis": -0.1564,
+                "comma": 0.0,
+                "period": -0.6422,
+                "question": 0.7062,
+                "exclamation": 0.0,
+                "n_words": 0.033,
+                "utterance_s": -0.1495,
+                "short_utterance": 0.1403,
+                "pitch_slope_st_s": 0.0289,
+                "rms_drop_db": -0.0623,
+                "final_word_ratio": -0.7766,
+                "rate_ratio": 0.2142,
             },
             "bounds": {
                 "t_min_ms": (400, 900),
                 "t_max_ms": (1500, 4000),
-                "t_hold_ms": (2000, 5000),
                 "t_short_utterance_ms": (600, 1500),
             },
             "max_step_ms": 150,
@@ -164,10 +170,9 @@ EXPECTED = {
             "min_resumed": 20,
             "store_audio": True,
             "pause_audio_cap": 500,
-            "rule_version": "eot-2",
+            "rule_version": "eot-3",
         },
         "commit_fast_ms": 250,
-        "commit_gaze_ms": 500,
         "commit_late_ms": 800,
         "hold_expire_ms": 2500,
         "p_audio_threshold": 0.5,
@@ -201,14 +206,13 @@ EXPECTED = {
         ],
         "spoken_record_enabled": True,
         "enabled": True,
-        "aside_gap_s": 2.0,
-        "min_gap_s": 6.0,
-        "wait_after_s": 10.0,
-        "excerpt_words": 6,
-        "max_asides": 3,
+        "aside_gap_s": 0.5,
+        "min_gap_s": 1.0,
+        "wait_after_s": 8.0,
+        "excerpt_words": 3,
+        "max_asides": 30,
         "excerpt_chars": 2500,
         "min_words": 2,
-        "max_words": 12,
         "carry_verbatim": 128000,
         "handover_at": 500000,
         "force_at": 800000,
@@ -228,6 +232,8 @@ EXPECTED = {
         "embed_dim": 768,
         "recall_k": 8,
         "recall_budget_tokens": 900,
+        "recall_guard_items": 450,
+        "core_budget_tokens": 25000,
         "past_min_cosine": 0.68,
         "retention_base_h": 24.0,
         "strength_cap": 64.0,
@@ -331,7 +337,6 @@ EXPECTED = {
         "w_sound": 0.45,
         "same_first_sound": True,
         "max_active": 200,
-        "evidence_confidence": 0.95,
         "accept_conversations": 2,
         "accept_confidence": 0.7,
         "retire_undos": 2,
@@ -460,8 +465,6 @@ EXPECTED = {
     },
     "lessons": {
         "explicit_promote_days": 7,
-        "max_injected": 12,
-        "max_injected_tokens": 700,
         "capture_budget_usd": 0.50,
     },
     "heartbeat": {
@@ -550,16 +553,14 @@ def test_override_changes_one_nested_value(tmp_path):
     assert config.model_dump() == {**EXPECTED, "workers": workers}
 
 
-def test_override_sets_the_owner_and_the_wiki(tmp_path):
+def test_override_sets_the_wiki(tmp_path):
     wiki = tmp_path / "wiki"
     (wiki / "OpticsWiki").mkdir(parents=True)
     override = tmp_path / "local.yaml"
-    override.write_text(
-        f"owner:\n  name: Ada\npaths:\n  wiki_dir: {wiki}\n  wiki_sections: [OpticsWiki]\n"
-    )
+    override.write_text(f"paths:\n  wiki_dir: {wiki}\n  wiki_sections: [OpticsWiki]\n")
     config = JarvisConfig.load(DEFAULTS, override)
     paths = {**EXPECTED["paths"], "wiki_dir": wiki.resolve(), "wiki_sections": ["OpticsWiki"]}
-    assert config.model_dump() == {**EXPECTED, "owner": {"name": "Ada"}, "paths": paths}
+    assert config.model_dump() == {**EXPECTED, "paths": paths}
 
 
 @pytest.mark.parametrize(
@@ -605,6 +606,37 @@ def test_every_daily_cap_holds_twenty_normal_days():
     assert {role: 20 * cost <= daily[role] for role, cost in NORMAL_DAY_USD.items()} == {
         role: True for role in NORMAL_DAY_USD
     }
+
+
+def _fields_missing_from(model: type[BaseModel], data: dict, prefix: str = "") -> list[str]:
+    missing = []
+    for name, field in model.model_fields.items():
+        path = f"{prefix}{name}"
+        if name not in data:
+            missing.append(path)
+        elif isinstance(field.annotation, type) and issubclass(field.annotation, BaseModel):
+            missing += _fields_missing_from(field.annotation, data[name], f"{path}.")
+    return missing
+
+
+def test_every_model_field_has_a_value_in_the_defaults_file():
+    data = yaml.safe_load(DEFAULTS.read_text())
+    assert _fields_missing_from(JarvisConfig, data) == []
+
+
+def test_an_override_missing_keys_loads_with_the_defaults(tmp_path):
+    override = tmp_path / "local.yaml"
+    override.write_text("people:\n  t_hi: 0.8\nvoice:\n  retries: 5\n")
+    config = JarvisConfig.load(DEFAULTS, override)
+    assert (config.people.t_hi, config.people.t_lo) == (0.8, 0.25)
+    assert config.voice.retries == 5
+    assert config.voice.retry_backoff_s == EXPECTED["voice"]["retry_backoff_s"]
+    assert config.claude.permissions == "safe"
+
+
+def test_a_claude_block_without_permissions_opens_safe():
+    block = {key: value for key, value in EXPECTED["claude"].items() if key != "permissions"}
+    assert ClaudeConfig.model_validate(block).permissions == "safe"
 
 
 def test_the_bridge_leaves_no_import_config_key_or_role():

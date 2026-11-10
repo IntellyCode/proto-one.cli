@@ -9,6 +9,7 @@ from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_result import EscalationResult
 from tests.character.samples import DAY, add_items, appraisal, bearing, reply, trait
+from tests.fakes.owner import owner
 
 T07 = (
     "I am drawn to arguments where one assumption explains several results; long lists of "
@@ -75,7 +76,7 @@ def weekly(store, gateway, prompts, core, config, clock, consistency, escalation
     return CharacterPass(
         store, gateway, prompts, core, escalations,
         SentenceCheck(gateway, prompts, config.character.verify_budget_usd),
-        consistency, DriftLexicon("Denis"), config, clock,
+        consistency, DriftLexicon(owner()), owner(), config, clock,
     )
 
 
@@ -91,7 +92,7 @@ async def all_revisions(store, *trait_ids):
 async def test_the_worked_example_adopts_a_taste_at_half_strength(
     weekly, store, gateway, core, config, clock, consistency, topics
 ):
-    await CharacterSeeder(store, core, config, clock).seed()
+    await CharacterSeeder(store, core, owner(), config, clock).seed()
     consistency.items = await add_items(store, ["Item one.", "Item two."])
     await store.personality.append_appraisals([
         appraisal("A-1", clock.t - 8 * DAY, "C-1", 0.75, bearing()),
@@ -100,7 +101,7 @@ async def test_the_worked_example_adopts_a_taste_at_half_strength(
         appraisal("A-4", clock.t - 4 * DAY + 60, "C-2", 0.5, bearing(), salience=2),
         appraisal("A-5", clock.t, "C-3", 0.5, bearing(), salience=2),
     ])
-    [candidate_id] = await Accumulator(store, config, clock, topics).run()
+    [candidate_id] = await Accumulator(store, owner(), config, clock, topics).run()
     predictions = {"P1": "A", "P2": "A", "P3": "B", "P4": "A"}
     gateway.script("personality", reply(decision(candidate_id, "adopt", T07,
                                                  predictions=predictions)))
@@ -122,7 +123,7 @@ async def test_the_worked_example_adopts_a_taste_at_half_strength(
     [still] = await store.personality.traits(["candidate"])
     assert still.trait_id == candidate_id
     prompt = gateway.sessions[0].prompts[0]
-    assert "## Commitments" in prompt and "[A-1]" in prompt and "[P4] A: Item" in prompt
+    assert "## Commitments" in prompt and "[A-1]" in prompt and "Held-out pair [P4]" in prompt
     assert [(o["role"], o["max_budget_usd"]) for o in gateway.opens] == [
         ("personality", config.character.weekly_budget_usd),
         ("verifier", config.character.verify_budget_usd),
@@ -212,7 +213,7 @@ async def test_a_verify_failure_writes_a_revert(weekly, store, gateway, clock):
 async def test_a_character_change_escalates_to_opus(
     weekly, store, gateway, core, config, clock, escalations
 ):
-    await CharacterSeeder(store, core, config, clock).seed()
+    await CharacterSeeder(store, core, owner(), config, clock).seed()
     seed = (await store.personality.traits(["seed"]))[0].model_copy(update={"pressure": 4.5})
     await due(store, seed)
     gateway.script("personality", reply(decision(seed.trait_id, "strengthen")))
@@ -230,7 +231,7 @@ async def test_a_character_change_escalates_to_opus(
 async def test_a_merge_never_retires_a_seed(
     weekly, store, gateway, core, config, clock, escalations
 ):
-    await CharacterSeeder(store, core, config, clock).seed()
+    await CharacterSeeder(store, core, owner(), config, clock).seed()
     seed = (await store.personality.traits(["seed"]))[0].model_copy(update={"pressure": 4.5})
     await store.personality.upsert_traits(
         [trait("TR-T", "character", "I like hard questions.", clock.t)]

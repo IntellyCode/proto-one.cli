@@ -29,6 +29,8 @@ dependencies = [
     "scikit-learn==1.9.1",
     "librosa==1.0.0",
     "textual==8.2.8",
+    "scipy==1.18.1",
+    "sherpa-onnx>=2.0.1",
 ]
 
 [project.scripts]

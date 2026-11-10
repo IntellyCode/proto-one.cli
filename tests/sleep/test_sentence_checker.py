@@ -6,13 +6,14 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.sleep.sentence_verdict import SentenceVerdict
 from tests.fakes.fake_sdk_session import Fail
+from tests.fakes.owner import owner
 from tests.sleep.conftest import ROOT
 from tests.sleep.samples import reply
 
 
 @pytest.fixture
 def checker(gateway, tmp_path, config) -> SentenceCheck:
-    prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path, "Denis")
+    prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path, owner())
     return SentenceCheck(gateway, prompts, config.sleep.check_budget_usd)
 
 
@@ -47,8 +48,8 @@ async def test_prompt_numbers_items_after_rule_and_context(checker, gateway):
     )
     [prompt] = gateway.sessions[0].prompts
     assert prompt == (
-        "Rule: Be strict.\n\nContext:\nPage text.\n\n"
-        "Items:\n[0] Knight wrote in 1921.\n[1] Ellsberg used two urns."
+        "[Context]: Rule: Be strict.\n[Context]: Evidence:\nPage text.\n"
+        "[Memory]: [0] Knight wrote in 1921.\n[Memory]: [1] Ellsberg used two urns."
     )
     assert verdicts == [
         SentenceVerdict(index=0, supported=True, evidence="Knight"),
@@ -61,7 +62,7 @@ async def test_the_revision_rule_prompt_takes_items_and_context(checker, gateway
         {"index": 0, "supported": True, "evidence": "one assumption"},
     ]}))
     verdicts = await checker.check(
-        ["I like one idea.\n    cited appraisals:\n  [A-1] quote"],
+        ["I like one idea.\nCited appraisals:\n[A-1] quote"],
         "## Commitments\n2. I change my mind for evidence.",
         "",
         "J-1",
@@ -70,8 +71,8 @@ async def test_the_revision_rule_prompt_takes_items_and_context(checker, gateway
     [opened] = gateway.opens
     assert opened["system_prompt"] == (tmp_path / "prompts" / "personality_verify.md").absolute()
     assert gateway.sessions[0].prompts == [
-        "Context:\n## Commitments\n2. I change my mind for evidence.\n\n"
-        "Items:\n[0] I like one idea.\n    cited appraisals:\n  [A-1] quote"
+        "[Context]: Evidence:\n## Commitments\n2. I change my mind for evidence.\n"
+        "[Memory]: [0] I like one idea.\nCited appraisals:\n[A-1] quote"
     ]
     assert verdicts == [SentenceVerdict(index=0, supported=True, evidence="one assumption")]
 

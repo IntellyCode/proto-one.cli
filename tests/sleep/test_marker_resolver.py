@@ -6,6 +6,7 @@ from jarvis.contracts import Memory
 from jarvis.sleep.marker_resolution import MarkerResolution
 from jarvis.sleep.marker_resolver import UNCLEAR, UNCLEAR_TARGET, MarkerResolver
 from tests.contracts.samples import MEMORY
+from tests.fakes.owner import owner
 
 
 def memory(memory_id: str, kind: str, **fields: Any) -> Memory:
@@ -34,7 +35,7 @@ def resolution(note_ids: list[str], outcome: str, **fields: Any) -> MarkerResolu
 
 @pytest.fixture
 def resolver() -> MarkerResolver:
-    return MarkerResolver("Denis")
+    return MarkerResolver(owner())
 
 
 def test_marker_the_reply_leaves_out_becomes_unresolved(resolver):

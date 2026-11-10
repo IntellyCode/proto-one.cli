@@ -15,6 +15,7 @@ from jarvis.contracts import (
     FinalTranscript,
     NameHeard,
     PartialTranscript,
+    SpeechSegment,
     SpeechStarted,
     SpeechStopped,
     VadFrame,
@@ -35,7 +36,7 @@ SILENCE = np.zeros(BLOCK_SIZE, dtype=np.float32)
 class FakeMic:
     """`MicStream` whose `on_block` the test calls directly; `last` is the latest instance."""
 
-    def __init__(self, device: str | int | None, on_block):
+    def __init__(self, device: str | int | None, on_block, stream_factory):
         self.on_block = on_block
         FakeMic.last = self
 
@@ -179,10 +180,12 @@ async def setup(monkeypatch, config):
         Path("models"),
         bus,
         FakeMatcher(),
+        FakeMatcher(),
         lambda: False,
         lambda: gate.muted,
     )
-    await speech.start()
+    await speech.load()
+    speech.open()
     yield speech, events, gate
     await speech.stop()
 
@@ -220,7 +223,7 @@ async def test_a_partial_naming_the_owner_reopens_the_sentence(setup):
     speech, events, gate = setup
     mute(speech, gate, True)
     await Feeder()(*[tone(0.9)] * 40)
-    await hear("so I asked Jarvis", 101.4)
+    await hear("so I asked, Jarvis,", 101.4)
     queued = await events.drain()
     [heard] = of_type(queued, NameHeard)
     assert heard.hit.sentence_start_ts == pytest.approx(100.6)
@@ -262,18 +265,22 @@ async def test_half_duplex_drops_blocks_before_the_wake_path(setup):
     assert len(FakeTranscriber.last.began) == 1
 
 
-async def test_a_stopped_wake_segment_publishes_its_start_and_stop(setup):
+async def test_a_stopped_wake_segment_publishes_its_start_stop_and_segment(setup):
     speech, events, gate = setup
     mute(speech, gate, True)
     await Feeder()(tone(0.9), tone(0.9), SILENCE, SILENCE, SILENCE)
     await events.drain()
-    await hear("Jarvis", 100.5)
+    await hear("Jarvis?", 100.5)
     queued = await events.drain()
     [started] = of_type(queued, SpeechStarted)
     [stopped] = of_type(queued, SpeechStopped)
+    [segment] = of_type(queued, SpeechSegment)
     [heard] = of_type(queued, NameHeard)
     assert isinstance(started, SpeechStarted) and isinstance(stopped, SpeechStopped)
     assert (started.utterance_id, stopped.utterance_id) == (heard.utterance_id,) * 2
+    assert segment.utterance_id == heard.utterance_id
     assert started.onset_ts == pytest.approx(100.0)
     assert stopped.offset_ts == pytest.approx(100.0 + 2 * BLOCK_S)
+    assert segment.end_ts == stopped.offset_ts
+    assert len(segment.samples) == round((segment.end_ts - segment.start_ts) * SAMPLE_RATE)
     assert len(speech.recent_audio(8.0)) > 0

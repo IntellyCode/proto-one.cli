@@ -12,6 +12,7 @@ from jarvis.sdk.wiki_confinement_hook import WikiConfinementHook
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
+WORKER_ROLE: Role = "worker"
 
 
 class ClientFactory:
@@ -24,6 +25,11 @@ class ClientFactory:
     `strict_mcp_config=True` and `ENABLE_CLAUDEAI_MCP_SERVERS="false"` restrict each session's MCP
     servers to the in-process `jarvis` server given as `mcp`. The mind role, `responder`, thinks
     with display `summarized` whenever its thinking is on, so its thinking streams as text.
+
+    With `ClaudeConfig.permissions == "auto"`, the `worker` role opens with
+    `setting_sources=["project"]`, `permission_mode="auto"`, an empty `disallowed_tools` and the
+    four mutating built-ins added to `tools`, and an `env` without `CLAUDE_CODE_DISABLE_CLAUDE_MDS`
+    so the project's CLAUDE.md files load; every other role keeps the options above.
 
     Every session holds its transcript and prompt history in the memory of its CLI process only:
     the CLI runs with `--no-session-persistence`, the flag the TypeScript SDK sends for
@@ -81,12 +87,14 @@ class ClientFactory:
         for name, path in (("system_prompt", system_prompt), ("cwd", cwd)):
             if not path.is_absolute():
                 raise ValueError(f"{name} {path} is a relative path")
+        auto = self._config.permissions == "auto" and role == WORKER_ROLE
         env = {
-            "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
         }
+        if not auto:
+            env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
         if self._config.config_dir is not None:
             env["CLAUDE_CONFIG_DIR"] = str(self._config.config_dir)
         if not auto_compact:
@@ -125,13 +133,13 @@ class ClientFactory:
             effort=effort,
             system_prompt={"type": "file", "path": str(system_prompt)},
             cwd=cwd,
-            tools=list(tools),
+            tools=[*tools, *DISALLOWED_TOOLS] if auto else list(tools),
             allowed_tools=[*tools, *(f"mcp__jarvis__{name}" for name in mcp_tools)],
-            disallowed_tools=list(DISALLOWED_TOOLS),
+            disallowed_tools=[] if auto else list(DISALLOWED_TOOLS),
             mcp_servers={"jarvis": mcp} if mcp is not None else {},
             strict_mcp_config=True,
-            permission_mode="dontAsk",
-            setting_sources=[],
+            permission_mode="auto" if auto else "dontAsk",
+            setting_sources=["project"] if auto else [],
             env=env,
             extra_args={"no-session-persistence": None},
             hooks=hooks or None,

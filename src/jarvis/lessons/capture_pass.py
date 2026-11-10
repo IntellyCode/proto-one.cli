@@ -1,7 +1,10 @@
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Memory, TurnRecord, WorkerTaskRecord
+from jarvis.contracts import Memory, Person, TurnRecord, WorkerTaskRecord
 from jarvis.lessons.capture_result import CaptureResult
 from jarvis.memory import MemoryStore
+from jarvis.memory.person_store import OWNER
+from jarvis.memory.transcript_renderer import TranscriptRenderer
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
@@ -13,17 +16,22 @@ class CapturePass:
 
     The prompt lists every active candidate and principle with its id, then the notes the owner
     asked Jarvis to keep, then the transcript with turn ids and task markers, each assistant turn
-    followed by the ids of the listed rules injected into it. The system prompt is the rendered
+    followed by the ids of the listed rules injected into it. The transcript holds the owner's
+    turns and the assistant turns that answer the owner; a turn of no person is the owner's. The
+    system prompt is the rendered
     `lessons_capture.md`; the session cap is `lessons.capture_budget_usd`.
     """
 
-    def __init__(self, gateway: ClaudeGateway, store: MemoryStore, config: JarvisConfig):
+    def __init__(
+        self, gateway: ClaudeGateway, store: MemoryStore, owner: OwnerName, config: JarvisConfig
+    ):
         self._gateway = gateway
         self._store = store
         self._prompts = PromptLibrary(
-            config.paths.config_dir / "prompts", config.paths.data_dir / "run", config.owner.name
+            config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
         )
-        self._owner = config.owner.name
+        self._owner = owner
+        self._transcripts = TranscriptRenderer(owner)
         self._cwd = (config.paths.data_dir / "run" / "lessons").resolve()
         self._max_budget_usd = config.lessons.capture_budget_usd
 
@@ -48,9 +56,10 @@ class CapturePass:
             for memory in await self._store.memories.by_kind(["preference", "lesson"])
             if memory.attrs["stage"] != "observation"
         ]
+        persons = await self._store.persons.persons()
         text, result = await self._gateway.ask_once(
             "lessons",
-            self._prompt(turns, tasks, rules, notes),
+            self._prompt(turns, tasks, rules, notes, persons),
             self._prompts.file("lessons_capture"),
             self._cwd,
             self._max_budget_usd,
@@ -65,6 +74,7 @@ class CapturePass:
         tasks: list[WorkerTaskRecord],
         rules: list[Memory],
         notes: list[Memory],
+        persons: list[Person],
     ) -> str:
         rule_lines = [
             f"[{rule.id}] {rule.attrs['stage']} {rule.kind}, about {rule.attrs['about']}, "
@@ -74,12 +84,17 @@ class CapturePass:
         rule_ids = {rule.id for rule in rules}
         transcript = []
         for turn in turns:
-            transcript.append(self._store.transcripts.render([turn], tasks))
+            if (turn.addressee_id if turn.speaker == "assistant" else turn.person_id) not in (
+                None,
+                OWNER,
+            ):
+                continue
+            transcript.append(self._transcripts.render([turn], tasks, persons=persons))
             injected = [memory_id for memory_id in turn.injected_ids if memory_id in rule_ids]
             if turn.speaker == "assistant" and injected:
                 transcript.append(f"    rules in context: {', '.join(injected)}")
         return (
             "Active rules:\n" + ("\n".join(rule_lines) or "none") + "\n\n"
-            f"Notes {self._owner} asked Jarvis to keep:\n{self._store.transcripts.notes(notes)}"
+            f"Notes {self._owner.label} asked Jarvis to keep:\n{self._transcripts.notes(notes)}"
             "\n\nTranscript:\n" + "\n".join(transcript)
         )

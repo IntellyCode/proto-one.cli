@@ -1,11 +1,13 @@
 from pathlib import Path
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Token
+from jarvis.contracts import Heard, PartialTranscript, Token
 from jarvis.turns.eot_verdict import EotVerdict
+from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
-from tests.turns.fakes import RecordingBus, tokens
+from tests.fakes.owner import owner
+from tests.turns.fakes import FakePeople, RecordingBus, spoken, tokens, words
 
 TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
 NOW = 1_000_000.0
@@ -49,7 +51,7 @@ class Judge:
             mode="confident" if self.action == "commit" else None,
             p_end=0.5,
             required_ms=600.0,
-            hold_reason="filler" if self.action == "hold" else None,
+            hold_reason="low_p_end" if self.action == "hold" else None,
         )
 
 
@@ -58,18 +60,120 @@ class Commits:
 
     def __init__(self):
         self.commits: list[tuple[str, float]] = []
-        self.heard: list[str] = []
+        self.heard: list[Heard] = []
 
-    async def commit(self, mode: str, now: float, heard: str):
+    async def commit(self, mode: str, now: float, heard: Heard):
         """Records the commit."""
         self.commits.append((mode, now))
         self.heard.append(heard)
 
 
+class Voice:
+    """Voice recording the words of each draft and each discard."""
+
+    def __init__(self):
+        self.drafts: list[str] = []
+        self.discards = 0
+
+    def draft(self, heard: Heard):
+        """Records the words of `heard`."""
+        self.drafts.append(spoken(heard))
+
+    def discard_draft(self):
+        """Counts the call."""
+        self.discards += 1
+
+
+def hear(utterance: UtteranceTracker, raw: list[Token], text: str):
+    """Gives `utterance` the partial of `raw` tokens corrected to `text`."""
+    partial = PartialTranscript(
+        ts=NOW, utterance_id="U-1", text=text, words=words(text, NOW), tokens=raw
+    )
+    utterance.heard(partial)
+
+
+def runs() -> SpeakerRuns:
+    return SpeakerRuns(FakePeople(), owner())
+
+
 def tracker() -> tuple[UtteranceTracker, TurnStateMachine, Pause, Judge, Commits]:
     machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
     pause, judge, commits = Pause(), Judge(), Commits()
-    return UtteranceTracker(TURNS, machine, pause, judge, commits), machine, pause, judge, commits
+    utterance = UtteranceTracker(TURNS, machine, pause, judge, commits, Voice(), runs())
+    return utterance, machine, pause, judge, commits
+
+
+def drafting() -> tuple[UtteranceTracker, TurnStateMachine, Voice]:
+    machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
+    voice = Voice()
+    utterance = UtteranceTracker(TURNS, machine, Pause(), Judge(), Commits(), voice, runs())
+    utterance.begin(NOW)
+    machine.enter("user_speaking", NOW)
+    return utterance, machine, voice
+
+
+def test_the_pause_onset_drafts_the_first_line_from_the_corrected_text():
+    utterance, _, voice = drafting()
+    hear(utterance,tokens("what did Jilbo write", NOW), "what did Gilboa write")
+    assert voice.drafts == []
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    assert voice.drafts == ["what did Gilboa write"]
+
+
+def test_changed_words_in_the_pause_draft_again_and_unchanged_words_keep_the_draft():
+    utterance, _, voice = drafting()
+    hear(utterance,tokens("what did", NOW), "what did")
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    hear(utterance,tokens("what did", NOW), "what did")
+    hear(utterance,tokens("what did Gilboa write", NOW), "what did Gilboa write")
+    assert voice.drafts == ["what did", "what did Gilboa write"]
+
+
+def test_a_pause_without_words_waits_for_the_first_partial_to_draft():
+    utterance, _, voice = drafting()
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    assert voice.drafts == []
+    hear(utterance,tokens("hello", NOW), "hello")
+    assert voice.drafts == ["hello"]
+
+
+async def test_a_resume_discards_the_draft_and_the_next_pause_drafts_anew():
+    utterance, _, voice = drafting()
+    hear(utterance,tokens("what did", NOW), "what did")
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    await utterance.speech_started(NOW + 1.5, NOW + 1.5)
+    assert voice.discards == 1
+    hear(utterance,tokens("what did", NOW), "what did")
+    utterance.stopped(NOW + 2)
+    utterance.open_pause(NOW + 2.3)
+    assert voice.drafts == ["what did", "what did"]
+
+
+async def test_a_partial_revised_after_the_commit_starts_no_draft():
+    machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
+    judge, voice = Judge(), Voice()
+    commits = Commits()
+
+    class Answering(Commits):
+        async def commit(self, mode: str, now: float, heard: Heard):
+            machine.enter("answer_speaking", now)
+            await commits.commit(mode, now, heard)
+
+    utterance = UtteranceTracker(TURNS, machine, Pause(), judge, Answering(), voice, runs())
+    utterance.begin(NOW)
+    machine.enter("user_speaking", NOW)
+    hear(utterance, tokens("German, you there?", NOW), "German, you there?")
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    judge.action = "commit"
+    await utterance.decide(NOW + 2)
+    hear(utterance, tokens("Jeremy? You there? Really good.", NOW), "Jeremy? You there?")
+    assert voice.drafts == ["German, you there?"]
+    assert [spoken(heard) for heard in commits.heard] == ["German, you there?"]
 
 
 def test_a_pause_opens_silence_enter_ms_after_the_vad_stop():
@@ -94,7 +198,7 @@ def test_a_vad_stop_outside_user_speaking_is_ignored():
 
 async def test_speech_from_idle_begins_an_utterance():
     utterance, machine, pause, judge, _ = tracker()
-    utterance.heard(tokens("old words", NOW), "old words")
+    hear(utterance,tokens("old words", NOW), "old words")
     await utterance.speech_started(NOW + 1, NOW + 1)
     machine.enter("user_paused", NOW + 2)
     await utterance.decide(NOW + 2)
@@ -122,26 +226,36 @@ async def test_decide_passes_the_utterance_and_commits():
     utterance, machine, _, judge, commits = tracker()
     heard = tokens("what is the plan", NOW + 1)
     utterance.begin(NOW)
-    utterance.heard(heard, "what is the plan")
+    hear(utterance,heard, "what is the plan")
     machine.enter("user_paused", NOW + 1.2)
     await utterance.decide(NOW + 1.3)
     judge.action = "commit"
     await utterance.decide(NOW + 1.4)
     assert judge.calls[0] == (NOW + 1.3, "user_paused", heard, NOW)
     assert commits.commits == [("confident", NOW + 1.4)]
-    assert commits.heard == ["what is the plan"]
+    assert [spoken(heard) for heard in commits.heard] == ["what is the plan"]
 
 
 async def test_a_commit_carries_the_corrected_text_beside_the_raw_tokens():
     utterance, machine, _, judge, commits = tracker()
     raw = tokens("what did Jilbo write", NOW + 1)
     utterance.begin(NOW)
-    utterance.heard(raw, "what did Gilboa write")
+    hear(utterance,raw, "what did Gilboa write")
     machine.enter("user_paused", NOW + 1.2)
     judge.action = "commit"
     await utterance.decide(NOW + 1.3)
     assert judge.calls[0][2] == raw
-    assert commits.heard == ["what did Gilboa write"]
+    assert [spoken(heard) for heard in commits.heard] == ["what did Gilboa write"]
+
+
+async def test_a_commit_without_a_partial_is_an_empty_run_of_the_owner():
+    utterance, machine, _, judge, commits = tracker()
+    utterance.begin(NOW)
+    machine.enter("user_paused", NOW + 1.2)
+    judge.action = "commit"
+    await utterance.decide(NOW + 1.3)
+    (run,) = commits.heard[0].runs
+    assert (run.person_id, run.text) == ("owner", "")
 
 
 async def test_a_hold_enters_user_thinking_only_from_user_paused():

@@ -12,11 +12,15 @@ from jarvis.contracts import (
     FaceFrame,
     FinalTranscript,
     Gaze,
+    Heard,
+    HeardRun,
     HumanState,
     Lane,
     PauseRecord,
+    Person,
     PlaybackCut,
     ProposalResolved,
+    SpeakerLabel,
     SpeechProposal,
     SpokenClause,
     SpokenResult,
@@ -28,6 +32,75 @@ from jarvis.contracts import (
 from jarvis.turns.turn_features import TurnFeatures
 
 WORD_S = 0.1
+
+
+class FakePeople:
+    """People whose labels and roster are set by the test; `introduce` and `forget` record.
+
+    `correct_speaker` answers from the roster's names.
+    """
+
+    def __init__(self, roster: list[Person] | None = None):
+        self.roster = roster or []
+        self.by_utterance: dict[str, list[SpeakerLabel]] = {}
+        self.introduced: list[tuple[str, str]] = []
+        self.forgotten: list[str] = []
+
+    async def introduce(self, label: str, name: str) -> Person:
+        """Records the call and returns the named person."""
+        self.introduced.append((label, name))
+        return Person(
+            person_id="PN-1", name=name, guest_number=1, created_ts=0.0, last_spoken_ts=None
+        )
+
+    async def forget_person(self, name: str) -> bool:
+        """Records the call and returns whether `name` is in the roster."""
+        self.forgotten.append(name)
+        return any(person.name == name for person in self.roster)
+
+    async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None:
+        """Returns 1 when `said_by` is in the roster, else None."""
+        return 1 if any(person.name == said_by for person in self.roster) else None
+
+    def labels(self, utterance_id: str) -> list[SpeakerLabel]:
+        """Returns the labels set for `utterance_id`."""
+        return list(self.by_utterance.get(utterance_id, []))
+
+
+def heard(text: str, display: str = "Denis", person_id: str | None = "owner") -> Heard:
+    """Returns `text` as one run of `display`."""
+    return Heard(
+        runs=[
+            HeardRun(
+                person_id=person_id,
+                display=display,
+                band="known",
+                text=text,
+                start_ts=0.0,
+                end_ts=0.0,
+            )
+        ]
+    )
+
+
+def spoken(heard: Heard) -> str:
+    """Returns the words of every run of `heard`."""
+    return " ".join(run.text for run in heard.runs)
+
+
+def label(
+    display: str, start_ts: float, end_ts: float, person_id: str | None = "owner", band="known"
+) -> SpeakerLabel:
+    """Returns the label of a segment of `display` from `start_ts` to `end_ts`."""
+    return SpeakerLabel(
+        segment_id=f"SG-{start_ts}",
+        start_ts=start_ts,
+        end_ts=end_ts,
+        person_id=person_id,
+        display=display,
+        band=band,
+        score=0.8,
+    )
 
 
 async def settle():
@@ -253,12 +326,18 @@ class EchoVoice:
 
     connection_trouble = False
 
-    async def opening(self, heard: str) -> str:
+    async def opening(self, heard: Heard) -> str:
         """Returns an empty opening line."""
         return ""
 
+    def draft(self, heard: Heard):
+        """Drafts nothing."""
+
+    def discard_draft(self):
+        """Discards nothing."""
+
     async def speak(
-        self, opener: str | None, heard: str, mind_events: AsyncIterator[AnswerUnit]
+        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[AnswerUnit]
     ) -> AsyncIterator[SpokenClause]:
         """Yields the opening line then one clause per answer unit."""
         if opener:
@@ -338,16 +417,16 @@ class FakeVoice:
         self.calls: list[tuple[str | None, str]] = []
         self.opened: list[str] = []
 
-    async def opening(self, heard: str) -> str:
+    async def opening(self, heard: Heard) -> str:
         """Records the heard words and returns the configured opening line."""
-        self.opened.append(heard)
+        self.opened.append(spoken(heard))
         return self.opening_text
 
     async def speak(
-        self, opener: str | None, heard: str, mind_events: AsyncIterator[AnswerUnit]
+        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[AnswerUnit]
     ) -> AsyncIterator[SpokenClause]:
-        """Records the call and yields the opening line then one clause per answer unit."""
-        self.calls.append((opener, heard))
+        """Records the opener and the heard words and yields the opening line then the answer."""
+        self.calls.append((opener, spoken(heard)))
         if opener:
             yield SpokenClause(text=opener, lane="bridge", opener=True)
         async for event in mind_events:
@@ -551,8 +630,7 @@ def tokens(text: str, end_ts: float, punctuation_lag_s: float = 0.0) -> list[Tok
 def features(**overrides: object) -> TurnFeatures:
     """Returns pause features of a plain six-word statement, with `overrides` applied."""
     values = {
-        "last_token_class": "other",
-        "wh_or_aux_question": False,
+        "closing_mark": None,
         "n_words": 6,
         "utterance_s": 1.5,
         "short_utterance": False,
@@ -574,7 +652,7 @@ def pause(
     pause_id: str = "P-1",
     **overrides: object,
 ) -> PauseRecord:
-    """Returns an `eot-2` pause record whose first tick carries `features(**overrides)`.
+    """Returns an `eot-3` pause record whose first tick carries `features(**overrides)`.
 
     A resumed or false-commit pause ends `resume_ms` after its start; an end ends at 600 ms.
     """
@@ -599,6 +677,6 @@ def pause(
         end_of_turn_mode=None if outcome == "user_resumed" else "confident",
         ticks=[tick],
         outcome=outcome,
-        rule_version="eot-2",
+        rule_version="eot-3",
         censored=censored,
     )

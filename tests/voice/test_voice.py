@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -6,16 +7,18 @@ import pytest
 from loguru import logger
 
 from jarvis.config.voice_config import VoiceConfig
-from jarvis.contracts import AnswerUnit, ThinkingParagraph, VoicePort
+from jarvis.contracts import AnswerUnit, Heard, ThinkingParagraph, VoicePort
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.voice import Voice
-from jarvis.voice.aside_validator import AsideValidator
 from jarvis.voice.voice import _missing
 from tests.brain.fakes import same_shape
 from tests.fakes import FakeClaudeGateway
-from tests.fakes.fake_sdk_session import Fail
+from tests.fakes.fake_sdk_session import Fail, Hold
+from tests.fakes.owner import owner
+from tests.turns.fakes import heard
+from tests.voice.fakes import READER
 
 CONFIG = VoiceConfig(
     effort="low",
@@ -35,7 +38,6 @@ CONFIG = VoiceConfig(
     max_asides=3,
     excerpt_chars=2500,
     min_words=2,
-    max_words=12,
     carry_verbatim=128000,
     handover_at=500000,
     force_at=800000,
@@ -47,7 +49,8 @@ RESULT = RunResult(
 )
 STYLE = "- I say actually when I change course."
 BASE_PROMPT = "You are Jarvis's voice.\n"
-HEARD = "What did Ellsberg show?"
+TEXT = "What did Ellsberg show?"
+HEARD = heard(TEXT)
 OPENING = "Right, the two urns."
 OPENER = "Right, the urns."
 OPUS = "The urn holds more than the lottery, by a wide margin."
@@ -96,19 +99,19 @@ def make_voice(
     return Voice(
         gateway,
         config,
-        AsideValidator(config.min_words, config.max_words, "Denis"),
+        READER,
         style,
         lambda: False,
         prompt,
         tmp_path / "voice",
-        "Denis",
+        owner(),
         Summarizer(),
         sleep=sleep,
     )
 
 
 def test_voice_satisfies_voice_port():
-    assert same_shape(Voice, VoicePort, ["opening", "speak"])
+    assert same_shape(Voice, VoicePort, ["opening", "draft", "discard_draft", "speak"])
 
 
 async def test_the_opener_is_clause_zero_and_the_answer_is_the_voice_words(tmp_path):
@@ -126,11 +129,25 @@ async def test_the_opener_is_clause_zero_and_the_answer_is_the_voice_words(tmp_p
         (False, "answer", WORDED),
     ]
     prompt = gateway.sessions[0].prompts[0]
-    assert prompt.startswith(f"[voice] {STYLE}\n")
-    assert '[heard] Denis said: "What did Ellsberg show?"' in prompt
-    assert "[mind] Word this complete sentence of the answer" in prompt
+    assert prompt.startswith(f"[Style]: {STYLE}\n")
+    assert "[Person: Denis]: What did Ellsberg show?" in prompt
+    assert "[Intent]: Word this complete sentence of the answer" in prompt
+    assert "already said to Denis this turn" in prompt
     assert OPUS in prompt
     assert WORDED not in prompt
+
+
+async def test_the_answer_prompt_has_one_line_per_speaker_and_addresses_the_last(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=WORDED), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    two = Heard(runs=[*heard("Meet Angela.").runs, *heard(TEXT, "Angela", "PN-A").runs])
+    [clause async for clause in voice.speak(None, two, events([AnswerUnit(text=OPUS)]))]
+    await voice.close()
+    prompt = gateway.sessions[0].prompts[0]
+    assert f"[Person: Denis]: Meet Angela.\n[Person: Angela]: {TEXT}\n" in prompt
+    assert "already said to Angela this turn" in prompt
 
 
 async def test_the_session_prompt_carries_the_style(tmp_path):
@@ -177,10 +194,10 @@ async def test_the_opening_line_is_worded_from_the_heard_words_alone(tmp_path):
         (False, "answer", WORDED),
     ]
     opening = gateway.sessions[0].prompts[0]
-    assert opening.startswith(f"[voice] {STYLE}\n")
-    assert f'[heard] Denis said: "{HEARD}"' in opening
-    assert "[opening]" in opening
-    assert "[mind]" not in opening and "[thinking]" not in opening
+    assert opening.startswith(f"[Style]: {STYLE}\n")
+    assert f"[Person: Denis]: {TEXT}" in opening
+    assert "[Intent]: Say the turn's first line" in opening
+    assert "[Thinking]" not in opening and "[Said aloud]" not in opening
     assert OPUS not in opening
 
 
@@ -205,7 +222,7 @@ async def test_an_answer_with_no_thinking_speaks_the_opening_then_the_answer(tmp
     ]
     prompts = gateway.sessions[0].prompts
     assert len(prompts) == 2
-    assert all("[thinking]" not in prompt for prompt in prompts)
+    assert all("[Thinking]" not in prompt for prompt in prompts)
     assert not voice.connection_trouble
 
 
@@ -240,7 +257,7 @@ async def test_thinking_speaks_an_aside_before_the_answer(tmp_path):
     assert clauses[1].text == f"{ASIDE}."
     assert clauses[1].lane == "answer"
     aside_prompt, answer_prompt = gateway.sessions[0].prompts
-    assert "[thinking]" in aside_prompt and "kink at zero holding" in aside_prompt
+    assert "[Thinking]" in aside_prompt and "kink at zero holding" in aside_prompt
 
 
 async def test_without_an_opener_the_thinking_phrase_is_the_first_sound(tmp_path):
@@ -545,7 +562,7 @@ async def test_a_mid_sentence_name_is_kept_and_a_dropped_one_is_asked_again(tmp_
     await voice.close()
     assert clauses[-1].text == kept
     retry = gateway.sessions[0].prompts[1]
-    assert "[missing]" in retry
+    assert "The previous wording dropped or changed these" in retry
     assert "Ellsberg (name)" in retry
 
 
@@ -566,7 +583,7 @@ async def test_a_dropped_negation_is_asked_again_with_the_missing_word(tmp_path)
     await voice.close()
     assert clauses[-1].text == kept
     retry = gateway.sessions[0].prompts[1]
-    assert "[missing]" in retry
+    assert "The previous wording dropped or changed these" in retry
     assert "not (negation)" in retry
 
 
@@ -676,3 +693,277 @@ async def test_a_nothing_reply_leaves_the_sentence_unsaid_without_a_retry(tmp_pa
     await voice.close()
     assert [clause.text for clause in clauses] == [OPENER]
     assert len(gateway.sessions[0].prompts) == 1
+
+
+def test_first_person_words_are_not_names():
+    unit = "Sure, I'll stop listening."
+    spoken = "Muted. Say my name when you need me, Denis."
+    assert _missing(unit, spoken, frozenset({"Denis"})) == []
+    assert _missing("Yes, I'm sure, and I've checked.", "Yes, I'd say so.") == []
+
+
+async def test_an_empty_second_wording_speaks_the_first(tmp_path):
+    unit = "The result does not explain the gap."
+    first = "The result explains the gap."
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "voice", [TextDelta(text=first), RESULT], [TextDelta(text="<|nothing|>"), RESULT]
+    )
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    clauses = [
+        clause
+        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
+    ]
+    await voice.close()
+    assert clauses[-1].text == first
+
+
+async def test_a_nothing_answer_from_the_mind_stays_unsaid_without_a_query(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice")
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    mind = events([AnswerUnit(text="<|nothing|>")])
+    clauses = [clause async for clause in voice.speak(None, HEARD, mind)]
+    await voice.close()
+    assert clauses == []
+    assert gateway.sessions[0].prompts == []
+
+
+DRAFT ="So, the urns against the lottery."
+
+
+async def spin(condition, limit: int = 1000):
+    """Yields to the loop until `condition` holds, within `limit` turns."""
+    for _ in range(limit):
+        if condition():
+            return
+        await asyncio.sleep(0)
+
+
+def history(voice: Voice) -> list[str]:
+    """Returns the lines of the voice session's history."""
+    return list(voice._session._handover.lines)
+
+
+async def test_a_covered_draft_plays_first_and_joins_the_history_once_taken(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=DRAFT), RESULT], [TextDelta(text=WORDED), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    voice.draft(HEARD)
+    line = await voice.opening(HEARD)
+    stream = voice.speak(line, HEARD, events([AnswerUnit(text=OPUS)]))
+    first = await anext(stream)
+    before = history(voice)
+    rest = [clause async for clause in stream]
+    await voice.close()
+    assert line == DRAFT
+    assert (first.opener, first.lane, first.text) == (True, "bridge", DRAFT)
+    assert [clause.text for clause in rest] == [WORDED]
+    assert f"[Said aloud]: {DRAFT}" not in before
+    assert f"[Said aloud]: {DRAFT}" in history(voice)
+    draft_prompt, answer = gateway.sessions[0].prompts
+    assert f"[Person: Denis]: {TEXT}" in draft_prompt
+    assert "[Unspoken]" not in answer
+    assert "[Intent]: Word this complete sentence" in answer
+    assert len(gateway.opens) == 1
+
+
+async def test_an_uncovered_draft_gives_way_to_a_fresh_opening(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=DRAFT), RESULT], [TextDelta(text=OPENING), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    voice.draft(heard("What did"))
+    await spin(lambda: voice._drafter._draft.done())
+    line = await voice.opening(HEARD)
+    clauses = [clause async for clause in voice.speak(line, HEARD, events([]))]
+    await voice.close()
+    assert line == OPENING
+    assert [clause.text for clause in clauses] == [OPENING]
+    _, opening = gateway.sessions[0].prompts
+    assert opening.startswith(f"[Unspoken]: {DRAFT}\n")
+    assert f"[Person: Denis]: {TEXT}" in opening
+    assert f"[Said aloud]: {DRAFT}" not in history(voice)
+
+
+async def test_a_discarded_draft_reaches_the_next_query_once_as_an_unspoken_line(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "voice",
+        [TextDelta(text=DRAFT), RESULT],
+        [TextDelta(text=OPENING), RESULT],
+        [TextDelta(text=WORDED), RESULT],
+    )
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    voice.draft(HEARD)
+    await spin(lambda: voice._drafter._draft.done())
+    voice.discard_draft()
+    line = await voice.opening(HEARD)
+    clauses = [
+        clause async for clause in voice.speak(line, HEARD, events([AnswerUnit(text=OPUS)]))
+    ]
+    await voice.close()
+    _, opening, answer = gateway.sessions[0].prompts
+    assert [clause.text for clause in clauses] == [OPENING, WORDED]
+    assert opening.startswith(f"[Unspoken]: {DRAFT}\n")
+    assert "[Unspoken]" not in answer
+    assert f"[Said aloud]: {DRAFT}" not in history(voice)
+    assert f"[Unspoken]: {DRAFT}" in history(voice)
+
+
+async def test_a_draft_holding_the_nothing_token_among_reasoning_leaves_the_opening_unsaid(
+    tmp_path,
+):
+    reasoning = (
+        'Denis is saying "Jeremy? You there?" He\'s addressing someone named Jeremy, not me, '
+        "so this isn't meant for Jarvis. <|nothing|>."
+    )
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=reasoning), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    voice.draft(heard("Jeremy? You there?"))
+    line = await voice.opening(heard("Jeremy? You there?"))
+    await voice.close()
+    assert line == ""
+
+
+async def test_a_good_draft_falling_short_of_the_committed_words_gives_a_fresh_opening(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "voice",
+        [TextDelta(text="Yes, I'm here, Denis."), RESULT],
+        [TextDelta(text=OPENING), RESULT],
+    )
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    voice.draft(heard("German, you there?"))
+    await spin(lambda: voice._drafter._draft.done())
+    line = await voice.opening(heard("Jarvis, you there?"))
+    await voice.close()
+    assert line == OPENING
+    assert "[Person: Denis]: Jarvis, you there?" in gateway.sessions[0].prompts[1]
+    assert gateway.sessions[0].prompts[1].startswith("[Unspoken]: Yes, I'm here, Denis.\n")
+
+
+async def test_a_nothing_draft_leaves_the_opening_unsaid_and_the_answer_runs(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "voice", [TextDelta(text="<|nothing|>"), RESULT], [TextDelta(text=WORDED), RESULT]
+    )
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    voice.draft(HEARD)
+    line = await voice.opening(HEARD)
+    clauses = [
+        clause
+        async for clause in voice.speak(line or None, HEARD, events([AnswerUnit(text=OPUS)]))
+    ]
+    await voice.close()
+    assert line == ""
+    assert [(clause.opener, clause.text) for clause in clauses] == [(False, WORDED)]
+    assert len(gateway.sessions[0].prompts) == 2
+
+
+async def test_a_draft_carries_the_lines_of_the_latest_turn(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=WORDED), RESULT], [Hold(interval_s=0)])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    [clause async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=OPUS)]))]
+    voice.draft(heard("And the second urn?"))
+    await spin(lambda: len(gateway.sessions[0].prompts) == 2)
+    await voice.close()
+    prompt = gateway.sessions[0].prompts[1]
+    assert f"[Said aloud]: {OPENER}\n[Said aloud]: {WORDED}\n" in prompt
+    assert prompt.endswith(
+        "[Intent]: Say the turn's first line: a short line that takes up what you just heard."
+    )
+
+
+async def test_the_name_of_the_person_answered_is_added_without_a_second_wording(tmp_path):
+    unit = "Two that I've actually met: you, and Maya, your sister."
+    worded = "Two that I've actually met, Denis: you, and Maya, your sister."
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=worded), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    clauses = [
+        clause
+        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
+    ]
+    await voice.close()
+    assert clauses[-1].text == worded
+    assert len(gateway.sessions[0].prompts) == 1
+
+
+def test_an_added_name_outside_the_speech_lines_is_a_mismatch():
+    assert _missing("It holds.", "It holds, Marcus.") == ["Marcus (added name)"]
+    assert _missing("It holds.", "It holds, Marcus.", frozenset({"Marcus"})) == []
+    assert _missing("It holds Maya.", "It holds.", frozenset({"Maya"})) == ["Maya (name)"]
+
+
+async def test_one_summary_line_closes_each_voice_turn(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=WORDED), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    lines = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    async for _ in voice.speak(
+        OPENER, HEARD, events([AnswerUnit(text=OPUS), AnswerUnit(text="<|nothing|>")])
+    ):
+        pass
+    logger.remove(sink)
+    await voice.close()
+    summary = [line for line in lines if line.startswith("Voice turn:")]
+    assert len(summary) == 1
+    assert re.fullmatch(
+        r"Voice turn: commit \S* first_sound \d+\.\d\ds first_answer \d+\.\d\ds "
+        r"asides 0 unsaid 1",
+        summary[0],
+    )
+    assert f"Mind sentence: {OPUS!r}" in lines
+    assert f"Voice reply: {WORDED!r}" in lines
+    assert "Voice reply: <|nothing|>" in lines
+
+
+async def test_each_mind_sentence_is_worded_while_the_earlier_clause_plays(tmp_path):
+    query_s, play_s = 0.2, 0.5
+    gateway = FakeClaudeGateway()
+    gateway.script("voice")
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    started: list[float] = []
+    running = 0
+    overlap = 0
+
+    async def word(prompt: str, draft: bool = False) -> str:
+        nonlocal running, overlap
+        running += 1
+        overlap = max(overlap, running)
+        started.append(asyncio.get_running_loop().time())
+        await asyncio.sleep(query_s)
+        running -= 1
+        return "First clause." if "First unit." in prompt else "Second clause."
+
+    voice._session.word = word
+    loop = asyncio.get_running_loop()
+    begin = loop.time()
+    mind = delayed([AnswerUnit(text="First unit."), 0.05, AnswerUnit(text="Second unit.")])
+    ready: list[tuple[str, float]] = []
+    play_end = 0.0
+    async for clause in voice.speak(None, HEARD, mind):
+        ready.append((clause.text, loop.time() - begin))
+        await asyncio.sleep(play_s)
+        play_end = loop.time() - begin
+    await voice.close()
+    assert [text for text, _ in ready] == ["First clause.", "Second clause."]
+    assert overlap == 1
+    assert started[1] - begin < query_s + 0.1
+    gap = ready[1][1] - play_end
+    assert gap < 0.1

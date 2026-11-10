@@ -11,6 +11,7 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeRunSink
+from tests.fakes.owner import owner
 from tests.sdk.fakes import MemoryUsageStore
 
 RESULT = ResultMessage(
@@ -83,7 +84,7 @@ def build(config: JarvisConfig, tmp_path: Path) -> ClaudeGateway:
         EventBus(asyncio.get_running_loop()),
         config.usage,
         MemoryUsageStore(),
-        "Denis",
+        owner(),
         tmp_path / "probe.md",
         tmp_path / "probe",
     )

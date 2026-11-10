@@ -27,7 +27,7 @@ class AsideGate:
     def take(self, first: bool = False) -> str | None:
         """Returns the excerpt to phrase and marks it requested, or None when none is due.
 
-        `first` takes the thinking that has arrived once it holds the validator's minimum words,
+        `first` takes the thinking that has arrived once it holds `min_words` words,
         without a sentence boundary or the `excerpt_words` minimum; later takes read whole
         sentences of at least `excerpt_words` words.
         """

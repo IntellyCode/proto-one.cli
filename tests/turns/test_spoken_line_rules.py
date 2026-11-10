@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.parametrize(
     "module",
     [
-        "jarvis.voice.aside_validator",
+        "jarvis.turns.spoken_line_rules",
         "jarvis.app",
         "jarvis.voice",
     ],

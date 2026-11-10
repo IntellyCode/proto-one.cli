@@ -5,12 +5,13 @@ from jarvis.character.concern_list import ConcernList
 from jarvis.character.consistency_check import ConsistencyCheck
 from jarvis.character.taste_duel import TasteDuel
 from tests.character.samples import add_items, duel_choices, reply
+from tests.fakes.owner import owner
 
 TEXTS = [f"Item {n}: an argument about ambiguity number {n}." for n in range(8)]
 
 
 def check(store, gateway, prompts, core, config, clock, seed: int) -> ConsistencyCheck:
-    concerns = ConcernList(core, store.personality, config.owner.name)
+    concerns = ConcernList(core, store.personality, owner())
     duel = TasteDuel(store, gateway, prompts, concerns, config, random.Random(seed), clock)
     return ConsistencyCheck(duel, store.kv, random.Random(seed))
 

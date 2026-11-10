@@ -12,6 +12,7 @@ from jarvis.config.character_config import CharacterConfig
 from jarvis.contracts import PersonalityVersion, Trait, TraitRevision
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 
 LIVE_STAGES = ("seed", "active", "fading")
 EXPORTED_STAGES = ["seed", "active", "fading", "retired"]
@@ -37,11 +38,13 @@ class TraitExport:
     origin `denis_edit`, in one new active personality version. The run then writes the file anew.
     """
 
-    def __init__(self, store: MemoryStore, config: JarvisConfig, now: Callable[[], float]):
+    def __init__(
+        self, store: MemoryStore, owner: OwnerName, config: JarvisConfig, now: Callable[[], float]
+    ):
         self._store = store
         self._path = config.paths.data_dir / "personality" / "traits.md"
         self._config = config.character
-        self._owner = config.owner.name
+        self._owner = owner
         self._now = now
 
     async def run(self) -> list[TraitRevision]:
@@ -90,7 +93,7 @@ class TraitExport:
                     author="denis",
                     model=None,
                     effort=None,
-                    reason=f"{self._owner} edited this trait in traits.md.",
+                    reason=f"{self._owner.label} edited this trait in traits.md.",
                     old_text=trait.text,
                     new_text=edited.text,
                     old_strength=trait.strength,
@@ -115,7 +118,9 @@ class TraitExport:
                         version_id=version_id,
                         ts=now,
                         trait_hash=self.trait_hash(list(traits.values())),
-                        block_text=self.block(list(traits.values()), self._config, self._owner),
+                        block_text=self.block(
+                            list(traits.values()), self._config, self._owner.label
+                        ),
                         rev_ids=[revision.rev_id for revision in revisions],
                         probe_scores={"gate": "owner"},
                         status="active",
@@ -165,8 +170,8 @@ class TraitExport:
     def _render(self, traits: list[Trait], counts: dict[str, int], now: float) -> str:
         lines = [
             f"# Traits of Jarvis, exported {datetime.fromtimestamp(now):%Y-%m-%d %H:%M}.",
-            f"# Edit a line's stage, strength or text; Jarvis reads it back as {self._owner}'s "
-            "edit and keeps it.",
+            "# Edit a line's stage, strength or text; Jarvis reads it back as "
+            f"{self._owner.label}'s edit and keeps it.",
             "# id | family | stage | strength | history | text",
         ]
         for trait in sorted(traits, key=lambda trait: (trait.family, trait.first_ts)):

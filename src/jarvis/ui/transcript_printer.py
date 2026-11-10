@@ -1,29 +1,45 @@
+import math
+
 from jarvis.contracts import (
     Correction,
     Event,
     HeartbeatTicked,
     MaintenanceFinished,
+    SpeakerLabelled,
+    TurnRecord,
     TurnRecorded,
     WorkerEvent,
 )
 
 PARTIAL_PREFIX = "  ... "
+USER_LABEL = "You"
+ASSISTANT_LABEL = "Jarvis"
+ROWS = 3
 
 
 class TranscriptPrinter:
     """Formats bus events, spoken text and the live partial as terminal lines.
 
-    Voice turns print with their speaker, each corrected span in the `corrected` class; text
-    turns print as typed and as written by the text speech output. A finished worker task prints
-    its detail and every source in full. The live partial is one line cut to the terminal width.
+    A `SpeakerLabelled` event records the display name of the utterance's speaker; voice turns
+    print under that name, `You` when the utterance has no label, and Jarvis's turns under
+    `Jarvis`, each corrected span in the `corrected` class. Text turns print as typed and as
+    written by the text speech output. A finished worker task prints its detail and every source
+    in full. `revealed` returns the words of Jarvis's reply spoken so far. `partial_segments`
+    cuts the live partial to one line of the terminal width and `partial_rows` wraps it over the
+    latest rows.
     """
+
+    def __init__(self):
+        self._speakers: dict[str, str] = {}
 
     def format(self, event: Event) -> str | None:
         """Returns the lines of `event`, or None for an event that prints nothing."""
         match event:
+            case SpeakerLabelled(utterance_id=utterance_id, label=label):
+                self._speakers[utterance_id] = label.display
             case TurnRecorded(record=record) if record.channel == "voice":
-                speaker = "You" if record.speaker == "user" else "Jarvis"
-                return f"{speaker}: {_plain(self.segments(record.text, record.corrections))}"
+                text = _plain(self.segments(record.text, record.corrections))
+                return f"{self.speaker(record)}: {text}"
             case WorkerEvent():
                 return _worker(event)
             case HeartbeatTicked(record=record):
@@ -32,9 +48,50 @@ class TranscriptPrinter:
                 return f"[{event.role}] {event.summary}"
         return None
 
+    def speaker(self, record: TurnRecord) -> str:
+        """Returns the label of the speaker of `record`."""
+        if record.speaker != "user":
+            return ASSISTANT_LABEL
+        return self._speakers.get(record.utterance_id or "", USER_LABEL)
+
     def spoken(self, text: str) -> str:
         """Returns the line of one clause of Jarvis's speech."""
-        return f"Jarvis: {text}"
+        return f"{ASSISTANT_LABEL}: {text}"
+
+    def revealed(self, reply: list[tuple[str, float, float | None]], now: float) -> str:
+        """Returns the words of `reply` spoken by `now`.
+
+        Each clause is a text, the time its playback started and its seconds when known. A clause
+        with known seconds shows its words in proportion to the time elapsed; a clause without
+        shows whole from its start.
+        """
+        shown: list[str] = []
+        for text, started, seconds in reply:
+            words = text.split()
+            if seconds:
+                words = words[: math.ceil(len(words) * min(1.0, (now - started) / seconds))]
+            shown.extend(words)
+        return " ".join(shown)
+
+    def partial_rows(
+        self, segments: list[tuple[str, str]], width: int, rows: int = ROWS
+    ) -> list[list[tuple[str, str]]]:
+        """Returns `segments` wrapped at `width` characters, the latest `rows` rows.
+
+        Rows break at spaces; a word longer than `width` breaks at `width`. Each row keeps the
+        style of every character.
+        """
+        lines: list[list[tuple[str, str]]] = [[]]
+        for word in _words(segments):
+            body = _body(word)
+            if lines[-1] and len(lines[-1]) + body > width:
+                lines.append([])
+            while body > width:
+                lines[-1].extend(word[:width])
+                lines.append([])
+                word, body = word[width:], body - width
+            lines[-1].extend(word)
+        return [_group(line) for line in lines[-rows:]]
 
     def segments(self, text: str, corrections: list[Correction]) -> list[tuple[str, str]]:
         """Returns `text` as style and text fragments, each corrected span in `corrected`."""
@@ -62,6 +119,34 @@ class TranscriptPrinter:
         return [("", PARTIAL_PREFIX), *segments]
 
 
+def _words(segments: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
+    words: list[list[tuple[str, str]]] = []
+    previous = " "
+    for style, text in segments:
+        for char in text:
+            if char != " " and previous == " ":
+                words.append([])
+            if not words:
+                words.append([])
+            words[-1].append((style, char))
+            previous = char
+    return words
+
+
+def _body(word: list[tuple[str, str]]) -> int:
+    return len("".join(char for _, char in word).rstrip())
+
+
+def _group(line: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    grouped: list[tuple[str, str]] = []
+    for style, char in line[: _body(line)]:
+        if grouped and grouped[-1][0] == style:
+            grouped[-1] = (style, grouped[-1][1] + char)
+        else:
+            grouped.append((style, char))
+    return grouped
+
+
 def _plain(segments: list[tuple[str, str]]) -> str:
     return "".join(text for _, text in segments)
 
@@ -82,8 +167,7 @@ def _tail(segments: list[tuple[str, str]], length: int) -> list[tuple[str, str]]
 
 
 def _worker(event: WorkerEvent) -> str:
-    cost = f" (${event.cost_usd:.3f})" if event.cost_usd is not None else ""
-    lines = [f"[task] {event.summary}{cost}"]
+    lines = [f"[task] {event.summary}"]
     if event.status == "failed":
         lines.append(f"  error: {event.error}")
     if event.status == "done":

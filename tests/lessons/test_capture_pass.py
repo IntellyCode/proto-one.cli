@@ -1,5 +1,6 @@
-from jarvis.contracts import MemoryOp
+from jarvis.contracts import MemoryOp, Person
 from jarvis.lessons.capture_pass import CapturePass
+from tests.fakes.owner import owner
 from tests.lessons.samples import capture, observation
 from tests.memory.samples import turn
 from tests.sleep.samples import reply, seed
@@ -35,7 +36,7 @@ async def test_prompt_lists_rules_and_transcript_with_injected_rule_ids(
     )
     payload = capture(observations=[observation("You're doing it again.", "T-2")])
     gateway.script("lessons", reply(payload, cost_usd=0.02))
-    result, run = await CapturePass(gateway, store, config).run("C-1", [])
+    result, run = await CapturePass(gateway, store, owner(), config).run("C-1", [])
     [prompt] = gateway.sessions[0].prompts
     assert prompt == (
         "Active rules:\n"
@@ -43,18 +44,44 @@ async def test_prompt_lists_rules_and_transcript_with_injected_rule_ids(
         "End the answer when its content is done.\n\n"
         "Notes Denis asked Jarvis to keep:\nnone\n\n"
         "Transcript:\n"
-        "[T-1] assistant: Two urns. So, in short, two.\n"
+        "[Said aloud]: [T-1] Two urns. So, in short, two.\n"
         f"    rules in context: {rule_id}\n"
-        "[T-2] user: You're doing it again."
+        "[Person: Denis]: [T-2] You're doing it again."
     )
     assert result.observations[0].quote == "You're doing it again."
     assert run.cost_usd == 0.02
 
 
+async def test_transcript_holds_the_owners_turns_and_the_replies_to_the_owner(
+    gateway, store, config
+):
+    await store.persons.add(
+        Person(person_id="P-colleague", name="Viktor", guest_number=None, created_ts=1.0,
+               last_spoken_ts=None)
+    )
+    await seed(
+        store,
+        [
+            turn("T-1", "C-1", 1_000.0, "Keep it short.", speaker="user"),
+            turn("T-2", "C-1", 1_010.0, "Understood.", speaker="assistant", addressee_id="owner"),
+            turn("T-3", "C-1", 1_020.0, "Talk more slowly.", speaker="user",
+                 person_id="P-colleague"),
+            turn("T-4", "C-1", 1_030.0, "Slower now.", speaker="assistant",
+                 addressee_id="P-colleague"),
+        ],
+    )
+    gateway.script("lessons", reply(capture()))
+    await CapturePass(gateway, store, owner(), config).run("C-1", [])
+    [prompt] = gateway.sessions[0].prompts
+    assert prompt.endswith(
+        "[Person: Denis]: [T-1] Keep it short.\n[Said aloud]: [T-2] Understood."
+    )
+
+
 async def test_options_match_the_lessons_role(gateway, store, config):
     await seed(store, [turn("T-1", "C-1", 1_000.0, "Hello.", speaker="user")])
     gateway.script("lessons", reply(capture()))
-    await CapturePass(gateway, store, config).run("C-1", [])
+    await CapturePass(gateway, store, owner(), config).run("C-1", [])
     system_prompt = (config.paths.data_dir / "run" / "prompts" / "lessons_capture.md").absolute()
     assert "{owner}" not in system_prompt.read_text()
     assert gateway.opens == [

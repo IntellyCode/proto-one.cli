@@ -1,3 +1,4 @@
+from jarvis.contracts.events.clause_started import ClauseStarted
 from jarvis.contracts.events.conversation_ended import ConversationEnded
 from jarvis.contracts.events.conversation_started import ConversationStarted
 from jarvis.contracts.events.event import Event
@@ -8,13 +9,17 @@ from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.maintenance_finished import MaintenanceFinished
 from jarvis.contracts.events.name_heard import NameHeard
 from jarvis.contracts.events.partial_transcript import PartialTranscript
+from jarvis.contracts.events.playback_changed import PlaybackChanged
 from jarvis.contracts.events.presence_rollup import PresenceRollup
 from jarvis.contracts.events.presence_transition import PresenceTransition
 from jarvis.contracts.events.proposal_resolved import ProposalResolved
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
+from jarvis.contracts.events.speaker_labelled import SpeakerLabelled
+from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.system_status_changed import SystemStatusChanged
 from jarvis.contracts.events.turn_recorded import TurnRecorded
 from jarvis.contracts.events.turn_state_changed import TurnStateChanged
 from jarvis.contracts.events.user_text_submitted import UserTextSubmitted
@@ -22,6 +27,7 @@ from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.worker_event import WorkerEvent
 
 __all__ = [
+    "ClauseStarted",
     "ConversationEnded",
     "ConversationStarted",
     "Event",
@@ -32,13 +38,17 @@ __all__ = [
     "MaintenanceFinished",
     "NameHeard",
     "PartialTranscript",
+    "PlaybackChanged",
     "PresenceRollup",
     "PresenceTransition",
     "ProposalResolved",
     "SdkRunRecorded",
+    "SpeakerLabelled",
+    "SpeechSegment",
     "SpeechStarted",
     "SpeechStopped",
     "StopRequested",
+    "SystemStatusChanged",
     "TurnRecorded",
     "TurnStateChanged",
     "UserTextSubmitted",

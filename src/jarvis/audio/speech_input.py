@@ -2,8 +2,10 @@ import asyncio
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import sounddevice
 
 from jarvis.audio.mic_stream import MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
@@ -16,6 +18,7 @@ from jarvis.config.audio_config import AudioConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.partial_transcript import PartialTranscript
+from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
@@ -34,14 +37,15 @@ class SpeechInput:
     true with `voice_barge_in` off, the block is dropped and published as a muted `VadFrame`, and
     an utterance open at that moment is abandoned. While `user_muted()` returns true, the block
     goes to `MutedNameSearch`, which keeps it in the retained window and searches it for the
-    owner's name; the bus sees `VadFrame`s alone until a hit reopens one utterance and publishes
-    `NameHeard`. Every other block is scored by Silero VAD on the event loop and published as
-    `VadFrame`. A speech start opens an utterance with the pre-roll and publishes `SpeechStarted`;
-    a speech stop publishes `SpeechStopped` and leaves the utterance open, so resumed speech
-    continues the same utterance. The open utterance streams to Parakeet, and each partial is
-    published as `PartialTranscript` with its raw text, tokens and lexicon corrections. `flush()`
-    closes the utterance and publishes its lexicon-corrected `FinalTranscript`. Implements
-    `SpeechInputPort`.
+    owner's name, corrected by the `names` matcher; the bus sees `VadFrame`s alone until a hit
+    reopens one utterance and publishes `NameHeard`. Every other block is scored by Silero VAD on
+    the event loop and published as `VadFrame`. A speech start opens an utterance with the
+    pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
+    `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
+    the utterance open, so resumed speech continues the same utterance. The open utterance
+    streams to Parakeet, and each partial is published as `PartialTranscript` with its raw text,
+    tokens and lexicon corrections. `flush()` closes the utterance and publishes its
+    lexicon-corrected `FinalTranscript`. Implements `SpeechInputPort`.
     """
 
     def __init__(
@@ -51,8 +55,10 @@ class SpeechInput:
         models_dir: Path,
         bus: EventBus,
         lexicon: LexiconMatcher,
+        names: LexiconMatcher,
         playing: Callable[[], bool],
         user_muted: Callable[[], bool],
+        stream_factory: Callable[..., Any] = sounddevice.InputStream,
     ):
         self._config = config
         self._bus = bus
@@ -60,7 +66,8 @@ class SpeechInput:
         self._playing = playing
         self._user_muted = user_muted
         self._muted = False
-        self._mic = MicStream(config.input_device, self._on_block)
+        self._segment_start_ts = 0.0
+        self._mic = MicStream(config.input_device, self._on_block, stream_factory)
         self._vad = VadModel()
         self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
         self._buffer = UtteranceBuffer(config.pre_roll_ms, listen.wake_window_s)
@@ -75,13 +82,16 @@ class SpeechInput:
             self._transcriber,
             self._vad,
             self._hysteresis,
-            lexicon,
+            names,
         )
 
-    async def start(self):
-        """Loads Parakeet on the `stt` thread, then opens the microphone."""
+    async def load(self):
+        """Loads Parakeet on the `stt` thread; the VAD model loads with the instance."""
         self._loop = asyncio.get_running_loop()
         await asyncio.to_thread(self._transcriber.start, self._on_partial)
+
+    def open(self):
+        """Opens the microphone."""
         self._mic.start()
 
     async def stop(self):
@@ -165,9 +175,20 @@ class SpeechInput:
         utterance_id = self._buffer.utterance_id
         edge_ts = self._hysteresis.edge_ts
         if edge == "start":
+            self._segment_start_ts = edge_ts
             self._bus.publish(SpeechStarted(ts=ts, utterance_id=utterance_id, onset_ts=edge_ts))
         elif edge == "stop":
             self._bus.publish(SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts))
+            self._bus.publish(
+                SpeechSegment(
+                    ts=ts,
+                    utterance_id=utterance_id,
+                    segment_id=new_id("SG"),
+                    start_ts=self._segment_start_ts,
+                    end_ts=edge_ts,
+                    samples=self._buffer.between(self._segment_start_ts, edge_ts),
+                )
+            )
 
     def _publish_partial(self, text: str, words: list[Word], tokens: list[Token]):
         if self._buffer.utterance_id is None:

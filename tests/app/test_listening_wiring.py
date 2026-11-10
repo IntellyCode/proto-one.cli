@@ -49,6 +49,12 @@ class FakeDevice:
     async def start(self):
         """Does nothing."""
 
+    async def load(self):
+        """Does nothing."""
+
+    def open(self):
+        """Does nothing."""
+
     async def stop(self):
         """Appends the device name to `stopped`."""
 

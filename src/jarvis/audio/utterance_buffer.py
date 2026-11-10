@@ -11,7 +11,8 @@ class UtteranceBuffer:
     `push` appends a block whose first sample is at `ts` and drops blocks whose end lies more
     than `window_s` behind the newest block. `slice(start_s)` returns the retained audio from
     `start_s` on. `begin` opens an utterance that starts with the last `pre_roll_ms` of audio;
-    `start_ts` is the wall-clock time of its first sample.
+    `start_ts` is the wall-clock time of its first sample. `between` cuts the open utterance by
+    wall-clock time.
     """
 
     def __init__(self, pre_roll_ms: int, window_s: float):
@@ -58,6 +59,11 @@ class UtteranceBuffer:
         if not parts:
             return np.zeros(0, dtype=np.float32)
         return np.concatenate(parts)
+
+    def between(self, start_ts: float, end_ts: float) -> np.ndarray:
+        """Returns the open utterance's audio from `start_ts` to `end_ts` as float32 samples."""
+        start = round((start_ts - self.start_ts) * SAMPLE_RATE)
+        return self.audio()[start : round((end_ts - self.start_ts) * SAMPLE_RATE)]
 
     def audio(self, seconds: float | None = None) -> np.ndarray:
         """Returns the open utterance, or its last `seconds`, as float32 samples."""

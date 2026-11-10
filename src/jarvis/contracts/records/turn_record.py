@@ -15,6 +15,9 @@ class TurnRecord(BaseModel):
     An interrupted assistant turn carries the clause that playback cut: its position
     `interrupted_clause_index`, counting from zero among the utterance's clauses, and its text
     `interrupted_clause_text`.
+
+    `person_id` is the person who spoke a user turn; `addressee_id` is the person an assistant
+    turn answers.
     """
 
     turn_id: str
@@ -44,3 +47,5 @@ class TurnRecord(BaseModel):
     corrections: list[Correction] = []
     humour_types: list[HumourType] = []
     humour_clause_indices: list[int] = []
+    person_id: str | None = None
+    addressee_id: str | None = None

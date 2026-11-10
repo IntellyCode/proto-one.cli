@@ -14,6 +14,7 @@ from jarvis.wiki import WikiReader
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 from tests.sleep.gist_samples import WIKI_PAGES
 
 ROOT = Path(__file__).parents[2]
@@ -67,7 +68,7 @@ def reader(wiki: Path) -> WikiReader:
 
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
-    return PromptLibrary(ROOT / "config" / "prompts", config.paths.data_dir / "run", "Denis")
+    return PromptLibrary(ROOT / "config" / "prompts", config.paths.data_dir / "run", owner())
 
 
 @pytest.fixture

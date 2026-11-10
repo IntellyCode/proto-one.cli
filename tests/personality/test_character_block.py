@@ -5,6 +5,7 @@ from jarvis.memory.database import Database
 from jarvis.memory.personality_store import PersonalityStore
 from jarvis.personality.character_block import CharacterBlock
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 from tests.personality.samples import trait
 
 CLOSING = "Traits describe me; Denis's principles below describe what Denis wants and come first."
@@ -34,7 +35,7 @@ def embedder() -> CountingEmbedder:
 
 @pytest.fixture
 def block(store: PersonalityStore, embedder: CountingEmbedder, config: JarvisConfig):
-    return CharacterBlock(store, embedder, config.character, "Denis")
+    return CharacterBlock(store, embedder, config.character, owner())
 
 
 async def test_session_block_fills_family_quotas_by_strength(store, block):

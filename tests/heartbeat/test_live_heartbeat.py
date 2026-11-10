@@ -16,6 +16,7 @@ from jarvis.memory.sdk_run_log import SdkRunLog
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.wiki import WikiReader
+from tests.fakes.owner import owner
 from tests.heartbeat.conftest import DEFAULTS, PROMPTS
 from tests.heartbeat.samples import concerns
 
@@ -36,7 +37,7 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
         gateway,
         config.heartbeat,
         WikiReader(paths.wiki_dir, paths.wiki_sections),
-        PromptLibrary(PROMPTS, tmp_path / "run", config.owner.name),
+        PromptLibrary(PROMPTS, tmp_path / "run", owner()),
         concerns,
         paths.wiki_dir,
         WikiTopics(

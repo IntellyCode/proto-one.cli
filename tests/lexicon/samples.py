@@ -80,6 +80,7 @@ def term(
 ) -> LexiconTerm:
     return LexiconTerm(
         term_id=term_id or f"L-{text}",
+        person_id=fields.pop("person_id", "shared"),
         term=text,
         kind="phrase" if " " in text else "name",
         source=fields.pop("source", "seed"),

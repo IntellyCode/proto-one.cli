@@ -23,13 +23,16 @@ class MemoryConfig(BaseModel):
     stance enter a turn's context only at a cosine of at least `past_min_cosine` to the turn.
     `source_weight` multiplies `kind_weight` in recall for each memory source, so the owner's
     words outrank rows derived from background reading. `injection_scan` holds the write-time
-    pattern scan.
+    pattern scan. `core_budget_tokens` is the token budget of the core memories in the session
+    prompt. `recall_guard_items` caps the memories one turn injects.
     """
 
     embed_model: str
     embed_dim: int
     recall_k: int
     recall_budget_tokens: int
+    recall_guard_items: int
+    core_budget_tokens: int
     past_min_cosine: float
     retention_base_h: float
     strength_cap: float

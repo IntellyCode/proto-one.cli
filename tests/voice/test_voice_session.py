@@ -34,7 +34,6 @@ CONFIG = VoiceConfig(
     max_asides=3,
     excerpt_chars=2500,
     min_words=2,
-    max_words=12,
     carry_verbatim=128000,
     handover_at=500000,
     force_at=800000,
@@ -59,7 +58,6 @@ HANDOVER_CONFIG = VoiceConfig(
     max_asides=3,
     excerpt_chars=2500,
     min_words=2,
-    max_words=12,
     carry_verbatim=10,
     handover_at=20,
     force_at=30,
@@ -124,9 +122,13 @@ def make_session(
         tmp_path / "voice",
         style,
         summarizer or Summarizer(),
-        "Denis",
     )
     return session
+
+
+HEARD = "[Person: Denis]: What did Ellsberg show?"
+SAID = "[Said aloud]: Right, the urns."
+ASK = f"[Style]: {STYLE}\n{HEARD}\n[Intent]: Word this sentence: The urn carries more."
 
 
 async def test_the_session_runs_as_the_voice_role_with_thinking_off(tmp_path: Path):
@@ -171,23 +173,20 @@ async def test_a_handover_at_the_threshold_summarises_the_older_lines(tmp_path: 
     summarizer = Summarizer()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[heard] What did Ellsberg show?")
-    session.remember("[spoken] Right, the urns.")
-    await session.word("[mind] The urn carries more.")
+    session.said("Right, the urns.")
+    await session.word(ASK)
     await session._handover.wait()
     await session.word("second")
     await session.close()
     source = gateway.opens[0]["job_id"]
-    assert summarizer.calls == [
-        (None, ["Denis: What did Ellsberg show?", "Jarvis: Right, the urns."], source)
-    ]
+    assert summarizer.calls == [(None, [SAID, HEARD], source)]
     assert len(gateway.opens) == 2
     assert gateway.opens[1]["job_id"] != source
     assert gateway.sessions[1].prompts == ["second"]
     assert gateway.sessions[0].closed
     prompt = Path(gateway.opens[1]["system_prompt"]).read_text()
     assert "Earlier, in summary:\nA summary." in prompt
-    assert "Most recently, word for word:\n[spoken] One." in prompt
+    assert "Most recently, word for word:\n[Said aloud]: One." in prompt
 
 
 async def test_the_handover_thresholds_follow_the_configuration(tmp_path: Path):
@@ -201,20 +200,39 @@ async def test_the_handover_thresholds_follow_the_configuration(tmp_path: Path):
     summarizer = Summarizer()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[spoken] A line long enough to leave the carry window.")
-    await session.word("[mind] first")
+    session.said("A line long enough to leave the carry window.")
+    await session.word("[Intent]: first")
     assert len(gateway.opens) == 1
-    await session.word("[mind] second")
+    await session.word("[Intent]: second")
     await session._handover.wait()
     await session.close()
     source = gateway.opens[0]["job_id"]
     assert len(gateway.opens) == 2
     assert summarizer.calls == [
-        (
-            None,
-            ["Jarvis: A line long enough to leave the carry window.", "Jarvis: One."],
-            source,
-        )
+        (None, ["[Said aloud]: A line long enough to leave the carry window."], source)
+    ]
+
+
+async def test_the_history_keeps_speech_thinking_and_said_lines_once(tmp_path: Path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "voice",
+        [TextDelta(text="One."), RESULT],
+        [TextDelta(text="Two."), RESULT],
+        [TextDelta(text="<|nothing|>"), RESULT],
+    )
+    session = make_session(gateway, tmp_path)
+    await session.start()
+    await session.word(f"{ASK}\n[Thinking]: Hm, whether the kink carries it.")
+    await session.word(ASK)
+    await session.word(f"[Style]: {STYLE}\n[Guest 1]: And the second urn?\n[Intent]: Answer.")
+    await session.close()
+    assert session._handover.lines == [
+        HEARD,
+        "[Thinking]: Hm, whether the kink carries it.",
+        "[Said aloud]: One.",
+        "[Said aloud]: Two.",
+        "[Guest 1]: And the second urn?",
     ]
 
 
@@ -225,29 +243,22 @@ async def test_a_handover_summarises_the_heard_and_said_lines_only(tmp_path: Pat
     summarizer = Summarizer()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[heard] What did Ellsberg show?")
-    session.remember("[voice] Short sentences.")
-    session.remember("[spoken] Right, the urns.")
-    session.remember("[thinking] Hm, whether the kink carries it.")
-    await session.word("[mind] The urn carries more.")
+    session.said("Right, the urns.")
+    await session.word(f"{ASK}\n[Thinking]: Hm, whether the kink carries it.")
     await session._handover.wait()
     await session.close()
     source = gateway.opens[0]["job_id"]
-    assert summarizer.calls == [
-        (None, ["Denis: What did Ellsberg show?", "Jarvis: Right, the urns."], source)
-    ]
+    assert summarizer.calls == [(None, [SAID, HEARD], source)]
 
 
 async def test_a_handover_without_conversation_lines_keeps_the_summary(tmp_path: Path):
     gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text="One."), result(20)])
+    gateway.script("voice", [TextDelta(text="<|nothing|>"), result(20)])
     gateway.script("voice", [TextDelta(text="Two."), result(0)])
     summarizer = Summarizer()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[voice] Short sentences.")
-    session.remember("[thinking] Hm, whether the kink carries it.")
-    await session.word("[mind] The urn carries more.")
+    await session.word("[Thinking]: Hm, whether the kink carries it.\n[Intent]: An aside.")
     await session._handover.wait()
     await session.close()
     assert summarizer.calls == []
@@ -261,16 +272,15 @@ async def test_a_forced_handover_carries_the_lines_without_a_summary_call(tmp_pa
     summarizer = Summarizer()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[heard] What did Ellsberg show?")
-    session.remember("[spoken] Right, the urns.")
-    await session.word("[mind] The urn carries more.")
+    session.said("Right, the urns.")
+    await session.word(ASK)
     await session._handover.wait()
     await session.close()
     assert summarizer.calls == []
     assert len(gateway.opens) == 2
     prompt = Path(gateway.opens[1]["system_prompt"]).read_text()
     assert "Earlier, in summary" not in prompt
-    assert "Most recently, word for word:\n[spoken] One." in prompt
+    assert "Most recently, word for word:\n[Said aloud]: One." in prompt
 
 
 async def test_a_usage_pause_drops_the_session_and_the_next_clause_reopens(tmp_path: Path):
@@ -295,7 +305,7 @@ async def test_a_usage_pause_drops_the_session_and_the_next_clause_reopens(tmp_p
     await session.close()
     assert len(gateway.opens) == 2
     prompt = Path(gateway.opens[1]["system_prompt"]).read_text()
-    assert "Most recently, word for word:\n[spoken] One." in prompt
+    assert "Most recently, word for word:\n[Said aloud]: One." in prompt
 
 
 async def test_a_stream_that_ends_after_a_sentence_answers_once(tmp_path: Path):
@@ -303,7 +313,7 @@ async def test_a_stream_that_ends_after_a_sentence_answers_once(tmp_path: Path):
     gateway.script("voice", [TextDelta(text="One.")])
     session = make_session(gateway, tmp_path)
     await session.start()
-    assert await session.word("[mind] first") == "One."
+    assert await session.word("[Intent]: first") == "One."
     assert len(gateway.opens) == 1
     await session.close()
 
@@ -319,7 +329,7 @@ async def test_a_connection_failure_at_startup_leaves_the_session_ready(tmp_path
     warnings = []
     sink = logger.add(warnings.append, level="WARNING")
     session = make_session(gateway, tmp_path)
-    await session.start()
+    assert await session.start() == "failed"
     logger.remove(sink)
     assert session._handover.session is None
     assert any("Voice session stays closed" in warning for warning in warnings)
@@ -365,20 +375,29 @@ async def test_the_nothing_sentinel_is_not_stored_as_said(tmp_path: Path):
     gateway.script("voice", [TextDelta(text="<|nothing|>"), RESULT])
     session = make_session(gateway, tmp_path)
     await session.start()
-    assert await session.word("[mind] The urn carries more.") == "<|nothing|>"
+    assert await session.word(ASK) == "<|nothing|>"
     await session.close()
-    assert "[spoken] <|nothing|>" not in session._handover.lines
+    assert session._handover.lines == [HEARD]
+
+
+async def test_a_start_while_usage_is_spent_reports_the_usage_pause(tmp_path: Path):
+    gateway = FakeClaudeGateway()
+    gateway.available = False
+    session = make_session(gateway, tmp_path)
+    assert await session.start() == "usage_paused"
+    assert gateway.opens == []
+    await session.close()
 
 
 async def test_word_answers_the_refusal_line_without_a_query_while_usage_is_spent(tmp_path: Path):
     gateway = FakeClaudeGateway()
     gateway.script("voice", [TextDelta(text="One."), RESULT])
     session = make_session(gateway, tmp_path)
-    await session.start()
+    assert await session.start() == "ready"
     line = "You've hit the Claude usage limit, Denis. I'll start again after 3:15am."
     gateway.available = False
     gateway.refusal = line
-    assert await session.word("[mind] The urn carries more.") == line
+    assert await session.word(ASK) == line
     assert gateway.sessions[0].prompts == []
     await session.close()
 
@@ -405,9 +424,8 @@ async def test_a_handover_summary_fails_twice_then_the_third_attempt_swaps(
     summarizer.fail_times = 2
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[heard] What did Ellsberg show?")
-    session.remember("[spoken] Right, the urns.")
-    await session.word("[mind] The urn carries more.")
+    session.said("Right, the urns.")
+    await session.word(ASK)
     await session._handover.wait()
     await session.close()
     assert len(summarizer.calls) == 3
@@ -429,16 +447,15 @@ async def test_a_turn_arriving_during_a_handover_runs_on_the_live_session(tmp_pa
     summarizer.release.clear()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[heard] What did Ellsberg show about the urns?")
-    await session.word("[mind] first")
+    await session.word(ASK)
     await until(lambda: len(summarizer.calls) == 1)
-    assert await session.word("[mind] during") == "Two."
+    assert await session.word("[Intent]: during") == "Two."
     assert len(gateway.opens) == 1
     summarizer.release.set()
     await session._handover.wait()
     assert len(gateway.opens) == 2
-    assert "[spoken] Two." in session._handover.lines
-    assert await session.word("[mind] next") == "Three."
+    assert "[Said aloud]: Two." in session._handover.lines
+    assert await session.word("[Intent]: next") == "Three."
     await session.close()
 
 
@@ -455,16 +472,15 @@ async def test_two_words_during_a_handover_run_on_the_live_session(tmp_path: Pat
     summarizer.release.clear()
     session = make_session(gateway, tmp_path, HANDOVER_CONFIG, summarizer)
     await session.start()
-    session.remember("[heard] What did Ellsberg show about the urns?")
-    await session.word("[mind] first")
+    await session.word(ASK)
     await until(lambda: len(summarizer.calls) == 1)
-    replies = await asyncio.gather(session.word("[mind] a"), session.word("[mind] b"))
+    replies = await asyncio.gather(session.word("[Intent]: a"), session.word("[Intent]: b"))
     assert replies == ["Two.", "Three."]
     assert len(gateway.opens) == 1
     summarizer.release.set()
     await session._handover.wait()
     assert len(gateway.opens) == 2
-    assert await session.word("[mind] next") == "Four."
+    assert await session.word("[Intent]: next") == "Four."
     await session.close()
 
 

@@ -13,6 +13,7 @@ from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
 from tests.brain.fakes import FakeTasks
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 from tests.memory.samples import turn
 
 ECONOMICS = (
@@ -34,7 +35,7 @@ async def test_a_hard_question_through_the_opus_mind(tmp_path: Path):
     memory = MemoryStore(config, bus, FakeEmbedder())
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
-    brain = Brain(config, gateway, memory, FakeTasks(), None, None, bus)
+    brain = Brain(config, gateway, memory, FakeTasks(), None, None, bus, lambda: False, owner())
     await brain.start()
     now = time.time()
     await memory.conversations.open("C-1", now)

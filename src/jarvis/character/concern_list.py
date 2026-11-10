@@ -1,6 +1,7 @@
 import re
 
 from jarvis.memory.personality_store import PersonalityStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
 
 COMMITMENT = re.compile(r"^\d+\.\s+", re.MULTILINE)
@@ -14,7 +15,7 @@ class ConcernList:
     `K-owner` is the relationship with the owner; `K-craft` is Jarvis's own work.
     """
 
-    def __init__(self, core: CoreCharacter, personality: PersonalityStore, owner: str):
+    def __init__(self, core: CoreCharacter, personality: PersonalityStore, owner: OwnerName):
         self._core = core
         self._personality = personality
         self._owner = owner
@@ -31,8 +32,9 @@ class ConcernList:
         for trait in await self._personality.traits(["active"]):
             if trait.family == "interest":
                 concerns[f"K-interest-{trait.trait_id}"] = trait.text
+        owner = self._owner.label
         concerns["K-owner"] = (
-            f"My relationship with {self._owner}: being useful to {self._owner} and enjoying our "
+            f"My relationship with {owner}: being useful to {owner} and enjoying our "
             "conversations."
         )
         concerns["K-craft"] = "Doing my own work well: answers, citations and timing."

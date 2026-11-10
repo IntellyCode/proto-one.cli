@@ -6,6 +6,7 @@ from jarvis.config.character_config import CharacterConfig
 from jarvis.contracts import Trait
 from jarvis.memory.embedder import Embedder
 from jarvis.memory.personality_store import PersonalityStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.self_model_block import SelfModelBlock
 
 STAGES = ["seed", "active"]
@@ -32,7 +33,11 @@ class CharacterBlock:
     """
 
     def __init__(
-        self, store: PersonalityStore, embedder: Embedder, config: CharacterConfig, owner: str
+        self,
+        store: PersonalityStore,
+        embedder: Embedder,
+        config: CharacterConfig,
+        owner: OwnerName,
     ):
         prompt = config.prompt
         self._store = store
@@ -45,10 +50,7 @@ class CharacterBlock:
         self._turn_cosine = prompt["turn_cosine"]
         self._refresh_every = prompt["refresh_every_turns"]
         self._refresh_items = prompt["refresh_items"]
-        self._closing = (
-            f"Traits describe me; {owner}'s principles below describe what {owner} wants and come "
-            "first."
-        )
+        self._owner = owner
         self._vectors: dict[str, np.ndarray] = {}
 
     async def for_session(self) -> SelfModelBlock:
@@ -66,10 +68,15 @@ class CharacterBlock:
             if taken[group] < self._quotas[group]:
                 taken[group] += 1
                 chosen.append(trait)
-        block = _block(chosen[: self._session_items], self._session_chars - len(self._closing))
+        owner = self._owner.label
+        closing = (
+            f"Traits describe me; {owner}'s principles below describe what {owner} wants and come "
+            "first."
+        )
+        block = _block(chosen[: self._session_items], self._session_chars - len(closing))
         if not block.ids:
             return block
-        return SelfModelBlock(text=f"{block.text}\n{self._closing}", ids=block.ids)
+        return SelfModelBlock(text=f"{block.text}\n{closing}", ids=block.ids)
 
     async def for_turn(
         self, text: str, tags: list[str], exclude: set[str], turn_index: int

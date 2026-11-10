@@ -2,6 +2,7 @@ import hashlib
 
 from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.personality.core_character import CoreCharacter
+from tests.fakes.owner import owner
 
 TEMPERAMENT = [
     "Curious about mechanisms more than headlines.",
@@ -14,7 +15,7 @@ TEMPERAMENT = [
 async def test_seeding_core_md_yields_four_seed_traits(store, core, config, clock):
     path = config.paths.config_dir / "personality" / "core.md"
     before = path.read_bytes()
-    version = await CharacterSeeder(store, core, config, clock).seed()
+    version = await CharacterSeeder(store, core, owner(), config, clock).seed()
     seeds = await store.personality.traits(["seed"])
     assert [t.text for t in seeds] == TEMPERAMENT
     assert {(t.family, t.strength, t.origin, t.stage) for t in seeds} == {
@@ -32,16 +33,16 @@ async def test_seeding_core_md_yields_four_seed_traits(store, core, config, cloc
     assert await store.kv.get("character.seed_sha256") == hashlib.sha256(
         section.encode()
     ).hexdigest()
-    assert await CharacterSeeder(store, core, config, clock).seed() is None
+    assert await CharacterSeeder(store, core, owner(), config, clock).seed() is None
 
 
 async def test_a_changed_temperament_reseeds_with_denis_edit(store, core, config, clock, tmp_path):
-    await CharacterSeeder(store, core, config, clock).seed()
+    await CharacterSeeder(store, core, owner(), config, clock).seed()
     edited = tmp_path / "core.md"
     edited.write_text(
         core.text().replace("Calm when wrong.", "Calm when wrong, quick to say so.")
     )
-    version = await CharacterSeeder(store, CoreCharacter(edited), config, clock).seed()
+    version = await CharacterSeeder(store, CoreCharacter(edited), owner(), config, clock).seed()
     assert (version.version_id, version.status, version.probe_scores) == (
         "PV-2",
         "active",

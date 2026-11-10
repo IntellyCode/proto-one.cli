@@ -27,10 +27,11 @@ class TerminalUI:
 
     `run` returns when the user quits with Ctrl-D or Ctrl-C. The brain view stays on screen
     after that: `show_closing` turns it to its closing state while Jarvis shuts down, and
-    `close` exits it, so the terminal leaves the alternate screen and mouse mode, then prints
-    the one final line. While the brain view runs, its frames go to a duplicate of the
-    terminal's stderr and file descriptor 2 points at `native_log`, so output that native
-    libraries write to it lands in the log; `close` returns descriptor 2 to the terminal.
+    `close` fades it into the background, then exits it, so the terminal leaves the alternate
+    screen and mouse mode, then prints the one final line. While the brain view runs, its
+    frames go to a duplicate of the terminal's stderr and file descriptor 2 points at
+    `native_log`, so output that native libraries write to it lands in the log; `close` returns
+    descriptor 2 to the terminal.
     `close` runs once. Its restoration runs whatever interrupts it, and at exit as the last
     resort: a brain view still running is cancelled and the terminal leaves its modes through
     `RESET`, the terminal mode saved at the start returns, and so does descriptor 2. The line
@@ -65,7 +66,11 @@ class TerminalUI:
                 bus,
                 config,
                 lambda: status.render(
-                    sources.turn(), sources.human(), sources.running(), sources.spent_today()
+                    sources.turn(),
+                    sources.human(),
+                    sources.running(),
+                    sources.playing(),
+                    sources.systems(),
                 ),
                 sources.turn,
             )
@@ -106,6 +111,8 @@ class TerminalUI:
         self._closed = True
         try:
             if self._app_run is not None:
+                if not self._app_run.done():
+                    await self._view.fade()
                 self._view.exit()
                 await asyncio.gather(self._app_run, return_exceptions=True)
                 if not self._app_run.cancelled() and self._app_run.exception() is not None:

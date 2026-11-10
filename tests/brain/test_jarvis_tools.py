@@ -7,12 +7,17 @@ import pytest
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.jarvis_tools import JarvisTools
+from jarvis.contracts import Person, TurnRecord
 from jarvis.memory import MemoryStore
-from jarvis.memory.retriever import RECALL_HEADER
 from tests.brain.fakes import FakeLexicon, FakeTasks
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
 from tests.personality.samples import memory as memory_op
+from tests.turns.fakes import FakePeople
+
+DENIS = Person(
+    person_id="owner", name="Denis", guest_number=None, created_ts=1.0, last_spoken_ts=None
+)
 
 
 class FakeFrames:
@@ -166,8 +171,9 @@ async def test_remember_marks_the_current_turn_with_its_exact_words(
 async def test_marker_serves_recall_in_its_conversation_alone(tools, memory):
     await save(memory, tools)
     [note] = await memory.memories.by_kind(["note"])
-    here = await memory.retriever.recall("liked both answers", "C-1", 8, 900)
-    later = await memory.retriever.recall("liked both answers", "C-2", 8, 900)
+    owner = {"present": {"owner": "assumed"}, "turn_text": "liked both answers"}
+    here = await memory.retriever.recall("liked both answers", "C-1", 8, 900, **owner)
+    later = await memory.retriever.recall("liked both answers", "C-2", 8, 900, **owner)
     assert note.id in {item.ref for item in here}
     assert note.id not in {item.ref for item in later}
 
@@ -257,7 +263,75 @@ async def test_recall_deep_returns_the_recall_block(tools: JarvisTools, memory: 
         [memory_op("fact", "Ellsberg used two urns.")], "sleep_agent", "S-1"
     )
     result = await by_name(tools, "recall_deep").handler({"query": "Ellsberg urns"})
-    assert text_of(result).startswith(RECALL_HEADER)
+    assert text_of(result).startswith("[Memory]: ")
+    assert "Ellsberg used two urns." in text_of(result)
+
+
+async def test_introduce_and_forget_person_reach_people(tasks, context, memory, embedder):
+    people = FakePeople([DENIS])
+    tools = JarvisTools(
+        tasks,
+        context,
+        lambda: ("C-1", "T-4"),
+        None,
+        memory.memories,
+        memory.turns,
+        embedder,
+        None,
+        lambda: "responder-7",
+        people=people,
+    )
+    assert tools.names[-3:] == ["introduce", "correct_speaker", "forget_person"]
+    introduced = await by_name(tools, "introduce").handler({"label": "Guest 1", "name": "Varga"})
+    assert text_of(introduced) == "Guest 1 is Varga from now on."
+    assert people.introduced == [("Guest 1", "Varga")]
+    forgotten = await by_name(tools, "forget_person").handler({"name": "Denis"})
+    assert text_of(forgotten) == "Denis and their voice are forgotten."
+    unknown = await by_name(tools, "forget_person").handler({"name": "Sam"})
+    assert text_of(unknown) == "You know nobody named Sam."
+
+
+class CorrectingPeople(FakePeople):
+    """`FakePeople` that records each speaker correction and knows the roster's names."""
+
+    def __init__(self, roster: list[Person]):
+        super().__init__(roster)
+        self.corrected: list[tuple[str, str]] = []
+
+    async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None:
+        """Records the name and the turn id, and returns 1 for a name in the roster."""
+        self.corrected.append((said_by, turn.turn_id))
+        return 1 if any(person.name == said_by for person in self.roster) else None
+
+
+async def test_correct_speaker_records_this_or_the_previous_spoken_turn(
+    tasks, context, memory, embedder
+):
+    people = CorrectingPeople([DENIS])
+    tools = JarvisTools(
+        tasks,
+        context,
+        lambda: ("C-1", "T-4"),
+        None,
+        memory.memories,
+        memory.turns,
+        embedder,
+        None,
+        lambda: "responder-7",
+        people=people,
+    )
+    await memory.conversations.open("C-1", 1_000.0)
+    await memory.turns.append(turn("T-2", "C-1", 1_000.0, "Only on weekends.", speaker="user"))
+    await memory.turns.append(turn("T-3", "C-1", 1_005.0, "Salsa is fun.", speaker="assistant"))
+    await memory.turns.append(turn("T-4", "C-1", 1_010.0, "That was me.", speaker="user"))
+    correct = by_name(tools, "correct_speaker")
+    assert correct.input_schema["required"] == ["said_by", "turn"]
+    this = await correct.handler({"said_by": "Denis", "turn": "this"})
+    assert text_of(this) == "Recorded: Denis spoke that turn."
+    await correct.handler({"said_by": "Denis", "turn": "previous"})
+    unknown = await correct.handler({"said_by": "Angela", "turn": "previous"})
+    assert text_of(unknown) == "You know nobody named Angela; introduce them first."
+    assert people.corrected == [("Denis", "T-4"), ("Denis", "T-2"), ("Angela", "T-2")]
 
 
 async def test_look_returns_jpeg_frames_oldest_first(tools: JarvisTools, frames: FakeFrames):

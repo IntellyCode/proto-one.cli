@@ -10,7 +10,8 @@ class MarkerResolution(BaseModel):
     raises the importance of the fact `target_id`, which already states it; `update` replaces the
     fact or episode `target_id` with `text`; `lessons` leaves the markers to the lessons
     consolidator; `unresolved` stores a question for the next conversation built from `reason`.
-    `importance` is on a 1 to 10 scale.
+    `importance` is on a 1 to 10 scale. `speaker_id`, `subject_id` and `visibility` follow
+    `FactDraft`.
     """
 
     note_ids: list[str]
@@ -22,3 +23,6 @@ class MarkerResolution(BaseModel):
     source_turn_ids: list[str] = []
     target_id: str | None = None
     related_ids: list[str] = []
+    speaker_id: str | None = None
+    subject_id: str | None = None
+    visibility: str = "shared"

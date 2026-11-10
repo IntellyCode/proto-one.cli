@@ -11,6 +11,11 @@ class ListeningPort(Protocol):
         """Returns whether the gate is closed."""
         ...
 
+    @property
+    def woken_by_name(self) -> bool:
+        """Returns whether the name opened the closed gate and no assistant turn has ended since."""
+        ...
+
     def request_mute(self, reason: ListenReason) -> None:
         """Closes the gate at the assistant turn that ends the current reply."""
         ...

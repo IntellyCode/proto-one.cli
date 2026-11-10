@@ -124,6 +124,43 @@ def test_options_match_the_sdk_topology(role):
     assert len(hooks.get("UserPromptSubmit", [])) == ("prompt_context" in kwargs)
 
 
+@pytest.mark.parametrize("permissions", ["safe", "auto"])
+@pytest.mark.parametrize("role", sorted(CONFIG.claude.roles))
+def test_permissions_open_auto_mode_for_the_worker_role_only(role, permissions):
+    claude = CONFIG.claude.model_copy(update={"permissions": permissions})
+    kwargs = {
+        "cwd": WIKI,
+        "max_turns": 2,
+        "tools": WORKER_TOOLS,
+        "confine": [WIKI],
+        "mcp": create_sdk_mcp_server("jarvis"),
+        "mcp_tools": RESPONDER_MCP,
+    }
+    options = ClientFactory(claude).options(role, "medium", system_prompt=PROMPT, **kwargs)
+    mutating = ["Write", "Edit", "Bash", "NotebookEdit"]
+    if permissions == "auto" and role == "worker":
+        assert options.setting_sources == ["project"]
+        assert options.permission_mode == "auto"
+        assert options.disallowed_tools == []
+        assert options.tools == [*WORKER_TOOLS, *mutating]
+        assert "CLAUDE_CODE_DISABLE_CLAUDE_MDS" not in options.env
+    else:
+        assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
+        assert options.setting_sources == []
+        assert options.permission_mode == "dontAsk"
+        assert options.disallowed_tools == mutating
+        assert options.tools == WORKER_TOOLS
+    assert options.strict_mcp_config is True
+    assert options.env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+    assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
+    assert set(options.mcp_servers) == {"jarvis"}
+    assert options.extra_args == {"no-session-persistence": None}
+    assert options.cwd.is_absolute()
+    assert Path(options.system_prompt["path"]).is_absolute()
+    confinement = [m for m in options.hooks["PreToolUse"] if m.matcher == "Read|Glob|Grep"]
+    assert isinstance(confinement[0].hooks[0], WikiConfinementHook)
+
+
 async def test_prompt_context_becomes_additional_context():
     _, effort, kwargs = ROLES["responder"]
     factory = ClientFactory(CONFIG.claude)

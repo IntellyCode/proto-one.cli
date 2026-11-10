@@ -1,8 +1,9 @@
-from jarvis.contracts import GistDraft, Memory, WikiPage
+from jarvis.contracts import GistDraft, Memory, SignalLine, WikiPage
 from jarvis.contracts.literals import Effort, Role
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 
 
 class GistWriter:
@@ -36,10 +37,14 @@ class GistWriter:
         Returns:
             The draft.
         """
-        frames = "\n".join(f"- {_slug(gist)}: {gist.text}" for gist in concepts) or "none"
-        message = (
-            f"Concept gists of the concepts this page links to:\n{frames}\n\n"
-            f"{GistWriter.material(page)}"
+        message = _render(
+            [
+                SignalLine(
+                    tag="Memory", label=None, text=f"Concept gist {_slug(gist)}: {gist.text}"
+                )
+                for gist in concepts
+            ],
+            page,
         )
         return await self._ask(role, "low", "gist_write", message, page.path)
 
@@ -57,13 +62,26 @@ class GistWriter:
         Returns:
             The rewritten draft.
         """
-        unsupported = "\n".join(f"- {sentence}" for sentence in failing)
-        message = (
-            "A check against the page found these sentences of your gist unsupported:\n"
-            f"{unsupported}\n\nYour gist:\n{draft.model_dump_json()}\n\n"
-            "Rewrite the gist so that every sentence states something the page says, keeping "
-            "every supported sentence.\n\n"
-            f"{GistWriter.material(page)}"
+        message = _render(
+            [
+                SignalLine(
+                    tag="Context",
+                    label=None,
+                    text="A check against the page found this sentence of my gist unsupported: "
+                    f"{sentence}",
+                )
+                for sentence in failing
+            ]
+            + [
+                SignalLine(tag="Memory", label=None, text=f"My gist: {draft.model_dump_json()}"),
+                SignalLine(
+                    tag="Context",
+                    label=None,
+                    text="Rewrite the gist so that every sentence states something the page "
+                    "says, keeping every supported sentence.",
+                ),
+            ],
+            page,
         )
         return await self._ask(role, "low", "gist_write", message, page.path)
 
@@ -81,17 +99,28 @@ class GistWriter:
         Returns:
             The revised draft.
         """
-        recent = "\n".join(f"- {work.attrs['title']}: {work.text}" for work in works)
         current = GistDraft(
             text=gist.text,
             cues=gist.attrs["cues"],
             relation=gist.attrs["relation"],
             concept_slugs=gist.attrs["concept_slugs"],
         )
-        message = (
-            f"The concept gist:\n{current.model_dump_json()}\n\n"
-            f"Work gists new or revised since it was last revised:\n{recent}\n\n"
-            f"{GistWriter.material(page)}"
+        message = _render(
+            [
+                SignalLine(
+                    tag="Memory", label=None, text=f"The concept gist: {current.model_dump_json()}"
+                ),
+                *(
+                    SignalLine(
+                        tag="Memory",
+                        label=None,
+                        text=f"Work gist {work.attrs['title']}, new or revised since the concept "
+                        f"gist was last revised: {work.text}",
+                    )
+                    for work in works
+                ),
+            ],
+            page,
         )
         return await self._ask(role, "medium", "gist_revise", message, page.path)
 
@@ -121,6 +150,11 @@ class GistWriter:
             job_id=job_id,
         )
         return JsonReply.parse(text, GistDraft)
+
+
+def _render(lines: list[SignalLine], page: WikiPage) -> str:
+    lines.append(SignalLine(tag="Context", label=None, text=GistWriter.material(page)))
+    return SignalRenderer().render(lines)
 
 
 def _slug(gist: Memory) -> str:

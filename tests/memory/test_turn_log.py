@@ -101,6 +101,26 @@ async def test_append_raises_on_a_turn_deleted_on_write(log: TurnLog, database: 
     assert await count(database, "turns") == 0
 
 
+async def test_append_round_trips_the_speaker_and_the_addressee(log: TurnLog):
+    asked = turn("T-1", "C-1", 1_000.0, "who wrote it", speaker="user", person_id="P-L")
+    answered = turn("T-2", "C-1", 1_001.0, "Knight", speaker="assistant", addressee_id="P-L")
+    await log.append(asked)
+    await log.append(answered)
+    assert await log.conversation("C-1") == [asked, answered]
+
+
+@pytest.mark.parametrize("assignment", ["person_id = 'P-X'", "addressee_id = 'P-X'"])
+async def test_append_raises_on_a_person_column_changed_on_write(
+    log: TurnLog, database: Database, assignment: str
+):
+    await corrupt(database, "turns", "INSERT", assignment)
+    record = turn("T-1", "C-1", 1_000.0, "hello", person_id="P-L", addressee_id="P-L")
+    with pytest.raises(LostWriteError) as error:
+        await log.append(record)
+    assert (error.value.table, error.value.ids) == ("turns", ["T-1"])
+    assert await count(database, "turns") == 0
+
+
 async def test_get_returns_none_for_an_absent_turn(log: TurnLog):
     assert await log.get("T-404") is None
 

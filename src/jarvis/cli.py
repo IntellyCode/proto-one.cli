@@ -88,14 +88,14 @@ async def _calibrate(config: JarvisConfig) -> str:
     path = data_dir / "turn_calibration.json"
     database = Database()
     data_dir.mkdir(parents=True, exist_ok=True)
-    await database.open(data_dir / "jarvis.db", data_dir / "backups")
+    await database.open(data_dir / "jarvis.db", data_dir / "backups", config.paths.config_dir)
     try:
         pauses = PauseLog(database)
         report = await TurnCalibrator(pauses, config.turns.eot, path).run()
         lines = [f"Calibration: {report.model_dump_json(indent=2)}"]
         if report.n_pauses:
             policy = EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(path))
-            replay = PauseReplay(config.turns, policy, config.words).compare(await pauses.all())
+            replay = PauseReplay(config.turns, policy).compare(await pauses.all())
             lines.append(f"Replay: {replay.model_dump_json(indent=2, exclude=PER_PAUSE)}")
     finally:
         await database.close()

@@ -1,11 +1,13 @@
 import pytest
 from loguru import logger
 
+from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.sleep.sleep_agent import MARKER_RULE
 from tests.fakes import FakeRunSink
+from tests.fakes.owner import owner
 from tests.memory.samples import turn
 from tests.sleep.conftest import ROOT
 from tests.sleep.samples import seed, task
@@ -28,13 +30,13 @@ async def test_live_check_flags_a_stale_task_claim(store, bus, config):
     await seed(store, TURNS, [TASK])
     sink = FakeRunSink()
     gateway = ClaudeGateway(config.claude, config.budget, sink, bus)
-    prompts = PromptLibrary(ROOT / "config" / "prompts", config.paths.data_dir / "run", "Denis")
+    prompts = PromptLibrary(ROOT / "config" / "prompts", config.paths.data_dir / "run", owner())
     verdicts = await SentenceCheck(gateway, prompts, config.sleep.check_budget_usd).check(
         [
             "Denis asked when the last train to Vienna leaves on Thursday.",
             "The timetable lookup Jarvis started has not finished yet.",
         ],
-        store.transcripts.evidence(TURNS, [TASK], [], []),
+        TranscriptRenderer(owner()).evidence(TURNS, [TASK], [], []),
         MARKER_RULE,
         "C-live",
     )

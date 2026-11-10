@@ -10,6 +10,7 @@ from jarvis.memory.database import Database
 from tests.contracts.samples import TURN_RECORD
 
 ROUND_1_SCHEMA = (Path(__file__).parent / "round_1_schema.sql").read_text()
+ROUND_2_SCHEMA = (Path(__file__).parent / "round_2_schema.sql").read_text()
 
 ROUND_1_ROWS = """
 INSERT INTO conversations VALUES ('C-1', 1000.0, 1100.0, 2, NULL, NULL);
@@ -44,13 +45,30 @@ INSERT INTO kv VALUES ('sleep.last_long_ts', '1000.0', 1000.0);
 """
 
 
+ROUND_2_ROWS = """
+INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, created_ts)
+  VALUES ('T-2', 'C-1', 'assistant', 'voice', 1002.0, 1003.0, 'In Berlin.', 1003.0);
+INSERT INTO turn_fts (rowid, text) SELECT rowid, text FROM turns WHERE turn_id = 'T-2';
+PRAGMA user_version = 2;
+"""
+
+
 def version_1(path: Path):
     """Builds a round-1 database at `path` with one row in every table."""
+    _build(path, ROUND_1_SCHEMA, ROUND_1_ROWS)
+
+
+def version_2(path: Path):
+    """Builds a round-2 database at `path` with a user and an assistant turn and three memories."""
+    _build(path, ROUND_2_SCHEMA, ROUND_1_ROWS + ROUND_2_ROWS)
+
+
+def _build(path: Path, schema: str, rows: str):
     connection = sqlite3.connect(path)
     connection.enable_load_extension(True)
     sqlite_vec.load(connection)
-    connection.executescript(ROUND_1_SCHEMA)
-    connection.executescript(ROUND_1_ROWS)
+    connection.executescript(schema)
+    connection.executescript(rows)
     vector = np.ones(768, dtype=np.float32).tobytes()
     with connection:
         connection.execute("INSERT INTO turn_vec VALUES ('T-1', ?)", (vector,))

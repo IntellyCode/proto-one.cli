@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from jarvis.sdk.usage_gate import PAUSE_KEY, POLL_S, UsageGate
+from tests.fakes.owner import owner
 from tests.sdk.fakes import Clock, MemoryUsageStore, usage_config
 
 LIMIT = "You've hit your 5-hour limit · resets 3:15am"
@@ -20,7 +21,7 @@ def gate(
         clock.t += delay
 
     return UsageGate(
-        usage_config(**update), store or MemoryUsageStore(), "Denis", clock, sleep or wait
+        usage_config(**update), store or MemoryUsageStore(), owner(), clock, sleep or wait
     )
 
 
@@ -89,7 +90,7 @@ async def test_a_restart_inside_the_window_keeps_the_probe_at_its_time():
     async def sleep(delay: float):
         raise asyncio.CancelledError
 
-    restarted = UsageGate(usage_config(), store, "Denis", clock, sleep)
+    restarted = UsageGate(usage_config(), store, owner(), clock, sleep)
     await restarted.load()
     with pytest.raises(asyncio.CancelledError):
         await restarted.run(probe)
@@ -113,7 +114,7 @@ async def test_the_probe_runs_once_when_due_then_waits_its_interval():
             raise asyncio.CancelledError
 
     usage = UsageGate(
-        usage_config(probe_min_interval_s=10), MemoryUsageStore(), "Denis", clock, sleep
+        usage_config(probe_min_interval_s=10), MemoryUsageStore(), owner(), clock, sleep
     )
     await usage.observe_limit(LIMIT)
     with pytest.raises(asyncio.CancelledError):
@@ -134,7 +135,7 @@ async def test_an_available_gate_probes_nothing():
         slept.append(delay)
         raise asyncio.CancelledError
 
-    usage = UsageGate(usage_config(), MemoryUsageStore(), "Denis", Clock(), sleep)
+    usage = UsageGate(usage_config(), MemoryUsageStore(), owner(), Clock(), sleep)
     with pytest.raises(asyncio.CancelledError):
         await usage.run(probe)
     assert probes == []

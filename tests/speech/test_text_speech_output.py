@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Callable
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import PlaybackCut, SpeechOutputPort, SpokenClause
 from jarvis.speech.text_speech_output import TextSpeechOutput
+from tests.speech.fakes import RecordingBus
 
 TTS = TtsConfig(
     engine="pocket",
@@ -33,11 +34,13 @@ async def until(condition: Callable[[], bool]) -> None:
 
 async def test_say_writes_each_clause():
     written: list[str] = []
-    port: SpeechOutputPort = TextSpeechOutput(written.append, TTS)
+    bus = RecordingBus()
+    port: SpeechOutputPort = TextSpeechOutput(written.append, TTS, bus)
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("Hello there."))
     await until(lambda: written == ["Hello there."])
+    assert bus.edges() == [True]
     assert port.is_playing()
     assert port.current_clause_text() == "Hello there."
     queue.put_nowait(spoken("How are you?"))
@@ -50,11 +53,14 @@ async def test_say_writes_each_clause():
     assert not result.was_stopped
     assert result.cut is None
     assert not port.is_playing()
+    assert bus.edges() == [True, False]
+    assert {event.utterance_id for event in bus.events} == {"U-1"}
 
 
 async def test_stop_ends_writing_after_the_current_clause():
     written: list[str] = []
-    port: SpeechOutputPort = TextSpeechOutput(written.append, TTS)
+    bus = RecordingBus()
+    port: SpeechOutputPort = TextSpeechOutput(written.append, TTS, bus)
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("First clause here."))
@@ -76,6 +82,7 @@ async def test_stop_ends_writing_after_the_current_clause():
     await until(queue.empty)
     await asyncio.sleep(0.01)
     assert written == ["First clause here."]
+    assert bus.edges() == [True, False]
     assert not port.is_playing()
     assert port.current_clause_text() is None
     assert port.stop() is None

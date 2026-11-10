@@ -46,7 +46,8 @@ ANNOTATE_KEYS = frozenset(
 
 COLUMNS = (
     "id, kind, text, attrs, importance, strength, access_count, last_accessed_ts, created_ts, "
-    "valid_from, valid_to, supersedes_id, confidence, status, source_turn_ids, scope"
+    "valid_from, valid_to, supersedes_id, confidence, status, source_turn_ids, scope, "
+    "speaker_id, subject_id, visibility, core_rank"
 )
 
 MEMORY_SOURCES = frozenset({"owner", "conversation", "heartbeat", "worker", "reflection"})
@@ -79,10 +80,11 @@ class MemoryRepository:
     ) -> list[str]:
         """Applies `ops` in order, in one transaction, as `author` within SDK run `run_id`.
 
-        `add` inserts a memory. `update` archives the target (`status="archived"`,
-        `valid_to=now`) and inserts its successor with `supersedes_id` set; the successor keeps
-        the target's kind, takes each other field the op sets and keeps the target's remaining
-        fields, with the op's `attrs` merged over the target's. `archive` archives the target.
+        `add` inserts a memory with the op's `speaker_id`, `subject_id` and `visibility`.
+        `update` archives the target (`status="archived"`, `valid_to=now`) and inserts its
+        successor with `supersedes_id` set; the successor keeps the target's kind and
+        `core_rank`, takes each other field the op sets and keeps the target's remaining fields,
+        with the op's `attrs` merged over the target's. `archive` archives the target.
         `touch` counts one access. `annotate` merges the op's `attrs`, keys of `ANNOTATE_KEYS`
         only, into the target's `attrs` in place; the row keeps its id and its embedding.
 
@@ -184,6 +186,32 @@ class MemoryRepository:
         """
         now = time.time()
         await self._database.run(lambda connection: self._touch_verified(connection, ids, now))
+
+    async def rank_core(self, ranks: dict[str, int]):
+        """Sets `core_rank` on the memories of `ranks` and clears it on every other memory.
+
+        Any author may rank the core. Before the commit, the same db-thread call reads back that
+        the memories holding a `core_rank` are exactly those of `ranks`, each with its rank.
+
+        Args:
+            ranks: The rank of each core memory by id, 1 first.
+
+        Raises:
+            ValueError: A memory of `ranks` is absent.
+            LostWriteError: The ranks read back differ from `ranks`.
+        """
+        await self._database.run(lambda connection: _rank_core(connection, ranks))
+
+    async def core(self) -> list[Memory]:
+        """Returns the active, unflagged memories holding a `core_rank`, in rank order."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                f"SELECT {COLUMNS} FROM memories WHERE core_rank IS NOT NULL "
+                "AND status = 'active' AND json_extract(attrs, '$.flagged') IS NULL "
+                "ORDER BY core_rank"
+            ).fetchall()
+        )
+        return [_memory(row) for row in rows]
 
     async def strip_task_state(self) -> list[str]:
         """Removes task-status claims from the stored episodes.
@@ -410,6 +438,9 @@ def _added(op: MemoryOp, now: float) -> Memory:
         status="active",
         source_turn_ids=op.source_turn_ids,
         scope=op.scope,
+        speaker_id=op.speaker_id,
+        subject_id=op.subject_id,
+        visibility=op.visibility,
     )
 
 
@@ -426,6 +457,11 @@ def _updated(op: MemoryOp, target: Memory, now: float) -> Memory:
             "importance": target.importance if op.importance is None else op.importance,
             "confidence": target.confidence if op.confidence is None else op.confidence,
             "scope": target.scope if op.scope is None else op.scope,
+            "speaker_id": target.speaker_id if op.speaker_id is None else op.speaker_id,
+            "subject_id": target.subject_id if op.subject_id is None else op.subject_id,
+            "visibility": (
+                op.visibility if "visibility" in op.model_fields_set else target.visibility
+            ),
             "source_turn_ids": list(dict.fromkeys(target.source_turn_ids + op.source_turn_ids)),
             "last_accessed_ts": now,
             "created_ts": now,
@@ -443,8 +479,8 @@ def _insert(
     cursor = connection.execute(
         f"INSERT INTO memories ({COLUMNS}, author, run_id) VALUES (:id, :kind, :text, :attrs, "
         ":importance, :strength, :access_count, :last_accessed_ts, :created_ts, :valid_from, "
-        ":valid_to, :supersedes_id, :confidence, :status, :source_turn_ids, :scope, :author, "
-        ":run_id)",
+        ":valid_to, :supersedes_id, :confidence, :status, :source_turn_ids, :scope, :speaker_id, "
+        ":subject_id, :visibility, :core_rank, :author, :run_id)",
         _row(memory, author, run_id),
     )
     connection.execute(
@@ -463,6 +499,31 @@ def _archive(connection: sqlite3.Connection, memory_id: str, now: float):
     connection.execute(
         "UPDATE memory_vec SET status = 'archived' WHERE memory_id = ?", (memory_id,)
     )
+
+
+def _rank_core(connection: sqlite3.Connection, ranks: dict[str, int]):
+    require(connection, "memories", "id", list(ranks))
+    connection.execute(
+        "UPDATE memories SET core_rank = NULL WHERE core_rank IS NOT NULL "
+        "AND id NOT IN (SELECT value FROM json_each(?))",
+        (json.dumps(list(ranks)),),
+    )
+    connection.executemany(
+        "UPDATE memories SET core_rank = ? WHERE id = ?",
+        [(rank, memory_id) for memory_id, rank in ranks.items()],
+    )
+    stored = dict(
+        connection.execute(
+            "SELECT id, core_rank FROM memories WHERE core_rank IS NOT NULL"
+        ).fetchall()
+    )
+    lost = sorted(
+        memory_id
+        for memory_id in stored.keys() | ranks.keys()
+        if stored.get(memory_id) != ranks.get(memory_id)
+    )
+    if lost:
+        raise LostWriteError("memories", lost)
 
 
 def _annotate(connection: sqlite3.Connection, memory_id: str, attrs: dict[str, Any]):

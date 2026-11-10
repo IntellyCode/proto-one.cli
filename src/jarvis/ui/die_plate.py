@@ -15,11 +15,12 @@ from textual.widget import Widget
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
 from jarvis.ui.die_part import PARTS
+from jarvis.ui.die_stage import ENCLOSURE, LIT, Stages, stages, staging
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 
 LISTENING = "user_speaking"
 HOLDING = frozenset({"user_paused", "user_thinking"})
-THINKING = frozenset({"user_thinking", "answer_speaking"})
+THINKING = frozenset({"answer_speaking", "interjecting"})
 LANE_COLORS = {"answer_speaking": STEEL, "interjecting": STEEL}
 RECALL_S = 3.0
 BEAT_S = 1.2
@@ -27,9 +28,11 @@ PULSE_S = 0.6
 BREATH_S = 4.0
 VOICE_BAND = 3
 STYLES = {color: Style(color=color, bgcolor=BG) for color in PRIORITY}
+BLANK = Style(bgcolor=BG)
 LABEL = Style(color=WARM, bgcolor=BG, bold=True)
 LABEL_SELECTED = Style(color=BG, bgcolor=WARM, bold=True)
 LABEL_MUTED = Style(color=INK_DIM, bgcolor=BG, bold=True)
+LABEL_FAINT = Style(color=INK_FAINT, bgcolor=BG, bold=True)
 MUTED = "MUTED"
 MOVES = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 
@@ -49,7 +52,11 @@ class DiePlate(Widget, can_focus=True):
     lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per
     running worker, the system cache lights one star field per recall, the clock PLL beats on a
     heartbeat tick, the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
-    pulse runs along the leader of a function an event enters.
+    pulse runs along the leader of a function an event enters. The audio DAC carries its bands
+    while audio reaches the device. The stages of `stages` set what each block shows: nothing,
+    its name in grey, its name and enclosure in faint ink, or everything lit; a block whose
+    systems are down draws in faint ink and carries no overlay. The die outline appears with the
+    first enclosure.
 
     Arrow keys move the selection to the nearest block in that direction and Enter opens it.
     """
@@ -83,7 +90,16 @@ class DiePlate(Widget, can_focus=True):
         self._overlay: dict[tuple[int, int], tuple[int, str]] = {}
         self._overlay_rows: set[int] = set()
         self._static: dict[int, Strip] = {}
+        self._leader_fn: dict[tuple[int, int], str] = {}
+        self._look: Stages | None = None
         self._timer: Timer | None = None
+
+    @property
+    def look(self) -> Stages:
+        """The stage of every function and the dark functions, as last drawn."""
+        if self._look is None:
+            self._look = stages(self.state, {part.function for part in PARTS}, time.monotonic())
+        return self._look
 
     def on_mount(self):
         """Creates the paused frame timer."""
@@ -99,6 +115,11 @@ class DiePlate(Widget, can_focus=True):
         size = (self.size.width, self.size.height)
         if self._geometry is None or (self._geometry.cols, self._geometry.rows) != size:
             self._geometry = DieGeometry(*size)
+            self._leader_fn = {
+                (self._geometry.anchor[function][1], col): function
+                for function, cols in self._geometry.leaders.items()
+                for col in cols
+            }
             self._overlay = {}
             self._overlay_rows = set()
             self._static = {}
@@ -157,37 +178,66 @@ class DiePlate(Widget, can_focus=True):
 
     def restyle(self):
         """Redraws the engraving for the current state and wakes the frame timer."""
+        self._look = None
         self._static = {}
         self.refresh()
         self.wake()
 
+    def _label_style(self, function: str, level: int, dark: frozenset[str]) -> Style:
+        if function in dark:
+            return LABEL_FAINT
+        if level < LIT:
+            return LABEL_MUTED
+        return LABEL_SELECTED if function == self.selected else LABEL
+
     def _strip(self, geometry: DieGeometry, y: int) -> Strip:
+        levels, dark = self.look
         labels = geometry.labels.get(y, {})
         bits_row, colors_row = geometry.bits[y], geometry.colors[y]
         muted = self.state.user_muted
+        outline = max(levels.values()) >= ENCLOSURE
         ear_col, ear_row = geometry.anchor["ear"]
         start = ear_col - len(MUTED) // 2
         muted_label = dict(enumerate(MUTED, start)) if muted and y == ear_row else {}
         segments: list[Segment] = []
         for col in range(geometry.cols):
-            ear = muted and geometry.cell_fn[y][col] == "ear"
-            if ear and col in muted_label:
+            block = geometry.cell_fn[y][col]
+            owner = block or self._leader_fn.get((y, col))
+            level = levels[owner] if owner else 0
+            ear = muted and block == "ear"
+            if ear and col in muted_label and level >= LIT:
                 segments.append(Segment(muted_label[col], LABEL_MUTED))
                 continue
             label = labels.get(col)
             if label is not None:
                 char, i = label
-                selected = PARTS[i].function == self.selected
-                segments.append(Segment(char, LABEL_SELECTED if selected else LABEL))
+                function = PARTS[i].function
+                if levels[function]:
+                    style = self._label_style(function, levels[function], dark)
+                    segments.append(Segment(char, style))
+                else:
+                    segments.append(Segment(" ", BLANK))
                 continue
             bits, color = bits_row[col], colors_row[col]
-            overlay = self._overlay.get((y, col))
-            if overlay is not None:
-                bits = overlay[0] | (bits if color == INK else 0)
-                color = overlay[1]
-            if ear:
+            if owner is None:
+                shown = outline and bits
+                color = color if min(levels.values()) >= LIT else INK_FAINT
+            elif level < LIT:
+                shown = level >= ENCLOSURE and block is not None and bits
                 color = INK_FAINT
-            segments.append(Segment(chr(0x2800 + bits) if bits else " ", STYLES[color]))
+            elif owner in dark or ear:
+                shown = bits
+                color = INK_FAINT
+            else:
+                shown = True
+                overlay = self._overlay.get((y, col))
+                if overlay is not None:
+                    bits = overlay[0] | (bits if color == INK else 0)
+                    color = overlay[1]
+            if shown and bits:
+                segments.append(Segment(chr(0x2800 + bits), STYLES[color]))
+            else:
+                segments.append(Segment(" ", BLANK))
         return Strip(Segment.simplify(segments), geometry.cols)
 
     def _tick(self):
@@ -196,6 +246,11 @@ class DiePlate(Widget, can_focus=True):
             return
         now = time.monotonic()
         geometry = self.geometry()
+        look = stages(self.state, {part.function for part in PARTS}, now)
+        if look != self._look:
+            self._look = look
+            self._static = {}
+            self.refresh()
         old = self._overlay_rows
         self._overlay = self._draw(geometry, now)
         self._overlay_rows = {row for row, _ in self._overlay}
@@ -215,6 +270,8 @@ class DiePlate(Widget, can_focus=True):
         state = self.state
         return (
             state.closing
+            or staging(state, now)
+            or state.playing
             or state.turn_state != "idle"
             or any(worker.status == "running" for worker in state.workers.values())
             or now - state.recall_ts < RECALL_S
@@ -243,8 +300,9 @@ class DiePlate(Widget, can_focus=True):
                     _waveform(part.rect, interior, state.wave, put)
                 case "ear" if state.turn_state in HOLDING:
                     _stipple(interior, int(now * 2), put)
-                case "voice" if state.turn_state in LANE_COLORS:
-                    _bands(interior, int(now * 10), LANE_COLORS[state.turn_state], put)
+                case "voice" if state.playing:
+                    color = LANE_COLORS.get(state.turn_state, STEEL)
+                    _bands(interior, int(now * 10), color, put)
                 case "responder" if state.turn_state in THINKING:
                     _hatch(interior, int(now * 6), 5, -1, put)
                 case "hands" if running:

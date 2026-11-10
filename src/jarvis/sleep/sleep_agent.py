@@ -21,6 +21,8 @@ from jarvis.contracts import (
     WorkerTaskRecord,
 )
 from jarvis.memory import MemoryStore
+from jarvis.memory.transcript_renderer import TranscriptRenderer
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
@@ -33,6 +35,7 @@ from jarvis.sleep.marker_resolution import MarkerResolution
 from jarvis.sleep.marker_resolver import MarkerResolver
 from jarvis.sleep.memory_ops_batch import MemoryOpsBatch
 from jarvis.sleep.op_decision import OpDecision
+from jarvis.sleep.person_labels import PersonLabels
 from jarvis.sleep.sentence_checker import SentenceChecker
 from jarvis.sleep.stance_draft import StanceDraft
 from jarvis.workers.escalation_request import EscalationRequest
@@ -54,6 +57,7 @@ MARKER_RULE = (
     "or the related memories, is supported."
 )
 OWNER = "owner"
+SHARED = "shared"
 BATCH_PREFIX = "D-"
 CLEANED_KEY = "maintenance.task_state_cleaned"
 OPEN = frozenset({"queued", "running"})
@@ -97,6 +101,10 @@ class SleepAgent:
     running ones, both from the records. The first pass after a start runs `strip_task_state` once
     and records it under `maintenance.task_state_cleaned`; later passes skip it.
 
+    Every fact, stance and marker resolution of the reply carries a speaker label, a subject label
+    and a visibility. `PersonLabels` validates the labels against the speakers of the transcript
+    and the ops store them as `speaker_id`, `subject_id` and `visibility`.
+
     Facts and stances with no active neighbour at cosine 0.8 or above and no earlier draft of the
     same kind at that cosine become `add` ops; the second query decides `add`, `update`, `archive`
     or `none` for the rest against their stored neighbours and the earlier drafts of the batch. An
@@ -122,6 +130,7 @@ class SleepAgent:
         gateway: The Claude gateway.
         store: The memory store.
         bus: The event bus, which carries `MaintenanceFinished`.
+        owner: The owner's name, read at each pass.
         config: The Jarvis configuration.
         escalate: `WorkerPool.escalate`, which raises `RuntimeError` at the daily cap and returns
             the stored answer of a completed escalation.
@@ -132,6 +141,7 @@ class SleepAgent:
         gateway: ClaudeGateway,
         store: MemoryStore,
         bus: EventBus,
+        owner: OwnerName,
         config: JarvisConfig,
         escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]],
     ):
@@ -140,11 +150,13 @@ class SleepAgent:
         self._bus = bus
         self._escalate = escalate
         self._prompts = PromptLibrary(
-            config.paths.config_dir / "prompts", config.paths.data_dir / "run", config.owner.name
+            config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
         )
         self._checker = SentenceChecker(gateway, self._prompts, config.sleep.check_budget_usd)
         self._max_budget_usd = config.sleep.ingest_budget_usd
-        self._resolver = MarkerResolver(config.owner.name)
+        self._owner = owner
+        self._transcripts = TranscriptRenderer(owner)
+        self._resolver = MarkerResolver(owner)
         self._cwd = (config.paths.data_dir / "run" / "sleep").resolve()
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
         self._deferred: dict[str, date] = {}
@@ -193,10 +205,12 @@ class SleepAgent:
         }
         offered = {memory.id: memory for near in related.values() for memory in near}
         names = await self._corrected_names(conversation_id)
-        transcript = store.transcripts.render(turns, tasks)
+        persons = await store.persons.persons()
+        labels = PersonLabels(self._owner.label, turns, persons)
+        transcript = self._transcripts.render(turns, tasks, persons=persons)
         rollups = await store.presence.rollups(turns[0].t_start, turns[-1].t_end)
         evidence = (
-            f"{store.transcripts.evidence(turns, tasks, markers, rollups)}\n\n"
+            f"{self._transcripts.evidence(turns, tasks, markers, rollups, persons)}\n\n"
             f"Names corrected during the conversation, heard form first:\n{names}\n\n"
             f"Related memories:\n{_memory_lines(list(offered.values()))}"
         )
@@ -215,15 +229,15 @@ class SleepAgent:
             text, result = await session.text(
                 _ingest_prompt(
                     transcript,
-                    store.transcripts.records(tasks, turns),
+                    self._transcripts.records(tasks, turns),
                     _markers_prompt(markers, related),
                     names,
-                    store.transcripts.presence(rollups),
+                    self._transcripts.presence(rollups),
                     findings,
                 )
             )
             costs = [result.cost_usd]
-            extraction = JsonReply.parse(text, IngestExtraction)
+            extraction = labels.validated(JsonReply.parse(text, IngestExtraction))
             resolutions = self._resolver.validated(extraction.markers, markers, related)
             episode_text, facts, resolutions = await self._faithful(
                 extraction, resolutions, evidence, conversation_id
@@ -429,11 +443,15 @@ class SleepAgent:
         lexicon = self._store.lexicon
         terms = {
             term.term_id: term.term
-            for term in await lexicon.terms(OWNER, ["known", "active", "retired"])
+            for term in await lexicon.terms(SHARED, ["known", "active", "retired"])
         }
+        speakers = dict.fromkeys(
+            [OWNER, *(person.person_id for person in await self._store.persons.persons())]
+        )
         lines = [
             f'"{alias.alias}" is {terms[alias.term_id]}'
-            for alias in await lexicon.aliases(OWNER, ["candidate", "active"])
+            for speaker in speakers
+            for alias in await lexicon.aliases(speaker, ["candidate", "active"])
             if any(item["conversation_id"] == conversation_id for item in alias.evidence)
         ]
         return "\n".join(lines) or "none"
@@ -522,6 +540,9 @@ def _added(draft: Draft, turn_sources: dict[str, str], text: str | None = None) 
             confidence=None,
             source_turn_ids=draft.source_turn_ids,
             scope=None,
+            speaker_id=draft.speaker_id,
+            subject_id=draft.subject_id,
+            visibility=draft.visibility,
         )
     return MemoryOp(
         op="add",
@@ -541,6 +562,9 @@ def _added(draft: Draft, turn_sources: dict[str, str], text: str | None = None) 
         confidence=draft.confidence,
         source_turn_ids=draft.source_turn_ids,
         scope=None,
+        speaker_id=draft.speaker_id,
+        subject_id=draft.subject_id,
+        visibility=draft.visibility,
     )
 
 
@@ -558,6 +582,9 @@ def _updated(
             confidence=None,
             source_turn_ids=draft.source_turn_ids,
             scope=None,
+            speaker_id=draft.speaker_id,
+            subject_id=draft.subject_id,
+            visibility=draft.visibility,
         )
     evidence_refs = list(dict.fromkeys(target.attrs["evidence_refs"] + draft.evidence_refs))
     return MemoryOp(
@@ -575,6 +602,9 @@ def _updated(
         confidence=_revised_confidence(target, draft),
         source_turn_ids=draft.source_turn_ids,
         scope=None,
+        speaker_id=draft.speaker_id,
+        subject_id=draft.subject_id,
+        visibility=draft.visibility,
     )
 
 

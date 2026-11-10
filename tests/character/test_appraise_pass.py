@@ -5,6 +5,7 @@ from jarvis.character.concern_list import ConcernList
 from jarvis.contracts import TurnSignal
 from tests.character.samples import draft, reply, seed_turns, trait, turn
 from tests.contracts.samples import WORKER_TASK_RECORD
+from tests.fakes.owner import owner
 
 TURNS = [
     turn("T-1", "C-1", 1_000.0, "What is the weakest link in this political risk claim?",
@@ -19,8 +20,8 @@ TURNS = [
 
 @pytest.fixture
 def appraiser(store, gateway, prompts, core, config, clock) -> AppraisePass:
-    concerns = ConcernList(core, store.personality, config.owner.name)
-    return AppraisePass(store, gateway, prompts, concerns, config, clock)
+    concerns = ConcernList(core, store.personality, owner())
+    return AppraisePass(store, gateway, prompts, concerns, owner(), config, clock)
 
 
 async def setup(store):
@@ -75,8 +76,11 @@ async def test_weights_follow_signals_self_lines_and_tasks(appraiser, store, gat
         "personality", "low", config.character.appraise_budget_usd
     )
     prompt = gateway.sessions[0].prompts[0]
-    assert "[T-3] user: Great, that's exactly it.\n    signals: praise" in prompt
-    assert "K-commit-1:" in prompt and "[TR-1] taste_ideas" in prompt and "[K-1]" in prompt
+    assert (
+        "[Person: Denis]: [T-3] Great, that's exactly it.\n[Context]: Turn T-3: signals praise."
+    ) in prompt
+    assert "K-commit-1:" in prompt and "My trait [TR-1], taste_ideas" in prompt
+    assert "[Task]: [K-1] finished." in prompt
 
 
 async def test_invalid_drafts_drop_and_at_most_six_stay(appraiser, store, gateway):
@@ -135,8 +139,8 @@ async def test_plays_along_labels_an_engaged_attempt_landed(
     assert labelled["max_budget_usd"] == config.character.appraise_budget_usd
     assert appraised["role"] == "personality"
     prompt = gateway.sessions[0].prompts[0]
-    assert "[T-2] my turn: It is the uncertainty" in prompt
-    assert "Denis then said: So it is the uncertainty" in prompt
+    assert "[Said aloud]: [T-2] It is the uncertainty" in prompt
+    assert "[Person: Denis]: So it is the uncertainty" in prompt
 
 
 async def test_a_serious_answer_leaves_an_engaged_attempt_neutral(appraiser, store, gateway):

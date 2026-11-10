@@ -1,14 +1,18 @@
+import urllib.request
+
 from huggingface_hub import snapshot_download
 from loguru import logger
 
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.memory.embedder import Embedder
+from jarvis.people.speaker_embedder import MODEL_FILE as SPEAKER_FILE
+from jarvis.people.speaker_embedder import MODEL_URL as SPEAKER_URL
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 from jarvis.turns.smart_turn_model import MODEL_FILE
 from jarvis.vision.model_files import VisionModelFiles
 
-MODEL_NAMES = ["parakeet", "smart-turn", "embedder", "pocket-tts"]
+MODEL_NAMES = ["parakeet", "smart-turn", "embedder", "pocket-tts", "speaker"]
 PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
 SMART_TURN_REPO = "pipecat-ai/smart-turn-v3"
 
@@ -19,7 +23,9 @@ class ModelFetcher:
     `parakeet` lands in `models_dir/parakeet-tdt-0.6b-v3/` and `smart-turn` as
     `models_dir/smart-turn-v3.2-cpu.onnx`, both through `snapshot_download`; `embedder` fills the
     fastembed cache under `models_dir`; `pocket-tts` loads the Pocket TTS model and voice, which
-    fills the Hugging Face cache; `vision`, outside the default `MODEL_NAMES`, downloads the
+    fills the Hugging Face cache; `speaker` downloads the CAM++ voiceprint model to
+    `models_dir/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`; `vision`, outside the default
+    `MODEL_NAMES`, downloads the
     three vision model files into `models_dir`. Files already present are kept.
     """
 
@@ -44,5 +50,12 @@ class ModelFetcher:
                     PocketTtsEngine(
                         self._config.tts.voice, self._config.tts.frames_after_eos
                     ).load()
+                case "speaker":
+                    target = models_dir / SPEAKER_FILE
+                    if not target.exists():
+                        models_dir.mkdir(parents=True, exist_ok=True)
+                        part = target.with_name(SPEAKER_FILE + ".part")
+                        urllib.request.urlretrieve(SPEAKER_URL, part)
+                        part.replace(target)
                 case "vision":
                     VisionModelFiles(models_dir).ensure()

@@ -21,6 +21,7 @@ IDLE: ListenReason = "idle"
 OWNER: ListenReason = "owner"
 NAME: ListenReason = "name"
 USER_TURN: tuple[TurnState, ...] = ("user_speaking", "user_paused", "user_thinking")
+REPLYING: tuple[TurnState, ...] = ("answer_speaking", "interjecting")
 TICK_S = 0.1
 POLL_S = 1.0
 
@@ -29,11 +30,14 @@ class Listening:
     """The one listening gate of the microphone.
 
     The gate is open at the start. It closes `idle_s` seconds after the last user turn's end,
-    at the owner's M key, or at the assistant turn that ends a reply acknowledging a requested
-    mute. It opens at the owner's name or at the M key, and an opening clears a requested mute.
-    The idle deadline that falls while a lane plays waits for the reply's assistant
+    at the owner's M key, or at the end of a reply acknowledging a requested mute (the assistant
+    turn of a spoken reply, the return to `idle` of a silent one). It opens at the owner's name
+    or at the M key, and an opening clears a requested mute. The idle deadline that falls while a
+    lane plays waits for the reply's assistant
     `TurnRecorded`; the deadline that falls while the owner speaks waits for his turn to end. A
-    name hit and an owner unmute restart the idle deadline at that moment. Every change
+    name hit and an owner unmute restart the idle deadline at that moment. `woken_by_name` holds
+    from a name that opens the closed gate until the next assistant turn or the next change of
+    the gate. Every change
     publishes `ListeningChanged`, logs its reason at INFO and calls `set_user_muted`; a close
     calls `drop_utterance`. Time comes from `now` and waits from `sleep`.
     """
@@ -60,14 +64,20 @@ class Listening:
         self._armed: ListenReason | None = None
         self._deferred = False
         self._in_user_turn = False
+        self._woken = False
 
     @property
     def muted(self) -> bool:
         """Returns whether the gate is closed."""
         return self._muted
 
+    @property
+    def woken_by_name(self) -> bool:
+        """Returns whether the name opened the closed gate and no assistant turn has ended since."""
+        return self._woken
+
     def request_mute(self, reason: ListenReason):
-        """Arms a mute that closes at the assistant turn ending the current reply."""
+        """Arms a mute that closes when the current reply ends, after any speech that plays."""
         if not self._muted:
             self._armed = reason
 
@@ -86,7 +96,9 @@ class Listening:
         self._armed = None
         self._last_user_ts = self._now()
         self._deferred = False
+        woken = self._muted or self._woken
         self._apply(False, NAME)
+        self._woken = woken
 
     def on_turn(self, record: TurnRecord):
         """Moves the deadline on a user turn and applies a pending close on an assistant turn."""
@@ -94,10 +106,9 @@ class Listening:
             self._last_user_ts = max(self._last_user_ts, record.t_end)
             self._deferred = False
             return
+        self._woken = False
         if self._armed is not None:
-            reason, self._armed = self._armed, None
-            self._deferred = False
-            self._close(reason)
+            self._close_armed()
         elif self._deferred:
             self._deferred = False
             self._close(IDLE)
@@ -119,8 +130,10 @@ class Listening:
                     self.on_turn(record)
                 case NameHeard():
                     self.name_heard()
-                case TurnStateChanged(new=new):
+                case TurnStateChanged(old=old, new=new):
                     self._in_user_turn = new in USER_TURN
+                    if old in REPLYING and new == "idle" and self._armed is not None:
+                        self._close_armed()
 
     async def _watch(self):
         while True:
@@ -137,6 +150,11 @@ class Listening:
             self._idle()
             await self._sleep(TICK_S)
 
+    def _close_armed(self):
+        reason, self._armed = self._armed, None
+        self._deferred = False
+        self._close(reason)
+
     def _idle(self):
         if self._playing():
             self._deferred = True
@@ -152,6 +170,7 @@ class Listening:
         if muted == self._muted:
             return
         self._muted = muted
+        self._woken = False
         logger.info("Listening {} by {}", "muted" if muted else "unmuted", reason)
         self._set_user_muted(muted)
         if muted:

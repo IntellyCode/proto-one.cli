@@ -11,8 +11,26 @@ TurnState = Literal[
     "interjecting",
 ]
 EotMode = Literal["normal", "patient"]
-TokenClass = Literal["filler", "conjunction", "preposition", "question", "period", "other"]
-HoldReason = Literal["filler", "conjunction", "preposition", "low_p_end"]
+HoldReason = Literal["low_p_end"]
+SignalTag = Literal[
+    "Person",
+    "Guest",
+    "Context",
+    "Said aloud",
+    "Unspoken",
+    "Thinking",
+    "Intent",
+    "Style",
+    "Core",
+    "Index",
+    "Memory",
+    "Task",
+    "Hearing",
+]
+IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
+SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
+SystemName = str
+PermissionMode = Literal["safe", "auto"]
 Speaker = Literal["user", "assistant"]
 Channel = Literal["voice", "text"]
 EndOfTurnMode = Literal[
@@ -66,6 +84,7 @@ MemoryKind = Literal[
     "note",
 ]
 MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
+Visibility = Literal["private", "shared"]
 TraitFamily = Literal[
     "character",
     "voice",

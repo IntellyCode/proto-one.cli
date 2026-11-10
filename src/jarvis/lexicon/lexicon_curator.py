@@ -12,17 +12,21 @@ from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.contracts.records.turn_record import TurnRecord
 from jarvis.ids import new_id
 from jarvis.lexicon.alias_guard import AliasGuard
+from jarvis.lexicon.alias_ledger import AliasLedger
 from jarvis.lexicon.curation_batch import CurationBatch
 from jarvis.lexicon.curation_decision import CurationDecision
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.lexicon.phonetic_key import PhoneticKey
 from jarvis.memory import MemoryStore
+from jarvis.people.display import display
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 
 OWNER = "owner"
+SHARED = "shared"
 THROUGH = "lexicon.through_ts"
 ALIAS_STATES: list[AliasState] = ["candidate", "active", "blocked", "retired"]
 
@@ -30,12 +34,16 @@ type Context = tuple[TurnRecord, TurnRecord, list[TurnRecord]]
 
 
 class LexiconCurator:
-    """Learns aliases from voice turns and applies the owner's explicit corrections.
+    """Learns aliases from voice turns and applies a speaker's explicit corrections.
+
+    Terms belong to person `shared`; an alias belongs to the person who spoke the turn it comes
+    from, the owner for a turn without a person. Each alias and its revisions carry that person.
 
     `run()` reads the voice user turns after `kv['lexicon.through_ts']` that have a following
     assistant turn. One Sonnet query at effort low, capped at `curate_budget_usd`, reads each
-    turn's full heard text with its corrections, Jarvis's answer, the owner's next two turns and
-    the canonical terms, proposes the misheard spans itself and returns a `CurationBatch`. Code
+    turn's full heard text with its speaker, its corrections, Jarvis's answer, the next two user
+    turns and the canonical terms as paradigm lines, proposes the misheard spans itself and
+    returns a `CurationBatch`. Code
     keeps a decision only when its span is a run of words of the turn's heard text,
     `AliasGuard` passes it, and its `meant` spells a stored term, a phrase the owner typed, or a
     phrase of Jarvis's answer that holds a stored term (stored as source `cited`); the curator
@@ -60,12 +68,15 @@ class LexiconCurator:
         store: MemoryStore,
         gateway: ClaudeGateway,
         prompts: PromptLibrary,
+        owner: OwnerName,
         config: JarvisConfig,
         matcher: LexiconMatcher,
         guard: AliasGuard,
         ordinary: OrdinaryWords,
     ):
         self._store = store
+        self._owner = owner
+        self._ledger = AliasLedger(store)
         self._gateway = gateway
         self._prompts = prompts
         self._config = config.lexicon
@@ -104,10 +115,11 @@ class LexiconCurator:
             await self._commit(hits, {THROUGH: str(watermark)})
 
     async def correct_now(self, heard: str, meant: str, turn_id: str | None) -> str:
-        """Applies the owner's explicit correction "I said `meant`, not `heard`".
+        """Applies the explicit correction "I said `meant`, not `heard`" of a turn's speaker.
 
         `meant` becomes a canonical term with source `correction` when its spelling is new, and
-        `heard` becomes an `active` alias of it at confidence 0.9 once `AliasGuard` passes it.
+        `heard` becomes an `active` alias of it for the speaker of `turn_id` (the owner without
+        a turn or person) at confidence 0.9 once `AliasGuard` passes it.
         With an active or known term as `heard`, the call records an undo of the alias or fuzzy
         correction that turned `meant` into that term. Everything commits in one transaction.
 
@@ -118,6 +130,7 @@ class LexiconCurator:
             await self._begin()
             turn = None if turn_id is None else await self._store.turns.get(turn_id)
             conversation_id = None if turn is None else turn.conversation_id
+            person_id = OWNER if turn is None else _speaker(turn)
             evidence = {
                 "turn_id": turn_id,
                 "conversation_id": conversation_id,
@@ -128,7 +141,11 @@ class LexiconCurator:
             canonical = self._term(heard)
             if canonical is not None and self._term(meant) is None:
                 self._undo(
-                    meant, canonical, {**evidence, "raw_span": meant, "signal": "undo"}, "owner"
+                    person_id,
+                    meant,
+                    canonical,
+                    {**evidence, "raw_span": meant, "signal": "undo"},
+                    "owner",
                 )
                 await self._commit([], None)
                 return f"Noted: {meant} stays as heard."
@@ -137,7 +154,7 @@ class LexiconCurator:
             if reason is not None:
                 await self._commit([], None)
                 return f"{term.term} is saved; {heard} stays as heard, being {reason}."
-            self._support(heard, term, evidence, "owner")
+            self._support(person_id, heard, term, evidence, "owner")
             await self._commit([], None)
             return f"Saved: {heard} now reads as {term.term}."
 
@@ -164,9 +181,14 @@ class LexiconCurator:
         return contexts
 
     async def _ask(self, contexts: list[Context], run_id: str) -> list[CurationDecision]:
+        names = {
+            person.person_id: f"[Person: {person.name}]" if person.name else f"[{display(person)}]"
+            for person in await self._store.persons.persons()
+        }
+        names[OWNER] = f"[Person: {self._owner.label}]"
         text, _ = await self._gateway.ask_once(
             "sleep_light",
-            self._prompt(contexts),
+            self._prompt(contexts, names),
             self._prompts.file("lexicon_curate"),
             self._cwd,
             self._config.curate_budget_usd,
@@ -175,7 +197,7 @@ class LexiconCurator:
         )
         return JsonReply.parse(text, CurationBatch).decisions
 
-    def _prompt(self, contexts: list[Context]) -> str:
+    def _prompt(self, contexts: list[Context], names: dict[str, str]) -> str:
         cited = {
             term.term_id: term
             for _, answer, _ in contexts
@@ -189,18 +211,16 @@ class LexiconCurator:
                 f"{correction.raw_span} -> {correction.term} ({correction.method})"
                 for correction in turn.corrections
             )
-            blocks.append(
-                f"[{turn.turn_id}] conversation {turn.conversation_id}\n"
-                f"heard: {_raw(turn)}\n"
-                f"corrected: {turn.text}\n"
-                f"corrections applied: {applied or 'none'}\n"
-                f"answer: {answer.text}\n"
-                f"owner next: {' | '.join(other.text for other in later) or 'none'}"
-            )
-        return (
-            "Canonical terms: " + ", ".join(sorted(term.term for term in candidates)) + "\n\n"
-            "Turns:\n" + "\n\n".join(blocks)
-        )
+            lines = [
+                f"[Context]: turn {turn.turn_id} of conversation {turn.conversation_id}; "
+                f"corrections applied: {applied or 'none'}; corrected text: {turn.text}",
+                f"{names[_speaker(turn)]}: {_raw(turn)}",
+                f"[Said aloud]: {answer.text}",
+            ]
+            lines += [f"{names[_speaker(other)]}: {other.text}" for other in later]
+            blocks.append("\n".join(lines))
+        terms = ", ".join(sorted(term.term for term in candidates))
+        return f"[Context]: canonical terms: {terms}\n\n" + "\n\n".join(blocks)
 
     def _decide(
         self,
@@ -226,7 +246,8 @@ class LexiconCurator:
         if decision.signal == "undo":
             for correction in turn.corrections:
                 if PhoneticKey.spelling(correction.raw_span) == PhoneticKey.spelling(span):
-                    self._undo(span, self._terms[correction.term_id], evidence, "curator", run_id)
+                    term = self._terms[correction.term_id]
+                    self._undo(_speaker(turn), span, term, evidence, "curator", run_id)
             return
         if decision.meant is None:
             return
@@ -246,7 +267,7 @@ class LexiconCurator:
             return
         if self._typed_after(meant, later):
             evidence = {**evidence, "signal": "owner_corrected"}
-        self._support(span, term, evidence, "curator", run_id, decision.reason)
+        self._support(_speaker(turn), span, term, evidence, "curator", run_id, decision.reason)
 
     def _typed_after(self, meant: str, later: list[TurnRecord]) -> bool:
         """Returns whether a typed turn among `later` spells `meant`."""
@@ -266,6 +287,7 @@ class LexiconCurator:
 
     def _support(
         self,
+        person_id: str,
         span: str,
         term: LexiconTerm,
         evidence: dict[str, Any],
@@ -274,13 +296,14 @@ class LexiconCurator:
         reason: str = "Owner's correction.",
     ):
         now = time.time()
-        alias = self._alias(span, term)
+        alias = self._alias(person_id, span, term)
         if alias is not None and alias.state in ("blocked", "retired") and author != "owner":
             return
         if alias is None:
             alias = LexiconAlias(
                 alias_id=new_id("AL"),
                 term_id=term.term_id,
+                person_id=person_id,
                 alias=span,
                 state="candidate",
                 confidence=evidence["confidence"],
@@ -314,7 +337,8 @@ class LexiconCurator:
             }
         )
         self._put_alias(alias)
-        self._revise(alias.alias_id, op, author, reason, [evidence], evidence["confidence"], run_id)
+        confidence = evidence["confidence"]
+        self._revise(person_id, alias.alias_id, op, author, reason, [evidence], confidence, run_id)
         if alias.state != "active" and (
             evidence["signal"] in ("owner_corrected", "owner_repeated") or len(strong) >= needed
         ):
@@ -329,24 +353,26 @@ class LexiconCurator:
                 )
             )
             self._revise(
-                alias.alias_id, "accept_alias", author, reason, [evidence], None, run_id
+                person_id, alias.alias_id, "accept_alias", author, reason, [evidence], None, run_id
             )
             self._promote(term, run_id)
 
     def _undo(
         self,
+        person_id: str,
         span: str,
         term: LexiconTerm,
         evidence: dict[str, Any],
         author: str,
         run_id: str | None = None,
     ):
-        alias = self._alias(span, term)
+        alias = self._alias(person_id, span, term)
         fuzzy = alias is None or alias.state != "active"
         if alias is None:
             alias = LexiconAlias(
                 alias_id=new_id("AL"),
                 term_id=term.term_id,
+                person_id=person_id,
                 alias=span,
                 state="candidate",
                 confidence=evidence["confidence"],
@@ -364,7 +390,7 @@ class LexiconCurator:
         )
         reason = f"{span} was meant as heard."
         self._put_alias(alias)
-        self._revise(alias.alias_id, "undo", author, reason, [evidence], None, run_id)
+        self._revise(person_id, alias.alias_id, "undo", author, reason, [evidence], None, run_id)
         if alias.undone < self._config.retire_undos:
             return
         state, op = ("blocked", "block_alias") if fuzzy else ("retired", "retire_alias")
@@ -373,7 +399,7 @@ class LexiconCurator:
                 update={"state": state, "retired_ts": time.time(), "retired_reason": reason}
             )
         )
-        self._revise(alias.alias_id, op, author, reason, [evidence], None, run_id)
+        self._revise(person_id, alias.alias_id, op, author, reason, [evidence], None, run_id)
 
     def _hits(self, turn: TurnRecord) -> tuple[list[str], list[str], float]:
         term_ids = [correction.term_id for correction in turn.corrections]
@@ -394,12 +420,15 @@ class LexiconCurator:
         ):
             return
         self._put_term(term.model_copy(update={"state": "active"}))
-        self._revise(term.term_id, "promote", "curator", "The owner uses it.", [], None, run_id)
+        self._revise(
+            SHARED, term.term_id, "promote", "curator", "The household uses it.", [], None, run_id
+        )
 
     def _add_term(self, text: str, source: str, run_id: str | None = None) -> LexiconTerm:
         active = sum(1 for other in self._terms.values() if other.state == "active")
         term = LexiconTerm(
             term_id=new_id("L"),
+            person_id=SHARED,
             term=text,
             kind="phrase" if " " in text else "term",
             source=source,
@@ -410,7 +439,8 @@ class LexiconCurator:
         )
         self._put_term(term)
         author = "owner" if source == "correction" else "curator"
-        self._revise(term.term_id, "add_term", author, f"Spelled by {source}.", [], None, run_id)
+        reason = f"Spelled by {source}."
+        self._revise(SHARED, term.term_id, "add_term", author, reason, [], None, run_id)
         return term
 
     def _term(self, text: str) -> LexiconTerm | None:
@@ -424,19 +454,22 @@ class LexiconCurator:
             iter(matches), None
         )
 
-    def _alias(self, span: str, term: LexiconTerm) -> LexiconAlias | None:
+    def _alias(self, person_id: str, span: str, term: LexiconTerm) -> LexiconAlias | None:
         key = PhoneticKey.spelling(span)
         return next(
             (
                 alias
                 for alias in self._aliases.values()
-                if alias.term_id == term.term_id and PhoneticKey.spelling(alias.alias) == key
+                if alias.person_id == person_id
+                and alias.term_id == term.term_id
+                and PhoneticKey.spelling(alias.alias) == key
             ),
             None,
         )
 
     def _revise(
         self,
+        person_id: str,
         target_id: str,
         op: str,
         author: str,
@@ -448,7 +481,7 @@ class LexiconCurator:
         self._revisions.append(
             LexiconRevision(
                 rev_id=new_id("X"),
-                person_id=OWNER,
+                person_id=person_id,
                 target_id=target_id,
                 op=op,
                 author=author,
@@ -471,9 +504,9 @@ class LexiconCurator:
 
     async def _begin(self):
         lexicon = self._store.lexicon
-        terms = await lexicon.terms(OWNER, ["known", "active", "retired"])
+        terms = await lexicon.terms(SHARED, ["known", "active", "retired"])
         self._terms = {term.term_id: term for term in terms}
-        aliases = await lexicon.aliases(OWNER, ALIAS_STATES)
+        aliases = await self._ledger.everyone(ALIAS_STATES)
         self._aliases = {alias.alias_id: alias for alias in aliases}
         self._changed_terms: set[str] = set()
         self._changed_aliases: set[str] = set()
@@ -496,3 +529,7 @@ class LexiconCurator:
 
 def _raw(turn: TurnRecord) -> str:
     return turn.raw_text or turn.text
+
+
+def _speaker(turn: TurnRecord) -> str:
+    return turn.person_id or OWNER

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.memory import database as database_module
+from jarvis.memory import migrator
 from jarvis.memory.database import SCHEMA, Database
 
 ROOT = Path(__file__).parents[2]
@@ -26,11 +27,11 @@ def statements(sql: str) -> list[str]:
     ]
 
 
-def test_schema_equals_architecture_section_4_2():
+def test_schema_equals_architecture_section_4_2_at_version_5():
     section = re.search(r"### 4\.2 (.*?)### 4\.3", ARCHITECTURE.read_text(), re.S).group(1)
-    lexicon, humour, round_1 = re.findall(r"```sql\n(.*?)```", section, re.S)
+    people, lexicon, humour, round_1 = re.findall(r"```sql\n(.*?)```", section, re.S)
     notes = re.search(r"### R3\.(.*?)### R5\.", PERSONALITY.read_text(), re.S).group(1)
-    changes = section.split("New tables:")[0]
+    changes = section.split("The round-1 tables below carry")[1].split("New tables:")[0]
     expected = set(statements(round_1))
     for table, gains in re.findall(r"`(\w+)`\s+gains\s+(.*?);", changes, re.S):
         columns = [column for column in re.findall(r"`([^`]+)`", gains) if " " in column]
@@ -44,6 +45,10 @@ def test_schema_equals_architecture_section_4_2():
     expected = expected - {memories} | {widened, *statements(index)}
     for sql in [lexicon, humour, *re.findall(r"```sql\n(.*?)```", notes, re.S)]:
         expected |= set(statements(sql))
+    for table, column in migrator.ADDED_COLUMNS_V3:
+        [old] = [s for s in expected if s.startswith(f"CREATE TABLE IF NOT EXISTS {table}(")]
+        expected = expected - {old} | {old[:-1] + "," + statements(column)[0] + ")"}
+    expected |= set(statements(people))
     assert set(statements(SCHEMA)) == expected
 
 

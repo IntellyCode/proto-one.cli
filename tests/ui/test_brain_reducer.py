@@ -1,8 +1,10 @@
 from jarvis.contracts import (
+    ClauseStarted,
     ConversationStarted,
     HeartbeatTicked,
     MaintenanceFinished,
     PartialTranscript,
+    PlaybackChanged,
     ProposalResolved,
     SdkRunRecorded,
     TurnRecorded,
@@ -81,6 +83,20 @@ def test_leaving_the_speaking_states_clears_the_clause():
     assert state.clause == "Knight calls it"
     REDUCER.apply(state, TurnStateChanged(ts=TS, old="answer_speaking", new="idle"), 2.0)
     assert (state.turn_state, state.clause) == ("idle", None)
+
+
+def test_clause_starts_collect_per_utterance_until_playback_goes_idle():
+    state = BrainState()
+    REDUCER.apply(state, ClauseStarted(ts=TS, utterance_id="U-1", clause_id="U-1-0",
+                                       text="First.", seconds=1.5), 1.0)
+    REDUCER.apply(state, ClauseStarted(ts=TS, utterance_id="U-1", clause_id="U-1-1",
+                                       text="Second.", seconds=None), 2.0)
+    assert state.reply == [("First.", 1.0, 1.5), ("Second.", 2.0, None)]
+    REDUCER.apply(state, ClauseStarted(ts=TS, utterance_id="U-2", clause_id="U-2-0",
+                                       text="Next.", seconds=None), 3.0)
+    assert state.reply == [("Next.", 3.0, None)]
+    REDUCER.apply(state, PlaybackChanged(ts=TS, playing=False, utterance_id=None), 4.0)
+    assert state.reply == []
 
 
 def test_background_events_fill_their_functions():

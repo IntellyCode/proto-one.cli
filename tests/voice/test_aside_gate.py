@@ -25,7 +25,7 @@ def test_the_first_complete_sentence_of_a_paragraph_releases_its_text_once():
 
 
 def test_a_short_sentence_waits_for_enough_words():
-    subject = gate()
+    subject = gate(excerpt_words=6)
     subject.add("Checking the kink. ")
     assert subject.take() is None
     subject.add(SENTENCE + "\n\n")

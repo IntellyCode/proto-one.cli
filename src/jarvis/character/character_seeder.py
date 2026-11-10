@@ -9,6 +9,7 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import PersonalityVersion, Trait, TraitRevision
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.sleep.sentence_checker import SentenceCheck
 
@@ -31,13 +32,14 @@ class CharacterSeeder:
         self,
         store: MemoryStore,
         core: CoreCharacter,
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
     ):
         self._store = store
         self._core = core
         self._config = config.character
-        self._owner = config.owner.name
+        self._owner = owner
         self._now = now
 
     async def seed(self) -> PersonalityVersion | None:
@@ -71,7 +73,9 @@ class CharacterSeeder:
                 version_id=version_id,
                 ts=now,
                 trait_hash=TraitExport.trait_hash(list(by_id.values())),
-                block_text=TraitExport.block(list(by_id.values()), self._config, self._owner),
+                block_text=TraitExport.block(
+                    list(by_id.values()), self._config, self._owner.label
+                ),
                 rev_ids=[revision.rev_id for revision in revisions],
                 probe_scores=None if not traits else {"gate": "owner"},
                 status="active",
@@ -154,7 +158,7 @@ class CharacterSeeder:
         reason = (
             f"Seeded from the {self._config.seed_section} section of core.md."
             if op == "create"
-            else f"{self._owner} changed the {self._config.seed_section} section of core.md."
+            else f"{self._owner.label} changed the {self._config.seed_section} section of core.md."
         )
         return TraitRevision(
             rev_id=new_id("RV"),

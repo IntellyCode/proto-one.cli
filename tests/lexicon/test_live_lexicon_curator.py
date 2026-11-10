@@ -10,6 +10,7 @@ from jarvis.memory import MemoryStore
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from tests.fakes import FakeRunSink
+from tests.fakes.owner import owner
 from tests.lexicon.samples import answer, correction, seed, term, voice
 
 
@@ -39,7 +40,8 @@ async def test_live_curation_proposes_jervis_for_jarvis(
     gateway = ClaudeGateway(config.claude, config.budget, FakeRunSink(), bus)
     matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
     guard = AliasGuard(config.lexicon, ordinary, config.words)
-    await LexiconCurator(store, gateway, prompts, config, matcher, guard, ordinary).run()
+    curator = LexiconCurator(store, gateway, prompts, owner(), config, matcher, guard, ordinary)
+    await curator.run()
     [candidate] = await store.lexicon.aliases("owner", ["candidate"])
     assert (candidate.alias, candidate.term_id) == ("Jervis", "L-Jarvis")
     assert candidate.evidence[0]["signal"] == "claude_resolved"

@@ -20,6 +20,7 @@ from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.sdk.wiki_confinement_hook import WikiConfinementHook
 from tests.fakes import FakeClaudeGateway, FakeRunSink
 from tests.fakes.fake_sdk_session import Fail, Hold
+from tests.fakes.owner import owner
 from tests.sdk.fakes import MemoryUsageStore
 
 TEXT = AssistantMessage(content=[TextBlock(text="An answer.")], model="claude-sonnet-5")
@@ -118,7 +119,7 @@ def build(config: JarvisConfig) -> ClaudeGateway:
         EventBus(asyncio.get_running_loop()),
         config.usage,
         MemoryUsageStore(),
-        "Denis",
+        owner(),
     )
 
 

@@ -1,3 +1,4 @@
+import copy
 import math
 
 import numpy as np
@@ -6,10 +7,10 @@ from jarvis.config.eot_config import EotConfig
 from jarvis.contracts import HoldReason, TurnState
 from jarvis.turns.eot_verdict import EotVerdict
 from jarvis.turns.turn_calibration import TurnCalibration
-from jarvis.turns.turn_features import TurnFeatures
+from jarvis.turns.turn_features import FEATURES, TurnFeatures
 
-THRESHOLDS = ("t_min_ms", "t_max_ms", "t_hold_ms", "t_short_utterance_ms", "lo", "hi")
-LEXICAL_HOLDS: tuple[HoldReason, ...] = ("filler", "conjunction", "preposition")
+THRESHOLDS = ("t_min_ms", "t_max_ms", "t_short_utterance_ms", "lo", "hi")
+WEIGHTS = ("bias", *FEATURES)
 RESUME_WINDOW = "resume_window_ms"
 
 
@@ -18,22 +19,33 @@ class EndOfTurnPolicy:
 
     `p_end` is the logistic of `bias + w_p_audio * p_audio + sum(w_k * x_k)` over
     `TurnFeatures.values()`. The required silence falls linearly from `t_max_ms` at `p_end <= lo`
-    to `t_min_ms` at `p_end >= hi`; a last word that is a filler, conjunction or preposition sets
-    it to `t_hold_ms` with a hold, and `p_end < lo` holds at `t_max_ms`. A short utterance needs
+    to `t_min_ms` at `p_end >= hi`, and `p_end < lo` holds at `t_max_ms`. A short utterance needs
     at least `t_short_utterance_ms`, and every required silence lies in
     `[t_min_ms, hard_cap_ms]`. The pause commits once the silence reaches the requirement:
     `confident` from `user_paused`, `hold_expired` from `user_thinking`. Weights and thresholds
-    come from the calibration when one is loaded and from the config otherwise, and so does
-    `resume_window_ms`, the resume window after a commit.
+    come from the config, and a calibration that matches `eot.rule_version` and `FEATURES`
+    replaces the values it holds; its other names are dropped. So does `resume_window_ms`, the
+    resume window after a commit.
     """
 
     def __init__(self, eot: EotConfig, calibration: TurnCalibration | None):
         self._hard_cap_ms = eot.hard_cap_ms
-        self.weights = calibration.weights if calibration is not None else eot.weights
+        self.weights = {name: eot.weights.get(name, 0.0) for name in WEIGHTS}
         self.thresholds = {name: float(getattr(eot, name)) for name in THRESHOLDS}
-        if calibration is not None:
-            self.thresholds |= calibration.thresholds
-        self.resume_window_ms = self.thresholds.pop(RESUME_WINDOW, float(eot.resume_window_ms))
+        self.resume_window_ms = float(eot.resume_window_ms)
+        if calibration is not None and calibration.matches(eot.rule_version):
+            self.weights |= {n: w for n, w in calibration.weights.items() if n in self.weights}
+            self.thresholds |= {n: v for n, v in calibration.thresholds.items() if n in THRESHOLDS}
+            self.resume_window_ms = calibration.thresholds.get(RESUME_WINDOW, self.resume_window_ms)
+
+    def with_features(self, names: tuple[str, ...]) -> "EndOfTurnPolicy":
+        """Returns a copy that weighs `bias` and the features in `names`, every other weight 0."""
+        policy = copy.copy(self)
+        policy.weights = {
+            name: weight if name == "bias" or name in names else 0.0
+            for name, weight in self.weights.items()
+        }
+        return policy
 
     def p_end(self, features: TurnFeatures, p_audio: float) -> float:
         """Returns the fused end probability."""
@@ -55,17 +67,10 @@ class EndOfTurnPolicy:
                 hold_reason=None,
             )
         p_end = self.p_end(features, p_audio)
-        lexical = features.last_token_class in LEXICAL_HOLDS
         required = float(
-            self.required_ms(
-                p_end, lexical, features.short_utterance, self.thresholds, self._hard_cap_ms
-            )
+            self.required_ms(p_end, features.short_utterance, self.thresholds, self._hard_cap_ms)
         )
-        hold_reason: HoldReason | None = None
-        if lexical:
-            hold_reason = features.last_token_class
-        elif p_end < self.thresholds["lo"]:
-            hold_reason = "low_p_end"
+        hold_reason: HoldReason | None = "low_p_end" if p_end < self.thresholds["lo"] else None
         if silence_ms >= required:
             mode = "hold_expired" if state == "user_thinking" else "confident"
             return EotVerdict(
@@ -84,14 +89,13 @@ class EndOfTurnPolicy:
         )
 
     @staticmethod
-    def required_ms(p_end, lexical, short, thresholds: dict, hard_cap_ms: float) -> np.ndarray:
+    def required_ms(p_end, short, thresholds: dict, hard_cap_ms: float) -> np.ndarray:
         """Returns the required silence; every argument broadcasts as a numpy array.
 
         Args:
             p_end: Fused end probabilities.
-            lexical: Whether the last word is a filler, conjunction or preposition.
             short: Whether the utterance is short.
-            thresholds: The six threshold values, each a number or an array.
+            thresholds: The five threshold values, each a number or an array.
             hard_cap_ms: The largest required silence.
         """
         lo, hi = thresholds["lo"], thresholds["hi"]
@@ -99,7 +103,6 @@ class EndOfTurnPolicy:
         ramp = np.clip((p_end - lo) / (hi - lo), 0.0, 1.0)
         required = t_max - (t_max - t_min) * ramp
         required = np.where(p_end < lo, t_max, required)
-        required = np.where(lexical, thresholds["t_hold_ms"], required)
         floor = np.maximum(required, thresholds["t_short_utterance_ms"])
         required = np.where(short, floor, required)
         return np.clip(required, t_min, hard_cap_ms)

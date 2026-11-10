@@ -11,6 +11,7 @@ from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.time_sense import TimeSense
 from tests.db_template import preopened
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 
 
 @pytest.fixture
@@ -54,4 +55,4 @@ def repository(database: Database, config: JarvisConfig) -> MemoryRepository:
 def time_sense(
     turns: TurnLog, conversations: ConversationStore, heartbeats: HeartbeatLog
 ) -> TimeSense:
-    return TimeSense(turns, conversations, heartbeats, "Europe/Berlin", "Denis")
+    return TimeSense(turns, conversations, heartbeats, "Europe/Berlin", owner())

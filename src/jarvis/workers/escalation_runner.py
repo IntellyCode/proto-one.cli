@@ -1,6 +1,8 @@
 from pathlib import Path
 
+from jarvis.contracts import SignalLine
 from jarvis.sdk.claude_gateway import ClaudeGateway
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 
@@ -25,8 +27,17 @@ class EscalationRunner:
         """Sends the question and evidence of `request` and returns the reply text as the answer."""
         text, result = await self._gateway.ask_once(
             "escalation",
-            f"Flagged by the {request.origin_role} pass.\n\n"
-            f"Question: {request.question}\n\nEvidence:\n{request.evidence}",
+            SignalRenderer().render(
+                [
+                    SignalLine(
+                        tag="Context",
+                        label=None,
+                        text=f"Flagged by the {request.origin_role} pass.",
+                    ),
+                    SignalLine(tag="Context", label=None, text=f"Question: {request.question}"),
+                    SignalLine(tag="Context", label=None, text=f"Evidence:\n{request.evidence}"),
+                ]
+            ),
             self._prompt,
             self._cwd,
             self._max_budget_usd,

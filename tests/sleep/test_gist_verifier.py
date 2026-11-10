@@ -10,8 +10,11 @@ async def test_supported_draft_is_kept_after_one_check(verifier: GistVerifier, g
     assert await verifier.verify(draft(), reader.read(KNIGHT), "sleep_light") == draft()
     [session] = gateway.sessions
     [message] = session.prompts
-    assert f"Rule: {GIST_RULE}" in message
-    assert "[0] Knight wrote the book in 1921.\n[1] It separates risk from uncertainty." in message
+    assert f"[Context]: Rule: {GIST_RULE}" in message
+    assert (
+        "[Memory]: [0] Knight wrote the book in 1921.\n"
+        "[Memory]: [1] It separates risk from uncertainty."
+    ) in message
     assert "Knight separated measurable risk" in message
     assert [opened["role"] for opened in gateway.opens] == ["verifier"]
 
@@ -25,7 +28,7 @@ async def test_failing_sentence_gets_one_rewrite_and_one_more_check(
     verified = await verifier.verify(draft(), reader.read(KNIGHT), "sleep_light")
     assert verified.text == REWRITE
     assert [opened["role"] for opened in gateway.opens] == ["verifier", "sleep_light", "verifier"]
-    assert "- It separates risk from uncertainty." in gateway.sessions[1].prompts[0]
+    assert "unsupported: It separates risk from uncertainty." in gateway.sessions[1].prompts[0]
 
 
 async def test_second_failure_returns_none(verifier: GistVerifier, gateway, reader):

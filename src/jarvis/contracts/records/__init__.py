@@ -6,6 +6,8 @@ from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.expression import Expression
 from jarvis.contracts.records.face_frame import FaceFrame
 from jarvis.contracts.records.gist_draft import GistDraft
+from jarvis.contracts.records.heard import Heard
+from jarvis.contracts.records.heard_run import HeardRun
 from jarvis.contracts.records.heartbeat_record import HeartbeatRecord
 from jarvis.contracts.records.humour_attempt import HumourAttempt
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
@@ -15,6 +17,7 @@ from jarvis.contracts.records.memory import Memory
 from jarvis.contracts.records.memory_op import MemoryOp
 from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.pause_record import PauseRecord
+from jarvis.contracts.records.person import Person
 from jarvis.contracts.records.personality_version import PersonalityVersion
 from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.prediction import Prediction
@@ -22,10 +25,14 @@ from jarvis.contracts.records.prediction_draft import PredictionDraft
 from jarvis.contracts.records.prediction_grade import PredictionGrade
 from jarvis.contracts.records.principle_revision import PrincipleRevision
 from jarvis.contracts.records.recalled_item import RecalledItem
+from jarvis.contracts.records.reply import Reply
 from jarvis.contracts.records.sdk_run_record import SdkRunRecord
+from jarvis.contracts.records.signal_line import SignalLine
+from jarvis.contracts.records.speaker_label import SpeakerLabel
 from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.contracts.records.spoken_clause import SpokenClause
 from jarvis.contracts.records.spoken_result import SpokenResult
+from jarvis.contracts.records.system_status import SystemStatus
 from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.thinking_paragraph import ThinkingParagraph
 from jarvis.contracts.records.token import Token
@@ -34,6 +41,7 @@ from jarvis.contracts.records.trait_revision import TraitRevision
 from jarvis.contracts.records.turn_record import TurnRecord
 from jarvis.contracts.records.turn_signal import TurnSignal
 from jarvis.contracts.records.turn_view import TurnView
+from jarvis.contracts.records.voice_profile import VoiceProfile
 from jarvis.contracts.records.wiki_page import WikiPage
 from jarvis.contracts.records.word import Word
 from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
@@ -47,6 +55,8 @@ __all__ = [
     "Expression",
     "FaceFrame",
     "GistDraft",
+    "Heard",
+    "HeardRun",
     "HeartbeatRecord",
     "HumourAttempt",
     "LexiconAlias",
@@ -56,6 +66,7 @@ __all__ = [
     "MemoryOp",
     "NameHit",
     "PauseRecord",
+    "Person",
     "PersonalityVersion",
     "PlaybackCut",
     "Prediction",
@@ -63,10 +74,14 @@ __all__ = [
     "PredictionGrade",
     "PrincipleRevision",
     "RecalledItem",
+    "Reply",
     "SdkRunRecord",
+    "SignalLine",
+    "SpeakerLabel",
     "SpeechProposal",
     "SpokenClause",
     "SpokenResult",
+    "SystemStatus",
     "TaskRequest",
     "ThinkingParagraph",
     "Token",
@@ -75,6 +90,7 @@ __all__ = [
     "TurnRecord",
     "TurnSignal",
     "TurnView",
+    "VoiceProfile",
     "WikiPage",
     "Word",
     "WorkerTaskRecord",

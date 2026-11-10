@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -21,17 +22,26 @@ from jarvis.contracts import (
     ConversationEnded,
     HumourType,
     MindEvent,
+    SignalLine,
     SpeechProposal,
+    SystemPhase,
     TurnRecord,
     VoicePort,
 )
 from jarvis.ids import new_id
+from jarvis.people.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.signals.reply_reader import NOTHING
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.voice.rolling_handover import RollingHandover
 
+if TYPE_CHECKING:
+    from jarvis.turns.speaker_runs import SpeakerRuns
+
+RENDERER = SignalRenderer()
 PRIME = "This session continues the conversation above. Reply with the single word: ready."
 WARM = "Reply with the single word: ready."
 EMPTY = TurnContext(text="", injected_ids=[])
@@ -41,20 +51,25 @@ class Responder:
     """The mind: answers every turn and phrases proposals, one session per conversation.
 
     Every turn reaches the mind. The voice phrases the mind's thinking into asides and words each
-    answer sentence; the mind reads the owner's words alone in its prompt, returns an empty
-    answer when it has nothing to add, calls a tool when the turn needs an action, and otherwise
-    answers. The previous turn's spoken record stays in the turn's context as the records carry
-    it. `mind()` streams its reply as complete answer sentences and thinking paragraphs for the
-    voice. Each exchange joins the conversation's lines
-    and the catch-up lines, so the mind reads it at the start of its next prompt. `prepare()`
-    starts assembling a voice turn's context from the words heard at commit, and the turn's reply
-    uses it when it answers a turn of that conversation; the `[hearing]` section of `hearing`
-    joins every turn's context.
+    answer sentence; the mind reads the turn as paradigm lines: the `[Context]` lines of who
+    spoke and who is present, then one speech line per speaker's run, read from `speakers` for a
+    voice turn whose runs it built, and the owner's words otherwise. The mind answers
+    `<|nothing|>` when the speech is meant for someone else, calls a tool when the turn needs an
+    action, and otherwise answers. The previous turn's spoken record stays in the turn's context
+    as the records carry it. `mind()` streams its reply as complete answer sentences and thinking
+    paragraphs for the voice. Each exchange joins the conversation's lines and the catch-up lines
+    as speech and `[Said aloud]` lines, so the mind reads it at the start of its next prompt; a
+    `<|nothing|>` answer joins as nothing. `prepare()` starts assembling a voice turn's context
+    from the words heard at commit, and the turn's reply uses it when it answers a turn of that
+    conversation; the `[Hearing]` line of `hearing` joins the context of every voice turn.
 
     Queries run one at a time under a lock. On `ConversationEnded` the session closes and the next
     one opens in the background with a fresh session prompt, so the next turn finds a connected
     client. A rotation that fails is logged, and the next turn opens the fresh session itself.
-    Each turn's `injected_ids` are the session prompt's ids followed by the turn context's. Each
+    Each turn's `injected_ids` are the session prompt's ids followed by the turn context's. The
+    turn context leaves out every id the session prompt and the session's earlier turns hold, so
+    a memory enters a session at most once; a handover or a rotation opens a session whose prompt
+    starts a fresh set. Each
     finished reply sets `last_humour_types` from the voice's tags, and every internal name in it
     that `SelfReferenceCheck` matches is
     logged at WARNING with the turn or proposal it answers. A reply that ends without answer
@@ -90,9 +105,11 @@ class Responder:
         config: ResponderConfig,
         bus: EventBus,
         cwd: Path,
-        owner: str,
+        owner: OwnerName,
         voice: VoicePort,
+        speakers: "SpeakerRuns | None" = None,
     ):
+        self._speakers = speakers
         self._gateway = gateway
         self._context = context
         self._tools = tools
@@ -164,25 +181,33 @@ class Responder:
         result = self.last_result
         return None if result is None else result.context_tokens
 
-    async def start(self):
+    async def start(self) -> SystemPhase:
         """Opens the session of the first conversation and starts rotating on conversation end.
 
-        A session refused while usage is spent leaves the responder closed; the next turn asks
-        again.
+        A session refused while usage is spent, or one that meets connection trouble, leaves
+        the responder closed; the next turn asks again.
+
+        Returns:
+            `ready` once the session is open, `usage_paused` while usage is spent, and `failed`
+            after connection trouble.
         """
         self._cwd.mkdir(parents=True, exist_ok=True)
+        phase: SystemPhase = "ready"
         try:
             await self._open()
             if self._config.warm_at_start:
                 await self._warm()
         except UsagePausedError:
             logger.info("Responder session stays closed: usage paused")
+            phase = "usage_paused"
         except Exception as error:
             if not connection_trouble(error):
                 raise
             logger.warning("Responder session stays closed: {}", error)
+            phase = "failed"
         self._subscription = self._bus.subscribe(ConversationEnded)
         self._rotation = asyncio.create_task(self._rotate(self._subscription))
+        return phase
 
     async def close(self):
         """Stops rotating and handing over, then closes the session.
@@ -201,11 +226,7 @@ class Responder:
 
     def prepare(self, conversation_id: str, text: str):
         """Starts assembling the context of the voice turn being committed, from `text`."""
-        exclude = (
-            set(self._prompt.injected_ids)
-            if self._prompt is not None and self._handover.session is not None
-            else set()
-        )
+        exclude = self._held() if self._handover.session is not None else set()
         task = asyncio.create_task(
             self._context.for_turn(conversation_id, text, "voice", time.time(), exclude)
         )
@@ -221,7 +242,10 @@ class Responder:
         async with self._lock:
             session = await self._connected()
             self._origin = (turn.conversation_id, turn.turn_id)
-            heard = f"{self._owner}: {turn.text}"
+            heard = None if self._speakers is None else self._speakers.of(turn.utterance_id)
+            present = [] if self._speakers is None else self._speakers.present()
+            speech = self._context.speech(turn, heard)
+            text = "\n".join([*self._context.speakers(turn, heard, present), *speech])
             if prepared is not None and prepared[0] == turn.conversation_id:
                 context = await prepared[1]
             else:
@@ -230,14 +254,16 @@ class Responder:
                     turn.text,
                     turn.channel,
                     turn.t_start,
-                    self._prompt_ids(),
+                    self._held(),
                 )
-            context = self._hearing.annotate(context, turn.text)
+            context = self._hearing.annotate(context, turn.utterance_id)
+            if self._prompt is not None:
+                self._prompt.recalled.update(context.injected_ids)
             self._injected = list(
                 dict.fromkeys(self._prompt_ids() + context.injected_ids)
             )
-            self._handover.lines.append(heard)
-            stream = self._stream(session, turn.text, context, turn.turn_id)
+            self._handover.lines.extend(speech)
+            stream = self._stream(session, text, context, turn.turn_id)
             spoken = False
             try:
                 async for item in stream:
@@ -267,7 +293,8 @@ class Responder:
                 yield self._voice.connection_line()
                 return
             self._injected = list(self._prompt_ids())
-            text = f"Tell {self._owner} now: {proposal.instruction}"
+            intent = f"Tell {self._owner.label} now: {proposal.instruction}"
+            text = RENDERER.render([SignalLine(tag="Intent", label=None, text=intent)])
             spoken = False
             try:
                 async for event in self._stream(session, text, EMPTY, proposal.proposal_id):
@@ -312,8 +339,9 @@ class Responder:
                     chunks.append(item.text)
                 yield item
         finally:
-            if said := "".join(chunks):
-                self._handover.lines.append(f"Jarvis: {said}")
+            if (said := "".join(chunks)) and said.strip() != NOTHING:
+                line = SignalLine(tag="Said aloud", label=None, text=said)
+                self._handover.lines.append(RENDERER.render([line]))
         reply = "".join(chunks)
         result = session.result
         if not reply.strip() and not self._cut and (result is before or result.is_error):
@@ -327,6 +355,11 @@ class Responder:
 
     def _prompt_ids(self) -> list[str]:
         return [] if self._prompt is None else self._prompt.injected_ids
+
+    def _held(self) -> set[str]:
+        if self._prompt is None:
+            return set()
+        return set(self._prompt.injected_ids) | self._prompt.recalled
 
     async def _summarise(
         self, summary: str | None, aged: list[str], job_id: str

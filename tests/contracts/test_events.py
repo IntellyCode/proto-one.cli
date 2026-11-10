@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
@@ -9,13 +10,17 @@ from jarvis.contracts import (
     HumanState,
     MaintenanceFinished,
     PartialTranscript,
+    PlaybackChanged,
     PresenceRollup,
     PresenceTransition,
     ProposalResolved,
     SdkRunRecorded,
+    SpeakerLabelled,
+    SpeechSegment,
     SpeechStarted,
     SpeechStopped,
     StopRequested,
+    SystemStatusChanged,
     TurnRecorded,
     TurnStateChanged,
     UserTextSubmitted,
@@ -28,6 +33,8 @@ from tests.contracts.samples import (
     HEARTBEAT_RECORD,
     HEARTBEAT_RECORD_V2,
     SDK_RUN_RECORD,
+    SPEAKER_LABEL,
+    SYSTEM_STATUS,
     TOKEN,
     TS,
     TURN_RECORD,
@@ -113,6 +120,10 @@ EVENTS = [
     HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD_V2),
     TurnRecorded(ts=TS, record=TURN_RECORD_V2),
     SdkRunRecorded(ts=TS, record=SDK_RUN_RECORD),
+    SpeakerLabelled(ts=TS, utterance_id="U-1", label=SPEAKER_LABEL),
+    PlaybackChanged(ts=TS, playing=True, utterance_id="U-1"),
+    PlaybackChanged(ts=TS, playing=False, utterance_id=None),
+    SystemStatusChanged(ts=TS, status=SYSTEM_STATUS),
 ]
 
 
@@ -125,6 +136,16 @@ def test_event_round_trips_through_json(event):
 def test_event_rejects_mutation(event):
     with pytest.raises(ValidationError):
         event.ts = 0.0
+
+
+def test_speech_segment_carries_its_samples_and_rejects_mutation():
+    samples = np.zeros(1600, dtype=np.float32)
+    event = SpeechSegment(
+        ts=TS, utterance_id="U-1", segment_id="S-1", start_ts=TS - 0.1, end_ts=TS, samples=samples
+    )
+    assert event.samples is samples
+    with pytest.raises(ValidationError):
+        event.segment_id = "S-2"
 
 
 def test_proposal_resolved_accepts_gate_outcome():

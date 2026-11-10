@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS turns (
   user_valence REAL, user_arousal REAL, affect_conf REAL,
   injected_ids TEXT NOT NULL DEFAULT '[]',
   created_ts REAL NOT NULL,
-  utterance_id TEXT, raw_text TEXT
+  utterance_id TEXT, raw_text TEXT, person_id TEXT, addressee_id TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_conv_ts ON turns(conversation_id, t_start);
 CREATE VIRTUAL TABLE IF NOT EXISTS turn_vec USING vec0(turn_id TEXT PRIMARY KEY, embedding float[768]);
@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS memories (
   valid_from REAL, valid_to REAL, supersedes_id TEXT REFERENCES memories(id),
   confidence REAL NOT NULL DEFAULT 0.7,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
-  source_turn_ids TEXT NOT NULL DEFAULT '[]', scope TEXT, author TEXT NOT NULL, run_id TEXT
+  source_turn_ids TEXT NOT NULL DEFAULT '[]', scope TEXT, author TEXT NOT NULL, run_id TEXT,
+  speaker_id TEXT, subject_id TEXT,
+  visibility TEXT NOT NULL DEFAULT 'shared' CHECK (visibility IN ('private','shared')),
+  core_rank INTEGER
 );
 CREATE INDEX IF NOT EXISTS memories_kind_status_ts ON memories(kind, status, created_ts);
 CREATE INDEX IF NOT EXISTS memories_gist_page ON memories(json_extract(attrs, '$.page')) WHERE kind = 'gist';
@@ -109,6 +112,26 @@ CREATE TABLE IF NOT EXISTS presence_rollup (
   mean_valence REAL, mean_arousal REAL, n_frames_with_face INTEGER);
 
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ts REAL NOT NULL);
+
+CREATE TABLE IF NOT EXISTS persons (
+  person_id TEXT PRIMARY KEY, name TEXT, guest_number INTEGER UNIQUE,
+  created_ts REAL NOT NULL, last_spoken_ts REAL
+);
+CREATE TABLE IF NOT EXISTS person_names (
+  person_id TEXT NOT NULL REFERENCES persons(person_id) ON DELETE CASCADE, name TEXT NOT NULL,
+  created_ts REAL NOT NULL, PRIMARY KEY (person_id, name)
+);
+CREATE TABLE IF NOT EXISTS voice_profiles (
+  person_id TEXT PRIMARY KEY REFERENCES persons(person_id) ON DELETE CASCADE,
+  centroid TEXT NOT NULL, embeddings TEXT NOT NULL, n_updates INTEGER NOT NULL,
+  updated_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS speaker_corrections (
+  segment_id TEXT PRIMARY KEY, start_ts REAL NOT NULL, end_ts REAL NOT NULL,
+  attributed_id TEXT REFERENCES persons(person_id) ON DELETE SET NULL,
+  corrected_id TEXT NOT NULL REFERENCES persons(person_id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL, ts REAL NOT NULL, score REAL, embedding TEXT NOT NULL, applied_ts REAL
+);
 
 CREATE TABLE IF NOT EXISTS lexicon_terms (
   term_id TEXT PRIMARY KEY, person_id TEXT NOT NULL DEFAULT 'owner', term TEXT NOT NULL,

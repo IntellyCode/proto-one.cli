@@ -182,6 +182,12 @@ async def test_open_migrates_into_the_backups_directory_of_the_data_dir(
     assert [entry.name.startswith("jarvis-v1-") for entry in (data / "backups").iterdir()] == [True]
 
 
+async def test_open_seeds_an_unnamed_owner(store: MemoryStore):
+    owner = await store.persons.get("owner")
+    assert (owner.name, owner.guest_number) == (None, None)
+    assert await store.persons.names("owner") == []
+
+
 async def test_run_persists_presence_and_proposal_events(config: JarvisConfig, tmp_path: Path):
     config = config.model_copy(
         update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}

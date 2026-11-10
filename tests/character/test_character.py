@@ -13,6 +13,7 @@ from tests.character.conftest import (
     UNCATEGORISED_PAGE,
 )
 from tests.character.samples import judge, reply, script_probes, trait
+from tests.fakes.owner import owner
 
 
 async def no_escalation(request):
@@ -22,7 +23,16 @@ async def no_escalation(request):
 @pytest.fixture
 def character(store, gateway, prompts, core, config, clock) -> Character:
     return Character(
-        store, store.turns, store.memories, gateway, prompts, core, no_escalation, config, clock
+        store,
+        store.turns,
+        store.memories,
+        gateway,
+        prompts,
+        core,
+        no_escalation,
+        owner(),
+        config,
+        clock,
     )
 
 
@@ -188,7 +198,7 @@ async def test_a_disabled_character_makes_no_call(store, gateway, prompts, core,
         update={"character": config.character.model_copy(update={"enabled": False})}
     )
     character = Character(store, store.turns, store.memories, gateway, prompts, core,
-                          no_escalation, disabled, clock)
+                          no_escalation, owner(), disabled, clock)
     await character.seed()
     await character.weekly()
     await character.appraise("C-1")

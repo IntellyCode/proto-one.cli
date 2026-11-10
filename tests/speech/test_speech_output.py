@@ -10,7 +10,14 @@ from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import Lane, PlaybackCut, SpeechOutputPort, SpokenClause
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import AudioPlayer
-from tests.speech.fakes import CHUNK, FakeEngine, FakeStream, pull, recording_factory
+from tests.speech.fakes import (
+    CHUNK,
+    FakeEngine,
+    FakeStream,
+    RecordingBus,
+    pull,
+    recording_factory,
+)
 
 TTS = TtsConfig(
     engine="pocket",
@@ -33,14 +40,14 @@ async def speech(monkeypatch) -> AsyncIterator[Callable[[bool], Awaitable[Rig]]]
         engines.append(FakeEngine(voice, frames_after_eos))
         return engines[-1]
 
-    def player(device: str | int | None, blocksize: int) -> AudioPlayer:
-        return AudioPlayer(device, blocksize, recording_factory(streams))
+    def player(device: str | int | None, blocksize: int, bus, loop, factory) -> AudioPlayer:
+        return AudioPlayer(device, blocksize, bus, loop, recording_factory(streams))
 
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": engine})
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
 
     async def start(_: bool = False) -> Rig:
-        output = SpeechOutput(TTS)
+        output = SpeechOutput(TTS, RecordingBus())
         await output.start()
         outputs.append(output)
         return output, engines[-1], streams[-1]
@@ -204,7 +211,7 @@ async def test_close_twice_ends_the_tts_thread_and_closes_the_stream(speech):
 
 async def test_close_before_start_finishes(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": FakeEngine})
-    output = SpeechOutput(TTS)
+    output = SpeechOutput(TTS, RecordingBus())
     await output.close()
     await output.close()
     assert tts_threads() == []
@@ -212,6 +219,6 @@ async def test_close_before_start_finishes(monkeypatch):
 
 async def test_stop_before_start_returns_none(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": FakeEngine})
-    output = SpeechOutput(TTS)
+    output = SpeechOutput(TTS, RecordingBus())
     assert output.stop() is None
     await output.close()

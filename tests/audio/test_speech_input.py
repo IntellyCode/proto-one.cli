@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import sounddevice as sd
 
-from jarvis.audio import SpeechInput, mic_stream, speech_input, streaming_transcriber
+from jarvis.audio import SpeechInput, speech_input, streaming_transcriber
 from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
@@ -17,6 +17,7 @@ from jarvis.contracts import (
     FinalTranscript,
     PartialTranscript,
     SpeechInputPort,
+    SpeechSegment,
     SpeechStarted,
     SpeechStopped,
     Token,
@@ -38,7 +39,7 @@ SILENCE = np.zeros(BLOCK_SIZE, dtype=np.float32)
 class FakeMic:
     """`MicStream` whose `on_block` the test calls directly; `last` is the latest instance."""
 
-    def __init__(self, device: str | int | None, on_block):
+    def __init__(self, device: str | int | None, on_block, stream_factory):
         self.on_block = on_block
         FakeMic.last = self
 
@@ -200,10 +201,12 @@ async def setup(monkeypatch, config, matcher, playback, gate):
         Path("models"),
         bus,
         matcher,
+        matcher,
         playback.playing,
         lambda: gate.muted,
     )
-    await speech.start()
+    await speech.load()
+    speech.open()
     yield speech, events
     await speech.stop()
 
@@ -282,6 +285,20 @@ async def test_resumed_speech_continues_the_same_utterance(setup):
     assert isinstance(resumed, SpeechStarted)
     assert started.utterance_id == stopped.utterance_id == resumed.utterance_id
     assert len(FakeTranscriber.last.began) == 1
+
+
+async def test_speech_stop_publishes_the_segment_from_onset_to_offset(setup):
+    speech, events = setup
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
+    queued = await events.drain()
+    [stopped] = [e for e in queued if isinstance(e, SpeechStopped)]
+    [segment] = [e for e in queued if isinstance(e, SpeechSegment)]
+    assert segment.utterance_id == stopped.utterance_id
+    assert segment.segment_id.startswith("SG-")
+    assert segment.start_ts == pytest.approx(100.0 + 20 * BLOCK_S)
+    assert segment.end_ts == stopped.offset_ts == pytest.approx(100.0 + 23 * BLOCK_S)
+    np.testing.assert_allclose(segment.samples, np.concatenate([tone(0.9)] * 3))
 
 
 async def test_partials_are_published_for_the_open_utterance(setup, matcher):
@@ -414,9 +431,10 @@ async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, conf
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     speech = SpeechInput(
-        audio, config.listen, Path("models"), bus, matcher, lambda: True, lambda: False
+        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: True, lambda: False
     )
-    await speech.start()
+    await speech.load()
+    speech.open()
     await Feeder()(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
     assert FakeTranscriber.last.abandoned == 0
@@ -446,7 +464,6 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
     def denied(**kwargs):
         raise sd.PortAudioError("microphone permission denied")
 
-    monkeypatch.setattr(mic_stream.sd, "InputStream", denied)
     monkeypatch.setattr(streaming_transcriber, "from_pretrained", lambda path: object())
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     bus = EventBus(asyncio.get_running_loop())
@@ -456,11 +473,14 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
         Path("models"),
         bus,
         matcher,
+        matcher,
         lambda: False,
         lambda: False,
+        denied,
     )
+    await speech.load()
     with pytest.raises(sd.PortAudioError, match="permission denied"):
-        await speech.start()
+        speech.open()
     assert "stt" in [thread.name for thread in threading.enumerate()]
     await speech.stop()
     await speech.stop()

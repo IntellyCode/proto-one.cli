@@ -36,26 +36,25 @@ def tui():
         turn=lambda: IDLE,
         human=lambda: None,
         running=lambda: [],
-        spent_today=lambda: 0.42,
         clause=lambda: None,
         connection_trouble=lambda: False,
+        playing=lambda: False,
+        systems=lambda: {},
     )
     return JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources, "truecolor")
 
 
-async def test_the_status_and_live_lines_name_the_reasons():
+async def test_the_header_shows_the_muted_indicator_beside_an_idle_state():
     app = tui()
-    app.state.user_muted = True
-    app.state.listen_reason = "idle"
-    assert app._status_text().startswith("MUTED · idle · ")
-    assert app._live_text().plain == "  Not listening · idle"
-    app.state.listen_reason = "said_for_else"
-    assert app._status_text().startswith("MUTED · for another · ")
-    assert app._live_text().plain == "  Not listening · for another"
-    app.state.listen_reason = "owner"
-    assert app._status_text().startswith("MUTED · by you · ")
-    app.state.user_muted = False
-    assert not app._status_text().startswith("MUTED")
+    async with app.run_test(size=(130, 42)):
+        app.state.user_muted = True
+        app._redraw()
+        text = str(app.bar.render())
+        assert text.startswith("○ idle") and text.rstrip().endswith("⠒⠒⠒ MUTED")
+        assert "Not listening" not in text
+        app.state.user_muted = False
+        app._redraw()
+        assert "MUTED" not in str(app.bar.render())
 
 
 def test_the_tui_subscribes_to_the_listening_change():

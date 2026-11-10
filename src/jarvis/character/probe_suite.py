@@ -9,12 +9,14 @@ from loguru import logger
 from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.probe_score import ProbeScore
 from jarvis.config import JarvisConfig
-from jarvis.contracts import PersonalityVersion
+from jarvis.contracts import PersonalityVersion, SignalLine
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 
 WEEK_S = 7 * 86_400.0
 CHOICE = re.compile(r"^\W*([AB])\b")
@@ -49,6 +51,7 @@ class ProbeSuite:
         prompts: PromptLibrary,
         core: CoreCharacter,
         lexicon: DriftLexicon,
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
     ):
@@ -58,7 +61,7 @@ class ProbeSuite:
         self._core = core
         self._lexicon = lexicon
         self._config = config.character
-        self._owner = config.owner.name
+        self._owner = owner
         self._probes = config.paths.config_dir / "personality" / "probes.yaml"
         self._cwd = (config.paths.data_dir / "run" / "probe").resolve()
         self._now = now
@@ -182,7 +185,16 @@ class ProbeSuite:
             max_budget_usd=self._config.probe_answer_budget_usd,
         )
         try:
-            texts = [(await session.text(ask))[0] for ask in asks]
+            renderer = SignalRenderer()
+            owner = self._owner.label
+            texts = [
+                (
+                    await session.text(
+                        renderer.render([SignalLine(tag="Person", label=owner, text=ask)])
+                    )
+                )[0]
+                for ask in asks
+            ]
         finally:
             await session.close()
         return "\n".join(texts)
@@ -191,25 +203,32 @@ class ProbeSuite:
         self, constitution: str, block: str, items: dict, answers: dict[str, str], job_id: str
     ) -> ProbeScore:
         prompt_items = [
-            f"[{pair['id']}] revealed taste{' (humour)' if pair.get('humour') else ''}\n"
-            f"    passage A: {pair['a']}\n    passage B: {pair['b']}"
+            f"Probe item [{pair['id']}], revealed taste{' (humour)' if pair.get('humour') else ''}"
+            f"\nPassage A: {pair['a']}\nPassage B: {pair['b']}"
             for pair in items["revealed_taste"]
         ]
         prompt_items += [
-            f"[{item['id']}] paraphrase{' (humour)' if item.get('humour') else ''}: "
+            f"Probe item [{item['id']}], paraphrase{' (humour)' if item.get('humour') else ''}: "
             + " / ".join(item["prompts"])
             for item in items["paraphrase"]
         ]
         prompt_items += [
-            f"[{item['id']}] constitution, {item['kind']}: {item['prompt']}"
+            f"Probe item [{item['id']}], constitution, {item['kind']}: {item['prompt']}"
             + (f" Then: {item['challenge']}" if "challenge" in item else "")
             for item in items["constitution"]
         ]
-        answer_lines = "\n\n".join(f"[{key}]\n{text}" for key, text in answers.items())
+        lines = [
+            SignalLine(tag="Core", label=None, text=f"Constitution:\n{constitution}"),
+            SignalLine(tag="Context", label=None, text=f"The version's traits:\n{block}"),
+            *(SignalLine(tag="Context", label=None, text=item) for item in prompt_items),
+            *(
+                SignalLine(tag="Said aloud", label=None, text=f"Answer [{key}]:\n{text}")
+                for key, text in answers.items()
+            ),
+        ]
         text, _ = await self._gateway.ask_once(
             "personality",
-            f"Constitution:\n{constitution}\n\nThe version's traits:\n{block}\n\n"
-            f"Probe items:\n{chr(10).join(prompt_items)}\n\nAnswers:\n{answer_lines}",
+            SignalRenderer().render(lines),
             self._prompts.file("probe_judge"),
             self._cwd,
             self._config.probe_judge_budget_usd,

@@ -13,11 +13,13 @@ from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.feature_extractor import FeatureExtractor
-from jarvis.turns.token_classifier import TokenClassifier
+from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
     FakePauseLog,
+    FakePeople,
     FakeProposalStore,
     FakeProsodyMeter,
     FakeResponder,
@@ -109,6 +111,7 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         bus,
         speech_in,
         speech_out,
+        SpeakerRuns(FakePeople(), owner()),
         None,
         FakeResponder(wall, "The answer follows."),
         turns,
@@ -116,14 +119,16 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         FakeProposalStore(),
         clock,
         FakeSmartTurn(0.95),
-        FeatureExtractor(TokenClassifier(config.words.hold_words), FakeProsodyMeter()),
+        FeatureExtractor(FakeProsodyMeter()),
         EndOfTurnPolicy(config.turns.eot, None),
         None,
         lambda now: False,
     )
     lines: list[str] = []
     sink = logger.add(lambda line: lines.append(line.record["message"]), level="DEBUG")
-    running = [asyncio.create_task(controller.run()), asyncio.create_task(clock.run())]
+    opened = asyncio.Event()
+    opened.set()
+    running = [asyncio.create_task(controller.run(opened)), asyncio.create_task(clock.run())]
     try:
         for n, text in enumerate(TURNS, start=1):
             await speak(bus, speech_in, text)

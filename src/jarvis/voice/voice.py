@@ -1,7 +1,7 @@
 import asyncio
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,26 +11,31 @@ from loguru import logger
 from jarvis.config.voice_config import VoiceConfig
 from jarvis.contracts import (
     AnswerUnit,
+    Heard,
     HumourType,
     MindEvent,
+    Reply,
     SpokenClause,
+    SystemPhase,
     ThinkingParagraph,
 )
+from jarvis.people.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.signals.reply_reader import ReplyReader
 from jarvis.voice.aside import Aside
 from jarvis.voice.aside_gate import AsideGate
 from jarvis.voice.floor_clock import FloorClock
+from jarvis.voice.line_drafter import LineDrafter
 from jarvis.voice.prompt_rendering import answer_prompt, aside_prompt, opening_prompt
-from jarvis.voice.text_cleaning import clean
-from jarvis.voice.voice_session import NOTHING, BudgetSpentError, VoiceSession
+from jarvis.voice.voice_session import BudgetSpentError, VoiceSession
 
 if TYPE_CHECKING:
     from jarvis.brain.conversation_summarizer import ConversationSummarizer
-    from jarvis.voice.aside_validator import AsideValidator
 
 END = object()
+WORDED = object()
 TICK_S = 0.1
 DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?%?")
 NUMBER_WORD = re.compile(r"[a-z]+(?:-[a-z]+)?")
@@ -80,32 +85,46 @@ NEGATIONS = frozenset(
 )
 STOP_CAPS = frozenset(
     "A An And As At But By For From He Her Here His How I If In It Its Just Let "
-    "My No Not Now Of On Only Or Our She So Still That The Their Then There These "
-    "They This Those To We What When Where Which While Who Why With You Your".split()
+    "I'd I'll I'm I've I’d I’ll I’m I’ve My No Not Now Of On Only Or Our She So Still "
+    "That The Their Then There These They This Those To We What When Where Which While Who "
+    "Why With You Your".split()
 )
 
 
 class Voice:
     """The one voice that words the opening line, the asides and the answer of a turn.
 
-    `opening()` asks `VoiceSession` for the short line spoken at commit, from the words heard
-    alone. `speak()` yields `SpokenClause`s in spoken order, the opening line first on the bridge
-    lane. Each `AnswerUnit` is sent to `VoiceSession` with the words heard, the clauses already
-    spoken and the current voice lines, and the worded sentence is yielded on the answer lane.
+    The words heard arrive as `Heard`, one run per speaker, and every prompt carries one speech
+    line per run; the answer and the aside requests address the last run's speaker.
+    `draft()` has `LineDrafter` draft the first line on the voice session at a pause from the
+    words heard so far and the lines of the voice's latest turn; `discard_draft()` drops it, and
+    the voice's next query opens with the dropped line as an `[Unspoken]` line. `opening()`
+    returns the draft when the words it was drafted from cover the committed words, and otherwise
+    asks `VoiceSession` for a fresh line from the committed words. A `<|nothing|>` first line
+    leaves the opening unsaid. A drafted line joins the voice session's history once speech
+    output takes it from `speak()`. Every reply, the mind's answer units included, is read by
+    `ReplyReader`.
+
+    `speak()` yields `SpokenClause`s in spoken order, the opening line first on the bridge lane.
+    An `AnswerUnit` the reader reads as `<|nothing|>` stays unsaid. Each other `AnswerUnit` is
+    sent to `VoiceSession` with the words heard, the clauses already spoken and the current voice
+    lines as it arrives, one query at a time in arrival order while earlier clauses play, and each
+    worded sentence is yielded on the answer lane in that order.
     Each `ThinkingParagraph` feeds `AsideGate`; when `FloorClock` releases a due aside, the voice
     words it from the excerpt, and the aside is yielded on the answer lane. A request for more
     time plays in place of an aside after `wait_after_s`. The first answer unit ends the
     narration, dropping a held aside and interrupting the aside being worded.
 
-    A sentence that meets a query failure, an empty reply or `<|nothing|>` is asked again, `retries`
-    times with a doubling backoff. Before the sentence is spoken it is checked against the mind's
-    numbers, capitalised names and negations; a wording that changes one is asked again with the
-    missing items named, and a second changed wording is spoken with both texts logged. When every
-    attempt meets a connection, timeout or API failure, the voice speaks the next
-    `connection_line` and ends the answer.
+    A sentence that meets a query failure or an empty reply is asked again, `retries` times with a
+    doubling backoff, and a `<|nothing|>` reply leaves it unsaid. Before the sentence is spoken it
+    is checked against the mind's numbers, capitalised names and negations; a wording that changes
+    one is asked again with the missing items named, and a second changed wording is spoken with
+    both texts logged. When every attempt meets a connection, timeout or API failure, the voice
+    speaks the next `connection_line` and ends the answer.
 
-    The session stays open across turns. Its history holds the words heard, the opener, the
-    mind's input and every clause the voice said. At the configured context it hands over to a
+    The session stays open across turns. Its history holds the speech heard, the mind's thinking
+    excerpts and every line the voice said, as paradigm lines. At the configured context it hands
+    over to a
     session seeded with a summary and the most recent lines word for word.
     """
 
@@ -113,27 +132,20 @@ class Voice:
         self,
         gateway: ClaudeGateway,
         config: VoiceConfig,
-        validator: "AsideValidator",
+        reader: ReplyReader,
         style: Callable[[], Awaitable[str]],
         playing: Callable[[], bool],
         prompt: Path,
         cwd: Path,
-        owner: str,
+        owner: OwnerName,
         summarizer: "ConversationSummarizer",
         now: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
-        self._session = VoiceSession(
-            gateway,
-            config,
-            prompt,
-            cwd,
-            style,
-            summarizer,
-            owner,
-        )
+        self._session = VoiceSession(gateway, config, prompt, cwd, style, summarizer)
         self._config = config
-        self._validator = validator
+        self._drafter = LineDrafter(self._session, style, reader)
+        self._reader = reader
         self._style = style
         self._playing = playing
         self._owner = owner
@@ -143,6 +155,11 @@ class Voice:
         self._connection_trouble = False
         self._line_index = 0
         self._unspoken: list[str] = []
+        self._said: list[str] = []
+        self._opener: Reply | None = None
+        self._drafted = False
+        self._commit_s = 0.0
+        self._commit_clock = ""
 
     @property
     def last_humour_types(self) -> list[HumourType]:
@@ -163,59 +180,75 @@ class Voice:
         """Returns the next connection-trouble line and records it as said."""
         self._connection_trouble = True
         line = self._next_connection_line()
-        self._session.remember(f"[spoken] {line}")
+        self._session.said(line)
         return line
 
-    async def start(self):
-        """Connects the voice session, leaving it closed while usage is spent."""
-        await self._session.start()
+    async def start(self) -> SystemPhase:
+        """Connects the voice session, as `VoiceSession.start`."""
+        return await self._session.start()
 
     async def close(self):
-        """Disconnects the voice session."""
+        """Cancels the running draft and disconnects the voice session."""
+        await self._drafter.close()
         await self._session.close()
 
-    async def opening(self, heard: str) -> str:
-        """Returns the short line spoken at commit from `heard`, empty when none is worded.
+    def draft(self, heard: Heard):
+        """Starts drafting the turn's first line from `heard`, replacing any earlier draft."""
+        self._drafter.draft(heard, self._said)
+
+    def discard_draft(self):
+        """Cancels the current draft and drops its line."""
+        self._drafter.discard()
+
+    async def opening(self, heard: Heard) -> str:
+        """Returns the turn's first line for `heard`, empty when it stays unsaid.
 
         Args:
-            heard: The owner's words as the turn was committed.
+            heard: The speakers' words as the turn was committed, one run per speaker.
 
         Returns:
-            The opening line, or an empty string when usage is spent, the query fails or the
-            voice replies with nothing.
+            The draft when its source words cover `heard`, otherwise a line the voice session
+            words from `heard`; an empty string when the line is `<|nothing|>`, usage is spent or
+            the query fails.
         """
+        self._commit_s = self._now()
+        self._commit_clock = time.strftime("%H:%M:%S")
+        self._opener = await self._drafter.take(heard)
+        self._drafted = self._opener is not None
+        if self._opener is None:
+            self._opener = await self._fresh_opening(heard)
+        text = self._opener.text if self._opener is not None else ""
+        if self._drafted:
+            outcome = f"played (covered): {text!r}" if text else "unsaid (nothing)"
+        else:
+            outcome = f"replaced (uncovered): {text!r}" if text else "unsaid (nothing)"
+        logger.info("First line {}", outcome)
+        return text
+
+    async def _fresh_opening(self, heard: Heard) -> Reply | None:
         if not self._session.available:
-            return ""
+            return None
         try:
-            prompt = opening_prompt(heard, await self._style(), self._owner)
-            reply, _ = clean(await self._session.word(prompt))
+            prompt = opening_prompt(heard, [], await self._style())
+            return self._reader.read(await self._session.word(prompt))
         except UsagePausedError:
             logger.info("Voice opening skipped: usage paused")
-            return ""
         except BudgetSpentError as error:
             logger.warning("Voice opening skipped: {}", error)
-            return ""
         except ConnectionTroubleError as error:
             logger.warning("Voice opening failed: {}", error)
-            return ""
         except Exception:
             logger.exception("Voice opening failed")
-            return ""
-        reply = reply.strip()
-        if not reply or reply == NOTHING:
-            logger.info("Voice opening: the line stays unsaid")
-            return ""
-        logger.info("Voice opening: {!r}", reply)
-        return reply
+        return None
 
     async def speak(
-        self, opener: str | None, heard: str, mind_events: AsyncIterator[MindEvent]
+        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[MindEvent]
     ) -> AsyncIterator[SpokenClause]:
         """Yields the turn's clauses in spoken order, the opening line first.
 
         Args:
             opener: The opening line `opening()` worded, or None without one.
-            heard: The owner's words being answered.
+            heard: The speakers' words being answered; the last run's speaker is addressed.
             mind_events: The mind's answer sentences and thinking paragraphs.
 
         Yields:
@@ -224,26 +257,42 @@ class Voice:
         spoken: list[str] = []
         self._humour = []
         self._connection_trouble = False
+        first_sound: float | None = None
+        first_answer: float | None = None
+        asides = 0
+        unsaid = 0
         if opener:
             spoken.append(opener)
+            first_sound = self._now()
             yield SpokenClause(text=opener, lane="bridge", opener=True)
+            if self._drafted:
+                self._session.said(opener)
+        self._opener, self._drafted = None, False
         queue: asyncio.Queue[object] = asyncio.Queue()
         reader = asyncio.create_task(_read(mind_events, queue))
         gate = AsideGate(self._config)
-        clock = FloorClock(self._config, self._playing, self._now())
+        clock = FloorClock(self._config, self._playing, self._now(), opener=bool(opener))
         held: str | None = None
         phrasing: asyncio.Task[None] | None = None
         narrating = self._config.enabled
         waited = False
         first_excerpt = True
+        wording: deque[asyncio.Task[tuple[Reply | None, bool]]] = deque()
+        ended = False
         try:
             while True:
-                try:
-                    item = await asyncio.wait_for(queue.get(), TICK_S)
-                except TimeoutError:
+                if ended:
+                    await asyncio.wait([wording[0]])
                     item = None
+                else:
+                    try:
+                        item = await asyncio.wait_for(queue.get(), TICK_S)
+                    except TimeoutError:
+                        item = None
                 if item is END:
-                    break
+                    ended = True
+                    if not wording:
+                        break
                 now = self._now()
                 clock.watch(now)
                 match item:
@@ -253,12 +302,16 @@ class Voice:
                             if phrasing is not None:
                                 await self._stop_phrasing(phrasing)
                                 phrasing = None
-                        clause = await self._answer_clause(heard, item.text)
-                        if clause is not None:
-                            spoken.append(clause)
-                            yield SpokenClause(text=clause, lane="answer")
-                            if self._connection_trouble:
-                                break
+                        if self._reader.read(item.text).nothing:
+                            logger.info("Voice reply: <|nothing|>")
+                            unsaid += 1
+                        else:
+                            previous = wording[-1] if wording else None
+                            wording.append(
+                                asyncio.create_task(
+                                    self._word_after(previous, heard, item.text, queue)
+                                )
+                            )
                     case ThinkingParagraph():
                         if narrating:
                             gate.add(item.text)
@@ -267,12 +320,32 @@ class Voice:
                             phrasing, held = None, item.text or None
                     case BaseException():
                         raise item
+                troubled = False
+                while wording and wording[0].done():
+                    reply, troubled = wording.popleft().result()
+                    logger.info("Voice reply: {}", repr(reply.text) if reply else "<|nothing|>")
+                    if reply is None:
+                        unsaid += 1
+                    else:
+                        spoken.append(reply.text)
+                        if first_answer is None:
+                            first_answer = self._now()
+                        if first_sound is None:
+                            first_sound = self._now()
+                        yield SpokenClause(text=reply.text, lane="answer")
+                    if troubled:
+                        break
+                if troubled or (ended and not wording):
+                    break
                 if not narrating:
                     continue
-                if held is not None and clock.releases(now, first=not spoken):
+                if held is not None and clock.releases(now):
                     logger.info("Voice aside at {!r}", held)
                     clock.spoke(now)
                     spoken.append(held)
+                    asides += 1
+                    if first_sound is None:
+                        first_sound = self._now()
                     yield SpokenClause(text=held, lane="answer")
                     held = None
                 if held is None and phrasing is None:
@@ -285,54 +358,87 @@ class Voice:
                             first_excerpt = False
                         request = excerpt
                     if request is not None:
-                        phrasing = asyncio.create_task(
-                            self._phrase(heard, request, spoken, queue)
-                        )
+                        phrasing = asyncio.create_task(self._phrase(heard, request, queue))
         finally:
+            logger.info(
+                "Voice turn: commit {} first_sound {} first_answer {} asides {} unsaid {}",
+                self._commit_clock,
+                _seconds(self._commit_s, first_sound),
+                _seconds(self._commit_s, first_answer),
+                asides,
+                unsaid,
+            )
+            self._said = spoken
+            for task in wording:
+                task.cancel()
+            await asyncio.gather(*wording, return_exceptions=True)
             if phrasing is not None:
                 await self._stop_phrasing(phrasing)
             if not reader.done():
                 reader.cancel()
                 await asyncio.gather(reader, return_exceptions=True)
 
-    async def _answer_clause(self, heard: str, unit: str) -> str | None:
+    async def _word_after(
+        self,
+        previous: asyncio.Task[tuple[Reply | None, bool]] | None,
+        heard: Heard,
+        unit: str,
+        queue: asyncio.Queue[object],
+    ) -> tuple[Reply | None, bool]:
+        """Words `unit` once `previous` is done; returns the reply and whether trouble ended it."""
+        try:
+            if previous is not None:
+                await asyncio.wait([previous])
+            if self._connection_trouble:
+                return None, True
+            reply = await self._answer_clause(heard, unit)
+            return reply, self._connection_trouble
+        finally:
+            queue.put_nowait(WORDED)
+
+    async def _answer_clause(self, heard: Heard, unit: str) -> Reply | None:
         if not self._session.available:
-            reply = self._session.refusal
-            self._session.remember(f"[spoken] {reply}")
-            return reply
+            refusal = self._session.refusal
+            self._session.said(refusal)
+            return _plain(refusal)
         style = await self._style()
-        prompt = answer_prompt(heard, unit, style, self._owner)
+        prompt = answer_prompt(heard, unit, style)
         reply = await self._worded(unit, prompt)
         if self._connection_trouble or reply is None:
             return reply
-        missing = _missing(unit, reply)
+        known = _known_names(heard)
+        missing = _missing(unit, reply.text, known)
         if not missing:
             return reply
-        logger.warning("Voice changed the answer sentence, missing {}: {!r}", missing, reply)
-        retry = answer_prompt(heard, unit, style, self._owner, missing)
+        logger.warning(
+            "Voice changed the answer sentence, missing {}: {!r}", missing, reply.text
+        )
+        retry = answer_prompt(heard, unit, style, missing)
         second = await self._worded(unit, retry)
-        if self._connection_trouble or second is None:
+        if self._connection_trouble:
             return second
-        remaining = _missing(unit, second)
+        if second is None:
+            return reply
+        remaining = _missing(unit, second.text, known)
         if remaining:
             logger.warning(
                 "Voice speaks the changed sentence after its retry, original {!r}, spoken {!r}",
                 unit,
-                second,
+                second.text,
             )
         return second
 
-    async def _worded(self, unit: str, prompt: str) -> str | None:
+    async def _worded(self, unit: str, prompt: str) -> Reply | None:
         """Returns the worded sentence, before the retries or the connection line."""
         attempts = self._config.retries + 1
         connection_failures = 0
         for attempt in range(attempts):
             if not self._session.available:
-                reply = self._session.refusal
-                self._session.remember(f"[spoken] {reply}")
-                return reply
+                refusal = self._session.refusal
+                self._session.said(refusal)
+                return _plain(refusal)
             try:
-                reply, humour = clean(await self._session.word(prompt))
+                reply = self._reader.read(await self._session.word(prompt))
             except UsagePausedError:
                 raise
             except BudgetSpentError as error:
@@ -360,11 +466,11 @@ class Voice:
                     error,
                 )
             else:
-                if reply == NOTHING:
+                if reply.nothing:
                     logger.info("Voice leaves the answer sentence unsaid: {!r}", unit)
                     return None
-                if reply:
-                    self._humour += humour
+                if reply.text:
+                    self._humour += reply.humour
                     return reply
                 logger.warning(
                     "Voice gave an empty reply (attempt {} of {}): {!r}",
@@ -376,32 +482,23 @@ class Voice:
                 await self._sleep(self._config.retry_backoff_s * 2**attempt)
         self._unspoken.append(unit)
         if connection_failures == attempts:
-            return self.connection_line()
+            return _plain(self.connection_line())
         logger.warning("Voice could not speak the answer sentence: {!r}", unit)
         return None
 
     def _next_connection_line(self) -> str:
         lines = self._config.connection_line
         self._line_index += 1
-        return lines[(self._line_index - 1) % len(lines)].format(owner=self._owner)
+        return lines[(self._line_index - 1) % len(lines)].format(owner=self._owner.label)
 
-    async def _phrase(
-        self, heard: str, excerpt: str, spoken: list[str], queue: asyncio.Queue[object]
-    ):
+    async def _phrase(self, heard: Heard, excerpt: str, queue: asyncio.Queue[object]):
         text = ""
         try:
-            prompt = aside_prompt(heard, excerpt, await self._style(), self._owner)
-            reply, humour = clean(await self._session.word(prompt))
-            self._humour += humour
-            if excerpt:
-                text = self._validator.speakable(reply, spoken) or reply
-                valid = bool(text) and self._validator.valid(text, spoken)
-            else:
-                text = reply
-                valid = bool(text) and self._validator.valid_request(text)
+            prompt = aside_prompt(heard, excerpt, await self._style())
+            reply = self._reader.read(await self._session.word(prompt))
+            self._humour += reply.humour
+            text = reply.text
             logger.info("Voice {}: {!r}", "aside" if excerpt else "wait request", text)
-            if not valid:
-                text = ""
         except UsagePausedError:
             logger.info("Voice aside skipped: usage paused")
             text = ""
@@ -425,6 +522,8 @@ class Voice:
 async def _read(events: AsyncIterator[MindEvent], queue: asyncio.Queue[object]):
     try:
         async for event in events:
+            if isinstance(event, AnswerUnit):
+                logger.info("Mind sentence: {!r}", event.text)
             queue.put_nowait(event)
     except Exception as error:
         queue.put_nowait(error)
@@ -432,14 +531,39 @@ async def _read(events: AsyncIterator[MindEvent], queue: asyncio.Queue[object]):
         queue.put_nowait(END)
 
 
-def _missing(unit: str, spoken: str) -> list[str]:
-    """Returns the numbers, names and negations of `unit` that `spoken` changed."""
+def _plain(text: str) -> Reply:
+    """Returns `text` as a plain reply."""
+    return Reply(text=text, humour=[], nothing=False)
+
+
+def _known_names(heard: Heard) -> frozenset[str]:
+    """Returns the names of the speakers of `heard` and the names inside their speech lines."""
+    known: set[str] = set()
+    for run in heard.runs:
+        known.update(CAPITALISED.findall(run.display))
+        known.update(_names(run.text))
+    return frozenset(known)
+
+
+def _seconds(start: float, end: float | None) -> str:
+    """Returns the seconds from `start` to `end`, or `none` when `end` is unset."""
+    return "none" if end is None else f"{end - start:.2f}s"
+
+
+def _missing(unit: str, spoken: str, known: frozenset[str] = frozenset()) -> list[str]:
+    """Returns the numbers, names and negations of `unit` that `spoken` changed.
+
+    A name of `known` that `spoken` adds raises no mismatch.
+    """
     missing: list[str] = []
     pairs = (
         (_numbers(unit) - _numbers(spoken), "number"),
         (_numbers(spoken) - _numbers(unit), "added number"),
         (_names(unit) - _names(spoken), "name"),
-        (_names(spoken) - _names(unit), "added name"),
+        (
+            Counter({n: c for n, c in (_names(spoken) - _names(unit)).items() if n not in known}),
+            "added name",
+        ),
         (_negations(unit) - _negations(spoken), "negation"),
         (_negations(spoken) - _negations(unit), "added negation"),
     )

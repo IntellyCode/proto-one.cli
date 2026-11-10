@@ -15,6 +15,7 @@ from tests.brain.fakes import FakeTasks
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 
 REPO_CONFIG = Path(__file__).parents[2] / "config"
 
@@ -25,7 +26,7 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     (config_dir / "prompts").mkdir(parents=True)
     (config_dir / "personality").mkdir()
     shutil.copy(REPO_CONFIG / "personality" / "core.md", config_dir / "personality")
-    for name in ("responder.md", "voice.md", "glossary.md"):
+    for name in ("responder.md", "voice.md", "PARADIGM.md"):
         shutil.copy(REPO_CONFIG / "prompts" / name, config_dir / "prompts")
     (config_dir / "prompts" / "worker.md").write_text("Answer as JSON.\n")
     defaults = base_config
@@ -69,7 +70,7 @@ def gateway() -> FakeClaudeGateway:
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
     paths = config.paths
-    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", config.owner.name)
+    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner())
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def context(
     config: JarvisConfig, memory: MemoryStore, tasks: FakeTasks, prompts: PromptLibrary
 ) -> ContextAssembler:
     return ContextAssembler(
-        Personality(config, memory),
+        Personality(config, memory, owner()),
         memory.retriever,
         memory.embedder,
         memory.memories,
@@ -88,5 +89,7 @@ def context(
         memory.proposals,
         None,
         prompts,
+        memory.persons,
+        owner(),
         config,
     )

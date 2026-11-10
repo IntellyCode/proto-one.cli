@@ -4,6 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from jarvis.contracts import ClauseStarted, PlaybackChanged
+
 CHUNK = 480
 SINE = (0.1 * np.sin(2 * np.pi * 440 * np.arange(CHUNK) / 24_000)).astype(np.float32)
 
@@ -51,6 +53,33 @@ class FakeStream:
     def close(self) -> None:
         """Marks the stream closed."""
         self.closed = True
+
+
+class ImmediateLoop:
+    """A loop whose thread-safe hand-off runs the callable at once."""
+
+    def call_soon_threadsafe(self, callback: Callable[..., None], *args: Any) -> None:
+        """Runs `callback(*args)`."""
+        callback(*args)
+
+
+class RecordingBus:
+    """A bus that keeps every published event."""
+
+    def __init__(self):
+        self.events: list[Any] = []
+
+    def publish(self, event: Any) -> None:
+        """Records `event`."""
+        self.events.append(event)
+
+    def edges(self) -> list[bool]:
+        """Returns the `playing` flag of every recorded event."""
+        return [event.playing for event in self.events if isinstance(event, PlaybackChanged)]
+
+    def clauses(self) -> list[ClauseStarted]:
+        """Returns the recorded clause starts."""
+        return [event for event in self.events if isinstance(event, ClauseStarted)]
 
 
 def recording_factory(streams: list[FakeStream]) -> Callable[..., FakeStream]:

@@ -9,10 +9,9 @@ from pathlib import Path
 import sqlite_vec
 from loguru import logger
 
-from jarvis.memory.migrator import Migrator
+from jarvis.memory.migrator import SCHEMA_VERSION, Migrator
 
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
-SCHEMA_VERSION = 2
 
 _owner: ContextVar[object | None] = ContextVar("database_transaction_owner", default=None)
 
@@ -30,21 +29,25 @@ class Database:
         self._lock = asyncio.Lock()
         self._scope: object | None = None
 
-    async def open(self, path: Path, backups_dir: Path | None = None):
-        """Opens the database file at `path` on the db thread at schema version 2.
+    async def open(
+        self, path: Path, backups_dir: Path | None = None, config_dir: Path | None = None
+    ):
+        """Opens the database file at `path` on the db thread at schema version `SCHEMA_VERSION`.
 
         The open runs `Migrator` on the connection, then applies `schema.sql` and sets
-        `PRAGMA user_version` to 2 when it holds another value.
+        `PRAGMA user_version` to `SCHEMA_VERSION` when it holds another value.
 
         Args:
             path: The database file.
             backups_dir: The directory of the pre-migration snapshot; the `backups` directory
                 beside `path` when None.
+            config_dir: The config directory whose YAML files name the owner of a migrated
+                database, or None for a migration that leaves the owner's name as stored.
         """
         backups_dir = path.parent / "backups" if backups_dir is None else backups_dir
         loop = asyncio.get_running_loop()
         self._connection = await loop.run_in_executor(
-            self._executor, _connect, path, backups_dir
+            self._executor, _connect, path, backups_dir, config_dir
         )
         logger.info("Opened database {}", path)
 
@@ -104,14 +107,14 @@ class Database:
             self._connection.rollback()
 
 
-def _connect(path: Path, backups_dir: Path) -> sqlite3.Connection:
+def _connect(path: Path, backups_dir: Path, config_dir: Path | None) -> sqlite3.Connection:
     connection = sqlite3.connect(path)
     try:
         connection.row_factory = sqlite3.Row
         connection.enable_load_extension(True)
         sqlite_vec.load(connection)
         connection.enable_load_extension(False)
-        Migrator(connection, path, backups_dir).run()
+        Migrator(connection, path, backups_dir, config_dir).run()
         connection.executescript(SCHEMA)
         if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

@@ -96,7 +96,9 @@ class DieGeometry:
         return list(range(col + 5, self.cols))
 
     def _rasterise(self):
-        leader_rows = {row: f for f, (_, row) in self.anchor.items()}
+        leader_rows: dict[int, list[str]] = {}
+        for function, (_, row) in self.anchor.items():
+            leader_rows.setdefault(row, []).append(function)
         for sy in range(self.rows * 4):
             for sx in range(self.cols * 2):
                 i = self._part_at[sy][sx]
@@ -105,9 +107,9 @@ class DieGeometry:
                 else:
                     x, y = self.plate_xy(sx, sy)
                     color = self._frame(x, y)
-                    function = leader_rows.get(sy // 4)
-                    if color is None and function is not None:
-                        color = self._leader(function, sx, sy)
+                    for function in leader_rows.get(sy // 4, []):
+                        if color is None:
+                            color = self._leader(function, sx, sy)
                 if color is not None:
                     self._mark(sx, sy, color)
 

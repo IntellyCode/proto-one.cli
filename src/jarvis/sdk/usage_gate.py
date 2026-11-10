@@ -8,6 +8,7 @@ from loguru import logger
 
 from jarvis.config.usage_config import UsageConfig
 from jarvis.memory.kv_store import KvStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.sdk.usage_pause import UsagePause
 
 PAUSE_KEY = "usage.pause"
@@ -32,7 +33,7 @@ class UsageGate:
         self,
         config: UsageConfig,
         store: KvStore,
-        owner: str,
+        owner: OwnerName,
         now: Callable[[], float],
         sleep: Callable[[float], Awaitable[None]],
     ):
@@ -63,8 +64,8 @@ class UsageGate:
         if when is None and self.state == "paused_until":
             when = datetime.fromtimestamp(self._pause.resets_at).strftime("%H:%M")
         if when is not None:
-            return self._config.pause_line_until.format(owner=self._owner, when=when)
-        return self._config.pause_line_unknown.format(owner=self._owner)
+            return self._config.pause_line_until.format(owner=self._owner.label, when=when)
+        return self._config.pause_line_unknown.format(owner=self._owner.label)
 
     async def load(self):
         """Reads the pause record from the store; an absent or unreadable record means available."""

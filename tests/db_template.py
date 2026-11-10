@@ -13,7 +13,7 @@ PRAGMAS = database_module.SCHEMA[: database_module.SCHEMA.index("CREATE")]
 def build(path: Path) -> Path:
     """Applies the schema to a fresh database at `path` and returns the path."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    _connect(path, path.parent / "backups").close()
+    _connect(path, path.parent / "backups", None).close()
     return path
 
 

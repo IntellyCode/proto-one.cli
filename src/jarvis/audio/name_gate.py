@@ -20,7 +20,9 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence`; its sentence starts at the first word after a sentence mark or
+    `name_confidence` and whose punctuation addresses the name: a comma directly follows it, a
+    comma directly precedes it, or it forms a whole sentence with its own sentence mark. Its
+    sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier.
     """
@@ -43,6 +45,8 @@ class NameGate:
         for start, size in self._windows(spans, corrections):
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
+                continue
+            if not _vocative(spans, start, size):
                 continue
             return self._hit(spans, start, window)
         return None
@@ -83,6 +87,14 @@ class NameGate:
             if sentence_start_ts == floor:
                 break
         return sentence_start_ts
+
+
+def _vocative(spans: list[Span], start: int, size: int) -> bool:
+    before = spans[start - 1][0][-1:] if start else "."
+    after = spans[start + size - 1][0][-1:]
+    if "," in (before, after):
+        return True
+    return before in SENTENCE_MARKS and after in SENTENCE_MARKS
 
 
 def _exact(spans: list[Span], name: str) -> list[NameWindow]:

@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from loguru import logger
 
-from jarvis.contracts import HeartbeatRecord, MaintenanceFinished, MemoryOp, TurnRecord
+from jarvis.contracts import HeartbeatRecord, MaintenanceFinished, MemoryOp, Person, TurnRecord
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
 from jarvis.sleep.marker_resolver import UNCLEAR_TARGET
@@ -15,6 +15,7 @@ from jarvis.workers.escalation_result import EscalationResult
 from jarvis.workers.escalation_runner import EscalationRunner
 from tests.contracts.samples import LEXICON_ALIAS, LEXICON_TERM
 from tests.fakes import FakeClaudeGateway, FakeSdkSession
+from tests.fakes.owner import owner
 from tests.memory.samples import add, turn
 from tests.sleep.marker_samples import (
     AUTHOR_FACT,
@@ -56,6 +57,7 @@ FINDING = HeartbeatRecord(
     cost_usd=0.01,
 )
 ESCALATE = [{"question": "Which reading holds?", "reason": "conflict"}]
+OWNER_PRESENT = {"owner": "assumed"}
 
 
 @pytest.fixture
@@ -73,7 +75,7 @@ async def agent(gateway, store, bus, config, escalations) -> SleepAgent:
         )
 
     await seed(store, TURNS)
-    return SleepAgent(gateway, store, bus, config, escalate)
+    return SleepAgent(gateway, store, bus, owner(), config, escalate)
 
 
 def stance_op(confidence: float, evidence_refs: list[str]) -> MemoryOp:
@@ -134,7 +136,7 @@ async def pooled_agent(gateway, store, bus, config, tmp_path) -> SleepAgent:
         gateway.script("sleep_agent", reply(extraction(escalate=ESCALATE)))
         gateway.script("verifier", reply(verdicts(1)))
     gateway.script("escalation", text_reply("Both hold in different regimes.", cost=0.5))
-    return SleepAgent(gateway, store, bus, config, pool.escalate)
+    return SleepAgent(gateway, store, bus, owner(), config, pool.escalate)
 
 
 async def test_second_ingest_of_an_ingested_conversation_makes_no_claude_call(
@@ -216,7 +218,8 @@ async def test_store_serves_other_calls_while_the_escalation_runs(gateway, store
         reply(extraction(escalate=[{"question": "Which reading holds?", "reason": "conflict"}])),
     )
     gateway.script("verifier", reply(verdicts(1)))
-    task = asyncio.create_task(SleepAgent(gateway, store, bus, config, escalate).ingest("C-1"))
+    agent = SleepAgent(gateway, store, bus, owner(), config, escalate)
+    task = asyncio.create_task(agent.ingest("C-1"))
     await asyncio.wait_for(asked.wait(), 1.0)
     await asyncio.wait_for(
         store.turns.append(turn("T-3", "C-1", 1_020.0, "One more thing.", speaker="user")), 1.0
@@ -532,7 +535,10 @@ async def test_an_episode_drawn_from_a_worker_answer_is_scanned(sleeper, gateway
     assert episode.attrs["source"] == "worker"
     assert episode.attrs["flagged"]["category"] == "instruction"
     assert episode.id not in {
-        item.ref for item in await store.retriever.recall("system prompt", "C-2", 8, 900)
+        item.ref
+        for item in await store.retriever.recall(
+            "system prompt", "C-2", 8, 900, present=OWNER_PRESENT, turn_text="system prompt"
+        )
     }
 
 
@@ -596,7 +602,10 @@ async def test_a_marker_fact_built_from_a_worker_answer_is_stamped_worker(
     assert stored.attrs["source"] == "worker"
     assert stored.attrs["flagged"]["category"] == "instruction"
     assert stored.id not in {
-        item.ref for item in await store.retriever.recall("system prompt", "C-2", 8, 900)
+        item.ref
+        for item in await store.retriever.recall(
+            "system prompt", "C-2", 8, 900, present=OWNER_PRESENT, turn_text="system prompt"
+        )
     }
 
 
@@ -703,7 +712,7 @@ async def test_pass_marks_conversation_and_heartbeat_findings_ingested(
     gateway.script("verifier", reply(verdicts(1)))
     report = await agent.ingest("C-1")
     assert "[H-1] ellsberg.md: The page reports two urns." in gateway.sessions[0].prompts[0]
-    assert "[T-1] user: I have green tea" in gateway.sessions[0].prompts[0]
+    assert "[Person: Denis]: [T-1] I have green tea" in gateway.sessions[0].prompts[0]
     assert report.ingested
     assert await ingested_ts(store) is not None
     assert await store.heartbeats.uningested() == []
@@ -749,7 +758,8 @@ async def test_cancelled_pass_writes_nothing_and_leaves_conversation_uningested(
 
     gateway = HangingGateway()
     await seed(store, TURNS)
-    task = asyncio.create_task(SleepAgent(gateway, store, bus, config, escalate).ingest("C-1"))
+    agent = SleepAgent(gateway, store, bus, owner(), config, escalate)
+    task = asyncio.create_task(agent.ingest("C-1"))
 
     async def asked():
         return bool(gateway.sessions and gateway.sessions[0].prompts)
@@ -789,11 +799,11 @@ async def test_tasks_done_inside_the_conversation_leave_no_open_task(gateway, st
     gateway.script("verifier", reply(verdicts(1)))
     logs = []
     sink = logger.add(logs.append, level="INFO")
-    await SleepAgent(gateway, store, bus, config, escalate).ingest(TIDE)
+    await SleepAgent(gateway, store, bus, owner(), config, escalate).ingest(TIDE)
     logger.remove(sink)
     ingest_prompt = gateway.sessions[0].prompts[0]
-    assert "[T-WFR] assistant (delivered answer of task K-WMK):" in ingest_prompt
-    assert "    started task K-4Z2 (effort high):" in ingest_prompt
+    assert "[Said aloud]: [T-WFR] (delivered answer of task K-WMK)" in ingest_prompt
+    assert "[Task]: started task K-4Z2 (effort high):" in ingest_prompt
     assert "K-4Z2 | done |" in ingest_prompt
     verifier_prompt = gateway.sessions[1].prompts[0]
     assert f"[0] {first}" in verifier_prompt
@@ -863,8 +873,8 @@ async def test_fact_the_verifier_marks_unsupported_is_left_out(agent, gateway, s
     assert facts == ["Denis drinks green tea"]
     assert report.counts == {"episode.add": 1, "fact.add": 1}
     [prompt] = gateway.sessions[1].prompts
-    assert "[1] Denis drinks green tea\n[2] Denis owns a boat" in prompt
-    assert "[T-1] user: I have green tea every morning before work." in prompt
+    assert "[Memory]: [1] Denis drinks green tea\n[Memory]: [2] Denis owns a boat" in prompt
+    assert "[Person: Denis]: [T-1] I have green tea every morning before work." in prompt
 
 
 async def test_ingest_makes_no_embedder_call_inside_pass_scope(agent, gateway, store, monkeypatch):
@@ -900,7 +910,7 @@ def sleeper(gateway, store, bus, config) -> SleepAgent:
     async def escalate(request):
         raise AssertionError("unreachable")
 
-    return SleepAgent(gateway, store, bus, config, escalate)
+    return SleepAgent(gateway, store, bus, owner(), config, escalate)
 
 
 def lz(n: int, text: str, speaker: str = "user", **fields) -> TurnRecord:
@@ -963,7 +973,17 @@ async def test_denis_example_attaches_the_main_author_to_the_paper_under_discuss
     ]
     assert report.counts == {"fact.add": 1, "episode.add": 1}
     assert await memory_kinds(store) == ["episode", "fact", "gist", "gist", "note", "sleep_log"]
-    later = {item.ref for item in await store.retriever.recall("Moreau main author", "C-2", 8, 900)}
+    later = {
+        item.ref
+        for item in await store.retriever.recall(
+            "Moreau main author",
+            "C-2",
+            8,
+            900,
+            present=OWNER_PRESENT,
+            turn_text="Moreau main author",
+        )
+    }
     assert stored.id in later
     assert marker.id not in later
 
@@ -999,7 +1019,9 @@ async def test_referent_several_turns_back_is_resolved_from_the_earlier_turn(
     )
     gateway.script("verifier", reply(verdicts(2)))
     await sleeper.ingest(LZ)
-    assert "[T-L1] user: Moreau wrote the whole appendix" in gateway.sessions[0].prompts[0]
+    assert (
+        "[Person: Denis]: [T-L1] Moreau wrote the whole appendix" in gateway.sessions[0].prompts[0]
+    )
     [stored] = await store.memories.by_kind(["fact"])
     assert (stored.text, stored.source_turn_ids) == (text, ["T-L1", "T-L9"])
     assert stored.attrs["related_ids"] == [paper]
@@ -1078,7 +1100,7 @@ async def test_contradiction_with_a_gist_leaves_the_gist_and_asks_next_time(
     [question] = await store.memories.by_kind(["anticipation"])
     expected = reason if outcome == "unresolved" else UNCLEAR_TARGET
     assert question.text == (
-        f'Ask {config.owner.name} what he meant by "Remember that it came out in 2019.": '
+        'Ask Denis what he meant by "Remember that it came out in 2019.": '
         f"{expected}"
     )
     [record] = await sleep_log(store)
@@ -1087,9 +1109,16 @@ async def test_contradiction_with_a_gist_leaves_the_gist_and_asks_next_time(
 
 async def test_misheard_name_takes_the_spelling_the_lexicon_learned(sleeper, gateway, store):
     await store.lexicon.upsert_term(
-        LEXICON_TERM.model_copy(update={"term_id": "L-Z", "term": "Moreau", "source": "correction"})
+        LEXICON_TERM.model_copy(
+            update={
+                "term_id": "L-Z",
+                "term": "Moreau",
+                "source": "correction",
+                "person_id": "shared",
+            }
+        )
     )
-    await store.lexicon.upsert_term(LEXICON_TERM)
+    await store.lexicon.upsert_term(LEXICON_TERM.model_copy(update={"person_id": "shared"}))
     await store.lexicon.upsert_alias(
         LEXICON_ALIAS.model_copy(
             update={
@@ -1157,7 +1186,7 @@ async def test_referent_inside_a_worker_answer_cites_the_delivered_turn(sleeper,
     gateway.script("verifier", reply(verdicts(2)))
     await sleeper.ingest(LZ)
     prompt = gateway.sessions[0].prompts[0]
-    assert "[T-L3] assistant (delivered answer of task K-LZ): The wiki lists" in prompt
+    assert "[Said aloud]: [T-L3] (delivered answer of task K-LZ) The wiki lists" in prompt
     assert "K-LZ | done |" in prompt
     [stored] = await store.memories.by_kind(["fact"])
     assert (stored.text, stored.source_turn_ids) == (text, ["T-L3", "T-L4"])
@@ -1247,7 +1276,61 @@ async def test_ambiguous_request_ends_unresolved_with_a_question_for_next_time(
     assert await store.memories.by_kind(["fact"]) == []
     [question] = await store.memories.by_kind(["anticipation"])
     expected = reason if verdict == "unresolved" else UNSUPPORTED
-    assert question.text == f'Ask {config.owner.name} what he meant by "Remember that.": {expected}'
+    assert question.text == f'Ask Denis what he meant by "Remember that.": {expected}'
     assert question.attrs["note_ids"] == [marker.id]
-    later = await store.retriever.recall("the sovereign spreads paper", "C-2", 8, 900)
+    query = "the sovereign spreads paper"
+    later = await store.retriever.recall(
+        query, "C-2", 8, 900, present=OWNER_PRESENT, turn_text=query
+    )
     assert question.id in {item.ref for item in later}
+
+
+async def test_two_person_transcript_stores_speaker_subject_and_visibility(
+    gateway, store, bus, config
+):
+    await store.persons.add(
+        Person(person_id="P-colleague", name="Viktor", guest_number=None, created_ts=1.0,
+               last_spoken_ts=None)
+    )
+    await seed(
+        store,
+        [
+            turn("T-1", "C-2", 1_000.0, "I am nervous about my knee surgery next week.",
+                 speaker="user"),
+            turn("T-2", "C-2", 1_010.0, "I think the Bell paper is weak.", speaker="user",
+                 person_id="P-colleague"),
+        ],
+    )
+    gateway.script(
+        "sleep_agent",
+        reply(
+            extraction(
+                facts=[
+                    {**fact("Alex is nervous about his knee surgery next week."),
+                     "speaker_id": "Denis", "subject_id": None, "visibility": "private",
+                     "source_turn_ids": ["T-1"]},
+                    {**fact("Viktor thinks the Bell paper is weak."),
+                     "speaker_id": "viktor", "subject_id": "Viktor", "visibility": "shared",
+                     "source_turn_ids": ["T-2"]},
+                    {**fact("Zoe likes tea."), "speaker_id": "Zoe", "subject_id": "Zoe",
+                     "visibility": "private", "source_turn_ids": ["T-2"]},
+                ]
+            )
+        ),
+    )
+    gateway.script("verifier", reply(verdicts(4)))
+    agent = SleepAgent(gateway, store, bus, owner(), config, None)
+    await agent.ingest("C-2")
+    facts = {memory.text: memory for memory in await store.memories.by_kind(["fact"])}
+    surgery = facts["Alex is nervous about his knee surgery next week."]
+    assert (surgery.speaker_id, surgery.subject_id, surgery.visibility) == (
+        "owner", "owner", "private"
+    )
+    opinion = facts["Viktor thinks the Bell paper is weak."]
+    assert (opinion.speaker_id, opinion.subject_id, opinion.visibility) == (
+        "P-colleague", "P-colleague", "shared"
+    )
+    stranger = facts["Zoe likes tea."]
+    assert (stranger.speaker_id, stranger.subject_id, stranger.visibility) == (
+        None, None, "private"
+    )

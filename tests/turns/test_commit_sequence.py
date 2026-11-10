@@ -9,21 +9,27 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     AnswerUnit,
     FinalTranscript,
+    Heard,
     SpokenClause,
     ThinkingParagraph,
     TurnStateChanged,
 )
 from jarvis.sdk.sdk_session import ConnectionTroubleError
+from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.reply_runner import ReplyRunner
+from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
+from tests.fakes import FakeClaudeGateway
+from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
     FakePauseLog,
+    FakePeople,
     FakeResponder,
     FakeSpeechInput,
     FakeSpeechOutput,
@@ -31,10 +37,14 @@ from tests.turns.fakes import (
     FakeVoice,
     RecordingBus,
     VirtualClock,
+    heard,
+    label,
     settle,
+    spoken,
     tokens,
     words,
 )
+from tests.voice.test_voice import RESULT, make_voice
 
 CONFIG = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
 TURNS = CONFIG.turns
@@ -73,12 +83,14 @@ class Rig:
         self.pause = PauseRecorder(
             TURNS, self.speech_in, self.pauses, clock, None, TURNS.eot.resume_window_ms
         )
+        self.people = FakePeople()
         self.sequence = CommitSequence(
             self.machine,
             self.runner,
             recorder,
             self.pause,
             self.speech_in,
+            SpeakerRuns(self.people, owner()),
             self.speech_out,
             self.responder,
             self.time.now,
@@ -107,7 +119,7 @@ class Rig:
         self.pause.open(end)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
-        await self.sequence.commit("confident", self.time.now(), HEARD)
+        await self.sequence.commit("confident", self.time.now(), heard(HEARD))
         return end
 
 
@@ -119,10 +131,10 @@ class ThinkingVoice(FakeVoice):
         self.phrase = phrase
 
     async def speak(
-        self, opener: str | None, heard: str, mind_events: AsyncIterator[AnswerUnit]
+        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[AnswerUnit]
     ) -> AsyncIterator[SpokenClause]:
         """Yields one phrase per thinking paragraph, then each answer unit."""
-        self.calls.append((opener, heard))
+        self.calls.append((opener, spoken(heard)))
         if opener:
             yield SpokenClause(text=opener, lane="bridge", opener=True)
         async for event in mind_events:
@@ -294,7 +306,7 @@ async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.voice("T-1", "confident", HEARD, rig.time.now()))
+    rig.runner.start(rig.sequence.voice("T-1", "confident", heard(HEARD), rig.time.now()))
     await rig.runner.cut()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
@@ -372,9 +384,9 @@ async def test_the_answer_waits_for_the_flush_and_the_user_write():
 
     written = rig.recorder.voice_user
 
-    async def slow_write(turn_id, mode, final):
+    async def slow_write(turn_id, mode, final, heard):
         await rig.time.sleep(0.8)
-        return await written(turn_id, mode, final)
+        return await written(turn_id, mode, final, heard)
 
     rig.speech_in.flush = slow_flush
     rig.recorder.voice_user = slow_write
@@ -383,7 +395,7 @@ async def test_the_answer_waits_for_the_flush_and_the_user_write():
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
     started = time.monotonic()
-    await rig.sequence.commit("confident", rig.time.now(), HEARD)
+    await rig.sequence.commit("confident", rig.time.now(), heard(HEARD))
     await settle()
     assert time.monotonic() - started < 0.15
     assert rig.speech_out.said == []
@@ -449,4 +461,107 @@ async def test_a_pause_close_that_raises_leaves_the_reply_running():
     await rig.time.advance(2.0)
     user, assistant = rig.log.records
     assert (user.speaker, assistant.text) == ("user", REPLY)
+    assert rig.machine.state == "idle"
+
+
+DRAFT = "So, the plan."
+FRESH = "Taking up the plan."
+WORDED = "It is settled."
+
+
+async def drafted_rig(tmp_path, *voice_asks):
+    """Returns a rig on a real voice whose first query answers one `DRAFT`, and the voice."""
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text=DRAFT), RESULT], *voice_asks)
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    rig = Rig(voice=voice)
+    rig.responder.reply = WORDED
+    return rig, voice
+
+
+async def answered(rig: Rig):
+    """Advances the rig until the assistant turn is written."""
+    for _ in range(50):
+        if len(rig.log.records) == 2:
+            return
+        await rig.time.advance(1.0)
+
+
+async def test_a_covered_draft_is_the_turns_first_sound(tmp_path):
+    rig, voice = await drafted_rig(tmp_path, [TextDelta(text=WORDED), RESULT])
+    voice.draft(heard(HEARD))
+    await rig.committed()
+    await answered(rig)
+    await voice.close()
+    _, assistant = rig.log.records
+    assert rig.speech_out.said == [("bridge", DRAFT), ("answer", WORDED)]
+    assert assistant.text == f"{DRAFT} {WORDED}"
+
+
+async def test_a_discarded_draft_reaches_no_turn_record(tmp_path):
+    rig, voice = await drafted_rig(
+        tmp_path, [TextDelta(text=FRESH), RESULT], [TextDelta(text=WORDED), RESULT]
+    )
+    voice.draft(heard(HEARD))
+    await settle()
+    voice.discard_draft()
+    await rig.committed()
+    await answered(rig)
+    await voice.close()
+    assert rig.speech_out.said == [("bridge", FRESH), ("answer", WORDED)]
+    assert all(DRAFT not in record.text for record in rig.log.records)
+
+
+async def test_a_nothing_draft_leaves_the_minds_answer_running(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "voice", [TextDelta(text="<|nothing|>"), RESULT], [TextDelta(text=WORDED), RESULT]
+    )
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    rig = Rig(voice=voice)
+    rig.responder.reply = WORDED
+    voice.draft(heard(HEARD))
+    await rig.committed()
+    await answered(rig)
+    await voice.close()
+    user, assistant = rig.log.records
+    assert rig.responder.calls == [user]
+    assert rig.speech_out.said == [("answer", WORDED)]
+    assert assistant.text == WORDED
+
+
+async def test_two_speakers_write_two_user_turns_and_the_reply_addresses_the_last():
+    rig = Rig()
+    end = rig.time.now()
+    rig.people.by_utterance["U-1"] = [
+        label("Denis", end - 2, end - 0.5),
+        label("Varga", end - 0.5, end, person_id="PN-L"),
+    ]
+    await rig.committed()
+    await rig.time.advance(2.0)
+    denis, varga, assistant = rig.log.records
+    assert [(t.person_id, t.text) for t in (denis, varga)] == [
+        ("owner", "what is"),
+        ("PN-L", "the plan"),
+    ]
+    assert rig.responder.calls == [varga]
+    assert (assistant.speaker, assistant.addressee_id) == ("assistant", "PN-L")
+
+
+async def test_a_nothing_opening_and_a_nothing_answer_end_the_turn_unspoken(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script("voice", [TextDelta(text="<|nothing|>"), RESULT])
+    voice = make_voice(gateway, tmp_path)
+    await voice.start()
+    rig = Rig(voice=voice)
+    rig.responder.reply = "<|nothing|>"
+    voice.draft(heard(HEARD))
+    await rig.committed()
+    await rig.time.advance(5.0)
+    await voice.close()
+    (user,) = rig.log.records
+    assert rig.responder.calls == [user]
+    assert rig.speech_out.said == []
     assert rig.machine.state == "idle"

@@ -6,18 +6,14 @@ paths:
   wiki_sections: [AmbiguityWiki, PoliticalRiskWiki]
   folder_description: two research wikis on economic ambiguity and political risk
 
-owner:
-  name: Denis
-
 words:
   filler: [um, uh, uhh, uhm, umm, er, erm, hm, hmm, mm, ah, eh]
-  conjunction: [and, but, or, so, because, that, which]
-  preposition: [of, to, the, a, an, in, with, about, for, "on"]
   acknowledgment: [mm, mhm, mmhm, hm, hmm, uh, huh, ah, aha, oh, yeah, "yes", yep, right, ok,
                    okay, sure, alright, i, see, got, it, go, "on", cool, nice]
 
 claude:
   config_dir: null
+  permissions: safe
   roles:
     responder: sonnet
     voice: haiku
@@ -62,6 +58,13 @@ tts:
   blocksize: 480
   frames_after_eos: 2
 
+people:
+  t_hi: 0.45
+  t_lo: 0.25
+  tie_margin: 0.03
+  guest_retention_days: 30
+  owner_enrol_s: 6.0
+
 vision:
   enabled: false
   camera_index: 0
@@ -80,46 +83,44 @@ turns:
   smart_turn_threads: 4
   eot:
     mode: normal
-    t_min_ms: 600
-    t_max_ms: 2500
-    t_hold_ms: 3000
-    t_short_utterance_ms: 900
-    lo: 0.2
-    hi: 0.6
-    resume_window_ms: 1500
+    t_min_ms: 450
+    t_max_ms: 2350
+    t_short_utterance_ms: 750
+    lo: 0.3
+    hi: 0.9
+    lo_bounds: [0.1, 0.5]
+    hi_bounds: [0.5, 0.95]
+    resume_window_ms: 1650
     resume_bounds_ms: [1000, 3000]
     risk_budget: 0.05
     hard_cap_ms: 6000
     patient_commit_ms: 3000
     weights:
-      bias: -6.0
-      p_audio: 8.0
-      question: 1.0
-      period: 0.5
-      filler: 0.0
-      conjunction: 0.0
-      preposition: 0.0
-      wh_or_aux_question: 0.0
-      n_words: 0.0
-      utterance_s: 0.0
-      short_utterance: 0.0
-      pitch_slope_st_s: 0.0
-      rms_drop_db: 0.0
-      final_word_ratio: 0.0
-      rate_ratio: 0.0
+      bias: -3.0474
+      p_audio: 1.3822
+      ellipsis: -0.1564
+      comma: 0.0
+      period: -0.6422
+      question: 0.7062
+      exclamation: 0.0
+      n_words: 0.033
+      utterance_s: -0.1495
+      short_utterance: 0.1403
+      pitch_slope_st_s: 0.0289
+      rms_drop_db: -0.0623
+      final_word_ratio: -0.7766
+      rate_ratio: 0.2142
     bounds:
       t_min_ms: [400, 900]
       t_max_ms: [1500, 4000]
-      t_hold_ms: [2000, 5000]
       t_short_utterance_ms: [600, 1500]
     max_step_ms: 150
     min_pauses: 150
     min_resumed: 20
     store_audio: true
     pause_audio_cap: 500
-    rule_version: eot-2
+    rule_version: eot-3
   commit_fast_ms: 250
-  commit_gaze_ms: 500
   commit_late_ms: 800
   hold_expire_ms: 2500
   p_audio_threshold: 0.5
@@ -152,14 +153,13 @@ voice:
     - "The connection dropped, {owner}. Ask me again when it's back."
   spoken_record_enabled: true
   enabled: true
-  aside_gap_s: 2.0
-  min_gap_s: 6.0
-  wait_after_s: 10.0
-  excerpt_words: 6
-  max_asides: 3
+  aside_gap_s: 0.5
+  min_gap_s: 1.0
+  wait_after_s: 8.0
+  excerpt_words: 3
+  max_asides: 30
   excerpt_chars: 2500
   min_words: 2
-  max_words: 12
   carry_verbatim: 128000
   handover_at: 500000
   force_at: 800000
@@ -179,6 +179,8 @@ memory:
   embed_dim: 768
   recall_k: 8
   recall_budget_tokens: 900
+  recall_guard_items: 450
+  core_budget_tokens: 25000
   past_min_cosine: 0.68
   retention_base_h: 24.0
   strength_cap: 64.0
@@ -256,7 +258,6 @@ lexicon:
   w_sound: 0.45
   same_first_sound: true
   max_active: 200
-  evidence_confidence: 0.95
   accept_conversations: 2
   accept_confidence: 0.7
   retire_undos: 2
@@ -283,6 +284,21 @@ character:
   accumulation:
     half_life_days: 30
     cluster_cosine: 0.80
+  amusement_phrases:
+    - ha
+    - haha
+    - ha ha
+    - heh
+    - lol
+    - that's funny
+    - that is funny
+    - so funny
+    - hilarious
+    - made me laugh
+    - cracked me up
+    - good one
+    - nice one
+    - good joke
   thresholds:
     voice: [2.0, 4, 3, 7]
     taste_ideas: [2.5, 5, 3, 7]
@@ -351,8 +367,6 @@ character:
 
 lessons:
   explicit_promote_days: 7
-  max_injected: 12
-  max_injected_tokens: 700
   capture_budget_usd: 0.50
 
 heartbeat:

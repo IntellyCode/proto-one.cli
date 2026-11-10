@@ -14,6 +14,7 @@ from tests.character.samples import Clock
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 
 ROOT = Path(__file__).parents[2]
 MEASUREMENT_PAGE = "AmbiguityWiki/wiki/sources/measurement-index.md"
@@ -106,9 +107,8 @@ def gateway() -> FakeClaudeGateway:
 
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
-    return PromptLibrary(
-        config.paths.config_dir / "prompts", config.paths.data_dir / "run", config.owner.name
-    )
+    paths = config.paths
+    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner())
 
 
 @pytest.fixture

@@ -1,23 +1,33 @@
+from rich.table import Table
 from rich.text import Text
 from textual.widgets import RichLog
 
-from jarvis.ui.palette import BG, INK, INK_DIM, STEEL, WARM
+from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, STEEL, WARM
+
+LABEL_WIDTH = 10
+JARVIS = "Jarvis"
+PEOPLE = (WARM, BRASS, "#a8b58a", "#b88a8a", "#9a8ab8", "#8ab8aa")
 
 
 class TranscriptView(RichLog):
-    """The transcript pane: the lines the line UI prints, in order, kept for the whole session.
+    """The transcript pane: the lines of the session, in order, kept for the whole session.
 
-    Lines from Denis draw warm, lines from Jarvis steel, the rest dim. The pane follows the tail
-    while scrolled to the bottom and holds its position while scrolled up.
+    A turn is a speaker label in a column of `LABEL_WIDTH` cells and the words beside it; a
+    line that wraps continues under the words. Jarvis's label draws steel and each person's label
+    in the next colour of `PEOPLE`, in order of first appearance. Other lines draw dim. The pane
+    follows the tail while scrolled to the bottom and holds its position while scrolled up. Every
+    line renders at the pane's content width, the last width seen while the pane is hidden.
     """
 
     DEFAULT_CSS = f"""
-    TranscriptView {{ background: {BG}; color: {INK}; padding: 0 2; scrollbar-size: 1 1; }}
+    TranscriptView {{ background: {BG}; color: {INK}; scrollbar-size: 1 1; }}
     """
 
     def __init__(self, **kwargs):
-        super().__init__(wrap=True, markup=False, highlight=False, **kwargs)
+        super().__init__(wrap=True, markup=False, highlight=False, min_width=1, **kwargs)
         self.printed: list[str] = []
+        self._colors: dict[str, str] = {JARVIS: STEEL}
+        self._width = 0
 
     def add(self, line: str | Text, dim: bool = False):
         """Appends `line`, which may span several terminal lines, to the pane and `printed`.
@@ -29,7 +39,33 @@ class TranscriptView(RichLog):
             line, style=INK_DIM if dim else _style(line)
         )
         self.printed.append(text.plain)
-        self.write(text, scroll_end=self.is_vertical_scroll_end)
+        self.write(text, width=self._render_width(), scroll_end=self.is_vertical_scroll_end)
+
+    def add_turn(self, label: str, words: str | Text):
+        """Appends the turn of the speaker `label`; `words` may carry its own styles."""
+        text = words if isinstance(words, Text) else Text(words, style=INK)
+        grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
+        grid.add_column(width=LABEL_WIDTH, overflow="fold")
+        grid.add_column(ratio=1, overflow="fold")
+        grid.add_row(Text(label, style=f"bold {self._color(label)}"), text)
+        self.printed.append(f"{label}: {text.plain}")
+        self.write(
+            grid, width=self._render_width(), expand=True, scroll_end=self.is_vertical_scroll_end
+        )
+
+    def on_resize(self):
+        """Remembers the pane's content width while it has one."""
+        self._width = self.scrollable_content_region.width or self._width
+
+    def _render_width(self) -> int | None:
+        """Returns the pane's content width, the last one seen while the pane is hidden."""
+        self._width = self.scrollable_content_region.width or self._width
+        return self._width or None
+
+    def _color(self, label: str) -> str:
+        if label not in self._colors:
+            self._colors[label] = PEOPLE[(len(self._colors) - 1) % len(PEOPLE)]
+        return self._colors[label]
 
 
 def _style(line: str) -> str:

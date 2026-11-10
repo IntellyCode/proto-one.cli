@@ -10,12 +10,13 @@ from jarvis.character.appraise_pass import LIVE_STAGES, SALIENCE_FACTOR, Apprais
 from jarvis.character.concern_list import ConcernList
 from jarvis.character.duel_batch import DuelBatch
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Appraisal, Memory
+from jarvis.contracts import Appraisal, Memory, SignalLine
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 
 PAIRS = 8
 WINDOW_DAYS = 14
@@ -107,11 +108,19 @@ class TasteDuel:
         asked: list[list[str]] = [[] for _ in pairs]
         for comparison_id, k, _, _ in comparisons:
             asked[k].append(comparison_id)
-        item_lines = "\n".join(f"[{labels[memory.id]}] {memory.text}" for memory in items)
-        comparison_lines = "\n".join(
-            f"{comparison_id}: A is {labels[first.id]}, B is {labels[second.id]}"
+        item_lines = [
+            SignalLine(tag="Context", label=None, text=f"Item [{labels[memory.id]}]: {memory.text}")
+            for memory in items
+        ]
+        comparison_lines = [
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=f"Comparison {comparison_id}: A is {labels[first.id]}, B is "
+                f"{labels[second.id]}",
+            )
             for comparison_id, _, first, second in comparisons
-        )
+        ]
         instruction = (
             "Write one appraisal for each pair where you prefer one item, with `source_ref` the "
             "first comparison id that asks that pair."
@@ -120,8 +129,18 @@ class TasteDuel:
         )
         text, _ = await self._gateway.ask_once(
             "personality",
-            f"Concerns:\n{await self._concerns.render()}\n\nItems:\n{item_lines}\n\n"
-            f"Comparisons:\n{comparison_lines}\n\n{instruction}",
+            SignalRenderer().render(
+                [
+                    SignalLine(
+                        tag="Context",
+                        label=None,
+                        text=f"My concerns:\n{await self._concerns.render()}",
+                    ),
+                    *item_lines,
+                    *comparison_lines,
+                    SignalLine(tag="Context", label=None, text=instruction),
+                ]
+            ),
             self._prompts.file("personality_duel"),
             self._cwd,
             self._max_budget_usd,

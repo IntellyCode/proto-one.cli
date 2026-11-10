@@ -5,6 +5,7 @@ from jarvis.contracts import ConversationRecord
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.heartbeat_log import HeartbeatLog
 from jarvis.memory.turn_log import TurnLog
+from jarvis.people.owner_name import OwnerName
 
 BANDS = (
     (5, "night"),
@@ -32,7 +33,7 @@ class TimeSense:
         conversations: ConversationStore,
         heartbeats: HeartbeatLog,
         timezone: str | None,
-        owner: str,
+        owner: OwnerName,
     ):
         self._turns = turns
         self._conversations = conversations
@@ -54,7 +55,7 @@ class TimeSense:
             lines.append(f"This conversation started {self.ago(conversation.started_ts, now)}.")
         last = await self._turns.last_user_turn()
         if last is not None:
-            lines.append(f"Last message from {self._owner}: {self.ago(last.t_end, now)}.")
+            lines.append(f"Last message from {self._owner.label}: {self.ago(last.t_end, now)}.")
         previous = await self._conversations.previous()
         since, label = 0.0, "so far"
         if previous is not None:

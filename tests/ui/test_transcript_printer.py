@@ -2,6 +2,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
     PartialTranscript,
+    SpeakerLabelled,
     StopRequested,
     TurnRecorded,
     WorkerEvent,
@@ -10,6 +11,7 @@ from jarvis.ui.transcript_printer import TranscriptPrinter
 from tests.contracts.samples import (
     CORRECTION,
     HEARTBEAT_RECORD,
+    SPEAKER_LABEL,
     TS,
     TURN_RECORD,
     WORKER_TASK_RECORD,
@@ -47,6 +49,32 @@ def test_voice_turns_print_with_their_speaker():
     assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: What is ambiguity?"
     assistant = TurnRecorded(ts=TS, record=TURN_RECORD)
     assert PRINTER.format(assistant) == "Jarvis: Here is the answer."
+
+
+def test_a_voice_turn_prints_under_its_speaker_label():
+    printer = TranscriptPrinter()
+    label = SPEAKER_LABEL.model_copy(update={"display": "Angela"})
+    assert printer.format(SpeakerLabelled(ts=TS, utterance_id="U-1", label=label)) is None
+    user = TURN_RECORD.model_copy(
+        update={"speaker": "user", "text": "Hello.", "utterance_id": "U-1"}
+    )
+    assert printer.format(TurnRecorded(ts=TS, record=user)) == "Angela: Hello."
+    other = user.model_copy(update={"utterance_id": "U-2"})
+    assert printer.format(TurnRecorded(ts=TS, record=other)) == "You: Hello."
+
+
+def test_the_partial_wraps_over_the_latest_three_rows():
+    text = "one two three four five six seven eight nine"
+    rows = PRINTER.partial_rows([("", text[:20]), ("class:corrected", text[20:])], 12)
+    plain = ["".join(piece for _, piece in row) for row in rows]
+    assert plain == ["three four", "five six", "seven eight", "nine"][-3:]
+    assert all(len(row) <= 12 for row in plain)
+    assert ("class:corrected", "nine") in rows[-1]
+
+
+def test_a_word_longer_than_the_row_breaks_at_the_width():
+    rows = PRINTER.partial_rows([("", "x" * 25)], 10)
+    assert ["".join(piece for _, piece in row) for row in rows] == ["x" * 10, "x" * 10, "x" * 5]
 
 
 def test_segments_mark_each_corrected_span():
@@ -94,7 +122,7 @@ def test_partial_line_fits_the_width():
 
 def test_finished_task_prints_detail_and_every_source():
     lines = PRINTER.format(worker_event()).splitlines()
-    assert lines[0].startswith("[task] K-1 done: ") and lines[0].endswith("($0.420)")
+    assert lines[0].startswith("[task] K-1 done: ") and "$" not in lines[0]
     assert lines[1:] == [
         "Long form detail.",
         "  source: AmbiguityWiki/aversion.md",
@@ -118,6 +146,20 @@ def test_heartbeat_and_maintenance_print_one_line():
         ts=TS, role="sleep_agent", job_id="C-1", summary="2 fact.add", cost_usd=0.01
     )
     assert PRINTER.format(finished) == "[sleep_agent] 2 fact.add"
+
+
+def test_the_reply_reveals_each_clause_across_its_seconds():
+    reply = [("one two three four", 10.0, 2.0)]
+    assert PRINTER.revealed(reply, 10.0) == ""
+    assert PRINTER.revealed(reply, 11.0) == "one two"
+    assert PRINTER.revealed(reply, 12.0) == "one two three four"
+    reply += [("five six", 12.0, None), ("seven eight", 12.5, 1.0)]
+    assert PRINTER.revealed(reply, 12.5) == "one two three four five six"
+    assert PRINTER.revealed(reply, 13.0) == "one two three four five six seven"
+
+
+def test_a_clause_of_unknown_length_shows_whole_at_its_start():
+    assert PRINTER.revealed([("five six seven", 3.0, None)], 3.0) == "five six seven"
 
 
 def test_other_events_print_nothing():

@@ -6,9 +6,12 @@ from functools import partial
 from typing import Any, Literal
 
 import numpy as np
+import sounddevice
 from loguru import logger
 
 from jarvis.app.appraisal_queue import AppraisalQueue
+from jarvis.app.shutdown import Shutdown
+from jarvis.app.startup import Startup
 from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
 from jarvis.brain import Brain
@@ -16,7 +19,7 @@ from jarvis.bus import EventBus
 from jarvis.character import Character
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
-from jarvis.contracts import SdkRunRecorded
+from jarvis.contracts import ConversationEnded, SpeakerLabelled
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from jarvis.heartbeat.quiet_hours import QuietHours
@@ -27,14 +30,21 @@ from jarvis.lessons import LessonsConsolidator
 from jarvis.lexicon import Lexicon
 from jarvis.memory import MemoryStore
 from jarvis.memory.embedder import Embedder
+from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
+from jarvis.people import People
+from jarvis.people.owner_name import OwnerName
+from jarvis.people.speaker_embedder import MODEL_FILE as SPEAKER_MODEL_FILE
+from jarvis.people.speaker_embedder import SpeakerEmbedder
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sleep import SleepAgent
+from jarvis.sleep.core_pass import CorePass
 from jarvis.sleep.daily_pass import DailyPass
 from jarvis.sleep.gist_light_pass import GistLightPass
 from jarvis.sleep.gist_long_pass import GistLongPass
 from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
+from jarvis.sleep.identity_pass import IdentityPass
 from jarvis.sleep.maintenance_jobs import MaintenanceJobs, _attempt
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.sleep.sentence_checker import SentenceCheck
@@ -47,7 +57,7 @@ from jarvis.turns.feature_extractor import FeatureExtractor
 from jarvis.turns.pause_audio_store import PauseAudioStore
 from jarvis.turns.prosody_meter import ProsodyMeter
 from jarvis.turns.smart_turn_model import MODEL_FILE, SmartTurnModel
-from jarvis.turns.token_classifier import TokenClassifier
+from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_calibration import TurnCalibration
 from jarvis.turns.turn_calibrator import TurnCalibrator
 from jarvis.ui import TerminalUI
@@ -66,12 +76,21 @@ MAINTENANCE_TIMEOUT_S = 120.0
 class JarvisApp:
     """Builds and wires every component, runs the terminal UI and shuts everything down.
 
-    Startup renders the terminal the moment the database, the lexicon and the components that
-    feed the first frame are ready: the lazy embedder, the brain, the character, Smart Turn and
-    the controller, whose subscription and run loop start before the frame, then the microphone
-    opens. The embedder load, the speech output load, the vision files and start and the brain's
-    sessions run behind that first frame in one gather, every load running to its end before the
-    first failure propagates.
+    `Startup` loads the systems and reports each one, in three rounds whose systems load together.
+    The database and the CAM++ speaker embedder, on a worker thread, load first; with the model
+    file absent the embedder reports `failed` with that detail and `People` labels every segment
+    as the owner with band `assumed`. The database step loads the `OwnerName` from the owner's
+    person row and ranks the core memories with `CorePass`; the gateway, its usage gate and every
+    component that renders a prompt are built after it. The lexicon, the stored voice profiles of
+    `People` and, in voice mode, the VAD model and Smart Turn load next, since the turn
+    controller is built from them; the controller's subscription and the speaker labelling of
+    `People` then open and the terminal renders. One `SpeakerRuns` reads the speakers of each
+    turn for the turn controller and the mind, and every roster change reloads the lexicon's
+    matcher with the aliases of the people present. Then Parakeet and Pocket TTS in voice mode,
+    the memory text embedder, the camera when vision runs, the mind's session and the voice's
+    session load together. Once the mind and the voice have reported,
+    the turn controller starts handling the bus, a typed line sent during loading included, the
+    microphone opens in voice mode, and the heartbeat starts.
     Voice mode keeps one `Listening` gate. It closes at the idle deadline, at the M key or at the
     `mute` tool, and the microphone keeps running for the owner's name; a name hit opens the gate
     and the sentence carrying it becomes the first turn.
@@ -85,23 +104,24 @@ class JarvisApp:
     the lessons capture over the conversations awaiting each, then the character appraisal over
     the conversations of this run whose ingest and capture both finished. The long and daily tiers
     run that same end drain first, so a conversation whose pass failed is retried at the next
-    tick. The weekly character pass waits for the background seed.
+    tick. The daily tier also runs the guest retention of `People`, the `IdentityPass` over the
+    speaker corrections, and, last, `CorePass`. The weekly character pass
+    waits for the background seed.
 
-    The gateway's usage gate is loaded from `kv` before any component opens a session. A
-    background task probes Claude at the gate's schedule, and the maintenance runner holds every
-    tier while usage is spent.
+    The gateway's usage gate is loaded from `kv` with the database, before any component opens a
+    session. A background task probes Claude at the gate's schedule, and the maintenance runner
+    holds every tier while usage is spent.
 
-    The run ends on Ctrl-D or Ctrl-C, or when a background component stops. Shutdown mutes the
-    microphone, stops speech in progress, which interrupts the responder, cancels
-    the background components and the seed, gives running workers `WORKER_GRACE_S` to finish and
-    cancels the rest, closes the brain's sessions, ends an open conversation and drains the end
-    tier for up to `MAINTENANCE_TIMEOUT_S`, then stops the camera, speech input and speech output
-    and closes the database. The terminal shows its closing state throughout and then closes
-    with one final line: that Jarvis stopped, whether the conversation is saved, and the log
-    path when a step failed; it closes even when the shutdown raises or is cancelled. Every
-    shutdown step runs: a step that raises is logged and shutdown continues with the next. A
-    failure during startup runs the shutdown steps of every component whose start began, then
-    propagates.
+    The run ends on Ctrl-D or Ctrl-C, or when a background component stops. `Shutdown` runs the
+    close step of every system whose load began, the last started first, after cancelling the
+    background components and the seed: it stops speech in progress, which interrupts the
+    responder, mutes the microphone, gives running workers `WORKER_GRACE_S` to finish and cancels
+    the rest, closes the brain's sessions, ends an open conversation and drains the end tier for
+    up to `MAINTENANCE_TIMEOUT_S`, then stops the camera, speech output and speech input and
+    closes the database. The terminal shows its closing state throughout and then closes with one
+    final line: that Jarvis stopped, whether the conversation is saved, and the log path when a
+    step failed; it closes even when the shutdown raises or is cancelled. A failure during startup
+    runs the same shutdown, then propagates.
     """
 
     def __init__(
@@ -111,7 +131,11 @@ class JarvisApp:
         heartbeat: bool,
         *,
         vision: bool = False,
+        input_stream: Callable[..., Any] = sounddevice.InputStream,
+        output_stream: Callable[..., Any] = sounddevice.OutputStream,
     ):
+        self._input_stream = input_stream
+        self._output_stream = output_stream
         voice = mode == "voice"
         self._config = config.model_copy(
             update={
@@ -124,7 +148,6 @@ class JarvisApp:
             }
         )
         self._voice = voice
-        self._spent = 0.0
 
     async def run(self) -> int:
         """Runs Jarvis until the user quits.
@@ -136,20 +159,64 @@ class JarvisApp:
         config = self._config
         paths = config.paths
         run_dir = paths.data_dir / "run"
-        prompts = PromptLibrary(paths.config_dir / "prompts", run_dir, config.owner.name)
         bus = EventBus(asyncio.get_running_loop())
         embedder = Embedder(config.memory.embed_model, paths.models_dir)
         memory = MemoryStore(config, bus, embedder)
-        started: set[str] = set()
+        owner = OwnerName(memory.persons)
+        prompts = PromptLibrary(paths.config_dir / "prompts", run_dir, owner)
+        shutdown = Shutdown(bus)
+        startup = Startup(bus, shutdown)
+        startup.declare(
+            "database",
+            "speaker_embedder",
+            "lexicon",
+            "people",
+            *(("vad", "smart_turn", "parakeet", "pocket_tts") if self._voice else ()),
+            "embedder",
+            *(("vision",) if config.vision.enabled else ()),
+            "mind",
+            "voice",
+            "input",
+            *(("microphone",) if self._voice else ()),
+            *(("heartbeat",) if config.heartbeat.enabled else ()),
+        )
         failed = saved = False
         tasks: list[asyncio.Task[Any]] = []
         dropping: set[asyncio.Task[Any]] = set()
         seeding: asyncio.Task[Any] | None = None
+        terminal: asyncio.Task[Any] | None = None
+
+        async def cancel_tasks():
+            if seeding is not None:
+                seeding.cancel()
+            for task in tasks:
+                task.cancel()
+            cancelled = [t for t in (seeding, *tasks, *dropping) if t is not None]
+            await asyncio.gather(*cancelled, return_exceptions=True)
+            dropping.clear()
+
         try:
-            await memory.open()
-            orphans = await memory.conversations.close_orphans(time.time())
-            if orphans:
-                logger.info("Closed orphaned conversations {}", orphans)
+            async def open_database():
+                await memory.open()
+                await owner.load()
+                await CorePass(memory.memories, config.memory).run()
+                orphans = await memory.conversations.close_orphans(time.time())
+                if orphans:
+                    logger.info("Closed orphaned conversations {}", orphans)
+
+            speaker_model = paths.models_dir / SPEAKER_MODEL_FILE
+            speaker_embedder: SpeakerEmbedder | None = None
+
+            async def load_speaker_embedder():
+                nonlocal speaker_embedder
+                if not speaker_model.exists():
+                    logger.warning("Speaker model {} absent", speaker_model)
+                    return "failed", "model file absent; every speaker is the owner, assumed"
+                speaker_embedder = await asyncio.to_thread(SpeakerEmbedder, speaker_model)
+
+            startup.register("database", open_database, memory.close)
+            startup.register("speaker_embedder", load_speaker_embedder)
+            await startup.run()
             gateway = ClaudeGateway(
                 config.claude,
                 config.budget,
@@ -157,15 +224,18 @@ class JarvisApp:
                 bus,
                 config.usage,
                 memory.kv,
-                config.owner.name,
+                owner,
                 prompts.file("sentence_check"),
                 run_dir / "probe",
             )
             if gateway.usage is not None:
                 await gateway.usage.load()
             reader = WikiReader(paths.wiki_dir, paths.wiki_sections)
-            lexicon = Lexicon(memory, reader, gateway, prompts, config)
-            await lexicon.start()
+            lexicon = Lexicon(memory, reader, gateway, prompts, owner, config)
+            people = People(memory, bus, speaker_embedder, owner, config)
+            runs = SpeakerRuns(people, owner)
+            startup.register("lexicon", lexicon.start)
+            startup.register("people", people.load)
             pool = WorkerPool(
                 TaskWorker(
                     gateway,
@@ -213,8 +283,11 @@ class JarvisApp:
                 _frames(vision),
                 bus,
                 (lambda: speech_out.is_playing()) if self._voice else (lambda: False),
+                owner,
                 lexicon=lexicon,
                 listening=listening,
+                people=people,
+                speakers=runs,
             )
             character = Character(
                 memory,
@@ -224,6 +297,7 @@ class JarvisApp:
                 prompts,
                 brain.personality.core,
                 pool.escalate,
+                owner,
                 config,
                 time.time,
             )
@@ -232,6 +306,11 @@ class JarvisApp:
                 if listening is not None:
                     listening.set_owner_muted(muted)
 
+            speech_out = (
+                SpeechOutput(config.tts, bus, self._output_stream)
+                if self._voice
+                else TextSpeechOutput(lambda line: ui.write(line), config.tts, bus)
+            )
             ui = TerminalUI(
                 bus,
                 config.ui,
@@ -239,38 +318,42 @@ class JarvisApp:
                     turn=lambda: controller.view,
                     human=lambda: vision.latest_state() if vision is not None else None,
                     running=pool.running,
-                    spent_today=lambda: self._spent,
                     clause=lambda: speech_out.current_clause_text(),
                     connection_trouble=lambda: brain.voice.connection_trouble,
+                    playing=lambda: speech_out.is_playing(),
+                    systems=lambda: {**startup.systems, **shutdown.systems},
                 ),
                 paths.data_dir / "logs" / "native.log",
                 mute if self._voice else None,
             )
-            speech_out = (
-                SpeechOutput(config.tts)
-                if self._voice
-                else TextSpeechOutput(ui.write, config.tts)
-            )
-            speech_in = (
-                SpeechInput(
-                    config.audio,
-                    config.listen,
-                    paths.models_dir,
-                    bus,
-                    lexicon.matcher,
-                    speech_out.is_playing,
-                    lambda: listening.muted,
-                )
-                if self._voice
-                else None
-            )
-            smart_turn = None
+            speech_in = smart_turn = None
             if self._voice:
-                smart_turn = await asyncio.to_thread(
-                    SmartTurnModel,
-                    paths.models_dir / MODEL_FILE,
-                    config.turns.smart_turn_threads,
-                )
+
+                def load_vad():
+                    nonlocal speech_in
+                    speech_in = SpeechInput(
+                        config.audio,
+                        config.listen,
+                        paths.models_dir,
+                        bus,
+                        lexicon.matcher,
+                        lexicon.name_matcher,
+                        speech_out.is_playing,
+                        lambda: listening.muted,
+                        self._input_stream,
+                    )
+
+                async def load_smart_turn():
+                    nonlocal smart_turn
+                    smart_turn = await asyncio.to_thread(
+                        SmartTurnModel,
+                        paths.models_dir / MODEL_FILE,
+                        config.turns.smart_turn_threads,
+                    )
+
+                startup.register("vad", load_vad)
+                startup.register("smart_turn", load_smart_turn)
+            await startup.run()
             clock = ConversationClock(config.turns, bus, memory.conversations, memory.turns)
             quiet = QuietHours(config.heartbeat.quiet_start, config.heartbeat.quiet_end)
             calibration = paths.data_dir / "turn_calibration.json"
@@ -282,6 +365,7 @@ class JarvisApp:
                 bus,
                 speech_in,
                 speech_out,
+                runs,
                 vision,
                 brain.responder,
                 memory.turns,
@@ -289,13 +373,13 @@ class JarvisApp:
                 memory.proposals,
                 clock,
                 smart_turn,
-                FeatureExtractor(TokenClassifier(config.words.hold_words), ProsodyMeter()),
+                FeatureExtractor(ProsodyMeter()),
                 EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(calibration)),
                 PauseAudioStore(paths.data_dir / "pause_audio", config.turns.eot.pause_audio_cap),
                 lambda now: quiet.contains(datetime.fromtimestamp(now)),
             )
-            sleep = SleepAgent(gateway, memory, bus, config, pool.escalate)
-            lessons = LessonsConsolidator(gateway, memory, bus, config)
+            sleep = SleepAgent(gateway, memory, bus, owner, config, pool.escalate)
+            lessons = LessonsConsolidator(gateway, memory, bus, owner, config)
             checker = SentenceCheck(gateway, prompts, config.sleep.check_budget_usd)
             writer = GistWriter(gateway, prompts, config.sleep.gist_budget_usd)
             verifier = GistVerifier(checker, writer)
@@ -316,6 +400,7 @@ class JarvisApp:
                 long=[],
                 daily=[],
                 weekly=[partial(_after, seeding, character.weekly)],
+                retention=people.retention,
             )
             jobs.long.extend([jobs.drain_end, gist_long.run])
             jobs.daily.extend(
@@ -323,10 +408,15 @@ class JarvisApp:
                     jobs.drain_end,
                     DailyPass(gateway, memory, prompts, gist_long, config).run,
                     TurnCalibrator(memory.pauses, config.turns.eot, calibration).run,
+                    jobs.retire_guests,
+                    IdentityPass(
+                        SpeakerCorrectionStore(memory.database), people.gallery, config.people
+                    ).run,
                     lexicon.harvest,
                     character.duel,
                     character.accumulate,
                     character.export,
+                    CorePass(memory.memories, config.memory).run,
                 ]
             )
             runner = MaintenanceRunner(
@@ -338,43 +428,71 @@ class JarvisApp:
                 config.character.weekly_at,
                 lambda: gateway.available,
             )
-            tasks.append(asyncio.create_task(controller.run(), name="controller"))
+            opened = asyncio.Event()
+            tasks.append(asyncio.create_task(controller.run(opened), name="controller"))
+            tasks.append(asyncio.create_task(people.run(), name="people"))
+
+            async def follow_roster():
+                subscription = bus.subscribe(SpeakerLabelled, ConversationEnded)
+                present: list[str] = []
+                try:
+                    async for event in subscription:
+                        roster = [] if isinstance(event, ConversationEnded) else people.roster
+                        ids = [person.person_id for person in roster]
+                        if ids != present:
+                            present = ids
+                            await lexicon.set_present(roster)
+                finally:
+                    subscription.close()
+
+            tasks.append(asyncio.create_task(follow_roster(), name="roster"))
             if listening is not None:
                 tasks.append(asyncio.create_task(listening.run(), name="listening"))
-            if speech_in is not None:
-                started.add("speech input")
-                await speech_in.start()
-            started.add("terminal")
             terminal = asyncio.create_task(ui.run(), name="terminal")
-            loads: list[Awaitable[Any]] = [asyncio.to_thread(embedder.load)]
-            if self._voice:
-                started.add("speech output")
-                loads.append(speech_out.start())
+
+            async def start_vision():
+                await asyncio.to_thread(VisionModelFiles(paths.models_dir).ensure)
+                await vision.start()
+
+            async def end_conversation():
+                nonlocal saved, failed
+                if clock.conversation_id is None:
+                    return
+                ended = await _attempt("Conversation end", clock.end())
+                try:
+                    await asyncio.wait_for(runner.drain_end(), MAINTENANCE_TIMEOUT_S)
+                    saved = ended
+                except TimeoutError:
+                    logger.warning("Maintenance passes ran past {} s", MAINTENANCE_TIMEOUT_S)
+                except Exception:
+                    logger.exception("Maintenance passes failed")
+                failed = failed or not saved
+
+            async def close_workers():
+                deadline = time.monotonic() + WORKER_GRACE_S
+                while pool.running() and time.monotonic() < deadline:
+                    await asyncio.sleep(0.1)
+                await pool.close()
+
+            async def start_mind():
+                shutdown.register("maintenance", end_conversation)
+                shutdown.register("mind", brain.close)
+                shutdown.register("workers", close_workers)
+                return await brain.start()
+
+            if speech_in is not None:
+                startup.register("parakeet", speech_in.load, speech_in.stop)
+                startup.register("pocket_tts", speech_out.start, speech_out.close)
+            startup.register("embedder", partial(asyncio.to_thread, embedder.load))
             if vision is not None:
-                started.add("vision")
-
-                async def start_vision():
-                    await asyncio.to_thread(VisionModelFiles(paths.models_dir).ensure)
-                    await vision.start()
-
-                loads.append(start_vision())
-            started.add("brain")
-            loads.append(brain.start())
-            results = await asyncio.gather(*loads, return_exceptions=True)
-            for result in results:
-                if isinstance(result, BaseException):
-                    raise result
-            background = {
-                "memory": memory.run(),
-                "clock": clock.run(),
-                "maintenance": runner.run(),
-                "signals": TurnSignalDetector(
-                    bus, memory.turns, memory.personality, embedder, config.character
-                ).run(),
-                "spend": self._follow_spend(bus, gateway),
-            }
-            if gateway.usage is not None:
-                background["usage"] = gateway.usage.run(gateway.probe)
+                startup.register("vision", start_vision, vision.stop)
+            startup.register("mind", start_mind)
+            startup.register("voice", brain.voice.start)
+            startup.register_open("input", opened.set, partial(controller.barge_in, "key"))
+            if speech_in is not None:
+                startup.register_open(
+                    "microphone", speech_in.open, partial(speech_in.set_muted, True)
+                )
             if config.heartbeat.enabled:
                 topics = WikiTopics(
                     paths.wiki_dir,
@@ -382,7 +500,7 @@ class JarvisApp:
                     embedder,
                     config.character.accumulation["cluster_cosine"],
                 )
-                background["heartbeat"] = Heartbeat(
+                heartbeat = Heartbeat(
                     AdmissionPolicy(config.heartbeat),
                     WikiPicker(
                         reader,
@@ -412,7 +530,23 @@ class JarvisApp:
                     bus,
                     config.heartbeat,
                     config.character.appraisal["source_weight"]["heartbeat_read"],
-                ).run()
+                )
+
+                def start_heartbeat():
+                    tasks.append(asyncio.create_task(heartbeat.run(), name="heartbeat"))
+
+                startup.register_open("heartbeat", start_heartbeat)
+            await startup.run()
+            background = {
+                "memory": memory.run(),
+                "clock": clock.run(),
+                "maintenance": runner.run(),
+                "signals": TurnSignalDetector(
+                    bus, memory.turns, memory.personality, embedder, config.character
+                ).run(),
+            }
+            if gateway.usage is not None:
+                background["usage"] = gateway.usage.run(gateway.probe)
             tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
             logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
             done, _ = await asyncio.wait([terminal, *tasks], return_when=asyncio.FIRST_COMPLETED)
@@ -425,59 +559,19 @@ class JarvisApp:
             return 1 if stopped else 0
         finally:
             try:
-                if "terminal" in started:
+                if terminal is not None:
                     ui.show_closing()
-                if "speech input" in started:
-                    speech_in.set_muted(True)
-                if "brain" in started:
-                    await _attempt("Barge-in", controller.barge_in("key"))
-                if seeding is not None:
-                    seeding.cancel()
-                for task in tasks:
-                    task.cancel()
-                cancelled = [t for t in (seeding, *tasks, *dropping) if t is not None]
-                await asyncio.gather(*cancelled, return_exceptions=True)
-                dropping.clear()
-                if "brain" in started:
-                    deadline = time.monotonic() + WORKER_GRACE_S
-                    while pool.running() and time.monotonic() < deadline:
-                        await asyncio.sleep(0.1)
-                    await _attempt("Worker pool close", pool.close())
-                    await _attempt("Brain close", brain.close())
-                    if clock.conversation_id is not None:
-                        ended = await _attempt("Conversation end", clock.end())
-                        try:
-                            await asyncio.wait_for(runner.drain_end(), MAINTENANCE_TIMEOUT_S)
-                            saved = ended
-                        except TimeoutError:
-                            logger.warning(
-                                "Maintenance passes ran past {} s", MAINTENANCE_TIMEOUT_S
-                            )
-                        except Exception:
-                            logger.exception("Maintenance passes failed")
-                        failed = failed or not saved
-                if "vision" in started:
-                    await _attempt("Vision stop", vision.stop())
-                if "speech input" in started:
-                    await _attempt("Speech input stop", speech_in.stop())
-                if "speech output" in started:
-                    await _attempt("Speech output close", speech_out.close())
-                await _attempt("Database close", memory.close())
+                shutdown.register("background", cancel_tasks)
+                await shutdown.run()
                 logger.info("Jarvis stopped")
             finally:
-                if "terminal" in started:
+                if terminal is not None:
                     line = "Jarvis stopped."
                     if saved:
                         line = "Jarvis stopped; the conversation is saved."
                     if failed:
                         line += f" Errors are logged in {paths.data_dir / 'logs' / 'jarvis.log'}."
                     await ui.close(line)
-
-    async def _follow_spend(self, bus: EventBus, gateway: ClaudeGateway):
-        subscription = bus.subscribe(SdkRunRecorded)
-        self._spent = await gateway.spent_today()
-        async for _ in subscription:
-            self._spent = await gateway.spent_today()
 
 
 async def _after(first: asyncio.Task[Any], job: Callable[[], Awaitable[Any]]):

@@ -13,8 +13,8 @@ from jarvis.config.lessons_config import LessonsConfig
 from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.config.memory_config import MemoryConfig
-from jarvis.config.owner_config import OwnerConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.config.people_config import PeopleConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sleep_config import SleepConfig
 from jarvis.config.time_config import TimeConfig
@@ -32,12 +32,12 @@ class JarvisConfig(BaseModel):
     """The complete Jarvis configuration, one section per component."""
 
     paths: PathsConfig
-    owner: OwnerConfig
     words: WordsConfig
     claude: ClaudeConfig
     audio: AudioConfig
     listen: ListenConfig
     tts: TtsConfig
+    people: PeopleConfig
     vision: VisionConfig
     turns: TurnsConfig
     responder: ResponderConfig

@@ -1,14 +1,19 @@
 import math
 
 from jarvis.contracts import (
+    ClauseStarted,
     ConversationStarted,
     Event,
     HeartbeatTicked,
     ListeningChanged,
     MaintenanceFinished,
     PartialTranscript,
+    PlaybackChanged,
     ProposalResolved,
     SdkRunRecorded,
+    SpeechStarted,
+    SpeechStopped,
+    SystemStatusChanged,
     TurnRecord,
     TurnRecorded,
     TurnStateChanged,
@@ -16,6 +21,7 @@ from jarvis.contracts import (
     WorkerEvent,
 )
 from jarvis.ui.brain_state import BrainState
+from jarvis.ui.status_line import PENDING
 
 DB_FLOOR = -60.0
 SPEAKING = frozenset({"answer_speaking", "interjecting"})
@@ -30,7 +36,10 @@ class BrainReducer:
     states clears the written clause. A `ListeningChanged` sets the microphone mute and its
     reason. An event that enters a function stamps its pulse:
     a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
-    the pulse, a maintenance pass the sleep and a delivered proposal the voice.
+    the pulse, a maintenance pass the sleep and a delivered proposal the voice. A
+    `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
+    `PlaybackChanged` sets `playing`, `SpeechStarted` and `SpeechStopped` set `speech_active` and
+    a `SystemStatusChanged` replaces the system's status.
     """
 
     def __init__(self, show_partials: bool):
@@ -49,6 +58,23 @@ class BrainReducer:
             ):
                 state.partials[utterance_id] = event.text
                 state.partial_corrections[utterance_id] = event.corrections
+            case PlaybackChanged():
+                state.playing = event.playing
+                if not event.playing:
+                    state.reply = []
+            case ClauseStarted(utterance_id=utterance_id):
+                if utterance_id != state.reply_utterance:
+                    state.reply = []
+                    state.reply_utterance = utterance_id
+                state.reply.append((event.text, now, event.seconds))
+            case SpeechStarted():
+                state.speech_active = True
+            case SpeechStopped():
+                state.speech_active = False
+            case SystemStatusChanged(status=status):
+                state.systems[status.system] = status
+                if status.status not in PENDING:
+                    state.reported_at[status.system] = now
             case ListeningChanged():
                 state.user_muted = event.muted
                 state.listen_reason = event.reason

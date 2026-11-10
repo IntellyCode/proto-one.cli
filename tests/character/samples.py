@@ -17,8 +17,8 @@ from tests.memory.samples import turn as base_turn
 DAY = 86_400.0
 PROBES = Path(__file__).parents[2] / "config" / "personality" / "probes.yaml"
 DIRECTION = "toward liking arguments where one assumption explains several results"
-ITEM = re.compile(r"^\[(I\d+)\] (.*)$", re.MULTILINE)
-COMPARISON = re.compile(r"^(c\d+): A is (I\d+), B is (I\d+)$", re.MULTILINE)
+ITEM = re.compile(r"^\[Context\]: Item \[(I\d+)\]: (.*)$", re.MULTILINE)
+COMPARISON = re.compile(r"^\[Context\]: Comparison (c\d+): A is (I\d+), B is (I\d+)$", re.MULTILINE)
 
 
 class Clock:

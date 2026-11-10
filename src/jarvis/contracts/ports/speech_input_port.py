@@ -8,6 +8,14 @@ from jarvis.contracts.events.final_transcript import FinalTranscript
 class SpeechInputPort(Protocol):
     """Microphone capture, segmentation and transcription as seen by the turn controller."""
 
+    async def load(self) -> None:
+        """Loads the speech recogniser and the voice-activity model."""
+        ...
+
+    def open(self) -> None:
+        """Opens the microphone."""
+        ...
+
     def set_muted(self, muted: bool) -> None:
         """Drops microphone blocks before VAD while `muted` is true."""
         ...

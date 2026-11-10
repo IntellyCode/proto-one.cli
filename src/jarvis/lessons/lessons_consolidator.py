@@ -17,6 +17,7 @@ from jarvis.lessons.observation_draft import ObservationDraft
 from jarvis.lessons.promotion_policy import PromotionPolicy
 from jarvis.memory import MemoryStore
 from jarvis.memory.pass_scope import PassScope
+from jarvis.people.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
 
 KINDS: list[Any] = ["preference", "lesson"]
@@ -49,15 +50,20 @@ class LessonsConsolidator:
     """
 
     def __init__(
-        self, gateway: ClaudeGateway, store: MemoryStore, bus: EventBus, config: JarvisConfig
+        self,
+        gateway: ClaudeGateway,
+        store: MemoryStore,
+        bus: EventBus,
+        owner: OwnerName,
+        config: JarvisConfig,
     ):
         self._gateway = gateway
         self._store = store
         self._bus = bus
-        self._capture_pass = CapturePass(gateway, store, config)
+        self._capture_pass = CapturePass(gateway, store, owner, config)
         self._policy = PromotionPolicy(config.lessons)
         self._model = config.claude.roles["lessons"]
-        self._owner = config.owner.name
+        self._owner = owner
 
     async def capture(self, conversation_id: str):
         """Runs one capture pass over a conversation.
@@ -166,7 +172,7 @@ class LessonsConsolidator:
                 rule = rules[rule_id]
                 await self._revise(
                     scope, _principle_id(rule), "retire", attrs[rule_id]["version"],
-                    f'{self._owner} retracted it: "{retraction.quote}"', rule, rule.text,
+                    f'{self._owner.label} retracted it: "{retraction.quote}"', rule, rule.text,
                     attrs[rule_id],
                     [], now, conversation_id,
                 )

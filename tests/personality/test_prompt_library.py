@@ -1,21 +1,48 @@
+import shutil
 from pathlib import Path
 
+import pytest
+
 from jarvis.personality.prompt_library import PromptLibrary
+from tests.fakes.owner import owner
 
 PROMPT = 'Tell {owner} the result. Reply as {"speak": true, "text": "..."}; {owner} decides.\n'
+PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
+PARADIGM = "# The paradigm\n\n## Common\n\nLines.\n\n## Voice\n\nTags.\n\n## Mind\n\nNothing.\n"
 
 
 def _library(tmp_path: Path) -> PromptLibrary:
     prompts = tmp_path / "prompts"
     prompts.mkdir()
     (prompts / "heartbeat_wiki.md").write_text(PROMPT)
-    return PromptLibrary(prompts, tmp_path / "run", "Denis")
+    (prompts / "PARADIGM.md").write_text(PARADIGM)
+    return PromptLibrary(prompts, tmp_path / "run", owner())
 
 
 def test_text_substitutes_owner_and_keeps_json_braces(tmp_path):
     assert _library(tmp_path).text("heartbeat_wiki") == (
         'Tell Denis the result. Reply as {"speak": true, "text": "..."}; Denis decides.\n'
     )
+
+
+def test_prompts_render_the_owner_before_and_after_the_name_is_known(tmp_path):
+    prompts = tmp_path / "prompts"
+    prompts.mkdir()
+    (prompts / "heartbeat_wiki.md").write_text("Hello {owner}.\n")
+    named = owner(None)
+    library = PromptLibrary(prompts, tmp_path / "run", named)
+    assert library.file("heartbeat_wiki").read_text() == "Hello the owner.\n"
+    named.name = "Denis"
+    assert library.file("heartbeat_wiki").read_text() == "Hello Denis.\n"
+
+
+@pytest.mark.parametrize("name", [None, "Denis"])
+def test_the_mind_prompt_asks_the_name_while_it_is_unknown(tmp_path, name):
+    rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(name)).text("responder")
+    assert "When a `[Context]` line says the owner's name is unknown, ask the owner" in rendered
+    assert "{owner}" not in rendered
+    assert (f"[Person: {name}]" in rendered) == (name is not None)
+    assert ("[Person: the owner]" in rendered) == (name is None)
 
 
 def test_file_writes_the_rendered_prompt_under_run_prompts(tmp_path):
@@ -31,3 +58,39 @@ def test_file_carries_the_latest_edit(tmp_path):
     library.file("heartbeat_wiki")
     (tmp_path / "prompts" / "heartbeat_wiki.md").write_text("Hello {owner}.\n")
     assert library.file("heartbeat_wiki").read_text() == "Hello Denis.\n"
+
+
+@pytest.mark.parametrize(
+    ("part", "expected"),
+    [
+        ("common", "Lines.\n\nSpeak to Denis.\n"),
+        ("voice", "Lines.\n\nTags.\n\nSpeak to Denis.\n"),
+        ("mind", "Lines.\n\nNothing.\n\nSpeak to Denis.\n"),
+    ],
+)
+def test_a_paradigm_header_assembles_its_parts_before_the_role_prompt(tmp_path, part, expected):
+    library = _library(tmp_path)
+    role = f"---\nparadigm: {part}\n---\nSpeak to {{owner}}.\n"
+    (tmp_path / "prompts" / "role.md").write_text(role)
+    assert library.text("role") == expected
+
+
+@pytest.mark.parametrize("part", ["common", "voice", "mind"])
+def test_the_paradigm_file_holds_every_part(tmp_path, part):
+    prompts = tmp_path / "prompts"
+    prompts.mkdir()
+    shutil.copy(PROMPTS / "PARADIGM.md", prompts)
+    (prompts / "role.md").write_text(f"---\nparadigm: {part}\n---\nRole.\n")
+    rendered = PromptLibrary(prompts, tmp_path / "run", owner()).text("role")
+    assert rendered.startswith("### Lines\n")
+    assert rendered.endswith("\n\nRole.\n")
+    assert ("### Asides" in rendered) == (part == "voice")
+    assert ("mute yourself with the `mute` tool" in rendered) == (part == "mind")
+    assert "{owner}" not in rendered
+
+
+@pytest.mark.parametrize("path", sorted(PROMPTS.glob("*.md")), ids=lambda path: path.stem)
+def test_every_prompt_file_loads(tmp_path, path):
+    rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner()).text(path.stem)
+    assert rendered.strip()
+    assert "{owner}" not in rendered

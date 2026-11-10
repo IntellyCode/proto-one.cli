@@ -14,6 +14,7 @@ from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.wiki import WikiReader
+from tests.fakes.owner import owner
 from tests.sleep.conftest import ROOT
 
 PAGES = [
@@ -30,7 +31,7 @@ async def test_two_real_pages_get_verified_gists(tmp_path: Path):
     runs = SdkRunLog(database, config.time.timezone)
     bus = EventBus(asyncio.get_running_loop())
     gateway = ClaudeGateway(config.claude, config.budget, runs, bus)
-    prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path / "run", config.owner.name)
+    prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path / "run", owner())
     reader = WikiReader(config.paths.wiki_dir, config.paths.wiki_sections)
     writer = GistWriter(gateway, prompts, config.sleep.gist_budget_usd)
     verifier = GistVerifier(

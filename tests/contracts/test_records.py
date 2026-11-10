@@ -9,6 +9,7 @@ from jarvis.contracts import (
     PauseRecord,
     Trait,
     TurnRecord,
+    TurnView,
     WorkerTaskRecord,
 )
 from tests.contracts.samples import (
@@ -39,6 +40,19 @@ def test_memory_defaults():
     data = MEMORY.model_dump(exclude={"strength", "access_count", "confidence"})
     memory = Memory(**data)
     assert (memory.strength, memory.access_count, memory.confidence) == (1.0, 0, 0.7)
+
+
+def test_turn_view_takes_the_low_p_end_hold_alone():
+    view = TurnView(state="user_thinking", p_end=0.1, hold_reason="low_p_end", held_since_ts=None)
+    assert view.hold_reason == "low_p_end"
+    with pytest.raises(ValidationError):
+        TurnView(state="user_thinking", p_end=0.1, hold_reason="filler", held_since_ts=None)
+
+
+def test_round_two_turn_record_takes_the_new_defaults():
+    old = _round_one_json(TURN_RECORD, {"person_id", "addressee_id"})
+    record = TurnRecord.model_validate_json(old)
+    assert (record.person_id, record.addressee_id) == (None, None)
 
 
 def test_literal_field_rejects_unknown_value():

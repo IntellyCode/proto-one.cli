@@ -13,13 +13,15 @@ from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.taste_duel import Pair
 from jarvis.character.trait_export import LIVE_STAGES, TraitExport
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Appraisal, PersonalityVersion, Trait, TraitRevision
+from jarvis.contracts import Appraisal, PersonalityVersion, SignalLine, Trait, TraitRevision
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
+from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
@@ -83,6 +85,7 @@ class CharacterPass:
         verifier: SentenceCheck,
         consistency: ConsistencyCheck,
         lexicon: DriftLexicon,
+        owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
     ):
@@ -96,7 +99,7 @@ class CharacterPass:
         self._lexicon = lexicon
         self._config = config.character
         self._roles = config.claude.roles
-        self._owner = config.owner.name
+        self._owner = owner
         self._cwd = (config.paths.data_dir / "run" / "personality").resolve()
         self._now = now
 
@@ -207,7 +210,7 @@ class CharacterPass:
             if decision.op == "split":
                 text = f"{decision.text} / {decision.split_text}"
             cited = [*trait.appraisal_ids, *trait.counter_ids]
-            evidence = "\n".join(_appraisals(cited, appraisals))
+            evidence = "\n".join(_appraisals(cited, appraisals)) or "none"
             applied.append((applied_rows, changed, text, evidence))
             after.update(changed)
             revisions += decision.op in REVISION_OPS
@@ -215,7 +218,7 @@ class CharacterPass:
             live += decision.op in NEW_TRAIT_OPS
         verdicts = await self._verifier.check(
             [
-                f"{text}\n    cited appraisals:\n{evidence}"
+                f"{text}\nCited appraisals:\n{evidence}"
                 for _, _, text, evidence in applied
             ],
             self._core.sections(["Commitments", "Boundaries"]),
@@ -252,7 +255,7 @@ class CharacterPass:
             version_id=version_id,
             ts=now,
             trait_hash=TraitExport.trait_hash(list(after.values())),
-            block_text=TraitExport.block(list(after.values()), self._config, self._owner),
+            block_text=TraitExport.block(list(after.values()), self._config, self._owner.label),
             rev_ids=[row.rev_id for row in kept],
             probe_scores=None if kept else {"held": "no applied revision"},
             status="shadow" if kept else "held",
@@ -285,7 +288,7 @@ class CharacterPass:
         decisions = {}
         try:
             for k, block in enumerate(blocks):
-                prompt = f"{await self._header(traits)}\n\n{block}" if k == 0 else block
+                prompt = f"{await self._header(traits)}\n{block}" if k == 0 else block
                 text, _ = await session.text(prompt)
                 decisions[k] = JsonReply.parse(text, CandidateDecision)
         finally:
@@ -515,7 +518,12 @@ class CharacterPass:
 
     async def _header(self, traits: dict[str, Trait]) -> str:
         trait_lines = [
-            f"[{t.trait_id}] {t.family} ({t.stage}, strength {t.strength:.2f}): {t.text}"
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=f"My trait [{t.trait_id}], {t.family} ({t.stage}, strength "
+                f"{t.strength:.2f}): {t.text}",
+            )
             for t in traits.values()
             if t.stage in LIVE_STAGES
         ]
@@ -529,13 +537,26 @@ class CharacterPass:
             f"  {kind}: landed {row['landed']}, missed {row['missed']}, {row['sessions']} sessions"
             for kind, row in humour.items()
         ]
-        return (
-            "Constitution, fixed; my traits sit below it:\n"
-            f"{self._core.sections(self._config.constitution_sections)}\n\n"
-            f"My traits now:\n{chr(10).join(trait_lines) or 'none'}\n\n"
-            f"Duel items I preferred most:\n{top}\n"
-            f"Duel items I preferred least:\n{bottom}\n\n"
-            f"Humour with {self._owner}, per type:\n{chr(10).join(humour_lines) or '  none'}"
+        constitution = self._core.sections(self._config.constitution_sections)
+        return SignalRenderer().render(
+            [
+                SignalLine(
+                    tag="Core",
+                    label=None,
+                    text=f"Constitution, fixed; my traits sit below it:\n{constitution}",
+                ),
+                *trait_lines,
+                SignalLine(tag="Context", label=None, text=f"Duel items I preferred most:\n{top}"),
+                SignalLine(
+                    tag="Context", label=None, text=f"Duel items I preferred least:\n{bottom}"
+                ),
+                SignalLine(
+                    tag="Context",
+                    label=None,
+                    text=f"Humour with {self._owner.label}, per type:\n"
+                    f"{chr(10).join(humour_lines) or '  none'}",
+                ),
+            ]
         )
 
     def _candidate(
@@ -556,29 +577,45 @@ class CharacterPass:
                 f"strength {trait.strength:.2f}: {trait.text}"
             )
         lines = [
-            head,
-            f"Pressure {trait.pressure:+.2f} from {len(trait.appraisal_ids)} supporting and "
-            f"{len(trait.counter_ids)} counter appraisals over {trait.n_sessions} sessions.",
-            "Supporting appraisals:",
-            *_appraisals(trait.appraisal_ids, appraisals),
-            "Counter appraisals:",
-            *_appraisals(trait.counter_ids, appraisals),
-            "History of this trait:",
+            SignalLine(tag="Context", label=None, text=head),
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=f"Pressure {trait.pressure:+.2f} from {len(trait.appraisal_ids)} supporting "
+                f"and {len(trait.counter_ids)} counter appraisals over {trait.n_sessions} "
+                "sessions.",
+            ),
             *(
-                f"  {datetime.fromtimestamp(r.ts):%Y-%m-%d} {r.op} by {r.author}: {r.reason}"
-                + (f" ({r.old_text!r} -> {r.new_text!r})" if r.old_text != r.new_text else "")
+                SignalLine(tag="Memory", label=None, text=f"Supporting appraisal {text}")
+                for text in _appraisals(trait.appraisal_ids, appraisals)
+            ),
+            *(
+                SignalLine(tag="Memory", label=None, text=f"Counter appraisal {text}")
+                for text in _appraisals(trait.counter_ids, appraisals)
+            ),
+            *(
+                SignalLine(
+                    tag="Context",
+                    label=None,
+                    text=f"History of this trait, {datetime.fromtimestamp(r.ts):%Y-%m-%d} "
+                    f"{r.op} by {r.author}: {r.reason}"
+                    + (f" ({r.old_text!r} -> {r.new_text!r})" if r.old_text != r.new_text else ""),
+                )
                 for r in history
             ),
         ]
-        if not history:
-            lines.append("  none")
         if trait.stage == "candidate" and trait.family in DUEL_FAMILIES and pairs:
-            lines.append("Held-out pairs; if you adopt, predict which item this trait prefers:")
             lines += [
-                f"  [P{n}] A: {a.text}\n       B: {b.text}" for n, (a, b) in enumerate(pairs, 1)
+                SignalLine(
+                    tag="Context",
+                    label=None,
+                    text=f"Held-out pair [P{n}]; if I adopt, I predict which item the trait "
+                    f"prefers.\nA: {a.text}\nB: {b.text}",
+                )
+                for n, (a, b) in enumerate(pairs, 1)
             ]
-        lines.append(REPLY_FORMAT)
-        return "\n".join(lines)
+        lines.append(SignalLine(tag="Context", label=None, text=REPLY_FORMAT))
+        return SignalRenderer().render(lines)
 
 
 def _appraisals(ids: list[str], appraisals: dict[str, Appraisal]) -> list[str]:
@@ -590,11 +627,11 @@ def _appraisals(ids: list[str], appraisals: dict[str, Appraisal]) -> list[str]:
         elegance = "" if appraisal.elegance is None else f", elegance {appraisal.elegance:+d}"
         quote = f' Quote: "{appraisal.quote}".' if appraisal.quote else ""
         lines.append(
-            f"  [{appraisal_id}] {datetime.fromtimestamp(appraisal.ts):%Y-%m-%d} "
+            f"[{appraisal_id}] {datetime.fromtimestamp(appraisal.ts):%Y-%m-%d} "
             f"{appraisal.source_kind}: {appraisal.episode}{quote} Feeling {appraisal.feeling}"
             f"{elegance}. My reason then: {appraisal.reason}"
         )
-    return lines or ["  none"]
+    return lines
 
 
 def _ranked(items: list[tuple[str, float]], labels: dict[str, str]) -> str:
