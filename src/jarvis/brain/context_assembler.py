@@ -127,7 +127,8 @@ class ContextAssembler:
         `memory.recall_guard_items` within the turn's token budget, the gist slot outside
         `exclude`, and the turn's principles. `[Style]`: the scoped traits and, on every refresh
         turn, the refresh lines. At the token budget the lowest-scored memories go first, then
-        the second gist, then the last principles, then the refresh lines.
+        the second gist, then the last principles, then the refresh lines. A turn of channel
+        `text` recalls shared memories only.
 
         Args:
             conversation_id: The conversation of the turn.
@@ -165,6 +166,7 @@ class ContextAssembler:
             present=PRESENT,
             turn_text=text,
             exclude=exclude,
+            typed=channel == "text",
         )
         items = await self._floor.keep(recalled, {record.turn_id for record in earlier})
         bullets = [
@@ -189,7 +191,7 @@ class ContextAssembler:
         if replies and replies[-1].was_interrupted:
             note = f'Your previous answer was interrupted; what was heard: "{replies[-1].text}"'
             fixed.append(_line("Context", note))
-        gists = await self._gists(text, now, exclude)
+        gists = await self._gists(text, now, exclude, channel == "text")
         index = 1 + sum(record.speaker == "user" for record in earlier)
         character = await self._personality.character.for_turn(text, tags, exclude, index)
         traits = [
@@ -247,10 +249,12 @@ class ContextAssembler:
     def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]:
         """Returns the turn's speech lines, one per run of `heard`.
 
-        A run of a guest without a name reads `[Guest N]`, every other run `[Person: name]`.
-        Without `heard` the turn is the owner's words.
+        A typed turn reads `[Typed]`, a run of a guest without a name `[Guest N]`, every other run
+        `[Person: name]`. A spoken turn without `heard` is the owner's words.
         """
-        if heard is None:
+        if turn.channel == "text":
+            lines = [SignalLine(tag="Typed", label=None, text=turn.text)]
+        elif heard is None:
             lines = [SignalLine(tag="Person", label=self._owner.label, text=turn.text)]
         else:
             lines = [_speech(run.display, run.text) for run in heard.runs]
@@ -422,10 +426,10 @@ class ContextAssembler:
         return await self._floor.matching(things, text)
 
     async def _gists(
-        self, query: str, now: float, exclude: set[str]
+        self, query: str, now: float, exclude: set[str], typed: bool
     ) -> list[tuple[SignalLine, str | None]]:
         items = await self._retriever.gists(
-            query, self._gists_k, present=PRESENT, turn_text=query, exclude=exclude
+            query, self._gists_k, present=PRESENT, turn_text=query, exclude=exclude, typed=typed
         )
         titles = {
             memory.id: memory.attrs["title"]

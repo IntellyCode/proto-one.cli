@@ -167,7 +167,7 @@ def _tail(segments: list[tuple[str, str]], length: int) -> list[tuple[str, str]]
 
 
 def _worker(event: WorkerEvent) -> str:
-    lines = [f"[task] {event.summary}"]
+    lines = [f"[task] {event.core} {event.summary}"]
     if event.status == "failed":
         lines.append(f"  error: {event.error}")
     if event.status == "done":

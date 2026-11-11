@@ -15,6 +15,7 @@ HoldReason = Literal["low_p_end"]
 SignalTag = Literal[
     "Person",
     "Guest",
+    "Typed",
     "Context",
     "Said aloud",
     "Unspoken",

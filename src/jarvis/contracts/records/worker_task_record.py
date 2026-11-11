@@ -3,7 +3,10 @@ from jarvis.contracts.records.task_request import TaskRequest
 
 
 class WorkerTaskRecord(TaskRequest):
-    """A task request with its lifecycle and result, as stored in the `worker_tasks` table."""
+    """A task request with its lifecycle and result, as stored in the `worker_tasks` table.
+
+    `core` is the display name of a running task ("Core 1"); the table leaves it out.
+    """
 
     status: TaskStatus
     started_ts: float | None
@@ -15,3 +18,4 @@ class WorkerTaskRecord(TaskRequest):
     error: str | None
     injected_ids: list[str]
     gisted_ts: float | None = None
+    core: str | None = None

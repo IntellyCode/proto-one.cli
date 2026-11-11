@@ -254,7 +254,7 @@ async def test_cancel_task_reports_whether_the_task_was_active(
     task_id = tasks.records[0].task_id
     cancel = by_name(tools, "cancel_task")
     assert text_of(await cancel.handler({"task_id": task_id})) == f"Task {task_id} is cancelled."
-    assert text_of(await cancel.handler({"task_id": "K-9"})) == "Task K-9 is no longer active."
+    assert text_of(await cancel.handler({"task_id": "K-9"})) == "Task K-9 has ended."
     assert tasks.cancelled == [task_id, "K-9"]
 
 

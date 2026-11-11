@@ -71,6 +71,11 @@ class LineUI:
         """Prints one clause of Jarvis's speech."""
         print(self._printer.spoken(text))
 
+    def show_history(self, records: list[TurnRecord]):
+        """Prints the earlier turns of the conversation, oldest first."""
+        for record in records:
+            print(f"{self._printer.speaker(record)}: {record.text}")
+
     async def run(self):
         """Reads lines until Ctrl-D or Ctrl-C, printing the transcript meanwhile."""
         session: PromptSession[str] = PromptSession(

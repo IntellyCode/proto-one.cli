@@ -33,7 +33,8 @@ class BrainState(BaseModel):
     `spent_today` is the pulled spend of the day. `closing` is set while Jarvis shuts down; the
     passes from index `closing_from` on finished during the shutdown. `systems` holds the latest
     status of every registered system, `reported_at` the monotonic time each system last left
-    the waiting and loading phases, `playing` is whether audio reaches the device and
+    the waiting and loading phases, `playing` is whether audio reaches the device or a reply is
+    written, `typing` whether that reply is written, and
     `speech_active` whether the voice activity detector sees speech.
     """
 
@@ -69,4 +70,5 @@ class BrainState(BaseModel):
     systems: dict[str, SystemStatus] = {}
     reported_at: dict[str, float] = {}
     playing: bool = False
+    typing: bool = False
     speech_active: bool = False

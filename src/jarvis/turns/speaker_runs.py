@@ -47,9 +47,9 @@ class SpeakerRuns:
         words = partial.words
         return self._runs(partial, words[0].start_ts if words else partial.ts, partial.ts)
 
-    def owner_heard(self, text: str, ts: float) -> Heard:
-        """Returns `text` at `ts` as one run of the owner."""
-        return Heard(runs=[self._owner_run(text, ts, ts)])
+    def owner_heard(self, text: str, ts: float, typed: bool = False) -> Heard:
+        """Returns `text` at `ts` as one run of the owner, marked `typed` when typed."""
+        return Heard(runs=[self._owner_run(text, ts, ts)], typed=typed)
 
     def of(self, utterance_id: str | None) -> Heard | None:
         """Returns the `Heard` of `utterance_id` when it is the latest built, or None."""

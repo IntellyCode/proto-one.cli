@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from jarvis.audio.name_gate import NameGate
 from jarvis.config import JarvisConfig
@@ -56,6 +57,22 @@ def confidence(items: list[Token], value: float) -> list[Token]:
 def word(items: list[Token], text: str) -> Token:
     """Returns the first token whose text is `text`."""
     return next(token for token in items if token.text.strip().lower() == text)
+
+
+def test_each_decision_logs_the_marks_at_info_and_the_words_at_debug(gate):
+    lines: list[tuple[str, str]] = []
+    sink = logger.add(
+        lambda m: lines.append((m.record["level"].name, m.record["message"])), level="DEBUG"
+    )
+    gate.match(tokens("Hey Jarvis, what time is it", 100.0))
+    gate.match(tokens("Hey Jarvis. what time is it", 100.0), "batch")
+    logger.remove(sink)
+    assert lines == [
+        ("INFO", "wake decision (streaming): name found, before='y' after=',' woke=True"),
+        ("DEBUG", "wake words (streaming): Hey Jarvis, what time is it"),
+        ("INFO", "wake decision (batch): name found, before='y' after='.' woke=False"),
+        ("DEBUG", "wake words (batch): Hey Jarvis. what time is it"),
+    ]
 
 
 def test_the_name_matches_at_the_confidence_floor(gate):
@@ -181,9 +198,7 @@ def test_a_silence_gap_stops_the_trim(gate):
     spans = tokens("I saw it then, Jarvis, spoke", 100.0)
     jarvis = word(spans, "jarvis")
     shifted = [
-        token.model_copy(
-            update={"start_ts": token.start_ts + 0.5, "end_ts": token.end_ts + 0.5}
-        )
+        token.model_copy(update={"start_ts": token.start_ts + 0.5, "end_ts": token.end_ts + 0.5})
         if token.start_ts >= jarvis.start_ts - 0.01
         else token
         for token in spans

@@ -8,7 +8,6 @@ from jarvis.bus import EventBus
 from jarvis.contracts import (
     ConversationEnded,
     Person,
-    SpeakerEmbedderPort,
     SpeakerLabel,
     SpeakerLabelled,
     SpeechSegment,
@@ -18,6 +17,7 @@ from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.people.display import display
 from jarvis.people.enrolment import Enrolment
 from jarvis.people.roster import Roster
+from jarvis.people.segment_splitter import SegmentSplitter
 from jarvis.people.track_assigner import TrackAssigner
 from jarvis.people.voice_gallery import VoiceGallery
 
@@ -25,17 +25,20 @@ from jarvis.people.voice_gallery import VoiceGallery
 class SpeakerLabeller:
     """Labels each `SpeechSegment` with its speaker and publishes `SpeakerLabelled`.
 
-    With an embedder, the segment's embedding runs on a worker thread and, normalised, joins a
-    track of the conversation by the rules of `TrackAssigner`; tracks whose pooled means agree
-    merge; the tracks are assigned to the gallery's people. A segment on a track with a person
+    With a splitter, the segment is cut into runs of one voice and the runs' embeddings are
+    computed on a worker thread. A segment without a change of voice is one run labelled with the
+    segment's id; a segment of several runs publishes one label per run, with the id
+    `<segment_id>.<k>` and the run's span. Each run's embedding, normalised, joins a track of
+    the conversation by the rules of `TrackAssigner`; tracks whose pooled means agree
+    merge; the tracks are assigned to the gallery's people. A run on a track with a person
     labels as that person, with the band of the track's score; its embedding goes to
-    `VoiceGallery.update` and the person's latest speech moves to the segment's end. A segment on
+    `VoiceGallery.update` and the person's latest speech moves to the run's end. A run on
     the unassigned first track while the owner has no profile labels as the owner with band
-    `assumed`, until `Enrolment.enrol_owner` enrols the track, this segment included, as the
-    owner. A segment on another
+    `assumed`, until `Enrolment.enrol_owner` enrols the track, this run included, as the
+    owner. A run on another
     unassigned track labels as the track's temporary guest, band `unknown`, with the best score
-    of the track. With the embedder absent, every segment labels as the owner with band
-    `assumed`. Each label carries its segment's span and enters the roster with the segment's
+    of the track. With the splitter absent, every segment labels as the owner with band
+    `assumed`. Each label carries its run's span and enters the roster with the run's
     embedding.
 
     An assistant turn keeps every temporary guest heard in the utterance of the latest voiced
@@ -45,7 +48,7 @@ class SpeakerLabeller:
     def __init__(
         self,
         bus: EventBus,
-        embedder: SpeakerEmbedderPort | None,
+        splitter: SegmentSplitter | None,
         persons: PersonStore,
         gallery: VoiceGallery,
         tracks: TrackAssigner,
@@ -53,7 +56,7 @@ class SpeakerLabeller:
         enrolment: Enrolment,
     ):
         self._bus = bus
-        self._embedder = embedder
+        self._splitter = splitter
         self._persons = persons
         self._gallery = gallery
         self._tracks = tracks
@@ -79,13 +82,32 @@ class SpeakerLabeller:
             subscription.close()
 
     async def _label(self, segment: SpeechSegment):
-        if self._embedder is None:
+        if self._splitter is None:
             person, label = await self._assumed(segment)
-            vector = None
-        else:
-            embedding = await asyncio.to_thread(self._embedder.embed, segment.samples)
-            vector = embedding / np.linalg.norm(embedding)
-            person, label = await self._identify(segment, vector)
+            self._publish(segment, label, person, None)
+            return
+        runs = await asyncio.to_thread(self._splitter.split, segment.samples)
+        for k, run in enumerate(runs):
+            part = segment
+            if len(runs) > 1:
+                part = segment.model_copy(
+                    update={
+                        "segment_id": f"{segment.segment_id}.{k}",
+                        "start_ts": segment.start_ts + run.start_s,
+                        "end_ts": segment.start_ts + run.end_s,
+                    }
+                )
+            vector = run.vector / np.linalg.norm(run.vector)
+            person, label = await self._identify(part, vector)
+            self._publish(segment, label, person, vector)
+
+    def _publish(
+        self,
+        segment: SpeechSegment,
+        label: SpeakerLabel,
+        person: Person,
+        vector: np.ndarray | None,
+    ):
         self._roster.record(segment.utterance_id, label, person, vector)
         logger.info(
             "Speaker labelled: segment={} {:.2f}-{:.2f} person_id={} display={} band={} score={}",

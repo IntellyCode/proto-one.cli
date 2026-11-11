@@ -125,6 +125,45 @@ def test_one_partial_per_fixed_length_chunk(transcriber, model, partials):
     assert partials.empty()
 
 
+def test_flush_transcribes_the_tail_padded_to_a_chunk(transcriber, model, partials):
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.full(CHUNK // 2, 0.1, dtype=np.float32))
+    transcriber.flush()
+    transcriber.flush()
+    partials.get(timeout=1.0)
+    assert partials.empty()
+    chunk = model.streams[0].chunks[0]
+    assert len(chunk) == CHUNK
+    assert chunk[: CHUNK // 2].min() == pytest.approx(0.1)
+    assert not chunk[CHUNK // 2 :].any()
+    assert len(model.streams[0].chunks) == 1
+
+
+def test_batch_returns_the_tokens_of_a_greedy_pass_on_the_stt_thread(transcriber, model):
+    transcriber.begin("U-1", 1000.0)
+    audio = np.zeros(SAMPLE_RATE, dtype=np.float32)
+    tokens = transcriber.batch(audio, 2000.0).result(timeout=1.0)
+    assert [(t.text, t.start_ts) for t in tokens] == [
+        (" the", 2000.0),
+        (" qu", 2000.5),
+        ("ick", 2001.0),
+    ]
+    assert model.threads == {"stt"}
+    assert not model.streams
+
+
+def test_a_queued_batch_is_cancelled_when_a_new_generation_begins(transcriber, model, partials):
+    model.gate.clear()
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    assert model.started.wait(1.0)
+    future = transcriber.batch(np.zeros(SAMPLE_RATE, dtype=np.float32), 1000.0)
+    transcriber.begin("U-2", 2000.0)
+    model.gate.set()
+    transcriber.batch(np.zeros(SAMPLE_RATE, dtype=np.float32), 2000.0).result(timeout=1.0)
+    assert future.cancelled()
+
+
 def test_final_is_a_batch_pass_on_the_stt_thread(transcriber, model, partials):
     transcriber.begin("U-1", 1000.0)
     transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
@@ -158,9 +197,7 @@ def test_partial_jobs_queued_behind_a_final_are_dropped(transcriber, model, part
     assert partials.empty()
 
 
-def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(
-    transcriber, model, partials
-):
+def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(transcriber, model, partials):
     model.gate.clear()
     transcriber.begin("U-1", 1000.0)
     transcriber.feed(np.zeros(2 * CHUNK, dtype=np.float32))
@@ -176,9 +213,7 @@ def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(
     assert partials.empty()
 
 
-def test_stop_gives_up_on_a_blocked_worker_after_the_timeout(
-    transcriber, model, monkeypatch
-):
+def test_stop_gives_up_on_a_blocked_worker_after_the_timeout(transcriber, model, monkeypatch):
     assert transcriber._thread.daemon
     model.gate.clear()
     transcriber.begin("U-1", 1000.0)

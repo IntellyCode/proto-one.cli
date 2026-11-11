@@ -62,6 +62,8 @@ EXPECTED = {
     "claude": {
         "config_dir": None,
         "permissions": "safe",
+        "request_timeout_s": 5,
+        "request_retries": 1,
         "roles": {
             "responder": "sonnet",
             "voice": "haiku",
@@ -99,6 +101,8 @@ EXPECTED = {
         "wake_preroll_ms": 300,
         "wake_window_s": 20.0,
         "wake_back_s": 10.0,
+        "preroll_s": 0.5,
+        "muted_pause_s": 1.0,
     },
     "tts": {
         "engine": "pocket",
@@ -113,6 +117,14 @@ EXPECTED = {
         "tie_margin": 0.03,
         "owner_enrol_s": 6.0,
         "guest_retention_days": 30,
+        "split_min_s": 3.0,
+        "split_window_s": 1.0,
+        "split_hop_s": 0.5,
+        "split_similarity": 0.3,
+        "split_smooth_windows": 3,
+        "split_voiced_level": 0.05,
+        "split_voiced_share": 0.5,
+        "split_min_run_s": 0.3,
     },
     "vision": {
         "enabled": False,

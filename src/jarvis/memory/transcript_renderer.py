@@ -46,9 +46,8 @@ class TranscriptRenderer:
         forgotten person, reads `[Guest A]`, `[Guest B]` and so on, lettered in order of first
         appearance within the rendered turns. An assistant turn reads `[Said aloud]: <text>`, a
         delivered task answer `[Said aloud]: [<turn_id>] (delivered answer of task <task_id>)
-        <text>`. Each task of `tasks` follows
-        the turn that started it as `[Task]: started task <task_id> (effort <effort>):
-        <question>`.
+        <text>`. Each task of `tasks` follows the turn that started it as `[Task]: started task
+        <task_id> (effort <effort>): <question>`.
         """
         started = defaultdict(list)
         for task in tasks:

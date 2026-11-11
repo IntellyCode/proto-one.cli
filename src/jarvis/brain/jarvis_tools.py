@@ -328,7 +328,7 @@ class JarvisTools:
         task_id = args["task_id"]
         if await self._tasks.cancel(task_id):
             return _text(f"Task {task_id} is cancelled.")
-        return _text(f"Task {task_id} is no longer active.")
+        return _text(f"Task {task_id} has ended.")
 
     async def _recall_deep(self, args: dict[str, Any]) -> dict[str, Any]:
         block = await self._context.recall_deep(args["query"], args.get("since"), args.get("until"))

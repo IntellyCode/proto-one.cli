@@ -3,7 +3,6 @@ import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-import pytest
 from loguru import logger
 
 from jarvis.config.voice_config import VoiceConfig
@@ -12,7 +11,6 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.voice import Voice
-from jarvis.voice.voice import _missing
 from tests.brain.fakes import same_shape
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Fail, Hold
@@ -132,12 +130,15 @@ async def test_the_opener_is_clause_zero_and_the_answer_is_the_voice_words(tmp_p
     assert prompt.startswith(f"[Style]: {STYLE}\n")
     assert "[Person: Denis]: What did Ellsberg show?" in prompt
     assert "[Intent]: Word this complete sentence of the answer" in prompt
-    assert "already said to Denis this turn" in prompt
+    assert (
+        "[Intent]: Compare it by meaning with what you already said aloud this turn, "
+        "as the Nothing section describes."
+    ) in prompt
     assert OPUS in prompt
     assert WORDED not in prompt
 
 
-async def test_the_answer_prompt_has_one_line_per_speaker_and_addresses_the_last(tmp_path):
+async def test_the_answer_prompt_has_one_line_per_speaker(tmp_path):
     gateway = FakeClaudeGateway()
     gateway.script("voice", [TextDelta(text=WORDED), RESULT])
     voice = make_voice(gateway, tmp_path)
@@ -147,7 +148,6 @@ async def test_the_answer_prompt_has_one_line_per_speaker_and_addresses_the_last
     await voice.close()
     prompt = gateway.sessions[0].prompts[0]
     assert f"[Person: Denis]: Meet Angela.\n[Person: Angela]: {TEXT}\n" in prompt
-    assert "already said to Angela this turn" in prompt
 
 
 async def test_the_session_prompt_carries_the_style(tmp_path):
@@ -450,166 +450,6 @@ async def test_an_empty_reply_is_retried_before_the_sentence(tmp_path):
     assert len(gateway.sessions[0].prompts) == 2
 
 
-NUMBER_FORMS = [
-    ("There are 3 pages.", "There are three pages."),
-    ("There are 60 pages.", "There are sixty pages."),
-    ("There are 28 pages.", "There are twenty-eight pages."),
-    ("There are 100 pages.", "There are one hundred pages."),
-    ("There are 2000 pages.", "There are two thousand pages."),
-    ("It began in 1921.", "It began in nineteen twenty-one."),
-    ("About 12% changed.", "About twelve percent changed."),
-    ("The range is 10 to 20 percent.", "The range is ten to twenty percent."),
-]
-
-
-@pytest.mark.parametrize(("unit", "spoken"), NUMBER_FORMS)
-def test_a_number_in_digits_and_in_words_reads_as_one_value(unit, spoken):
-    assert _missing(unit, spoken) == []
-    assert _missing(spoken, unit) == []
-
-
-def test_a_changed_number_is_reported():
-    assert _missing("It costs 60 dollars.", "It costs fifty dollars.") == [
-        "60 (number)",
-        "50 (added number)",
-    ]
-
-
-async def test_the_logged_percentage_wording_is_not_a_change(tmp_path):
-    unit = (
-        "On the numbers, it says about 60 percent of people dislike ambiguity, "
-        "12 percent don't mind it, and 28 percent prefer it."
-    )
-    worded = (
-        "On the numbers, it says about sixty percent of people dislike ambiguity, "
-        "twelve percent don't mind it, and twenty-eight percent prefer it."
-    )
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=worded), RESULT])
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == worded
-    assert len(gateway.sessions[0].prompts) == 1
-
-
-async def test_a_year_and_a_percentage_survive_the_wording(tmp_path):
-    unit = "In 1921, 50% of the firms failed."
-    worded = "In nineteen twenty-one, fifty percent of the firms failed."
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=worded), RESULT])
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == worded
-    assert len(gateway.sessions[0].prompts) == 1
-
-
-async def test_a_citation_survives_the_wording(tmp_path):
-    unit = "Klibanoff, Marinacci and Mukerji (2005) show the effect."
-    worded = "Klibanoff, Marinacci and Mukerji (2005) show the effect clearly."
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=worded), RESULT])
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == worded
-    assert len(gateway.sessions[0].prompts) == 1
-
-
-async def test_a_sentence_opener_is_not_a_name(tmp_path):
-    unit = "However, the urns carry more."
-    worded = "The urns carry more than before."
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=worded), RESULT])
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == worded
-    assert len(gateway.sessions[0].prompts) == 1
-
-
-async def test_a_mid_sentence_name_is_kept_and_a_dropped_one_is_asked_again(tmp_path):
-    unit = "The Ellsberg paper shows the effect."
-    changed = "The paper shows the effect."
-    kept = "The Ellsberg paper shows the effect."
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "voice", [TextDelta(text=changed), RESULT], [TextDelta(text=kept), RESULT]
-    )
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == kept
-    retry = gateway.sessions[0].prompts[1]
-    assert "The previous wording dropped or changed these" in retry
-    assert "Ellsberg (name)" in retry
-
-
-async def test_a_dropped_negation_is_asked_again_with_the_missing_word(tmp_path):
-    unit = "The result does not explain the gap."
-    changed = "The result explains the gap."
-    kept = "The result does not explain the gap."
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "voice", [TextDelta(text=changed), RESULT], [TextDelta(text=kept), RESULT]
-    )
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == kept
-    retry = gateway.sessions[0].prompts[1]
-    assert "The previous wording dropped or changed these" in retry
-    assert "not (negation)" in retry
-
-
-async def test_a_second_mismatch_is_spoken_anyway_and_both_texts_logged(tmp_path):
-    unit = "The result does not explain the gap."
-    first = "The result explains the gap."
-    second = "The result clarifies the gap."
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "voice", [TextDelta(text=first), RESULT], [TextDelta(text=second), RESULT]
-    )
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING")
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    logger.remove(sink)
-    await voice.close()
-    assert clauses[-1].text == second
-    assert any(first.rstrip(".") in warning for warning in warnings)
-    assert any(second.rstrip(".") in warning for warning in warnings)
-
-
 async def test_a_legitimate_shortening_keeps_every_fact_and_is_spoken_once(tmp_path):
     gateway = FakeClaudeGateway()
     gateway.script("voice", [TextDelta(text=WORDED), RESULT])
@@ -693,30 +533,6 @@ async def test_a_nothing_reply_leaves_the_sentence_unsaid_without_a_retry(tmp_pa
     await voice.close()
     assert [clause.text for clause in clauses] == [OPENER]
     assert len(gateway.sessions[0].prompts) == 1
-
-
-def test_first_person_words_are_not_names():
-    unit = "Sure, I'll stop listening."
-    spoken = "Muted. Say my name when you need me, Denis."
-    assert _missing(unit, spoken, frozenset({"Denis"})) == []
-    assert _missing("Yes, I'm sure, and I've checked.", "Yes, I'd say so.") == []
-
-
-async def test_an_empty_second_wording_speaks_the_first(tmp_path):
-    unit = "The result does not explain the gap."
-    first = "The result explains the gap."
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "voice", [TextDelta(text=first), RESULT], [TextDelta(text="<|nothing|>"), RESULT]
-    )
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == first
 
 
 async def test_a_nothing_answer_from_the_mind_stays_unsaid_without_a_query(tmp_path):
@@ -883,28 +699,6 @@ async def test_a_draft_carries_the_lines_of_the_latest_turn(tmp_path):
     assert prompt.endswith(
         "[Intent]: Say the turn's first line: a short line that takes up what you just heard."
     )
-
-
-async def test_the_name_of_the_person_answered_is_added_without_a_second_wording(tmp_path):
-    unit = "Two that I've actually met: you, and Maya, your sister."
-    worded = "Two that I've actually met, Denis: you, and Maya, your sister."
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=worded), RESULT])
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    clauses = [
-        clause
-        async for clause in voice.speak(OPENER, HEARD, events([AnswerUnit(text=unit)]))
-    ]
-    await voice.close()
-    assert clauses[-1].text == worded
-    assert len(gateway.sessions[0].prompts) == 1
-
-
-def test_an_added_name_outside_the_speech_lines_is_a_mismatch():
-    assert _missing("It holds.", "It holds, Marcus.") == ["Marcus (added name)"]
-    assert _missing("It holds.", "It holds, Marcus.", frozenset({"Marcus"})) == []
-    assert _missing("It holds Maya.", "It holds.", frozenset({"Maya"})) == ["Maya (name)"]
 
 
 async def test_one_summary_line_closes_each_voice_turn(tmp_path):

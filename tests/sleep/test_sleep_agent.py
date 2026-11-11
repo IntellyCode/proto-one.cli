@@ -6,6 +6,7 @@ import pytest
 from loguru import logger
 
 from jarvis.contracts import HeartbeatRecord, MaintenanceFinished, MemoryOp, Person, TurnRecord
+from jarvis.cores import CoreNames
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
 from jarvis.sleep.marker_resolver import UNCLEAR_TARGET
@@ -130,7 +131,7 @@ async def pooled_agent(gateway, store, bus, config, tmp_path) -> SleepAgent:
         tmp_path / "run" / "escalation",
         config.workers.escalation_budget_usd,
     )
-    pool = WorkerPool(None, runner, store.tasks, gateway, bus, config.workers)
+    pool = WorkerPool(None, runner, store.tasks, gateway, bus, config.workers, CoreNames())
     await seed(store, TURNS)
     for _ in range(2):
         gateway.script("sleep_agent", reply(extraction(escalate=ESCALATE)))

@@ -6,6 +6,7 @@ from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.expression import Expression
 from jarvis.contracts.records.face_frame import FaceFrame
 from jarvis.contracts.records.gist_draft import GistDraft
+from jarvis.contracts.records.handover_state import HandoverState
 from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.heard_run import HeardRun
 from jarvis.contracts.records.heartbeat_record import HeartbeatRecord
@@ -17,6 +18,7 @@ from jarvis.contracts.records.memory import Memory
 from jarvis.contracts.records.memory_op import MemoryOp
 from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.pause_record import PauseRecord
+from jarvis.contracts.records.people_state import PeopleState
 from jarvis.contracts.records.person import Person
 from jarvis.contracts.records.personality_version import PersonalityVersion
 from jarvis.contracts.records.playback_cut import PlaybackCut
@@ -36,11 +38,13 @@ from jarvis.contracts.records.system_status import SystemStatus
 from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.thinking_paragraph import ThinkingParagraph
 from jarvis.contracts.records.token import Token
+from jarvis.contracts.records.track_state import TrackState
 from jarvis.contracts.records.trait import Trait
 from jarvis.contracts.records.trait_revision import TraitRevision
 from jarvis.contracts.records.turn_record import TurnRecord
 from jarvis.contracts.records.turn_signal import TurnSignal
 from jarvis.contracts.records.turn_view import TurnView
+from jarvis.contracts.records.typed_mode import TypedMode
 from jarvis.contracts.records.voice_profile import VoiceProfile
 from jarvis.contracts.records.wiki_page import WikiPage
 from jarvis.contracts.records.word import Word
@@ -55,6 +59,7 @@ __all__ = [
     "Expression",
     "FaceFrame",
     "GistDraft",
+    "HandoverState",
     "Heard",
     "HeardRun",
     "HeartbeatRecord",
@@ -66,6 +71,7 @@ __all__ = [
     "MemoryOp",
     "NameHit",
     "PauseRecord",
+    "PeopleState",
     "Person",
     "PersonalityVersion",
     "PlaybackCut",
@@ -85,11 +91,13 @@ __all__ = [
     "TaskRequest",
     "ThinkingParagraph",
     "Token",
+    "TrackState",
     "Trait",
     "TraitRevision",
     "TurnRecord",
     "TurnSignal",
     "TurnView",
+    "TypedMode",
     "VoiceProfile",
     "WikiPage",
     "Word",

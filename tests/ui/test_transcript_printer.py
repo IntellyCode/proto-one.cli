@@ -33,7 +33,8 @@ def worker_event(**fields) -> WorkerEvent:
         kind=record.kind,
         status="done",
         effort=record.effort,
-        summary=f"{record.task_id} done: {record.question}",
+        summary=f"done: {record.question}",
+        core="Core 1",
         speech=record.speech,
         detail=record.detail,
         sources=["AmbiguityWiki/aversion.md", "https://example.org/paper"],
@@ -122,7 +123,7 @@ def test_partial_line_fits_the_width():
 
 def test_finished_task_prints_detail_and_every_source():
     lines = PRINTER.format(worker_event()).splitlines()
-    assert lines[0].startswith("[task] K-1 done: ") and "$" not in lines[0]
+    assert lines[0].startswith("[task] Core 1 done: ") and "$" not in lines[0]
     assert lines[1:] == [
         "Long form detail.",
         "  source: AmbiguityWiki/aversion.md",

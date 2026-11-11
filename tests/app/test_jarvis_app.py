@@ -17,12 +17,15 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from jarvis.app import jarvis_app
 from jarvis.app.jarvis_app import JarvisApp
+from jarvis.app.reload_state import ReloadState
+from jarvis.app.reload_store import ReloadStore
 from jarvis.brain import Brain
 from jarvis.bus import EventBus
 from jarvis.character import Character
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     ConversationEnded,
+    ConversationStarted,
     Event,
     MaintenanceFinished,
     SystemStatusChanged,
@@ -30,6 +33,7 @@ from jarvis.contracts import (
     UserTextSubmitted,
     WorkerEvent,
 )
+from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.memory import MemoryStore, database
 from jarvis.sdk.run_result import RunResult
@@ -40,6 +44,7 @@ from jarvis.turns import proposal_gate
 from jarvis.ui import TerminalUI, terminal_ui
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.workers import WorkerPool
+from tests.app.test_reload_store import state as saved_state
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.fake_sdk_session import Hold
@@ -805,3 +810,155 @@ async def test_a_conversation_left_pending_by_a_failed_pass_is_processed_by_the_
         assert appraised == ["C-old"]
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
+
+
+@pytest.fixture
+def reloads(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    reloads = SimpleNamespace(requests=asyncio.Queue(), errors=[])
+
+    async def check() -> str | None:
+        return reloads.errors.pop(0) if reloads.errors else None
+
+    async def wait_reload(self):
+        await reloads.requests.get()
+
+    monkeypatch.setattr(TerminalUI, "wait_reload", wait_reload)
+    monkeypatch.setattr(jarvis_app, "ReloadPreflight", lambda path: SimpleNamespace(check=check))
+    return reloads
+
+
+def script_reload_roles(rig: SimpleNamespace):
+    rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT])
+    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
+    rig.gateway.script("sleep_agent", json_reply(extraction()))
+    rig.gateway.script("verifier", json_reply(verdicts(1)))
+    rig.gateway.script("lessons", json_reply(capture()))
+
+
+async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversation(
+    config: JarvisConfig, rig: SimpleNamespace, reloads: SimpleNamespace
+):
+    script_reload_roles(rig)
+    out = io.StringIO()
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=PlainTextOutput(out)):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: rig.brains and rig.gateway.opens)
+        pipe.send_text("hello Jarvis\r")
+        events = rig.buses[0].events
+        await until(lambda: len(of_type(events, TurnRecorded)) == 2)
+        reloads.requests.put_nowait(None)
+        assert await asyncio.wait_for(run, 10.0) == jarvis_app.RELOAD_CODE
+    user = of_type(events, TurnRecorded)[0].record
+    assert of_type(events, ConversationEnded) == []
+    assert of_type(events, MaintenanceFinished) == []
+    path = config.paths.data_dir / "run" / "reload.json"
+    saved = ReloadState.model_validate_json(path.read_text())
+    assert saved.conversation_id == user.conversation_id
+    assert any("hello Jarvis" in line for line in saved.mind.lines)
+    assert any("Hello Denis." in line for line in saved.voice.lines)
+
+    rig.gateway.script("responder", [])
+    rig.gateway.script("voice")
+    resumed = io.StringIO()
+    with create_pipe_input() as pipe, create_app_session(
+        input=pipe, output=PlainTextOutput(resumed)
+    ):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: len(rig.brains) == 2 and len(rig.buses) == 2 and rig.gateway.opens)
+        events = rig.buses[1].events
+        await until(lambda: of_type(events, ConversationStarted))
+        await until(lambda: "Jarvis: Hello Denis." in resumed.getvalue())
+        assert "You: hello Jarvis" in resumed.getvalue()
+        assert not path.exists()
+        assert [e.conversation_id for e in of_type(events, ConversationStarted)] == [
+            user.conversation_id
+        ]
+        assert rig.brains[1].snapshot()[0].lines == saved.mind.lines
+        assert rig.brains[1].snapshot()[1].lines == saved.voice.lines
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    assert [e.conversation_id for e in of_type(events, ConversationEnded)] == [
+        user.conversation_id
+    ]
+
+
+async def test_a_reload_saves_the_running_tasks_without_the_worker_grace(
+    config: JarvisConfig,
+    rig: SimpleNamespace,
+    reloads: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    request = saved_state().tasks[0]
+    record = WorkerTaskRecord(
+        **request.model_dump(),
+        status="running",
+        started_ts=1.0,
+        finished_ts=None,
+        speech=None,
+        detail=None,
+        sources=[],
+        cost_usd=None,
+        error=None,
+        injected_ids=[],
+    )
+
+    async def close(self):
+        return None
+
+    monkeypatch.setattr(jarvis_app, "WORKER_GRACE_S", 60.0)
+    monkeypatch.setattr(WorkerPool, "running", lambda self: [record])
+    monkeypatch.setattr(WorkerPool, "close", close)
+    script_reload_roles(rig)
+    with create_pipe_input() as pipe, create_app_session(
+        input=pipe, output=PlainTextOutput(io.StringIO())
+    ):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: rig.brains and rig.gateway.opens)
+        reloads.requests.put_nowait(None)
+        assert await asyncio.wait_for(run, 10.0) == jarvis_app.RELOAD_CODE
+    path = config.paths.data_dir / "run" / "reload.json"
+    assert ReloadState.model_validate_json(path.read_text()).tasks == [request]
+
+
+async def test_the_next_start_submits_the_saved_tasks_again(
+    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    submitted = []
+
+    async def submit(self, request):
+        submitted.append(request)
+
+    monkeypatch.setattr(WorkerPool, "submit", submit)
+    saved = saved_state(saved_ts=time.time())
+    ReloadStore(config.paths.data_dir / "run" / "reload.json").save(saved)
+    rig.gateway.script("responder", [])
+    rig.gateway.script("voice")
+    with create_pipe_input() as pipe, create_app_session(
+        input=pipe, output=PlainTextOutput(io.StringIO())
+    ):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: submitted)
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    assert submitted == saved.tasks
+
+
+async def test_a_failing_preflight_keeps_the_running_jarvis_and_shows_the_error(
+    config: JarvisConfig, rig: SimpleNamespace, reloads: SimpleNamespace
+):
+    script_reload_roles(rig)
+    reloads.errors.append("SyntaxError: invalid syntax")
+    out = io.StringIO()
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=PlainTextOutput(out)):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: rig.brains and rig.gateway.opens)
+        pipe.send_text("hello Jarvis\r")
+        events = rig.buses[0].events
+        await until(lambda: len(of_type(events, TurnRecorded)) == 2)
+        reloads.requests.put_nowait(None)
+        await until(lambda: "Reload cancelled: SyntaxError: invalid syntax" in out.getvalue())
+        assert not run.done()
+        assert not (config.paths.data_dir / "run" / "reload.json").exists()
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    assert len(of_type(events, ConversationEnded)) == 1

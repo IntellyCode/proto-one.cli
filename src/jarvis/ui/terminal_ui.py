@@ -13,6 +13,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
+from jarvis.contracts import TurnRecord
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.line_ui import LineUI
 from jarvis.ui.status_line import StatusLine
@@ -99,19 +100,45 @@ class TerminalUI:
         finally:
             quit_requested.cancel()
 
+    async def wait_reload(self):
+        """Returns when the user presses Ctrl-R in the brain view; the line UI never returns."""
+        if isinstance(self._view, JarvisTui):
+            await self._view.reload_requested.wait()
+        else:
+            await asyncio.Event().wait()
+
+    def clear_reload(self):
+        """Readies the brain view for the next Ctrl-R."""
+        if isinstance(self._view, JarvisTui):
+            self._view.reload_requested.clear()
+
+    def show_history(self, records: list[TurnRecord]):
+        """Shows the earlier turns of a resumed conversation."""
+        self._view.show_history(records)
+
+    def show_system(self, text: str):
+        """Shows `text` as a system line."""
+        if isinstance(self._view, JarvisTui):
+            self._view.show_system(text)
+        else:
+            print(text)
+
     def show_closing(self):
         """Shows the brain view's closing state."""
         if isinstance(self._view, JarvisTui) and self._app_run is not None:
             self._view.show_closing()
 
-    async def close(self, line: str):
-        """Exits the brain view, restores the terminal and prints `line`; later calls return."""
+    async def close(self, line: str, fade: bool = True):
+        """Exits the brain view, restores the terminal and prints `line`; later calls return.
+
+        The brain view fades into the background first when `fade` holds.
+        """
         if self._closed:
             return
         self._closed = True
         try:
             if self._app_run is not None:
-                if not self._app_run.done():
+                if fade and not self._app_run.done():
                     await self._view.fade()
                 self._view.exit()
                 await asyncio.gather(self._app_run, return_exceptions=True)

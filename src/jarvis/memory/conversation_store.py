@@ -28,8 +28,8 @@ class ConversationStore:
             )
         )
 
-    async def close_orphans(self, now_ts: float) -> list[str]:
-        """Closes every conversation left open and returns their ids, oldest first.
+    async def close_orphans(self, now_ts: float, keep: str | None = None) -> list[str]:
+        """Closes every conversation left open, except `keep`, and returns their ids, oldest first.
 
         Each one ends at the `t_end` of its last turn, or at `now_ts` when it has no turns, and
         its turn count comes from the `turns` table.
@@ -41,8 +41,9 @@ class ConversationStore:
                 "WHERE turns.conversation_id = conversations.conversation_id), ?), "
                 "n_turns = (SELECT COUNT(*) FROM turns "
                 "WHERE turns.conversation_id = conversations.conversation_id) "
-                "WHERE ended_ts IS NULL RETURNING conversation_id, started_ts",
-                (now_ts,),
+                "WHERE ended_ts IS NULL AND conversation_id IS NOT ? "
+                "RETURNING conversation_id, started_ts",
+                (now_ts, keep),
             ).fetchall()
         )
         return [row["conversation_id"] for row in sorted(rows, key=lambda row: row["started_ts"])]

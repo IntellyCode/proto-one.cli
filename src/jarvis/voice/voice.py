@@ -1,7 +1,6 @@
 import asyncio
-import re
 import time
-from collections import Counter, deque
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +10,7 @@ from loguru import logger
 from jarvis.config.voice_config import VoiceConfig
 from jarvis.contracts import (
     AnswerUnit,
+    HandoverState,
     Heard,
     HumourType,
     MindEvent,
@@ -37,58 +37,6 @@ if TYPE_CHECKING:
 END = object()
 WORDED = object()
 TICK_S = 0.1
-DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?%?")
-NUMBER_WORD = re.compile(r"[a-z]+(?:-[a-z]+)?")
-CAPITALISED = re.compile(r"\b[A-Z][A-Za-z'’-]*")
-NEGATION_WORD = re.compile(r"[a-z]+(?:'[a-z]+)?")
-UNITS = {
-    "zero": 0,
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "eleven": 11,
-    "twelve": 12,
-    "thirteen": 13,
-    "fourteen": 14,
-    "fifteen": 15,
-    "sixteen": 16,
-    "seventeen": 17,
-    "eighteen": 18,
-    "nineteen": 19,
-}
-TENS = {
-    "twenty": 20,
-    "thirty": 30,
-    "forty": 40,
-    "fifty": 50,
-    "sixty": 60,
-    "seventy": 70,
-    "eighty": 80,
-    "ninety": 90,
-}
-SCALES = {
-    "hundred": 100,
-    "thousand": 1_000,
-    "million": 1_000_000,
-    "billion": 1_000_000_000,
-}
-NUMBER_WORDS = frozenset(UNITS) | frozenset(TENS) | frozenset(SCALES)
-NEGATIONS = frozenset(
-    {"not", "no", "never", "none", "nobody", "nothing", "nowhere", "neither", "nor"}
-)
-STOP_CAPS = frozenset(
-    "A An And As At But By For From He Her Here His How I If In It Its Just Let "
-    "I'd I'll I'm I've I’d I’ll I’m I’ve My No Not Now Of On Only Or Our She So Still "
-    "That The Their Then There These They This Those To We What When Where Which While Who "
-    "Why With You Your".split()
-)
 
 
 class Voice:
@@ -116,11 +64,9 @@ class Voice:
     narration, dropping a held aside and interrupting the aside being worded.
 
     A sentence that meets a query failure or an empty reply is asked again, `retries` times with a
-    doubling backoff, and a `<|nothing|>` reply leaves it unsaid. Before the sentence is spoken it
-    is checked against the mind's numbers, capitalised names and negations; a wording that changes
-    one is asked again with the missing items named, and a second changed wording is spoken with
-    both texts logged. When every attempt meets a connection, timeout or API failure, the voice
-    speaks the next `connection_line` and ends the answer.
+    doubling backoff, and a `<|nothing|>` reply leaves it unsaid. The first worded reply is
+    spoken. When every attempt meets a connection, timeout or API failure, the voice speaks the
+    next `connection_line` and ends the answer.
 
     The session stays open across turns. Its history holds the speech heard, the mind's thinking
     excerpts and every line the voice said, as paradigm lines. At the configured context it hands
@@ -191,6 +137,14 @@ class Voice:
         """Cancels the running draft and disconnects the voice session."""
         await self._drafter.close()
         await self._session.close()
+
+    def snapshot(self) -> HandoverState:
+        """Returns the voice session's history, as `VoiceSession.snapshot`."""
+        return self._session.snapshot()
+
+    def restore(self, state: HandoverState):
+        """Sets the voice session's history from `state`, before `start`."""
+        self._session.restore(state)
 
     def draft(self, heard: Heard):
         """Starts drafting the turn's first line from `heard`, replacing any earlier draft."""
@@ -403,30 +357,7 @@ class Voice:
             return _plain(refusal)
         style = await self._style()
         prompt = answer_prompt(heard, unit, style)
-        reply = await self._worded(unit, prompt)
-        if self._connection_trouble or reply is None:
-            return reply
-        known = _known_names(heard)
-        missing = _missing(unit, reply.text, known)
-        if not missing:
-            return reply
-        logger.warning(
-            "Voice changed the answer sentence, missing {}: {!r}", missing, reply.text
-        )
-        retry = answer_prompt(heard, unit, style, missing)
-        second = await self._worded(unit, retry)
-        if self._connection_trouble:
-            return second
-        if second is None:
-            return reply
-        remaining = _missing(unit, second.text, known)
-        if remaining:
-            logger.warning(
-                "Voice speaks the changed sentence after its retry, original {!r}, spoken {!r}",
-                unit,
-                second.text,
-            )
-        return second
+        return await self._worded(unit, prompt)
 
     async def _worded(self, unit: str, prompt: str) -> Reply | None:
         """Returns the worded sentence, before the retries or the connection line."""
@@ -536,149 +467,8 @@ def _plain(text: str) -> Reply:
     return Reply(text=text, humour=[], nothing=False)
 
 
-def _known_names(heard: Heard) -> frozenset[str]:
-    """Returns the names of the speakers of `heard` and the names inside their speech lines."""
-    known: set[str] = set()
-    for run in heard.runs:
-        known.update(CAPITALISED.findall(run.display))
-        known.update(_names(run.text))
-    return frozenset(known)
-
-
 def _seconds(start: float, end: float | None) -> str:
     """Returns the seconds from `start` to `end`, or `none` when `end` is unset."""
     return "none" if end is None else f"{end - start:.2f}s"
 
 
-def _missing(unit: str, spoken: str, known: frozenset[str] = frozenset()) -> list[str]:
-    """Returns the numbers, names and negations of `unit` that `spoken` changed.
-
-    A name of `known` that `spoken` adds raises no mismatch.
-    """
-    missing: list[str] = []
-    pairs = (
-        (_numbers(unit) - _numbers(spoken), "number"),
-        (_numbers(spoken) - _numbers(unit), "added number"),
-        (_names(unit) - _names(spoken), "name"),
-        (
-            Counter({n: c for n, c in (_names(spoken) - _names(unit)).items() if n not in known}),
-            "added name",
-        ),
-        (_negations(unit) - _negations(spoken), "negation"),
-        (_negations(spoken) - _negations(unit), "added negation"),
-    )
-    for counts, label in pairs:
-        for item, count in sorted(counts.items()):
-            missing.extend([f"{item} ({label})"] * count)
-    return missing
-
-
-def _numbers(text: str) -> Counter[str]:
-    """Returns the values of the numbers of `text` in digit form."""
-    counts: Counter[str] = Counter()
-    for token in DIGITS.findall(text):
-        form = _number_form(token)
-        if form is not None:
-            counts[form] += 1
-    lower = text.lower()
-    matches = list(NUMBER_WORD.finditer(lower))
-    index = 0
-    while index < len(matches):
-        if not _is_number_word(matches[index].group()):
-            index += 1
-            continue
-        run = [matches[index].group()]
-        cursor = index + 1
-        while cursor < len(matches):
-            gap = lower[matches[cursor - 1].end() : matches[cursor].start()]
-            if gap.strip() or not _is_number_word(matches[cursor].group()):
-                break
-            run.append(matches[cursor].group())
-            cursor += 1
-        value = _number_value(run)
-        if value is not None:
-            counts[str(value)] += 1
-        index = cursor
-    return counts
-
-
-def _is_number_word(word: str) -> bool:
-    return word in NUMBER_WORDS or _small_value(word) is not None
-
-
-def _number_form(token: str) -> str | None:
-    """Returns the value of `token` in digit form."""
-    try:
-        number = float(token.rstrip("%").replace(",", ""))
-    except ValueError:
-        return None
-    return str(int(number)) if number.is_integer() else f"{number:g}"
-
-
-def _number_value(words: list[str]) -> int | None:
-    values = [0 if word in SCALES else _small_value(word) for word in words]
-    if any(value is None for value in values):
-        return None
-    small = [value for value in values if value is not None]
-    if len(small) == 2 and all(10 <= value <= 99 for value in small):
-        return small[0] * 100 + small[1]
-    total = 0
-    current = 0
-    for word, value in zip(words, small, strict=True):
-        if word in SCALES:
-            current = max(current, 1) * SCALES[word]
-            if SCALES[word] >= 1_000:
-                total += current
-                current = 0
-        else:
-            current += value
-    return total + current
-
-
-def _small_value(word: str) -> int | None:
-    if word in UNITS:
-        return UNITS[word]
-    if word in TENS:
-        return TENS[word]
-    first, separator, second = word.partition("-")
-    if separator and first in TENS and second in UNITS and UNITS[second] < 10:
-        return TENS[first] + UNITS[second]
-    return None
-
-
-def _names(text: str) -> Counter[str]:
-    """Returns the capitalised words inside sentences, sentence openers aside."""
-    counts: Counter[str] = Counter()
-    for match in CAPITALISED.finditer(text):
-        if _starts_sentence(text, match.start()):
-            continue
-        name = match.group()
-        if name.endswith(("'s", "’s")):
-            name = name[:-2]
-        elif name.endswith(("'", "’")):
-            name = name[:-1]
-        if len(name) >= 2 and name not in STOP_CAPS:
-            counts[name] += 1
-    return counts
-
-
-def _starts_sentence(text: str, start: int) -> bool:
-    """Returns whether `start` follows a sentence boundary and no word since."""
-    for index in range(start - 1, -1, -1):
-        character = text[index]
-        if character in ".!?…\n":
-            return True
-        if character.isalnum():
-            return False
-    return True
-
-
-def _negations(text: str) -> Counter[str]:
-    """Returns the negations of `text`, every `n't` form counted as `not`."""
-    counts: Counter[str] = Counter()
-    for word in NEGATION_WORD.findall(text.lower().replace("’", "'")):
-        if word in NEGATIONS:
-            counts[word] += 1
-        elif word == "cannot" or word.endswith("n't"):
-            counts["not"] += 1
-    return counts

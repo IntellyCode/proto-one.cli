@@ -13,6 +13,7 @@ from jarvis.contracts import (
     SpokenClause,
     ThinkingParagraph,
     TurnStateChanged,
+    TypedMode,
 )
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.text_delta import TextDelta
@@ -67,6 +68,7 @@ class Rig:
         self.speech_in = FakeSpeechInput()
         self.speech_out = speech(self.time) if speech is not None else FakeSpeechOutput(self.time)
         self.responder = FakeResponder(self.time, REPLY)
+        self.typed = TypedMode()
         if voice is not None:
             self.responder.voice = voice
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
@@ -92,6 +94,7 @@ class Rig:
             self.speech_in,
             SpeakerRuns(self.people, owner()),
             self.speech_out,
+            self.typed,
             self.responder,
             self.time.now,
         )
@@ -325,6 +328,41 @@ async def test_a_typed_turn_writes_its_line_then_the_answer():
     assert rig.speech_out.said == [("answer", REPLY)]
     assert assistant.text == REPLY
     assert rig.machine.state == "idle"
+
+
+async def test_a_typed_turn_sets_the_typed_flag_and_the_next_spoken_turn_clears_it():
+    rig = Rig()
+    assert not rig.typed.on
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
+    await rig.time.advance(1.0)
+    assert rig.typed.on
+    await rig.committed()
+    await rig.time.advance(2.0)
+    assert not rig.typed.on
+
+
+class HeardVoice(FakeVoice):
+    """Voice that keeps the `Heard` of each opening."""
+
+    def __init__(self, worded: str):
+        super().__init__(worded)
+        self.heard: list[Heard] = []
+
+    async def opening(self, heard: Heard) -> str:
+        """Records `heard` and returns no line."""
+        self.heard.append(heard)
+        return await super().opening(heard)
+
+
+async def test_a_typed_turn_reaches_the_voice_as_a_typed_run():
+    voice = HeardVoice(REPLY)
+    rig = Rig(voice)
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
+    await rig.time.advance(1.0)
+    assert [heard.typed for heard in voice.heard] == [True]
+    assert [run.text for run in voice.heard[0].runs] == ["what is the plan"]
 
 
 async def test_a_reply_that_raises_after_speaking_keeps_what_was_said():

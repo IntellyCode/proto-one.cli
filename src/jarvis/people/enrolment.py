@@ -133,6 +133,15 @@ class Enrolment:
         """Forgets the temporary guests."""
         self._guests = {}
 
+    @property
+    def guests(self) -> dict[int, Person]:
+        """The temporary guests by track index."""
+        return dict(self._guests)
+
+    def restore(self, guests: dict[int, Person]):
+        """Replaces the temporary guests with `guests`, by track index."""
+        self._guests = dict(guests)
+
     async def forget(self, name: str) -> bool:
         """Deletes the stored person named `name` and returns whether one existed."""
         person = await self.named(name)

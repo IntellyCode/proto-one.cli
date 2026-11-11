@@ -59,6 +59,10 @@ class Roster:
         if person.person_id in self._present:
             self._present[person.person_id] = person
 
+    def restore(self, people: list[Person]):
+        """Sets the people present to `people`, in order of first speech."""
+        self._present = {person.person_id: person for person in people}
+
     def clear(self):
         """Forgets the conversation."""
         self._present = {}

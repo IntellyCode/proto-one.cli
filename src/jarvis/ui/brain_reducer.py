@@ -60,6 +60,7 @@ class BrainReducer:
                 state.partial_corrections[utterance_id] = event.corrections
             case PlaybackChanged():
                 state.playing = event.playing
+                state.typing = event.typed
                 if not event.playing:
                     state.reply = []
             case ClauseStarted(utterance_id=utterance_id):

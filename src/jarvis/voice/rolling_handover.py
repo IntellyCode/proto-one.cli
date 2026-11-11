@@ -99,6 +99,11 @@ class RollingHandover[SESSION, EXTRA]:
         self._tried = None
         self.lines.clear()
 
+    def restore(self, summary: str | None, lines: list[str]):
+        """Sets the conversation's summary and lines."""
+        self.summary = summary
+        self.lines[:] = lines
+
     def carried(self) -> list[str]:
         """Returns the lines within the most recent `carry_verbatim` tokens."""
         return self.lines[_cut(self.lines, CHARS_PER_TOKEN * self._carry_verbatim) :]

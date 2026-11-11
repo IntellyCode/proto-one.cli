@@ -1,14 +1,17 @@
 # Jarvis architecture
 
-Status: the code as it stands at the end of round 3, 2026-11-10, checked against `src/jarvis/`.
+Status: the code as it stands at the end of round 4, 2026-11-11, checked against `src/jarvis/`.
 Sources: `research/PROGRESS.md` (binding), `research/BOARD.md`, `research/notes/*.md`,
-`.claude/memory/project-jarvis-round3.md`, `docs/PLAN_ROUND3.md`. Numbers marked `[measured]`
+`.claude/memory/project-jarvis-round3.md`, `.claude/memory/project-jarvis-round4.md`,
+`docs/PLAN_ROUND3.md at commit 8580c10`, `docs/PLAN.md`. Numbers marked `[measured]`
 were measured on this M1 Pro (32 GB, macOS 26.6.2, Python 3.13); `[documented]` come from vendor
 or paper figures; `[estimate]` and `[unmeasured]` are open and listed in section 8. Choices and
 their alternatives are recorded in `docs/DECISIONS.md`; `docs/CODEBASE.md` is the map for a
 session that continues the work. Sections 3.21 to 3.23 describe the components round 3 adds
 (signals, people, memory tiers); sections 2.6 to 2.8 describe the privacy rule, the permission
-mode and the data path of one multi-person spoken turn.
+mode and the data path of one multi-person spoken turn. Round 4 adds typed mode (2.6, 3.7.5),
+hot reload (2.1, 3.17), segment splitting (3.22), the muted path (3.4), the connection-trouble
+path (3.11) and the voice's answer rule (3.8.3).
 
 ---
 
@@ -231,6 +234,23 @@ step runs. The close steps cover the microphone, speech in progress, the workers
 the mind, an open conversation with the end tier's drain (up to 120 s), the background tasks,
 speech output and the database.
 
+Hot reload. Ctrl+R in the terminal UI sets `reload_requested`. `ReloadWatch` waits until the
+turn controller is `idle` (the current reply finishes), runs `ReloadPreflight.check` (`uv sync`
+when `pyproject.toml` changed, then `import jarvis.cli` in an isolated interpreter) and ends the
+run on a pass; a failing check shows `Reload cancelled: <error>` as a system line in the
+transcript and the running Jarvis continues. A passing check ends `JarvisApp.run` with exit code
+`RELOAD_CODE` (3). Shutdown then saves a `ReloadState` to `data/run/reload.json` and skips the
+end of the conversation and its end-tier passes. The state holds the conversation id with its
+start and last timestamps, the mind's and the voice's `HandoverState` (summary, carried lines,
+pending lines), the mute state, `PeopleState` (voice tracks, temporary guests, people present),
+the requests of queued and running tasks with their core numbers, and the typed-mode flag. The
+file is written atomically. The same command line starts again through `os.execve`. The new
+process takes the file once and honours it when it is at most `turns.conversation_idle_s` old:
+the orphan close leaves the saved conversation open, `ConversationClock` resumes it, the mind and
+the voice open with their carried history, people, mute, typed mode and core numbers return, the
+saved tasks are submitted again from their original requests and the transcript refills from the
+conversation's stored turns. An unreadable file starts Jarvis as usual.
+
 ### 2.2 The event bus
 
 `EventBus` is in-process and typed. Every event is a frozen pydantic model deriving from `Event`.
@@ -331,6 +351,13 @@ a guest label counts when the person store holds it as that person's name. `reca
 mind's explicit request and reaches every memory. Voice profiles live under `data/jarvis.db`, stay
 on this machine and are deleted by `forget_person`. While the microphone is muted, everything
 heard stays on the machine.
+
+Typed input. A typed line reaches the mind, the voice and the code as `[Typed]: ...`, an input
+marker for the keyboard (`ContextAssembler` renders it for a turn of channel `text`). The writer
+is whoever sits at the keyboard: identity is unverified and a name the writer gives ("It's
+Denis") holds for the conversation. A typed turn recalls shared memories only; `Retriever`
+receives `typed=True` and admits no private memory, whatever the turn's text names. Replies carry
+no marker; a typed reply reads as the same words the voice would say.
 
 ### 2.7 Permission mode
 
@@ -735,6 +762,16 @@ sentence carrying the name (its start is the first word after a sentence mark or
 reopens the utterance with that audio, publishes `NameHeard` and opens the gate; the sentence
 becomes the first turn. While muted, everything heard stays on the machine.
 
+The muted path hears whole sentences. `MutedNameSearch` begins each muted generation on the
+retained audio from `listen.preroll_s` (1.0 s) before the VAD onset, so the first syllable
+reaches Parakeet. A stop records the segment's offset; a start within `listen.muted_pause_s`
+(1.0 s) of that offset continues the same generation, so a pause at a comma keeps one segment
+and the comma rule reads "Hey Jarvis, can you...". A pause of `muted_pause_s` closes the
+segment with `StreamingTranscriber.flush()`, which pads the pending tail with silence to a full
+chunk and queues its partial job. `NameGate` logs one line per match that finds the name: at INFO
+`wake decision: name found, before=<mark> after=<mark> woke=<bool>`, at DEBUG `wake words:
+<words>`.
+
 Reads: microphone, `models/parakeet-tdt-0.6b-v3/`. Writes: bus events. Latency `[measured]`: VAD
 0.12 ms per block; partial 0.20 to 0.41 s compute per 0.5 s chunk; final 0.20 s for 5 s of speech,
 0.39 s for 13.5 s; lexicon matcher 0.58 ms median at 13 entries, budget 5 ms at 200 active entries.
@@ -1082,8 +1119,19 @@ of a proposal that raises is logged the same way (`turns/interjection.py`). Ever
 delivery ends by returning the controller to `idle`.
 
 `submit_text()` writes a `channel="text"` user turn with `end_of_turn_mode="text"`, then runs
-`voice()` as the reply. The assistant turn's channel is the controller's channel (`voice` whenever
-a microphone runs).
+`CommitSequence.text()` as the reply: the same pipeline as `voice()` on one run of the owner
+marked typed (`SpeakerRuns.owner_heard(text, ts, typed=True)`). The assistant turn's channel is
+the controller's channel (`voice` whenever a microphone runs).
+
+Typed mode. `TypedMode` is one shared flag, `on`. `CommitSequence.text()` sets it when a typed
+line arrives and `CommitSequence.voice()` clears it when a spoken turn commits; it is off at
+startup. `SpeechRouter` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
+reads it for every reply: while `on`, the clauses of first lines, asides, answers and task
+results go to the text output and appear as text in the live area where speech appears; otherwise
+they go to Pocket TTS. The voice words everything in both modes. `is_playing()` reports audio at
+the device, so the microphone stays open while a reply is written, and typing works while the
+microphone is muted. The status bar's state word reads `typing` where it reads `speaking` in
+speech mode (`BrainState.typing`, from the typed flag of the playback event).
 
 #### 3.7.7 Half-duplex
 
@@ -1327,6 +1375,12 @@ committed words. A draft that meets a usage pause or a query failure yields no l
 on the bridge lane as the turn's first sound and joins the voice session's history as
 `[Said aloud]` once speech output takes it. A `<|nothing|>` first line leaves the opening unsaid and
 the mind answers as normal.
+
+The voice's answer prompt (`config/prompts/voice.md`) carries one `[Intent]` rule for the mind's
+sentence: word it for speech in one sentence, keeping its facts, names, numbers and its yes or no
+exactly as written. The mind's sentence is the truth of what Jarvis says, and the prompt owns
+this rule; code judges no content of the voice's wording. The voice retries a query that fails or
+returns an empty reply, and every other reply is spoken as worded.
 
 Measured on 2026-11-10 (`research/notes/line_draft.md`, `tools/draft_probe.py`, 20 live drafts per
 variant): the warm spare answers in a median 1.28 s (p90 1.85 s) and covers 0.673 of the logged
@@ -1682,6 +1736,16 @@ it in a `finally` on success, exception, cancellation and `UsagePausedError`; ev
 calls it. `BudgetLedger.allows(*roles)` compares each role's spend today with `budget.daily_usd`; a
 role without a key is allowed. `BudgetLedger.spent_today()` totals every role's spend over `SdkRunLog`'s day, the calendar day in
 `time.timezone`; the budget ledger guards the caps and the UI shows no spend.
+
+Connection trouble. The CLI answers a request to an unreachable API with an ordinary
+`ResultMessage` whose `is_error` is true and whose subtype is `success`. `SdkSession` counts such
+a result as trouble: after yielding its `RunResult`, `ask()` raises `ConnectionTroubleError`
+unless `interrupt()` cut the query, so the voice, the mind and the line drafter take their
+existing trouble path (the connection-trouble line). The live roles (`LIVE_ROLES`: the mind and
+the voice) open with `API_TIMEOUT_MS` and `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to
+`claude.request_timeout_s` (5) in milliseconds and `CLAUDE_CODE_MAX_RETRIES` set to
+`claude.request_retries` (1), so the trouble line follows an unreachable API within about 5 s.
+Every other role runs with the CLI's defaults for these variables.
 
 Tests use `tests/fakes/fake_gateway.py` (`FakeClaudeGateway`) and `tests/fakes/fake_sdk_session.py`
 (`FakeSdkSession`), which replay scripted message lists per role and record prompts.
@@ -2452,6 +2516,14 @@ background task stops (exit code 1). Shutdown is described in 2.1: workers get `
 (120 s), every step wrapped so a failure is logged and the next step runs, and the terminal closes
 with one final line whatever happens.
 
+Cores. `JarvisApp` builds one `CoreNames` (`cores/core_names.py`) and passes it to `WorkerPool`.
+A task takes the lowest free number as "Core N" when it starts and returns it when it ends; the
+name rides on `WorkerEvent.core` and `WorkerTaskRecord.core`, and the brain view, the transcript's
+task lines and the Work page show it. Task ids (`K-...`) stay in the mind's and the voice's
+context, the sleep passes, the logs and the database; the paradigm and the prompts state that a
+core's work is Jarvis's own, spoken in the first person. `CoreNames.snapshot` and `restore` carry
+the numbering through a reload (2.1).
+
 `README.md` serves Denis, other users and their agents: requirements, install, pointing Jarvis at a
 folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`,
 `paths.wiki_sections`, `paths.folder_description`) passed with `--config`, the commands as `--help`
@@ -2942,10 +3014,26 @@ more merge. `assign` matches tracks to people one to one with the Hungarian algo
 (`scipy.optimize.linear_sum_assignment`): the cost of a track and a person is one minus their
 cosine, and each track has its own unknown column priced at one minus `t_lo`.
 
-Labels. `SpeakerLabeller` subscribes to `SpeechSegment`, embeds the segment on a worker thread,
-places it, merges and assigns the tracks, and publishes `SpeakerLabelled` with a `SpeakerLabel`
-carrying the segment's span. A segment on a track with a person labels as that person with the
-band of the track's score. A segment on another unassigned track labels as the track's temporary
+Segment splitting. `SegmentSplitter` (`people/segment_splitter.py`) cuts a segment of
+`people.split_min_s` (3.0) seconds or more into runs of one voice at segment end. Windows of
+`split_window_s` (1.0 s) every `split_hop_s` (0.5 s) are embedded; a window is voiced when
+`split_voiced_share` (0.5) of its 25 ms frames exceed `split_voiced_level` (0.05) times the
+segment's 95th-percentile frame RMS. The voiced windows group by average-linkage clustering that
+joins windows at cosine `split_similarity` (0.3) or more, and a mode filter over
+`split_smooth_windows` (3) windows smooths the group sequence. A change of group puts a change
+point midway between the two windows' centres, and a run under `split_min_run_s` (0.3 s) joins its
+neighbour. Each run is embedded whole (`Run`: start and end seconds, vector); a shorter segment is
+one run. Turns of 3 s or more split reliably, 1.5 to 2 s partly, and 1 s or less join the
+neighbouring run. The cost is about 1.35 s per 15 s segment on a worker thread
+(`research/notes/speaker_split.md`).
+
+Labels. `SpeakerLabeller` subscribes to `SpeechSegment`, splits the segment into runs on a worker
+thread, places each run's embedding, merges and assigns the tracks, and publishes one
+`SpeakerLabelled` per run with a `SpeakerLabel` carrying the run's span; a segment with one run
+keeps its segment id, and a segment with several runs publishes `<segment_id>.<k>` per run.
+`SpeakerRuns` splits the words by label span, so each run is its own labelled line in the
+transcript and its own speech line for the mind and the voice. A run on a track with a person labels as that person with the
+band of the track's score. A run on another unassigned track labels as the track's temporary
 guest, band `unknown`. With the embedder absent, every segment labels as the owner with band
 `assumed`, and Jarvis runs as it does with one person. `Roster` holds the labels of the
 conversation in order of first speech, the last speaker and the change between the two latest

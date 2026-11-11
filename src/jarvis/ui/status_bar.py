@@ -14,6 +14,7 @@ LOOKS = {
     "HOLDING": ("listening", "●", WARM),
     "THINKING": ("thinking", "⠋", BRASS),
     "SPEAKING": ("speaking", "▶", STEEL),
+    "TYPING": ("typing", "▶", STEEL),
     "CLOSING": ("closing", "⠋", BRASS),
 }
 WORKING = "◆ working"
@@ -25,12 +26,12 @@ class StatusBar(Static):
     """The state row of the header, shown on every page.
 
     The left side names the state: `listening` while Denis speaks or pauses, `thinking` while
-    the reply runs without audio, `speaking` while audio plays, `idle` otherwise and `closing`
-    during shutdown. `working` follows the state while a worker task is queued or running. The
-    right side carries the muted indicator, drawn in the faint engraving and the dim bold name
-    of the muted audio ADC, and the `TROUBLE` flag. The glyph of `thinking` and `closing` spins.
-    `show` redraws the bar from the `BrainState` it was built with and changes the widget only
-    when the text changed.
+    the reply runs without audio, `speaking` while audio plays, `typing` while a reply is
+    written, `idle` otherwise and `closing` during shutdown. `working` follows the state while a
+    worker task is queued or running. The right side carries the muted indicator, drawn in the
+    faint engraving and the dim bold name of the muted audio ADC, and the `TROUBLE` flag. The
+    glyph of `thinking` and `closing` spins. `show` redraws the bar from the `BrainState` it was
+    built with and changes the widget only when the text changed.
     """
 
     DEFAULT_CSS = f"""
@@ -53,6 +54,7 @@ class StatusBar(Static):
             muted=state.user_muted,
             hearing=state.speech_active,
             closing=state.closing,
+            typing=state.typing,
         )
         self.word, glyph, style = LOOKS[key]
         if key in ANIMATED:

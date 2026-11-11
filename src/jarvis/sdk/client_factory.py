@@ -13,6 +13,7 @@ DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
 WORKER_ROLE: Role = "worker"
+LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE, "voice")
 
 
 class ClientFactory:
@@ -30,6 +31,12 @@ class ClientFactory:
     `setting_sources=["project"]`, `permission_mode="auto"`, an empty `disallowed_tools` and the
     four mutating built-ins added to `tools`, and an `env` without `CLAUDE_CODE_DISABLE_CLAUDE_MDS`
     so the project's CLAUDE.md files load; every other role keeps the options above.
+
+    The `env` of the live roles (`LIVE_ROLES`: the mind and the voice) carries `API_TIMEOUT_MS`
+    and `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to `ClaudeConfig.request_timeout_s` in
+    milliseconds and `CLAUDE_CODE_MAX_RETRIES` set to `ClaudeConfig.request_retries`; the CLI
+    ends a request to an unreachable API with an error result once the timeouts elapse. Every
+    other role runs with the CLI's defaults for these three variables.
 
     Every session holds its transcript and prompt history in the memory of its CLI process only:
     the CLI runs with `--no-session-persistence`, the flag the TypeScript SDK sends for
@@ -93,6 +100,11 @@ class ClientFactory:
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
         }
+        if role in LIVE_ROLES:
+            timeout_ms = str(round(self._config.request_timeout_s * 1000))
+            env["API_TIMEOUT_MS"] = timeout_ms
+            env["CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS"] = timeout_ms
+            env["CLAUDE_CODE_MAX_RETRIES"] = str(self._config.request_retries)
         if not auto:
             env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
         if self._config.config_dir is not None:

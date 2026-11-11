@@ -15,11 +15,11 @@ def system(name: str, status: str) -> tuple[str, SystemStatus]:
 UP = dict([system("mind", "ready"), system("voice", "ready")])
 
 
-def test_renders_state_presence_and_tasks():
-    line = StatusLine().render(
-        view("answer_speaking"), HUMAN_STATE, [running("K-7", "low")], True, UP
-    )
-    assert line == "▶ SPEAKING | present, screen, typing | tasks: K-7 low running"
+def test_renders_state_presence_and_tasks_by_core_name():
+    task = running("K-7", "low").model_copy(update={"core": "Core 1"})
+    line = StatusLine().render(view("answer_speaking"), HUMAN_STATE, [task], True, UP)
+    assert "K-" not in line
+    assert line == "▶ SPEAKING | present, screen, typing | tasks: Core 1 low running"
 
 
 def test_renders_absence_and_no_tasks():
@@ -56,8 +56,10 @@ def test_the_word_follows_playback_and_the_reply():
     assert phase("idle", False, UP, muted=True) == "MUTED"
     assert phase("idle", False, UP, closing=True) == "CLOSING"
     assert phase("idle", False, {}) == "LISTENING"
+    assert phase("idle", True, UP, typing=True) == "TYPING"
     assert set(LOOK) == {
-        "LOADING", "LISTENING", "HEARING", "HOLDING", "THINKING", "SPEAKING", "MUTED", "CLOSING"
+        "LOADING", "LISTENING", "HEARING", "HOLDING", "THINKING", "SPEAKING", "TYPING", "MUTED",
+        "CLOSING",
     }
 
 

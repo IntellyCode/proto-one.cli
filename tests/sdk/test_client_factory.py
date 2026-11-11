@@ -13,6 +13,7 @@ WIKI = CONFIG.paths.wiki_dir
 PROMPT = CONFIG.paths.config_dir / "prompts" / "role.md"
 RUN = CONFIG.paths.data_dir / "run"
 WORKER_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
+REQUEST_ENV = ["API_TIMEOUT_MS", "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS", "CLAUDE_CODE_MAX_RETRIES"]
 RESPONDER_MCP = ["start_task", "task_status", "cancel_task", "recall_deep"]
 
 
@@ -100,7 +101,7 @@ def test_options_match_the_sdk_topology(role):
         "CLAUDE_CODE_DISABLE_ATTACHMENTS",
         "ENABLE_CLAUDEAI_MCP_SERVERS",
         "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
-    }
+    } | (set(REQUEST_ENV) if role == "responder" else set())
     assert options.env.get("DISABLE_AUTO_COMPACT") == ("1" if role == "responder" else None)
     assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
     assert options.strict_mcp_config is True
@@ -194,6 +195,27 @@ def test_config_dir_sets_claude_config_dir():
         "lessons", "low", system_prompt=PROMPT, cwd=RUN, max_turns=1
     )
     assert options.env["CLAUDE_CONFIG_DIR"] == "data/claude"
+
+
+@pytest.mark.parametrize("role", ["responder", "voice"])
+def test_request_timeout_and_retries_reach_the_live_roles_env(role):
+    claude = CONFIG.claude.model_copy(update={"request_timeout_s": 7.5, "request_retries": 2})
+    options = ClientFactory(claude).options(role, "low", system_prompt=PROMPT, cwd=RUN, max_turns=1)
+    assert options.env["API_TIMEOUT_MS"] == "7500"
+    assert options.env["CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS"] == "7500"
+    assert options.env["CLAUDE_CODE_MAX_RETRIES"] == "2"
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["worker", "escalation", "sleep_agent", "sleep_light", "lessons", "heartbeat", "verifier"]
+    + ["personality", "probe"],
+)
+def test_other_roles_keep_the_cli_request_defaults(role):
+    options = ClientFactory(CONFIG.claude).options(
+        role, "low", system_prompt=PROMPT, cwd=RUN, max_turns=1
+    )
+    assert not set(REQUEST_ENV) & set(options.env)
 
 
 @pytest.mark.parametrize(

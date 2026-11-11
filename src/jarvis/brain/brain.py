@@ -12,6 +12,7 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     FaceSourcePort,
+    HandoverState,
     ListeningPort,
     PeoplePort,
     SystemPhase,
@@ -150,6 +151,15 @@ class Brain:
         self._listening = asyncio.create_task(self.hearing.run())
         self._rendering = asyncio.create_task(self._render_voice_prompt())
         return await self.responder.start()
+
+    def snapshot(self) -> tuple[HandoverState, HandoverState]:
+        """Returns the histories of the responder and the voice."""
+        return self.responder.snapshot(), self.voice.snapshot()
+
+    def restore(self, mind: HandoverState, voice: HandoverState):
+        """Sets the histories of the responder and the voice, before `start`."""
+        self.responder.restore(mind)
+        self.voice.restore(voice)
 
     async def close(self):
         """Closes the voice and the responder.

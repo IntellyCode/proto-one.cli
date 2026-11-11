@@ -32,6 +32,12 @@ that round's plan and its line under Adopted records the round.
    free of stacked acknowledgements ("Yes, Denis, I agree. Denis, you're right."), with each turn
    carrying on from the last. Judged on logged conversations with the new "Mind sentence" and
    "Voice reply" lines.
+6b. **Typed in, typed out.** A turn typed at the keyboard gets its answer as text in the
+   transcript, silent; a spoken turn gets a spoken answer. For a quiet place where Denis would
+   rather type than speak.
+6c. **What makes Jarvis feel alive: a literature review.** A deeper review of research on
+   lifelike conversational agents (presence, timing, expressiveness, initiative, personality,
+   memory in conversation) to find what Jarvis lacks; ends in a ranked list of directions.
 7. **A better expressive TTS engine.** An engine that pronounces expressively by itself, clones a
    voice close to `stuart_bell`, streams fast first audio and fits the RAM ceiling. Decided by a
    listening comparison of Chatterbox, Qwen3-TTS and Kokoro (research/notes/expressive_tts.md);
@@ -50,6 +56,12 @@ that round's plan and its line under Adopted records the round.
 
 ### People
 
+8b. **The memory pass catches misattributions.** A prompt rule for the memory pass
+   (`sleep_ingest.md`): "Like any listening system, Jarvis sometimes mishears words and attributes
+   a line to the wrong person. Read the conversation for corrections of either kind, a person
+   saying a line was theirs or someone correcting a word, and consolidate the memories with the
+   corrected words and speakers." Today a speaker correction fixes only the voiceprint galleries,
+   in the nightly identity pass; the stored turn keeps its first speaker.
 9. **Several voices inside one segment.** An online diarizer (Nemotron 3 or Sortformer in
    mlx-audio), adopted when the recorded speaker corrections show segments holding two voices
    (research/notes/speaker_identity.md section 2).
@@ -77,7 +89,9 @@ that round's plan and its line under Adopted records the round.
     back", "be briefer") reaches the voice at once, since the voice reads only its style (the
     `Voice` section of core.md and the strongest voice traits, revised weekly) while preferences
     reach the mind; and whether style and memory stay two stores, including the fixed count of
-    voice traits the style takes.
+    voice traits the style takes. And whether Claude Code skills have a place beside this memory:
+    procedures written as skill files that workers or the mind load on demand, against keeping
+    every learned procedure in memory.
 13. **Curiosity agenda.** The heartbeat keeps open questions from its findings and conversations,
     pursues the most promising one across the wiki each tick, writes a note, and opens new
     questions; a daily journal holds its reflections.
@@ -96,6 +110,20 @@ that round's plan and its line under Adopted records the round.
     conversation reaches its topic or Denis asks "anything on your mind?", and expires with
     decay. Denis: "amazing".
 
+### Privacy
+
+P1. **Typed turns in memory.** Check how the memory pass treats typed turns; a typed line enters
+    memory only when attributed to a named person.
+P2. **Typed lines and stored turns.** Per-turn recall (`memory/retriever.py` `_candidates`,
+    `with_turns=True`) searches the raw turns of past conversations beside the memories, and the
+    privacy gate checks memories only. This hybrid recall comes from an earlier round's memory
+    design, with no recorded decision behind it. Agreed with Denis: per-turn recall becomes
+    memories only, since a working memory pass quotes what matters; the archive of past turns
+    stays reachable through `recall_deep` when the mind searches deliberately. First measure how
+    often a past turn is the only source of a useful recall.
+P3. **Logs and privacy.** The log file records at DEBUG today, words included; levels and what
+    the muted path writes are revisited here.
+
 ### Interface and platform
 
 20. **Brain view phase 2.** Live detail from new events (worker steps, recalls, clauses, speech
@@ -108,6 +136,9 @@ that round's plan and its line under Adopted records the round.
 
 ### Agency
 
+22a. **Workers in other folders.** A config list of folders Jarvis may work in beside the wiki;
+   `start_task` takes a directory from that list, and read confinement and auto-mode writing apply
+   to it. Today every worker runs in the wiki folder only (`workers/task_worker.py:65,68`).
 23. **Initiative and joining talk.** Jarvis takes part when the room talks among itself, and once
     the camera returns asks, notices what is going on and acts on its own in the day. Denis: not
     yet; the main risk is bombarding him with questions, so any design starts from strict
@@ -171,7 +202,7 @@ that round's plan and its line under Adopted records the round.
   schedule, responder framing, clause splitter, voice choice, single-line partials, wiki gists,
   evolving personality, brain-view interface (soc_die), README for a second user, commands that
   run without the wiki.
-- Round 3 (docs/PLAN_ROUND3.md): the first line at the first pause, end of turn without word
+- Round 3 (docs/PLAN_ROUND3.md at commit 8580c10): the first line at the first pause, end of turn without word
   cues, tolerant config loading, several people in the room (voice identity, introductions,
   per-person memory and aliases, addressee, speaker corrections, the owner learned by name),
   addressed or mentioned, memory tiers for the mind, auto-mode workers, narration tempo, the UI

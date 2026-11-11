@@ -25,6 +25,7 @@ from jarvis.contracts import (
     StopRequested,
     TurnState,
     TurnView,
+    TypedMode,
     UserTextSubmitted,
     VadFrame,
     WorkerEvent,
@@ -60,7 +61,8 @@ class TurnController:
     decides each pause, the commit sequence answers committed and typed turns, the interruption
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
     speech, retried on every idle tick. `runs` reads the speakers of the utterance for the
-    tracker and the commit sequence. The pause recorder's resume window is the policy's. A
+    tracker and the commit sequence. `typed` is the typed-mode flag the commit sequence sets.
+    The pause recorder's resume window is the policy's. A
     speech start
     while nothing plays in a speaking state,
     as while the mind thinks, waits for the backchannel guard: a backchannel leaves the turn with
@@ -78,6 +80,7 @@ class TurnController:
         bus: EventBus,
         speech_in: SpeechInputPort | None,
         speech_out: SpeechOutputPort,
+        typed: TypedMode,
         runs: SpeakerRuns,
         faces: FaceSourcePort | None,
         responder: ResponderPort,
@@ -119,6 +122,7 @@ class TurnController:
             speech_in,
             runs,
             speech_out,
+            typed,
             responder,
             now,
         )

@@ -151,6 +151,18 @@ async def test_the_state_follows_the_reply_and_the_audio():
         assert bar(app).startswith("○ idle")
 
 
+async def test_a_written_reply_reads_typing_where_audio_reads_speaking():
+    async with running() as (bus, app, pilot, _):
+        bus.publish(TurnStateChanged(ts=TS, old="idle", new="answer_speaking"))
+        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-1", typed=True))
+        await settle(pilot)
+        assert "typing" in bar(app) and "speaking" not in bar(app)
+        bus.publish(PlaybackChanged(ts=TS, playing=False, utterance_id=None, typed=True))
+        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-2"))
+        await settle(pilot)
+        assert "speaking" in bar(app) and "typing" not in bar(app)
+
+
 async def test_the_owner_speaking_or_pausing_reads_listening_and_never_hearing():
     async with running() as (bus, app, pilot, _):
         for new in ("user_speaking", "user_paused", "user_thinking"):

@@ -1,0 +1,43 @@
+from collections.abc import AsyncIterator
+
+from jarvis.contracts import (
+    PlaybackCut,
+    SpeechOutputPort,
+    SpokenClause,
+    SpokenResult,
+    TypedMode,
+)
+
+
+class SpeechRouter:
+    """Sends each reply to speech or to text; implements `SpeechOutputPort`.
+
+    `say()` hands the clauses to `text` while `mode.on` and to `speech` otherwise. `stop()` stops
+    both outputs. `is_playing()` reports audio at the device, so the microphone stays open while
+    a reply is written; `current_clause_text()` reads whichever output has a clause in progress.
+    """
+
+    def __init__(self, speech: SpeechOutputPort, text: SpeechOutputPort, mode: TypedMode):
+        self._speech = speech
+        self._text = text
+        self._mode = mode
+
+    async def say(
+        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
+    ) -> SpokenResult:
+        """Speaks or writes the clauses of one reply, by the current mode."""
+        output = self._text if self._mode.on else self._speech
+        return await output.say(clauses, utterance_id)
+
+    def stop(self) -> PlaybackCut | None:
+        """Stops both outputs and returns the cut of the one that was playing, or None."""
+        cuts = [self._speech.stop(), self._text.stop()]
+        return next((cut for cut in cuts if cut is not None), None)
+
+    def is_playing(self) -> bool:
+        """Returns whether audio is playing."""
+        return self._speech.is_playing()
+
+    def current_clause_text(self) -> str | None:
+        """Returns the clause in progress of either output, or None between clauses."""
+        return self._speech.current_clause_text() or self._text.current_clause_text()

@@ -1,12 +1,13 @@
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Person, SpeakerEmbedderPort, SpeakerLabel, TurnRecord
+from jarvis.contracts import PeopleState, Person, SpeakerEmbedderPort, SpeakerLabel, TurnRecord
 from jarvis.memory import MemoryStore
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.people.enrolment import Enrolment
 from jarvis.people.guest_retention import GuestRetention
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.roster import Roster
+from jarvis.people.segment_splitter import SegmentSplitter
 from jarvis.people.speaker_corrector import SpeakerCorrector
 from jarvis.people.speaker_labeller import SpeakerLabeller
 from jarvis.people.track_assigner import TrackAssigner
@@ -17,7 +18,8 @@ class People:
     """Who is speaking and who is present. Implements `PeoplePort`.
 
     `SpeakerLabeller` labels every speech segment from the voice gallery, the conversation's
-    tracks and the temporary guests of `Enrolment`, and the roster holds the labels. With
+    tracks and the temporary guests of `Enrolment`, and the roster holds the labels; a segment
+    with several voices gets one label per run, cut by `SegmentSplitter`. With
     `embedder` absent, every segment labels as the owner with band `assumed`. `retention` is the
     `GuestRetention` the nightly consolidation runs, and `gallery` the `VoiceGallery` that
     `IdentityPass` teaches from the corrections `correct_speaker` records.
@@ -33,14 +35,16 @@ class People:
     ):
         self.gallery = VoiceGallery(store.voices, store.kv, config.people)
         tracks = TrackAssigner()
+        self._tracks = tracks
         self._roster = Roster()
         self._enrolment = Enrolment(store.persons, self.gallery, tracks, owner, config.people)
         self.retention = GuestRetention(store.persons, self.gallery, config.people)
         self._corrector = SpeakerCorrector(
             SpeakerCorrectionStore(store.database), self._roster, self._enrolment
         )
+        splitter = None if embedder is None else SegmentSplitter(embedder, config.people)
         self._labeller = SpeakerLabeller(
-            bus, embedder, store.persons, self.gallery, tracks, self._roster, self._enrolment
+            bus, splitter, store.persons, self.gallery, tracks, self._roster, self._enrolment
         )
 
     @property
@@ -55,6 +59,21 @@ class People:
     async def run(self):
         """Labels speech segments until cancelled."""
         await self._labeller.run()
+
+    def snapshot(self) -> PeopleState:
+        """Returns the conversation's voice tracks, temporary guests and people present."""
+        return PeopleState(
+            tracks=self._tracks.snapshot(),
+            current=self._tracks.current,
+            guests=self._enrolment.guests,
+            present=self.roster,
+        )
+
+    def restore(self, state: PeopleState):
+        """Sets the conversation's voice tracks, temporary guests and people present."""
+        self._tracks.restore(state.tracks, state.current)
+        self._enrolment.restore(state.guests)
+        self._roster.restore(state.present)
 
     async def introduce(self, label: str, name: str) -> Person:
         """Gives the voice labelled `label` the name `name` and keeps it as a permanent guest.

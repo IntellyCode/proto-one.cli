@@ -558,6 +558,19 @@ async def test_a_private_memory_enters_for_its_subject_present_with_a_known_band
     assert await recalled(retriever, {"P-L": "tentative", "P-G": "assumed"}, "tea") == set()
 
 
+async def test_a_typed_turn_admits_no_private_memory_even_when_it_names_the_subject(
+    retriever: Retriever, repository: MemoryRepository, persons: PersonStore
+):
+    varga, _ = await private_tea(repository, persons)
+    text = "It's Varga Moreau, what do I drink"
+    known = {"P-L": "known"}
+    assert await recalled(retriever, known, text) == {varga}
+    typed = await retriever.recall(
+        "green tea", None, 8, 900, present=known, turn_text=text, typed=True
+    )
+    assert typed == []
+
+
 async def test_a_partial_name_names_its_subject_only_as_a_stored_name(
     retriever: Retriever, repository: MemoryRepository, persons: PersonStore
 ):

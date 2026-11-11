@@ -20,6 +20,7 @@ from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import (
     AnswerUnit,
     ConversationEnded,
+    HandoverState,
     HumourType,
     MindEvent,
     SignalLine,
@@ -223,6 +224,19 @@ class Responder:
                 await rotation
         finally:
             await self._handover.close()
+
+    def snapshot(self) -> HandoverState:
+        """Returns the summary, the lines and the catch-up lines of the open conversation."""
+        return HandoverState(
+            summary=self._handover.summary,
+            lines=list(self._handover.lines),
+            pending=list(self._catch_up),
+        )
+
+    def restore(self, state: HandoverState):
+        """Sets the summary, the lines and the catch-up lines from `state`, before `start`."""
+        self._handover.restore(state.summary, state.lines)
+        self._catch_up = list(state.pending)
 
     def prepare(self, conversation_id: str, text: str):
         """Starts assembling the context of the voice turn being committed, from `text`."""

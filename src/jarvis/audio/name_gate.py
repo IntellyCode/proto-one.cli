@@ -1,3 +1,5 @@
+from loguru import logger
+
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.name_hit import NameHit
@@ -24,7 +26,9 @@ class NameGate:
     comma directly precedes it, or it forms a whole sentence with its own sentence mark. Its
     sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
-    `wake_preroll_ms` earlier.
+    `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
+    punctuation before and after it, the deciding pass and the decision, and one DEBUG line with
+    the words.
     """
 
     def __init__(self, config: ListenConfig, lexicon: LexiconMatcher):
@@ -35,20 +39,27 @@ class NameGate:
         self._preroll_s = config.wake_preroll_ms / 1000.0
         self._back_s = config.wake_back_s
 
-    def match(self, tokens: list[Token]) -> NameHit | None:
-        """Returns the first name hit in `tokens`, or None when the name is absent."""
+    def match(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
+        """Returns the first name hit in `tokens`, or None when the name is absent.
+
+        `source` names the pass that produced the tokens, `streaming` or `batch`, in the log.
+        """
         spans = _spans(tokens)
         words = [Word(text=text, start_ts=start, end_ts=end) for text, start, end, _ in spans]
         corrected, corrections = self._lexicon.correct_words(words)
         if self._name not in PhoneticKey.windows(corrected, WINDOW):
             return None
-        for start, size in self._windows(spans, corrections):
+        windows = self._windows(spans, corrections)
+        for start, size in windows:
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
                 continue
             if not _vocative(spans, start, size):
                 continue
+            _log_decision(source, spans, start, size, woke=True)
             return self._hit(spans, start, window)
+        if windows:
+            _log_decision(source, spans, *windows[0], woke=False)
         return None
 
     def _windows(self, spans: list[Span], corrections: list[Correction]) -> list[NameWindow]:
@@ -89,9 +100,25 @@ class NameGate:
         return sentence_start_ts
 
 
-def _vocative(spans: list[Span], start: int, size: int) -> bool:
+def _marks(spans: list[Span], start: int, size: int) -> tuple[str, str]:
     before = spans[start - 1][0][-1:] if start else "."
-    after = spans[start + size - 1][0][-1:]
+    return before, spans[start + size - 1][0][-1:]
+
+
+def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: bool):
+    before, after = _marks(spans, start, size)
+    logger.info(
+        "wake decision ({}): name found, before={!r} after={!r} woke={}",
+        source,
+        before,
+        after,
+        woke,
+    )
+    logger.debug("wake words ({}): {}", source, " ".join(span[0] for span in spans))
+
+
+def _vocative(spans: list[Span], start: int, size: int) -> bool:
+    before, after = _marks(spans, start, size)
     if "," in (before, after):
         return True
     return before in SENTENCE_MARKS and after in SENTENCE_MARKS

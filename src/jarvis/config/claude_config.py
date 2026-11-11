@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from jarvis.config.paths_config import AbsolutePath
 from jarvis.contracts.literals import ModelAlias, PermissionMode, Role
@@ -10,9 +10,12 @@ class ClaudeConfig(BaseModel):
     An unset `config_dir` uses the CLI's default login. A relative `config_dir` resolves against
     the process working directory. `permissions` is `safe` (every session read-only), the
     default, or `auto` (worker sessions open with project settings, auto permission mode and
-    write tools).
+    write tools). `request_timeout_s` is the time the CLI waits for the API before it gives up and
+    `request_retries` the number of retries it makes; both apply to the mind and voice sessions.
     """
 
     config_dir: AbsolutePath | None
     permissions: PermissionMode = "safe"
+    request_timeout_s: float = Field(gt=0)
+    request_retries: int = Field(ge=0)
     roles: dict[Role, ModelAlias]

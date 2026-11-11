@@ -5,7 +5,7 @@ from jarvis.contracts.literals import Effort, TaskKind, TaskStatus
 
 
 class WorkerEvent(Event):
-    """A status change of a background task; `summary` is one line."""
+    """A status change of a background task; `summary` is one line, `core` the display name."""
 
     task_id: str
     conversation_id: str | None
@@ -20,3 +20,4 @@ class WorkerEvent(Event):
     priority: Literal[1, 2, 3]
     cost_usd: float | None
     error: str | None
+    core: str | None = None

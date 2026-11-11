@@ -56,6 +56,27 @@ class ConversationClock:
         self._last_ts = max(self._last_ts, now)
         return self._conversation_id
 
+    @property
+    def started_ts(self) -> float:
+        """The start time of the open conversation."""
+        return self._started_ts
+
+    @property
+    def last_ts(self) -> float:
+        """The time of the open conversation's last touch."""
+        return self._last_ts
+
+    def resume(self, conversation_id: str, started_ts: float, last_ts: float):
+        """Continues the stored conversation `conversation_id` and publishes `ConversationStarted`.
+
+        The idle wait counts from `last_ts`.
+        """
+        self._conversation_id = conversation_id
+        self._started_ts = started_ts
+        self._last_ts = last_ts
+        self._open.set()
+        self._bus.publish(ConversationStarted(ts=self._now(), conversation_id=conversation_id))
+
     async def run(self):
         """Ends each conversation once `conversation_idle_s` has passed since its last touch."""
         while True:

@@ -93,8 +93,8 @@ SPEAKING = frozenset({"answer_speaking", "interjecting"})
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
-    "esc map ↔ input · ←/→ views · ctrl+t transcript · ctrl+b brain · ctrl+w work · "
-    "ctrl+d quit"
+    "esc map ↔ input · ←/→ views · ctrl+t/b/w transcript/brain/work · "
+    "ctrl+r reload · ctrl+d quit"
 )
 MUTE_KEY = " · esc m mute"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
@@ -118,7 +118,8 @@ class JarvisTui(App[None]):
     in grey and then with its enclosure; once the mind and the voice report, the header and the
     input line appear, the blocks light up together and the input line opens and takes focus.
     A non-empty line publishes `UserTextSubmitted`, an empty line `StopRequested(source="key")`,
-    and the transcript pane records the line as typed. Ctrl-D or Ctrl-C sets `quit_requested`;
+    and the transcript pane records the line as typed. Ctrl-R sets `reload_requested`, and
+    `show_system` records a system line in the transcript. Ctrl-D or Ctrl-C sets `quit_requested`;
     `show_closing` then shows the brain view while each system that closes darkens its block,
     and `fade` dims the whole screen into the background.
 
@@ -172,6 +173,7 @@ class JarvisTui(App[None]):
         Binding("ctrl+w", "view('work')", show=False, priority=True),
         Binding("ctrl+d", "quit", show=False, priority=True),
         Binding("ctrl+c", "quit", show=False, priority=True),
+        Binding("ctrl+r", "reload", show=False, priority=True),
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
@@ -191,6 +193,7 @@ class JarvisTui(App[None]):
         self.console._color_system = COLOR_SYSTEMS[color_system]
         self.terminal: TextIO = sys.__stderr__
         self.quit_requested = asyncio.Event()
+        self.reload_requested = asyncio.Event()
         self.state = BrainState()
         self.state.systems = dict(sources.systems())
         self.state.reported_at = {
@@ -250,6 +253,21 @@ class JarvisTui(App[None]):
     async def action_quit(self):
         """Sets `quit_requested`; the app runs on until its owner exits it."""
         self.quit_requested.set()
+
+    async def action_reload(self):
+        """Sets `reload_requested`; the app's owner decides when the reload runs."""
+        self.reload_requested.set()
+
+    def show_system(self, text: str):
+        """Records `text` as a system line in the transcript and opens the transcript view."""
+        self.transcript.add(text, dim=True)
+        self.show_view("transcript")
+
+    def show_history(self, records: list[TurnRecord]):
+        """Records the earlier turns of the conversation in the transcript, oldest first."""
+        for record in records:
+            words = self._marked(record) if record.channel == "voice" else record.text
+            self.transcript.add_turn(self._printer.speaker(record), words)
 
     def show_closing(self):
         """Shows the brain view in its closing state; the input line closes."""

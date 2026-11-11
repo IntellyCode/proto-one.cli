@@ -6,15 +6,22 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import PlaybackChanged, PlaybackCut, SpokenClause, SpokenResult
+from jarvis.contracts import (
+    ClauseStarted,
+    PlaybackChanged,
+    PlaybackCut,
+    SpokenClause,
+    SpokenResult,
+)
 
 
 class TextSpeechOutput:
-    """The speech output port for text mode: each clause is written as it arrives.
+    """The speech output port for text: each clause is written as it arrives.
 
-    `say()` writes the clauses of one turn as they arrive. `stop()` ends writing after the clause
-    last written; a written clause counts as fully played. A reply publishes `PlaybackChanged`
-    playing when its first clause is written and idle when `say()` ends.
+    `say()` writes the clauses of one turn as they arrive and publishes a `ClauseStarted` for
+    each. `stop()` ends writing after the clause last written; a written clause counts as fully
+    played. A reply publishes `PlaybackChanged` with `typed` set, playing when its first clause
+    is written and idle when `say()` ends.
     """
 
     def __init__(self, write: Callable[[str], None], config: TtsConfig, bus: EventBus):
@@ -105,13 +112,24 @@ class TextSpeechOutput:
             if not written:
                 self._publish(True, utterance_id)
             self._write(clause)
+            self._bus.publish(
+                ClauseStarted(
+                    ts=time.time(),
+                    utterance_id=utterance_id,
+                    clause_id=f"{utterance_id}-{len(written)}",
+                    text=clause,
+                    seconds=None,
+                )
+            )
             written.append(clause)
             self._last = utterance_id
 
     def _publish(self, playing: bool, utterance_id: str):
         logger.info("Playback {} for utterance {}", "playing" if playing else "idle", utterance_id)
         self._bus.publish(
-            PlaybackChanged(ts=time.time(), playing=playing, utterance_id=utterance_id)
+            PlaybackChanged(
+                ts=time.time(), playing=playing, utterance_id=utterance_id, typed=True
+            )
         )
 
 

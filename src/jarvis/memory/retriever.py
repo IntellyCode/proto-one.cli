@@ -75,7 +75,8 @@ class Retriever:
     when its subject is present with identity band `known`, or when the turn's text names its
     subject. The text names a person when a run of its words equals one of
     `PersonStore.names(subject_id)` word for word, each word compared by its letters and digits,
-    accents removed and lower-cased.
+    accents removed and lower-cased. A typed turn (`typed=True`) has no verified speaker and
+    admits shared memories only.
     """
 
     def __init__(
@@ -205,6 +206,7 @@ class Retriever:
         present: dict[str, IdentityBand],
         turn_text: str,
         exclude: Set[str] = frozenset(),
+        typed: bool = False,
     ) -> list[RecalledItem]:
         """Returns the best active memories and turns of other conversations for `query`.
 
@@ -221,6 +223,7 @@ class Retriever:
             present: The identity band of each person present, by person id.
             turn_text: The words of the turn the recall serves.
             exclude: The memory ids the prompt already holds.
+            typed: Whether the turn was typed.
 
         Returns:
             The recalled items, highest score first.
@@ -230,7 +233,8 @@ class Retriever:
             for hit in await self._candidates(query, exclude_conversation, None, None, deep=False)
             if hit.item.ref not in exclude
         ]
-        ranked = await self._ranked(await self._admitted(hits, present, turn_text), deep=False)
+        admitted = await self._admitted(hits, present, turn_text, typed)
+        ranked = await self._ranked(admitted, deep=False)
         items = []
         chars = 0
         for item in ranked[:k]:
@@ -249,6 +253,7 @@ class Retriever:
         present: dict[str, IdentityBand],
         turn_text: str,
         exclude: Set[str] = frozenset(),
+        typed: bool = False,
     ) -> list[RecalledItem]:
         """Returns at most `k` gists of what Jarvis read that bear on `query`.
 
@@ -265,6 +270,7 @@ class Retriever:
             present: The identity band of each person present, by person id.
             turn_text: The words of the turn the recall serves.
             exclude: The memory ids the prompt already holds.
+            typed: Whether the turn was typed.
 
         Returns:
             The gists, highest score first, each with `score` as above.
@@ -274,6 +280,7 @@ class Retriever:
             await self.search(query, with_bm25=True, kinds=["gist"], limit=GIST_CANDIDATES),
             present,
             turn_text,
+            typed,
         )
         now = time.time()
         scored = []
@@ -380,12 +387,16 @@ class Retriever:
         )
 
     async def _admitted(
-        self, hits: list[SearchHit], present: dict[str, IdentityBand], turn_text: str
+        self,
+        hits: list[SearchHit],
+        present: dict[str, IdentityBand],
+        turn_text: str,
+        typed: bool,
     ) -> list[SearchHit]:
         subjects = {
             hit.memory.subject_id
             for hit in hits
-            if hit.memory is not None and hit.memory.visibility == "private"
+            if hit.memory is not None and hit.memory.visibility == "private" and not typed
         }
         admitted = set()
         for subject in subjects - {None}:

@@ -63,6 +63,24 @@ async def test_ends_conversation_idle_s_after_the_last_touch(rig):
     assert await clock.touch(time.now()) != conversation_id
 
 
+async def test_resume_continues_the_stored_conversation_and_ends_it_idle_s_after_its_last_touch(
+    rig,
+):
+    clock, time, store, turns, events = rig
+    last = time.now() - 100
+    clock.resume("C-kept", last - 50, last)
+    await settle()
+    assert (clock.conversation_id, clock.started_ts, clock.last_ts) == ("C-kept", last - 50, last)
+    assert [(type(e), e.conversation_id) for e in events] == [(ConversationStarted, "C-kept")]
+    assert store.opened == []
+    assert await clock.touch(time.now()) == "C-kept"
+    await time.advance(599)
+    assert clock.conversation_id == "C-kept"
+    await time.advance(2)
+    assert [type(e) for e in events] == [ConversationStarted, ConversationEnded]
+    assert clock.conversation_id is None
+
+
 async def test_end_between_conversations_does_nothing(rig):
     clock, _, store, _, events = rig
     await clock.end()

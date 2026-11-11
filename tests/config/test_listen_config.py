@@ -14,6 +14,7 @@ def test_the_section_holds_the_design_values():
     assert (listen.name, listen.name_confidence) == ("Jarvis", 0.5)
     assert listen.sentence_gap_ms == 400
     assert (listen.wake_preroll_ms, listen.wake_window_s, listen.wake_back_s) == (300, 20.0, 10.0)
+    assert (listen.preroll_s, listen.muted_pause_s) == (0.5, 1.0)
 
 
 def test_every_field_is_required():
@@ -25,4 +26,5 @@ def test_every_field_is_required():
             wake_preroll_ms=300,
             wake_window_s=20.0,
             wake_back_s=10.0,
+            preroll_s=1.0,
         )

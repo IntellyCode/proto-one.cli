@@ -15,6 +15,7 @@ LOOK = {
     "HOLDING": ("◐", f"dim {WARM}"),
     "THINKING": ("⠋", BRASS),
     "SPEAKING": ("▶", STEEL),
+    "TYPING": ("▶", STEEL),
     "MUTED": ("○", INK_DIM),
     "CLOSING": ("⠋", BRASS),
 }
@@ -28,11 +29,13 @@ def phase(
     muted: bool = False,
     hearing: bool = False,
     closing: bool = False,
+    typing: bool = False,
 ) -> str:
     """Returns the status word: one of the keys of `LOOK`.
 
     CLOSING holds while a system closes or `closing` is set, LOADING while the mind or the
-    voice has not reported, then SPEAKING while `playing`, THINKING while the reply runs without
+    voice has not reported, then SPEAKING while `playing` (TYPING when `typing` marks the reply
+    as text), THINKING while the reply runs without
     audio, MUTED, HEARING while Denis speaks (`turn_state` user_speaking or `hearing`), HOLDING
     during his pauses and LISTENING otherwise.
     """
@@ -41,7 +44,7 @@ def phase(
     if loading(systems):
         return "LOADING"
     if playing:
-        return "SPEAKING"
+        return "TYPING" if typing else "SPEAKING"
     if turn_state in REPLYING:
         return "THINKING"
     if muted:
@@ -90,7 +93,9 @@ class StatusLine:
         Returns:
             The parts joined by ` | `.
         """
-        tasks = ", ".join(f"{task.task_id} {task.effort} {task.status}" for task in running)
+        tasks = ", ".join(
+            f"{task.core} {task.effort} {task.status}" for task in running
+        )
         presence = [] if human is None else [_presence(human)]
         return " | ".join([_state(view, playing, systems), *presence, f"tasks: {tasks or 'none'}"])
 

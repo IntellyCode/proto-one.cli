@@ -48,6 +48,22 @@ async def test_close_orphans_ends_open_conversations_at_their_last_turn(
     assert await store.close_orphans(9_500.0) == []
 
 
+async def test_close_orphans_leaves_the_kept_conversation_open(database: Database):
+    store = ConversationStore(database)
+    await store.open("C-kept", 1_000.0)
+    await store.open("C-other", 2_000.0)
+    assert await store.close_orphans(9_000.0, keep="C-kept") == ["C-other"]
+    rows = await database.run(
+        lambda connection: connection.execute(
+            "SELECT conversation_id, ended_ts FROM conversations ORDER BY started_ts"
+        ).fetchall()
+    )
+    assert [(row["conversation_id"], row["ended_ts"]) for row in rows] == [
+        ("C-kept", None),
+        ("C-other", 9_000.0),
+    ]
+
+
 async def test_lifecycle_and_previous(database: Database):
     store = ConversationStore(database)
     await store.open("C-1", 1_000.0)

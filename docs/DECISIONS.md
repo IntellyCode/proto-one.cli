@@ -1375,7 +1375,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Date:** 2026-11-10
 
-**Decision:** Which tool measures time-stretch quality and cost for measurement E9 of `docs/PLAN_ROUND3.md`.
+**Decision:** Which tool measures time-stretch quality and cost for measurement E9 of `docs/PLAN_ROUND3.md at commit 8580c10`.
 
 **Chosen option:** The Homebrew `rubberband` command-line tool, version 4.0.0 (`rubberband --version`), installed at `/opt/homebrew/bin/rubberband`, runs the R2 (`--fast`) and R3 (`--fine`) engines on 24 kHz mono WAV clauses at factors 0.85, 0.92, 1.08 and 1.15. `tools/delivery_samples.py` calls it as a subprocess on files in the session scratchpad. The tool serves measurement only; the Jarvis source tree, `pyproject.toml` and `uv.lock` carry no dependency on it. Denis approved the run on 2026-11-10. The adoption of a stretch engine in `PocketTtsEngine` follows the E9 numbers and is a separate decision.
 
@@ -1391,7 +1391,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Chosen option:** `sherpa-onnx` 2.0.1 (with `sherpa-onnx-core` 2.0.1, cp313 macOS arm64 wheel, Apache-2.0 as published on PyPI), added through `uv add`. The model is `3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` (29,596,978 bytes, 512-value embedding), downloaded from `https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` into `models/` by `jarvis fetch-models speaker`. The release page states "Each model has its own license"; the 3D-Speaker repository (`modelscope/3D-Speaker`) publishes its code under Apache-2.0 and states no separate weight licence. `src/jarvis/people/speaker_embedder.py` wraps the extractor. Denis approved the install and download on 2026-11-10.
 
-**Reason:** `research/notes/speaker_identity.md` recommendation and measurement E3 of `docs/PLAN_ROUND3.md`; numbers in `research/notes/speaker_embedder_e3.md`.
+**Reason:** `research/notes/speaker_identity.md` recommendation and measurement E3 of `docs/PLAN_ROUND3.md at commit 8580c10`; numbers in `research/notes/speaker_embedder_e3.md`.
 
 **Status:** pending Denis's review
 
@@ -1548,5 +1548,77 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 **Chosen option:** The Pocket TTS voice `stuart_bell` speaks every clause as synthesised. The delivery tags, the `Delivery` record, `SpokenClause.delivery` and the delivery step of `ReplyReader` leave, and `speech.delivery` retires. A better expressive engine waits in `docs/BACKLOG.md`.
 
 **Basis:** Measurements E8 and E9 (`research/notes/expressive_tts.md`, `research/notes/delivery_samples.md`, `tools/delivery_samples.py`): temperature, `frames_after_eos`, spliced pauses and punctuation shaping gave no audible difference, and time-stretch (D-063) sounded artificial. Denis's resolution F5 on 2026-11-10.
+
+**Status:** decided by Denis
+
+## D-078 The voice keeps the mind's meaning through a prompt rule
+
+**Date:** 2026-11-11
+
+**Decision:** Who guards the meaning of the voice's wording of the mind's sentence.
+
+**Chosen option:** The voice prompt (`config/prompts/voice.md`) carries one rule in its answer section: the mind's sentence is the truth of what Jarvis says, and the voice keeps its facts, names, numbers and its yes or no exactly as written. `Voice` judges no content: the check of numbers, capitalised names and negations (`_missing`) and its re-ask leave. The retry that remains fires when a query fails or returns an empty reply, and a worded reply is spoken as it arrives. The rule's wording enters the reviewed list of `tests/personality/test_prompt_phrasing.py`.
+
+**Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 1); the logged case, where "I've noted it" was spoken as "I haven't noted it, so it's not saved"; the check read "I'll" as a name and dropped real sentences; an API check of the logged cases through real Haiku with the real voice prompt.
+
+**Status:** decided by Denis
+
+## D-079 Timeout and retries for the live roles
+
+**Date:** 2026-11-11
+
+**Decision:** How fast Jarvis reports that Claude is unreachable.
+
+**Chosen option:** `claude.request_timeout_s` (5) and `claude.request_retries` (1) reach the CLI of the mind and the voice sessions as `API_TIMEOUT_MS`, `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` and `CLAUDE_CODE_MAX_RETRIES` (`LIVE_ROLES` in `sdk/client_factory.py`). Every other role, workers, sleep passes and heartbeat included, runs with the CLI's defaults. In `sdk/sdk_session.py` a result with `is_error` and subtype `success` raises `ConnectionTroubleError` after its `RunResult`, unless `interrupt()` cut the query, so the voice, the mind and the drafter take their existing trouble path and the connection-trouble line follows within about 5 s.
+
+**Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 3); `research/notes/network_silence.md`: with Wi-Fi up and no internet the CLI retried for about 30 s per request and returned an error result that Jarvis read as an empty reply.
+
+**Status:** decided by Denis
+
+## D-080 Typed input: identity and typed mode
+
+**Date:** 2026-11-11
+
+**Decision:** How a typed line enters the conversation and how Jarvis answers it.
+
+**Chosen option:** A typed line reaches the mind, the voice and the code as `[Typed]: ...`, an input marker. Identity is unverified: a name the writer gives holds for the conversation, and private memories stay locked for typed turns through `typed=True` in `Retriever`. Replies carry no marker. `TypedMode`, one shared flag, turns on when a typed line arrives and off when a spoken turn commits; it is off at startup. `SpeechRouter` sends every reply (first lines, asides, answers, task results) to the text output while it is on and to Pocket TTS otherwise; the pipeline and the voice's wording are the same in both modes. Typing works while the microphone is muted, and the status bar reads `typing` where it reads `speaking`.
+
+**Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 5); tests of a typed turn answered as text with no playback, a spoken turn after it spoken, and private memories absent from a typed turn's context.
+
+**Status:** decided by Denis
+
+## D-081 Hot reload keeps the conversation
+
+**Date:** 2026-11-11
+
+**Decision:** What Ctrl+R does.
+
+**Chosen option:** Ctrl+R reloads Jarvis as a fresh process in the same terminal with the conversation continuing. `ReloadWatch` waits for the current reply to finish; `ReloadPreflight` checks that the new code imports (`uv sync` first when `pyproject.toml` changed) and a failure shows its error as a system line while the running Jarvis continues. A pass saves a `ReloadState` to `data/run/reload.json`: the conversation id and timestamps, the mind's and the voice's `HandoverState`, the mute state, `PeopleState` with the temporary guests and their voiceprints, the typed-mode flag, the core numbers and the requests of queued and running tasks. Shutdown skips the end of the conversation and its passes, and `os.execv` starts the same command line. The new process takes the file once, resumes the conversation, restores the state, and submits the saved tasks again from their original requests. Every other start stays as before. The mind's own "reload yourself" tool and a supervisor process stay out of scope.
+
+**Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 6); `research/notes/hot_reload.md`; tests of the save and restore of each piece of state, no `ConversationEnded` on reload and a broken import keeping the old Jarvis running.
+
+**Status:** decided by Denis
+
+## D-082 Core names are display names
+
+**Date:** 2026-11-11
+
+**Decision:** What names a running task.
+
+**Chosen option:** `CoreNames` numbers running tasks "Core 1", "Core 2", ...: a task takes the lowest free number when it starts and returns it when it ends. The name appears in the brain view, the transcript's task lines and the Work page, carried by `WorkerEvent.core` and `WorkerTaskRecord.core`. The mind and the voice keep the task ids (`K-...`) in their context, so a task is addressed by its id in tools such as `cancel_task` and `task_status`; the paradigm and the prompts state that a core's work is Jarvis's own and speak of it in the first person. Task ids stay in the logs and the database.
+
+**Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 7, with the names shown in the UI only); tests of lowest-free numbering with reuse after a task ends and of the UI lines without `K-` ids.
+
+**Status:** decided by Denis
+
+## D-083 The memory pass keeps task ids
+
+**Date:** 2026-11-11
+
+**Decision:** Which task identifier the sleep ingest and the lessons capture read.
+
+**Chosen option:** The transcripts of the memory pass and the lessons capture keep task ids (`K-...`) in the delivered-answer lines, the `[Task]` lines and the task table, as `config/prompts/sleep_ingest.md` and `config/prompts/lessons_capture.md` describe them. Core numbers are reused across tasks, so an id identifies one task for the whole record.
+
+**Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 7); core numbers repeat once a task ends and task ids are unique.
 
 **Status:** decided by Denis

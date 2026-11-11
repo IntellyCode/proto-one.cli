@@ -2,12 +2,14 @@
 
 import argparse
 import asyncio
+import os
 import sys
 from pathlib import Path
 
 from loguru import logger
 
 from jarvis.app import JarvisApp
+from jarvis.app.jarvis_app import RELOAD_CODE
 from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
 from jarvis.config import JarvisConfig
@@ -32,7 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     holds usable pauses, by their replay under the fusion-rule baseline and the calibrated
     policy. `--patient` sets the end-of-turn mode to `patient`. Each refuses with exit code 1
     when its preflight reports errors: the full preflight for a run, the write locations for the
-    subcommands. The log goes to `<data_dir>/logs/jarvis.log`, rotated at 10 MB and kept for
+    subcommands. After a reload the process replaces itself with the same command line. The log
+    goes to `<data_dir>/logs/jarvis.log`, rotated at 10 MB and kept for
     7 files.
     """
     args = _parser().parse_args(argv)
@@ -62,7 +65,13 @@ def main(argv: list[str] | None = None) -> int:
         print(asyncio.run(_calibrate(config)))
         return 0
     app = JarvisApp(config, mode, heartbeat=not args.no_heartbeat)
-    return asyncio.run(app.run())
+    code = asyncio.run(app.run())
+    if code == RELOAD_CODE:
+        logger.info("Reloading: {}", sys.orig_argv)
+        logger.remove()
+        sys.stdout.flush()
+        os.execv(sys.executable, sys.orig_argv)
+    return code
 
 
 def _parser() -> argparse.ArgumentParser:

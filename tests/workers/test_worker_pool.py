@@ -7,6 +7,7 @@ import pytest
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TaskPort, WorkerEvent, WorkerTaskRecord
+from jarvis.cores import CoreNames
 from jarvis.memory.task_store import TaskStore
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.workers import WorkerPool
@@ -79,8 +80,12 @@ def escalations(
     )
 
 
-def pool_of(worker, escalations, tasks, gateway, bus, config: JarvisConfig) -> WorkerPool:
-    return WorkerPool(worker, escalations, tasks, gateway, bus, config.workers)
+def pool_of(
+    worker, escalations, tasks, gateway, bus, config: JarvisConfig, cores: CoreNames | None = None
+) -> WorkerPool:
+    return WorkerPool(
+        worker, escalations, tasks, gateway, bus, config.workers, cores or CoreNames()
+    )
 
 
 async def take(stream, n: int) -> list[WorkerEvent]:
@@ -113,7 +118,8 @@ async def test_finished_task_publishes_its_speech_unchanged(
     assert done.speech == ANSWER["speech"]
     assert done.sources == ANSWER["sources"]
     assert done.cost_usd == 0.3
-    assert done.summary == "K-1 done: What does the wiki say about ambiguity aversion?"
+    assert done.summary == "done: What does the wiki say about ambiguity aversion?"
+    assert done.core == "Core 1"
     stored = await tasks.get("K-1")
     assert stored.status == "done"
     assert stored.speech == ANSWER["speech"]
@@ -145,6 +151,48 @@ async def test_pool_runs_at_most_max_concurrent_and_queues_the_rest(
     await until(lambda: len(worker.started) == 3)
     assert (await tasks.get("K-1")).status == "done"
     await pool.close()
+
+
+async def test_a_finished_task_frees_its_core_for_the_next_task(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    cores = CoreNames()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config, cores)
+    first = await pool.submit(request("K-1"))
+    second = await pool.submit(request("K-2"))
+    assert (first.core, second.core) == ("Core 1", "Core 2")
+    await until(lambda: len(worker.started) == 2)
+    worker.gates["K-1"].set()
+    await until(lambda: cores.snapshot() == {"K-2": 2})
+    third = await pool.submit(request("K-3"))
+    assert third.core == "Core 1"
+    await pool.close()
+
+
+async def test_events_and_running_records_carry_the_core_and_no_task_id_in_the_summary(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request("K-1"))
+    [event] = await take(stream, 1)
+    assert event.core == "Core 1"
+    assert "K-" not in event.summary
+    assert [record.core for record in pool.running()] == ["Core 1"]
+    await pool.close()
+
+
+async def test_a_refused_resubmit_returns_its_restored_core(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    gateway.denied.add("worker")
+    cores = CoreNames()
+    cores.restore({"K-1": 1})
+    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config, cores)
+    assert (await pool.submit(request("K-1"))).status == "failed"
+    assert cores.snapshot() == {}
 
 
 async def test_failed_task_publishes_an_error_line_at_priority_2(

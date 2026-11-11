@@ -10,6 +10,10 @@ import sounddevice
 from loguru import logger
 
 from jarvis.app.appraisal_queue import AppraisalQueue
+from jarvis.app.reload_preflight import ReloadPreflight
+from jarvis.app.reload_state import ReloadState
+from jarvis.app.reload_store import ReloadStore
+from jarvis.app.reload_watch import ReloadWatch
 from jarvis.app.shutdown import Shutdown
 from jarvis.app.startup import Startup
 from jarvis.audio import SpeechInput
@@ -19,7 +23,8 @@ from jarvis.bus import EventBus
 from jarvis.character import Character
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
-from jarvis.contracts import ConversationEnded, SpeakerLabelled
+from jarvis.contracts import ConversationEnded, SpeakerLabelled, TaskRequest, TypedMode
+from jarvis.cores import CoreNames
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from jarvis.heartbeat.quiet_hours import QuietHours
@@ -49,6 +54,7 @@ from jarvis.sleep.maintenance_jobs import MaintenanceJobs, _attempt
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.speech import SpeechOutput
+from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
@@ -71,6 +77,7 @@ from jarvis.workers.task_worker import TaskWorker
 
 WORKER_GRACE_S = 5.0
 MAINTENANCE_TIMEOUT_S = 120.0
+RELOAD_CODE = 3
 
 
 class JarvisApp:
@@ -111,6 +118,17 @@ class JarvisApp:
     The gateway's usage gate is loaded from `kv` with the database, before any component opens a
     session. A background task probes Claude at the gate's schedule, and the maintenance runner
     holds every tier while usage is spent.
+
+    Ctrl-R reloads Jarvis. `ReloadWatch` waits for the turn controller to be idle, then
+    `ReloadPreflight` checks that the code on disk imports; a failure shows its error as a
+    system line and the run goes on. A passing check ends the run with `RELOAD_CODE`: shutdown
+    saves a `ReloadState` to `<data_dir>/run/reload.json` in place of ending the conversation
+    and its maintenance passes, the requests of every queued and running task included, which
+    are saved without the worker grace wait. The next start takes the file once, and a file that
+    fails to read starts Jarvis as usual: the orphan close keeps its conversation,
+    `ConversationClock` resumes it, the mind, the voice, the people, the mute state, the
+    typed-mode flag and the core numbers return, the saved tasks are submitted again and the
+    transcript refills from the conversation's stored turns.
 
     The run ends on Ctrl-D or Ctrl-C, or when a background component stops. `Shutdown` runs the
     close step of every system whose load began, the last started first, after cancelling the
@@ -154,7 +172,7 @@ class JarvisApp:
 
         Returns:
             The process exit code: 0 after the user quits, 1 after a background component
-            stopped.
+            stopped, `RELOAD_CODE` after a reload.
         """
         config = self._config
         paths = config.paths
@@ -180,11 +198,16 @@ class JarvisApp:
             *(("microphone",) if self._voice else ()),
             *(("heartbeat",) if config.heartbeat.enabled else ()),
         )
-        failed = saved = False
+        reload_store = ReloadStore(run_dir / "reload.json")
+        resume = reload_store.take(time.time(), config.turns.conversation_idle_s)
+        failed = saved = reloading = False
         tasks: list[asyncio.Task[Any]] = []
         dropping: set[asyncio.Task[Any]] = set()
         seeding: asyncio.Task[Any] | None = None
         terminal: asyncio.Task[Any] | None = None
+        reload_watch: asyncio.Task[Any] | None = None
+        pending_tasks: list[TaskRequest] = []
+        task_cores: dict[str, int] = {}
 
         async def cancel_tasks():
             if seeding is not None:
@@ -200,7 +223,9 @@ class JarvisApp:
                 await memory.open()
                 await owner.load()
                 await CorePass(memory.memories, config.memory).run()
-                orphans = await memory.conversations.close_orphans(time.time())
+                orphans = await memory.conversations.close_orphans(
+                    time.time(), None if resume is None else resume.conversation_id
+                )
                 if orphans:
                     logger.info("Closed orphaned conversations {}", orphans)
 
@@ -234,6 +259,10 @@ class JarvisApp:
             lexicon = Lexicon(memory, reader, gateway, prompts, owner, config)
             people = People(memory, bus, speaker_embedder, owner, config)
             runs = SpeakerRuns(people, owner)
+            cores = CoreNames()
+            if resume is not None:
+                people.restore(resume.people)
+                cores.restore(resume.cores)
             startup.register("lexicon", lexicon.start)
             startup.register("people", people.load)
             pool = WorkerPool(
@@ -253,6 +282,7 @@ class JarvisApp:
                 gateway,
                 bus,
                 config.workers,
+                cores,
             )
             vision = (
                 VisionService(config.vision, paths.models_dir, bus)
@@ -289,6 +319,8 @@ class JarvisApp:
                 people=people,
                 speakers=runs,
             )
+            if resume is not None:
+                brain.restore(resume.mind, resume.voice)
             character = Character(
                 memory,
                 memory.turns,
@@ -306,8 +338,10 @@ class JarvisApp:
                 if listening is not None:
                     listening.set_owner_muted(muted)
 
+            typed = TypedMode()
+            tts = SpeechOutput(config.tts, bus, self._output_stream) if self._voice else None
             speech_out = (
-                SpeechOutput(config.tts, bus, self._output_stream)
+                SpeechRouter(tts, TextSpeechOutput(lambda line: None, config.tts, bus), typed)
                 if self._voice
                 else TextSpeechOutput(lambda line: ui.write(line), config.tts, bus)
             )
@@ -365,6 +399,7 @@ class JarvisApp:
                 bus,
                 speech_in,
                 speech_out,
+                typed,
                 runs,
                 vision,
                 brain.responder,
@@ -449,13 +484,46 @@ class JarvisApp:
             if listening is not None:
                 tasks.append(asyncio.create_task(listening.run(), name="listening"))
             terminal = asyncio.create_task(ui.run(), name="terminal")
+            reload_check = ReloadPreflight(paths.config_dir.parent)
+            reload_watch = asyncio.create_task(
+                ReloadWatch(
+                    ui.wait_reload,
+                    lambda: controller.view.state == "idle",
+                    reload_check.check,
+                    ui.show_system,
+                    ui.clear_reload,
+                ).run(),
+                name="reload",
+            )
 
             async def start_vision():
                 await asyncio.to_thread(VisionModelFiles(paths.models_dir).ensure)
                 await vision.start()
 
+            def save_reload_state():
+                mind, voice = brain.snapshot()
+                reload_store.save(
+                    ReloadState(
+                        saved_ts=time.time(),
+                        conversation_id=clock.conversation_id,
+                        started_ts=clock.started_ts,
+                        last_ts=clock.last_ts,
+                        mind=mind,
+                        voice=voice,
+                        muted=listening is not None and listening.muted,
+                        people=people.snapshot(),
+                        tasks=pending_tasks,
+                        cores=task_cores,
+                        typed=typed.on,
+                    )
+                )
+                logger.info("Reload state saved for {}", clock.conversation_id)
+
             async def end_conversation():
                 nonlocal saved, failed
+                if reloading:
+                    save_reload_state()
+                    return
                 if clock.conversation_id is None:
                     return
                 ended = await _attempt("Conversation end", clock.end())
@@ -469,9 +537,18 @@ class JarvisApp:
                 failed = failed or not saved
 
             async def close_workers():
-                deadline = time.monotonic() + WORKER_GRACE_S
-                while pool.running() and time.monotonic() < deadline:
-                    await asyncio.sleep(0.1)
+                if reloading:
+                    pending_tasks.extend(
+                        TaskRequest.model_validate(
+                            record.model_dump(include=set(TaskRequest.model_fields))
+                        )
+                        for record in pool.running()
+                    )
+                    task_cores.update(cores.snapshot())
+                else:
+                    deadline = time.monotonic() + WORKER_GRACE_S
+                    while pool.running() and time.monotonic() < deadline:
+                        await asyncio.sleep(0.1)
                 await pool.close()
 
             async def start_mind():
@@ -482,7 +559,7 @@ class JarvisApp:
 
             if speech_in is not None:
                 startup.register("parakeet", speech_in.load, speech_in.stop)
-                startup.register("pocket_tts", speech_out.start, speech_out.close)
+                startup.register("pocket_tts", tts.start, tts.close)
             startup.register("embedder", partial(asyncio.to_thread, embedder.load))
             if vision is not None:
                 startup.register("vision", start_vision, vision.stop)
@@ -548,14 +625,37 @@ class JarvisApp:
             if gateway.usage is not None:
                 background["usage"] = gateway.usage.run(gateway.probe)
             tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
+            if resume is not None:
+                await asyncio.sleep(0)
+                if resume.conversation_id is not None:
+                    clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
+                if listening is not None and resume.muted:
+                    listening.set_owner_muted(True)
+                typed.on = resume.typed
+                for request in resume.tasks:
+                    await pool.submit(request)
+                if resume.conversation_id is not None:
+                    ui.show_history(await memory.turns.conversation(resume.conversation_id))
+                logger.info(
+                    "Resumed conversation {} with {} tasks",
+                    resume.conversation_id,
+                    len(resume.tasks),
+                )
             logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
-            done, _ = await asyncio.wait([terminal, *tasks], return_when=asyncio.FIRST_COMPLETED)
-            stopped = [task for task in done if task is not terminal]
+            done, _ = await asyncio.wait(
+                [terminal, reload_watch, *tasks], return_when=asyncio.FIRST_COMPLETED
+            )
+            reloading = reload_watch in done
+            stopped = [task for task in done if task not in (terminal, reload_watch)]
             for task in stopped:
                 logger.opt(exception=task.exception()).error("{} stopped", task.get_name())
             terminal.cancel()
-            await asyncio.gather(terminal, return_exceptions=True)
+            reload_watch.cancel()
+            await asyncio.gather(terminal, reload_watch, return_exceptions=True)
             failed = bool(stopped)
+            if reloading and not stopped:
+                return RELOAD_CODE
+            reloading = False
             return 1 if stopped else 0
         finally:
             try:
@@ -571,7 +671,7 @@ class JarvisApp:
                         line = "Jarvis stopped; the conversation is saved."
                     if failed:
                         line += f" Errors are logged in {paths.data_dir / 'logs' / 'jarvis.log'}."
-                    await ui.close(line)
+                    await ui.close("Reloading..." if reloading else line, fade=not reloading)
 
 
 async def _after(first: asyncio.Task[Any], job: Callable[[], Awaitable[Any]]):

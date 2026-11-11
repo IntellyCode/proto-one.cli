@@ -22,7 +22,16 @@ from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people import People
 from jarvis.people.voice_gallery import VoiceGallery
 from tests.fakes.owner import owner
-from tests.people.voices import DENIS, VARGA, STRANGER, FakeSpeakerEmbedder, samples, voice
+from tests.people.voices import (
+    DENIS,
+    VARGA,
+    STRANGER,
+    FakeSpeakerEmbedder,
+    ToneEmbedder,
+    samples,
+    tone,
+    voice,
+)
 
 VARGA_ROW = Person(
     person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0, last_spoken_ts=None
@@ -270,3 +279,34 @@ async def test_a_correction_records_each_misattributed_segment(
     assert (correction.start_ts, correction.end_ts, correction.turn_id) == (10.0, 12.0, "T-9")
     assert correction.score == pytest.approx(0.95)
     assert np.asarray(correction.embedding) @ voice(DENIS, 0.95) == pytest.approx(1.0)
+
+
+async def test_a_segment_of_two_voices_publishes_one_label_per_run(
+    persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery, database, base_config
+):
+    await gallery.enrol(OWNER, [voice(DENIS)])
+    await persons.add(VARGA_ROW)
+    await gallery.enrol("PN-L", [voice(VARGA)])
+    room = await start(persons, voices, database, base_config, ToneEmbedder())
+    audio = np.concatenate([tone(DENIS, 4.0), tone(VARGA, 3.0)])
+    room.bus.publish(
+        SpeechSegment(
+            ts=1.0,
+            utterance_id="U-1",
+            segment_id="SG-1",
+            start_ts=100.0,
+            end_ts=107.0,
+            samples=audio,
+        )
+    )
+    first = (await asyncio.wait_for(anext(aiter(room._labelled)), 5.0)).label
+    second = (await asyncio.wait_for(anext(aiter(room._labelled)), 5.0)).label
+    room.task.cancel()
+    assert [(lb.segment_id, lb.person_id) for lb in (first, second)] == [
+        ("SG-1.0", OWNER),
+        ("SG-1.1", "PN-L"),
+    ]
+    assert first.start_ts == 100.0
+    assert first.end_ts == second.start_ts == pytest.approx(104.0, abs=0.5)
+    assert second.end_ts == pytest.approx(107.0)
+    assert room.people.labels("U-1") == [first, second]

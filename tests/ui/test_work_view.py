@@ -19,13 +19,13 @@ def test_agent_rows_list_the_mind_the_voice_the_tasks_and_every_role():
     for event in [
         TurnStateChanged(ts=TS, old="user_thinking", new="answer_speaking"),
         SdkRunRecorded(ts=TS, record=run),
-        worker("running"),
+        worker("running").model_copy(update={"core": "Core 1"}),
     ]:
         REDUCER.apply(state, event, 5.0)
     rows = agent_rows(state)
     assert rows[0][:3] == ("mind", "claude-haiku", "composing")
     assert rows[0][4].endswith("done · $0.420") and rows[1][:3] == ("voice", "—", "thinking")
-    assert rows[2][0].startswith("worker ") and rows[2][2] == "running"
+    assert rows[2][0] == "Core 1" and rows[2][2] == "running"
     roles = [row[0] for row in rows[3:]]
     assert roles == ["heartbeat", "sleep", "light sleep · lexicon", "lessons", "character",
                      "verifier", "escalation"]
@@ -45,10 +45,17 @@ def test_a_pass_and_a_tick_fill_their_roles():
 def test_the_latest_task_lists_its_detail_and_sources():
     state = BrainState()
     done = worker("done").model_copy(
-        update={"detail": "Long form.", "sources": ["a.md", "b.md"], "error": None}
+        update={
+            "detail": "Long form.",
+            "sources": ["a.md", "b.md"],
+            "error": None,
+            "core": "Core 1",
+        }
     )
     REDUCER.apply(state, done, 5.0)
     rows = task_rows(state)
+    assert rows[0][0] == "Core 1"
+    assert "K-" not in rows[0][0]
     assert rows[0][1].startswith("done · ")
     assert [text for label, text in rows if not label] == [
         "Long form.", "source: a.md", "source: b.md"

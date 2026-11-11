@@ -73,8 +73,10 @@ class SdkSession:
     A rejected `RateLimitEvent`, a result whose error prose reports a usage limit, and a
     `ResultError` carrying that payload each pause the gate. `ask()` raises `UsagePausedError` with
     the gate's refusal line after the result that reports the limit; a successful result ends the
-    pause. A query that ends in a connection, timeout or API failure raises
-    `ConnectionTroubleError`.
+    pause. A query that ends in a connection, timeout or API failure, or in a `ResultMessage`
+    with `is_error` and subtype `success` (the CLI's API-error result) that `interrupt()` did not
+    cut, raises `ConnectionTroubleError` after its
+    `RunResult`.
     """
 
     def __init__(
@@ -99,6 +101,7 @@ class SdkSession:
         self._lock = asyncio.Lock()
         self._in_flight = False
         self._paused = False
+        self._cut = False
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
@@ -115,6 +118,8 @@ class SdkSession:
         partial = self._client.options.include_partial_messages
         self._started_ts = time.time()
         self._in_flight = True
+        self._cut = False
+        failed = False
         try:
             await self._client.query(prompt)
             while (message := await self._receive()) is not None:
@@ -143,6 +148,7 @@ class SdkSession:
                             info.resets_at,
                         )
                     case ResultMessage():
+                        failed = message.is_error and message.subtype == "success"
                         yield RunResult(
                             session_id=message.session_id,
                             num_turns=message.num_turns,
@@ -161,6 +167,8 @@ class SdkSession:
             raise ConnectionTroubleError("The Claude message stream ended")
         if self._paused and self._gate is not None:
             raise UsagePausedError(self._gate.refusal())
+        if failed and not self._cut:
+            raise ConnectionTroubleError("The Claude query ended in an error result")
 
     async def text(self, prompt: str) -> tuple[str, RunResult]:
         """Returns the full assistant text of one query and its `RunResult`."""
@@ -177,6 +185,7 @@ class SdkSession:
         """Interrupts the running query and drains it up to its `ResultMessage`."""
         if not self._in_flight:
             return
+        self._cut = True
         await self._client.interrupt()
         while await self._receive() is not None:
             pass

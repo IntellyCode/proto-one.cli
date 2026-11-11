@@ -16,6 +16,7 @@ from jarvis.contracts import (
     SpokenClause,
     SpokenResult,
     TurnRecord,
+    TypedMode,
 )
 from jarvis.ids import new_id
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
@@ -51,7 +52,8 @@ class CommitSequence:
     answer speaks the gate's line. A mind that loses its connection speaks the voice's connection
     line through speech output and records the assistant turn as failed. Every reply ends by
     returning the controller to `idle`. A typed turn writes the owner's user turn and runs the
-    same reply on one run of the owner. Time comes from `now`.
+    same reply on one run of the owner marked typed; it sets `typed.on`, and the next spoken
+    turn clears it. Time comes from `now`.
     """
 
     def __init__(
@@ -63,6 +65,7 @@ class CommitSequence:
         speech_in: SpeechInputPort | None,
         runs: SpeakerRuns,
         speech_out: SpeechOutputPort,
+        typed: TypedMode,
         responder: ResponderPort,
         now: Callable[[], float],
     ):
@@ -73,6 +76,7 @@ class CommitSequence:
         self._speech_in = speech_in
         self._runs = runs
         self._speech_out = speech_out
+        self._typed = typed
         self._responder = responder
         self._now = now
         self._voice = responder.voice
@@ -90,6 +94,7 @@ class CommitSequence:
 
     async def voice(self, turn_id: str, mode: EndOfTurnMode, heard: Heard, commit_ts: float):
         """Replies to the spoken turn `turn_id`, committed at `commit_ts` as `mode`."""
+        self._typed.on = False
         me = asyncio.current_task()
         mind_task: asyncio.Task[None] | None = None
         opening: asyncio.Task[str] | None = None
@@ -145,6 +150,7 @@ class CommitSequence:
 
     async def text(self, text: str, now: float):
         """Replies to `text`, typed at `now`."""
+        self._typed.on = True
         me = asyncio.current_task()
         mind_task: asyncio.Task[None] | None = None
         opening: asyncio.Task[str] | None = None
@@ -156,7 +162,7 @@ class CommitSequence:
             connection: list[bool] = []
             mind_text: list[str] = []
             humour_clauses: list[int] = []
-            heard = self._runs.owner_heard(text, now)
+            heard = self._runs.owner_heard(text, now, typed=True)
             opening = asyncio.create_task(self._voice.opening(heard))
             prepared = asyncio.create_task(_prepared(user_turn))
             mind, mind_task = self._ahead(

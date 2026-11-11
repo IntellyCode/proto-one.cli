@@ -536,10 +536,10 @@ async def test_the_turn_says_the_owner_is_unnamed_until_the_name_is_learned(
         "[Context]: Channel: typed.",
         "[Context]: The owner's name is unknown.",
     ]
-    assert context.speech(typed, None) == ["[Person: the owner]: Hello."]
+    assert context.speech(typed, None) == ["[Typed]: Hello."]
     named.name = "Denis"
     assert context.speakers(typed, None, []) == ["[Context]: Channel: typed."]
-    assert context.speech(typed, None) == ["[Person: Denis]: Hello."]
+    assert context.speech(typed, None) == ["[Typed]: Hello."]
 
 
 class WokenGate:
@@ -894,11 +894,11 @@ async def test_the_turn_reads_one_speech_line_per_run_with_its_context(config, m
     ]
 
 
-async def test_a_typed_turn_is_the_owners_line(config, memory, tasks):
+async def test_a_typed_turn_reads_as_a_typed_line(config, memory, tasks):
     context = assembler(config, memory, tasks)
     typed = turn("T-1", "C-1", time.time(), "Hello there.", speaker="user")
     typed = typed.model_copy(update={"channel": "text"})
-    assert context.speech(typed, None) == ["[Person: Denis]: Hello there."]
+    assert context.speech(typed, None) == ["[Typed]: Hello there."]
     assert context.speakers(typed, None, []) == ["[Context]: Channel: typed."]
 
 

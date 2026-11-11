@@ -8,6 +8,7 @@ from jarvis.config.workers_config import WorkersConfig
 from jarvis.contracts.events.worker_event import WorkerEvent
 from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
+from jarvis.cores import CoreNames
 from jarvis.memory.task_store import TaskStore
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.usage_paused_error import UsagePausedError
@@ -24,7 +25,9 @@ class WorkerPool:
 
     Implements `TaskPort`. Each task runs as its own asyncio task; tasks beyond the limit wait
     queued in submission order. Every status change of a task is stored in `worker_tasks` and
-    published as a `WorkerEvent`, with priority 3 for a finished answer and 2 otherwise.
+    published as a `WorkerEvent`, with priority 3 for a finished answer and 2 otherwise. An
+    accepted task takes a core name from `cores` that its record and events carry, and a task
+    that ends returns the number.
     Escalations are stored in `worker_tasks` with kind `research` and the origin in `detail`.
     """
 
@@ -36,7 +39,9 @@ class WorkerPool:
         gateway: ClaudeGateway,
         bus: EventBus,
         config: WorkersConfig,
+        cores: CoreNames,
     ):
+        self._cores = cores
         self._worker = worker
         self._escalations = escalations
         self._tasks = tasks
@@ -67,13 +72,17 @@ class WorkerPool:
         )
         if not self._gateway.available:
             logger.info("Refused task {}: usage paused", request.task_id)
+            self._cores.free(request.task_id)
             return record.model_copy(update={"status": "failed", "error": "usage paused"})
         if not await self._gateway.allows("worker"):
             logger.info("Refused task {}: daily worker budget reached", request.task_id)
+            self._cores.free(request.task_id)
             return record.model_copy(
                 update={"status": "failed", "error": "daily worker budget reached"}
             )
-        record = await self._change(record)
+        core = self._cores.assign(request.task_id)
+        logger.info("Task {} is {}", request.task_id, core)
+        record = await self._change(record.model_copy(update={"core": core}))
         self._runs[record.task_id] = asyncio.create_task(self._run(record))
         return record
 
@@ -201,6 +210,7 @@ class WorkerPool:
             )
         finally:
             del self._runs[record.task_id]
+            self._cores.free(record.task_id)
 
     async def _change(self, record: WorkerTaskRecord, **update) -> WorkerTaskRecord:
         record = record.model_copy(update=update)
@@ -219,13 +229,14 @@ class WorkerPool:
                 kind=record.kind,
                 status=record.status,
                 effort=record.effort,
-                summary=f"{record.task_id} {record.status}: {' '.join(record.question.split())}",
+                summary=f"{record.status}: {' '.join(record.question.split())}",
                 speech=record.speech,
                 detail=record.detail,
                 sources=record.sources,
                 priority=3 if record.status == "done" else 2,
                 cost_usd=record.cost_usd,
                 error=record.error,
+                core=record.core,
             )
         )
         return record

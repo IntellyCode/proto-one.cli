@@ -1,6 +1,8 @@
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+from jarvis.contracts import TrackState
+
 MIN_EVIDENCE_S = 1.5
 OPEN_COS = 0.25
 CHANGE_MARGIN = 0.10
@@ -94,6 +96,19 @@ class TrackAssigner:
         )
         _, columns = linear_sum_assignment(cost)
         return [person_ids[c] if c < len(person_ids) else None for c in columns]
+
+    def snapshot(self) -> list[TrackState]:
+        """Returns each track as its pooled mean and its seconds of speech."""
+        return [
+            TrackState(vector=mean.tolist(), seconds=self.seconds(index))
+            for index, mean in enumerate(self.means)
+        ]
+
+    def restore(self, tracks: list[TrackState], current: int | None):
+        """Replaces the tracks with `tracks`, each holding its pooled mean as one embedding."""
+        self._tracks = [[np.array(track.vector)] for track in tracks]
+        self._seconds = [[track.seconds] for track in tracks]
+        self.current = current
 
     def clear(self):
         """Drops every track."""

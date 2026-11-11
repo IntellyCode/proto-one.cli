@@ -79,7 +79,7 @@ def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
         ("voice", model.get("voice", "—"), voice, "—", last.get("voice", "—")),
     ]
     for worker in sorted(state.workers.values(), key=lambda event: event.ts)[-SECTION_ROWS:]:
-        rows.append((f"worker {worker.task_id}", f"{model.get('worker', '—')} {worker.effort}",
+        rows.append((str(worker.core), f"{model.get('worker', '—')} {worker.effort}",
                      worker.status, worker.summary, last.get("worker", "—")))
     passes = {event.role: event for event in state.passes}
     for role in [*LISTED, *sorted((set(model) | set(passes)) - set(LISTED) - set(LIVE))]:
@@ -100,7 +100,7 @@ def task_rows(state: BrainState) -> list[tuple[str, str]]:
     if not state.workers:
         return []
     latest = max(state.workers.values(), key=lambda event: event.ts)
-    rows = [(f"task {latest.task_id}", f"{latest.status} · {latest.effort} · {latest.summary}")]
+    rows = [(str(latest.core), f"{latest.status} · {latest.effort} · {latest.summary}")]
     if latest.error:
         rows.append(("", f"error: {latest.error}"))
     if latest.speech:

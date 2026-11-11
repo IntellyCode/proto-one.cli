@@ -7,7 +7,13 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import FinalTranscript, PartialTranscript, SpeechStarted, SpeechStopped
+from jarvis.contracts import (
+    FinalTranscript,
+    PartialTranscript,
+    SpeechStarted,
+    SpeechStopped,
+    TypedMode,
+)
 from jarvis.memory import MemoryStore
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
@@ -111,6 +117,7 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         bus,
         speech_in,
         speech_out,
+        TypedMode(),
         SpeakerRuns(FakePeople(), owner()),
         None,
         FakeResponder(wall, "The answer follows."),

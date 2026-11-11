@@ -397,14 +397,33 @@ async def test_the_throttle_sentence_leaves_the_gate_available():
         result="Server is temporarily limiting requests (not your usage limit)",
     )
     bus = EventBus(asyncio.get_running_loop())
-    messages = [
-        message
-        async for message in SdkSession(
-            StubClient(True, [throttle]), "responder", "C-1", FakeRunSink(), bus, gate=gate
-        ).ask("hi")
-    ]
-    assert isinstance(messages[-1], RunResult)
+    stream = SdkSession(
+        StubClient(True, [throttle]), "responder", "C-1", FakeRunSink(), bus, gate=gate
+    ).ask("hi")
+    assert isinstance(await anext(stream), RunResult)
+    with pytest.raises(ConnectionTroubleError):
+        await anext(stream)
     assert gate.available
+
+
+async def test_an_error_result_raises_connection_trouble_after_its_run_result():
+    error = replace(RESULT, is_error=True, result="Request timed out")
+    stream = session(StubClient(True, [error])).ask("hi")
+    run = await anext(stream)
+    assert isinstance(run, RunResult)
+    assert run.is_error
+    with pytest.raises(ConnectionTroubleError):
+        await anext(stream)
+
+
+async def test_a_cut_query_ending_in_an_error_result_ends_quietly():
+    error = replace(RESULT, is_error=True, result="Interrupted")
+    client = StubClient(True, [delta("One "), error])
+    sdk_session = session(client)
+    stream = sdk_session.ask("count")
+    assert await anext(stream) == TextDelta(text="One ")
+    await sdk_session.interrupt()
+    assert [m async for m in stream] == []
 
 
 async def test_a_rejected_rate_limit_event_pauses_until_its_reset():

@@ -8,14 +8,24 @@ GUEST = re.compile(r"Guest (\d+)")
 
 
 def speech_lines(heard: Heard) -> list[SignalLine]:
-    """Returns one speech line per run of `heard`: `[Guest N]` for a guest, else `[Person: X]`."""
+    """Returns one speech line per run of `heard`.
+
+    A typed turn reads `[Typed]`, a guest run `[Guest N]`, every other run `[Person: X]`.
+    """
     lines = []
     for run in heard.runs:
-        if guest := GUEST.fullmatch(run.display):
+        if heard.typed:
+            lines.append(SignalLine(tag="Typed", label=None, text=run.text))
+        elif guest := GUEST.fullmatch(run.display):
             lines.append(SignalLine(tag="Guest", label=guest[1], text=run.text))
         else:
             lines.append(SignalLine(tag="Person", label=run.display, text=run.text))
     return lines
+
+
+def addressee(heard: Heard) -> str:
+    """Returns who the reply goes to: the last run's speaker, or the writer of a typed turn."""
+    return "the writer" if heard.typed else heard.runs[-1].display
 
 
 def opening_prompt(heard: Heard, said: list[str], style: str) -> str:
@@ -44,10 +54,8 @@ def answer_prompt(
     heard: Heard,
     unit: str,
     style: str,
-    missing: list[str] | None = None,
 ) -> str:
-    """Returns the prompt asking the voice to word one answer sentence for the last speaker."""
-    speaker = heard.runs[-1].display
+    """Returns the prompt asking the voice to word one answer sentence."""
     lines = [
         SignalLine(tag="Style", label=None, text=style),
         *speech_lines(heard),
@@ -60,21 +68,10 @@ def answer_prompt(
         SignalLine(
             tag="Intent",
             label=None,
-            text="Judge it by meaning against what you have already said to "
-            f"{speaker} this turn. Where it says again what you said, in any words (a greeting, "
-            "thanks, a reassurance, an acknowledgement), reply <|nothing|>; where only part of "
-            "it is new, say that part; where it is wholly new, word it.",
+            text="Compare it by meaning with what you already said aloud this turn, as the "
+            "Nothing section describes.",
         ),
     ]
-    if missing:
-        lines.append(
-            SignalLine(
-                tag="Intent",
-                label=None,
-                text="The previous wording dropped or changed these; keep every one exactly: "
-                + ", ".join(missing),
-            )
-        )
     lines.append(
         SignalLine(tag="Intent", label=None, text="Reply with the spoken sentence alone.")
     )
@@ -83,7 +80,7 @@ def answer_prompt(
 
 def aside_prompt(heard: Heard, excerpt: str, style: str) -> str:
     """Returns the prompt asking the voice for one aside, or the last speaker for more time."""
-    speaker = heard.runs[-1].display
+    speaker = addressee(heard)
     lines = [
         SignalLine(tag="Style", label=None, text=style),
         *speech_lines(heard),

@@ -74,6 +74,24 @@ class StreamingTranscriber:
             self._pending = self._pending[self._chunk_samples :]
             self._jobs.put(partial(self._partial, self._generation, self._start_ts, chunk))
 
+    def flush(self):
+        """Pads the pending audio with silence to a full chunk and queues its partial job."""
+        if not len(self._pending):
+            return
+        padding = np.zeros(self._chunk_samples - len(self._pending), dtype=np.float32)
+        self.feed(padding)
+
+    def batch(self, audio: np.ndarray, start_ts: float) -> Future[list[Token]]:
+        """Queues one greedy batch pass on `audio`, whose first sample is at wall-clock `start_ts`.
+
+        The future holds the pass's tokens. A queued pass of an earlier generation is cancelled
+        when it reaches the head of the queue; the pass leaves the stream and the generation
+        untouched.
+        """
+        future: Future[list[Token]] = Future()
+        self._jobs.put(partial(self._batch, self._generation, start_ts, audio, future))
+        return future
+
     def finish(self, audio: np.ndarray) -> Future[FinalTranscript]:
         """Queues the batch pass on `audio`, the whole utterance, and drops queued partial jobs."""
         self._generation += 1
@@ -127,6 +145,20 @@ class StreamingTranscriber:
             words_from_tokens(result.tokens, start_ts),
             tokens_from_aligned(result.tokens, start_ts),
         )
+
+    def _batch(
+        self, generation: int, start_ts: float, audio: np.ndarray, future: Future[list[Token]]
+    ):
+        if generation != self._generation:
+            future.cancel()
+            return
+        try:
+            mel = get_logmel(mx.array(audio), self._model.preprocessor_config)
+            result = self._model.generate(mel)[0]
+        except Exception as error:
+            future.set_exception(error)
+            return
+        future.set_result(tokens_from_aligned(result.tokens, start_ts))
 
     def _final(
         self,

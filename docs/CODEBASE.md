@@ -4,7 +4,7 @@ This file is the map for a Claude session that continues Jarvis from the reposit
 names where things live, how a turn moves through the code, the contracts between components and
 the conventions the code follows. `CLAUDE.md` holds the rules of the project and how it is
 developed; `docs/ARCHITECTURE.md` holds every contract in detail; `docs/DECISIONS.md` holds the
-choices by id (D-001 to D-077); `research/PROGRESS.md` ends with where work stands.
+choices by id (D-001 to D-083); `research/PROGRESS.md` ends with where work stands.
 
 Read in this order: `CLAUDE.md`, `.claude/memory/MEMORY.md` and its files, the last section of
 `research/PROGRESS.md`, this file, then the ARCHITECTURE section of the package you touch.
@@ -16,26 +16,27 @@ exports the one class that composes the rest.
 
 | Package | Exports | Role |
 |---|---|---|
-| `app/` | `JarvisApp` | builds and wires every component; `Startup` (registered load steps, readiness per system, input opens on mind and voice `ready`), `Shutdown` (registered close steps in reverse order); `Preflight` (startup guard and the write list), `ModelFetcher`, `AppraisalQueue` |
+| `app/` | `JarvisApp` | builds and wires every component; `Startup` (registered load steps, readiness per system, input opens on mind and voice `ready`), `Shutdown` (registered close steps in reverse order); `Preflight` (startup guard and the write list), `ModelFetcher`, `AppraisalQueue`; the Ctrl+R reload: `ReloadState` (the record handed to the next process), `ReloadStore` (`data/run/reload.json`, written atomically, taken once), `ReloadPreflight` (`uv sync` when `pyproject.toml` changed, then `import jarvis.cli` in an isolated interpreter), `ReloadWatch` (waits for idle, runs the check, ends on a pass, shows `Reload cancelled: <error>` on a failure) |
 | `audio/` | `SpeechInput` | `load` (Parakeet, VAD) and `open` (microphone); utterances, `SpeechSegment` at each VAD stop edge, Parakeet partials and finals, the lexicon matcher on finals, the comma wake (`NameGate`, `MutedNameSearch`, `Listening`) |
 | `brain/` | `Brain` | the Sonnet mind (`Responder`) with its rolling handover, context assembly in paradigm lines, the relevance floor, body facts, the `jarvis` tools (`introduce`, `correct_speaker`, `forget_person` among them) |
 | `voice/` | `Voice` | Haiku: `LineDrafter` (the first line drafted at the pause on the voice session through `VoiceSession.word(draft=True)`; a played draft joins the history through `said()`, a discarded one reaches the next query as an `[Unspoken]` line through `unspoken()`), the long-lived session that words the asides and every answer sentence, `FloorClock`, `AsideGate`, the speaking style and the shared `RollingHandover` |
+| `cores/` | `CoreNames` | the display names "Core 1", "Core 2", ... of running tasks: `assign(task_id)` takes the lowest free number, `free(task_id)` returns it, `snapshot` and `restore` carry the numbering through a reload; `app/jarvis_app.py` builds one and passes it to `WorkerPool`, whose events and records carry the name in `core`; the UI shows it and the mind and the voice see task ids |
 | `bus/` | `EventBus` | in-process typed events with bounded subscriptions |
 | `character/` | `Character` | the evolving character layer: appraisals, duels, accumulation by stable wiki topic, the weekly character pass, probes, seeding, trait export |
 | `cli.py` | `main` | the `jarvis` command and its subcommands |
 | `config/` | `JarvisConfig` | one pydantic model per section of `config/jarvis.yaml` |
-| `contracts/` | records, events, ports, literals | the data and interfaces shared across components |
+| `contracts/` | records, events, ports, literals | the data and interfaces shared across components; round 4 adds the records `HandoverState` (summary, lines and pending lines of the mind or the voice), `PeopleState` (voice tracks, current track, temporary guests, people present), `TrackState` (one track's pooled vector and seconds) and `TypedMode` (the shared typed-mode flag `on`) |
 | `heartbeat/` | `Heartbeat` | Jarvis's own reading between conversations: admission, page choice, the stable wiki topic of a page, the wiki-read tick |
 | `ids.py` | `new_id` | prefixed ULIDs (`T-` turn, `M-` memory, `K-` task, ...) |
 | `lessons/` | `LessonsConsolidator` | preferences and lessons from the owner's corrections, with promotion |
 | `lexicon/` | `Lexicon` | shared terms and per-person aliases: matcher (shared terms plus the aliases of the people present), guard, seed, wiki harvest, the curator that learns from context |
 | `memory/` | `MemoryStore` | the SQLite database, every store (`PersonStore`, `VoiceProfileStore`, `SpeakerCorrectionStore` included), `MemoryIndex`, the embedder, the retriever, read-back, the migrator |
-| `people/` | `People` | who is speaking and who is present: `SpeakerEmbedder` (CAM++), `VoiceGallery`, `TrackAssigner`, `Roster`, `Enrolment`, `GuestRetention`, `SpeakerBands`, `SpeakerCorrector`, `SpeakerLabeller`, `OwnerName` |
+| `people/` | `People` | who is speaking and who is present: `SpeakerEmbedder` (CAM++), `VoiceGallery`, `TrackAssigner`, `Roster`, `Enrolment`, `GuestRetention`, `SpeakerBands`, `SpeakerCorrector`, `SpeakerLabeller`, `SegmentSplitter` (cuts a segment into runs of one voice and embeds each; a `Run` in `run.py` holds its span in seconds and its embedding), `OwnerName` |
 | `personality/` | `Personality` | the constitution (`core.md`), the character block, the self-model, time sense, the prompt library (`PARADIGM.md` parts) |
 | `sdk/` | `ClaudeGateway` | every Claude session: options (`safe` or `auto` for workers), metering, budgets, the wiki confinement and tool budget hooks |
 | `signals/` | `Signals` | the paradigm's line format: `SignalRenderer`, `SignalParser`, `ReplyReader` |
 | `sleep/` | `SleepAgent` | the memory passes (ingest with marker resolution, person labels and the memory-ops query, gists, daily, `CorePass`, `IdentityPass`) and `MaintenanceRunner` |
-| `speech/` | `SpeechOutput` | Pocket TTS, the two-lane player with its `PlaybackChanged` edges, the text-mode stand-in |
+| `speech/` | `SpeechOutput` | Pocket TTS, the two-lane player with its `PlaybackChanged` edges, the text-mode stand-in, `SpeechRouter` (implements `SpeechOutputPort`; sends each reply to the text output while `TypedMode.on` and to speech otherwise) |
 | `turns/` | `TurnController` | System 1: turn states, end of turn (word-free), `SpeakerRuns`, the commit sequence, barge-in, backchannels, the proposal gate, pause records, calibration |
 | `ui/` | `TerminalUI` | the Textual brain view (the `soc_die` plate, `StatusBar` and `SystemsList`, the Brain, Transcript and Work pages) and the prompt_toolkit line UI |
 | `vision/` | `VisionService` | the camera code of a later stage; built only by `JarvisApp(..., vision=True)`, which the CLI never passes (D-017) |
@@ -460,7 +461,10 @@ From `src/jarvis/sdk/claude_gateway.py`:
 
 ## 10. Where work stands
 
-Round 3 is built. Round 2 gave the rolling handover (D-039), remember markers resolved in
+Round 4 is built (`docs/PLAN.md`; D-078 to D-083): the voice keeps the mind's meaning through a prompt
+rule, the muted path transcribes whole sentences, connection trouble surfaces within about 5 s,
+segments split by voice, typed input answers as text, Ctrl+R reloads with the conversation kept
+and running tasks show as cores. Round 3 is built. Round 2 gave the rolling handover (D-039), remember markers resolved in
 context, gists and the maintenance tiers with one pending queue (D-023, D-024), the evolving
 character (D-029), lexicon learning from context (D-021, D-022), read-back in every store, the
 startup write guard (D-043), caps as runaway guards (D-040) and the `soc_die` brain view (D-038,

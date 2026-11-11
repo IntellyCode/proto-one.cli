@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from jarvis.config.voice_config import VoiceConfig
-from jarvis.contracts import SignalLine, SystemPhase
+from jarvis.contracts import HandoverState, SignalLine, SystemPhase
 from jarvis.ids import new_id
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.run_result import RunResult
@@ -130,6 +130,19 @@ class VoiceSession:
     def unspoken(self, text: str):
         """Queues `text`, a line the room never heard, as an `[Unspoken]` line of the next query."""
         self._discarded.append(text)
+
+    def snapshot(self) -> HandoverState:
+        """Returns the summary, the lines and the queued `[Unspoken]` lines."""
+        return HandoverState(
+            summary=self._handover.summary,
+            lines=list(self._handover.lines),
+            pending=list(self._discarded),
+        )
+
+    def restore(self, state: HandoverState):
+        """Sets the summary, the lines and the queued `[Unspoken]` lines from `state`."""
+        self._handover.restore(state.summary, state.lines)
+        self._discarded = list(state.pending)
 
     async def word(self, prompt: str, draft: bool = False) -> str:
         """Sends `prompt` and returns the reply text, or the refusal line while usage is spent.
