@@ -10,7 +10,6 @@ from jarvis.character.character_pass import CharacterPass
 from jarvis.character.character_seeder import ALL_STAGES, CharacterSeeder
 from jarvis.character.concern_list import ConcernList
 from jarvis.character.consistency_check import ConsistencyCheck
-from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.portrait_pass import PortraitPass
 from jarvis.character.probe_suite import ProbeSuite
 from jarvis.character.taste_duel import TasteDuel
@@ -55,7 +54,6 @@ class Character:
         now: Callable[[], float],
     ):
         rng = random.Random()
-        lexicon = DriftLexicon(owner)
         self._store = store
         self._enabled = config.character.enabled
         self._config = config.character
@@ -79,12 +77,11 @@ class Character:
             escalate,
             SentenceCheck(gateway, prompts, config.character.verify_budget_usd),
             ConsistencyCheck(self._duel, store.kv, rng),
-            lexicon,
             owner,
             config,
             now,
         )
-        self._probes = ProbeSuite(store, gateway, prompts, core, lexicon, owner, config, now)
+        self._probes = ProbeSuite(store, gateway, prompts, core, owner, config, now)
         self._portrait = PortraitPass(store, gateway, prompts, owner, config, now)
         self._export = TraitExport(store, owner, config, now)
         self._seeder = CharacterSeeder(store, core, owner, config, now)

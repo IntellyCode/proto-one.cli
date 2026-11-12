@@ -9,8 +9,8 @@ from jarvis.signals.signal_renderer import SignalRenderer
 class GistWriter:
     """Writes, rewrites and revises gists of source pages in one Sonnet query each.
 
-    Every query runs in a fresh session with no tools, `max_turns=1` and a cap of
-    `max_budget_usd`, carries the page text inside the message, and returns one `GistDraft`.
+    Every query runs in a fresh session with no tools and a cap of `max_budget_usd`, carries the
+    page text inside the message, and returns one `GistDraft`.
     `write` and `rewrite` run at effort low on `gist_write.md`; `revise` runs at effort medium on
     `gist_revise.md`. Each session's working directory is `<run_dir>/<role>/` and its runs are
     metered under the page path.

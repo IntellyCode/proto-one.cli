@@ -16,7 +16,7 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 class SentenceCheck:
     """Judges numbered items against context under a rule, in one Haiku query.
 
-    The query runs under role `verifier` at effort low, with no tools, `max_turns=1` and a cap of
+    The query runs under role `verifier` at effort low, with no tools and a cap of
     `max_budget_usd`, through `ClaudeGateway.ask_once`, on the rendered prompt named by
     `rule_prompt`. Its working directory is `verifier/` inside the run directory of `prompts`.
 

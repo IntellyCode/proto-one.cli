@@ -23,6 +23,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeRunSink
@@ -90,6 +91,15 @@ TEXT_START = StreamEvent(
     uuid="u",
     session_id="s-1",
     event={"type": "content_block_start", "index": 1, "content_block": {"type": "text"}},
+)
+TOOL_START = StreamEvent(
+    uuid="u",
+    session_id="s-1",
+    event={
+        "type": "content_block_start",
+        "index": 2,
+        "content_block": {"type": "tool_use", "id": "t-1", "name": "Read", "input": {}},
+    },
 )
 TOOL_USE = AssistantMessage(
     content=[ToolUseBlock(id="t-1", name="Read", input={"file_path": "/wiki/a.md"})],
@@ -178,6 +188,35 @@ class ErrorClient(StubClient):
             yield
 
 
+ABORTED = replace(RESULT, is_error=True, subtype="error_during_execution", result="Interrupted")
+REPAIR_RESULT = replace(RESULT, result="Actually, it is from 2019.")
+SCRIPTS = {
+    "one": [delta("The paper is from 2021.")],
+    "two": [delta("Actually, it is from 2019."), REPAIR_RESULT],
+}
+
+
+class SteerClient(StubClient):
+    """`StubClient` that serves a script per prompt and a late reply on interrupt."""
+
+    def __init__(self):
+        super().__init__(True, [])
+
+    async def query(self, prompt: str):
+        """Records `prompt` and queues its script after a short delay."""
+        self.prompts.append(prompt)
+        await asyncio.sleep(0.01)
+        for message in SCRIPTS[prompt]:
+            self.queue.put_nowait(message)
+
+    async def interrupt(self):
+        """Queues a late delta and an aborted result after a short delay."""
+        self.interrupts += 1
+        await asyncio.sleep(0.01)
+        for message in (delta("late"), ABORTED):
+            self.queue.put_nowait(message)
+
+
 async def test_partial_stream_yields_deltas_tool_calls_and_result():
     client = StubClient(
         True,
@@ -187,6 +226,7 @@ async def test_partial_stream_yields_deltas_tool_calls_and_result():
             SIGNATURE,
             TEXT_START,
             delta("Hello "),
+            TOOL_START,
             TOOL_USE,
             delta("there."),
             TEXT,
@@ -198,6 +238,7 @@ async def test_partial_stream_yields_deltas_tool_calls_and_result():
         ThinkingStarted(),
         ThinkingDelta(text="I'm weighing the kink.\n\n"),
         TextDelta(text="Hello "),
+        ToolStarted(name="Read"),
         ToolCall(name="Read", input={"file_path": "/wiki/a.md"}),
         TextDelta(text="there."),
         RUN_RESULT,
@@ -322,6 +363,30 @@ async def test_a_query_after_a_cancelled_interrupt_gets_its_own_reply():
     messages = [message async for message in sdk_session.ask("two")]
     assert messages[:-1] == [TextDelta(text="Fresh.")]
     assert messages[-1].result == "Fresh."
+
+
+async def pump_queries(sdk_session: SdkSession, first: asyncio.Event):
+    """Collects the messages of `one`, then at once the messages of `two`."""
+    one = []
+    async for message in sdk_session.ask("one"):
+        one.append(message)
+        first.set()
+    two = [message async for message in sdk_session.ask("two")]
+    return one, two
+
+
+async def test_an_interrupt_drains_only_the_query_in_flight():
+    client = SteerClient()
+    sdk_session = session(client)
+    first = asyncio.Event()
+    pump = asyncio.create_task(pump_queries(sdk_session, first))
+    await asyncio.wait_for(first.wait(), 1.0)
+    await sdk_session.interrupt()
+    one, two = await asyncio.wait_for(pump, 1.0)
+    assert one[0] == TextDelta(text="The paper is from 2021.")
+    assert two[0] == TextDelta(text="Actually, it is from 2019.")
+    repair = RUN_RESULT.model_copy(update={"cost_usd": 0.0, "result": "Actually, it is from 2019."})
+    assert two[1:] == [repair]
 
 
 async def test_interrupt_while_idle_sends_nothing():

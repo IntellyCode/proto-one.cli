@@ -2,11 +2,11 @@ from typing import Self
 
 from pydantic import BaseModel, PositiveFloat, model_validator
 
-from jarvis.contracts.literals import Effort
+from jarvis.contracts.literals import SelfEffort
 
 
 class ResponderConfig(BaseModel):
-    """Responder effort, thinking mode, turn cap, prompt budgets and the rolling context window.
+    """Responder effort, thinking mode, prompt budgets and the rolling context window.
 
     `handover_at`, `force_at` and `carry_verbatim` count tokens. A session whose reported context
     reaches `handover_at` hands over in the background to a new session seeded with a summary and
@@ -15,13 +15,14 @@ class ResponderConfig(BaseModel):
     The four satisfy `carry_verbatim < handover_at < force_at < context_window`.
     `summary_budget_usd` caps one handover summary session in USD. `warm_at_start` sends one
     minimal query when the first session opens, so the system prompt is cached before the first
-    turn.
+    turn. `effort` is `medium` or `high`. `connection_line` lists the lines spoken when the
+    connection to Claude drops; `{owner}` stands for the owner's name.
     """
 
-    effort: Effort
+    effort: SelfEffort
+    connection_line: list[str]
     thinking: str
     warm_at_start: bool
-    max_turns: int
     context_budget_tokens: int
     carry_verbatim: int
     handover_at: int

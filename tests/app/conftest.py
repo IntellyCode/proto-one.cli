@@ -20,8 +20,5 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
             "wiki_dir": wiki,
         }
     )
-    voice = config.voice.model_copy(update={"enabled": False})
     responder = config.responder.model_copy(update={"warm_at_start": False})
-    return config.model_copy(
-        update={"paths": paths, "voice": voice, "responder": responder}
-    )
+    return config.model_copy(update={"paths": paths, "responder": responder})

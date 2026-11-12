@@ -35,6 +35,7 @@ def make_tools(tasks, context, memory, listening) -> JarvisTools:
         memory.embedder,
         None,
         lambda: "responder-7",
+        lambda name, args, result: None,
         listening=listening,
     )
 
@@ -95,9 +96,8 @@ async def test_the_mute_rule_is_the_same_positive_rule_in_tool_and_both_prompts(
     assert "reply `<|nothing|>` and call `mute`" in stepping_back
     assert "followed by a comma" in stepping_back
     paradigm = " ".join((ROOT / "config" / "prompts" / "PARADIGM.md").read_text().split())
-    assert "and whether the gate opened by the name, by the key or was open" in paradigm
-    assert "reply `<|nothing|>` and mute yourself with the `mute` tool" in paradigm
-    assert "followed by a comma" in paradigm
+    assert "your instructions name when" in paradigm
+    assert "`<|nothing|>` is your whole reply when you choose silence" in paradigm
 
 
 async def test_without_a_listening_port_the_tool_is_absent(tasks, context, memory):

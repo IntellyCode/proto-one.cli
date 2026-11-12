@@ -23,6 +23,7 @@ def request(task_id: str = "K-1", effort: str = "low") -> TaskRequest:
         kind="answer",
         effort=effort,
         created_ts=1_000.0,
+        started_by="quick",
     )
 
 

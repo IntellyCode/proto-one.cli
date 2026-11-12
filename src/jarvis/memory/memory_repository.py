@@ -1,5 +1,4 @@
 import json
-import re
 import sqlite3
 import time
 from collections import Counter
@@ -20,10 +19,6 @@ from jarvis.memory.read_back import require, verify
 
 LESSON_KINDS = frozenset({"preference", "lesson"})
 RESPONDER_KINDS = frozenset({"note"})
-TASK_WORD = re.compile(r"\b(task|tasks|research|worker|question|comparison)\b", re.I)
-OPEN_CLAIM = re.compile(r"\b(still|remain\w*|stays?)\b.*\b(open|running|queued|pending)\b", re.I)
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
-CLEANUP_RUN_ID = "task-state-cleanup"
 
 OWNERSHIP: dict[str, frozenset[str]] = {
     "lessons": LESSON_KINDS,
@@ -213,27 +208,6 @@ class MemoryRepository:
         )
         return [_memory(row) for row in rows]
 
-    async def strip_task_state(self) -> list[str]:
-        """Removes task-status claims from the stored episodes.
-
-        A sentence that names a task beside an open-state phrase leaves the episode and the other
-        sentences stay. An episode left with no sentence is archived. Every successor keeps its
-        target's kind, attrs and source turns, and its embedding is computed before the write.
-
-        Returns:
-            One id per op: the successor for a rewritten episode and the episode id for an
-            archived one.
-        """
-        ops = []
-        for episode in await self.by_kind(["episode"]):
-            sentences = [s for s in SENTENCE_END.split(episode.text.strip()) if s]
-            kept = [sentence for sentence in sentences if not _task_state_claim(sentence)]
-            if len(kept) < len(sentences):
-                ops.append(_stripped(episode, kept))
-        texts = [op.text for op in ops if op.op == "update"]
-        vectors = await self._embedder.documents(texts) if texts else None
-        return await self.apply(ops, "sleep_agent", CLEANUP_RUN_ID, vectors)
-
     async def by_kind(self, kinds: list[MemoryKind], status: str = "active") -> list[Memory]:
         """Returns the memories of `kinds` with `status`, oldest first."""
         rows = await self._database.run(
@@ -392,34 +366,6 @@ def _source(op: MemoryOp, author: MemoryAuthor, target: Memory | None) -> str:
 
 def _snippet(text: str) -> str:
     return " ".join(text.split())[:80]
-
-
-def _task_state_claim(sentence: str) -> bool:
-    return TASK_WORD.search(sentence) is not None and OPEN_CLAIM.search(sentence) is not None
-
-
-def _stripped(episode: Memory, kept: list[str]) -> MemoryOp:
-    if not kept:
-        return MemoryOp(
-            op="archive",
-            kind="episode",
-            target_id=episode.id,
-            text=None,
-            attrs={},
-            importance=None,
-            confidence=None,
-            scope=None,
-        )
-    return MemoryOp(
-        op="update",
-        kind="episode",
-        target_id=episode.id,
-        text=" ".join(kept),
-        attrs={},
-        importance=None,
-        confidence=None,
-        scope=None,
-    )
 
 
 def _added(op: MemoryOp, now: float) -> Memory:

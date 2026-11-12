@@ -8,7 +8,7 @@ from jarvis.workers.task_worker import REPAIR_PROMPT, TaskWorker
 from tests.fakes import FakeClaudeGateway
 from tests.workers.samples import ANSWER, answer_reply, long_reply, reply, running
 
-LIMITS = {"low": (12, 5.0, 15), "medium": (25, 10.0, 30), "high": (40, 20.0, 50)}
+LIMITS = {"low": (5.0, 15), "medium": (10.0, 30), "high": (20.0, 50)}
 
 
 @pytest.mark.parametrize("effort", ["low", "medium", "high"])
@@ -20,7 +20,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
     wiki = config.paths.wiki_dir
     worker = TaskWorker(gateway, context, config.workers, wiki)
     await worker.run(running(effort=effort))
-    max_turns, max_budget_usd, tool_cap = LIMITS[effort]
+    max_budget_usd, tool_cap = LIMITS[effort]
     prompt = (await context(running())).system_prompt_path
     assert gateway.opens == [
         {
@@ -29,7 +29,6 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
             "job_id": "K-1",
             "system_prompt": prompt,
             "cwd": wiki,
-            "max_turns": max_turns,
             "tools": ["Read", "Glob", "Grep", "WebSearch", "WebFetch"],
             "confine": [wiki],
             "tool_cap": tool_cap,

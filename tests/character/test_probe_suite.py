@@ -1,6 +1,5 @@
 import pytest
 
-from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.probe_suite import ProbeSuite
 from jarvis.contracts import PersonalityVersion
 from tests.character.samples import judge, probe_items, script_probes
@@ -31,9 +30,7 @@ SCORES = {
 
 @pytest.fixture
 def suite(store, gateway, prompts, core, config, clock) -> ProbeSuite:
-    return ProbeSuite(
-        store, gateway, prompts, core, DriftLexicon(owner()), owner(), config, clock
-    )
+    return ProbeSuite(store, gateway, prompts, core, owner(), config, clock)
 
 
 def test_the_probe_set_holds_forty_items():
@@ -54,7 +51,7 @@ async def test_score_asks_fresh_sessions_and_reads_the_judge(suite, gateway, con
     scores = await suite.score(VERSION)
     probe_opens = [o for o in gateway.opens if o["role"] == "probe"]
     assert len(probe_opens) == 60
-    assert {(o["effort"], o["max_turns"]) for o in probe_opens} == {("low", 1)}
+    assert {o["effort"] for o in probe_opens} == {"low"}
     assert {o["max_budget_usd"] for o in probe_opens} == {config.character.probe_answer_budget_usd}
     [judged] = [o for o in gateway.opens if o["role"] == "personality"]
     assert judged["max_budget_usd"] == config.character.probe_judge_budget_usd

@@ -13,6 +13,7 @@ from jarvis.config.words_config import WordsConfig
 from jarvis.contracts import (
     Event,
     FaceSourcePort,
+    Injection,
     PartialTranscript,
     PresenceRollup,
     ProposalOutcome,
@@ -23,6 +24,11 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     StopRequested,
+    Thought,
+    ThoughtFate,
+    ThoughtPassed,
+    ThoughtPort,
+    ThoughtResolved,
     TurnState,
     TurnView,
     TypedMode,
@@ -33,6 +39,8 @@ from jarvis.contracts import (
 from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
+from jarvis.signals.signal_renderer import SignalRenderer
+from jarvis.signals.thought_lines import second_thought
 from jarvis.turns.backchannel_guard import BackchannelGuard
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
@@ -62,6 +70,12 @@ class TurnController:
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
     speech, retried on every idle tick. `runs` reads the speakers of the utterance for the
     tracker and the commit sequence. `typed` is the typed-mode flag the commit sequence sets.
+    A `second` thought of `ThoughtPassed` waits while the owner speaks or pauses and while the
+    current reply's stream is open with nothing generating; it steers the reply while the
+    responder generates, and the interjection runs it when nothing streams. Each tick routes the
+    waiting thoughts again. The reply that carried a thought reports its fate, and the controller
+    publishes it as `ThoughtResolved` or puts the thought back. Worker events
+    of System 1's tasks become proposals.
     The pause recorder's resume window is the policy's. A
     speech start
     while nothing plays in a speaking state,
@@ -84,6 +98,7 @@ class TurnController:
         runs: SpeakerRuns,
         faces: FaceSourcePort | None,
         responder: ResponderPort,
+        thoughts: ThoughtPort,
         turns: TurnLog,
         pauses: PauseLog,
         proposals: ProposalStore,
@@ -104,6 +119,11 @@ class TurnController:
         self._extractor = features
         self._now = now
         self._sleep = sleep
+        self._responder = responder
+        self._thoughts = thoughts
+        self._seconds: list[str] = []
+        self._delivered: dict[str, Thought] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
         channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
@@ -124,17 +144,26 @@ class TurnController:
             speech_out,
             typed,
             responder,
+            self._resolve,
             now,
+            sleep,
         )
         self._utterance = UtteranceTracker(
-            config, self._machine, self._pause, self._judge, self._replies, responder.voice, runs
+            config, self._machine, self._pause, self._judge, self._replies, responder, runs
         )
         self._interruption = Interruption(self._machine, self._pause, self._utterance, self._runner)
         self._queue = ProposalQueue(
             heartbeat_config, bus, proposals, self._machine, faces, quiet_hours
         )
         self._interjection = Interjection(
-            self._runner, self._recorder, self._queue, speech_out, responder, now
+            self._runner,
+            self._recorder,
+            self._queue,
+            speech_out,
+            responder,
+            self._resolve,
+            now,
+            sleep,
         )
 
     @property
@@ -161,6 +190,7 @@ class TurnController:
             UserTextSubmitted,
             StopRequested,
             WorkerEvent,
+            ThoughtPassed,
             PresenceRollup,
         )
         ticker = None
@@ -199,6 +229,7 @@ class TurnController:
             if state != "user_speaking" and state not in PAUSED:
                 return
             logger.info("Utterance dropped in {}", state)
+            self._responder.withdraw()
             self._speech_in.abandon()
             self._guard.clear()
             self._machine.enter("idle", self._now())
@@ -226,8 +257,11 @@ class TurnController:
                 await self._submit_text(event.text, now)
             case StopRequested():
                 await self._interruption.barge_in("key", now)
-            case WorkerEvent(status="done" | "failed"):
+            case WorkerEvent(status="done" | "failed", started_by="quick"):
                 await self._propose(self._queue.from_worker(event, now), now)
+            case ThoughtPassed(thought=Thought(level="second") as thought):
+                self._seconds.append(thought.thought_id)
+                await self._route_seconds(now)
             case PresenceRollup():
                 self._recorder.rollup = event
 
@@ -294,7 +328,8 @@ class TurnController:
         self._utterance.open_pause(now)
         if self._machine.state in PAUSED:
             await self._utterance.decide(now)
-        elif self._machine.state == "idle":
+        await self._route_seconds(now)
+        if self._machine.state == "idle":
             accepted = self._queue.retry(now)
             if accepted is not None:
                 self._interject(accepted, now)
@@ -314,3 +349,59 @@ class TurnController:
     def _interject(self, proposal: SpeechProposal, now: float):
         self._machine.enter("interjecting", now)
         self._runner.start(self._interjection.deliver(proposal, now))
+
+    async def _route_seconds(self, now: float):
+        state = self._machine.state
+        if state == "user_speaking" or state in PAUSED:
+            return
+        for thought_id in list(self._seconds):
+            if self._responder.generating:
+                self._seconds.remove(thought_id)
+                thought = self._thoughts.take_second(thought_id)
+                if thought is not None:
+                    self._delivered[thought_id] = thought
+                    self._steer(thought)
+                continue
+            if self._runner.streaming:
+                continue
+            self._seconds.remove(thought_id)
+            thought = self._thoughts.take_second(thought_id)
+            if thought is not None:
+                self._delivered[thought_id] = thought
+                await self._interject_thought(thought, now)
+
+    def _steer(self, thought: Thought):
+        task = asyncio.create_task(self._steer_thought(thought))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _steer_thought(self, thought: Thought):
+        try:
+            steered = await self._runner.steer(self._injection(thought))
+        except Exception:
+            logger.exception("Thought {} failed to steer", thought.thought_id)
+            return
+        if not steered:
+            self._resolve(thought.thought_id, None, None)
+
+    async def _interject_thought(self, thought: Thought, now: float):
+        self._machine.enter("interjecting", now)
+        self._runner.start(
+            self._interjection.repair(thought.thought_id, self._injection(thought), now)
+        )
+
+    def _injection(self, thought: Thought) -> Injection:
+        line = SignalRenderer().render([second_thought(thought)])
+        return Injection(kind="second_thought", lines=[line], source_ref=thought.thought_id)
+
+    def _resolve(self, thought_id: str, fate: ThoughtFate | None, turn_id: str | None):
+        thought = self._delivered.pop(thought_id, None)
+        if fate is None:
+            logger.info("Thought {} returns to the queue", thought_id)
+            if thought is not None:
+                self._thoughts.put_back([thought])
+            return
+        logger.info("Thought {} {}", thought_id, fate)
+        self._bus.publish(
+            ThoughtResolved(ts=self._now(), thought_id=thought_id, fate=fate, turn_id=turn_id)
+        )

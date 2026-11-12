@@ -15,6 +15,8 @@ from jarvis.contracts.events.heartbeat_ticked import HeartbeatTicked
 from jarvis.contracts.ports.face_source_port import FaceSourcePort
 from jarvis.contracts.ports.proposal_port import ProposalPort
 from jarvis.contracts.records.heartbeat_record import HeartbeatRecord
+from jarvis.contracts.records.injection import Injection
+from jarvis.contracts.records.signal_line import SignalLine
 from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
@@ -26,6 +28,7 @@ from jarvis.memory.heartbeat_log import HeartbeatLog
 from jarvis.memory.personality_store import PersonalityStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.sdk.claude_gateway import ClaudeGateway
+from jarvis.signals.signal_renderer import SignalRenderer
 
 POLL_S = 60.0
 MAX_BACKOFF = 4
@@ -51,7 +54,7 @@ class Heartbeat:
     `HeartbeatTicked`; a tick whose read fails writes an `aborted` row with the cost the read
     spent and stores nothing else. A finding on a work page whose gist relation is `challenges`
     gains `CHALLENGE_BONUS` importance, up to 10; a finding worth saying with importance of at least
-    `importance_to_speak` goes to the proposal gate as a priority-1 instruction.
+    `importance_to_speak` goes to the proposal gate as a priority-1 injection.
     """
 
     def __init__(
@@ -258,8 +261,15 @@ class Heartbeat:
             source="heartbeat",
             source_ref=tick_id,
             priority=1,
-            instruction=outcome.instruction,
-            text=None,
+            injection=Injection(
+                kind="heartbeat",
+                lines=[
+                    SignalRenderer().render(
+                        [SignalLine(tag="Context", label=None, text=outcome.instruction)]
+                    )
+                ],
+                source_ref=tick_id,
+            ),
             evidence_ids=[str(page)],
             created_ts=now,
             expires_ts=now + PROPOSAL_TTL_S,

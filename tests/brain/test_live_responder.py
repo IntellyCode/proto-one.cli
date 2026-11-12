@@ -24,7 +24,7 @@ ECONOMICS = (
 
 
 @pytest.mark.sdk
-async def test_a_hard_question_through_the_opus_mind(tmp_path: Path):
+async def test_a_hard_question_through_the_responder(tmp_path: Path):
     defaults = JarvisConfig.load(Path("config/jarvis.yaml"))
     config = defaults.model_copy(
         update={
@@ -35,7 +35,7 @@ async def test_a_hard_question_through_the_opus_mind(tmp_path: Path):
     memory = MemoryStore(config, bus, FakeEmbedder())
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
-    brain = Brain(config, gateway, memory, FakeTasks(), None, None, bus, lambda: False, owner())
+    brain = Brain(config, gateway, memory, FakeTasks(), None, None, bus, owner())
     await brain.start()
     now = time.time()
     await memory.conversations.open("C-1", now)
@@ -54,7 +54,10 @@ async def test_a_hard_question_through_the_opus_mind(tmp_path: Path):
     answer = "".join(chunk for _, chunk in timeline)
     sentences = len(re.findall(r"[.!?](?:\s|$)", answer.strip()))
     print(f"first answer word: {timeline[0][0]:.2f} s, {sentences} sentences")
-    print(f"mind ${mind_usd:.4f}, context {result.context_tokens}")
+    print(
+        f"responder {config.claude.roles['responder']} ${mind_usd:.4f}, "
+        f"context {result.context_tokens}"
+    )
     print(f"answer: {answer}")
     assert answer.strip()
     assert not result.is_error

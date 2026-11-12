@@ -59,6 +59,7 @@ RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False, result=""
 )
 LOAD_S = 0.2
+PASSES = 8
 PIECES = ["<unk>", "▁the", "▁um"]
 
 
@@ -80,6 +81,7 @@ class AppEmbedder(FakeEmbedder):
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     rig = SimpleNamespace(gateway=FakeClaudeGateway(), buses=[], brains=[])
     rig.gateway.denied = {"personality", "probe", "sleep_light"}
+    rig.gateway.script("reflect", *[[TextDelta(text="Nothing to pass."), RESULT]] * PASSES)
 
     class RecordingBus(EventBus):
         def __init__(self, loop: asyncio.AbstractEventLoop):
@@ -120,8 +122,11 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
     config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(proposal_gate, "WORKER_IDLE_S", 0.05)
-    rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT])
-    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
+    rig.gateway.script(
+        "responder",
+        [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT],
+        [TextDelta(text=ANSWER["speech"]), RESULT],
+    )
     rig.gateway.script("worker", answer_reply())
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
@@ -160,7 +165,7 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
     }
     assert events.index(ended[0]) < min(events.index(event) for event in finished)
     roles = [open_["role"] for open_ in rig.gateway.opens]
-    assert sorted(roles) == ["lessons", "responder", "sleep_agent", "verifier", "voice", "worker"]
+    assert sorted(roles) == ["lessons", "reflect", "responder", "sleep_agent", "verifier", "worker"]
 
 
 async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_line(
@@ -182,7 +187,6 @@ async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_l
 
     monkeypatch.setattr(jarvis_app, "TerminalUI", RecordingUI)
     rig.gateway.script("responder", [TextDelta(text="It shows the pattern. "), Hold()])
-    rig.gateway.script("voice", [TextDelta(text="It shows the pattern."), RESULT])
     rig.gateway.script("worker", [Hold()])
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
@@ -241,7 +245,6 @@ async def test_cancelling_the_shutdown_restores_fd_2_and_the_terminal_mode(
 
     monkeypatch.setattr(MemoryStore, "open", recording_open)
     rig.gateway.script("responder", [TextDelta(text="Hello Denis."), RESULT])
-    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
     rig.gateway.script("sleep_agent", [Hold()])
     run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
     await until(lambda: rig.brains and uis)
@@ -276,7 +279,6 @@ async def test_startup_recovers_conversations_awaiting_maintenance(
     await seed(store, [turn("T-1", "C-old", now, "I like short answers.", speaker="user")])
     await store.close()
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -307,7 +309,6 @@ async def test_startup_closes_and_maintains_an_orphaned_conversation(
     await store.turns.append(turn("T-1", "C-orphan", now, "I like short answers.", speaker="user"))
     await store.close()
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -410,12 +411,11 @@ async def test_shutdown_stops_every_component_when_earlier_steps_raise(
     monkeypatch.setattr(MemoryStore, "close", record_database)
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         app = JarvisApp(config.model_copy(update={"vision": vision}), "voice", False, vision=True)
         run = asyncio.create_task(app.run())
-        await until(lambda: len(rig.gateway.opens) == 2)
+        await until(lambda: len(rig.gateway.opens) == 1)
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
     assert stopped == ["vision", "speech_out", "speech_in", "database"]
@@ -453,14 +453,13 @@ async def test_startup_failure_shuts_down_every_started_component(
     monkeypatch.setattr(MemoryStore, "close", record_database)
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         app = JarvisApp(config.model_copy(update={"vision": vision}), "voice", False, vision=True)
         with pytest.raises(RuntimeError, match="camera failed to open"):
             await asyncio.wait_for(app.run(), 10.0)
     assert stopped == ["brain", "vision", "speech_out", "speech_in", "database"]
-    assert len(rig.gateway.opens) == 2
+    assert len(rig.gateway.opens) == 1
     assert all(session.closed for session in rig.gateway.sessions)
     failed = [
         event.status
@@ -510,7 +509,6 @@ async def test_a_failing_microphone_open_cancels_controller_and_seed(
     monkeypatch.setattr(jarvis_app, "TurnController", WaitingController)
     monkeypatch.setattr(Character, "seed", seed_until_cancelled)
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         app = JarvisApp(config, "voice", False)
@@ -576,7 +574,6 @@ async def test_a_load_failing_after_speech_output_closes_it(
     monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         app = JarvisApp(config.model_copy(update={"vision": vision}), "voice", False, vision=True)
@@ -586,7 +583,7 @@ async def test_a_load_failing_after_speech_output_closes_it(
     assert [(stream.started, stream.closed) for stream in streams] == [(True, True)]
     jarvis_threads = ("stt", "tts", "vision", "db")
     assert [t.name for t in threading.enumerate() if t.name.startswith(jarvis_threads)] == []
-    assert len(rig.gateway.opens) == 2
+    assert len(rig.gateway.opens) == 1
     assert all(session.closed for session in rig.gateway.sessions)
 
 
@@ -609,12 +606,11 @@ async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch,
     monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
     monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         app = JarvisApp(config, "voice", False, vision=vision)
         run = asyncio.create_task(app.run())
-        await until(lambda: len(rig.gateway.opens) == 2)
+        await until(lambda: len(rig.gateway.opens) == 1)
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
 
@@ -638,14 +634,15 @@ async def test_speech_input_and_brain_share_one_lexicon_and_the_camera_stays_off
         "parakeet",
         "pocket_tts",
         "embedder",
+        "reflection",
         "mind",
-        "voice",
         "input",
         "microphone",
     ]
     ready = systems(events, "ready")
     rounds = [{"database"}, {"lexicon", "people", "vad", "smart_turn"}]
-    rounds += [{"parakeet", "pocket_tts", "embedder", "mind", "voice"}, {"input"}, {"microphone"}]
+    rounds += [{"parakeet", "pocket_tts", "embedder", "reflection", "mind"}]
+    rounds += [{"input"}, {"microphone"}]
     starts = [0, 1, 5, 10, 11]
     assert [set(ready[i : i + len(r)]) for i, r in zip(starts, rounds, strict=True)] == rounds
 
@@ -662,20 +659,19 @@ async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_f
     config: JarvisConfig, rig: SimpleNamespace
 ):
     rig.gateway.script("responder", [TextDelta(text="Hello Denis."), RESULT])
-    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
     release = asyncio.Event()
     open_session = rig.gateway.open
 
-    async def held_voice(role, *args, **kwargs):
-        if role == "voice":
+    async def held_mind(role, *args, **kwargs):
+        if role == "responder":
             await release.wait()
         return await open_session(role, *args, **kwargs)
 
-    rig.gateway.open = held_voice
+    rig.gateway.open = held_mind
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
-        await until(lambda: rig.buses and "voice" in systems(rig.buses[0].events, "loading"))
+        await until(lambda: rig.buses and "mind" in systems(rig.buses[0].events, "loading"))
         events = rig.buses[0].events
         pipe.send_text("hello Jarvis\r")
         await until(lambda: of_type(events, UserTextSubmitted))
@@ -691,14 +687,15 @@ async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_f
     ready = systems(events, "ready")
     assert ready[0] == "database"
     assert set(ready[1:3]) == {"lexicon", "people"}
-    assert set(ready[3:5]) == {"embedder", "mind"}
-    assert ready[5:] == ["voice", "input"]
+    assert set(ready[3:5]) == {"embedder", "reflection"}
+    assert ready[5:] == ["mind", "input"]
     assert systems(events, "closed") == [
         "background",
         "input",
         "workers",
         "mind",
         "maintenance",
+        "reflection",
         "database",
     ]
 
@@ -738,7 +735,6 @@ async def test_the_runner_gets_every_tier_s_jobs(
     config: JarvisConfig, rig: SimpleNamespace, runners: list[SimpleNamespace]
 ):
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
@@ -789,7 +785,6 @@ async def test_a_conversation_left_pending_by_a_failed_pass_is_processed_by_the_
     await seed(store, [turn("T-1", "C-old", time.time() - 3600, "Short answers.", speaker="user")])
     await store.close()
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     rig.gateway.script("sleep_agent", json_reply({"episode": None}))
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
@@ -829,7 +824,6 @@ def reloads(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def script_reload_roles(rig: SimpleNamespace):
     rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT])
-    rig.gateway.script("voice", [TextDelta(text="Hello Denis."), RESULT])
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -855,10 +849,9 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
     saved = ReloadState.model_validate_json(path.read_text())
     assert saved.conversation_id == user.conversation_id
     assert any("hello Jarvis" in line for line in saved.mind.lines)
-    assert any("Hello Denis." in line for line in saved.voice.lines)
+    assert any("Hello Denis." in line for line in saved.mind.lines)
 
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     resumed = io.StringIO()
     with create_pipe_input() as pipe, create_app_session(
         input=pipe, output=PlainTextOutput(resumed)
@@ -873,8 +866,7 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
         assert [e.conversation_id for e in of_type(events, ConversationStarted)] == [
             user.conversation_id
         ]
-        assert rig.brains[1].snapshot()[0].lines == saved.mind.lines
-        assert rig.brains[1].snapshot()[1].lines == saved.voice.lines
+        assert rig.brains[1].snapshot().lines == saved.mind.lines
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
     assert [e.conversation_id for e in of_type(events, ConversationEnded)] == [
@@ -932,7 +924,6 @@ async def test_the_next_start_submits_the_saved_tasks_again(
     saved = saved_state(saved_ts=time.time())
     ReloadStore(config.paths.data_dir / "run" / "reload.json").save(saved)
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     with create_pipe_input() as pipe, create_app_session(
         input=pipe, output=PlainTextOutput(io.StringIO())
     ):

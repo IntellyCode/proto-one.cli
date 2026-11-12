@@ -14,8 +14,10 @@ and text), and whether a reflection is due.
 ## Day summary
 
 Two to four sentences on the day as a whole: what {owner} worked on or talked about, what was
-decided, which loops stayed open, drawn from the session episodes alone. Name tasks and works by
-their topic, and leave memory ids to the records. `text` is null when no session episode is listed.
+decided, which loops stayed open, drawn from the session episodes alone. Task progress lives in the
+task records, and the context layer renders each task's current status from its record; an episode
+records what {owner} learned, decided and promised. Name tasks and works by their topic, and leave
+memory ids to the records. `text` is null when no session episode is listed.
 `topics` holds two to five short noun phrases. `importance` rates how much the day matters for
 future conversations, from 1 (small talk) to 10 (a life decision).
 

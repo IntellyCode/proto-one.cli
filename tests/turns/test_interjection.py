@@ -3,7 +3,7 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import ProposalResolved
+from jarvis.contracts import Injection, ProposalResolved
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.interjection import Interjection
 from jarvis.turns.proposal_queue import ProposalQueue
@@ -33,19 +33,31 @@ class Rig:
         self.log = FakeTurnLog()
         self.speech_out = FakeSpeechOutput(self.time)
         self.responder = FakeResponder(self.time, "unused")
+        self.responder.inject_reply = "Told."
+        self.resolved: list[tuple[str, str | None, str | None]] = []
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
         self.runner = ReplyRunner(
             self.machine, self.speech_out, self.responder, self.time.now
         )
+        self.conversations = FakeConversationStore()
         clock = ConversationClock(
-            CONFIG.turns, self.bus, FakeConversationStore(), self.log, self.time.now
+            CONFIG.turns, self.bus, self.conversations, self.log, self.time.now
         )
-        recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
+        self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
         self.queue = ProposalQueue(
             CONFIG.heartbeat, self.bus, FakeProposalStore(), self.machine, None, lambda now: False
         )
         self.interjection = Interjection(
-            self.runner, recorder, self.queue, self.speech_out, self.responder, self.time.now
+            self.runner,
+            self.recorder,
+            self.queue,
+            self.speech_out,
+            self.responder,
+            lambda thought_id, fate, turn_id: self.resolved.append(
+                (thought_id, fate, turn_id)
+            ),
+            self.time.now,
+            self.time.sleep,
         )
 
     async def deliver(self, source: str):
@@ -57,12 +69,28 @@ class Rig:
         await self.time.advance(1.0)
 
 
-async def test_worker_text_is_spoken_verbatim_and_carries_the_task_id():
+async def test_a_worker_injection_is_told_and_carries_the_task_id():
     rig = Rig()
     await rig.deliver("worker")
-    assert rig.speech_out.said == [("answer", "The answer is ready.")]
+    assert [i.lines for i in rig.responder.injected] == [["[Task]: Done"]]
+    assert rig.speech_out.said == [("answer", "Told.")]
     (turn,) = rig.log.records
-    assert (turn.end_of_turn_mode, turn.task_id, turn.injected_ids) == ("proactive", "K-1", [])
+    assert (turn.end_of_turn_mode, turn.task_id, turn.injected_ids) == (
+        "proactive",
+        "K-1",
+        ["M-1"],
+    )
+    assert [e.outcome for e in rig.bus.of(ProposalResolved)] == ["delivered"]
+    assert rig.responder.conversations == [turn.conversation_id]
+    assert rig.machine.state == "idle"
+
+
+async def test_a_nothing_answer_writes_no_turn_and_the_proposal_is_delivered():
+    rig = Rig()
+    rig.responder.inject_reply = ""
+    await rig.deliver("worker")
+    assert rig.speech_out.said == []
+    assert rig.log.records == []
     assert [e.outcome for e in rig.bus.of(ProposalResolved)] == ["delivered"]
     assert rig.machine.state == "idle"
 
@@ -82,8 +110,63 @@ async def test_a_failing_delivery_is_logged_and_returns_to_idle():
     assert rig.machine.state == "idle"
 
 
-async def test_an_instruction_is_phrased_by_the_responder():
+async def test_a_heartbeat_injection_is_told_without_a_task_id():
     rig = Rig()
     await rig.deliver("heartbeat")
-    assert rig.speech_out.said == [("answer", "Phrased: Mention the new page.")]
+    assert rig.speech_out.said == [("answer", "Told.")]
     assert rig.log.records[0].task_id is None
+
+
+async def test_a_repair_is_written_in_repair_mode_and_reports_the_thought():
+    rig = Rig()
+    injection = Injection(
+        kind="second_thought", lines=["[Second thought]: It is 2019."], source_ref="R-1"
+    )
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.repair("R-1", injection, rig.time.now()))
+    await rig.time.advance(1.0)
+    assert rig.responder.injected == [injection]
+    (turn,) = rig.log.records
+    assert (turn.end_of_turn_mode, turn.task_id) == ("repair", None)
+    assert rig.resolved == [("R-1", "voiced", turn.turn_id)]
+    assert rig.bus.of(ProposalResolved) == []
+
+
+async def test_a_declined_repair_writes_no_turn():
+    rig = Rig()
+    rig.responder.inject_reply = ""
+    injection = Injection(kind="second_thought", lines=["[Second thought]: x"], source_ref="R-1")
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.repair("R-1", injection, rig.time.now()))
+    await rig.time.advance(1.0)
+    assert rig.log.records == []
+    assert rig.resolved == [("R-1", "declined", None)]
+    (opened, _), = rig.conversations.opened
+    assert rig.responder.conversations == [opened]
+
+
+async def test_a_repair_whose_turn_write_raises_still_reports_its_fate():
+    rig = Rig()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("turn log broke")
+
+    rig.recorder.reply = broken
+    injection = Injection(kind="second_thought", lines=["[Second thought]: x"], source_ref="R-1")
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.repair("R-1", injection, rig.time.now()))
+    await rig.time.advance(1.0)
+    assert rig.resolved == [("R-1", "voiced", None)]
+
+
+async def test_a_barge_in_before_the_repair_speaks_returns_the_thought():
+    rig = Rig()
+    rig.responder.delay_s = 0.5
+    injection = Injection(kind="second_thought", lines=["[Second thought]: x"], source_ref="R-1")
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.repair("R-1", injection, rig.time.now()))
+    await rig.time.advance(0.1)
+    await rig.runner.cut()
+    await rig.time.advance(1.0)
+    assert rig.log.records == []
+    assert rig.resolved == [("R-1", None, None)]

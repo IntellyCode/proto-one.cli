@@ -19,6 +19,7 @@ from jarvis.app.startup import Startup
 from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
 from jarvis.brain import Brain
+from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.bus import EventBus
 from jarvis.character import Character
 from jarvis.character.turn_signal_detector import TurnSignalDetector
@@ -41,6 +42,8 @@ from jarvis.people.owner_name import OwnerName
 from jarvis.people.speaker_embedder import MODEL_FILE as SPEAKER_MODEL_FILE
 from jarvis.people.speaker_embedder import SpeakerEmbedder
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.reflection import Reflector
+from jarvis.reflection.calibration import Calibration
 from jarvis.sdk import ClaudeGateway
 from jarvis.sleep import SleepAgent
 from jarvis.sleep.core_pass import CorePass
@@ -94,8 +97,9 @@ class JarvisApp:
     `People` then open and the terminal renders. One `SpeakerRuns` reads the speakers of each
     turn for the turn controller and the mind, and every roster change reloads the lexicon's
     matcher with the aliases of the people present. Then Parakeet and Pocket TTS in voice mode,
-    the memory text embedder, the camera when vision runs, the mind's session and the voice's
-    session load together. Once the mind and the voice have reported,
+    the memory text embedder, the camera when vision runs, the mind's session and the
+    reflection's listening on the bus load together; the `Reflector` closes after the end of the
+    conversation, so its queue expires the conversation's thoughts. Once the mind has reported,
     the turn controller starts handling the bus, a typed line sent during loading included, the
     microphone opens in voice mode, and the heartbeat starts.
     Voice mode keeps one `Listening` gate. It closes at the idle deadline, at the M key or at the
@@ -126,9 +130,9 @@ class JarvisApp:
     and its maintenance passes, the requests of every queued and running task included, which
     are saved without the worker grace wait. The next start takes the file once, and a file that
     fails to read starts Jarvis as usual: the orphan close keeps its conversation,
-    `ConversationClock` resumes it, the mind, the voice, the people, the mute state, the
-    typed-mode flag and the core numbers return, the saved tasks are submitted again and the
-    transcript refills from the conversation's stored turns.
+    `ConversationClock` resumes it, the mind, the reflection with its queued thoughts, the
+    people, the mute state, the typed-mode flag and the core numbers return, the saved tasks are
+    submitted again and the transcript refills from the conversation's stored turns.
 
     The run ends on Ctrl-D or Ctrl-C, or when a background component stops. `Shutdown` runs the
     close step of every system whose load began, the last started first, after cancelling the
@@ -193,7 +197,7 @@ class JarvisApp:
             "embedder",
             *(("vision",) if config.vision.enabled else ()),
             "mind",
-            "voice",
+            "reflection",
             "input",
             *(("microphone",) if self._voice else ()),
             *(("heartbeat",) if config.heartbeat.enabled else ()),
@@ -304,6 +308,27 @@ class JarvisApp:
                     lambda muted: speech_in.set_user_muted(muted),
                     drop_listening_utterance,
                 )
+            reflector = Reflector(
+                config,
+                gateway,
+                bus,
+                memory.thoughts,
+                Calibration(
+                    memory.thoughts,
+                    memory.turns,
+                    memory.memories,
+                    config.reflection,
+                    owner,
+                ),
+                pool,
+                prompts,
+                lambda: brain.context.constitution(),
+                lambda: brain.context.reflection_blocks(),
+                ConversationSummarizer(
+                    gateway, prompts, config.responder.summary_budget_usd
+                ).summarize,
+                lambda query, since, until: brain.context.recall_deep(query, since, until),
+            )
             brain = Brain(
                 config,
                 gateway,
@@ -312,15 +337,16 @@ class JarvisApp:
                 vision,
                 _frames(vision),
                 bus,
-                (lambda: speech_out.is_playing()) if self._voice else (lambda: False),
                 owner,
                 lexicon=lexicon,
                 listening=listening,
                 people=people,
                 speakers=runs,
+                thoughts=reflector.thoughts,
             )
             if resume is not None:
-                brain.restore(resume.mind, resume.voice)
+                brain.restore(resume.mind, resume.conversation_id)
+                reflector.restore(resume.reflection, resume.conversation_id)
             character = Character(
                 memory,
                 memory.turns,
@@ -353,7 +379,7 @@ class JarvisApp:
                     human=lambda: vision.latest_state() if vision is not None else None,
                     running=pool.running,
                     clause=lambda: speech_out.current_clause_text(),
-                    connection_trouble=lambda: brain.voice.connection_trouble,
+                    connection_trouble=lambda: brain.responder.connection_trouble,
                     playing=lambda: speech_out.is_playing(),
                     systems=lambda: {**startup.systems, **shutdown.systems},
                 ),
@@ -403,6 +429,7 @@ class JarvisApp:
                 runs,
                 vision,
                 brain.responder,
+                reflector.thoughts,
                 memory.turns,
                 memory.pauses,
                 memory.proposals,
@@ -501,15 +528,14 @@ class JarvisApp:
                 await vision.start()
 
             def save_reload_state():
-                mind, voice = brain.snapshot()
                 reload_store.save(
                     ReloadState(
                         saved_ts=time.time(),
                         conversation_id=clock.conversation_id,
                         started_ts=clock.started_ts,
                         last_ts=clock.last_ts,
-                        mind=mind,
-                        voice=voice,
+                        mind=brain.snapshot(),
+                        reflection=reflector.snapshot(),
                         muted=listening is not None and listening.muted,
                         people=people.snapshot(),
                         tasks=pending_tasks,
@@ -563,8 +589,8 @@ class JarvisApp:
             startup.register("embedder", partial(asyncio.to_thread, embedder.load))
             if vision is not None:
                 startup.register("vision", start_vision, vision.stop)
+            startup.register("reflection", reflector.start, reflector.close)
             startup.register("mind", start_mind)
-            startup.register("voice", brain.voice.start)
             startup.register_open("input", opened.set, partial(controller.barge_in, "key"))
             if speech_in is not None:
                 startup.register_open(
@@ -619,7 +645,7 @@ class JarvisApp:
                 "clock": clock.run(),
                 "maintenance": runner.run(),
                 "signals": TurnSignalDetector(
-                    bus, memory.turns, memory.personality, embedder, config.character
+                    bus, memory.turns, memory.personality, embedder
                 ).run(),
             }
             if gateway.usage is not None:

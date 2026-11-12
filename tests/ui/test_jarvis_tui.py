@@ -411,6 +411,16 @@ async def test_the_key_line_fits_one_row_at_120_columns():
         assert app.query_one("#keys", Static).size.height == 1
 
 
+async def test_unmounting_before_mount_raises_nothing():
+    bus = EventBus(asyncio.get_running_loop())
+    sources = UiSources(
+        turn=lambda: IDLE, human=lambda: None, running=lambda: [], clause=lambda: None,
+        connection_trouble=lambda: False, playing=lambda: False, systems=lambda: {},
+    )
+    app = JarvisTui(bus, CONFIG, sources, "truecolor")
+    app.on_unmount()
+
+
 async def test_m_types_in_text_mode():
     async with running() as (_, app, pilot, _):
         await pilot.press("m")

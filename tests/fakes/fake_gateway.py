@@ -66,7 +66,6 @@ class FakeClaudeGateway:
                 job_id,
                 system_prompt=system_prompt,
                 cwd=cwd,
-                max_turns=1,
                 max_budget_usd=max_budget_usd,
                 **option_kwargs,
             )

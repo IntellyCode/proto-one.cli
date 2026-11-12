@@ -11,6 +11,7 @@ from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.heard_run import HeardRun
 from jarvis.contracts.records.heartbeat_record import HeartbeatRecord
 from jarvis.contracts.records.humour_attempt import HumourAttempt
+from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
 from jarvis.contracts.records.lexicon_revision import LexiconRevision
 from jarvis.contracts.records.lexicon_term import LexiconTerm
@@ -36,7 +37,7 @@ from jarvis.contracts.records.spoken_clause import SpokenClause
 from jarvis.contracts.records.spoken_result import SpokenResult
 from jarvis.contracts.records.system_status import SystemStatus
 from jarvis.contracts.records.task_request import TaskRequest
-from jarvis.contracts.records.thinking_paragraph import ThinkingParagraph
+from jarvis.contracts.records.thought import Thought
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.track_state import TrackState
 from jarvis.contracts.records.trait import Trait
@@ -64,6 +65,7 @@ __all__ = [
     "HeardRun",
     "HeartbeatRecord",
     "HumourAttempt",
+    "Injection",
     "LexiconAlias",
     "LexiconRevision",
     "LexiconTerm",
@@ -89,7 +91,7 @@ __all__ = [
     "SpokenResult",
     "SystemStatus",
     "TaskRequest",
-    "ThinkingParagraph",
+    "Thought",
     "Token",
     "TrackState",
     "Trait",

@@ -127,6 +127,28 @@ async def test_finished_task_publishes_its_speech_unchanged(
     assert pool.running() == []
 
 
+async def test_all_lists_every_accepted_task_with_the_self_that_started_it(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request("K-1"))
+    await pool.submit(request("K-2").model_copy(update={"started_by": "reflection"}))
+    worker.gates["K-1"].set()
+    events = await take(stream, 5)
+    await until(lambda: [r.task_id for r in pool.running()] == ["K-2"])
+    assert [(r.task_id, r.status, r.started_by) for r in pool.all()] == [
+        ("K-1", "done", "quick"),
+        ("K-2", "running", "reflection"),
+    ]
+    assert [(e.task_id, e.started_by) for e in events if e.status == "queued"] == [
+        ("K-1", "quick"),
+        ("K-2", "reflection"),
+    ]
+    assert (await tasks.get("K-2")).started_by == "reflection"
+
+
 async def test_pool_runs_at_most_max_concurrent_and_queues_the_rest(
     config, tasks: TaskStore, gateway, bus, escalations
 ):

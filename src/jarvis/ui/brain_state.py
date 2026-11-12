@@ -21,7 +21,7 @@ class BrainState(BaseModel):
     `wave` holds the last `WAVE_LENGTH` microphone levels scaled to 0..1; `heard` is set by the
     first microphone frame. `muted` follows the latest frame; `user_muted` is Denis's microphone
     mute, set by the brain view and by `ListeningChanged`, and `listen_reason` is the gate's
-    cause. `connection_trouble` is set while the voice reports a lost connection on the latest
+    cause. `connection_trouble` is set while the mind reports a lost connection on the latest
     turn. `partials` maps the open utterances to their
     partial text, `partial_corrections` maps them to the spans the lexicon replaced, and `closed`
     holds the utterances a final closed. `clause` is the clause written

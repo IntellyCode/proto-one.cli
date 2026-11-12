@@ -10,7 +10,7 @@ class UiSources(BaseModel):
 
     `turn` is the turn controller's view, `human` the latest human state or None, `running` the
     queued and running worker tasks, `clause` the clause being spoken or None between replies,
-    `connection_trouble` whether the voice lost its connection on the latest turn, `playing`
+    `connection_trouble` whether the mind lost its connection on the latest turn, `playing`
     whether audio reaches the device and `systems` the latest status of every registered system,
     which seeds a terminal that attaches after startup began.
     """

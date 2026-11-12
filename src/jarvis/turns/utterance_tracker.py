@@ -1,7 +1,7 @@
 from loguru import logger
 
 from jarvis.config.turns_config import TurnsConfig
-from jarvis.contracts import Heard, PartialTranscript, Token, VoicePort
+from jarvis.contracts import PartialTranscript, ResponderPort, Token
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.eot_verdict import EotVerdict
 from jarvis.turns.pause_judge import PauseJudge
@@ -25,13 +25,12 @@ class UtteranceTracker:
     The utterance keeps its start, its VAD stop and the latest partial with its raw tokens and its
     corrected text. Silence is clocked from the VAD stop alone: `silence_enter_ms` after it,
     `user_speaking` opens a pause in `user_paused`. Each decision asks the pause judge; a commit
-    runs the commit sequence with the speaker runs of the latest partial, read by `SpeakerRuns`,
-    and a hold in `user_paused` enters `user_thinking`. An utterance without a partial is one
-    empty run of the owner. A speech start in a paused state writes the pause as resumed.
+    runs the commit sequence and a hold in `user_paused` enters `user_thinking`. A speech start in
+    a paused state writes the pause as resumed.
 
-    At the pause onset the voice drafts the turn's first line from the partial's speaker runs, and
-    a partial with changed words during the pause drafts it again. A speech start in a paused
-    state discards the draft.
+    At the pause onset the responder starts its reply from the speaker runs of the partial, read
+    by `SpeakerRuns`, and a partial with changed words during the pause starts it again. A speech
+    start in a paused state withdraws the reply.
     """
 
     def __init__(
@@ -41,7 +40,7 @@ class UtteranceTracker:
         pause: PauseRecorder,
         judge: PauseJudge,
         commits: CommitSequence,
-        voice: VoicePort,
+        responder: ResponderPort,
         runs: SpeakerRuns,
     ):
         self._silence_enter_ms = config.silence_enter_ms
@@ -49,7 +48,7 @@ class UtteranceTracker:
         self._pause = pause
         self._judge = judge
         self._commits = commits
-        self._voice = voice
+        self._responder = responder
         self._runs = runs
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
@@ -76,7 +75,7 @@ class UtteranceTracker:
         """
         state = self._machine.state
         if state in PAUSED:
-            self._voice.discard_draft()
+            self._responder.withdraw()
             self._drafted = ""
             if self._verdict is not None:
                 logger.info("Pause resume: {}", _verdict_line(self._verdict, "user_resumed"))
@@ -120,16 +119,11 @@ class UtteranceTracker:
         self._verdict = verdict
         if verdict.action == "commit":
             logger.info("Pause commit: {}", _verdict_line(verdict, verdict.mode))
-            await self._commits.commit(verdict.mode, now, self._heard(now))
+            await self._commits.commit(verdict.mode, now)
         elif verdict.action == "hold" and state == "user_paused":
             self._machine.enter("user_thinking", now)
 
-    def _heard(self, now: float) -> Heard:
-        if self._partial is None:
-            return self._runs.owner_heard("", now)
-        return self._runs.partial(self._partial)
-
     def _draft(self):
         if self._text and self._text != self._drafted:
-            self._voice.draft(self._runs.partial(self._partial))
+            self._responder.anticipate(self._runs.partial(self._partial))
             self._drafted = self._text

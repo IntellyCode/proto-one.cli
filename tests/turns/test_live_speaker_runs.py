@@ -117,6 +117,7 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
         memory.embedder,
         None,
         lambda: holder[0].job_id,
+        lambda name, args, result: holder[0].record_action(name, args, result),
         people=people,
     )
     responder = Responder(
@@ -162,7 +163,7 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
     print(f"mind prompt:\n{asked[-1]}")
     print(f"answer: {answer!r}")
     print("turn rows:", [(row.person_id, names[row.person_id], row.text) for row in stored])
-    assert "[tag]: text" in system and "mute yourself with the `mute` tool" in system
+    assert "[tag]: text" in system and "reply `<|nothing|>` and call `mute`" in system
     assert asked[-1].startswith("[Context]: Channel: spoken.\n[Context]: Present: Denis, Varga.")
     assert f"[Person: Denis]: {DENIS_WORDS}\n[Person: Varga]: {VARGA_WORDS}" in asked[-1]
     assert [(names[row.person_id], row.text) for row in stored] == [

@@ -38,8 +38,11 @@ class LessonsConsolidator:
     note the first is kept, and a turn with a note-derived observation keeps that one alone. An
     observation that matches an active rule joins the rule's evidence in
     `attrs.observation_ids` and counts as support or as a contradiction. An explicit observation
-    phrased as a general rule that matches no rule creates a candidate at confidence 0.8.
-    `applied` and
+    phrased as a general rule that matches no rule creates a candidate at confidence 0.8. An
+    observation with a `target` (the owner's reaction to a System 2 thought, or a correction that
+    System 2 missed) takes the scope tag `reflection` and carries `thought_id` and `target`; its
+    rules are System 2's rules. A thought label of a `voiced` or `absorbed` thought of the
+    conversation goes to `ThoughtStore.set_outcome` inside the pass transaction. `applied` and
     `violated` labels count into `times_applied` and `times_violated`; retracted rules retire with
     `retired_reason="user_retracted"`. `PromotionPolicy` then promotes and demotes.
 
@@ -90,8 +93,12 @@ class LessonsConsolidator:
             for memory in await memories.by_kind(KINDS)
             if memory.attrs["stage"] != "observation"
         }
+        thoughts = {
+            thought.thought_id: thought
+            for thought in await self._store.thoughts.for_conversation(conversation_id)
+        }
         drafts = [
-            draft
+            _scoped(draft)
             for draft in _from_notes(result.observations, notes)
             if speakers.get(draft.turn_id) == "user"
         ]
@@ -193,9 +200,20 @@ class LessonsConsolidator:
                 conversation_id,
             )
             n_changes = await self._promote(scope, conversation_id, now)
+            labelled = [
+                label
+                for label in result.thought_labels
+                if label.thought_id in thoughts
+                and thoughts[label.thought_id].fate in ("voiced", "absorbed")
+            ]
+            for label in labelled:
+                await self._store.thoughts.set_outcome(
+                    label.thought_id, label.outcome, label.target
+                )
         summary = (
             f"{len(drafts)} observations, {len(created)} candidates, "
-            f"{n_changes} stage changes, {len(retractions)} retired"
+            f"{n_changes} stage changes, {len(retractions)} retired, "
+            f"{len(labelled)} thoughts labelled"
         )
         self._bus.publish(
             MaintenanceFinished(
@@ -281,6 +299,12 @@ def _principle_id(rule: Memory) -> str:
     return rule.attrs.get("principle_id", rule.id)
 
 
+def _scoped(draft: ObservationDraft) -> ObservationDraft:
+    if draft.target is None:
+        return draft
+    return draft.model_copy(update={"scope_tags": ["reflection"]})
+
+
 def _from_notes(
     observations: list[ObservationDraft], notes: dict[str, Memory]
 ) -> list[ObservationDraft]:
@@ -323,6 +347,8 @@ def _observation(draft: ObservationDraft, rules: dict[str, Memory]) -> MemoryOp:
             "polarity": draft.polarity,
             "what_went_wrong": draft.what_went_wrong,
             "error_class": draft.error_class,
+            "thought_id": draft.thought_id,
+            "target": draft.target,
             "relation": draft.relation if draft.matches_rule_id in rules else None,
         },
         importance=OBSERVATION_IMPORTANCE,

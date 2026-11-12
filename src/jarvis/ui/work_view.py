@@ -17,13 +17,13 @@ ROLE_NAMES = {
 }
 LISTED = ("heartbeat", "sleep_agent", "sleep_light", "lessons", "personality", "verifier",
           "escalation")
-LIVE = ("responder", "voice", "worker")
+LIVE = ("responder", "reflect", "worker")
 
 
 class WorkView(PlateView):
     """The work page: what each agent is doing, in plain lines.
 
-    Five sections: the agents (a table of the mind, the voice, each worker task and every other
+    Five sections: the agents (a table of the mind, the reflection, each worker task and every other
     role that runs, each with its model, state, work and last run), the latest task with its
     detail and sources, the heartbeat ticks, the maintenance passes and the memory recalled for
     the last turn. Every list section shows its latest `SECTION_ROWS` rows, and a cell or line
@@ -58,7 +58,7 @@ def lines(rows: list[tuple[str, str]]) -> Table:
 
 
 def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
-    """Returns the agent rows: mind, voice, each worker task, then every other role.
+    """Returns the agent rows: mind, reflection, each worker task, then every other role.
 
     A role appears when it is in `LISTED`, ran this session or finished a pass.
     """
@@ -71,12 +71,11 @@ def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
         outcome = "error" if run.is_error else "done"
         last[run.role] = f"{PlateView.clock(run.finished_ts)} · {outcome} · ${cost[run.role]:.3f}"
     word = phase(state.turn_state, state.playing, state.systems)
-    mind = "composing" if word == "THINKING" else "ready"
-    voice = "speaking" if state.playing else "thinking" if word == "THINKING" else "ready"
+    mind = "speaking" if state.playing else "composing" if word == "THINKING" else "ready"
     rows = [
         ("mind", model.get("responder", "—"), mind, f"turn {state.turns}",
          last.get("responder", "—")),
-        ("voice", model.get("voice", "—"), voice, "—", last.get("voice", "—")),
+        ("reflection", model.get("reflect", "—"), "ready", "—", last.get("reflect", "—")),
     ]
     for worker in sorted(state.workers.values(), key=lambda event: event.ts)[-SECTION_ROWS:]:
         rows.append((str(worker.core), f"{model.get('worker', '—')} {worker.effort}",

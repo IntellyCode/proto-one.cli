@@ -93,7 +93,7 @@ async def test_evidence_from_two_conversations_activates_an_alias(
         ("accept_alias", "curator"),
     ]
     [opened] = gateway.opens
-    assert (opened["role"], opened["effort"], opened["max_turns"]) == ("sleep_light", "low", 1)
+    assert (opened["role"], opened["effort"]) == ("sleep_light", "low")
     assert opened["max_budget_usd"] == config.lexicon.curate_budget_usd
     assert f"[Person: Denis]: {HEARD}\n" in gateway.sessions[0].prompts[0]
     assert await store.kv.get("lexicon.through_ts") == "200.0"

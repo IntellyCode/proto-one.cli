@@ -10,8 +10,8 @@ ERROR_PAYLOAD = re.compile(r'^\{\s*"(error|type)"\s*:', re.IGNORECASE)
 class ConversationSummarizer:
     """Folds the earlier part of a live conversation into its rolling summary, one Sonnet query.
 
-    The query runs in a fresh session on `handover_summary.md` with no tools, `max_turns=1`,
-    effort low and a cap of `max_budget_usd`, metered under the job it hands over from. Its
+    The query runs in a fresh session on `handover_summary.md` with no tools, effort low and a cap
+    of `max_budget_usd`, metered under the job it hands over from. Its
     working directory is `<run_dir>/sleep_agent/`.
 
     Args:

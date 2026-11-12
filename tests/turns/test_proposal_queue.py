@@ -89,9 +89,13 @@ def test_worker_events_become_proposals_with_a_30_min_expiry():
         error="timeout",
     )
     made = proposals.from_worker(failed, NOW)
-    assert (made.source, made.source_ref, made.priority, made.text) == ("worker", "K-1", 2, None)
-    assert made.instruction == 'Your research on "Find the plan" failed: timeout'
+    assert (made.source, made.source_ref, made.priority) == ("worker", "K-1", 2)
+    assert made.injection.kind == "task"
+    assert made.injection.source_ref == "K-1"
+    assert made.injection.lines == ['[Task]: failed "Find the plan": timeout']
     assert made.expires_ts == NOW + 1800
-    done = failed.model_copy(update={"status": "done", "speech": "Page four.", "error": None})
-    spoken = proposals.from_worker(done, NOW)
-    assert (spoken.text, spoken.instruction) == ("Page four.", None)
+    done = failed.model_copy(
+        update={"status": "done", "speech": "Page four.", "detail": "Table 2.", "error": None}
+    )
+    told = proposals.from_worker(done, NOW)
+    assert told.injection.lines == ['[Task]: finished "Find the plan"\nPage four.\nTable 2.']

@@ -29,7 +29,6 @@ async def test_options_match_the_verifier_role(checker, gateway, tmp_path, confi
             "job_id": "J-1",
             "system_prompt": system_prompt,
             "cwd": (tmp_path / "verifier").absolute(),
-            "max_turns": 1,
             "max_budget_usd": config.sleep.check_budget_usd,
         }
     ]

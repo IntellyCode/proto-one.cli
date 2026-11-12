@@ -14,7 +14,7 @@ def state(saved_ts: float = 100.0) -> ReloadState:
         started_ts=10.0,
         last_ts=90.0,
         mind=HandoverState(summary="earlier", lines=["[Person] hi"], pending=["catch up"]),
-        voice=HandoverState(summary=None, lines=["[Said aloud] hello"], pending=["left out"]),
+        reflection=HandoverState(summary=None, lines=["[Said aloud] hello"], pending=[]),
         muted=True,
         people=PeopleState(
             tracks=[TrackState(vector=[0.6, 0.8], seconds=3.5)],
@@ -31,6 +31,7 @@ def state(saved_ts: float = 100.0) -> ReloadState:
                 kind="answer",
                 effort="low",
                 created_ts=50.0,
+                started_by="quick",
             )
         ],
         cores={"K-1": 1},

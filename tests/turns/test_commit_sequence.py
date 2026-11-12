@@ -1,22 +1,13 @@
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from loguru import logger
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import (
-    AnswerUnit,
-    FinalTranscript,
-    Heard,
-    SpokenClause,
-    ThinkingParagraph,
-    TurnStateChanged,
-    TypedMode,
-)
+from jarvis.contracts import FinalTranscript, Injection, TurnStateChanged, TypedMode
 from jarvis.sdk.sdk_session import ConnectionTroubleError
-from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
@@ -25,7 +16,6 @@ from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
-from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
@@ -38,20 +28,16 @@ from tests.turns.fakes import (
     FakeVoice,
     RecordingBus,
     VirtualClock,
-    heard,
     label,
     settle,
-    spoken,
     tokens,
     words,
 )
-from tests.voice.test_voice import RESULT, make_voice
 
 CONFIG = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml")
 TURNS = CONFIG.turns
 REPLY = "One two three."
 HEARD = "what is the plan"
-THOUGHT = "I am weighing the two urns here. "
 
 
 class Rig:
@@ -86,6 +72,8 @@ class Rig:
             TURNS, self.speech_in, self.pauses, clock, None, TURNS.eot.resume_window_ms
         )
         self.people = FakePeople()
+        self.resolved: list[tuple[str, str | None, str | None]] = []
+        self.resolved_at: list[int] = []
         self.sequence = CommitSequence(
             self.machine,
             self.runner,
@@ -96,8 +84,15 @@ class Rig:
             self.speech_out,
             self.typed,
             self.responder,
+            self.resolved_fate,
             self.time.now,
+            self.time.sleep,
         )
+
+    def resolved_fate(self, thought_id: str, fate: str | None, turn_id: str | None):
+        """Records a thought's fate and how many turns the log held when it arrived."""
+        self.resolved.append((thought_id, fate, turn_id))
+        self.resolved_at.append(len(self.log.records))
 
     def final(self, text: str) -> float:
         """Sets the final transcript of `text` ending now; returns its end."""
@@ -122,32 +117,8 @@ class Rig:
         self.pause.open(end)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
-        await self.sequence.commit("confident", self.time.now(), heard(HEARD))
+        await self.sequence.commit("confident", self.time.now())
         return end
-
-
-class ThinkingVoice(FakeVoice):
-    """Voice that speaks a phrase from the thinking, then the answer past that phrase."""
-
-    def __init__(self, phrase: str, worded: str):
-        super().__init__(worded)
-        self.phrase = phrase
-
-    async def speak(
-        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[AnswerUnit]
-    ) -> AsyncIterator[SpokenClause]:
-        """Yields one phrase per thinking paragraph, then each answer unit."""
-        self.calls.append((opener, spoken(heard)))
-        if opener:
-            yield SpokenClause(text=opener, lane="bridge", opener=True)
-        async for event in mind_events:
-            if isinstance(event, ThinkingParagraph):
-                yield SpokenClause(text=self.phrase, lane="answer")
-            elif isinstance(event, AnswerUnit):
-                text = self.worded
-                while text.lower().startswith(self.phrase.lower()):
-                    text = text[len(self.phrase) :].lstrip(" ,.")
-                yield SpokenClause(text=text, lane="answer")
 
 
 async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
@@ -156,7 +127,6 @@ async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
     assert rig.machine.state == "answer_speaking"
     await rig.time.advance(2.0)
     user, assistant = rig.log.records
-    assert rig.responder.prepared == [(user.conversation_id, HEARD)]
     assert rig.responder.calls == [user]
     assert rig.speech_out.said == [("answer", REPLY)]
     assert assistant.text == REPLY
@@ -171,58 +141,6 @@ async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
     await rig.pause.watch(rig.time.now(), False)
     (pause,) = rig.pauses.records
     assert (pause.verdict, pause.outcome, pause.turn_id) == ("commit", "committed", user.turn_id)
-
-
-async def test_the_opening_line_plays_first_and_the_answer_does_not_repeat_it():
-    opening = "Taking up the plan."
-    worded = "It is settled."
-    rig = Rig(voice=FakeVoice(worded, opening=opening))
-    await rig.committed()
-    await rig.time.advance(2.0)
-    _, assistant = rig.log.records
-    assert rig.responder.voice.opened == [HEARD]
-    assert rig.speech_out.said == [("bridge", opening), ("answer", worded)]
-    assert assistant.text == f"{opening} {worded}"
-    assert assistant.latency_to_first_audio_ms <= 700
-    assert rig.machine.state == "idle"
-
-
-async def test_an_empty_opening_line_leaves_the_turn_silent_until_the_thinking():
-    phrase = "Two urns, it seems."
-    worded = "The first holds more."
-    rig = Rig(voice=ThinkingVoice(phrase, worded))
-    rig.responder.thinking = THOUGHT
-    rig.responder.reply = worded
-    await rig.committed()
-    await rig.time.advance(2.0)
-    assert rig.responder.voice.opened == [HEARD]
-    assert rig.speech_out.said == [
-        ("answer", phrase),
-        ("answer", "The first holds more."),
-    ]
-
-
-async def test_a_greeting_opens_with_the_line_and_adds_nothing():
-    opening = "Evening, Denis."
-    rig = Rig(voice=FakeVoice("", opening=opening))
-    rig.responder.reply = ""
-    await rig.committed()
-    await rig.time.advance(2.0)
-    _, assistant = rig.log.records
-    assert rig.speech_out.said == [("bridge", opening)]
-    assert assistant.text == opening
-
-
-async def test_a_turn_that_needs_the_mute_tool_still_reaches_the_mind():
-    opening = "Of course."
-    acknowledgement = "I'll stop listening."
-    rig = Rig(voice=FakeVoice(acknowledgement, opening=opening))
-    await rig.committed()
-    await rig.time.advance(2.0)
-    user, assistant = rig.log.records
-    assert rig.responder.calls == [user]
-    assert rig.speech_out.said == [("bridge", opening), ("answer", acknowledgement)]
-    assert assistant.text == f"{opening} {acknowledgement}"
 
 
 async def test_the_voice_words_the_answer_and_records_its_clauses():
@@ -261,34 +179,6 @@ async def test_the_mind_starts_at_commit_before_any_speech():
     assert rig.speech_out.said == [("answer", REPLY)]
 
 
-async def test_a_greeting_with_no_thinking_speech_stays_silent():
-    rig = Rig()
-    rig.responder.reply = ""
-    await rig.committed()
-    await rig.time.advance(2.0)
-    (user,) = rig.log.records
-    assert rig.responder.calls == [user]
-    assert rig.speech_out.said == []
-    assert rig.machine.state == "idle"
-
-
-async def test_the_first_sound_is_the_thinking_phrase_and_the_answer_follows():
-    phrase = "Two urns, it seems."
-    worded = "Two urns, it seems. The first holds more."
-    rig = Rig(voice=ThinkingVoice(phrase, worded))
-    rig.responder.thinking = THOUGHT
-    rig.responder.reply = worded
-    await rig.committed()
-    await rig.time.advance(2.0)
-    _, assistant = rig.log.records
-    assert rig.speech_out.said == [
-        ("answer", phrase),
-        ("answer", "The first holds more."),
-    ]
-    assert assistant.text == "Two urns, it seems. The first holds more."
-    assert rig.speech_out.said[1][1] != phrase
-
-
 async def test_a_mind_error_leaves_the_turn_silent_and_at_idle():
     rig = Rig()
     rig.responder.reply = ""
@@ -309,7 +199,7 @@ async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.voice("T-1", "confident", heard(HEARD), rig.time.now()))
+    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.time.now()))
     await rig.runner.cut()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
@@ -340,29 +230,6 @@ async def test_a_typed_turn_sets_the_typed_flag_and_the_next_spoken_turn_clears_
     await rig.committed()
     await rig.time.advance(2.0)
     assert not rig.typed.on
-
-
-class HeardVoice(FakeVoice):
-    """Voice that keeps the `Heard` of each opening."""
-
-    def __init__(self, worded: str):
-        super().__init__(worded)
-        self.heard: list[Heard] = []
-
-    async def opening(self, heard: Heard) -> str:
-        """Records `heard` and returns no line."""
-        self.heard.append(heard)
-        return await super().opening(heard)
-
-
-async def test_a_typed_turn_reaches_the_voice_as_a_typed_run():
-    voice = HeardVoice(REPLY)
-    rig = Rig(voice)
-    rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
-    await rig.time.advance(1.0)
-    assert [heard.typed for heard in voice.heard] == [True]
-    assert [run.text for run in voice.heard[0].runs] == ["what is the plan"]
 
 
 async def test_a_reply_that_raises_after_speaking_keeps_what_was_said():
@@ -433,7 +300,7 @@ async def test_the_answer_waits_for_the_flush_and_the_user_write():
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
     started = time.monotonic()
-    await rig.sequence.commit("confident", rig.time.now(), heard(HEARD))
+    await rig.sequence.commit("confident", rig.time.now())
     await settle()
     assert time.monotonic() - started < 0.15
     assert rig.speech_out.said == []
@@ -475,19 +342,6 @@ async def test_a_mind_that_fails_after_a_sentence_records_the_connection_line_af
     assert assistant.was_interrupted
 
 
-async def test_a_voice_that_loses_its_connection_keeps_one_line_and_records_failure():
-    class TroubleVoice(FakeVoice):
-        connection_trouble = True
-
-    rig = Rig(voice=TroubleVoice("One sentence."))
-    await rig.committed()
-    await rig.time.advance(2.0)
-    _, assistant = rig.log.records
-    assert rig.speech_out.said == [("answer", "One sentence.")]
-    assert (assistant.text, assistant.was_interrupted) == ("One sentence.", True)
-    assert rig.machine.state == "idle"
-
-
 async def test_a_pause_close_that_raises_leaves_the_reply_running():
     rig = Rig()
 
@@ -500,74 +354,6 @@ async def test_a_pause_close_that_raises_leaves_the_reply_running():
     user, assistant = rig.log.records
     assert (user.speaker, assistant.text) == ("user", REPLY)
     assert rig.machine.state == "idle"
-
-
-DRAFT = "So, the plan."
-FRESH = "Taking up the plan."
-WORDED = "It is settled."
-
-
-async def drafted_rig(tmp_path, *voice_asks):
-    """Returns a rig on a real voice whose first query answers one `DRAFT`, and the voice."""
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text=DRAFT), RESULT], *voice_asks)
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    rig = Rig(voice=voice)
-    rig.responder.reply = WORDED
-    return rig, voice
-
-
-async def answered(rig: Rig):
-    """Advances the rig until the assistant turn is written."""
-    for _ in range(50):
-        if len(rig.log.records) == 2:
-            return
-        await rig.time.advance(1.0)
-
-
-async def test_a_covered_draft_is_the_turns_first_sound(tmp_path):
-    rig, voice = await drafted_rig(tmp_path, [TextDelta(text=WORDED), RESULT])
-    voice.draft(heard(HEARD))
-    await rig.committed()
-    await answered(rig)
-    await voice.close()
-    _, assistant = rig.log.records
-    assert rig.speech_out.said == [("bridge", DRAFT), ("answer", WORDED)]
-    assert assistant.text == f"{DRAFT} {WORDED}"
-
-
-async def test_a_discarded_draft_reaches_no_turn_record(tmp_path):
-    rig, voice = await drafted_rig(
-        tmp_path, [TextDelta(text=FRESH), RESULT], [TextDelta(text=WORDED), RESULT]
-    )
-    voice.draft(heard(HEARD))
-    await settle()
-    voice.discard_draft()
-    await rig.committed()
-    await answered(rig)
-    await voice.close()
-    assert rig.speech_out.said == [("bridge", FRESH), ("answer", WORDED)]
-    assert all(DRAFT not in record.text for record in rig.log.records)
-
-
-async def test_a_nothing_draft_leaves_the_minds_answer_running(tmp_path):
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "voice", [TextDelta(text="<|nothing|>"), RESULT], [TextDelta(text=WORDED), RESULT]
-    )
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    rig = Rig(voice=voice)
-    rig.responder.reply = WORDED
-    voice.draft(heard(HEARD))
-    await rig.committed()
-    await answered(rig)
-    await voice.close()
-    user, assistant = rig.log.records
-    assert rig.responder.calls == [user]
-    assert rig.speech_out.said == [("answer", WORDED)]
-    assert assistant.text == WORDED
 
 
 async def test_two_speakers_write_two_user_turns_and_the_reply_addresses_the_last():
@@ -588,18 +374,74 @@ async def test_two_speakers_write_two_user_turns_and_the_reply_addresses_the_las
     assert (assistant.speaker, assistant.addressee_id) == ("assistant", "PN-L")
 
 
-async def test_a_nothing_opening_and_a_nothing_answer_end_the_turn_unspoken(tmp_path):
-    gateway = FakeClaudeGateway()
-    gateway.script("voice", [TextDelta(text="<|nothing|>"), RESULT])
-    voice = make_voice(gateway, tmp_path)
-    await voice.start()
-    rig = Rig(voice=voice)
-    rig.responder.reply = "<|nothing|>"
-    voice.draft(heard(HEARD))
+SECOND = Injection(kind="second_thought", lines=["[SecondThought]: It is 2019."], source_ref="R-1")
+
+
+async def test_a_steer_finishes_the_playing_sentence_and_drops_the_waiting_ones():
+    rig = Rig()
+    rig.responder.more = ["Four five six."]
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is 2019."]
     await rig.committed()
-    await rig.time.advance(5.0)
-    await voice.close()
-    (user,) = rig.log.records
-    assert rig.responder.calls == [user]
-    assert rig.speech_out.said == []
+    await rig.time.advance(0.15)
+    assert await rig.runner.steer(SECOND) is True
+    await rig.time.advance(3.0)
+    assert rig.responder.steered_with == [SECOND]
+    assert rig.speech_out.said == [("answer", REPLY), ("answer", "Actually, it is 2019.")]
+    _, assistant = rig.log.records
+    assert assistant.text == f"{REPLY} Actually, it is 2019."
+    assert assistant.end_of_turn_mode == "repair"
+    assert rig.resolved == [("R-1", "voiced", assistant.turn_id)]
+    assert rig.resolved_at == [2]
     assert rig.machine.state == "idle"
+
+
+async def test_a_steer_answered_with_nothing_leaves_the_first_answer_as_spoken():
+    rig = Rig()
+    rig.responder.wait_for_steer = True
+    await rig.committed()
+    await rig.time.advance(0.15)
+    assert await rig.runner.steer(SECOND) is True
+    await rig.time.advance(3.0)
+    _, assistant = rig.log.records
+    assert (assistant.text, assistant.end_of_turn_mode) == (REPLY, None)
+    assert rig.resolved == [("R-1", "declined", None)]
+    assert rig.resolved_at == [2]
+    assert rig.machine.state == "idle"
+
+
+async def test_a_barge_in_before_the_repair_plays_puts_the_thought_back():
+    rig = Rig()
+    rig.responder.wait_for_steer = True
+    await rig.committed()
+    await rig.time.advance(0.15)
+    assert await rig.runner.steer(SECOND) is True
+    await rig.runner.cut()
+    await rig.time.advance(3.0)
+    assert rig.resolved == [("R-1", None, None)]
+    assert rig.resolved_at == [2]
+    _, assistant = rig.log.records
+    assert rig.responder.heard_texts == [assistant.text]
+
+
+async def test_nothing_steers_while_the_responder_is_still():
+    rig = Rig()
+    await rig.committed()
+    await rig.time.advance(3.0)
+    assert await rig.runner.steer(SECOND) is False
+    assert rig.responder.steered_with == []
+
+
+async def test_a_steer_the_responder_refuses_leaves_the_speech_as_it_is():
+    rig = Rig()
+
+    async def refuse(injection):
+        return False
+
+    rig.responder.steer = refuse
+    await rig.committed()
+    await rig.time.advance(0.15)
+    assert await rig.runner.steer(SECOND) is False
+    await rig.time.advance(3.0)
+    _, assistant = rig.log.records
+    assert (assistant.text, assistant.end_of_turn_mode) == (REPLY, None)

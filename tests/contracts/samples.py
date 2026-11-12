@@ -10,6 +10,7 @@ from jarvis.contracts import (
     HeardRun,
     HeartbeatRecord,
     HumourAttempt,
+    Injection,
     LexiconAlias,
     LexiconRevision,
     LexiconTerm,
@@ -33,6 +34,7 @@ from jarvis.contracts import (
     SpokenResult,
     SystemStatus,
     TaskRequest,
+    Thought,
     Token,
     Trait,
     TraitRevision,
@@ -79,7 +81,7 @@ TURN_RECORD = TurnRecord(
     latency_to_first_audio_ms=620.0,
     stt_mean_confidence=None,
     end_of_turn_mode="confident",
-    bridge_source="haiku_speculative",
+    bridge_source="clip_bank",
     bridge_text="Right,",
     task_id=None,
     user_valence=0.2,
@@ -164,6 +166,7 @@ TASK_REQUEST = TaskRequest(
     kind="research",
     effort="high",
     created_ts=TS,
+    started_by="quick",
 )
 
 WORKER_TASK_RECORD = WorkerTaskRecord(
@@ -184,8 +187,9 @@ SPEECH_PROPOSAL = SpeechProposal(
     source="worker",
     source_ref="K-1",
     priority=3,
-    instruction=None,
-    text="The research is done.",
+    injection=Injection(
+        kind="task", lines=["[Task]: The research is done."], source_ref="K-1"
+    ),
     evidence_ids=["K-1"],
     created_ts=TS,
     expires_ts=TS + 600.0,
@@ -513,6 +517,23 @@ SYSTEM_STATUS = SystemStatus(system="parakeet", status="ready", detail=None, too
 
 SPOKEN_CLAUSE = SpokenClause(text="It was Landau.", lane="answer")
 
+THOUGHT = Thought(
+    thought_id="R-1",
+    conversation_id="C-1",
+    level="second",
+    text='On your line "The paper is from 2021": it is from 2019.',
+    grounds="wiki page Methods/Smith2019.md, line 3",
+    as_of_turn_id="T-2",
+    fate="queued",
+    created_ts=TS,
+)
+
+BACKGROUND_THOUGHT = THOUGHT.model_copy(update={"level": "background", "grounds": None})
+
+INJECTION = Injection(
+    kind="second_thought", lines=["[Second thought]: it is from 2019."], source_ref="R-1"
+)
+
 RECORDS = [
     WORD,
     FACE_FRAME,
@@ -564,4 +585,7 @@ RECORDS = [
     HEARD,
     SYSTEM_STATUS,
     SPOKEN_CLAUSE,
+    THOUGHT,
+    BACKGROUND_THOUGHT,
+    INJECTION,
 ]

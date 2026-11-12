@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from jarvis.contracts import (
     ConversationEnded,
     ConversationStarted,
+    ExchangeRecorded,
     FinalTranscript,
     HeartbeatTicked,
     HumanState,
@@ -21,6 +22,8 @@ from jarvis.contracts import (
     SpeechStopped,
     StopRequested,
     SystemStatusChanged,
+    ThoughtPassed,
+    ThoughtResolved,
     TurnRecorded,
     TurnStateChanged,
     UserTextSubmitted,
@@ -35,6 +38,7 @@ from tests.contracts.samples import (
     SDK_RUN_RECORD,
     SPEAKER_LABEL,
     SYSTEM_STATUS,
+    THOUGHT,
     TOKEN,
     TS,
     TURN_RECORD,
@@ -124,6 +128,9 @@ EVENTS = [
     PlaybackChanged(ts=TS, playing=True, utterance_id="U-1"),
     PlaybackChanged(ts=TS, playing=False, utterance_id=None),
     SystemStatusChanged(ts=TS, status=SYSTEM_STATUS),
+    ExchangeRecorded(ts=TS, conversation_id="C-1", turn_id="T-2", lines=["[Said aloud]: Hi."]),
+    ThoughtPassed(ts=TS, thought=THOUGHT),
+    ThoughtResolved(ts=TS, thought_id="R-1", fate="voiced"),
 ]
 
 
@@ -151,6 +158,17 @@ def test_speech_segment_carries_its_samples_and_rejects_mutation():
 def test_proposal_resolved_accepts_gate_outcome():
     event = ProposalResolved(ts=TS, proposal_id="Q-1", source_ref="K-1", outcome="deferred")
     assert event.outcome == "deferred"
+
+
+def test_thought_resolved_rejects_an_unknown_fate():
+    with pytest.raises(ValidationError):
+        ThoughtResolved(ts=TS, thought_id="R-1", fate="forgotten")
+
+
+def test_thought_resolved_carries_the_turn_that_voiced_it():
+    voiced = ThoughtResolved(ts=TS, thought_id="R-1", fate="voiced", turn_id="T-2")
+    assert voiced.turn_id == "T-2"
+    assert ThoughtResolved(ts=TS, thought_id="R-1", fate="declined").turn_id is None
 
 
 def test_partial_transcript_tokens_default_to_empty():

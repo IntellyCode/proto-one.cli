@@ -27,7 +27,7 @@ def statements(sql: str) -> list[str]:
     ]
 
 
-def test_schema_equals_architecture_section_4_2_at_version_5():
+def test_schema_equals_architecture_section_4_2_at_version_7():
     section = re.search(r"### 4\.2 (.*?)### 4\.3", ARCHITECTURE.read_text(), re.S).group(1)
     people, lexicon, humour, round_1 = re.findall(r"```sql\n(.*?)```", section, re.S)
     notes = re.search(r"### R3\.(.*?)### R5\.", PERSONALITY.read_text(), re.S).group(1)
@@ -48,7 +48,16 @@ def test_schema_equals_architecture_section_4_2_at_version_5():
     for table, column in migrator.ADDED_COLUMNS_V3:
         [old] = [s for s in expected if s.startswith(f"CREATE TABLE IF NOT EXISTS {table}(")]
         expected = expected - {old} | {old[:-1] + "," + statements(column)[0] + ")"}
+    for table, column in migrator.ADDED_COLUMNS_V6:
+        [old] = [s for s in expected if s.startswith(f"CREATE TABLE IF NOT EXISTS {table}(")]
+        expected = expected - {old} | {old[:-1] + "," + statements(column)[0] + ")"}
+    [turns] = [s for s in expected if s.startswith("CREATE TABLE IF NOT EXISTS turns(")]
+    mode = re.search(r"`turns\.end_of_turn_mode` adds `([^`]+)`", section).group(1)
+    source = re.search(r"`turns\.bridge_source` drops `([^`]+)`", section).group(1)
+    changed = turns.replace("'barge_in')", f"'barge_in',{mode})").replace(f"{source},", "")
+    expected = expected - {turns} | {changed}
     expected |= set(statements(people))
+    expected |= set(statements(f"{migrator.THOUGHTS_TABLE_V6};{migrator.THOUGHTS_INDEX_V6}"))
     assert set(statements(SCHEMA)) == expected
 
 

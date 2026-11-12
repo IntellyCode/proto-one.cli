@@ -21,3 +21,4 @@ class WorkerEvent(Event):
     cost_usd: float | None
     error: str | None
     core: str | None = None
+    started_by: Literal["quick", "reflection"] = "quick"

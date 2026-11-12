@@ -2,6 +2,7 @@ from jarvis.contracts.events.clause_started import ClauseStarted
 from jarvis.contracts.events.conversation_ended import ConversationEnded
 from jarvis.contracts.events.conversation_started import ConversationStarted
 from jarvis.contracts.events.event import Event
+from jarvis.contracts.events.exchange_recorded import ExchangeRecorded
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.heartbeat_ticked import HeartbeatTicked
 from jarvis.contracts.events.human_state import HumanState
@@ -20,6 +21,8 @@ from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.stop_requested import StopRequested
 from jarvis.contracts.events.system_status_changed import SystemStatusChanged
+from jarvis.contracts.events.thought_passed import ThoughtPassed
+from jarvis.contracts.events.thought_resolved import ThoughtResolved
 from jarvis.contracts.events.turn_recorded import TurnRecorded
 from jarvis.contracts.events.turn_state_changed import TurnStateChanged
 from jarvis.contracts.events.user_text_submitted import UserTextSubmitted
@@ -31,6 +34,7 @@ __all__ = [
     "ConversationEnded",
     "ConversationStarted",
     "Event",
+    "ExchangeRecorded",
     "FinalTranscript",
     "HeartbeatTicked",
     "HumanState",
@@ -49,6 +53,8 @@ __all__ = [
     "SpeechStopped",
     "StopRequested",
     "SystemStatusChanged",
+    "ThoughtPassed",
+    "ThoughtResolved",
     "TurnRecorded",
     "TurnStateChanged",
     "UserTextSubmitted",

@@ -22,6 +22,7 @@ from jarvis.memory.retriever import Retriever
 from jarvis.memory.revision_log import RevisionLog
 from jarvis.memory.sdk_run_log import SdkRunLog
 from jarvis.memory.task_store import TaskStore
+from jarvis.memory.thought_repository import ThoughtStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 
@@ -57,6 +58,7 @@ class MemoryStore:
         self.conversations = ConversationStore(self.database)
         self.lexicon = LexiconStore(self.database)
         self.personality = PersonalityStore(self.database)
+        self.thoughts = ThoughtStore(self.database)
 
     async def open(self):
         """Creates the data directory, opens and migrates the database and seeds the owner.

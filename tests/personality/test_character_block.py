@@ -83,23 +83,21 @@ async def test_session_block_is_empty_without_traits(block):
     assert (session.text, session.ids) == ("", [])
 
 
-async def test_turn_block_takes_two_traits_by_scope_or_cosine_outside_the_session(
-    store, block, embedder
-):
+async def test_turn_block_takes_two_close_traits_outside_the_session(store, block, embedder):
     text = "Ellsberg urns and absurdly small numbers"
     await store.upsert_traits(
         [
-            trait("TR-s", "character", "Calm when wrong.", 0.9, scope_tags=("opinion",)),
-            trait("TR-o", "habit", "I ask one thing at a time.", 0.3, scope_tags=("opinion",)),
+            trait("TR-s", "character", text, 0.9),
             trait("TR-e", "humour_finds_funny", text, 0.5),
+            trait("TR-f", "habit", text, 0.7),
+            trait("TR-g", "habit", text, 0.3),
             trait("TR-u", "interest", "Sovereign spreads hold me.", 0.8),
-            trait("TR-o2", "habit", "I answer first.", 0.2, scope_tags=("opinion",)),
         ]
     )
-    turn = await block.for_turn(text, ["voice", "opinion", "evening"], {"TR-s"}, 3)
-    assert turn.ids == ["TR-e", "TR-o"]
-    assert turn.text == f"- TR-e: {text}\n- TR-o: I ask one thing at a time."
-    await block.for_turn(text, ["voice", "opinion", "evening"], {"TR-s"}, 4)
+    turn = await block.for_turn(text, {"TR-s"}, 3)
+    assert turn.ids == ["TR-f", "TR-e"]
+    assert turn.text == f"- TR-f: {text}\n- TR-e: {text}"
+    await block.for_turn(text, {"TR-s"}, 4)
     assert sorted(embedder.documented) == sorted([text, "Sovereign spreads hold me."])
 
 
@@ -108,8 +106,8 @@ async def test_turn_block_adds_three_session_traits_every_eighth_turn(store, blo
         [trait(f"TR-{i}", "character", f"Trait {i}.", 0.9 - i / 10) for i in range(4)]
     )
     session = {"TR-0", "TR-1", "TR-2", "TR-3"}
-    assert (await block.for_turn("Hi.", ["chat"], session, 7)).ids == []
-    refresh = await block.for_turn("Hi.", ["chat"], session, 16)
+    assert (await block.for_turn("Hi.", session, 7)).ids == []
+    refresh = await block.for_turn("Hi.", session, 16)
     assert refresh.ids == ["TR-0", "TR-1", "TR-2"]
     assert refresh.text.splitlines()[0] == "- TR-0: Trait 0."
 

@@ -1,7 +1,7 @@
 from jarvis.contracts import HumanState, SystemStatus, TurnState, TurnView, WorkerTaskRecord
 from jarvis.ui.palette import BRASS, INK_DIM, STEEL, WARM
 
-GATE = ("mind", "voice", "microphone")
+GATE = ("mind", "microphone")
 REPLYING = frozenset({"answer_speaking", "interjecting"})
 HOLDING_STATES = frozenset({"user_paused", "user_thinking"})
 PENDING = frozenset({"waiting", "loading"})
@@ -34,10 +34,10 @@ def phase(
     """Returns the status word: one of the keys of `LOOK`.
 
     CLOSING holds while a system closes or `closing` is set, LOADING while the mind or the
-    voice has not reported, then SPEAKING while `playing` (TYPING when `typing` marks the reply
-    as text), THINKING while the reply runs without
-    audio, MUTED, HEARING while Denis speaks (`turn_state` user_speaking or `hearing`), HOLDING
-    during his pauses and LISTENING otherwise.
+    microphone is waiting or loading, then SPEAKING while `playing` (TYPING when `typing` marks
+    the reply as text), THINKING while the reply runs without audio, MUTED, HEARING while Denis
+    speaks (`turn_state` user_speaking or `hearing`), HOLDING during his pauses and LISTENING in
+    every other state.
     """
     if closing or any(s.status in ENDING for s in systems.values()):
         return "CLOSING"
@@ -57,7 +57,7 @@ def phase(
 
 
 def loading(systems: dict[str, SystemStatus]) -> bool:
-    """Returns whether the mind, the voice or the declared microphone is waiting or loading."""
+    """Returns whether the mind or the declared microphone is waiting or loading."""
     return any(systems[name].status in PENDING for name in GATE if name in systems)
 
 

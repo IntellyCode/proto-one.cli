@@ -8,7 +8,10 @@ from jarvis.memory.database import Database
 
 
 class ProposalStore:
-    """The `proposals` table: every speech proposal with its latest outcome."""
+    """The `proposals` table: every speech proposal with its latest outcome.
+
+    The proposal's injection is stored as JSON in the `instruction` column.
+    """
 
     def __init__(self, database: Database):
         self._database = database
@@ -20,11 +23,12 @@ class ProposalStore:
         await self._database.run(
             lambda connection: connection.execute(
                 "INSERT OR REPLACE INTO proposals (proposal_id, source, source_ref, priority, "
-                "instruction, text, evidence_ids, created_ts, expires_ts, outcome, resolved_ts) "
-                "VALUES (:proposal_id, :source, :source_ref, :priority, :instruction, :text, "
+                "instruction, evidence_ids, created_ts, expires_ts, outcome, resolved_ts) "
+                "VALUES (:proposal_id, :source, :source_ref, :priority, :instruction, "
                 ":evidence_ids, :created_ts, :expires_ts, :outcome, :resolved_ts)",
                 {
-                    **proposal.model_dump(),
+                    **proposal.model_dump(exclude={"injection"}),
+                    "instruction": proposal.injection.model_dump_json(),
                     "evidence_ids": json.dumps(proposal.evidence_ids),
                     "outcome": outcome,
                     "resolved_ts": time.time(),
@@ -65,5 +69,9 @@ class ProposalStore:
 
 def _proposal(row: sqlite3.Row) -> SpeechProposal:
     return SpeechProposal.model_validate(
-        {**row, "evidence_ids": json.loads(row["evidence_ids"])}
+        {
+            **row,
+            "injection": json.loads(row["instruction"]),
+            "evidence_ids": json.loads(row["evidence_ids"]),
+        }
     )

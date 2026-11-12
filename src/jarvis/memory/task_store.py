@@ -18,10 +18,10 @@ class TaskStore:
             lambda connection: connection.execute(
                 "INSERT OR REPLACE INTO worker_tasks (task_id, conversation_id, origin_turn_id, "
                 "kind, question, effort, status, created_ts, started_ts, finished_ts, speech, "
-                "detail, sources, cost_usd, error, injected_ids, gisted_ts) VALUES (:task_id, "
-                ":conversation_id, :origin_turn_id, :kind, :question, :effort, :status, "
-                ":created_ts, :started_ts, :finished_ts, :speech, :detail, :sources, :cost_usd, "
-                ":error, :injected_ids, :gisted_ts)",
+                "detail, sources, cost_usd, error, injected_ids, gisted_ts, started_by) VALUES "
+                "(:task_id, :conversation_id, :origin_turn_id, :kind, :question, :effort, "
+                ":status, :created_ts, :started_ts, :finished_ts, :speech, :detail, :sources, "
+                ":cost_usd, :error, :injected_ids, :gisted_ts, :started_by)",
                 {
                     **record.model_dump(),
                     "sources": json.dumps(record.sources),

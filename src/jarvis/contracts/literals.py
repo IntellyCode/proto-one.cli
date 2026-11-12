@@ -27,6 +27,11 @@ SignalTag = Literal[
     "Memory",
     "Task",
     "Hearing",
+    "Action",
+    "SecondThought",
+    "BackgroundThought",
+    "Reflection",
+    "Tasks",
 ]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
@@ -35,9 +40,16 @@ PermissionMode = Literal["safe", "auto"]
 Speaker = Literal["user", "assistant"]
 Channel = Literal["voice", "text"]
 EndOfTurnMode = Literal[
-    "confident", "gaze_commit", "late_commit", "hold_expired", "text", "proactive", "barge_in"
+    "confident",
+    "gaze_commit",
+    "late_commit",
+    "hold_expired",
+    "text",
+    "proactive",
+    "barge_in",
+    "repair",
 ]
-BridgeSource = Literal["haiku_speculative", "clip_bank", "none"]
+BridgeSource = Literal["clip_bank", "none"]
 ListenReason = Literal["idle", "said_for_else", "owner", "name"]
 Gaze = Literal["agent", "screen", "away"]
 Activity = Literal[
@@ -52,10 +64,10 @@ Activity = Literal[
     "standing",
 ]
 Effort = Literal["low", "medium", "high"]
+SelfEffort = Literal["medium", "high"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
 Role = Literal[
     "responder",
-    "voice",
     "worker",
     "escalation",
     "sleep_agent",
@@ -65,7 +77,13 @@ Role = Literal[
     "verifier",
     "personality",
     "probe",
+    "reflect",
 ]
+ThoughtLevel = Literal["second", "background"]
+ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
+ThoughtOutcome = Literal["welcomed", "taken_up", "waved_off", "rejected", "unclear"]
+ThoughtTarget = Literal["content", "relevance", "timing", "wording", "fidelity", "unclear"]
+InjectionKind = Literal["task", "second_thought", "heartbeat"]
 TaskKind = Literal["answer", "research"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 ProposalSource = Literal["worker", "heartbeat"]

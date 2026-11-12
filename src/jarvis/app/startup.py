@@ -10,7 +10,7 @@ from jarvis.app.shutdown import Shutdown
 from jarvis.bus import EventBus
 from jarvis.contracts import SystemName, SystemPhase, SystemStatus, SystemStatusChanged
 
-GATE = frozenset({"mind", "voice"})
+GATE = frozenset({"mind"})
 
 Outcome = SystemPhase | tuple[SystemPhase, str] | None
 Step = Callable[[], Awaitable[Outcome] | Outcome]
@@ -28,8 +28,8 @@ class Startup:
     returns, `ready` when it returns None, with the time it took; a step that returns a phase and
     a detail publishes both. A step that raises publishes
     `failed` with the error; every step runs to its end, then the first error propagates. A step
-    that depends on another is registered for a later run. Once every system of `GATE`, the mind
-    and the voice, has reported a phase, the open steps run once, one after another. `systems`
+    that depends on another is registered for a later run. Once every system of `GATE`, the mind,
+    has reported a phase, the open steps run once, one after another. `systems`
     holds the latest status published for each system.
     """
 
@@ -52,7 +52,7 @@ class Startup:
         self._publish(system, "waiting", None, None)
 
     def register_open(self, system: SystemName, step: Step, close: Close | None = None):
-        """Adds a step that runs once the mind and the voice have reported."""
+        """Adds a step that runs once the mind has reported."""
         self._opens.append((system, step, close))
         self._publish(system, "waiting", None, None)
 

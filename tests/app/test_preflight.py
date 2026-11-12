@@ -358,8 +358,9 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
     await store.open()
     await seed(store, [turn("T-1", "C-old", time.time() - 3600, "Short answers.", speaker="user")])
     await store.close()
-    rig.gateway.script("responder", [TextDelta(text="Hello."), RESULT])
-    rig.gateway.script("voice", [TextDelta(text="Hello."), RESULT])
+    rig.gateway.script(
+        "responder", [TextDelta(text="Hello."), RESULT], [TextDelta(text="Done."), RESULT]
+    )
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))

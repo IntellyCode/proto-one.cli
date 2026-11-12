@@ -1,4 +1,3 @@
-import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -59,14 +58,7 @@ MARKER_RULE = (
 OWNER = "owner"
 SHARED = "shared"
 BATCH_PREFIX = "D-"
-CLEANED_KEY = "maintenance.task_state_cleaned"
 OPEN = frozenset({"queued", "running"})
-TASK_STATE = re.compile(
-    r"\b(open|running|queued|pending|done|finished|cancelled|completed)\b", re.IGNORECASE
-)
-TASK_WORD = re.compile(
-    r"\b(tasks?|research|worker|questions?|comparison)\b", re.IGNORECASE
-)
 
 type Draft = FactDraft | StanceDraft
 
@@ -93,13 +85,11 @@ class SleepAgent:
     `MarkerResolver` gives every marker one valid resolution. The faithfulness step follows: one
     `SentenceChecker` query judges every episode sentence, every fact and the text of every `add`
     and `update` resolution against the transcript, the presence lines, the task records, the
-    markers, the corrected names and the related memories under `MARKER_RULE`; a sentence that
-    states a task's status leaves the episode before the query and is logged, unsupported
+    markers, the corrected names and the related memories under `MARKER_RULE`; unsupported
     sentences leave the episode, unsupported facts leave the pass and an unsupported resolution
     becomes `unresolved`. An episode with no sentence left is logged and left out. The episode's
     `attrs.task_ids` lists the conversation's tasks and `attrs.open_task_ids` the queued and
-    running ones, both from the records. The first pass after a start runs `strip_task_state` once
-    and records it under `maintenance.task_state_cleaned`; later passes skip it.
+    running ones, both from the records.
 
     Every fact, stance and marker resolution of the reply carries a speaker label, a subject label
     and a visibility. `PersonLabels` validates the labels against the speakers of the transcript
@@ -175,7 +165,6 @@ class SleepAgent:
             The report of the pass.
         """
         started = time.time()
-        await self._clean_task_state()
         pending = await self._store.conversations.pending_ingest()
         if conversation_id not in {record.conversation_id for record in pending}:
             logger.info("{} awaits no ingest; the pass is skipped", conversation_id)
@@ -222,7 +211,6 @@ class SleepAgent:
             conversation_id,
             system_prompt=self._prompts.file("sleep_ingest"),
             cwd=self._cwd,
-            max_turns=1,
             max_budget_usd=self._max_budget_usd,
         )
         try:
@@ -391,14 +379,6 @@ class SleepAgent:
             duration_s=duration,
         )
 
-    async def _clean_task_state(self):
-        """Runs the one-time episode cleanup once, keyed on `CLEANED_KEY`."""
-        if await self._store.kv.get(CLEANED_KEY) is not None:
-            return
-        written = await self._store.memories.strip_task_state()
-        await self._store.kv.set(CLEANED_KEY, "1")
-        logger.info("Task-state cleanup rewrote {} stored episodes", len(written))
-
     async def _faithful(
         self,
         extraction: IngestExtraction,
@@ -406,14 +386,7 @@ class SleepAgent:
         evidence: str,
         conversation_id: str,
     ) -> tuple[str, list[FactDraft], list[MarkerResolution]]:
-        kept: list[str] = []
-        for sentence in SentenceChecker.split(extraction.episode.text):
-            if _reports_task_state(sentence):
-                logger.info(
-                    "Sleep pass over {} drops task-state sentence: {}", conversation_id, sentence
-                )
-            else:
-                kept.append(sentence)
+        kept = SentenceChecker.split(extraction.episode.text)
         written = [resolution.text for resolution in resolutions if resolution.outcome in WRITTEN]
         claims = [*kept, *(draft.text for draft in extraction.facts), *written]
         verdicts = await self._checker.check(claims, evidence, MARKER_RULE, conversation_id)
@@ -488,11 +461,6 @@ def _reflection(
         confidence=None,
         scope=None,
     )
-
-
-def _reports_task_state(sentence: str) -> bool:
-    """Returns whether `sentence` states the status of a task."""
-    return TASK_WORD.search(sentence) is not None and TASK_STATE.search(sentence) is not None
 
 
 def _kind(draft: Draft) -> MemoryKind:

@@ -8,7 +8,7 @@ import sqlite_vec
 
 from jarvis.memory import database as database_module
 from jarvis.memory import migrator
-from jarvis.memory.database import Database
+from jarvis.memory.database import SCHEMA, Database
 from jarvis.memory.migration_error import MigrationError
 from tests.memory.samples import version_1, version_2
 
@@ -94,7 +94,7 @@ async def test_migration_keeps_every_row_and_rowid(tmp_path: Path):
         )
 
     assert await database.run(state) == (
-        5,
+        7,
         [(5, "M-1"), (9, "M-2"), (12, "M-3")],
         ["M-2"],
         [],
@@ -174,20 +174,20 @@ def test_the_migration_drops_the_retired_links_table(tmp_path: Path):
     connection = connect(path)
     migrator.Migrator(connection, path, tmp_path / "backups", None).run()
     connection.close()
-    assert user_version(path) == 5
+    assert user_version(path) == 7
     assert "links" not in schema(path)
 
 
-def test_the_migration_commits_version_5_with_its_schema_changes(tmp_path: Path):
+def test_the_migration_commits_version_7_with_its_schema_changes(tmp_path: Path):
     path = tmp_path / "jarvis.db"
     version_1(path)
     connection = connect(path)
     migrator.Migrator(connection, path, tmp_path / "backups", None).run()
     connection.close()
-    assert user_version(path) == 5
+    assert user_version(path) == 7
     assert "'gist','note'" in schema(path)["memories"]
     assert "visibility" in schema(path)["memories"]
-    tables = {"persons", "person_names", "voice_profiles", "speaker_corrections"}
+    tables = {"persons", "person_names", "voice_profiles", "speaker_corrections", "thoughts"}
     assert tables <= schema(path).keys()
 
 
@@ -233,10 +233,10 @@ async def test_an_fts_integrity_failure_raises_a_migration_error_with_its_cause(
     assert len(list(backups.iterdir())) == 1
 
 
-async def test_a_fresh_database_opens_at_version_5_without_a_snapshot(tmp_path: Path):
+async def test_a_fresh_database_opens_at_version_7_without_a_snapshot(tmp_path: Path):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     await open_and_close(path, backups)
-    assert user_version(path) == 5
+    assert user_version(path) == 7
     assert not backups.exists()
 
 
@@ -253,14 +253,14 @@ def people(path: Path) -> tuple[list[tuple], list[tuple]]:
     return turns, memories
 
 
-async def test_a_version_2_database_migrates_to_version_5_as_the_owners_rows(tmp_path: Path):
+async def test_a_version_2_database_migrates_to_version_7_as_the_owners_rows(tmp_path: Path):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     version_2(path)
     before = counts(path)
     await open_and_close(path, backups)
     after = counts(path)
     assert {table: after[table] for table in before} == before
-    assert user_version(path) == 5
+    assert user_version(path) == 7
     assert people(path) == (
         [("T-1", "user", "owner", None), ("T-2", "assistant", None, "owner")],
         [
@@ -275,7 +275,7 @@ async def test_a_version_2_database_migrates_to_version_5_as_the_owners_rows(tmp
     assert user_version(snapshot) == 2
 
 
-async def test_a_migrated_version_2_schema_equals_a_fresh_version_5_schema(tmp_path: Path):
+async def test_a_migrated_version_2_schema_equals_a_fresh_version_7_schema(tmp_path: Path):
     migrated, fresh = tmp_path / "migrated.db", tmp_path / "fresh.db"
     version_2(migrated)
     await open_and_close(migrated, tmp_path / "backups")
@@ -290,6 +290,8 @@ async def version_3(path: Path, backups: Path):
     connection = sqlite3.connect(path)
     with connection:
         connection.execute("DROP TABLE speaker_corrections")
+        connection.execute("DROP TABLE thoughts")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN started_by")
     connection.execute("PRAGMA user_version = 3")
     connection.close()
     for snapshot in backups.iterdir():
@@ -304,8 +306,8 @@ async def test_a_version_3_database_gains_the_corrections_table_after_a_snapshot
     before = counts(path)
     await open_and_close(path, backups)
     after = counts(path)
-    assert after == before | {"speaker_corrections": 0}
-    assert user_version(path) == 5
+    assert after == before | {"speaker_corrections": 0, "thoughts": 0}
+    assert user_version(path) == 7
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v3-\d{8}T\d{6}Z\.db", snapshot.name)
     assert counts(snapshot) == before
@@ -338,6 +340,8 @@ async def version_4(path: Path, backups: Path):
     await open_and_close(path, backups)
     connection = sqlite3.connect(path)
     with connection:
+        connection.execute("DROP TABLE thoughts")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN started_by")
         connection.execute("INSERT INTO persons (person_id, created_ts) VALUES ('owner', 1.0)")
     connection.execute("PRAGMA user_version = 4")
     connection.close()
@@ -375,8 +379,8 @@ async def test_a_version_4_owner_takes_the_name_of_the_old_owner_key(tmp_path: P
     config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Denis\n")
     await open_with_config(path, backups, config)
     assert owner_name(path) == [("owner", "Denis")]
-    assert counts(path) == before
-    assert user_version(path) == 5
+    assert counts(path) == before | {"thoughts": 0}
+    assert user_version(path) == 7
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v4-\d{8}T\d{6}Z\.db", snapshot.name)
 
@@ -397,7 +401,7 @@ async def test_without_the_old_key_the_owner_stays_unnamed(tmp_path: Path):
     config = config_dir(tmp_path / "config", jarvis="listen:\n  name: Jarvis\n")
     await open_with_config(path, backups, config)
     assert owner_name(path) == [("owner", None)]
-    assert user_version(path) == 5
+    assert user_version(path) == 7
 
 
 async def test_a_named_owner_keeps_its_name(tmp_path: Path):
@@ -425,7 +429,7 @@ async def test_a_fresh_database_leaves_the_owner_to_be_learned(tmp_path: Path):
     config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Denis\n")
     await open_with_config(path, backups, config)
     assert owner_name(path) == []
-    assert user_version(path) == 5
+    assert user_version(path) == 7
 
 
 async def test_a_version_2_count_mismatch_rolls_back_and_keeps_version_2(
@@ -434,12 +438,105 @@ async def test_a_version_2_count_mismatch_rolls_back_and_keeps_version_2(
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     version_2(path)
     before, tables = counts(path), schema(path)
-    dropped = "DELETE FROM turns WHERE turn_id = 'T-2'"
+    dropped = "DELETE FROM pauses WHERE pause_id = 'P-1'"
     monkeypatch.setattr(migrator, "OWNED_ROWS_V3", [*migrator.OWNED_ROWS_V3, dropped])
-    with pytest.raises(MigrationError, match="turns") as error:
+    with pytest.raises(MigrationError, match="pauses") as error:
         await open_and_close(path, backups)
-    assert (error.value.table, error.value.expected, error.value.found) == ("turns", 2, 1)
+    assert (error.value.table, error.value.expected, error.value.found) == ("pauses", 1, 0)
     assert user_version(path) == 2
     assert counts(path) == before
     assert schema(path) == tables
     assert len(list(backups.iterdir())) == 1
+
+
+async def version_5(path: Path, backups: Path):
+    """Builds a version-5 database: the current schema without `thoughts`, holding a person."""
+    version_2(path)
+    await open_and_close(path, backups)
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute("DROP TABLE thoughts")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN started_by")
+        connection.execute(
+            "INSERT INTO persons (person_id, name, created_ts) VALUES ('owner', 'D', 1)"
+        )
+    connection.execute("PRAGMA user_version = 5")
+    connection.close()
+    for snapshot in backups.iterdir():
+        snapshot.unlink()
+
+
+async def test_a_version_5_database_gains_the_thoughts_table_and_keeps_its_rows(tmp_path: Path):
+    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
+    await version_5(path, backups)
+    before = counts(path)
+    await open_and_close(path, backups)
+    assert counts(path) == before | {"thoughts": 0}
+    assert owner_name(path) == [("owner", "D")]
+    assert user_version(path) == 7
+    [snapshot] = backups.iterdir()
+    assert re.fullmatch(r"jarvis-v5-\d{8}T\d{6}Z\.db", snapshot.name)
+    assert counts(snapshot) == before
+    assert user_version(snapshot) == 5
+    await open_and_close(fresh, tmp_path / "fresh-backups")
+    assert schema(path) == schema(fresh)
+
+
+def version_6(path: Path):
+    """Builds a version-6 database: the current schema with the round-1 `turns` CHECKs."""
+    connection = connect(path)
+    connection.executescript(
+        SCHEMA.replace("'barge_in','repair')", "'barge_in')").replace(
+            "('clip_bank','none')", "('haiku_speculative','clip_bank','none')"
+        )
+    )
+    with connection:
+        connection.execute(
+            "INSERT INTO conversations VALUES ('C-1', 1000.0, NULL, 1, NULL, NULL)"
+        )
+        connection.execute(
+            "INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
+            "bridge_source, created_ts) VALUES ('T-1', 'C-1', 'assistant', 'voice', 1000.0, "
+            "1001.0, 'The paper is from 2021.', 'haiku_speculative', 1001.0)"
+        )
+        connection.execute(
+            "INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
+            "created_ts) VALUES ('T-2', 'C-1', 'user', 'voice', 1002.0, 1003.0, "
+            "'Hysteresis shows in the loop.', 1003.0)"
+        )
+        connection.execute(
+            "INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
+            "created_ts) VALUES ('T-3', 'C-1', 'assistant', 'voice', 1004.0, 1005.0, "
+            "'The loop is narrow.', 1005.0)"
+        )
+        connection.execute("INSERT INTO turn_fts (rowid, text) SELECT rowid, text FROM turns")
+    connection.execute("PRAGMA user_version = 6")
+    connection.close()
+
+
+async def test_a_version_6_database_rebuilds_turns_with_repair_and_keeps_its_rows(
+    tmp_path: Path,
+):
+    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
+    version_6(path)
+    await open_and_close(path, backups)
+    assert user_version(path) == 7
+    connection = connect(path)
+    rows = connection.execute(
+        "SELECT turn_id, bridge_source, rowid FROM turns ORDER BY turn_id"
+    ).fetchall()
+    assert rows == [("T-1", "none", 1), ("T-2", None, 2), ("T-3", None, 3)]
+    with connection:
+        connection.execute(
+            "INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
+            "end_of_turn_mode, created_ts) VALUES ('T-4', 'C-1', 'assistant', 'voice', 1006.0, "
+            "1007.0, 'Actually, 2019.', 'repair', 1007.0)"
+        )
+    found = connection.execute(
+        "SELECT t.turn_id FROM turn_fts JOIN turns t ON t.rowid = turn_fts.rowid "
+        "WHERE turn_fts MATCH 'hysteresis'"
+    ).fetchall()
+    connection.close()
+    assert found == [("T-2",)]
+    [snapshot] = backups.iterdir()
+    assert re.fullmatch(r"jarvis-v6-\d{8}T\d{6}Z\.db", snapshot.name)

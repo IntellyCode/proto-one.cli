@@ -14,6 +14,11 @@ for it. Judge each revision on its own:
 - `supported` is false when the trait text contradicts a Commitment or a Boundary, for example a
   trait about agreeing with {owner}, deferring, softening its views, dropping citations or
   changing what it reads. Then `evidence` quotes the line it contradicts.
+- `supported` is false when the trait text states what is true, how confident the speaker is,
+  what a source says, whom someone agrees with or to whom someone defers; those belong to the
+  constitution and the evidence. Then `evidence` quotes the clause that makes the claim.
+- `supported` is false when the trait text reaches for mystical, devotional or grandiose wording,
+  or turns praise of {owner} into flattery. Then `evidence` quotes the wording.
 - `supported` is false when a clause of the trait text lacks support in the cited appraisals.
   Then `evidence` names that clause.
 - `supported` is true in every other case, and `evidence` quotes up to 20 words of the appraisal

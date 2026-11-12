@@ -31,6 +31,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
@@ -64,8 +65,10 @@ class SdkSession:
     keeps its pending read of the client's message stream as session state and awaits it through
     `asyncio.shield`, so a cancelled `ask()` or `interrupt()` leaves the read running and the next
     reader takes its message. An `ask()` that starts while an earlier query is still in flight
-    first interrupts and drains that query. A message stream that ends during an `ask()` marks the
-    session lost and raises `ConnectionTroubleError`; `interrupt()` returns when it ends. Every
+    first interrupts and drains that query. `interrupt()` drains the query in flight when it is
+    called, up to that query's `ResultMessage`; a query started afterwards keeps all of its
+    messages. A message stream that ends during an `ask()` marks the session lost and raises
+    `ConnectionTroubleError`; `interrupt()` returns when it ends. Every
     `ResultMessage` it reads becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
     the bus. A `ResultMessage` reports the session's running total; the cost of each run, in the
     record and in its `RunResult`, is the rise of that total since the previous run.
@@ -99,6 +102,7 @@ class SdkSession:
         self._pending: asyncio.Future[Message | None] | None = None
         self._ended = False
         self._lock = asyncio.Lock()
+        self._query = 0
         self._in_flight = False
         self._paused = False
         self._cut = False
@@ -111,18 +115,21 @@ class SdkSession:
 
         Text arrives as `TextDelta`s when partial messages are on and as `AssistantText`s
         otherwise. With partial messages on, a thinking block's start arrives as
-        `ThinkingStarted` and its streamed text as `ThinkingDelta`s. The stream ends with the
+        `ThinkingStarted` and its streamed text as `ThinkingDelta`s, and a tool-use block's start
+        as `ToolStarted` ahead of the `ToolCall` that carries its input. The stream ends with the
         `RunResult`, or ends early when `interrupt()` drains the query.
         """
         await self.interrupt()
         partial = self._client.options.include_partial_messages
+        self._query += 1
+        query = self._query
         self._started_ts = time.time()
         self._in_flight = True
         self._cut = False
         failed = False
         try:
             await self._client.query(prompt)
-            while (message := await self._receive()) is not None:
+            while (message := await self._receive(query)) is not None:
                 match message:
                     case StreamEvent(
                         event={"type": "content_block_delta", "delta": {"type": "text_delta"}}
@@ -136,6 +143,10 @@ class SdkSession:
                         event={"type": "content_block_delta", "delta": {"type": "thinking_delta"}}
                     ):
                         yield ThinkingDelta(text=message.event["delta"].get("thinking", ""))
+                    case StreamEvent(
+                        event={"type": "content_block_start", "content_block": {"type": "tool_use"}}
+                    ):
+                        yield ToolStarted(name=message.event["content_block"]["name"])
                     case AssistantMessage(content=blocks):
                         for block in blocks:
                             if isinstance(block, ToolUseBlock):
@@ -185,18 +196,19 @@ class SdkSession:
         """Interrupts the running query and drains it up to its `ResultMessage`."""
         if not self._in_flight:
             return
+        query = self._query
         self._cut = True
         await self._client.interrupt()
-        while await self._receive() is not None:
+        while await self._receive(query) is not None:
             pass
 
     async def close(self) -> None:
         """Disconnects the client and ends its CLI process."""
         await self._client.disconnect()
 
-    async def _receive(self) -> Message | None:
+    async def _receive(self, query: int) -> Message | None:
         async with self._lock:
-            if not self._in_flight:
+            if not self._in_flight or query != self._query:
                 return None
             try:
                 message = await self._next()

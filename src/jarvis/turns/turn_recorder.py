@@ -129,17 +129,18 @@ class TurnRecorder:
         filler: SpokenResult | None = None,
         failed: bool = False,
         **fields: Any,
-    ):
-        """Writes the assistant turn of the words heard in `results`; nothing when none were.
+    ) -> TurnRecord | None:
+        """Writes and returns the assistant turn of the words heard in `results`.
 
-        `filler` is a floor-taking line played before `results`: its words stay out of the turn's
-        text, and its audio counts toward the turn's span. The latency runs from `last_word_end`
-        to the first audio. A stopped result marks the turn interrupted, with mode `barge_in` when
-        `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
+        Returns None when no words were heard. `filler` is a floor-taking line played before
+        `results`: its words stay out of the turn's text, and its audio counts toward the turn's
+        span. The latency runs from `last_word_end` to the first audio. A stopped result marks the
+        turn interrupted, with mode `barge_in` when `end_of_turn_mode` is unset. A `failed` reply is
+        written in every case, as interrupted.
         """
         text = " ".join(r.text_spoken for r in results if r.text_spoken)
         if not text and not failed:
-            return
+            return None
         stopped = failed or any(r.was_stopped for r in results)
         cut = next((r.cut for r in results if r.cut is not None), None)
         timed = [*results, filler] if filler is not None else results
@@ -171,6 +172,7 @@ class TurnRecorder:
             **fields,
         )
         await self._append(record)
+        return record
 
     def _affect(self) -> dict[str, float | None]:
         rollup = self.rollup

@@ -31,7 +31,7 @@ class ClaudeGateway:
     The gateway composes its `UsageGate` from the usage settings and a store. `open()` raises
     `UsagePausedError` with the gate's refusal line while usage is spent, and a session opened with
     `bypass=True` is the probe that checks whether usage returned. `ask_once()` runs one question
-    in a fresh one-turn session and closes the session whatever the outcome. `allows()` folds the
+    in a fresh session and closes the session whatever the outcome. `allows()` folds the
     gate into the daily budget check, and `spent_today()` reports the day's spend across every
     role. `probe()` asks the one-word question of the probe role, at
     the configured budget and timeout, and returns whether Claude answered.
@@ -119,7 +119,7 @@ class ClaudeGateway:
         job_id: str,
         **option_kwargs: Any,
     ) -> tuple[str, RunResult]:
-        """Asks `role` one question in a fresh one-turn session and returns its text and result.
+        """Asks `role` one question in a fresh session and returns its text and result.
 
         The call creates `cwd`, opens a session at `effort` metered under `job_id`, asks `prompt`
         with `system_prompt`, and closes the session in a `finally` that runs on success, on an
@@ -150,7 +150,6 @@ class ClaudeGateway:
                 job_id,
                 system_prompt=system_prompt,
                 cwd=cwd,
-                max_turns=1,
                 max_budget_usd=max_budget_usd,
                 **option_kwargs,
             )
@@ -186,7 +185,6 @@ class ClaudeGateway:
                 bypass=True,
                 system_prompt=self._probe_prompt,
                 cwd=self._probe_cwd,
-                max_turns=1,
                 max_budget_usd=self._usage.probe_budget_usd,
             )
             _, result = await asyncio.wait_for(

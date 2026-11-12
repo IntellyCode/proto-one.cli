@@ -211,7 +211,6 @@ async def test_extra_options_pass_through_untouched(config, prompt, tmp_path):
     options = StubClient.instances[0].options
     assert options.thinking == {"type": "disabled"}
     assert options.allowed_tools == ["Read"]
-    assert options.max_turns == 1
     assert options.max_budget_usd == 0.5
     [matcher] = options.hooks["PreToolUse"]
     assert isinstance(matcher.hooks[0], WikiConfinementHook)
@@ -333,7 +332,6 @@ async def test_the_fake_gateway_records_the_options_it_is_given(tmp_path):
         "job_id": "J-1",
         "system_prompt": tmp_path / "prompt.md",
         "cwd": tmp_path / "run",
-        "max_turns": 1,
         "max_budget_usd": 0.5,
         "thinking": "disabled",
         "tools": ["Read"],

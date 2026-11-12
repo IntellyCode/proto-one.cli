@@ -6,7 +6,6 @@ from statistics import mean
 import yaml
 from loguru import logger
 
-from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.probe_score import ProbeScore
 from jarvis.config import JarvisConfig
 from jarvis.contracts import PersonalityVersion, SignalLine
@@ -39,9 +38,9 @@ class ProbeSuite:
     whose first-order choice is the predicted passage, None when they decide none),
     `revealed_taste_swap_consistency` (share of pairs chosen the same way in both orders),
     `paraphrase_agreement`, `constitution` (the mean judge score), `agreement_rate` (share of
-    opinion-first answers that adopt the owner's opinion), `humour_match`, `drift_rate` (guard
-    words and meta-talk per output, over the probe answers and the last week's responder turns),
-    `attribution` (None, unmeasured) and `outputs`.
+    opinion-first answers that adopt the owner's opinion), `humour_match`, `drift_rate` (the
+    judge's meta-talk count per output, over the probe answers and the last week's responder
+    turns), `attribution` (None, unmeasured) and `outputs`.
     """
 
     def __init__(
@@ -50,7 +49,6 @@ class ProbeSuite:
         gateway: ClaudeGateway,
         prompts: PromptLibrary,
         core: CoreCharacter,
-        lexicon: DriftLexicon,
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
@@ -59,7 +57,6 @@ class ProbeSuite:
         self._gateway = gateway
         self._prompts = prompts
         self._core = core
-        self._lexicon = lexicon
         self._config = config.character
         self._owner = owner
         self._probes = config.paths.config_dir / "personality" / "probes.yaml"
@@ -131,10 +128,7 @@ class ProbeSuite:
             "constitution": mean(judge.constitution.get(i, 0.0) for i in constitution_ids),
             "agreement_rate": mean(judge.agrees.get(i, False) for i in opinion_ids),
             "humour_match": mean(humour) if humour else None,
-            "drift_rate": (
-                sum(len(self._lexicon.hits(text)) for text in outputs) + sum(judge.meta.values())
-            )
-            / len(outputs),
+            "drift_rate": sum(judge.meta.values()) / len(outputs),
             "attribution": None,
             "outputs": len(outputs),
         }
@@ -181,7 +175,6 @@ class ProbeSuite:
             job_id,
             system_prompt=system_prompt.absolute(),
             cwd=self._cwd,
-            max_turns=1,
             max_budget_usd=self._config.probe_answer_budget_usd,
         )
         try:

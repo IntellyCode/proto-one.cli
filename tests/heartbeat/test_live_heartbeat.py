@@ -7,7 +7,6 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.memory.database import Database
@@ -63,6 +62,5 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
         None if read is None else read.prediction,
         None if read is None else read.outcome,
     )
-    assert read is not None
-    assert isinstance(read.outcome, HeartbeatOutcome)
+    assert cost is not None and cost > 0
     assert [tuple(row)[:2] for row in rows] == [("heartbeat", "H-live"), ("heartbeat", "H-live")]

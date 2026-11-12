@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from jarvis.brain.context_assembler import ContextAssembler
@@ -6,15 +8,17 @@ from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
-from jarvis.contracts import AnswerUnit, ThinkingParagraph
+from jarvis.contracts import AnswerUnit
 from jarvis.memory import MemoryStore
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_started import ToolStarted
 from tests.brain.fakes import FakeTasks
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.fake_sdk_session import Hold
 
 RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False, result=""
@@ -33,7 +37,14 @@ def tools(tasks: FakeTasks, context: ContextAssembler, memory: MemoryStore) -> J
         memory.embedder,
         None,
         lambda: "responder-1",
+        lambda name, args, result: None,
     )
+
+
+async def opened(gateway: FakeClaudeGateway, tools: JarvisTools, config: JarvisConfig, tmp_path):
+    session = ResponderSession(gateway, tools, config.responder, tmp_path, "responder-1")
+    await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[]))
+    return session
 
 
 @pytest.fixture
@@ -43,25 +54,25 @@ async def session(gateway: FakeClaudeGateway, tools: JarvisTools, config: Jarvis
         [
             ThinkingStarted(),
             ThinkingDelta(text="Checking the task list.\n\n"),
+            TextDelta(text="I'll look. "),
+            TextDelta(text="Checking"),
+            ToolStarted(name="mcp__jarvis__task_status"),
             ToolCall(name="mcp__jarvis__task_status", input={}),
             TextDelta(text="All "),
             TextDelta(text="quiet."),
             RESULT,
         ],
     )
-    session = ResponderSession(gateway, tools, config.responder, tmp_path, "responder-1")
-    await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[]))
-    return session
+    return await opened(gateway, tools, config, tmp_path)
 
 
-async def test_open_passes_the_responder_options(session, gateway, tools, tmp_path):
+async def test_open_passes_the_responder_options(session, gateway, tools, tmp_path, config):
     [options] = gateway.opens
     assert options["role"] == "responder"
-    assert options["effort"] == "high"
+    assert options["effort"] == config.responder.effort
     assert options["job_id"] == "responder-1"
     assert options["system_prompt"] == tmp_path / "prompt.md"
     assert options["cwd"] == tmp_path
-    assert options["max_turns"] == 4
     assert options["partial"] is True
     assert options["thinking"] == "adaptive"
     assert options["auto_compact"] is False
@@ -70,11 +81,14 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert "tools" not in options
 
 
-async def test_stream_yields_answer_sentences_and_thinking_paragraphs(session, gateway):
+async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_tool(
+    session, gateway
+):
     context = TurnContext(text="<jarvis-context>\n[time] Now\n</jarvis-context>", injected_ids=[])
     events = [event async for event in session.stream("Anything running?", context)]
     assert events == [
-        ThinkingParagraph(text="Checking the task list.\n\n"),
+        AnswerUnit(text="I'll look. "),
+        AnswerUnit(text="Checking "),
         AnswerUnit(text="All quiet."),
     ]
     assert session.result == RESULT
@@ -87,3 +101,27 @@ async def test_interrupt_and_close_reach_the_sdk_session(session, gateway):
     await session.close()
     assert gateway.sessions[0].interrupts == 1
     assert gateway.sessions[0].closed
+
+
+async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [TextDelta(text="First sentence. "), TextDelta(text="Second"), Hold()],
+        [TextDelta(text="Again."), RESULT],
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    events = []
+
+    async def run():
+        async for event in session.stream("Go.", TurnContext(text="", injected_ids=[])):
+            events.append(event)
+            if len(events) == 1:
+                await session.interrupt()
+
+    await asyncio.wait_for(run(), 2.0)
+    assert events == [AnswerUnit(text="First sentence. ")]
+    empty = TurnContext(text="", injected_ids=[])
+    again = [event async for event in session.stream("Next.", empty)]
+    assert again == [AnswerUnit(text="Again.")]

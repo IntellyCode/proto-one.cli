@@ -8,9 +8,33 @@ import pytest
 from loguru import logger
 
 
-def read_replies(process: subprocess.Popen, output: str, n: int, deadline: float) -> str:
-    while output.count("Jarvis: ") < n and time.monotonic() < deadline:
-        output += process.stdout.read() or ""
+def assistant_turns(database: Path) -> int:
+    if not database.exists():
+        return 0
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=1)
+    try:
+        return connection.execute(
+            "SELECT count(*) FROM turns WHERE speaker = 'assistant'"
+        ).fetchone()[0]
+    finally:
+        connection.close()
+
+
+def read_replies(
+    database: Path, process: subprocess.Popen, output: str, n: int, deadline: float
+) -> str:
+    while time.monotonic() < deadline:
+        try:
+            chunk = os.read(process.stdout.fileno(), 65536)
+        except BlockingIOError:
+            chunk = b""
+        output += chunk.decode()
+        try:
+            answered = assistant_turns(database)
+        except sqlite3.OperationalError:
+            answered = 0
+        if answered >= n:
+            break
         time.sleep(0.1)
     return output
 
@@ -27,13 +51,17 @@ def test_text_mode_answers_remembers_and_runs_the_end_jobs(tmp_path: Path):
     )
     os.set_blocking(process.stdout.fileno(), False)
     output = ""
-    lines = ["What time is it?", "Please remember that Knight wrote in 1921."]
+    lines = [
+        "Hi, I'm Denis. What time is it?",
+        "Please remember that Knight wrote in 1921.",
+    ]
     for n, line in enumerate(lines, start=1):
         process.stdin.write(f"{line}\r")
         process.stdin.flush()
-        output = read_replies(process, output, n, time.monotonic() + 120)
-    process.stdin.close()
-    output += process.communicate(timeout=300)[0]
+        output = read_replies(
+            tmp_path / "jarvis.db", process, output, n, time.monotonic() + 120
+        )
+    output += process.communicate(input="", timeout=300)[0]
     logger.info("Live text mode: {:.1f} s, output {!r}", time.monotonic() - started, output)
     with sqlite3.connect(tmp_path / "jarvis.db") as connection:
         conversations = connection.execute(

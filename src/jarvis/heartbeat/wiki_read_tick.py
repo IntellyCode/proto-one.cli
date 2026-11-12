@@ -18,7 +18,6 @@ from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.wiki import WikiReader
 
 TOOLS = ["Read", "Glob", "Grep"]
-MAX_TURNS = 4
 SENTINEL = "QUIET"
 RAW_CHARS = 500
 QUIET = HeartbeatOutcome(
@@ -38,8 +37,8 @@ class WikiReadTick:
     """Reads one wiki page in a fresh Sonnet session confined to the wiki.
 
     The session runs at effort low on `heartbeat_wiki.md` with the wiki root as `cwd`, `Read`,
-    `Glob` and `Grep` confined to it, the tool cap and USD cap of `HeartbeatConfig`, and at most
-    four turns per query. Two queries make the tick. The first gives the page's title, stable
+    `Glob` and `Grep` confined to it, and the tool cap and USD cap of `HeartbeatConfig`. Two
+    queries make the tick. The first gives the page's title, stable
     topic and front matter, read by `WikiReader`, with Jarvis's concern list, and returns a
     `PredictionDraft` of what the page will say under that topic. The second asks Claude to read
     the page and returns a `HeartbeatOutcome`; a reply of the bare sentinel `QUIET` is the quiet
@@ -91,7 +90,6 @@ class WikiReadTick:
                 tick_id,
                 system_prompt=self._prompts.file("heartbeat_wiki"),
                 cwd=self._wiki_dir,
-                max_turns=MAX_TURNS,
                 tools=TOOLS,
                 confine=[self._wiki_dir],
                 tool_cap=self._config.tool_cap,

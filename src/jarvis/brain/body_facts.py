@@ -20,8 +20,7 @@ class BodyFacts:
         camera = "on" if config.vision.enabled else "off"
         lines = [
             f"I think here, on this computer, at {config.responder.effort} effort.",
-            "A quicker, lighter part of me words everything I speak: my quick replies, the words "
-            "I say while I think, and my answers.",
+            "I speak my thoughts as I form them, sentence by sentence.",
             "My background research runs as separate work, and my memories are consolidated "
             "after we talk.",
             f"I hear you through {_engine(config.audio.stt_engine)}, a speech recogniser running "

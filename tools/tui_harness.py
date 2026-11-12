@@ -75,8 +75,8 @@ SYSTEM_NAMES = [
     "parakeet",
     "pocket_tts",
     "embedder",
+    "reflection",
     "mind",
-    "voice",
     "heartbeat",
 ]
 CLOSE_ORDER = list(reversed(SYSTEM_NAMES))
@@ -107,7 +107,7 @@ HISTORY = [
 ]
 AGENT_RUNS = [
     ("responder", "claude-haiku-4-5", "low", 0.012),
-    ("voice", "claude-haiku-4-5", "low", 0.004),
+    ("reflect", "claude-opus-4-7", "medium", 0.09),
     ("worker", "claude-opus-4-7", "high", 0.42),
     ("heartbeat", "claude-sonnet-5-5", "medium", 0.03),
     ("sleep_agent", "claude-sonnet-5-5", "medium", 0.21),

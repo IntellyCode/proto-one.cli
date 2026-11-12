@@ -630,36 +630,3 @@ async def test_active_gist_and_gists_due(repository: MemoryRepository):
     await repository.apply([op("archive", "gist", knight)], "sleep_agent", "S-3")
     assert await repository.active_gist("AmbiguityWiki/wiki/sources/knight.md") is None
     assert [memory.id for memory in await repository.gists_due(100.0)] == [ellsberg]
-
-
-async def test_strip_task_state_rewrites_a_stale_episode_and_keeps_a_sound_one(
-    repository: MemoryRepository,
-):
-    [stale] = await repository.apply(
-        [add("episode", "Two research tasks are still open. Denis asked about risk.")],
-        "sleep_agent",
-        "S-1",
-    )
-    [sound] = await repository.apply(
-        [add("episode", "Denis asked about risk.")], "sleep_agent", "S-1"
-    )
-    [written] = await repository.strip_task_state()
-    [archived] = await repository.get([stale])
-    assert archived.status == "archived"
-    [successor] = await repository.get([written])
-    assert (successor.text, successor.supersedes_id) == ("Denis asked about risk.", stale)
-    [kept] = await repository.get([sound])
-    assert kept.status == "active"
-    assert await repository.strip_task_state() == []
-
-
-async def test_strip_task_state_archives_an_episode_left_without_a_sentence(
-    repository: MemoryRepository,
-):
-    [stale] = await repository.apply(
-        [add("episode", "The research is still running.")], "sleep_agent", "S-1"
-    )
-    [archived] = await repository.strip_task_state()
-    assert archived == stale
-    [stored] = await repository.get([stale])
-    assert stored.status == "archived"

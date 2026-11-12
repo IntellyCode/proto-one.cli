@@ -15,6 +15,7 @@ from jarvis.config.listen_config import ListenConfig
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.config.people_config import PeopleConfig
+from jarvis.config.reflection_config import ReflectionConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sleep_config import SleepConfig
 from jarvis.config.time_config import TimeConfig
@@ -23,7 +24,6 @@ from jarvis.config.turns_config import TurnsConfig
 from jarvis.config.ui_config import UiConfig
 from jarvis.config.usage_config import UsageConfig
 from jarvis.config.vision_config import VisionConfig
-from jarvis.config.voice_config import VoiceConfig
 from jarvis.config.words_config import WordsConfig
 from jarvis.config.workers_config import WorkersConfig
 
@@ -41,7 +41,7 @@ class JarvisConfig(BaseModel):
     vision: VisionConfig
     turns: TurnsConfig
     responder: ResponderConfig
-    voice: VoiceConfig
+    reflection: ReflectionConfig
     workers: WorkersConfig
     memory: MemoryConfig
     sleep: SleepConfig

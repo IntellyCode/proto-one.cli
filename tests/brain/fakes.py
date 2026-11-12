@@ -50,6 +50,10 @@ class FakeTasks:
         """Returns the queued and running records."""
         return [record for record in self.records if record.status in ("queued", "running")]
 
+    def all(self) -> list[WorkerTaskRecord]:
+        """Returns every stored record."""
+        return list(self.records)
+
     async def cancel(self, task_id: str) -> bool:
         """Records the cancel and returns whether the task was active."""
         self.cancelled.append(task_id)

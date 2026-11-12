@@ -54,8 +54,10 @@ Reply to it with one JSON object and nothing else:
 ## Episode
 
 Exactly one. Two to four sentences: what was discussed, what was decided, and {owner}'s mood when
-the presence lines or his words show it. Name a background task by its topic, and keep task and
-turn ids in the records. The context layer renders each task's current status from its record. `topics` holds two to five short noun phrases.
+the presence lines or his words show it. Task progress lives in the task records, and the context
+layer renders each task's current status from its record; an episode records what {owner} learned,
+decided and promised. Name a background task by its topic, and keep task and turn ids in the
+records. `topics` holds two to five short noun phrases.
 `importance` rates how much the conversation matters for future conversations, from 1 (small talk)
 to 10 (a life decision).
 

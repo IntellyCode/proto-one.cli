@@ -25,8 +25,8 @@ class DailyPass:
     """The daily-tier job: the day's summary and reflection, decay, the gist audit and reviews.
 
     For each previous local day after `kv[DAY_KEY]`, one Sonnet query at effort medium (role
-    `sleep_agent`, no tools, `max_turns=1`, a cap of `sleep.daily_budget_usd`, `sleep_daily.md`)
-    reads the session episodes of yesterday and the memories written that day, leaving out
+    `sleep_agent`, no tools, a cap of `sleep.daily_budget_usd`, `sleep_daily.md`) reads the
+    session episodes of yesterday and the memories written that day, leaving out
     flagged memories and a stance that cites one. Its summary
     becomes an `episode` with `attrs.day` and `attrs.episode_ids` citing the session episodes;
     when the day's summed

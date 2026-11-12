@@ -18,6 +18,17 @@ def test_defaults_hold_the_rolling_window_numbers():
     assert DEFAULTS.context_window == 1_000_000
 
 
+def test_defaults_hold_medium_effort_and_the_connection_lines():
+    assert DEFAULTS.effort == "medium"
+    assert len(DEFAULTS.connection_line) == 2
+    assert all("{owner}" in line for line in DEFAULTS.connection_line)
+
+
+def test_effort_low_is_rejected():
+    with pytest.raises(ValidationError):
+        ResponderConfig.model_validate(DEFAULTS.model_dump() | {"effort": "low"})
+
+
 @pytest.mark.parametrize(
     ("carry_verbatim", "handover_at", "force_at", "context_window"),
     [

@@ -21,9 +21,6 @@ MEASURED_SESSION_USD = {
     "lessons_capture": 0.0138,
     "appraisal": 0.019,
     "probe_answer": 0.0003,
-    # voice_session is measured over ten queries; voice_summary is an estimate.
-    "voice_session": 0.001367,
-    "voice_summary": 0.021523,
     "usage_probe": 0.00043,
 }
 
@@ -65,8 +62,8 @@ EXPECTED = {
         "request_timeout_s": 5,
         "request_retries": 1,
         "roles": {
-            "responder": "sonnet",
-            "voice": "haiku",
+            "responder": "haiku",
+            "reflect": "opus",
             "worker": "opus",
             "escalation": "opus",
             "sleep_agent": "sonnet",
@@ -193,10 +190,13 @@ EXPECTED = {
         "backchannel_settle_ms": 500,
     },
     "responder": {
-        "effort": "high",
+        "effort": "medium",
+        "connection_line": [
+            "I'm having trouble reaching Claude, {owner}. I'll try again in a moment.",
+            "The connection dropped, {owner}. Ask me again when it's back.",
+        ],
         "thinking": "adaptive",
         "warm_at_start": True,
-        "max_turns": 4,
         "context_budget_tokens": 1730,
         "carry_verbatim": 128000,
         "handover_at": 500000,
@@ -204,36 +204,18 @@ EXPECTED = {
         "context_window": 1000000,
         "summary_budget_usd": 20.0,
     },
-    "voice": {
-        "effort": "low",
-        "thinking": "disabled",
-        "max_turns": 1,
-        "max_budget_usd": 2.00,
-        "style_items": 2,
-        "retries": 2,
-        "retry_backoff_s": 0.5,
-        "connection_line": [
-            "I'm having trouble reaching Claude, {owner}. I'll try again in a moment.",
-            "The connection dropped, {owner}. Ask me again when it's back.",
-        ],
-        "spoken_record_enabled": True,
-        "enabled": True,
-        "aside_gap_s": 0.5,
-        "min_gap_s": 1.0,
-        "wait_after_s": 8.0,
-        "excerpt_words": 3,
-        "max_asides": 30,
-        "excerpt_chars": 2500,
-        "min_words": 2,
+    "reflection": {
+        "effort": "medium",
+        "bar_window": 30,
+        "max_cases": 6,
+        "max_rules": 8,
         "carry_verbatim": 128000,
         "handover_at": 500000,
         "force_at": 800000,
         "context_window": 1000000,
-        "summary_budget_usd": 2.00,
     },
     "workers": {
         "max_concurrent": 2,
-        "max_turns": {"low": 12, "medium": 25, "high": 40},
         "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 20.0},
         "tool_cap": {"low": 15, "medium": 30, "high": 50},
         "allow_web": True,
@@ -394,22 +376,6 @@ EXPECTED = {
             "adopt_posterior_mean": 0.6,
             "drop_posterior_mean": 0.3,
         },
-        "amusement_phrases": [
-            "ha",
-            "haha",
-            "ha ha",
-            "heh",
-            "lol",
-            "that's funny",
-            "that is funny",
-            "so funny",
-            "hilarious",
-            "made me laugh",
-            "cracked me up",
-            "good one",
-            "nice one",
-            "good joke",
-        ],
         "interest": {
             "window_predictions": 10,
             "min_predictions": 20,
@@ -558,10 +524,10 @@ def test_load_resolves_every_path_against_the_working_directory(tmp_path, monkey
 
 def test_override_changes_one_nested_value(tmp_path):
     override = tmp_path / "override.yaml"
-    override.write_text("workers:\n  max_turns:\n    high: 60\n")
+    override.write_text("workers:\n  tool_cap:\n    high: 60\n")
     config = JarvisConfig.load(DEFAULTS, override)
-    assert config.workers.max_turns == {"low": 12, "medium": 25, "high": 60}
-    workers = {**EXPECTED["workers"], "max_turns": {"low": 12, "medium": 25, "high": 60}}
+    assert config.workers.tool_cap == {"low": 15, "medium": 30, "high": 60}
+    workers = {**EXPECTED["workers"], "tool_cap": {"low": 15, "medium": 30, "high": 60}}
     assert config.model_dump() == {**EXPECTED, "workers": workers}
 
 
@@ -604,8 +570,6 @@ def test_every_measured_session_stays_at_a_tenth_of_its_cap():
         "lessons_capture": config.lessons.capture_budget_usd,
         "appraisal": config.character.appraise_budget_usd,
         "probe_answer": config.character.probe_answer_budget_usd,
-        "voice_session": config.voice.max_budget_usd,
-        "voice_summary": config.voice.summary_budget_usd,
         "usage_probe": config.usage.probe_budget_usd,
     }
     assert {name: 10 * cost <= caps[name] for name, cost in MEASURED_SESSION_USD.items()} == {
@@ -638,11 +602,11 @@ def test_every_model_field_has_a_value_in_the_defaults_file():
 
 def test_an_override_missing_keys_loads_with_the_defaults(tmp_path):
     override = tmp_path / "local.yaml"
-    override.write_text("people:\n  t_hi: 0.8\nvoice:\n  retries: 5\n")
+    override.write_text("people:\n  t_hi: 0.8\nclaude:\n  request_retries: 5\n")
     config = JarvisConfig.load(DEFAULTS, override)
     assert (config.people.t_hi, config.people.t_lo) == (0.8, 0.25)
-    assert config.voice.retries == 5
-    assert config.voice.retry_backoff_s == EXPECTED["voice"]["retry_backoff_s"]
+    assert config.claude.request_retries == 5
+    assert config.claude.permissions == EXPECTED["claude"]["permissions"]
     assert config.claude.permissions == "safe"
 
 

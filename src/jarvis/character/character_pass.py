@@ -1,5 +1,4 @@
 import json
-import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import partial
@@ -9,7 +8,6 @@ from loguru import logger
 from jarvis.character.candidate_decision import CandidateDecision
 from jarvis.character.character_seeder import ALL_STAGES
 from jarvis.character.consistency_check import ConsistencyCheck
-from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.character.taste_duel import Pair
 from jarvis.character.trait_export import LIVE_STAGES, TraitExport
 from jarvis.config import JarvisConfig
@@ -34,11 +32,6 @@ DUEL_FAMILIES = frozenset({"taste_ideas", "taste_writing", "humour_finds_funny"}
 TEXT_OPS = frozenset({"adopt", "reword", "merge", "split"})
 REVISION_OPS = frozenset({"reword", "strengthen", "weaken", "merge", "split"})
 NEW_TRAIT_OPS = frozenset({"adopt", "split"})
-EPISTEMIC = re.compile(
-    r"\b(agree\w*|disagree\w*|defer\w*|confiden\w*|certain\w*|cit(e|es|ed|ing|ation|ations)|"
-    r"sources?|true|truth\w*|facts?|correct\w*)\b",
-    re.IGNORECASE,
-)
 REPLY_FORMAT = (
     'Reply with exactly one JSON object: {"trait_id": "<id>", "recognise": "like" | "dislike" | '
     '"neither", "op": "adopt" | "reword" | "strengthen" | "weaken" | "merge" | "split" | '
@@ -66,8 +59,8 @@ class CharacterPass:
     Code then applies, in pressure order: at most `max_revisions_per_week` revisions and
     `max_new_traits_per_week` new traits within `max_active_traits`; a new trait at
     `ADOPT_STRENGTH`; a strength step of `max_strength_step`, seeds kept at `seed_floor`; at most
-    `max_trait_words` words; the epistemic lock `EPISTEMIC`; the drift lexicon; and, for a new
-    trait of a duel family, the consistency check. Every refused or declined candidate gets a
+    `max_trait_words` words; and, for a new trait of a duel family, the consistency check. Every
+    refused or declined candidate gets a
     `decline` revision with Claude's reason; a candidate Claude declines starts its cooldown. The
     applied revisions go to `SentenceCheck` under `personality_verify`, and each failure gets a
     `revert` revision. The
@@ -84,7 +77,6 @@ class CharacterPass:
         escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]],
         verifier: SentenceCheck,
         consistency: ConsistencyCheck,
-        lexicon: DriftLexicon,
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
@@ -96,7 +88,6 @@ class CharacterPass:
         self._escalate = escalate
         self._verifier = verifier
         self._consistency = consistency
-        self._lexicon = lexicon
         self._config = config.character
         self._roles = config.claude.roles
         self._owner = owner
@@ -282,7 +273,6 @@ class CharacterPass:
             job_id,
             system_prompt=self._prompts.file("personality_character"),
             cwd=self._cwd,
-            max_turns=1,
             max_budget_usd=self._config.weekly_budget_usd,
         )
         decisions = {}
@@ -371,10 +361,6 @@ class CharacterPass:
                 return f"Op {decision.op} without a trait text"
             if len(text.split()) > self._config.rate_limits["max_trait_words"]:
                 return f"Trait text over {self._config.rate_limits['max_trait_words']} words"
-            if match := EPISTEMIC.search(text):
-                return f"Epistemic lock: the text speaks of {match.group(0)!r}"
-            if hits := self._lexicon.hits(text):
-                return f"Drift lexicon: {', '.join(hits)}"
         return None
 
     def _apply(

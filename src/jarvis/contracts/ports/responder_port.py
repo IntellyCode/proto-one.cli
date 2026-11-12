@@ -2,24 +2,44 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from jarvis.contracts.literals import HumourType
-from jarvis.contracts.ports.voice_port import MindEvent, VoicePort
-from jarvis.contracts.records.speech_proposal import SpeechProposal
+from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
+from jarvis.contracts.records.answer_unit import AnswerUnit
+from jarvis.contracts.records.heard import Heard
+from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.turn_record import TurnRecord
 
 
 class ResponderPort(Protocol):
-    """The conversational voice that answers turns and phrases proposals."""
+    """System 1, the conversational self that answers turns and injections."""
 
-    def prepare(self, conversation_id: str, text: str) -> None:
-        """Starts assembling the context of the voice turn being committed, from `text`."""
+    def anticipate(self, heard: Heard) -> None:
+        """Starts the reply to the words `heard` so far, replacing an earlier one."""
         ...
 
-    def mind(self, turn: TurnRecord) -> AsyncIterator[MindEvent]:
-        """Streams the reply to `turn` as answer sentences and thinking paragraphs."""
+    def withdraw(self) -> None:
+        """Drops the reply started by `anticipate`."""
         ...
 
-    def deliver(self, proposal: SpeechProposal) -> AsyncIterator[str]:
-        """Streams the phrasing of an instruction proposal."""
+    def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
+        """Streams the reply to `turn` as answer sentences."""
+        ...
+
+    def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
+        """Streams the reply to `injection` in `conversation_id`, which carries no speech."""
+        ...
+
+    async def steer(self, injection: Injection) -> bool:
+        """Interrupts the running reply and sends `injection` as its next query.
+
+        Returns whether a running reply took it; the reply streams on the running iterator.
+        """
+        ...
+
+    def heard(self, text: str) -> None:
+        """Sets the `[Said aloud]` text of the query the latest steer cut to `text`.
+
+        `text` holds the words the room heard.
+        """
         ...
 
     async def interrupt(self) -> None:
@@ -27,8 +47,22 @@ class ResponderPort(Protocol):
         ...
 
     @property
-    def voice(self) -> VoicePort:
-        """The voice that words the mind's output."""
+    def generating(self) -> bool:
+        """Whether System 1 is writing a reply."""
+        ...
+
+    def connection_line(self) -> str:
+        """Returns the line spoken when Claude cannot be reached."""
+        ...
+
+    @property
+    def voice(self) -> ClauseSpeakerPort:
+        """The voice that speaks the answer sentences."""
+        ...
+
+    @property
+    def last_injected_ids(self) -> list[str]:
+        """The memory, trait and thought ids injected into the latest query."""
         ...
 
     @property

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 import soundfile
+from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
@@ -10,12 +11,15 @@ from jarvis.contracts import (
     ConversationEnded,
     Event,
     FinalTranscript,
+    Injection,
     PartialTranscript,
     ProposalPort,
     ProposalResolved,
     SpeechStarted,
     SpeechStopped,
     StopRequested,
+    ThoughtPassed,
+    ThoughtResolved,
     TurnStateChanged,
     TypedMode,
     UserTextSubmitted,
@@ -40,11 +44,13 @@ from tests.turns.fakes import (
     FakeSmartTurn,
     FakeSpeechInput,
     FakeSpeechOutput,
+    FakeThoughts,
     FakeTurnLog,
     VirtualClock,
     human,
     proposal,
     settle,
+    thought,
     tokens,
     words,
 )
@@ -86,6 +92,7 @@ class Rig:
         self.speech_out = FakeSpeechOutput(self.time)
         self.faces = FakeFaceSource(self.time, None) if voice else None
         self.responder = FakeResponder(self.time, REPLY)
+        self.thoughts = FakeThoughts()
         self.smart_turn = FakeSmartTurn(0.95) if voice else None
         self.meter = FakeProsodyMeter()
         self.turns = FakeTurnLog()
@@ -112,6 +119,7 @@ class Rig:
             SpeakerRuns(FakePeople(), owner()),
             self.faces,
             self.responder,
+            self.thoughts,
             self.turns,
             self.pauses,
             self.proposals,
@@ -577,8 +585,9 @@ async def test_half_duplex_mutes_while_playing_and_for_the_tail(make):
     assert rig.speech_in.muted == [True, False]
 
 
-async def test_worker_result_waits_for_idle_and_is_spoken_verbatim(make):
+async def test_worker_result_waits_for_idle_and_is_told_by_the_responder(make):
     rig = await make()
+    rig.responder.inject_reply = "The plan is on page four."
     await rig.commit()
     await rig.time.advance(0.2)
     rig.publish(worker_event(rig.time.now()))
@@ -593,7 +602,7 @@ async def test_worker_result_waits_for_idle_and_is_spoken_verbatim(make):
     assert rig.speech_out.said[-1] == ("answer", "The plan is on page four.")
     proactive = rig.turns.records[-1]
     assert (proactive.end_of_turn_mode, proactive.task_id) == ("proactive", "K-1")
-    assert proactive.humour_types == []
+    assert proactive.humour_types == ["understatement"]
     assert rig.states()[-2:] == ["interjecting", "idle"]
     assert [outcome for _, outcome in rig.proposals.records] == ["deferred"]
     rig.publish(worker_event(rig.time.now()))
@@ -601,14 +610,25 @@ async def test_worker_result_waits_for_idle_and_is_spoken_verbatim(make):
     assert rig.of(ProposalResolved)[-1].outcome == "refused"
 
 
-async def test_worker_failure_is_phrased_by_the_responder(make):
+async def test_worker_failure_reaches_the_responder_as_a_task_line(make):
     rig = await make()
+    rig.responder.inject_reply = "The research failed."
     await rig.time.advance(1.0)
     rig.publish(worker_event(rig.time.now(), status="failed", priority=2))
     await rig.time.advance(1.0)
-    (delivered,) = rig.responder.delivered
-    assert delivered.instruction == 'Your research on "Find the plan" failed: timeout'
-    assert rig.speech_out.said == [("answer", f"Phrased: {delivered.instruction}")]
+    (injected,) = rig.responder.injected
+    assert (injected.kind, injected.source_ref) == ("task", "K-1")
+    assert injected.lines == ['[Task]: failed "Find the plan": timeout']
+    assert rig.speech_out.said == [("answer", "The research failed.")]
+
+
+async def test_a_worker_event_of_the_reflection_goes_to_the_responder_nowhere(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(worker_event(rig.time.now()).model_copy(update={"started_by": "reflection"}))
+    await rig.time.advance(3.0)
+    assert rig.responder.injected == []
+    assert rig.of(ProposalResolved) == []
 
 
 async def test_heartbeat_proposal_in_quiet_hours_is_refused(make):
@@ -628,7 +648,8 @@ async def test_heartbeat_proposal_after_three_idle_seconds_is_accepted(make):
     outcome = await rig.controller.propose_speech(proposal("heartbeat", 1, rig.time.now()))
     await rig.time.advance(1.0)
     assert outcome == "accepted"
-    assert rig.speech_out.said == [("answer", "Phrased: Mention the new page.")]
+    assert rig.responder.injected[0].lines == ["[Context]: Mention the new page."]
+    assert rig.speech_out.said == [("answer", REPLY)]
     assert rig.turns.records[-1].task_id is None
 
 
@@ -798,4 +819,183 @@ async def test_a_commit_hands_the_corrected_text_to_the_mind(make):
     await rig.time.advance(1.0)
     user = rig.turns.records[0]
     assert (user.text, user.raw_text) == (corrected, raw)
-    assert rig.responder.prepared[-1][1] == corrected
+    assert rig.responder.calls[-1].text == corrected
+
+
+def pass_thought(rig: Rig, queued=None, level="second"):
+    """Queues a thought and publishes its `ThoughtPassed`."""
+    passed = (queued or thought()).model_copy(update={"level": level})
+    rig.thoughts.queued[passed.thought_id] = passed
+    rig.publish(ThoughtPassed(ts=rig.time.now(), thought=passed))
+
+
+def fates(rig: Rig) -> list[tuple[str, str]]:
+    return [(e.thought_id, e.fate) for e in rig.of(ThoughtResolved)]
+
+
+async def test_a_second_thought_at_idle_is_injected_and_its_repair_is_written(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.responder.inject_reply = "Actually, it is from 2019."
+    pass_thought(rig)
+    await rig.time.advance(1.0)
+    (injected,) = rig.responder.injected
+    assert injected.kind == "second_thought"
+    assert injected.lines == ["[Second thought]: The paper is from 2019 (from the wiki page)."]
+    assert rig.speech_out.said == [("answer", "Actually, it is from 2019.")]
+    repair = rig.turns.records[-1]
+    assert (repair.end_of_turn_mode, repair.text) == ("repair", "Actually, it is from 2019.")
+    assert fates(rig) == [("R-1", "voiced")]
+    assert rig.controller.state == "idle"
+
+
+async def test_a_second_thought_answered_with_nothing_is_declined_and_writes_no_turn(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.responder.inject_reply = ""
+    pass_thought(rig)
+    await rig.time.advance(1.0)
+    assert rig.turns.records == []
+    assert fates(rig) == [("R-1", "declined")]
+    assert rig.controller.state == "idle"
+
+
+async def test_a_second_thought_steers_the_reply_in_progress(make):
+    rig = await make()
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    await rig.commit()
+    await rig.time.advance(0.2)
+    pass_thought(rig)
+    await rig.time.advance(3.0)
+    assert rig.responder.steered_with[0].source_ref == "R-1"
+    assert rig.responder.injected == []
+    assert rig.speech_out.said[-1] == ("answer", "Actually, it is from 2019.")
+    assert fates(rig) == [("R-1", "voiced")]
+    assert rig.turns.records[-1].end_of_turn_mode == "repair"
+
+
+async def test_a_second_thought_waits_while_the_owner_speaks_and_rides_with_his_turn(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.start_speech()
+    await rig.time.advance(0.2)
+    pass_thought(rig)
+    await rig.time.advance(1.0)
+    assert rig.responder.injected == []
+    assert "R-1" in rig.thoughts.queued
+    rig.thoughts.take("C-1")
+    await rig.controller.drop_utterance()
+    await rig.time.advance(1.0)
+    assert rig.responder.injected == []
+    assert fates(rig) == []
+
+
+async def test_a_waiting_second_thought_is_delivered_once_the_owner_stops(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.start_speech()
+    await rig.time.advance(0.2)
+    pass_thought(rig)
+    await rig.time.advance(0.5)
+    assert rig.responder.injected == []
+    await rig.controller.drop_utterance()
+    await rig.time.advance(3.0)
+    assert len(rig.responder.injected) == 1
+    assert fates(rig) == [("R-1", "voiced")]
+
+
+async def test_a_background_thought_is_left_for_the_next_turn(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    pass_thought(rig, level="background")
+    await rig.time.advance(2.0)
+    assert rig.responder.injected == []
+    assert rig.thoughts.queued
+
+
+async def test_a_second_thought_before_generation_steers_the_coming_answer(make):
+    rig = await make()
+    rig.responder.delay_s = 1.0
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    await rig.commit()
+    pass_thought(rig)
+    await rig.time.advance(0.3)
+    assert rig.responder.injected == []
+    assert rig.controller.state == "answer_speaking"
+    assert rig.responder.steered_with[0].source_ref == "R-1"
+    await rig.time.advance(3.0)
+    assert rig.speech_out.said[-1] == ("answer", "Actually, it is from 2019.")
+    assert fates(rig) == [("R-1", "voiced")]
+    assert rig.turns.records[-1].end_of_turn_mode == "repair"
+
+
+async def test_a_second_thought_queued_during_the_pause_steers_the_answer(make):
+    rig = await make()
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    await rig.speak()
+    await rig.time.advance(0.3)
+    assert rig.controller.state == "user_paused"
+    pass_thought(rig)
+    await rig.time.advance(3.0)
+    assert rig.responder.steered_with[0].source_ref == "R-1"
+    assert rig.speech_out.said[-1] == ("answer", "Actually, it is from 2019.")
+    assert fates(rig) == [("R-1", "voiced")]
+
+
+async def test_a_barge_in_during_a_steer_runs_before_the_steer_returns(make):
+    rig = await make()
+    rig.responder.wait_for_steer = True
+    rig.responder.steer_gate = asyncio.Event()
+    await rig.commit()
+    await rig.time.advance(0.2)
+    pass_thought(rig)
+    await rig.time.advance(0.1)
+    assert rig.responder.steered_with
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.1)
+    assert rig.controller.state == "idle"
+    rig.responder.steer_gate.set()
+    await rig.time.advance(1.0)
+
+
+async def test_a_barge_in_before_the_repair_returns_the_thought(make):
+    rig = await make()
+    rig.responder.wait_for_steer = True
+    await rig.commit()
+    await rig.time.advance(0.2)
+    pass_thought(rig)
+    await rig.time.advance(0.05)
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(1.0)
+    assert "R-1" in rig.thoughts.queued
+    assert fates(rig) == []
+
+
+async def test_a_steer_that_raises_is_logged_and_leaves_the_thought_without_a_fate(make):
+    rig = await thinking_rig(make)
+    gate = asyncio.Event()
+
+    async def failing_steer(injection: Injection) -> bool:
+        await gate.wait()
+        raise RuntimeError("the session dropped")
+
+    rig.controller._runner.steer = failing_steer
+    errors: list[str] = []
+    sink = logger.add(errors.append, level="ERROR")
+    pass_thought(rig)
+    await settle()
+    (task,) = rig.controller._tasks
+    gate.set()
+    await settle()
+    logger.remove(sink)
+    assert task.done()
+    assert task.exception() is None
+    assert any("R-1" in error for error in errors)
+    assert fates(rig) == []
+    assert "R-1" not in rig.thoughts.queued
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.1)
+    assert rig.controller.state == "idle"

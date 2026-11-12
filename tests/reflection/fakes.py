@@ -1,0 +1,113 @@
+from jarvis.contracts import TaskRequest, Thought, ThoughtFate, WorkerEvent, WorkerTaskRecord
+
+NOW = 1000.0
+
+
+def thought(
+    thought_id: str = "R-1",
+    level: str = "background",
+    text: str = "The talk is heading to the 2019 paper.",
+    conversation_id: str = "C-1",
+) -> Thought:
+    return Thought(
+        thought_id=thought_id,
+        conversation_id=conversation_id,
+        level=level,
+        text=text,
+        grounds="the wiki page Methods/Smith2019.md" if level == "second" else None,
+        as_of_turn_id="T-1",
+        fate="queued",
+        created_ts=NOW,
+    )
+
+
+def record(
+    task_id: str = "K-1",
+    status: str = "running",
+    started_by: str = "quick",
+    question: str = "Who wrote the Smith paper?",
+) -> WorkerTaskRecord:
+    return WorkerTaskRecord(
+        task_id=task_id,
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        question=question,
+        kind="answer",
+        effort="low",
+        started_by=started_by,
+        created_ts=NOW - 30.0,
+        status=status,
+        started_ts=NOW - 20.0,
+        finished_ts=None if status in ("queued", "running") else NOW - 1.0,
+        speech="Smith wrote it." if status == "done" else None,
+        detail="Smith, 2019, in full." if status == "done" else None,
+        sources=["Methods/Smith2019.md"] if status == "done" else [],
+        cost_usd=None,
+        error=None,
+        injected_ids=[],
+    )
+
+
+def worker_event(
+    task_id: str = "K-1", status: str = "done", started_by: str = "reflection"
+) -> WorkerEvent:
+    return WorkerEvent(
+        ts=NOW,
+        task_id=task_id,
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status=status,
+        effort="low",
+        summary="Smith wrote the paper.",
+        speech="Smith wrote it.",
+        detail="Smith, 2019, in full.",
+        sources=["Methods/Smith2019.md"],
+        priority=3,
+        cost_usd=None,
+        error=None,
+        started_by=started_by,
+    )
+
+
+class FakeThoughtStore:
+    """`ThoughtStore` stand-in recording every write."""
+
+    def __init__(self):
+        self.added: list[Thought] = []
+        self.fates: list[tuple[str, ThoughtFate, str | None]] = []
+
+    async def add(self, thought: Thought):
+        """Records the thought."""
+        self.added.append(thought)
+
+    async def set_fate(self, thought_id: str, fate: ThoughtFate, ts: float, voiced_turn_id=None):
+        """Records the fate and the voicing turn."""
+        self.fates.append((thought_id, fate, voiced_turn_id))
+
+
+class FakeTasks:
+    """`TaskPort` stand-in holding a list of records."""
+
+    def __init__(self, records: list[WorkerTaskRecord] | None = None):
+        self.records = records or []
+        self.submitted: list[TaskRequest] = []
+
+    async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
+        """Records the request and returns it as a queued record."""
+        self.submitted.append(request)
+        made = record(request.task_id, "queued", request.started_by, request.question)
+        self.records.append(made)
+        return made
+
+    def running(self) -> list[WorkerTaskRecord]:
+        """Returns the queued and running records."""
+        return [r for r in self.records if r.status in ("queued", "running")]
+
+    def all(self) -> list[WorkerTaskRecord]:
+        """Returns every record."""
+        return list(self.records)
+
+    async def cancel(self, task_id: str) -> bool:
+        """Returns False."""
+        return False

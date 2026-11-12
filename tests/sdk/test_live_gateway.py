@@ -24,12 +24,11 @@ async def test_one_haiku_query_streams_and_meters(tmp_path):
     prompt.write_text("Answer in one short sentence.")
     gateway = ClaudeGateway(config.claude, config.budget, sink, bus)
     session = await gateway.open(
-        "bridge",
+        "responder",
         "low",
         "live-test",
         system_prompt=prompt,
         cwd=tmp_path,
-        max_turns=1,
         partial=True,
         thinking="disabled",
     )
@@ -58,7 +57,6 @@ async def test_one_sonnet_wiki_read_stays_confined(tmp_path):
         "low",
         system_prompt=prompt,
         cwd=wiki,
-        max_turns=3,
         tools=["Read", "Glob", "Grep"],
         confine=[wiki],
     )

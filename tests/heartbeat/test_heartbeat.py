@@ -202,7 +202,7 @@ async def test_grade_with_a_quote_absent_from_the_page_is_refused(parts: SimpleN
     assert appraisal["prediction_outcome"] is None
 
 
-async def test_finding_worth_saying_at_8_proposes_a_priority_1_instruction(
+async def test_finding_worth_saying_at_8_proposes_a_priority_1_injection(
     parts: SimpleNamespace,
 ):
     parts.gateway.script("heartbeat", *finding(importance=8, worth_saying=True))
@@ -212,8 +212,9 @@ async def test_finding_worth_saying_at_8_proposes_a_priority_1_instruction(
     [proposal] = parts.proposals.proposals
     assert (proposal.source, proposal.source_ref) == ("heartbeat", row["tick_id"])
     assert proposal.priority == 1
-    assert proposal.instruction == "Tell Denis the two puzzles share a cause."
-    assert proposal.text is None
+    assert proposal.injection.kind == "heartbeat"
+    assert proposal.injection.lines == ["[Context]: Tell Denis the two puzzles share a cause."]
+    assert proposal.injection.source_ref == row["tick_id"]
     assert proposal.evidence_ids == [PAGES[0]]
     assert proposal.expires_ts == now + PROPOSAL_TTL_S
     assert row["proposal_id"] == proposal.proposal_id

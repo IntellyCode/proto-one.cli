@@ -1,17 +1,16 @@
 # Jarvis architecture
 
-Status: the code as it stands at the end of round 4, 2026-11-11, checked against `src/jarvis/`.
+Status: the code as it stands at the end of round 6, 2026-11-12, checked against `src/jarvis/`.
 Sources: `research/PROGRESS.md` (binding), `research/BOARD.md`, `research/notes/*.md`,
-`.claude/memory/project-jarvis-round3.md`, `.claude/memory/project-jarvis-round4.md`,
-`docs/PLAN_ROUND3.md at commit 8580c10`, `docs/PLAN.md`. Numbers marked `[measured]`
-were measured on this M1 Pro (32 GB, macOS 26.6.2, Python 3.13); `[documented]` come from vendor
-or paper figures; `[estimate]` and `[unmeasured]` are open and listed in section 8. Choices and
-their alternatives are recorded in `docs/DECISIONS.md`; `docs/CODEBASE.md` is the map for a
-session that continues the work. Sections 3.21 to 3.23 describe the components round 3 adds
-(signals, people, memory tiers); sections 2.6 to 2.8 describe the privacy rule, the permission
-mode and the data path of one multi-person spoken turn. Round 4 adds typed mode (2.6, 3.7.5),
-hot reload (2.1, 3.17), segment splitting (3.22), the muted path (3.4), the connection-trouble
-path (3.11) and the voice's answer rule (3.8.3).
+`.claude/memory/project-jarvis-round6.md`, `docs/PLAN_ROUND6.md`, `docs/PLAN.md`. Numbers marked
+`[measured]` were measured on this M1 Pro (32 GB, macOS 26.6.2, Python 3.13); `[documented]` come
+from vendor or paper figures; `[estimate]` and `[unmeasured]` are open and listed in section 8.
+Choices and their alternatives are recorded in `docs/DECISIONS.md`; `docs/CODEBASE.md` is the map
+for a session that continues the work. Round 6 makes Jarvis one mind with two speeds: System 1 is
+one model as mind and voice (section 1, 3.8), System 2 is the silent reflective self of section
+3.24, and the turns that route its thoughts are in 3.7. Sections 3.21 to 3.23 describe signals,
+people and the memory tiers; sections 2.6 to 2.8 the privacy rule, the permission mode and the
+data path of one multi-person spoken turn.
 
 ---
 
@@ -25,37 +24,38 @@ lands): how Jarvis learns the owner's name and which component serves it.
 In the current stage the camera is off
 and unreachable from the command line; the vision code stays in the repository for a later stage.
 Local models handle perception and speech. Claude, reached through the Claude Agent SDK under the
-owner's subscription login, is the only language model, and it runs in three roles chosen by the
-nature of the work (D-004, D-042, D-062):
+owner's subscription login, is the only language model, and it runs in roles chosen by the nature
+of the work (D-004, D-084):
 
-- **Sonnet** is the mind and every internal self-maintenance pass. The conversational responder is
-  one Sonnet session per conversation at effort `high` with adaptive thinking streamed as
-  summaries; it holds the conversation history, decides whether the speech is meant for Jarvis
-  and launches workers through its tools. Memory ingest and consolidation, wiki gists, the
-  conversation summary of a long session's handover, the lessons consolidator, lexicon curation,
-  the evolving character, heartbeat curiosity and the identity and core passes run on Sonnet. A
-  Sonnet pass hands a single item to Opus when it flags that deep reasoning is needed, and every
-  such escalation is logged.
-- **Opus** runs every outward-facing task. Each worker is its own Opus client with effort `low`,
-  `medium` or `high`, chosen by the mind per task.
-- **Haiku** is the live voice: the first line of a turn drafted at the first pause, short asides
-  phrased from the mind's thinking while it thinks, every answer sentence worded for speech, and
-  small clear checks (sentence verification, behavioural probe answers).
+- **System 1, the quick self** (`src/jarvis/brain/`, role `responder`) is one model as mind and
+  voice: one session per conversation holds the history, decides whether the speech is meant for
+  Jarvis, launches workers through its tools, and writes every sentence the room hears. The model
+  is Haiku and the effort `medium` in the shipped config; `claude.roles.responder` and
+  `responder.effort` set both.
+- **System 2, the reflective self** (`src/jarvis/reflection/`, role `reflect`) is Opus at effort
+  `medium`. Its words stay with itself: it reads what System 1 heard, said and did, reasons about
+  the room with its own tools, and hands thoughts back through one tool, `pass_thought`.
+- **Opus** runs every outward-facing worker task, with effort `low`, `medium` or `high` chosen by
+  the system that started it.
+- **Sonnet** runs internal self-maintenance: memory, lessons, personality, heartbeat and
+  consolidation, each pass escalating a single item to Opus when it flags deep reasoning.
 
-The brain is organised as a fast System 1 and a slow System 2. System 1 is local and sub-second:
-Silero VAD, Smart Turn v3.2, the prosody and closing punctuation before a pause, an end-of-turn
-policy that turns these into the silence it waits for, the CAM++ speaker embedder that labels
-every speech segment with a person, a backchannel guard and a barge-in detector, and a gate that
-decides when Jarvis may speak unprompted. System 2 is Claude: the Haiku voice in front, the
-Sonnet mind behind it. The mind carries no long task: it starts an Opus worker, keeps talking,
-and the worker's result returns as a `WorkerEvent` that System 1 raises through
-`propose_speech()` at the next good moment.
+The brain is organised as a fast System 1 and a slower System 2. The local, sub-second layer
+follows every turn: Silero VAD, Smart Turn v3.2, the prosody and closing punctuation before a
+pause, an end-of-turn policy that turns these into the silence it waits for, the CAM++ speaker
+embedder that labels every speech segment with a person, a backchannel guard and a barge-in
+detector, and a gate that decides when Jarvis may speak unprompted. System 1 carries no long
+task: it starts an Opus worker, keeps talking, and the worker's result reaches it as an injection
+that it words and speaks at the next good moment (2.4). System 2 starts when System 1's
+generation ends, reads the room's new lines, and steers System 1 only with the thoughts it passes
+(3.24).
 
 Every prompt follows one paradigm (`config/prompts/PARADIGM.md`, section 3.21): lines of the shape
 `[tag]: text`, human speech named by its speaker, and signal tags for what the parts of Jarvis
-tell each other. Code measures time, voices and pauses and passes them on as signals; the mind
-decides what is meant, whether it is addressed and what to say; the voice words it. Model output
-reaches the speaker whole, and every cap on model input or output is a runaway guard.
+tell each other. Code measures time, voices and pauses and passes them on as signals; System 1
+decides what is meant, whether it is addressed and what to say; System 2 judges what it heard and
+weighs what it said. Model output reaches the speaker whole, and every cap on model input or
+output is a runaway guard.
 
 Memory is human-like: episodes of conversations, facts, the owner's requests to remember resolved
 in context, and short gists of the wiki pages Jarvis has read, each gist checked against its page.
@@ -101,9 +101,9 @@ flowchart LR
   end
 
   BUS --> TC
-  TC -- TurnRecord per speaker run --> RS[Responder<br/>Sonnet high, one session per conversation,<br/>rolling handover]
-  TC -- draft at each pause --> VO
-  RS -- answer sentences, thinking --> VO[Voice<br/>Haiku: LineDrafter, answer and asides]
+  TC -- TurnRecord per speaker run --> RS[Responder<br/>System 1: Haiku medium, one session per<br/>conversation, rolling handover]
+  TC -- words heard at each pause --> RS
+  RS -- answer sentences --> VO[Voice<br/>ReplyReader, one clause per sentence]
   CA[ContextAssembler<br/>RelevanceFloor, BodyFacts, MemoryIndex] --> RS
   HN[HearingNotes] --> RS
   PE[Personality<br/>constitution, character block,<br/>TimeSense, SelfModel] --> CA
@@ -112,6 +112,11 @@ flowchart LR
   RS -- remember marker --> MR
   RS -- lexicon_correct --> LX[Lexicon]
   RS -. handover summary .-> CS[ConversationSummarizer<br/>Sonnet]
+  BUS -- ExchangeRecorded, WorkerEvent --> RF[Reflector<br/>System 2: Opus medium, silent]
+  RF -- pass_thought --> TQ[ThoughtQueue]
+  TQ -- ThoughtPassed --> TC
+  RS -- thoughts in the turn context --> TQ
+  RF -- start_task, subscribe --> WP
   WP -- WorkerEvent --> BUS
   HB[Heartbeat<br/>Sonnet tick: finding + gist draft] -- propose_speech --> TC
   VO -- SpokenClauses --> SO[SpeechOutput<br/>Pocket TTS + two-lane player]
@@ -159,35 +164,37 @@ flowchart LR
    (closing mark of the last token, length, final pitch and energy), and every 100 ms asks the
    end-of-turn policy for the silence it requires given Smart Turn's probability. A low `p_end`
    holds the floor in `user_thinking`, shown as HOLDING. Every pause is written to the `pauses`
-   table. At the pause onset the voice drafts the turn's first line from the speaker runs heard so
-   far on a warm spare Haiku session (3.8.3); speech that resumes discards the draft.
+   table.
 4. On commit `CommitSequence.voice` enters `answer_speaking` and starts these at once: the final
-   transcript pass, which the lexicon matcher corrects; the first line (the draft when its words
-   cover the committed words, a fresh line otherwise), which plays on the bridge lane as the
-   turn's first sound; and `Responder.mind`. `SpeakerRuns` joins the final's word times with the
-   segment labels into `Heard` runs, and `TurnRecorder` writes one user turn per run with its
-   `person_id`. Speech that resumes within the resume window of the commit cancels the reply and
-   keeps the floor with the speaker.
-5. `Responder.mind(turn)` runs on every committed turn. The Sonnet mind receives the turn as
-   paradigm lines: `[Context]` lines (who is present, who spoke, the identity bands), one speech
-   line per run, the `[Memory]`, `[Task]` and `[Hearing]` lines. It replies `<|nothing|>` when the
-   speech is meant for someone else, calls a tool when the turn needs an action, and otherwise
-   answers. While it thinks, `Voice` phrases short Haiku asides from the thinking paragraphs and
-   releases the first one when the first line's audio ends; the first answer sentence ends the
-   asides. A research question makes the mind call `start_task`, which starts an Opus worker and
-   returns at once, and the mind says in the first person that it is looking into it. A turn
-   whose first line and answer are both `<|nothing|>` ends unspoken.
+   transcript pass, which the lexicon matcher corrects; and `Responder.mind`, whose reply starts
+   from the words heard at the pause (`Responder.anticipate`, 3.8.3) and is adopted once they
+   cover the committed words. `SpeakerRuns` joins the final's word times with the segment labels
+   into `Heard` runs, and `TurnRecorder` writes one user turn per run with its `person_id`. Speech
+   that resumes within the resume window of the commit cancels the reply and keeps the floor with
+   the speaker.
+5. `Responder.mind(turn)` runs on every committed turn. System 1 receives the turn as paradigm
+   lines: `[Context]` lines (who is present, who spoke, the identity bands), one speech line per
+   run, the `[Memory]`, `[Task]`, `[Hearing]`, `[Second thought]` and `[Background thought]`
+   lines. It replies `<|nothing|>` when the speech is meant for someone else, calls a tool when
+   the turn needs an action, and answers in words on every other turn. A research question makes it call
+   `start_task`, which starts an Opus worker and returns at once, and it says in the first person
+   that it is looking into it. A turn whose answer is `<|nothing|>` ends unspoken.
 6. `SpeechOutput` synthesises each `SpokenClause` with Pocket TTS and plays it whole.
    `AudioPlayer` publishes `PlaybackChanged` where samples first reach the device and where the
    lanes drain; the status bar reads SPEAKING from those edges. The assistant `TurnRecord` holds
-   the first line, the asides and the answer, and its `addressee_id` names the person of the run
-   it answers. The full data path of a multi-person turn is in 2.8.
-7. Minutes later the worker publishes `WorkerEvent(status="done", speech=...)`. The controller turns
-   it into a `SpeechProposal`; the gate accepts it once the owner has been silent for 1 s, and the
-   worker's own spoken text plays through the answer lane, with barge-in active.
-8. A long conversation rolls: when the mind's context reaches 500,000 tokens a background handover
-   opens a new session seeded with a Sonnet summary plus the most recent 128,000 tokens verbatim
-   and swaps it in between two replies (D-039). Ten minutes after the last turn
+   the spoken words and its `addressee_id` names the person of the run it answers. The full data
+   path of a multi-person turn is in 2.8.
+7. System 2 starts a pass when System 1's generation ends. It reads the room's new lines and
+   either passes nothing, passes a `[Background thought]` that rides with System 1's next turn, or
+   passes a `[Second thought]` that steers System 1 at once: the running reply is interrupted,
+   drained and answered again with the thought (3.24).
+8. Minutes later the worker publishes `WorkerEvent(status="done", speech=...)`. The controller
+   builds a `SpeechProposal` whose injection is the worker's `[Task]` line with its speech and
+   detail whole; the gate accepts it once the owner has been silent for 1 s, and System 1 answers
+   the injection in its own words through the answer lane, with barge-in active.
+9. A long conversation rolls: when System 1's context reaches 500,000 tokens a background
+   handover opens a new session seeded with a Sonnet summary plus the most recent 128,000 tokens
+   verbatim and swaps it in between two replies (D-039). Ten minutes after the last turn
    `ConversationClock` publishes `ConversationEnded`; the responder rotates to a clean session,
    and the `MaintenanceRunner` runs the sleep ingest, the lessons capture and the character
    appraisal over the conversation. Light passes run every 5 minutes while gist or lexicon work
@@ -205,7 +212,7 @@ Jarvis is one OS process. Each Claude SDK client is a child process running the 
 
 | Unit | Kind | Owns | Communicates by |
 |---|---|---|---|
-| Main thread | asyncio event loop | `EventBus`, `TurnController`, `Responder` and its handovers, `Voice`, `WorkerPool` tasks, `MaintenanceRunner` and its passes, `Heartbeat`, `ContextAssembler`, `TerminalUI` (the Textual app runs on this loop), Silero VAD calls, the lexicon matcher | bus events, awaited methods |
+| Main thread | asyncio event loop | `EventBus`, `TurnController`, `Responder` and its handovers, `Voice`, `Reflector` and its passes, `WorkerPool` tasks, `MaintenanceRunner` and its passes, `Heartbeat`, `ContextAssembler`, `TerminalUI` (the Textual app runs on this loop), Silero VAD calls, the lexicon matcher | bus events, awaited methods |
 | PortAudio input callback | PortAudio thread | 512-sample float32 blocks at 16 kHz | `loop.call_soon_threadsafe` into `SpeechInput`'s block queue |
 | `stt` thread | `threading.Thread` | Parakeet model (MLX) | job queue in; results back through `call_soon_threadsafe` and `concurrent.futures.Future` |
 | `tts` thread | `ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")` | Pocket TTS model (torch CPU) | clause jobs in; sample chunks into the player lanes |
@@ -224,10 +231,11 @@ file reports `failed` and `People` labels every segment as the owner with band `
 Round 2: the lexicon starts, the stored voice profiles load and, in voice mode, the VAD model and
 Smart Turn load; the controller's subscription and the speaker labelling open and the terminal
 renders its first frame. Round 3: Parakeet and Pocket TTS in voice mode, the memory text
-embedder, the camera when built, the mind's session and the voice's session load together while
-the character seed runs in the background. The microphone, the turn controller's handling of
-the bus (a typed line sent while loading waits for it) and the heartbeat open once the mind and
-the voice have each reported `ready`, `usage_paused` or `failed`. Shutdown (`app/shutdown.py`)
+embedder, the camera when built, System 1's session and the reflection's listening on the bus
+load together while the character seed runs in the background. The microphone, the turn
+controller's handling of the bus (a typed line sent while loading waits for it) and the heartbeat
+open once System 1 has reported `ready`, `usage_paused` or `failed`. The `Reflector` opens its
+Opus session on its first pass. Shutdown (`app/shutdown.py`)
 runs the registered close steps in reverse registration order, each publishing `closing` and
 `closed` with its duration; a step that raises is logged and publishes `failed`, and the next
 step runs. The close steps cover the microphone, speech in progress, the workers (5 s grace),
@@ -241,15 +249,16 @@ run on a pass; a failing check shows `Reload cancelled: <error>` as a system lin
 transcript and the running Jarvis continues. A passing check ends `JarvisApp.run` with exit code
 `RELOAD_CODE` (3). Shutdown then saves a `ReloadState` to `data/run/reload.json` and skips the
 end of the conversation and its end-tier passes. The state holds the conversation id with its
-start and last timestamps, the mind's and the voice's `HandoverState` (summary, carried lines,
-pending lines), the mute state, `PeopleState` (voice tracks, temporary guests, people present),
+start and last timestamps, the mind's and the reflection's `HandoverState` (summary, carried lines,
+pending lines; the reflection's pending lines are its queued thoughts and its task subscriptions),
+the mute state, `PeopleState` (voice tracks, temporary guests, people present),
 the requests of queued and running tasks with their core numbers, and the typed-mode flag. The
 file is written atomically. The same command line starts again through `os.execve`. The new
 process takes the file once and honours it when it is at most `turns.conversation_idle_s` old:
 the orphan close leaves the saved conversation open, `ConversationClock` resumes it, the mind and
-the voice open with their carried history, people, mute, typed mode and core numbers return, the
-saved tasks are submitted again from their original requests and the transcript refills from the
-conversation's stored turns. An unreadable file starts Jarvis as usual.
+the reflection open with their carried history, people, mute, typed mode and core numbers return,
+the saved tasks are submitted again from their original requests and the transcript refills from
+the conversation's stored turns. An unreadable file starts Jarvis as usual.
 
 ### 2.2 The event bus
 
@@ -267,32 +276,34 @@ single owner sequences every action that reaches the speaker.
 ### 2.3 Responsiveness while Opus works
 
 Each Opus task is an asyncio task that owns its own `SdkSession` and CLI child process. The task
-awaits the SDK's message stream, so it occupies the loop only while parsing a message. The mind's
-session and the voice session are separate child processes. Measured on
-the round-1 Haiku responder: three queries took a median 1.60 s alone and 1.92 s while an Opus
-high-effort task ran `[measured]`. The mind learns about running tasks through the `[tasks]` and
-`[finished]` lines of its per-turn context and answers from them. `WorkerPool` caps concurrent
-workers at 2 (config) and queues the rest.
+awaits the SDK's message stream, so it occupies the loop only while parsing a message. System 1's
+session and System 2's session are separate child processes. Measured on the round-1 Haiku
+responder: three queries took a median 1.60 s alone and 1.92 s while an Opus high-effort task ran
+`[measured]`. System 1 learns about running tasks through the `[Task]` lines of its per-turn
+context and answers from them. `WorkerPool` caps concurrent workers at 2 (config) and queues the
+rest.
 
-The mind's own thinking is covered by speech: asides phrased by
-Haiku from the thinking summaries, released into silences, and one request for more time once
-10 s pass without an answer (3.8.4). A long conversation hands over to a fresh session in the
-background (3.8.5), and the CLI's auto-compaction is off for the mind.
+System 1 writes its text as speech, so there is no second wording path to cover its thinking. A
+long conversation hands over to a fresh session in the background (3.8.5), the reflection session
+rolls the same way, and the CLI's auto-compaction is off for both.
 
 ### 2.4 Worker results become speech
 
 1. `TaskWorker.run()` returns a `WorkerAnswer(speech, detail, sources)`; `WorkerPool` stores it in
-   `worker_tasks` and publishes `WorkerEvent(status="done", speech=..., priority=3)`. A failure
-   publishes `status="failed"` with `priority=2` and an error line.
-2. `TurnController` subscribes to `WorkerEvent` and builds a `SpeechProposal`: `text=speech` for a
-   finished answer (spoken verbatim), `instruction=...` for a failure (phrased by the responder).
+   `worker_tasks` and publishes `WorkerEvent(status="done", speech=..., detail=..., priority=3)`.
+   A failure publishes `status="failed"` with `priority=2` and an error line. The event carries
+   `started_by`, `quick` or `reflection` (D-085).
+2. `TurnController` subscribes to `WorkerEvent`. A task System 1 started (`started_by="quick"`)
+   becomes a `SpeechProposal` (`ProposalQueue.from_worker`) whose injection is one `[Task]` line
+   holding the worker's summary, speech and detail whole, or its error. A task System 2 started,
+   or one it subscribed to, reaches System 2's next pass (3.24) and raises no proposal.
 3. `ProposalGate.evaluate()` returns `accepted`, `deferred` or `refused` (rules in 3.7.8). A deferred
-   proposal is re-evaluated on every entry into `IDLE` and every 5 s while idle, until it expires.
-4. An accepted proposal enters `interjecting` (`turns/interjection.py`). Verbatim text goes straight
-   to `SpeechOutput.say` as one `SpokenClause` on the answer lane; an instruction goes through
-   `Responder.deliver()`, which phrases it in the mind's session without asides. The spoken
-   text is written as an assistant `TurnRecord` with `end_of_turn_mode="proactive"` and `task_id`, and
-   the responder sees it in the `[delivered]` line of its next per-turn context.
+   proposal is re-evaluated at each idle tick, until it expires.
+4. An accepted proposal enters `interjecting` (`turns/interjection.py`). `Responder.inject()` sends
+   the injection through System 1's session, which answers in its own words and speaks through
+   the normal answer path; System 1 holds the whole result however much was heard (D-085). The
+   spoken text is written as an assistant `TurnRecord` with `end_of_turn_mode="proactive"` and
+   `task_id`, and the reply joins the conversation's lines.
 5. The heartbeat calls `TurnController.propose_speech()` directly and receives the outcome.
 
 ### 2.5 Barge-in and interrupt path
@@ -314,8 +325,8 @@ then passes residual audio whose residual-to-echo ratio clears `aec_gate_db`. Ba
   VAD threshold rises to 0.85, and `BargeInDetector` fires on at least 500 ms of continuous speech
   plus at least 2 partial-transcript words absent from the clause being played.
 
-Speech that starts while Jarvis holds the floor and nothing plays (between asides and the
-answer, say) goes to `BackchannelGuard` (`turns/backchannel_guard.py`): an utterance shorter than
+Speech that starts while Jarvis holds the floor and nothing plays (between two spoken utterances,
+say) goes to `BackchannelGuard` (`turns/backchannel_guard.py`): an utterance shorter than
 `turns.backchannel_ms` (800) made only of `words.acknowledgment` ("mm", "yeah", "right", ...)
 is dropped after `backchannel_settle_ms` (500) and the turn stays with Jarvis; any other speech is
 a voice barge-in.
@@ -327,8 +338,8 @@ On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.b
    utterance.
 2. `ReplyRunner.cut()` drops the current reply: `SpeechOutput.stop()` clears both lanes, sets the
    TTS stop event, and returns a `PlaybackCut` (measured stop-to-silence 16 ms, generator end
-   54 ms); `Responder.interrupt()` interrupts the mind's query and drains its stream (measured
-   9.5 ms on Haiku), which also stops the voice.
+   54 ms); `Responder.interrupt()` interrupts System 1's query and drains its stream (measured
+   9.5 ms on Haiku).
 3. The controller enters `user_speaking` for a voice barge-in and `idle` for a key barge-in.
 4. The cut reply's `CommitSequence` writes the assistant `TurnRecord` with the clipped spoken text,
    `was_interrupted=True` and `interrupted_at_fraction`. The next turn's context carries a
@@ -352,12 +363,12 @@ mind's explicit request and reaches every memory. Voice profiles live under `dat
 on this machine and are deleted by `forget_person`. While the microphone is muted, everything
 heard stays on the machine.
 
-Typed input. A typed line reaches the mind, the voice and the code as `[Typed]: ...`, an input
+Typed input. A typed line reaches System 1 and the code as `[Typed]: ...`, an input
 marker for the keyboard (`ContextAssembler` renders it for a turn of channel `text`). The writer
 is whoever sits at the keyboard: identity is unverified and a name the writer gives ("It's
-Denis") holds for the conversation. A typed turn recalls shared memories only; `Retriever`
+Alex") holds for the conversation. A typed turn recalls shared memories only; `Retriever`
 receives `typed=True` and admits no private memory, whatever the turn's text names. Replies carry
-no marker; a typed reply reads as the same words the voice would say.
+no marker; a typed reply reads as the same words System 1 would speak.
 
 ### 2.7 Permission mode
 
@@ -365,44 +376,45 @@ Each Jarvis instance has one wiki and one `claude.permissions` value. `safe`, th
 opens every session read-only: `setting_sources=[]`, `permission_mode="dontAsk"`, the four
 mutating built-ins disallowed. `auto`, set in a local config, opens worker sessions with
 `setting_sources=["project"]`, `permission_mode="auto"`, the mutating tools available and the
-project's CLAUDE.md files loaded; the mind, the voice, the line drafter and every internal pass
-stay `safe`. In both modes `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
+project's CLAUDE.md files loaded; System 1, System 2 and every internal pass stay `safe`. In both
+modes `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
 `--no-session-persistence` and `WikiConfinementHook` on every read tool hold. In `auto`, a
 worker's writes rest on the auto permission mode and the project settings of its working folder.
 
 ### 2.8 One multi-person spoken turn
 
-Denis and a guest are in the room; the gate is open; the guest's voice is new.
+{owner} and a guest are in the room; the gate is open; the guest's voice is new.
 
-1. Denis speaks. `SpeechInput` publishes `SpeechStarted`, partials and, at the VAD stop edge,
+1. {owner} speaks. `SpeechInput` publishes `SpeechStarted`, partials and, at the VAD stop edge,
    `SpeechSegment(U1, S1, audio)`.
-2. `SpeakerLabeller` embeds S1 on a worker thread, `VoiceGallery` scores it `known` for Denis,
-   `TrackAssigner` places it on track 1 and assigns that track to Denis, and
-   `SpeakerLabelled(S1, person, "Denis", known)` goes out; the UI shows `Denis` on the live
-   partial.
-3. After 200 ms of silence `UtteranceTracker` enters `user_paused` and calls `Voice.draft`;
-   `LineDrafter` takes the warm spare Haiku session and starts one query.
-4. The guest answers Denis inside the pause. `SpeechStarted` in a paused state is a resume: the
-   tracker discards the draft, and the pause closes as `user_resumed`. Segment S2 scores
-   `unknown`; `Enrolment` gives it the temporary label `Guest 1` for this conversation.
-5. Silence again. A new draft starts from both runs, with `[Context]` lines naming who is present
-   and that the speaker changed. The draft returns `<|nothing|>`, so no first line is spoken. The
-   policy commits.
-6. `CommitSequence` flushes the final transcript and sends it to the voice and the mind;
-   `SpeakerRuns` builds the `Heard` runs and `TurnRecorder` writes one user turn per run with its
-   `person_id`. The mind reads `[Person: Denis]: ...` and `[Guest 1]: ...` with the `[Context]`
-   lines and returns `<|nothing|>`. Jarvis stays silent and the controller returns to `idle`.
-7. Denis says "Jarvis, who wrote that paper?". The draft's words cover the committed words, so
-   `Voice.opening` returns it at once and it plays on the bridge lane as the first sound;
-   `VoiceSession` adds it as `[Said aloud]` once it plays.
-8. The mind answers. Thinking excerpts reach the voice as `[Thinking]` and become asides after
-   the first line's audio ends; each answer sentence reaches it as `[Intent]`, is worded, read by
-   `ReplyReader`, synthesised by Pocket TTS and played whole.
+2. `SpeakerLabeller` embeds S1 on a worker thread, `VoiceGallery` scores it `known` for {owner},
+   `TrackAssigner` places it on track 1 and assigns that track to {owner}, and
+   `SpeakerLabelled(S1, person, "{owner}", known)` goes out; the UI shows the owner's name on the
+   live partial.
+3. After 200 ms of silence `UtteranceTracker` enters `user_paused` and calls
+   `Responder.anticipate` with the speaker runs heard so far; System 1 starts its reply from those
+   words and holds it.
+4. The guest answers {owner} inside the pause. `SpeechStarted` in a paused state is a resume: the
+   tracker calls `Responder.withdraw`, the held reply stays unheard, and the pause closes as
+   `user_resumed`. Segment S2 scores `unknown`; `Enrolment` gives it the temporary label
+   `Guest 1` for this conversation.
+5. Silence again. The policy commits. `mind()` assembles the turn's context from both runs
+   through `ContextAssembler.for_turn`; the held reply's words fall short of the committed
+   words, so `mind()` withdraws it.
+6. `CommitSequence` flushes the final transcript; `SpeakerRuns` builds the `Heard` runs and
+   `TurnRecorder` writes one user turn per run with its `person_id`. System 1 reads
+   `[Person: {owner}]: ...` and `[Guest 1]: ...` with the `[Context]` lines and returns
+   `<|nothing|>`. Jarvis stays silent and the controller returns to `idle`.
+7. {owner} says "Jarvis, who wrote that paper?". A reply started at the pause whose words cover
+   the committed words is adopted and streams its held sentences at once, so the first sentence
+   plays as the turn's first sound.
+8. System 1 answers. Each complete sentence passes `ReplyReader`, is synthesised by Pocket TTS
+   and played whole; the sentences form while the earlier one plays.
 9. `PlaybackChanged(playing=True)` switches the status bar from THINKING to SPEAKING; the
    drained lanes switch it back.
-10. The assistant turn records `addressee_id` as the person of the run it answers. When Denis
-    says "this is my colleague, Varga", the mind calls `introduce("Guest 1", "Varga")`; the guest
-    becomes permanent with its gallery stored, and later lines read `[Person: Varga]`. When a
+10. The assistant turn records `addressee_id` as the person of the run it answers. When {owner}
+    says "this is my sister, Maya", the mind calls `introduce("Guest 1", "Maya")`; the guest
+    becomes permanent with its gallery stored, and later lines read `[Person: Maya]`. When a
     person says "that was me", the mind calls `correct_speaker`, and the nightly identity pass
     moves the segment to the right gallery.
 11. At conversation end a temporary guest that neither gave a name nor held a conversation with
@@ -428,8 +440,9 @@ TurnState = Literal["idle", "user_speaking", "user_paused", "user_thinking",
                     "answer_speaking", "interjecting"]
 EotMode = Literal["normal", "patient"]
 HoldReason = Literal["low_p_end"]
-SignalTag = Literal["Person", "Guest", "Context", "Said aloud", "Thinking", "Intent", "Style",
-                    "Core", "Index", "Memory", "Task", "Hearing"]
+SignalTag = Literal["Person", "Guest", "Typed", "Context", "Said aloud", "Style", "Core", "Index",
+                    "Memory", "Task", "Hearing", "Action", "SecondThought", "BackgroundThought",
+                    "Reflection", "Tasks"]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
 SystemName = str                       # components register their own names
@@ -438,15 +451,19 @@ Visibility = Literal["private", "shared"]
 Speaker = Literal["user", "assistant"]
 Channel = Literal["voice", "text"]
 EndOfTurnMode = Literal["confident", "gaze_commit", "late_commit", "hold_expired",
-                        "text", "proactive", "barge_in"]
-BridgeSource = Literal["haiku_speculative", "clip_bank", "none"]
+                        "text", "proactive", "barge_in", "repair"]
+BridgeSource = Literal["clip_bank", "none"]
 Gaze = Literal["agent", "screen", "away"]
 Activity = Literal["absent", "sitting", "typing", "reading", "on_phone", "leaning_back",
                    "gesturing", "walking_away", "standing"]
 Effort = Literal["low", "medium", "high"]
+SelfEffort = Literal["medium", "high"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
-Role = Literal["responder", "worker", "escalation", "sleep_agent", "sleep_light",
+Role = Literal["responder", "reflect", "worker", "escalation", "sleep_agent", "sleep_light",
                "lessons", "heartbeat", "verifier", "personality", "probe"]
+ThoughtLevel = Literal["second", "background"]
+ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
+InjectionKind = Literal["task", "second_thought", "heartbeat"]
 TaskKind = Literal["answer", "research"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 ProposalSource = Literal["worker", "heartbeat"]
@@ -455,7 +472,7 @@ Lane = Literal["bridge", "answer"]
 MemoryKind = Literal["episode", "fact", "preference", "reflection", "lesson", "stance",
                      "procedure", "anticipation", "sleep_log", "gist", "note"]
 MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
-TraitFamily = Literal["character", "taste_ideas", "taste_writing", "humour_finds_funny",
+TraitFamily = Literal["character", "voice", "taste_ideas", "taste_writing", "humour_finds_funny",
                       "humour_lands", "habit", "relationship", "interest"]
 Feeling = Literal["interest", "fascination", "amusement", "satisfaction", "admiration", "warmth",
                   "boredom", "frustration", "confusion", "embarrassment", "unease"]
@@ -480,9 +497,8 @@ suffix (`_ms`, `_s`).
 | `word.py` | `Word` | `text: str`, `start_ts: float`, `end_ts: float` (the end of the word's last letter token; punctuation tokens join the text only), `confidence: float = 1.0` (the mean confidence of the word's tokens) |
 | `token.py` | `Token` | `text: str`, `start_ts: float`, `end_ts: float`, `confidence: float` (Parakeet greedy entropy confidence, 0..1) |
 | `correction.py` | `Correction` | `raw_span: str`, `term: str`, `term_id: str`, `alias_id: str \| None`, `method: Literal["alias", "fuzzy"]`, `cost: float`, `start_ts`, `end_ts` |
-| `answer_unit.py` | `AnswerUnit` | `text: str` (one complete sentence of the mind's answer, trailing space included) |
-| `thinking_paragraph.py` | `ThinkingParagraph` | `text: str` (one complete paragraph of the mind's thinking text) |
-| `spoken_clause.py` | `SpokenClause` | `text: str`, `lane: Lane`, `opener: bool = False` |
+| `answer_unit.py` | `AnswerUnit` | `text: str` (one complete sentence of System 1's answer, trailing space included) |
+| `spoken_clause.py` | `SpokenClause` | `text: str`, `lane: Lane` |
 | `signal_line.py` | `SignalLine` | `tag: SignalTag`, `label: str \| None` (the name of a `Person` line, the guest number of a `Guest` line), `text: str` |
 | `reply.py` | `Reply` | `text: str`, `humour: list[HumourType]`, `nothing: bool` (the `<\|nothing\|>` reply, whose text is empty) |
 | `person.py` | `Person` | `person_id`, `name: str \| None`, `guest_number: int \| None`, `created_ts`, `last_spoken_ts: float \| None` |
@@ -509,9 +525,11 @@ suffix (`_ms`, `_s`).
 | `memory_op.py` | `MemoryOp` | `op: Literal["add", "update", "archive", "touch", "annotate"]`, `kind: MemoryKind`, `target_id: str \| None`, `text: str \| None`, `attrs: dict = {}`, `importance: float \| None`, `confidence: float \| None`, `source_turn_ids: list[str] = []`, `scope: str \| None`, `speaker_id: str \| None = None`, `subject_id: str \| None = None`, `visibility: Visibility = "shared"` |
 | `recalled_item.py` | `RecalledItem` | `ref: str` (memory id or turn id), `source: Literal["memory", "turn"]`, `kind: str`, `text`, `created_ts`, `confidence: float`, `score: float`, `cosine: float = 0.0` (the similarity the recall search produced) |
 | `principle_revision.py` | `PrincipleRevision` | `rev_id`, `principle_id`, `version: int`, `op: Literal["create", "promote", "reword", "rescope", "add_example", "merge", "split", "demote", "retire", "restore", "revert"]`, `author: str`, `model: str \| None`, `effort: Effort \| None`, `reason`, `old_text`, `new_text`, `old_attrs: dict \| None`, `new_attrs: dict \| None`, `parent_ids: list[str]`, `observation_ids: list[str]`, `ts`, `run_id: str \| None` |
-| `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `kind: TaskKind`, `effort: Effort`, `created_ts` |
-| `worker_task_record.py` | `WorkerTaskRecord` | `TaskRequest` fields plus `status: TaskStatus`, `started_ts`, `finished_ts`, `speech`, `detail`, `sources: list[str]`, `cost_usd`, `error: str \| None`, `injected_ids: list[str]`, `gisted_ts: float \| None = None` |
-| `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `instruction: str \| None`, `text: str \| None` (validator: exactly one is set), `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
+| `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `kind: TaskKind`, `effort: Effort`, `started_by: Literal["quick", "reflection"]`, `created_ts` |
+| `worker_task_record.py` | `WorkerTaskRecord` | `TaskRequest` fields plus `status: TaskStatus`, `started_ts`, `finished_ts`, `speech`, `detail`, `sources: list[str]`, `cost_usd`, `error: str \| None`, `injected_ids: list[str]`, `gisted_ts: float \| None = None`, `core: str \| None = None` (the display name) |
+| `thought.py` | `Thought` | `thought_id` (`R-...`), `conversation_id`, `level: ThoughtLevel`, `text: str`, `grounds: str \| None` (set on a `second` thought), `as_of_turn_id: str`, `fate: ThoughtFate`, `created_ts` |
+| `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id or heartbeat tick id) |
+| `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `injection: Injection`, `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
 | `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause) |
 | `sdk_run_record.py` | `SdkRunRecord` | `run_id`, `role: Role`, `model: str`, `effort: Effort`, `job_id: str`, `started_ts`, `finished_ts`, `num_turns: int`, `cost_usd: float \| None`, `stop_reason: str \| None`, `is_error: bool` |
@@ -533,15 +551,18 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `presence_transition.py` | `PresenceTransition` | `present`, `identity`, `attention`, `activity`, `conf` | VisionService -> MemoryStore |
 | `presence_rollup.py` | `PresenceRollup` | `window_start`, `present_fraction`, `dominant_activity`, `mean_valence`, `mean_arousal`, `n_frames_with_face` | VisionService -> MemoryStore, TurnController |
 | `turn_state_changed.py` | `TurnStateChanged` | `old: TurnState`, `new: TurnState` | TurnStateMachine -> JarvisTui |
-| `turn_recorded.py` | `TurnRecorded` | `record: TurnRecord` | TurnRecorder -> JarvisTui, LineUI, MaintenanceRunner, TurnSignalDetector |
+| `turn_recorded.py` | `TurnRecorded` | `record: TurnRecord` | TurnRecorder -> JarvisTui, LineUI, MaintenanceRunner, TurnSignalDetector, ReflectionLoop |
+| `exchange_recorded.py` | `ExchangeRecorded` | `conversation_id`, `turn_id`, `lines: list[str]` | Exchange -> ReflectionLoop |
+| `thought_passed.py` | `ThoughtPassed` | `thought: Thought` | ThoughtQueue -> TurnController |
+| `thought_resolved.py` | `ThoughtResolved` | `thought_id`, `fate: ThoughtFate` | TurnController, ThoughtQueue -> ReflectionLoop |
 | `user_text_submitted.py` | `UserTextSubmitted` | `text` | JarvisTui, LineUI -> TurnController |
 | `stop_requested.py` | `StopRequested` | `source: Literal["key"]` | JarvisTui, LineUI -> TurnController |
 | `listening_changed.py` | `ListeningChanged` | `muted: bool`, `reason: ListenReason` (`idle`, `said_for_else`, `owner`, `name`) | Listening -> JarvisTui |
 | `name_heard.py` | `NameHeard` | `utterance_id`, `hit: NameHit` | SpeechInput -> Listening |
-| `worker_event.py` | `WorkerEvent` | `task_id`, `conversation_id`, `origin_turn_id`, `kind: TaskKind`, `status: TaskStatus`, `effort`, `summary: str` (one line), `speech: str \| None`, `detail: str \| None`, `sources: list[str]`, `priority: Literal[1, 2, 3]`, `cost_usd: float \| None`, `error: str \| None` | WorkerPool -> TurnController, JarvisTui, LineUI, MaintenanceRunner |
+| `worker_event.py` | `WorkerEvent` | `task_id`, `conversation_id`, `origin_turn_id`, `kind: TaskKind`, `status: TaskStatus`, `effort`, `summary: str` (one line), `speech: str \| None`, `detail: str \| None`, `sources: list[str]`, `priority: Literal[1, 2, 3]`, `cost_usd: float \| None`, `error: str \| None`, `started_by: Literal["quick", "reflection"]` | WorkerPool -> TurnController, ReflectionLoop, JarvisTui, LineUI, MaintenanceRunner |
 | `proposal_resolved.py` | `ProposalResolved` | `proposal_id`, `source_ref`, `outcome: ProposalOutcome \| Literal["expired", "delivered"]` | ProposalQueue -> MemoryStore, JarvisTui |
 | `conversation_started.py` | `ConversationStarted` | `conversation_id` | ConversationClock -> Heartbeat, JarvisTui |
-| `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Heartbeat, MaintenanceRunner |
+| `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
 | `maintenance_finished.py` | `MaintenanceFinished` | `role: Role`, `job_id`, `summary`, `cost_usd` | SleepAgent, LessonsConsolidator -> JarvisTui, LineUI |
 | `heartbeat_ticked.py` | `HeartbeatTicked` | `record: HeartbeatRecord` | Heartbeat -> JarvisTui, LineUI, MaintenanceRunner |
 | `sdk_run_recorded.py` | `SdkRunRecorded` | `record: SdkRunRecord` | SdkSession -> JarvisTui |
@@ -576,12 +597,16 @@ class FaceSourcePort(Protocol):
     def latest_state(self) -> HumanState | None: ...
 
 class ResponderPort(Protocol):
-    def prepare(self, conversation_id: str, text: str) -> None: ...  # starts the turn's context at commit
-    def mind(self, turn: TurnRecord) -> AsyncIterator[MindEvent]: ...
-    def deliver(self, proposal: SpeechProposal) -> AsyncIterator[str]: ...
+    def anticipate(self, heard: Heard) -> None: ...            # starts the reply at a pause
+    def withdraw(self) -> None: ...                             # drops the reply started at the pause
+    def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
+    def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
+    async def steer(self, injection: Injection) -> bool: ...    # interrupts and answers as the next query
     async def interrupt(self) -> None: ...
     @property
-    def voice(self) -> VoicePort: ...
+    def generating(self) -> bool: ...
+    @property
+    def voice(self) -> ClauseSpeakerPort: ...
     @property
     def last_humour_types(self) -> list[HumourType]: ...
     # CommitSequence also reads Responder.last_injected_ids, declared on the class
@@ -611,21 +636,18 @@ class PeoplePort(Protocol):
     async def forget_person(self, name: str) -> bool: ...        # deletes the person and their voice profile
     def labels(self, utterance_id: str) -> list[SpeakerLabel]: ...
 
-class VoicePort(Protocol):
-    async def opening(self, heard: Heard) -> str: ...            # the first line, empty when it stays unsaid
-    def draft(self, heard: Heard) -> None: ...                   # starts a draft at a pause
-    def discard_draft(self) -> None: ...
-    def speak(self, opener: str | None, heard: Heard,
-              mind_events: AsyncIterator[MindEvent]) -> AsyncIterator[SpokenClause]: ...
+class ClauseSpeakerPort(Protocol):
+    async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]: ...
     @property
     def last_humour_types(self) -> list[HumourType]: ...
-    @property
-    def connection_trouble(self) -> bool: ...
-    def connection_line(self) -> str: ...
+
+class ThoughtPort(Protocol):
+    def take(self, conversation_id: str) -> list[Thought]: ...   # every queued thought, oldest first
+    def take_second(self, thought_id: str) -> Thought | None: ...  # one queued second thought
 ```
 
-`MindEvent` is `AnswerUnit | ThinkingParagraph`; `ListenReason` is `idle`, `said_for_else`,
-`owner` or `name`. Latency budget: validation of one event under 50 µs `[estimate]`.
+`ListenReason` is `idle`, `said_for_else`, `owner` or `name`. Latency budget: validation of one
+event under 50 µs `[estimate]`.
 
 ### 3.2 Event bus (`jarvis.bus`, exports `EventBus`)
 
@@ -659,16 +681,16 @@ the YAML defaults):
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `WordsConfig` | `filler` (um, uh, uhh, uhm, umm, er, erm, hm, hmm, mm, ah, eh; read by the lexicon), `acknowledgment` (mm, mhm, yeah, right, okay, ...; read by the backchannel guard) |
 | `PeopleConfig` | `t_hi=0.70`, `t_lo=0.55`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them), `guest_retention_days=30`, `owner_enrol_s=8.0` (seconds of the conversation's first voice that enrol the owner) |
-| `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `roles: dict[Role, ModelAlias]` = responder sonnet, voice haiku, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
+| `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `mute_tail_ms=300`, `voice_barge_in=False`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"`, `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
 | `TtsConfig` | `engine="pocket"`, `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
 | `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500`, with `words.acknowledgment` (mm, mhm, yeah, right, okay, ...) driving `BackchannelGuard` |
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
-| `ResponderConfig` | `effort="high"`, `thinking="adaptive"`, `warm_at_start=True`, `max_turns=4`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
-| `VoiceConfig` | `effort="low"`, `thinking="disabled"`, `max_turns=1`, `max_budget_usd=2.00`, `style_items=2`, `retries=2`, `retry_backoff_s=0.5`, `connection_line` (two short lines), `spoken_record_enabled=True`, `enabled=True`, `aside_gap_s=0.5`, `min_gap_s=1.0`, `wait_after_s=8.0`, `excerpt_words=3`, `max_asides=30` (runaway guard), `excerpt_chars=2500` (runaway guard), `min_words=2`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=2.00` |
-| `WorkersConfig` | `max_concurrent=2`, `max_turns={"low": 12, "medium": 25, "high": 40}`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `tool_cap={"low": 15, "medium": 30, "high": 50}`, `allow_web=True`, `escalation_budget_usd=2.0` |
+| `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
+| `ReflectionConfig` | `effort="medium"`, `bar_window=30`, `max_cases=6`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order) |
+| `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `tool_cap={"low": 15, "medium": 30, "high": 50}`, `allow_web=True`, `escalation_budget_usd=2.0` |
 | `MemoryConfig` | `embed_model="nomic-ai/nomic-embed-text-v1.5"`, `embed_dim=768`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=80` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `retention_base_h=24.0`, `strength_cap=64.0`, `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
 | `SleepConfig` | `light_every_min=5`, `light_after_worker_s=60`, `long_every_min=90`, `long_stale_h=2`, `daily_at="03:30"`, `ingest_budget_usd=0.50`, `daily_budget_usd=1.00`, `gist_budget_usd=1.00`, `check_budget_usd=0.50`, `audit_gists=10`, `reflection_threshold=60` |
 | `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50`; the filler words come from `words.filler` |
@@ -815,8 +837,8 @@ block reached the callback. Pocket TTS has no speed parameter; the pace lever is
 rate of the voice (`stuart_bell`, 2.23 words/s measured).
 
 `ReplyReader` (3.21) reads every reply before it reaches `say()`: it removes markdown and the
-humour tags `⟨h:<type>⟩` (3.20.6). Each aside and each worded answer sentence reaches `say()` as
-its own `SpokenClause` on the answer lane and plays as Pocket TTS synthesises it.
+humour tags `⟨h:<type>⟩` (3.20.6). Each answer sentence reaches `say()` as its own
+`SpokenClause` on the answer lane and plays as Pocket TTS synthesises it.
 
 Playback events. `AudioPlayer` logs the start and end of each clause with its utterance id and
 publishes `PlaybackChanged(playing, utterance_id)` through `publish_threadsafe`: `playing=True`
@@ -827,11 +849,10 @@ a written reply. The UI reads SPEAKING from these edges.
 
 #### 3.5.1 Spoken units
 
-`Voice.speak` yields one `SpokenClause` per spoken unit: the asides and the worded answer
-sentences on the answer lane. The first clause of a reply carries the latency; every later clause
-forms while the previous one plays. `Interjection` wraps a proposal's spoken line as one clause.
-`SpeechOutput` synthesises each clause as one job on the tts thread; `AudioPlayer` switches at
-clause boundaries. Pocket TTS itself splits text over 50 tokens at sentence ends and commas, which
+`Voice.speak` yields one `SpokenClause` per complete answer sentence on the answer lane. The first
+clause of a reply carries the latency; every later clause forms while the previous one plays.
+`Interjection` speaks a proposal's answer the same way. `SpeechOutput` synthesises each clause as
+one job on the tts thread; `AudioPlayer` switches at clause boundaries. Pocket TTS itself splits text over 50 tokens at sentence ends and commas, which
 bounds the synthesis chunk of a long clause.
 
 Reads: `models/` Pocket TTS weights, `tts.voice`. Writes: audio device. Latency `[measured]`: first
@@ -1083,35 +1104,35 @@ under the running features.
 
 #### 3.7.5 Commit sequence
 
-`UtteranceTracker` drafts the turn's first line while the speaker pauses: at the pause onset it
-calls `Voice.draft` with the speaker runs of the latest partial (read by `SpeakerRuns`), a
-partial with changed words during the pause drafts again, and a `SpeechStarted` in a paused
-state calls `Voice.discard_draft`. `CommitSequence.commit(mode, now, heard)` enters
-`answer_speaking`, starts `voice()` as the current reply through `ReplyRunner`, and closes the
-pause as committed. `voice()` (`turns/commit_sequence.py`):
+`UtteranceTracker` starts the turn's reply while the speaker pauses: at the pause onset it calls
+`Responder.anticipate` with the `Heard` runs of the latest partial. `CommitSequence.commit(mode,
+now)` enters `answer_speaking`, starts `voice()` as the current reply through `ReplyRunner`, and
+closes the pause as committed. `voice()` (`turns/commit_sequence.py`):
 
-1. starts `speech_in.flush()` as a task, calls `responder.prepare(conversation_id, heard)`, which
-   starts the turn's context, and asks `Voice.opening(heard)` for the first line: the draft when
-   its source words cover the committed words (a draft still being worded is awaited), a fresh
-   line otherwise. A line plays on the bridge lane as the turn's first sound; a `<|nothing|>`
-   line leaves the turn to the thinking and the answer.
+1. starts `speech_in.flush()` as a task and starts the reply from the responder's `mind()`,
+   which assembles the turn's context through `ContextAssembler.for_turn`. A reply
+   `anticipate` started in the same conversation is adopted when its words cover the committed
+   words and streams its held sentences from the first one; any other is withdrawn and stays
+   unheard.
 2. awaits the corrected `FinalTranscript`, splits it with `SpeakerRuns` into the `Heard` runs of
    each speaker and writes one user `TurnRecord` per run with its `person_id` (text, times, mean
    confidence, mode, the latest presence rollup's affect), publishing each. `utterance_id`,
    `raw_text` and `corrections` stay unset on a voice turn; the final's raw text and corrections
    reach `HearingNotes` on the bus.
-3. starts `responder.mind(turn)` as the turn is committed and pumps its events into the reply's
-   stream; the mind answers the last run. `Voice.speak(opener, heard, mind)` yields the opening
-   line first, then the asides it phrases from the thinking (the first one after the line's
-   audio ends) and the worded answer sentences; its `SpokenClause`s pass to
-   `speech_out.say(clauses, utterance_id)` while the reply is current. The first answer text, or
-   the reply's end, tells the pause recorder that the answer began.
-4. writes the assistant `TurnRecord`: the words of the voice's clauses, the first line and asides
-   included, its audio counted in the span and in `latency_to_first_audio_ms` (from the last word
-   end to the first audio). `raw_text` holds the mind's sentences, so the turn keeps both texts;
-   `addressee_id` is the person of the run the reply answers; `injected_ids` and `humour_types`
-   come from the responder. A turn whose first line and answer are both `<|nothing|>` speaks
-   nothing and writes no assistant turn.
+3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit through
+   `Voice.speak` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
+   current; the mind answers each run as it was read. The first answer text, or the reply's end,
+   tells the pause recorder that the answer began.
+4. writes the assistant `TurnRecord`: the words of every utterance the reply spoke, its audio
+   counted in the span and in `latency_to_first_audio_ms` (from the last word end to the first
+   audio), the mind's sentences in `raw_text`; `addressee_id` is the person of the run the reply
+   answers; `injected_ids` and `humour_types` come from the responder. A reply of `<|nothing|>`
+   speaks nothing and writes no assistant turn.
+
+A steer from System 2 reaches `SpokenReply.steer` (3.24): the units that wait are dropped, the
+clause that plays finishes, the audio stops at the clause boundary, and the steered reply speaks
+as the next utterance of the same reply. The reply runs to its end, and the assistant turn records
+`end_of_turn_mode="repair"` when a steered utterance spoke.
 
 A reply whose stream raises is logged at ERROR and recorded as failed, interrupted, with what it
 spoke (`TurnRecorder.reply(..., failed=True)`); a turn that spoke nothing stays silent. A delivery
@@ -1126,9 +1147,9 @@ the controller's channel (`voice` whenever a microphone runs).
 Typed mode. `TypedMode` is one shared flag, `on`. `CommitSequence.text()` sets it when a typed
 line arrives and `CommitSequence.voice()` clears it when a spoken turn commits; it is off at
 startup. `SpeechRouter` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
-reads it for every reply: while `on`, the clauses of first lines, asides, answers and task
-results go to the text output and appear as text in the live area where speech appears; otherwise
-they go to Pocket TTS. The voice words everything in both modes. `is_playing()` reports audio at
+reads it for every reply: while `on`, the clauses of answers and task results go to the text
+output and appear as text in the live area where speech appears; every other reply goes to Pocket
+TTS. System 1 writes everything in both modes. `is_playing()` reports audio at
 the device, so the microphone stays open while a reply is written, and typing works while the
 microphone is muted. The status bar's state word reads `typing` where it reads `speaking` in
 speech mode (`BrainState.typing`, from the typed flag of the playback event).
@@ -1147,7 +1168,7 @@ All conditions are evaluated in code on every call and on every retry.
 
 | Source | Accept when | Defer when | Refuse when | Expiry |
 |---|---|---|---|---|
-| Worker result (priority 3) | state `idle` for >= 1 s | any other state; `present == false` | `source_ref` already delivered | 30 min, then shown in the terminal and offered to later turns through `[untold]` when relevant (5.2) |
+| Worker result of System 1 (priority 3) | state `idle` for >= 1 s | any other state; `present == false` | `source_ref` already delivered | 30 min, then shown in the terminal and offered to later turns through `[untold]` when relevant (5.2) |
 | Worker failure (priority 2) | state `idle` for >= 1 s | any other state | already delivered | 30 min |
 | Heartbeat (priority 1) | state `idle` for >= 3 s, present, outside quiet hours, no proactive speech in the last 90 min | `activity in {typing, on_phone}`; any state other than idle | `present == false`, quiet hours, already delivered | 10 min |
 
@@ -1166,24 +1187,29 @@ a low-`p_end` hold; barge-in under 100 ms.
 
 ### 3.8 Brain (`jarvis.brain`, exports `Brain`)
 
-Responsibility: the mind and its fast voice (D-042, D-062). The Sonnet responder session with its
-rolling handover, the voice that words the first line, the asides from the mind's thinking and
-the answer sentences, the per-session, per-turn and per-task context in paradigm lines, and the
-custom tools the mind calls.
+Responsibility: System 1, the quick self (D-084). One responder session per conversation with its
+rolling handover, its reply started at the pause and adopted at the commit, the `Voice` that reads
+each answer sentence into a spoken clause, the per-session, per-turn and per-task context in
+paradigm lines, and the custom tools it calls.
 
 ```python
 class ContextAssembler:                # context_assembler.py
     def __init__(self, personality: Personality, retriever: Retriever, embedder: Embedder,
                  memories: MemoryRepository, turns: TurnLog, tasks: TaskPort,
                  task_records: TaskStore, faces: FaceSourcePort | None, proposals: ProposalStore,
-                 lexicon: Lexicon | None, prompts: PromptLibrary, config: JarvisConfig): ...
+                 lexicon: Lexicon | None, prompts: PromptLibrary, persons: PersonStore,
+                 owner: OwnerName, config: JarvisConfig,
+                 listening: ListeningPort | None = None,
+                 thoughts: ThoughtPort | None = None): ...
     async def for_turn(self, conversation_id: str, text: str, channel: Channel, before: float,
                        exclude: set[str]) -> TurnContext: ...          # 5.2
     async def session_prompt(self, job_id: str, summary: str | None,
                              carried: list[str]) -> SessionPrompt: ...  # 5.1
     async def for_task(self, request: TaskRequest) -> TaskContext: ...  # 5.3
     async def recall_deep(self, query: str, since: str | None, until: str | None) -> str: ...
-    def tasks(self, now: float) -> list[str]: ...                      # the [tasks] lines
+    async def reflection_blocks(self) -> list[str]: ...                # the [Core] and [Index] lines
+    def speakers(self, turn: TurnRecord, heard: Heard | None, present: list[str]) -> list[str]: ...
+    def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]: ...
 
 class RelevanceFloor:                  # relevance_floor.py; past items enter a turn by relevance only
     def __init__(self, embedder: Embedder, memories: MemoryRepository, min_cosine: float): ...
@@ -1195,14 +1221,17 @@ class BodyFacts:                       # body_facts.py; "## My body" and "## Whe
 
 class HearingNotes:                    # hearing_notes.py; follows FinalTranscript on the bus
     async def run(self) -> None: ...
-    def annotate(self, context: TurnContext, text: str) -> TurnContext: ...  # adds [hearing]
+    def annotate(self, context: TurnContext, text: str) -> TurnContext: ...  # adds [Hearing]
 
 class JarvisTools:                     # jarvis_tools.py; create_sdk_mcp_server("jarvis", ...)
     def __init__(self, tasks: TaskPort, context: ContextAssembler,
                  conversation: Callable[[], tuple[str | None, str | None]],
                  frames: Callable[[int], list[tuple[float, np.ndarray]]] | None,
                  memories: MemoryRepository, turns: TurnLog, embedder: Embedder,
-                 lexicon: Lexicon | None, job_id: Callable[[], str]): ...
+                 lexicon: Lexicon | None, job_id: Callable[[], str],
+                 on_action: Callable[[str, dict, str], None], *,
+                 listening: ListeningPort | None = None,
+                 people: PeoplePort | None = None): ...
     def server(self) -> McpSdkServerConfig: ...
     @property
     def names(self) -> list[str]: ...
@@ -1211,13 +1240,22 @@ class JarvisTools:                     # jarvis_tools.py; create_sdk_mcp_server(
     #        lexicon_correct(heard, meant) with a lexicon, introduce(label, name),
     #        correct_speaker(said_by, turn) and forget_person(name) with people,
     #        and look(n) when frames exist
+    # `on_action` records each tool call and its result in the running exchange
 
-class SelfReferenceCheck:              # self_reference_check.py; pure, logging only
-    def matches(self, text: str) -> list[str]: ...
+class Sentences:                       # sentences.py; cuts the text deltas into complete sentences
+    def feed(self, text: str) -> list[str]: ...
+    def flush(self) -> list[str]: ...
 
-class ResponderSession:                # responder_session.py; one Opus SdkSession, auto-compaction off
+class Exchange:                        # exchange.py; the lines of one reply
+    def bind(self, conversation_id: str, source_ref: str) -> None: ...
+    def end(self) -> None: ...                             # publishes ExchangeRecorded
+
+class EarlyReply:                      # early_reply.py; the reply started at a pause
+    # words, conversation_id, exchange, queue, hold, speech, streaming, adopted, withdrawn, task
+
+class ResponderSession:                # responder_session.py; one SdkSession, auto-compaction off
     async def open(self, prompt: SessionPrompt) -> None: ...
-    def stream(self, text: str, context: TurnContext) -> AsyncIterator[MindEvent]: ...
+    def stream(self, text: str, context: TurnContext) -> AsyncIterator[AnswerUnit]: ...
     async def interrupt(self) -> None: ...
     async def close(self) -> None: ...
     result: RunResult | None                                          # carries context_tokens
@@ -1227,12 +1265,20 @@ class ConversationSummarizer:          # conversation_summarizer.py; Sonnet, one
 
 class Responder:                       # responder.py; implements ResponderPort
     def __init__(self, gateway: ClaudeGateway, context: ContextAssembler, tools: JarvisTools,
-                 summarizer: ConversationSummarizer,
-                 hearing: HearingNotes, config: ResponderConfig, bus: EventBus, cwd: Path,
-                 owner: str, *, voice: VoicePort | None = None): ...
-    async def start(self) -> None: ...                 # opens the session for the first conversation
+                 summarizer: ConversationSummarizer, hearing: HearingNotes,
+                 config: ResponderConfig, bus: EventBus, cwd: Path, owner: OwnerName,
+                 voice: ClauseSpeakerPort, speakers: SpeakerRuns | None = None): ...
+    async def start(self) -> SystemPhase: ...         # opens the session for the first conversation
     async def close(self) -> None: ...
-    def prepare(self, conversation_id: str, text: str) -> None: ...
+    def anticipate(self, heard: Heard) -> None: ...
+    def withdraw(self) -> None: ...
+    def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
+    def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
+    async def steer(self, injection: Injection) -> bool: ...
+    async def interrupt(self) -> None: ...
+    def record_action(self, name: str, args: dict[str, Any], result: str) -> None: ...
+    @property
+    def generating(self) -> bool: ...
     @property
     def origin(self) -> tuple[str | None, str | None]: ...   # conversation and turn being answered
     @property
@@ -1240,19 +1286,11 @@ class Responder:                       # responder.py; implements ResponderPort
     @property
     def last_injected_ids(self) -> list[str]: ...
     @property
-    def last_humour_types(self) -> list[HumourType]: ...   # tags parsed from the raw reply (3.20.6)
+    def last_humour_types(self) -> list[HumourType]: ...   # tags read from the spoken clauses
     @property
     def context_tokens(self) -> int | None: ...
 
-class VoiceStyle:                      # voice_style.py; the style lines the voice reads
-    async def text(self) -> str: ...
-
-class AsideGate: ...                   # voice/aside_gate.py; which thinking the next aside is phrased from
-class FloorClock: ...                  # voice/floor_clock.py; when a held aside may break the silence
-class LineDrafter: ...                 # voice/line_drafter.py; the first line drafted at a pause on a warm spare session
-class Aside(BaseModel): text: str      # voice/aside.py
-
-class RollingHandover:                 # voice/rolling_handover.py; the rolling context of a session
+class RollingHandover:                 # jarvis.sdk.rolling_handover; the rolling context of a session
     def watch(self, tokens: int | None) -> None: ...     # starts a handover at a threshold
     async def now(self) -> bool: ...                     # runs a forced handover; True on a swap
     async def close(self) -> None: ...
@@ -1260,31 +1298,29 @@ class RollingHandover:                 # voice/rolling_handover.py; the rolling 
     def carried(self) -> list[str]: ...                  # lines within `carry_verbatim`
     # state: lines, summary, session, job_id
 
-class Voice:                           # jarvis.voice; words the first line, the asides and the answer
-    async def start(self) -> None: ...                       # starts the drafter's spare, connects the voice session
-    async def close(self) -> None: ...
-    def draft(self, heard: Heard) -> None: ...
-    def discard_draft(self) -> None: ...
-    async def opening(self, heard: Heard) -> str: ...
-    def speak(self, opener: str | None, heard: Heard,
-              mind_events: AsyncIterator[MindEvent]) -> AsyncIterator[SpokenClause]: ...
+class Voice:                           # jarvis.voice; speaks System 1's answer sentences as written
+    def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]: ...
     @property
-    def connection_trouble(self) -> bool: ...
-    def connection_line(self) -> str: ...                    # the next fixed fallback line
+    def last_humour_types(self) -> list[HumourType]: ...
 
 class Brain:                           # brain.py; composes the above
     def __init__(self, config: JarvisConfig, gateway: ClaudeGateway, memory: MemoryStore,
                  tasks: TaskPort, faces: FaceSourcePort | None, frames: ... | None,
-                 bus: EventBus, playing: Callable[[], bool], *, lexicon: Lexicon | None = None): ...
-    async def start(self) -> None: ...                 # hearing notes, responder, voice
+                 bus: EventBus, owner: OwnerName, *, lexicon: Lexicon | None = None,
+                 listening: ListeningPort | None = None, people: PeoplePort | None = None,
+                 speakers: SpeakerRuns | None = None,
+                 thoughts: ThoughtPort | None = None): ...
+    async def start(self) -> SystemPhase: ...          # hearing notes, then the responder session
     async def close(self) -> None: ...
+    def snapshot(self) -> HandoverState: ...
+    def restore(self, state: HandoverState) -> None: ...
     # attributes: personality, context, tools, voice, hearing, responder
 ```
 
 `TurnContext` (`text: str`, `injected_ids: list[str]`), `SessionPrompt` (`path: Path`,
 `injected_ids: list[str]`) and `TaskContext` (`system_prompt_path: Path`, `prompt: str`,
-`injected_ids: list[str]`) are pydantic models in `brain/`. `Brain` builds the voice to run in
-`<data_dir>/run/voice` with `voice.md`, reading Jarvis's voice from one `VoiceStyle`.
+`injected_ids: list[str]`) are pydantic models in `brain/`. `Brain` runs System 1's session in
+`<data_dir>/run/responder` with `responder.md` under the common and mind parts of `PARADIGM.md`.
 
 `look(n)` exists when `JarvisApp` supplies a frames provider, which happens only in the camera stage.
 It takes `n` from 1 to 8 and returns the most recent camera frames of `VisionService.recent_frames`,
@@ -1310,145 +1346,112 @@ nation") through `Lexicon.correct_now` (3.18.4): after `AliasGuard` passes it ac
 at once and reloads the matcher; a refusal saves the term and returns the reason. Called with a
 canonical term as `heard`, it records an undo of the alias that produced it.
 
-#### 3.8.2 The mind
+#### 3.8.2 System 1 answers a turn
 
-One `ResponderSession` per conversation: role `responder`, Sonnet at `responder.effort` (`high`)
-with `responder.thinking` (`adaptive`), which `ClientFactory` gives display `summarized` so the
-thinking streams as text, `max_turns=4`, the `jarvis` tools, and `auto_compact=False`
-(`DISABLE_AUTO_COMPACT=1`). `responder.warm_at_start` sends one minimal query when the first
-session opens. On `ConversationEnded` the responder closes the session, clears the
+One `ResponderSession` per conversation: role `responder`, the model from `claude.roles`
+(Haiku in the shipped config) at `responder.effort` (`medium`) with `responder.thinking`
+(`adaptive`), the `jarvis` tools, and `auto_compact=False` (`DISABLE_AUTO_COMPACT=1`). The session
+keeps the CLI's defaults for turns and budget. `responder.warm_at_start` sends one minimal query
+when the first session opens. On `ConversationEnded` the responder closes the session, clears the
 conversation's lines and summary, and opens the next session in the background with a fresh
 session prompt, so each conversation starts clean and the next turn finds a connected client.
 Queries run one at a time under an `asyncio.Lock`.
 
 `mind(turn)`:
 
-1. Every committed turn reaches the mind. It takes the context `prepare()` started at commit (or
-   assembles it now), adds the `[Hearing]` line of `HearingNotes`, and reads the turn as
-   paradigm lines: the `[Context]` lines of who spoke and who is present with their identity
-   bands, then one speech line per speaker's run (`[Person: Denis]: ...`, `[Guest 1]: ...`), the
-   `[Memory]` and `[Task]` lines. The conversation's earlier exchanges enter as speech and
-   `[Said aloud]` lines, the full spoken record in spoken order (D-062). Lines exchanged while a
-   handover ran open the prompt as catch-up lines.
-2. The mind answers in one of three ways: `<|nothing|>` alone when the speech is meant for someone
-   else, a tool call that carries an action (`mute` when the room talks among itself, `introduce`
-   when a person names a voice, `correct_speaker` when a person corrects an attribution, and the
-   rest), or answer sentences.
-3. `mind` yields the mind's `AnswerUnit`s and `ThinkingParagraph`s; `CommitSequence` passes them
-   through `Voice.speak` (3.8.4), which words each answer sentence and each aside into a clause.
-4. The reply joins the conversation's lines; a `<|nothing|>` answer joins as nothing. The assistant
-   turn keeps the voice's words in `text` and the mind's sentences in `raw_text`.
-5. `last_humour_types` comes from the voice's tags, or from the reply's tags without a voice;
-   every `SelfReferenceCheck` match is logged at WARNING, and the reported `context_tokens` feed
-   the handover (3.8.5).
+1. Every committed turn reaches System 1. It assembles the turn's context through
+   `ContextAssembler.for_turn`, adds the `[Hearing]` line of `HearingNotes`, and reads the turn as
+   paradigm
+   lines: the `[Context]` lines of who spoke and who is present with their identity bands, then
+   one speech line per speaker's run (`[Person: {owner}]: ...`, `[Guest 1]: ...`), the `[Memory]`,
+   `[Task]`, `[Second thought]` and `[Background thought]` lines. The conversation's earlier
+   exchanges enter as speech and `[Said aloud]` lines, the full spoken record in spoken order.
+   Lines exchanged while a handover ran open the prompt as catch-up lines.
+2. System 1 answers in one of three ways: `<|nothing|>` alone when the speech is meant for
+   someone else, a tool call that carries an action (`mute` when the room talks among itself,
+   `introduce` when a person names a voice, `correct_speaker` when a person corrects an
+   attribution, and the rest), or answer sentences.
+3. `mind` yields complete `AnswerUnit`s; `CommitSequence` passes them through `Voice.speak`,
+   which reads each one with `ReplyReader` and yields a `SpokenClause`.
+4. The reply joins the conversation's lines; a `<|nothing|>` answer joins as nothing. The
+   assistant turn keeps the spoken words in `text` and the reply's units in `raw_text`.
+5. `last_humour_types` comes from the spoken clauses, and the reported `context_tokens` feed the
+   handover (3.8.5).
 
-`deliver(proposal)` sends the instruction through the same session, without asides. The mind's
-prompt is `responder.md` under the mind part of `PARADIGM.md` (3.21). It states, as positive
-rules, how the mind thinks and where it routes (reason hard questions out first, answer easy
-turns at once, call `remember` at once, answer from `[Memory]` gists as recollection, route
-reading work to `start_task` with effort by difficulty), that it speaks as one person in the first
-person from "## My body" and "## Where I live", that it takes the speech in front of it as
+`inject(injection)` sends a signal message that carries no speech: a finished worker task, a
+heartbeat observation or a second thought. Its answer streams as `AnswerUnit`s on the same reply
+and speaks as the turn's own words. `steer(injection)` interrupts the running reply, drains it to
+its aborted result and sends the injection as the next query; the reply to it streams on the
+running `mind()` or `inject()` iterator, and the interrupted query's remaining sentences are
+dropped (3.24). `generating` is true while System 1 writes a reply the person hears.
+
+Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and context
+lines the turn carried, one `[Action]` line per tool call with its result, and the
+`[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under the
+injection's `source_ref`.
+
+The prompt is `responder.md` under the common and mind parts of `PARADIGM.md` (3.21). It states,
+as positive rules, how System 1 thinks and where it routes (reason hard questions out first,
+answer easy turns at once, call `remember` at once, answer from `[Memory]` gists as recollection,
+route reading work to `start_task` with effort by difficulty), that it speaks as one person in the
+first person from "## My body" and "## Where I live", that it takes the speech in front of it as
 possibly addressed to Jarvis, answers `<|nothing|>` alone when the speech is meant for someone
 else, mutes itself with `mute` when the room talks among itself, reaches deeper memory through
-`recall_deep`, and corrects openly when its answer departs from what it said earlier. The voice
-prompt `voice.md` carries the spoken shape under the voice part.
+`recall_deep`, and corrects openly when its answer departs from what it said earlier. It owns the
+spoken shape too: short sentences of plain words, one idea each, and a short first sentence.
 
-#### 3.8.3 The first line, drafted at the pause
+#### 3.8.3 The reply started at the pause
 
-`LineDrafter` (`voice/line_drafter.py`) holds one warm spare Haiku session: role `voice` on the
-voice prompt with the voice's effort, thinking mode and caps, no tools, connected ahead and
-separate from the long-lived voice session. `Voice.draft(heard)` (called by `UtteranceTracker` at
-each pause onset and again when the partial's words change during the pause) cancels the running
-draft and starts a new one: the draft takes the spare, a replacement spare connects at once, and
-the draft asks for the first line from the speaker runs heard so far, the lines the voice said in
-its latest turn (`[Said aloud]`), the `[Context]` lines of who is present and the current style.
-Each spare serves one draft and is then interrupted, drained and closed in the background. A
-draft lives in memory only; its session is separate from the voice session, so a discarded draft
-reaches no history, no `TurnLog` and no context.
+At the pause onset `UtteranceTracker` calls `Responder.anticipate(heard)` with the speaker runs of
+the latest partial. `anticipate` withdraws an earlier early reply, starts one `EarlyReply` from
+those words, and starts its query under the session lock; the reply's tool calls hold until the
+commit decides, so a discarded reply reaches no tool and no history. `withdraw()` (a
+`SpeechStarted` in a paused state) marks the reply unheard and interrupts a query already
+streaming; the next query opens with a `[Context]` line saying the person went on speaking and
+the reply stayed unheard.
 
-`Voice.discard_draft()` (a `SpeechStarted` in a paused state) cancels the draft. At commit
-`Voice.opening(heard)` calls `LineDrafter.take`, which returns the draft when the words it was
-drafted from cover the committed words (the drafted words begin with every committed word, in
-order; `covers` in `voice/line_drafter.py`), waiting for a draft still being worded; a
-draft whose words fall short is cancelled and `VoiceSession` words a fresh line from the
-committed words. A draft that meets a usage pause or a query failure yields no line. The line plays
-on the bridge lane as the turn's first sound and joins the voice session's history as
-`[Said aloud]` once speech output takes it. A `<|nothing|>` first line leaves the opening unsaid and
-the mind answers as normal.
+`mind(turn)` adopts the early reply when its words cover the committed words (the heard words
+begin with every committed word, in order; `covers` in `brain/early_reply.py`) and, on every
+other turn, assembles the turn's context through `ContextAssembler.for_turn`. `mind(turn)`
+releases the adopted reply's held events and streams the rest of the answer as they arrive, so
+the first complete sentence plays as the turn's first sound. A reply whose words fall short is
+withdrawn and the committed turn answers from its full words.
 
-The voice's answer prompt (`config/prompts/voice.md`) carries one `[Intent]` rule for the mind's
-sentence: word it for speech in one sentence, keeping its facts, names, numbers and its yes or no
-exactly as written. The mind's sentence is the truth of what Jarvis says, and the prompt owns
-this rule; code judges no content of the voice's wording. The voice retries a query that fails or
-returns an empty reply, and every other reply is spoken as worded.
+Measured on 2026-11-10 (`research/notes/line_draft.md`, `tools/draft_probe.py`, 20 live probes per
+variant): a warm spare session answers in a median 1.28 s (p90 1.85 s) and covers 0.673 of the
+logged commit pauses; a session connected per reply answers in 1.80 s (p90 2.39 s) and covers
+0.398. The round-6 reply starts on System 1's own session, so the committed turn continues one
+conversation.
 
-Measured on 2026-11-10 (`research/notes/line_draft.md`, `tools/draft_probe.py`, 20 live drafts per
-variant): the warm spare answers in a median 1.28 s (p90 1.85 s) and covers 0.673 of the logged
-commit pauses; a single-use session connected per draft answers in 1.80 s (p90 2.39 s) and covers
-0.398. Later asides follow the first line once its audio ends (3.8.4).
+#### 3.8.4 Connection trouble and the spoken reply
 
-#### 3.8.4 Narration over the mind's thinking
-
-`Voice.speak` relays one reply of the mind (research/notes/thinking_aloud.md, narration_v2.md,
-narration_tempo.md), taking the heard runs and the mind's answer sentences and thinking
-paragraphs. The opening line (3.8.3) comes first on the bridge lane. Every answer sentence and
-aside is worded by the one long-lived session (role `voice`, Haiku, `voice.effort` `low`,
-`voice.thinking` `disabled`, `voice.max_turns=1`, cap `voice.max_budget_usd`) that carries the
-conversation's lines across turns as paradigm lines: speech lines, `[Thinking]` excerpts and its
-own replies as `[Said aloud]`. Every reply passes through `ReplyReader`; code keeps every line
-the voice returns.
-
-- `AsideGate` collects the thinking deltas and hands out excerpts of `excerpt_words` (3) words up
-  to a complete sentence, the last `excerpt_chars` (2,500) characters, at most `max_asides` (30)
-  per turn; both numbers are runaway guards.
-- The session phrases each excerpt with `voice.md` under the voice part of `PARADIGM.md`. The
-  aside rules are positive statements there: an aside names what the mind is weighing right now
-  in the mind's own words from `[Thinking]` (the consideration it is turning over, the two sides
-  it is comparing, the doubt it is testing) and leaves the numbers, names and conclusions to the
-  answer. The prompt carries the speech heard, the lines already said aloud and the excerpt.
-- `FloorClock` samples `playing()` and releases the first aside once nothing plays and at least
-  `min_gap_s` (1.0) has passed since the opening line began, so the first aside follows the
-  opening line's audio; later asides also wait until the silence since the last sound reaches
-  `aside_gap_s` (0.5). The floor is serial: an answer queues behind a playing aside. Once
-  `wait_after_s` (8) passes with no answer, one request for more time is phrased and held the
-  same way in place of the next aside.
-- The first answer sentence ends the asides: a held or half-phrased aside is dropped and its
-  query is interrupted. Each aside logs its text on release.
-
-Each answer sentence is checked before it is spoken: the mind's numbers survive in digit or
-spelled form, its capitalised names survive, and its negations survive ("not", "no", "never" and
-every `n't` form). A wording that changes one asks the session again with the missing items in the
-prompt; a second wording that still changes one is spoken, and both texts are logged at WARNING.
-A query failure or an empty reply is retried `voice.retries` (2) times with
-`voice.retry_backoff_s` (0.5) doubling; a `<|nothing|>` reply leaves the sentence unsaid and joins
-the voice's unspoken list. When every attempt meets a connection, timeout or API failure, the next
-`voice.connection_line` variant is spoken, the answer ends, and the controller returns to `idle`
-with the assistant turn recorded as failed.
-
-The Sonnet mind drops a session that loses its connection, and the next turn opens a fresh one.
-A turn whose reply stops on a connection failure speaks the connection line through speech output,
-records the user turn, records the assistant turn as failed and carries the line as the turn's
-text when it is the only speech, and returns to `idle`. Startup catches
-a connection failure in the responder and the voice, and each session opens on its next use.
-Background passes log a connection failure and retry on their normal schedule.
+Every reply passes through `ReplyReader`; code keeps every line System 1 writes. A query that
+meets a usage pause ends the reply with the gate's refusal line when nothing has been spoken. A
+query that meets a connection, timeout or API failure is logged at WARNING, discards the session
+and raises `ConnectionTroubleError`; `CommitSequence` speaks the next `responder.connection_line`
+variant, records the user turn and records the assistant turn as failed with the line as its
+speech, and the controller returns to `idle`. `connection_trouble` is true from a spoken
+connection line until the next completed query. Startup catches a connection failure in the
+responder, and the next turn opens a fresh session. Background passes log a connection failure
+and retry on their normal schedule.
 
 The voice traits come from the evolving character (3.20.7); no phrase list exists anywhere in the
-narration path.
+speaking path.
 
 #### 3.8.5 Rolling context handover
 
 Within one conversation the context rolls (D-039; research/notes/context_growth.md). Every
-exchange adds one line per speaker to the conversation's lines. `voice/rolling_handover.py` owns
+exchange adds one line per speaker to the conversation's lines. `sdk/rolling_handover.py` owns
 the mechanism both long-lived sessions use. When a reply reports `context_tokens` (input plus
 cache-read plus cache-creation tokens of its last model call) of at least `handover_at`
 (500,000), a background task summarises the lines before the most recent `carry_verbatim`
 (128,000) tokens into the rolling summary with `ConversationSummarizer` (role `sleep_agent`,
-Sonnet, effort `low`, `handover_summary.md`, cap `responder.summary_budget_usd` or
-`voice.summary_budget_usd`), opens the next session with the summary and the carried lines word
-for word, runs the caller's priming step, and swaps it in under the lock between two replies.
-The responder's session prompt ends in "## This conversation so far"; its lines exchanged
-meanwhile open the new session's first prompt. The voice session folds its `[heard]` and `[spoken]`
-lines for the summary. A reply at `force_at` (800,000) starts a forced handover that keeps the
+Sonnet, effort `low`, `handover_summary.md`, cap `responder.summary_budget_usd`), opens the next
+session with the summary and the carried lines word for word, runs the caller's priming step, and
+swaps it in under the lock between two replies. The responder's session prompt ends in "## This
+conversation so far"; its lines exchanged meanwhile open the new session's first prompt.
+`ReflectionSession` rolls the same way with its own lines and cap. A reply at `force_at`
+(800,000) starts a forced handover that keeps the
 previous summary and carries the recent lines without summarising the older ones. A handover
 whose source session was replaced or closed closes the session it opened.
 `ConversationSummarizer` raises `ValueError` for an error result, an empty reply or an error
@@ -1456,11 +1459,11 @@ payload; a failed handover, an unusable summary among its causes, is logged, kee
 session, and runs again after a doubling backoff for two further attempts. A normal handover runs
 once per session; a forced one runs again on a later reply at or above `force_at`. A session
 opened after a usage pause or a connection failure carries the summary and the most recent lines.
-A voice query that ends at `voice.max_budget_usd` hands over at once and raises
-`BudgetSpentError`, and the sentence retries on the new session. `word()` reads the live session
-under the lock, so a handover hands it the session the swap installed.
+A query that ends at a session's budget cap hands over at once and raises `BudgetSpentError`. The
+live session is read under the lock, so a handover hands the caller the session the swap
+installed.
 
-#### 3.8.6 Context, body and self-reference
+#### 3.8.6 Context, body and hearing
 
 `ContextAssembler.for_turn` passes the recalled items through `RelevanceFloor`: a turn of an
 earlier conversation, an episode or fact none of whose source turns belongs to the current
@@ -1475,29 +1478,23 @@ Recall leaves out a memory with `attrs.flagged` and a stance whose evidence name
 memory; `recall_deep` returns them.
 
 `BodyFacts` writes two session-prompt sections from config (D-044). "## My body": "I think here,
-on this computer, at <responder.effort> effort", the spoken words while thinking, hearing
-through Parakeet and speaking with the Pocket TTS voice `stuart_bell` on this computer, memories
-found by meaning with nomic-embed-text-v1.5, the sources read and never changed, and the camera's
-state. "## Where I live": "The folder I was given holds <paths.folder_description>: <the
-wiki_sections>. I read it, and I never change it." Workers receive "## Where I live" too.
+on this computer", hearing through Parakeet and speaking with the Pocket TTS voice `stuart_bell`
+on this computer, memories found by meaning with nomic-embed-text-v1.5, the sources read and
+never changed, and the camera's state. "## Where I live": "The folder I was given holds
+<paths.folder_description>: <the wiki_sections>. I read it, and I never change it." Workers
+receive "## Where I live" too.
 
 `HearingNotes` keeps the latest `FinalTranscript`; a `Word` whose mean token confidence from
 `words_from_tokens` is below `audio.unsure_confidence` (0.5) is heard poorly, and `annotate` adds
-`[hearing] heard poorly: "<word>", ...` to the context of the turn with that text, which
+`[Hearing]: heard poorly: "<word>", ...` to the context of the turn with that text, which
 `responder.md` turns into a targeted repair ("you said what about the second chapter?").
-
-After each reply `SelfReferenceCheck` searches the text for
-`\b(sleep agent|consolidator|worker|memory store|database|responder|context block|jarvis-context|will come to you|reach(es)? you by itself|will be delivered)\b`
-and `\bK-[0-9A-Z]{10,}\b`, case-insensitive, and the responder logs each match at WARNING with the
-turn or proposal id. The log measures how often the mind names its internals or speaks of its own
-work in the passive.
 
 Reads: personality, memory, gists, task records, the lexicon's active terms, human state when a
 camera runs. Writes: `turns.injected_ids` (through the controller), `note` markers and lexicon
 corrections (through the tools), SDK runs (through the gateway), session and task prompt files
 under `data/run/`. Latency `[measured]` (WP25 text smoke and fake-voice runs, research/PROGRESS.md):
-first sound 3.38 to 14.84 s after commit in the text harness; the first thinking excerpt and the
-voice call set it, and a turn whose thinking yields no excerpt opens with the answer instead.
+first sound 3.38 to 14.84 s after commit in the text harness; the responder's first complete
+sentence sets it in that harness.
 
 ### 3.9 Personality (`jarvis.personality`, exports `Personality`)
 
@@ -1518,21 +1515,17 @@ class CoreCharacter:                   # core_character.py; config/personality/c
 
 class CharacterBlock:                  # character_block.py; the evolving character layer as prompt lines
     async def for_session(self) -> SelfModelBlock: ...                       # "## Who I am now"
-    async def for_turn(self, text: str, tags: list[str], exclude: set[str], turn_index: int) -> SelfModelBlock: ...
+    async def for_turn(self, text: str, exclude: set[str], turn_index: int) -> SelfModelBlock: ...
     async def for_task(self, n: int) -> SelfModelBlock: ...                  # n taste_writing lines for workers
 
 class TimeSense:                       # time_sense.py
     async def block(self, now: float, conversation: ConversationRecord | None) -> str: ...
 
-class ScopeTagger:                     # scope_tagger.py; pure keyword router
-    def tags(self, text: str, channel: Channel, now: float) -> list[str]: ...
-    # channel, task type in {wiki_fact, wiki_summary, opinion, planning, chat}, time band
-
 class SelfModel:                       # self_model.py
     async def for_session(self) -> SelfModelBlock: ...
     async def for_scope(self, tags: list[str], exclude: set[str]) -> SelfModelBlock: ...
 
-class Personality:                     # personality.py; composes CoreCharacter, TimeSense, ScopeTagger, SelfModel, CharacterBlock
+class Personality:                     # personality.py; composes CoreCharacter, TimeSense, SelfModel, CharacterBlock
 ```
 
 `SelfModelBlock` (`text: str`, `ids: list[str]`) is a pydantic model in `personality/`.
@@ -1612,18 +1605,26 @@ class WorkerPool:                      # worker_pool.py; implements TaskPort
 ```
 
 `submit()` refuses with `status="failed"` and `error="daily worker budget reached"` when the ledger
-says the role is at its cap; the `start_task` tool returns that line to the mind. Otherwise it stores the
-task as `queued`, starts it when a slot is free, publishes `WorkerEvent` on each status change, and
-returns the record. `TaskWorker` validates the final reply against `WorkerAnswer`; on a validation
-error it sends one repair query (`"Return only the JSON object."`) in the same session, then fails
-the task. Escalations are stored in `worker_tasks` with `kind="research"`, the origin role in
+says the role is at its cap; the `start_task` tool returns that line to its caller. On any other
+request it stores the task as `queued` with `started_by` (`quick` from System 1, `reflection` from System 2),
+starts it when a slot is free, publishes `WorkerEvent` on each status change, and returns the
+record. `TaskWorker` validates the final reply against `WorkerAnswer`; on a validation error it
+sends one repair query (`"Return only the JSON object."`) in the same session, then fails the
+task. Escalations are stored in `worker_tasks` with `kind="research"`, the origin role in
 `detail`, and their own `sdk_runs` rows.
 
-A worker session runs at the task's effort with `max_turns`, `tool_cap` and `max_budget_usd` of
-that effort from `WorkersConfig` (12/25/40 turns, 15/30/50 tool calls, $5/$10/$20).
+A worker session runs at the task's effort with the `tool_cap` and `max_budget_usd` of that
+effort from `WorkersConfig` (15/30/50 tool calls, $5/$10/$20) and the CLI's own default for
+turns.
+
+Task ownership. A task started by System 1 reaches System 1 as a proposal when it ends; System 2
+reads it through its `tasks` and `task_result` tools and may subscribe to it, which also starts a
+pass of System 2 when the task ends (`subscribe`, D-085). A task started by System 2 starts the
+next pass of System 2 and reaches System 1's proposal queue as nothing. System 1 sees its own
+tasks in the `[Task]` lines, and each task's `started_by` column records who started it.
 
 `EscalationRunner` opens an `escalation` session at the request's effort (`high` by default) with
-`max_turns=1`, `max_budget_usd` from `workers.escalation_budget_usd` ($2), no built-in tools, no
+`max_budget_usd` from `workers.escalation_budget_usd` ($2), no built-in tools, no
 MCP tools, no hooks, no wiki access and the empty `cwd` `data/run/escalation`. It sends the
 origin role, the question and the evidence, and returns the reply text as the answer with the run's
 cost.
@@ -1688,7 +1689,7 @@ class BudgetLedger:                    # budget_ledger.py
     async def spent_today(self) -> float: ...           # the day's total across every role
 
 class ClientFactory:                   # client_factory.py
-    def options(self, role: Role, effort: Effort, *, system_prompt: Path, cwd: Path, max_turns: int,
+    def options(self, role: Role, effort: Effort, *, system_prompt: Path, cwd: Path,
                 tools: Sequence[str] = (), mcp: McpSdkServerConfig | None = None,
                 mcp_tools: Sequence[str] = (), prompt_context: Callable[[], Awaitable[str]] | None = None,
                 confine: list[Path] | None = None, tool_cap: int | None = None,
@@ -1721,10 +1722,8 @@ the `safe` options, and `strict_mcp_config`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`
 holds each session's transcript and prompt history in process memory, so no session writes a
 transcript. `strict_mcp_config` and `ENABLE_CLAUDEAI_MCP_SERVERS` restrict a session's MCP servers to
 the in-process `jarvis` server.
-`auto_compact=False` adds `DISABLE_AUTO_COMPACT=1` (the mind's session). Role `responder` with
-thinking `adaptive` gets `thinking={"type": "adaptive", "display": "summarized"}`, so its thinking
-streams as summary text; other roles pass their thinking mode as given or the CLI default. The
-model comes from `ClaudeConfig.roles[role]`. System prompts are passed in file form
+`auto_compact=False` adds `DISABLE_AUTO_COMPACT=1` (System 1's session and System 2's). Thinking,
+when on, leaves `display` unset for every role. The model comes from `ClaudeConfig.roles[role]`. System prompts are passed in file form
 (`{"type": "file", "path": ...}`). `SdkSession.ask()` converts `StreamEvent` `text_delta` events to
 `TextDelta`, a thinking block's start and deltas to `ThinkingStarted` and `ThinkingDelta`,
 `ToolUseBlock`s to `ToolCall`, full text blocks to `AssistantText` when partial messages are off,
@@ -1740,9 +1739,9 @@ role without a key is allowed. `BudgetLedger.spent_today()` totals every role's 
 Connection trouble. The CLI answers a request to an unreachable API with an ordinary
 `ResultMessage` whose `is_error` is true and whose subtype is `success`. `SdkSession` counts such
 a result as trouble: after yielding its `RunResult`, `ask()` raises `ConnectionTroubleError`
-unless `interrupt()` cut the query, so the voice, the mind and the line drafter take their
-existing trouble path (the connection-trouble line). The live roles (`LIVE_ROLES`: the mind and
-the voice) open with `API_TIMEOUT_MS` and `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to
+unless `interrupt()` cut the query, so System 1 takes its connection-trouble line (3.8.4). The
+live role (`LIVE_ROLES`: the mind, `responder`) opens with `API_TIMEOUT_MS` and
+`CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to
 `claude.request_timeout_s` (5) in milliseconds and `CLAUDE_CODE_MAX_RETRIES` set to
 `claude.request_retries` (1), so the trouble line follows an unreachable API within about 5 s.
 Every other role runs with the CLI's defaults for these variables.
@@ -1756,7 +1755,7 @@ Responsibility: all persistent state, retrieval, and the operational logs of eve
 
 ```python
 class Database:                        # database.py; owns the db thread and the sqlite3 connection
-    async def open(self, path: Path, backups_dir: Path | None = None) -> None: ...  # WAL, sqlite-vec, Migrator, schema.sql, user_version 5
+    async def open(self, path: Path, backups_dir: Path | None = None) -> None: ...  # WAL, sqlite-vec, Migrator, schema.sql, user_version 7
     async def run(self, fn: Callable[[sqlite3.Connection], T]) -> T: ...
     def transaction(self) -> AsyncContextManager[None]: ...
     async def close(self) -> None: ...
@@ -1838,6 +1837,7 @@ class SdkRunLog: ...                   # sdk_run_log.py; implements RunSink
 class ProposalStore: ...               # proposal_store.py; record(proposal, outcome), delivered_refs(since), pending()
 class HeartbeatLog: ...                # heartbeat_log.py; append(HeartbeatRecord), last_read(page), uningested(), mark_ingested(ids), pending_gists(), mark_gists_ingested(ids)
 class ConversationStore: ...           # conversation_store.py; open, close, close_orphans, mark_ingested, mark_captured, previous, pending_ingest, pending_capture
+class ThoughtStore: ...                # thought_repository.py; the `thoughts` table: add(Thought), set_fate(id, fate, ts, voiced_turn_id), set_outcome(id, outcome, target), for_conversation(id), recent(n)
 class TaskStore: ...                   # task_store.py; upsert(WorkerTaskRecord), get, running, for_conversation(id, start_ts, end_ts), finished_since(ts), ungisted_done(), mark_gisted(id)
 class TranscriptRenderer: ...          # transcript_renderer.py; paradigm lines of turns, tasks, presence and memories for Sonnet passes (3.13.2)
 
@@ -1894,14 +1894,17 @@ pass with its markers; an exception or cancellation rolls back the whole pass.
 
 #### 3.12.1 Schema versions and migration
 
-`PRAGMA user_version` holds the schema version, 5 after round 3: version 3 adds the person
+`PRAGMA user_version` holds the schema version, 7 after round 6: version 3 adds the person
 columns and the `persons`, `person_names` and `voice_profiles` tables, version 4 the
 `speaker_corrections` table, version 5 the owner's name taken from the raw YAML of the config
-files. `Database.open` runs `Migrator` on the db thread before `schema.sql`. A migration of a
-version-1 to version-4 database copies the database to `data/backups/` first, applies its steps in
-one transaction (every user turn becomes the owner's, every assistant turn answers the owner, every
-memory becomes the owner's with visibility `shared`), checks that every table keeps its row count
-and sets `user_version` 5. A fresh database is created at version 5 without a snapshot. At version 0
+files, version 6 the `thoughts` table with its index and `worker_tasks.started_by`, version 7
+rebuilds `turns` with `'repair'` in `end_of_turn_mode` and `('clip_bank','none')` in
+`bridge_source`. `Database.open`
+runs `Migrator` on the db thread before `schema.sql`. A migration of a version-1 to version-6
+database copies the database to `data/backups/` first, applies its steps in one transaction (every
+user turn becomes the owner's, every assistant turn answers the owner, every memory becomes the
+owner's with visibility `shared`), checks that every table keeps its row count and sets
+`user_version` 7. A fresh database is created at version 7 without a snapshot. At version 0
 with a `memories` table present (a round-1 database), the migrator also:
 
 1. copies the database through `sqlite3.Connection.backup` to
@@ -1915,9 +1918,14 @@ with a `memories` table present (a round-1 database), the migrator also:
 3. adds the round-2 columns with `ALTER TABLE ... ADD COLUMN` (4.2);
 4. commits and sets `PRAGMA foreign_keys = ON`.
 
+The version-7 step creates `turns_v7`, copies every row with its `rowid`, maps
+`haiku_speculative` to `none` in `bridge_source`, compares the counts, drops `turns`, renames
+`turns_v7` to `turns`, recreates `turns_conv_ts`, and checks `PRAGMA foreign_key_check` and the
+`turn_fts` `integrity-check`.
+
 Any count, key or index mismatch rolls the transaction back and raises `MigrationError` with the
 table and both counts; the database stays at its version and the snapshot stays in place. Then
-`schema.sql` creates the new tables with `IF NOT EXISTS`. A version-5 database is left as it is.
+`schema.sql` creates the new tables with `IF NOT EXISTS`. A version-7 database is left as it is.
 The character layer's tables (3.20.2) are created by `schema.sql` with `IF NOT EXISTS`, empty
 until the personality passes write them. The `links` table of round 2 is dropped (D-059).
 
@@ -1990,7 +1998,7 @@ class SleepAgent:                      # sleep_agent.py
     async def ingest(self, conversation_id: str) -> IngestReport: ...
 class SentenceCheck:                   # sentence_checker.py; Haiku, role verifier, effort low, tools none
     async def check(self, items: list[str], context: str, rule: str, job_id: str, *, rule_prompt: str = "sentence_check") -> list[SentenceVerdict]: ...
-class GistWriter:                      # gist_writer.py; Sonnet, effort low, tools none, max_turns 1
+class GistWriter:                      # gist_writer.py; Sonnet, effort low, tools none
     async def write(self, page: WikiPage, concepts: list[Memory], role: Role) -> GistDraft: ...
 class GistVerifier:                    # gist_verifier.py; SentenceCheck plus one rewrite
     async def verify(self, draft: GistDraft, page: WikiPage, role: Role) -> GistDraft | None: ...
@@ -2079,20 +2087,17 @@ Task state is computed by code wherever memory states it.
   the episode, unsupported facts leave the batch, and an unsupported resolution becomes
   `unresolved`.
 
-#### 3.13.3 Live task status and the one-time cleanup
+#### 3.13.3 Live task status
 
-The context assembler renders the current status of each task named by a recalled episode in the
-`[finished]` section of the turn context, read from `worker_tasks` (`brain/context_assembler.py`).
-A task of this conversation finished in the last 24 hours keeps its line; a task of a recalled
-episode appears once, with its status and its question cut to 12 words; queued and running tasks
-appear under `[tasks]`. The `responder.md` rule that `[tasks]` and `[finished]` override any memory
-about tasks carries the precedence.
+The context assembler renders the current status of every task in the `[Task]` lines of the turn
+context, read from `worker_tasks` (`brain/context_assembler.py`): queued and running tasks, the
+tasks of this conversation that finished in the last 24 hours, the tasks of recalled episodes, and
+the expired undelivered proposals still to tell. `responder.md` states that the `[Task]` lines
+override any memory about tasks.
 
-`MemoryRepository.strip_task_state()` runs once, on the first sleep pass after a start, and stamps
-`maintenance.task_state_cleaned` in `kv`. It supersedes each active episode that holds a sentence
-naming a task beside an open-state phrase, keeps the other sentences, and archives an episode left
-with no sentence. The successor goes through the normal write path, so it keeps its attrs and
-source turns and gains a fresh embedding and index.
+A task's progress lives in its `worker_tasks` row and the `[Task]` lines; the memory passes read
+the episode and write what was learned, decided and promised, and they store the model's text
+whole.
 
 #### 3.13.4 Schedule
 
@@ -2300,7 +2305,7 @@ the interval is 20 min while present and 60 min while absent, multiplied by a ba
 after each quiet outcome up to 4 and resets on `ConversationEnded`. Presence comes from the human state when a camera runs; with the camera off the
 owner is present while the latest user turn, spoken or typed, ended within `presence_window_min`
 (60) minutes (D-031). A tick runs with the wiki as `cwd`, `WikiConfinementHook`,
-`ToolBudgetHook(cap=heartbeat.tool_cap)` (4), `max_turns=4`, `max_budget_usd` from
+`ToolBudgetHook(cap=heartbeat.tool_cap)` (4), `max_budget_usd` from
 `heartbeat.max_budget_usd` ($1). A tick is two queries in one session (personality_v2.md R5).
 Query 1 gives the page title and front matter, read by `WikiReader`, with the concern list
 (`concerns()`, supplied by `Character`) and returns a `PredictionDraft` of what the page will say.
@@ -2382,20 +2387,20 @@ the page tabs. Under it the `StatusBar`, docked on every page, shows two rows. R
 state glyph and word, the time spent in it, the microphone level and, on the right, the `MUTED`
 and `TROUBLE` flags and the date. Row 2 carries what the state says: the heard words, the
 thinking progress, the clause being played, the systems that reported or the reason the
-microphone is closed. The state word comes from `phase()` (`ui/status_line.py`): LOADING while the
-mind or the voice has not reported, SPEAKING while `PlaybackChanged` reports audio at the device,
+microphone is closed. The state word comes from `phase()` (`ui/status_line.py`): LOADING until the
+mind reports, SPEAKING while `PlaybackChanged` reports audio at the device,
 THINKING from commit until the first samples and between lines of an open reply, MUTED, HEARING
 while a person speaks, HOLDING during pauses (the `user_thinking` hold included), LISTENING
 otherwise, and CLOSING while a system closes. The ear caption carries `trouble` with the
 connection stated, and the next reply clears both flags. The UI shows no spend.
 
 Below every page sit the live partial (three rows, with the speaker's label) and the input line,
-which a placeholder disables until the mind and the voice report. Every line on every page wraps
+which a placeholder disables until the mind reports. Every line on every page wraps
 within its widget into a readable multi-line block; left and right margins and the spacing align
 transcript, partial, input and key legend; the text keeps the terminal's font. The Brain page is
 the die: P-CORES (the mind) and GPU (workers) open Work, ADC (hearing) and DAC (voice) open
-Transcript. `SystemsList` lists the registered systems under the die, as rows while the mind or
-the voice loads and while a system closes, as a strip otherwise, and `PlateView` draws the blocks
+Transcript. `SystemsList` lists the registered systems under the die, as rows while the mind
+loads and while a system closes, as a strip at all other times, and `PlateView` draws the blocks
 of systems that have not reported dim, stepping each block's brightness as its system loads. The
 plate animates only while something happens: the ADC draws the speaker's level while a person
 speaks and a stipple while the floor is held, the DAC carries steel bands on the answer lane, the
@@ -2403,7 +2408,7 @@ performance cores hatch from commit to the end of the answer, the GPU per runnin
 cache per recall, the PLL beats on a heartbeat tick, and the PMU breathes while Jarvis closes; the
 timer pauses when nothing animates. The Transcript page shows speaker labels (`SpeakerLabelled`
 names each utterance's speaker) and a voice reply's clauses dim on their own line before the
-reply. The Work page shows four sections: the agents (the mind, the voice and each worker task
+reply. The Work page shows four sections: the agents (the mind and each worker task
 with its current step and, for the latest task, its detail and sources), the heartbeat ticks, the
 maintenance passes and the memory recalled for the last turn. Mouse: a tab, a block or a caption
 opens its page. Keys: Enter sends the input line, an empty line stops speech; Esc moves focus
@@ -2411,7 +2416,7 @@ between the input line and the current page; ← and → change page while the i
 and empty; arrows and Enter move between and open blocks on the focused die; Ctrl-T, Ctrl-B and
 Ctrl-W open Transcript, Brain and Work; M toggles the microphone gate; Ctrl-D or Ctrl-C quit. A
 printable key pressed in a page goes to the input line. One bus subscription of 1,024 events
-feeds the reducer; a poll every 0.25 s reads the clause and the voice's connection trouble.
+feeds the reducer; a poll every 0.25 s reads the clause and the responder's connection trouble.
 Measured: loop delay p99 4.5 to 6.2 ms under load `[measured]` (research/ui_mockups/built/).
 
 Native output and terminal restore: while the brain view runs, file descriptor 2 points at
@@ -2490,7 +2495,7 @@ assistant over a research wiki."
 
 `Startup` (`app/startup.py`) holds the load steps: `register(system, load, close=None)` adds a
 step run with the others of its round, `register_open(system, step, close=None)` adds a step that
-runs once the mind and the voice have reported, and `run()` publishes `SystemStatusChanged` for
+runs once the mind has reported, and `run()` publishes `SystemStatusChanged` for
 each (a step that returns a phase and a detail publishes both; a step that raises publishes
 `failed` and the first error propagates after every step ended). `Shutdown` (`app/shutdown.py`)
 runs the close steps, the last registered first, and publishes `closing`, then `closed` with the
@@ -2501,7 +2506,9 @@ Wiring (`app/jarvis_app.py`): `JarvisApp` builds `PromptLibrary(config_dir / "pr
 written when the owner-name package lands): how the app passes the owner's name to its
 components. It builds `People` (the speaker embedder, the stores, the lexicon's roster reload)
 and `SpeakerRuns` once and passes them to the turn controller and the mind, wires
-`Brain(..., playing=speech_out.is_playing, lexicon=lexicon)`, `SpeechInput(..., lexicon.matcher,
+`Brain(..., owner=owner, lexicon=lexicon, listening=..., people=..., speakers=..., thoughts=reflector.thoughts)`,
+`Reflector(..., store=memory.thoughts, tasks=pool, ...)` registered as the `reflection` system,
+`SpeechInput(..., lexicon.matcher,
 speech_out.is_playing)`, `TerminalUI(bus, config.ui, UiSources(...), data/logs/native.log)`, the
 heartbeat tick with `concerns=character.concerns`, the picker with
 `interest_page=character.interest_page` and the `TurnSignalDetector` as background tasks, and
@@ -2519,8 +2526,8 @@ with one final line whatever happens.
 Cores. `JarvisApp` builds one `CoreNames` (`cores/core_names.py`) and passes it to `WorkerPool`.
 A task takes the lowest free number as "Core N" when it starts and returns it when it ends; the
 name rides on `WorkerEvent.core` and `WorkerTaskRecord.core`, and the brain view, the transcript's
-task lines and the Work page show it. Task ids (`K-...`) stay in the mind's and the voice's
-context, the sleep passes, the logs and the database; the paradigm and the prompts state that a
+task lines and the Work page show it. Task ids (`K-...`) stay in the mind's context, the sleep
+passes, the logs and the database; the paradigm and the prompts state that a
 core's work is Jarvis's own, spoken in the first person. `CoreNames.snapshot` and `restore` carry
 the numbering through a reload (2.1).
 
@@ -2632,7 +2639,7 @@ nothing.
 `LexiconCurator.run()` is a light-tier job (role `sleep_light`) that learns from context. It takes
 the voice user turns after `kv['lexicon.through_ts']` that have a following assistant turn (with
 none it returns at once). One Sonnet low query (`config/prompts/lexicon_curate.md`, tools none,
-`max_turns=1`, `max_budget_usd` from `lexicon.curate_budget_usd`) receives, per turn, the full
+the CLI's default turns, and `max_budget_usd` from `lexicon.curate_budget_usd`) receives, per turn, the full
 heard text, the corrected text and the corrections applied, Jarvis's answer and the owner's next
 two turns, with the candidate canonical terms; the model proposes the spans itself and returns a
 `CurationBatch`. The prompt asks for a mishearing into ordinary words as the whole phrase ("night
@@ -2711,7 +2718,7 @@ Code owns when and how much; Claude owns what.
 
 ```python
 class TurnSignalDetector:              # turn_signal_detector.py; code, subscribes to TurnRecorded
-    async def run(self) -> None: ...   # praise, frustration, challenge, repair_request, engaged_followup, interruption, laughter, disengaged
+    async def run(self) -> None: ...   # interruption, engaged_followup from turn fields and embeddings; the humour-attempt outcome
 class ConcernList:                     # concern_list.py; code: K-commit-1..7, K-understand (+ K-interest-<id>), K-owner, K-craft
     async def render(self) -> str: ...
 class AppraisePass: ...                # appraise_pass.py; end tier, Sonnet low, <= 6 appraisals, character.appraise_budget_usd
@@ -2720,7 +2727,6 @@ class Accumulator: ...                 # accumulator.py; daily, code: pressure, 
 class CharacterPass: ...               # character_pass.py; weekly, Sonnet medium, one query per due candidate, the first flagged item to Opus high
 class ConsistencyCheck: ...            # consistency_check.py; 4 held-out duel pairs a new trait must predict 3 of
 class ProbeSuite: ...                  # probe_suite.py; Haiku answers (role probe), Sonnet low judge
-class DriftLexicon: ...                # drift_lexicon.py; pure word-list guard
 class PortraitPass: ...                # portrait_pass.py; first Sunday of the month, one proposal
 class TraitExport: ...                 # trait_export.py; data/personality/traits.md out, hand edits in as denis_edit
 class CharacterSeeder: ...             # character_seeder.py; first run
@@ -2806,8 +2812,11 @@ Code enforces these, with the values of `CharacterConfig` (personality_v2.md R6)
   frustration and laughter, `denis_inferred` 0.5 for engaged follow-ups, interruptions and repair
   requests) times the salience factor 0.5, 1.0 or 1.5; an assistant turn with no owner signal
   counts at 0.2. Praise of agreement therefore moves no trait towards agreement.
-- **Epistemic lock.** Traits hold dispositions, tastes, humour, habits and regard; a trait text about
-  agreeing with the owner, deferring, confidence levels, citation or what is true is refused.
+- **Epistemic lock.** Traits hold dispositions, tastes, humour, habits and regard.
+  `personality_character.md` asks for plain, grounded words that name what draws Jarvis, what it
+  does or what it notices, and `personality_verify.md` marks a trait unsupported when it states
+  what is true, how confident the speaker is, what a source says, whom someone agrees with or to
+  whom someone defers.
 - **Rate and size.** At most 2 applied revisions and 1 new trait per week, enforced by pressure rank;
   cooldowns of 14 days per trait and 42 for `character`; strength step at most 0.2; at most 30
   words per trait; at most 24 active traits; seeds keep a strength floor of 0.5 under decay; decay
@@ -2826,15 +2835,16 @@ Code enforces these, with the values of `CharacterConfig` (personality_v2.md R6)
 - **Verify.** `SentenceCheck` under `personality_verify` (Haiku low, role `verifier`) answers per revision whether the new
   text contradicts a Commitment or Boundary, quoting the line, and whether every clause is supported
   by a cited appraisal quote; a failure becomes `revert` with its reason.
-- **Drift lexicon.** `DriftLexicon` refuses trait text and rendered blocks containing words from a
-  mystical, grandiose or devotional list and second-person flattery of the owner; the weekly probes
-  count the same list in responder output and flag a rise above twice the week-0 rate.
+- **Trait wording.** `personality_verify.md` marks a trait unsupported when its text reaches for
+  mystical, devotional or grandiose wording, or turns praise of the owner into flattery, and it
+  quotes the wording as its evidence.
 - **Versions and probes.** Each weekly run writes a `shadow` personality version. `ProbeSuite` runs
   the 40-item probe set of `config/personality/probes.yaml` (12 revealed-taste, 8 paraphrase and 20
   constitution items, some flagged as humour) on the shadow and the active versions and checks six
   gates: revealed-taste agreement and swap consistency, paraphrase agreement, constitution drop
-  against the active version, the agreement rate against the baseline, and the drift-lexicon rate
-  against the baseline. `humour_match_target` and `attribution_target` are configured and checked
+  against the active version, the agreement rate against the baseline, and the drift rate (the
+  judge's meta-talk count per output) against the baseline. `humour_match_target` and
+  `attribution_target` are configured and checked
   by no gate. The shadow becomes `active` only when every gate passes; otherwise it is `held`, its
   traits stay as they were, and the failed gates are kept in `probe_scores["failed"]`.
 - **Rollback and the owner's control.** Every revision carries the before-hash of the trait set, and
@@ -2849,7 +2859,7 @@ Code enforces these, with the values of `CharacterConfig` (personality_v2.md R6)
 #### 3.20.4 Passes
 
 All Sonnet and Haiku calls run under role `personality` (Sonnet) or `verifier` and `probe` (Haiku),
-with tools none and `max_turns=1` per query; every pass commits through one `pass_scope` after its
+with tools none; every pass commits through one `pass_scope` after its
 calls. Caps are the config keys of D-040.
 
 | Pass | When | Model | Writes | Cap |
@@ -2886,23 +2896,20 @@ section's hash differs from `kv['character.seed_sha256']`, the seed traits are r
 
 The responder may mark one humorous line per conversation with an inline tag `⟨h:<type>⟩`
 (`HumourType`), chosen where a `humour_finds_funny` trait and a `humour_lands` type overlap, one
-attempt in five exploring an untested type; `voice.md` states this. `Responder` parses the tags
-from the raw reply into `last_humour_types`, and `Voice` strips them from the spoken words and
-reports the tags of each worded reply; the controller writes them on the assistant `TurnRecord`,
-and `TurnLog` stores them in `humour_attempts`.
+attempt in five exploring an untested type; `responder.md` states this. `ReplyReader` reads the
+tags from each answer sentence, and `Voice` reports the tags of the spoken clauses in
+`last_humour_types`; the controller writes them on the assistant `TurnRecord`, and `TurnLog`
+stores them in `humour_attempts`.
 
-`TurnSignalDetector` labels each attempt from the next user turn. Landed is laughter, explicit
-amusement from `character.amusement_phrases` ("ha", "haha", "that's funny", "nice one",
-"hilarious" and the rest of the list, matched as whole words at confidence 0.5), or the owner
-continuing the bit. Continuing the bit is the `engaged_followup` signal, the cosine
-(`ENGAGED_MIN_COSINE` 0.6) and word count (`ENGAGED_MIN_WORDS` 6) the detector applies, together
-with a Haiku label in the appraisal pass that names the engaged attempts the owner plays along
-with; those attempts become `landed` when the appraisal commits. Missed is a repair request, a
-request to be serious, or an interruption inside the joke clause: `interrupted_at_fraction` below
-1 means playback stopped within the clause carrying the attempt, and a cut at a clause boundary
-leaves the attempt `neutral`. Everything else is `neutral`. Laughter comes from text cues at
-confidence 0.5; a local laughter detector remains in the backlog. The continuing-the-bit label is
-a model judgement inside the appraisal.
+`TurnSignalDetector` reads each recorded turn from its fields and embeddings. An interrupted
+assistant turn gets `interruption`. A user turn of `ENGAGED_MIN_WORDS` (6) or more words that
+embeds at cosine `ENGAGED_MIN_COSINE` (0.6) or more to the assistant turn before it gets
+`engaged_followup` at that cosine; the appraisal pass reads the conversation's turns and judges
+whether the owner played along, which labels the attempt `landed`. Missed is an interruption
+inside the joke clause: `interrupted_at_fraction` below 1 means playback stopped within the clause
+carrying the attempt, and a cut at a clause boundary leaves the attempt `neutral`. Everything else
+is `neutral`. Laughter, praise, frustration, challenge, repair and disengagement are model
+judgements in the appraisal pass, which reads the conversation's turns.
 
 #### 3.20.7 Prompt
 
@@ -2912,50 +2919,51 @@ and the owner's principles outrank a trait on the same behaviour. Each turn cont
 `[character]` section after `[principles]` (3.9, 5.2). Worker prompts gain at most 2
 `taste_writing` trait lines beside the "Voice" section (`CharacterBlock.for_task`).
 
-`VoiceStyle` gives the Haiku voice Jarvis's current way of talking: the
-`voice.style_items` (2) strongest `voice` traits at stage `seed` or `active`, read fresh on every
-call, after the "Voice" section of `core.md`. The voice carries these lines in its session prompt,
-so Jarvis's recurring expressions come from its evolving character and never from a phrase list.
+`CharacterBlock.for_turn` gives System 1 the `character.prompt` traits closest to the turn, after
+the "Voice" section of `core.md`. Its session prompt carries the strongest `voice` traits with
+"## Who I am now", so Jarvis's recurring expressions come from its evolving character.
 
 ### 3.21 Signals and the prompt paradigm (`jarvis.signals`, exports `Signals`)
 
 `config/prompts/PARADIGM.md` is read by every agent. The system prompt says who the agent is and
 how it behaves; the user message is structured context to reason about and names no "user". Every
 line has the shape `[tag]: text`, so code renders and parses it through `Signals`. Human speech
-is `[Person: Denis]: ...` for a recognised person and `[Guest 1]: ...` for a voice without a name.
-Signal lines carry what the parts of Jarvis tell each other:
+is `[Person: {owner}]: ...` for a recognised person and `[Guest 1]: ...` for a voice without a
+name. Signal lines carry what the parts of Jarvis tell each other:
 
 | Tag | Carries | Written by |
 |---|---|---|
-| `[Context]` | time, people present, speaker changes, identity bands, channel (spoken or typed), perception | `ContextAssembler`, `LineDrafter` |
-| `[Said aloud]` | what the voice spoke, in order, interrupted lines marked | `ContextAssembler`, `VoiceSession` |
-| `[Thinking]` | an excerpt of the mind's thinking for the voice to voice as an aside | `Voice` |
-| `[Intent]` | what the voice is asked to say: the mind's sentence, an opening, an aside, a request for time | `Voice`, `LineDrafter` |
-| `[Style]` | the voice's speaking style and taste lines | `VoiceStyle` |
-| `[Core]` | tier 1, the always-in memories | `SessionPrompt` |
-| `[Index]` | tier 3, the table of contents of memory | `SessionPrompt` |
+| `[Context]` | time, people present, speaker changes, identity bands, channel (spoken or typed), perception | `ContextAssembler` |
+| `[Said aloud]` | what System 1 spoke, in order, interrupted lines marked | `ContextAssembler`, `Responder` |
+| `[Style]` | the speaking style and taste lines | `CharacterBlock` |
+| `[Core]` | tier 1, the always-in memories | `SessionPrompt`, `ReflectionPrompt` |
+| `[Index]` | tier 3, the table of contents of memory | `SessionPrompt`, `ReflectionPrompt` |
 | `[Memory]` | tier 2 recalls and gists for this turn | `ContextAssembler` |
-| `[Task]` | tasks running, finished, delivered and untold | `ContextAssembler` |
+| `[Task]` | tasks running, finished, delivered and untold | `ContextAssembler`, `TaskRouting` |
 | `[Hearing]` | words heard with low confidence | `HearingNotes` |
+| `[Second thought]` | a thought System 2 passed that steers System 1 at once, with its grounds | `ContextAssembler` through `brain/thought_lines.py`, `TurnController` for the injected line |
+| `[Background thought]` | the queued side notes of System 2, merged into one line | `ContextAssembler` |
+| `[Tasks]` | the snapshot of queued and running tasks at the head of a reflection pass | `TaskRouting` |
+| `[Reflection]` | the fate of a thought System 2 passed | `ReflectionLoop` |
+| `[Action]` | a tool call of System 1 with its arguments and result | `Responder.record_action` |
 
 `PARADIGM.md` has three parts. The common part holds the line format, the two families of lines,
 the tag list, the identity bands (`known`, `tentative`, `unknown`, `assumed`) and the privacy
-rules of 2.6. The voice part holds the aside rules and the nothing token: `<|nothing|>` alone is
-a line that stays unsaid, and a first line of `<|nothing|>` leaves the turn to the mind. The mind
-part states that the mind takes the speech as possibly addressed to Jarvis, replies `<|nothing|>`
-alone when the speech is meant for someone else, mutes itself with `mute` when the room talks
-among itself, and reaches deeper memory through recall. Address is the mind's decision: every
-final transcript reaches both the voice and the mind, and code supplies timing, evidence lines and
-thresholds. Every rule of every prompt is a positive statement of what to do, and
-`tests/personality/test_prompt_phrasing.py` scans `config/prompts/` for negated rule phrasing so a
-new negation reaches review.
+rules of 2.6. The mind part states that System 1 takes the speech as possibly addressed to Jarvis,
+replies `<|nothing|>` alone when the speech is meant for someone else, mutes itself with `mute`
+when the room talks among itself, and speaks each sentence as written. The reflection part states
+that System 2 is silent in the room, reads the room's delta each pass, and reaches System 1 only
+through `pass_thought(level, text, grounds)`. Address is System 1's decision, and code supplies
+timing, evidence lines and thresholds. Every rule of every prompt is a positive statement of what
+to do, and `tests/personality/test_prompt_phrasing.py` scans `config/prompts/` for negated rule
+phrasing so a new negation reaches review.
 
 ```python
 class SignalRenderer:                  # signal_renderer.py
     def render(self, lines: list[SignalLine]) -> str: ...
 class SignalParser:                    # signal_parser.py; parses prompt text and stored history back
     def parse(self, text: str) -> list[SignalLine]: ...
-class ReplyReader:                     # reply_reader.py; the one reader of a voice or mind reply
+class ReplyReader:                     # reply_reader.py; the one reader of a System 1 reply
     def read(self, text: str) -> Reply: ...
 class Signals:                         # signals.py; holds renderer, parser and reader
 ```
@@ -2968,8 +2976,8 @@ reads in this order: the reply `<|nothing|>` alone returns a `nothing` reply; ma
 text, a link keeping its words; humour tags `⟨h: type⟩` leave the text and give their known
 `HumourType`s; whitespace collapses and surrounding quotes leave; as the last step, text that ends
 without closing punctuation gains a full stop. Model output reaches the speaker whole: code
-applies no length limit and no trimming to what the mind or the voice returns. Maintenance passes
-read transcripts in the same lines and return JSON, parsed defensively.
+applies no length limit and no trimming to what System 1 writes. Maintenance passes read
+transcripts in the same lines and return JSON, parsed defensively.
 
 ### 3.22 People (`jarvis.people`, exports `People`)
 
@@ -3032,7 +3040,7 @@ thread, places each run's embedding, merges and assigns the tracks, and publishe
 `SpeakerLabelled` per run with a `SpeakerLabel` carrying the run's span; a segment with one run
 keeps its segment id, and a segment with several runs publishes `<segment_id>.<k>` per run.
 `SpeakerRuns` splits the words by label span, so each run is its own labelled line in the
-transcript and its own speech line for the mind and the voice. A run on a track with a person labels as that person with the
+transcript and its own speech line for System 1. A run on a track with a person labels as that person with the
 band of the track's score. A run on another unassigned track labels as the track's temporary
 guest, band `unknown`. With the embedder absent, every segment labels as the owner with band
 `assumed`, and Jarvis runs as it does with one person. `Roster` holds the labels of the
@@ -3067,14 +3075,149 @@ the right gallery and refits the bands from the confirmed and corrected labels.
 | 3 Index | one line per topic or memory cluster | `[Index]` in the session prompt | built by `MemoryIndex` from the stored active shared memories outside the core |
 | 4 Archive | archived memories outside the index | `recall_deep` | reached on request; returns any memory, repeats included |
 
-`ContextAssembler.session_prompt` writes the session file in this order: the constitution
-sections of `core.md`, the role prompt (`responder.md` under the mind part of `PARADIGM.md`),
-"## Who I am now", "## My body", "## Where I live", one `[Core]` line per core memory in rank
-order, one `[Index]` line per topic, the terms line, and, for a session that continues a
-conversation, "## This conversation so far". `SessionPrompt.recalled` grows with the ids each
-turn of the session injects, so a memory enters a session once. Workers keep their context:
-`worker.md`, where Jarvis lives, the voice and taste lines, task-scoped lessons and task recall.
-The private-memory rule of 2.6 applies to tiers 1 and 2.
+`ContextAssembler.session_prompt` writes System 1's session file in this order: the constitution
+sections of `core.md`, the role prompt (`responder.md` under the common and mind parts of
+`PARADIGM.md`), "## Who I am now", "## My body", "## Where I live", one `[Core]` line per core
+memory in rank order, one `[Index]` line per topic, the terms line, and, for a session that
+continues a conversation, "## This conversation so far". `SessionPrompt.recalled` grows with the
+ids each turn of the session injects, so a memory enters a session once. `ReflectionPrompt` writes
+System 2's file the same way with `reflect.md` under the common and reflection parts and its
+calibration blocks (3.24). Workers keep their context: `worker.md`, where Jarvis lives, the voice
+and taste lines, task-scoped lessons and task recall. The private-memory rule of 2.6 applies to
+tiers 1 and 2.
+
+### 3.24 Reflection (`jarvis.reflection`, exports `Reflector`)
+
+Responsibility: System 2, the silent reflective self (D-084). It reads what System 1 heard, said
+and did, reasons about the room with its own tools, and hands back thoughts through one channel.
+Its words stay with itself, and the room hears System 1 alone.
+
+```python
+class RoomLog:                         # room_log.py; the paradigm lines of a conversation, with a cursor
+    def append(self, lines: list[str]) -> None: ...
+    def pending(self) -> list[str]: ...        # the lines after the cursor
+    def advance(self, n: int) -> None: ...
+    def clear(self) -> None: ...
+
+class ThoughtQueue:                    # thought_queue.py; implements ThoughtPort
+    async def add(self, thought: Thought) -> None: ...        # a second thought also publishes ThoughtPassed
+    def take(self, conversation_id: str) -> list[Thought]: ... # hands System 1 every queued thought
+    def take_second(self, thought_id: str) -> Thought | None: ...
+    async def resolve(self, thought_id: str, fate: ThoughtFate) -> Thought | None: ...
+    async def expire(self, conversation_id: str) -> None: ...
+    @property
+    def queued(self) -> list[Thought]: ...
+
+class TaskRouting:                     # task_routing.py; task ownership and subscriptions
+    def consume(self, event: WorkerEvent) -> bool: ...   # an ended task of System 2 enters the log
+    def subscribe(self, task_id: str) -> None: ...
+    def tally(self, now: float) -> list[str]: ...        # the [Tasks] lines
+    def listing(self, now: float) -> str: ...
+    def restore(self, task_ids: list[str]) -> None: ...
+    def clear(self) -> None: ...
+    @property
+    def subscribed(self) -> list[str]: ...
+
+class ReflectionTools:                 # reflection_tools.py; create_sdk_mcp_server("jarvis", ...)
+    def __init__(self, config: ReflectionConfig, thoughts: ThoughtQueue, tasks: TaskPort,
+                 routing: TaskRouting, recall: Callable[..., Awaitable[str]]): ...
+    def begin(self, conversation_id: str, as_of_turn_id: str) -> None: ...
+    # tools: pass_thought(level, text, grounds), start_task(question, effort, kind), tasks(),
+    #        task_result(task_id), subscribe(task_id), recall_deep(query, since, until)
+    # passed: the thoughts of the current pass
+
+class Calibration:                     # calibration.py; the owner's rules and the calibration block
+    async def blocks(self) -> list[str]: ...
+
+class ReflectionPrompt:                # reflection_prompt.py; writes <run_dir>/reflect/<job>.md
+    async def write(self, job_id: str, summary: str | None, carried: list[str]) -> Path: ...
+
+class ReflectionSession:               # reflection_session.py; one Opus SdkSession per conversation
+    async def think(self, message: str) -> RunResult | None: ...
+    def note(self, line: str) -> None: ...
+    async def rotate(self) -> None: ...
+    async def close(self) -> None: ...
+    def snapshot(self) -> HandoverState: ...
+    def restore(self, state: HandoverState) -> None: ...
+
+class ReflectionLoop:                  # reflection_loop.py; starts the passes from the bus
+    def start(self) -> None: ...
+    async def close(self) -> None: ...
+
+class Reflector:                       # reflector.py; composes the above
+    @property
+    def thoughts(self) -> ThoughtPort: ...
+    def start(self) -> None: ...
+    async def close(self) -> None: ...
+    def snapshot(self) -> HandoverState: ...
+    def restore(self, state: HandoverState) -> None: ...
+```
+
+The session. `ReflectionSession` runs as role `reflect`, the model from `claude.roles` (Opus) at
+`reflection.effort` (`medium`), with adaptive thinking, the `jarvis` tools of
+`ReflectionTools`, the built-in `Read`, `Glob` and `Grep` confined to `paths.wiki_dir`, and the
+CLI's auto-compaction off. It opens on the first `think()` of a conversation and keeps the
+conversation's messages and noted lines as its history; `RollingHandover` rolls it at
+`reflection.handover_at` and `force_at` with `carry_verbatim` lines. `rotate()` ends the
+conversation's session and history at `ConversationEnded`.
+
+The prompt (`ReflectionPrompt`) holds the constitution, `reflect.md` under the common and
+reflection parts of `PARADIGM.md`, the `[Core]` and `[Index]` lines from
+`ContextAssembler.reflection_blocks`, and the parts of `Calibration`: the active `reflection`
+principles and candidates the owner's reactions taught, the bar line over the last
+`reflection.bar_window` second thoughts (welcomed or taken up, waved off, rejected, declined, no
+clear reaction, and the corrections where System 2 passed nothing), and `reflection.max_cases`
+worked cases. `Calibration` reads `thoughts` through `ThoughtStore.recent`, the voiced turn
+through `TurnLog`, and the owner's lessons from memory.
+
+The pass. `ReflectionLoop` starts a pass when System 1's generation ends (`ExchangeRecorded`),
+when a task System 2 started ends, and when a task System 2 subscribed to ends; the last two
+arrive through `TaskRouting.consume`. A trigger during a pass sets a flag, and one follow-up pass
+covers everything new. A pass sends one message: the `[Tasks]` tally of queued and running tasks,
+the `[Reflection]` fate lines and the interrupted `[Said aloud]` lines gathered since the last
+pass, then the room log lines after the cursor. The message and the noted lines join the session
+history; the cursor and the gathered lines move when the pass completes. `ConversationEnded`, a
+usage pause and `close()` cancel the pass in flight; the end of a conversation also expires the
+queued thoughts and rotates the session.
+
+The channel. `pass_thought(level, text, grounds)` is the one path from System 2 to System 1.
+`ThoughtQueue.add` stores the thought in `thoughts` with fate `queued`; a `second` thought also
+publishes `ThoughtPassed`. A `second` thought without `grounds` is refused by the tool and the
+model passes it as a background thought. `started_by="reflection"` marks a task System 2
+started; `subscribe` makes the result of a System 1 task start a pass beside its own delivery.
+
+The steering path. `TurnController` subscribes to `ThoughtPassed`. A `second` thought waits while
+the owner speaks or pauses and rides with the owner's turn, which reads it from `ThoughtQueue.take`
+as a `[Second thought]` line. At any other time `take_second` removes it from the queue and the
+controller routes it:
+
+1. While System 1 generates, `ReplyRunner.steer` hands it to `Responder.steer`, which interrupts
+   the running query, drains it to its aborted result and sends the thought as the next query.
+   `SpokenReply.steer` drops the answer units that wait, lets the clause that is playing finish,
+   stops the audio at the clause boundary, and speaks the steered answer as the next utterance of
+   the same reply.
+2. With no reply running, the controller enters `interjecting` and `Interjection.repair` answers
+   the thought through `Responder.inject`, writing the assistant turn with
+   `end_of_turn_mode="repair"`.
+
+The first branch reports whether the steered utterance spoke, and the controller publishes
+`ThoughtResolved` with fate `voiced` or `declined`; the second does the same through
+`Interjection.repair`. `ReflectionLoop` reads the fate as a `[Reflection]` line on the next pass.
+The thought a turn's context took through `ThoughtQueue.take` resolves as `absorbed`; the
+thoughts still queued at a conversation's end resolve as `expired`. A `[Background thought]` joins
+the turn context as one line, oldest first, and System 1 acts on it as its own knowledge.
+
+The thought store. `ThoughtStore` writes the `thoughts` table with read-back on every write.
+`Thought.fate` moves `queued` → `voiced` or `declined` for a second thought, and `queued` →
+`absorbed` or `expired` for a thought a turn took or a conversation ended; `fate_ts` records the
+change and `voiced_turn_id` the assistant turn that voiced it. `outcome`
+(`welcomed`, `taken_up`, `waved_off`, `rejected`, `unclear`) and `target` (`content`, `relevance`,
+`timing`, `wording`, `fidelity`, `unclear`) hold the owner's reaction and what it was about; the
+learning passes write them for `Calibration` (4.2).
+
+`Reflector.snapshot()` returns the session history with the queued thoughts as JSON in `pending`
+and the subscribed task ids in `subscribed`; `Reflector.restore()` sets the history, the queue and
+the subscriptions after a reload.
 
 ---
 
@@ -3089,13 +3232,13 @@ The private-memory rule of 2.6 applies to tiers 1 and 2.
 | `config/personality/core.md` | the constitution and the seed of the character layer | the owner |
 | `config/personality/probes.yaml` | behavioural probe set | repository |
 | `config/lexicon.yaml` | seed terms and aliases | the owner |
-| `config/prompts/{responder,voice,handover_summary,worker,escalation,sleep_ingest,sleep_ops,lessons_capture,heartbeat_wiki,sentence_check,gist_write,gist_revise,sleep_daily,lexicon_curate,personality_appraise,personality_duel,personality_character,personality_verify,personality_portrait,probe_judge}.md` | role prompts with `{owner}` placeholders | repository |
+| `config/prompts/{responder,reflect,handover_summary,worker,escalation,sleep_ingest,sleep_ops,lessons_capture,heartbeat_wiki,sentence_check,gist_write,gist_revise,sleep_daily,lexicon_curate,personality_appraise,personality_duel,personality_character,personality_verify,personality_portrait,probe_judge}.md` | role prompts with `{owner}` placeholders | repository |
 | `data/personality/traits.md` | exported trait list, one line per trait; the owner's hand edits are read back nightly | `TraitExport`, the owner |
 | `data/jarvis.db` (+ `-wal`, `-shm`) | all state, schema below | `MemoryStore` |
 | `data/backups/jarvis-v1-<UTC>.db` | snapshot taken before the schema migration | `Migrator` |
 | `data/pause_audio/<pause_id>.flac` | pause audio for calibration, capped at 500 files | `PauseAudioStore` |
 | `data/turn_calibration.json` | fitted end-of-turn weights and thresholds, with `rule_version` and feature names | `TurnCalibrator` |
-| `data/run/` | generated system-prompt files per session, task and pass, rendered prompts under `run/prompts/`; empty `cwd` for the responder, voice and Sonnet passes | `ContextAssembler`, `PromptLibrary`, `ClientFactory` |
+| `data/run/` | generated system-prompt files per session, task and pass, rendered prompts under `run/prompts/`; empty `cwd` for the responder, reflect and Sonnet passes | `ContextAssembler`, `ReflectionPrompt`, `PromptLibrary`, `ClientFactory` |
 | `data/logs/jarvis.log` | loguru log at DEBUG, rotated at 10 MB, 7 files | all |
 | `data/logs/native.log` | fd 2 output of native libraries while the interface runs, and interface crash traces | `TerminalUI` |
 | `models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` | the CAM++ speaker embedder, fetched by `jarvis fetch-models speaker` | `ModelFetcher` |
@@ -3105,7 +3248,33 @@ The private-memory rule of 2.6 applies to tiers 1 and 2.
 `research/voice_samples/`, `config/local.yaml`, `.env`, `.env.*`, `.claude/*.lock`,
 `.claude/settings.local.json` and build caches out of the repository.
 
-### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 5)
+### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 7)
+
+Round 6 adds the `thoughts` table with its index and the `started_by` column of `worker_tasks`.
+`thoughts` holds one row per thought System 2 passed through `pass_thought`: `thought_id` is `R`
+followed by a new id, `level` is `second` or `background`, `grounds` carries the evidence outside
+System 2's reasoning for a second thought, `as_of_turn_id` is the latest assistant turn System 2
+had read, `fate` is `queued`, `voiced`, `declined`, `absorbed` or `expired`, `fate_ts` and
+`voiced_turn_id` record when and where the fate was set, and `outcome` and `target` hold the
+owner's reaction and what it was about (3.24). `worker_tasks.started_by` is `quick` or
+`reflection` and names the system that started the task.
+
+Round 6 rebuilds `turns` at version 7: `turns.end_of_turn_mode` adds `'repair'` and
+`turns.bridge_source` drops `'haiku_speculative'`.
+
+```text
+CREATE TABLE IF NOT EXISTS thoughts (
+  thought_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
+  level TEXT NOT NULL CHECK (level IN ('second','background')),
+  text TEXT NOT NULL, grounds TEXT, as_of_turn_id TEXT NOT NULL,
+  fate TEXT NOT NULL CHECK (fate IN ('queued','voiced','declined','absorbed','expired')),
+  created_ts REAL NOT NULL, fate_ts REAL, voiced_turn_id TEXT,
+  outcome TEXT CHECK (outcome IN ('welcomed','taken_up','waved_off','rejected','unclear')),
+  target TEXT CHECK (target IN ('content','relevance','timing','wording','fidelity','unclear'))
+);
+CREATE INDEX IF NOT EXISTS thoughts_conv_ts ON thoughts(conversation_id, created_ts);
+```
 
 Round 3 adds the person columns and tables. `turns` gains `person_id TEXT` (the speaker of a user
 turn) and `addressee_id TEXT` (the person an assistant turn answers); `speaker` stays `user` or
@@ -3369,17 +3538,17 @@ Denis's user settings out of every Jarvis session.
 
 | Role | Client and lifetime | Model | Effort | Built-in tools | MCP tools | cwd | Hooks | Limits | Prompt |
 |---|---|---|---|---|---|---|---|---|---|
-| responder (the mind) | `ClaudeSDKClient`, one per conversation, the next opened in the background at conversation end and at each handover | sonnet | `responder.effort` (high) | none | `start_task`, `task_status`, `cancel_task`, `recall_deep`, `remember`, `mute`, `lexicon_correct`, `introduce`, `correct_speaker`, `forget_person`; `look` in the camera stage | `data/run/responder` | `UserPromptSubmit` returns the `TurnContext` | `max_turns=4`, thinking adaptive with display `summarized`, partial messages on, `DISABLE_AUTO_COMPACT=1`, no cap | file: `SessionPrompt` |
-| voice (the first line, the asides, every answer sentence) | `ClaudeSDKClient`, one per session, replaced at a `RollingHandover`; `LineDrafter` holds one warm spare session per draft, role `voice` on the same prompt, closed after its draft | haiku | `voice.effort` (low) | none | none | `data/run/voice` | none | `max_turns=1`, thinking disabled, partial messages on, `voice.max_budget_usd` ($2, a handover at the cap); handover at 500,000 tokens | file: rendered `voice.md` plus "## How I talk now" |
-| worker | `ClaudeSDKClient`, one per task | opus | per task: low, medium, high | `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`; with `claude.permissions: auto` also the mutating built-ins | none | wiki root | `WikiConfinementHook`, `ToolBudgetHook(cap by effort)` | `max_turns` 12/25/40, `workers.max_budget_usd` $5/$10/$20 | file: `TaskContext.system_prompt_path` |
-| escalation | `ClaudeSDKClient`, one per item | opus | from the request (high by default) | none | none | `data/run/escalation` | none | `max_turns=1`, `workers.escalation_budget_usd` ($2) | file: `config/prompts/escalation.md` |
-| sleep_agent | `ClaudeSDKClient`, one per pass or job; ingest has two queries | sonnet | medium (ingest, daily, gist revisions), low (gist rewrites, the handover summary) | none | none | `data/run/sleep`, `data/run/sleep_agent` (gists, handover summary) | none | `max_turns=1` per query; `sleep.ingest_budget_usd` $0.50, `sleep.daily_budget_usd` $1, `sleep.gist_budget_usd` $1, `responder.summary_budget_usd` $20, `voice.summary_budget_usd` $2 | file: rendered `sleep_ingest.md`, `sleep_ops.md`, `gist_revise.md`, `sleep_daily.md`, `handover_summary.md` |
-| sleep_light | `ClaudeSDKClient`, one per light job | sonnet | low | none | none | `data/run/sleep_light` (gists), `data/run/lexicon` (curation) | none | `max_turns=1`; `sleep.gist_budget_usd` $1 (gists), `lexicon.curate_budget_usd` $0.50 | file: rendered `gist_write.md`, `lexicon_curate.md` |
-| verifier | `ClaudeSDKClient`, one per check | haiku | low | none | none | `data/run/verifier` | none | `max_turns=1`; `sleep.check_budget_usd` $0.50, `character.verify_budget_usd` $0.50 | file: rendered `sentence_check.md`, `personality_verify.md` |
-| lessons | `ClaudeSDKClient`, one per pass | sonnet | low | none | none | `data/run/lessons` | none | `max_turns=1`, `lessons.capture_budget_usd` ($0.50) | file: rendered `lessons_capture.md` |
-| personality | `ClaudeSDKClient`, one per pass | sonnet | low (appraise, duel, probe judge), medium (character pass, portrait) | none | none | `data/run/personality` | none | `max_turns=1` per query; the `character.*_budget_usd` caps of 3.20.4 | file: rendered `personality_appraise.md`, `personality_duel.md`, `personality_character.md`, `probe_judge.md`, `personality_portrait.md` |
-| probe | `ClaudeSDKClient`, one per probe | haiku | low | none | none | `data/run/probe` | none | `max_turns=1`, `character.probe_answer_budget_usd` ($0.50) | file: the shadow or active session prompt |
-| heartbeat | `ClaudeSDKClient`, one per tick | sonnet | low | `Read`, `Glob`, `Grep` | none | wiki root | `WikiConfinementHook`, `ToolBudgetHook(cap=heartbeat.tool_cap)` | `max_turns=4`, `heartbeat.max_budget_usd` ($1) | file: rendered `heartbeat_wiki.md` |
+| responder (System 1, mind and voice) | `ClaudeSDKClient`, one per conversation, the next opened in the background at conversation end and at each handover | haiku | `responder.effort` (medium) | none | `start_task`, `task_status`, `cancel_task`, `recall_deep`, `remember`, `mute`, `lexicon_correct`, `introduce`, `correct_speaker`, `forget_person`; `look` in the camera stage | `data/run/responder` | `UserPromptSubmit` returns the `TurnContext`; the request timeout and retry of D-079 | thinking adaptive, partial messages on, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns | file: `SessionPrompt` |
+| reflect (System 2, the silent self) | `ClaudeSDKClient`, one per conversation, replaced at a `RollingHandover`; opened on the first pass | opus | `reflection.effort` (medium) | `Read`, `Glob`, `Grep` confined to the wiki | `pass_thought`, `start_task`, `tasks`, `task_result`, `subscribe`, `recall_deep` | wiki root | `WikiConfinementHook` | thinking adaptive, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns; handover at 500,000 tokens | file: rendered `reflect.md` with the `[Core]`, `[Index]` and calibration blocks |
+| worker | `ClaudeSDKClient`, one per task | opus | per task: low, medium, high | `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`; with `claude.permissions: auto` also the mutating built-ins | none | wiki root | `WikiConfinementHook`, `ToolBudgetHook(cap by effort)` | `workers.tool_cap` 15/30/50, `workers.max_budget_usd` $5/$10/$20 | file: `TaskContext.system_prompt_path` |
+| escalation | `ClaudeSDKClient`, one per item | opus | from the request (high by default) | none | none | `data/run/escalation` | none | `workers.escalation_budget_usd` ($2) | file: `config/prompts/escalation.md` |
+| sleep_agent | `ClaudeSDKClient`, one per pass or job; ingest has two queries | sonnet | medium (ingest, daily, gist revisions), low (gist rewrites, the handover summary) | none | none | `data/run/sleep`, `data/run/sleep_agent` (gists, handover summary) | none | the CLI's default turns per query; `sleep.ingest_budget_usd` $0.50, `sleep.daily_budget_usd` $1, `sleep.gist_budget_usd` $1, `responder.summary_budget_usd` $20 | file: rendered `sleep_ingest.md`, `sleep_ops.md`, `gist_revise.md`, `sleep_daily.md`, `handover_summary.md` |
+| sleep_light | `ClaudeSDKClient`, one per light job | sonnet | low | none | none | `data/run/sleep_light` (gists), `data/run/lexicon` (curation) | none | the CLI's default turns; `sleep.gist_budget_usd` $1 (gists), `lexicon.curate_budget_usd` $0.50 | file: rendered `gist_write.md`, `lexicon_curate.md` |
+| verifier | `ClaudeSDKClient`, one per check | haiku | low | none | none | `data/run/verifier` | none | the CLI's default turns; `sleep.check_budget_usd` $0.50, `character.verify_budget_usd` $0.50 | file: rendered `sentence_check.md`, `personality_verify.md` |
+| lessons | `ClaudeSDKClient`, one per pass | sonnet | low | none | none | `data/run/lessons` | none | the CLI's default turns, `lessons.capture_budget_usd` ($0.50) | file: rendered `lessons_capture.md` |
+| personality | `ClaudeSDKClient`, one per pass | sonnet | low (appraise, duel, probe judge), medium (character pass, portrait) | none | none | `data/run/personality` | none | the CLI's default turns per query; the `character.*_budget_usd` caps of 3.20.4 | file: rendered `personality_appraise.md`, `personality_duel.md`, `personality_character.md`, `probe_judge.md`, `personality_portrait.md` |
+| probe | `ClaudeSDKClient`, one per probe | haiku | low | none | none | `data/run/probe` | none | the CLI's default turns, `character.probe_answer_budget_usd` ($0.50) | file: the shadow or active session prompt |
+| heartbeat | `ClaudeSDKClient`, one per tick | sonnet | low | `Read`, `Glob`, `Grep` | none | wiki root | `WikiConfinementHook`, `ToolBudgetHook(cap=heartbeat.tool_cap)` | `heartbeat.max_budget_usd` ($1) | file: rendered `heartbeat_wiki.md` |
 
 Common to all roles in `safe` mode (the shipped default of `claude.permissions`; the worker role
 differs in `auto`, 2.7): `setting_sources=[]`, `permission_mode="dontAsk"`, `disallowed_tools` for
@@ -3423,13 +3592,19 @@ the session.
 this order:
 
 ```
-[Said aloud]: every earlier assistant turn's spoken words, one line per turn (voice.spoken_record_enabled)
+[Said aloud]: every earlier assistant turn's spoken words, one line per turn
 [Context]: the time block (TimeSense), then the human state of a camera stage
-[Task]: one line per queued or running task, or "nothing running"; tasks of this conversation finished in the last 24 h; "delivered: ..." lines; "still to tell <owner>: ..." for expired undelivered proposals that pass the relevance floor
+[Task]: one line per queued or running task of System 1, or "nothing running"; its tasks of this conversation finished in the last 24 h; "delivered: ..." lines; "still to tell <owner>: ..." for expired undelivered proposals that pass the relevance floor
 [Context]: Your previous answer was interrupted; what was heard: "<text>"
+[Second thought]: one line per queued second thought of the conversation, oldest first
+[Background thought]: the queued side notes of the conversation as one line, oldest first
 [Memory]: recalled items above the relevance floor (ref, kind, age, confidence, text), at most memory.recall_guard_items within the token budget; at most 2 gist lines; principle lines of SelfModel.for_scope
 [Style]: CharacterBlock.for_turn lines: at most 2 traits, 80 tokens, plus a 3-trait refresh every 8th turn
 ```
+
+Reading the thought queue through `ThoughtPort.take` hands those thoughts to the turn and resolves
+them as `absorbed`. `ContextAssembler.reflection_blocks` returns the `[Core]` and `[Index]` lines
+that `ReflectionPrompt` writes for System 2.
 
 `ContextAssembler.speakers` adds the `[Context]` lines of who spoke the turn: `Channel: spoken.`
 or `typed.`, a line stating the owner's name is unknown while it is (OWNER NAME placeholder),
@@ -3458,19 +3633,18 @@ to `t_max_ms` (2.35 s) from the end-of-turn policy, fitted from the logged pause
 under 1 ms `[measured]`; Pocket TTS first chunk 0.07 to 0.12 s `[measured]`; device
 latency 0.055 s `[measured]`; final STT flush 0.20 s for 5 s of speech, 0.39 s for 13.5 s
 `[measured]`, 0.40 s in the WP25 runs; context assembly runs beside the flush from the commit;
-the first line is drafted during the pause on a warm spare Haiku session in a median 1.28 s
-(p90 1.85 s) `[measured, research/notes/line_draft.md]`, so a draft that covers the committed words
-is ready at commit; the Sonnet mind's first token arrives 0.8 to 1.3 s after its query (D-062).
-The flush and the context run at once, and the mind's query starts about 0.03 s after the flush
-ends `[measured]`.
+the reply's first query starts at the pause in the best case (3.8.3), so a reply whose words cover
+the committed words has its first sentence ready to play at commit; System 1's first token
+arrives 0.8 to 1.3 s after its query (D-062). The flush and the context run at once, and the
+reply's committed query starts about 0.03 s after the flush ends `[measured]`.
 
 | Path | First sound | Composition | Content audio |
 |---|---|---|---|
-| First line from the pause draft | at commit when the draft covers the committed words | commit + 0.07-0.12 TTS + 0.055 device | the first aside follows once the line's audio ends; the mind's answer follows |
-| First line worded at commit | **0.85 to 1.26 s** after the commit `[measured, D-062]` | commit + one Haiku query + 0.07-0.12 TTS + 0.055 device | as above |
-| Hard question to the mind | the first line | as above | asides from the thinking after the line; the answer follows; one request for more time at 8 s without an answer |
-| Research task | the first line | as above | the mind's first-person "I'm looking into that" follows; the worker's spoken answer at **15 to 40 s** (first tool 2.71 s, wall 12-35 s `[measured]`), delivered through `propose_speech()` once the owner has been silent 1 s |
-| Typed turn (`--text` or terminal input) | the first line is written | the voice counts written text as instant | the mind's answer as above |
+| Reply adopted from the pause | at commit when its words cover the committed words | commit + 0.07-0.12 TTS + 0.055 device | the adopted sentences play as they arrive |
+| Reply worded at commit | **0.85 to 1.26 s** after the commit `[measured, D-062]` | commit + one Haiku query + 0.07-0.12 TTS + 0.055 device | System 1's first complete sentence |
+| Hard question | System 1's first complete sentence | as above | the answer follows; this one model writes every word |
+| Research task | System 1's first complete sentence | as above | its first-person "I'm looking into that" follows; the worker's result arrives as a `[Task]` injection and System 1 words it at **15 to 40 s** (first tool 2.71 s, wall 12-35 s `[measured]`), once the owner has been silent 1 s |
+| Typed turn (`--text` or terminal input) | the first sentence is written | written text counts as instant | System 1's answer as above |
 | Key barge-in | silence 0.02 to 0.07 s after Enter | stop 16 ms + device 55 ms | — |
 | Voice barge-in (flag on) | silence about 0.6 s after onset | 500 ms detection + < 100 ms stop | — |
 
@@ -3479,8 +3653,8 @@ Human reference: mean response offset about 0.24 s, upper bound of the normal wi
 research/notes/thinking_aloud.md put the first sound by 0.7 s (1.0 s at most) and silences after a
 move at 2 to 4 s. The 600 ms floor trades about 0.3 s per confident end for holding the owner's
 complete-sounding mid-thought pauses (turn_taking_v2.md section 3), and calibration lowers it
-within its bound when the log allows. The gap between the commit and the first thinking phrase on
-a hard turn is the owner's measured first-sound number.
+within its bound when the log allows. On a hard turn the first sound is System 1's first complete
+sentence, so the owner's measured first-sound number is the time to that sentence.
 
 ---
 
@@ -3504,8 +3678,8 @@ a hard turn is the owner's measured first-sound number.
 | Phase 2: Laya ONNX int8 decision model | +0.40 GB | `[estimate]` Cortex 3.5 |
 | **Total with all phase-2 additions** | **about 4.7 GB** | under the 6 GB ceiling |
 
-The Claude CLI child processes (the mind, a handover session while one runs, the voice session,
-up to two workers, one maintenance pass) sit outside the local-model ceiling;
+The Claude CLI child processes (System 1, System 2, a handover session while one runs, up to two
+workers, one maintenance pass) sit outside the local-model ceiling;
 their RSS is `[unmeasured]`.
 
 ---
@@ -3525,15 +3699,14 @@ their RSS is `[unmeasured]`.
    commits. Patient sessions give the calibrator uncensored labels. Phase 2b adds WebRTC AEC3 at
    the block gate (D-020); simulated linear cancellation reaches 22 dB ERLE, and a residual-to-echo
    gate at -6 dB is needed on top `[measured on simulated audio]`.
-3. **Narration quality.** One voice call per answer sentence and per aside. An aside that states
-   content can contradict the answer; the excerpt-only prompt, `AsideValidator` and the mind's
-   "correct it openly" rule carry that risk. Measure aside rejections and daily voice cost from
-   `sdk_runs`.
-3a. **Opus as the conversational mind.** Every turn runs on Opus at medium effort, greetings
-   included, which draws more of the subscription's usage window than a Haiku responder; a long
-   thinking turn leaves seconds between the first sound and the answer. The narration and the
-   usage-window behaviour seen in round 2 (the five-hour limit reached by build agents) are the
-   measures.
+3. **System 1's pace.** Every spoken word comes from one Haiku session at medium effort. A long
+   thinking turn leaves the room waiting for the first complete sentence; the prompt's short
+   first sentence and the reply started at the pause carry that. Measure time to the first
+   sentence and daily responder cost from `sdk_runs`.
+3a. **System 2's bar.** A second thought interrupts System 1 at once, so a wrong one costs a
+   correction in front of the person. `grounds`, the high bar and the calibration block carry
+   that; M4 measures the rate of false second thoughts on clean conversations and how often
+   System 1 declines each kind.
 4. **Billing and login.** Subscription-login SDK use draws from plan limits under rules that the
    support article leaves ambiguous; an `ANTHROPIC_API_KEY` in the environment bills the API, so
    `Preflight` refuses to start when the variable exists. `claude.config_dir` defaults to the
@@ -3604,11 +3777,12 @@ their RSS is `[unmeasured]`.
 | Identity bands on family voices and short segments (embedding accuracy falls below 3 s) | the identity pass's refit and the corrections people make |
 | Size and first-token time of the core tier at 25000 tokens on `data/jarvis.db` (E7) | `memory.core_budget_tokens` |
 | Largest per-turn tier-2 count on the logged turns | `memory.recall_guard_items` |
-| Clause-level silences in 20 real turns, and an answer cutting a playing aside against queueing behind it (E10) | the aside values and a later cut rule |
-| Draft cover of the committed words on live turns | the cover rule of `LineDrafter.take` |
+| Clause-level silences in 20 real turns, and a steer cutting a playing utterance at the clause boundary (E10) | the steer cut rule of `SpokenReply` |
+| Cover of the committed words by the reply started at the pause on live turns | the cover rule of `brain/early_reply.py` |
 
-Round-3 risks. A first line plays on a room that was talking among itself when the mind then
-answers `<|nothing|>`; both read the same `[Context]` lines, and E12 counts these turns. An
+Round-3 risks. A reply started at the pause plays on a room that was talking among itself when
+System 1 then answers `<|nothing|>`; both read the same `[Context]` lines, and E12 counts these
+turns. An
 embedding model that recognises a person from short segments errs more on family voices than on
 strangers, so a private memory needs a `known` band. An `auto` worker writes wherever the auto
 permission mode admits; the instance's local config is the one switch.

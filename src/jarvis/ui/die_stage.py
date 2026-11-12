@@ -18,8 +18,8 @@ BLOCK_SYSTEMS = {
     "microphone": "ear",
     "embedder": "ear",
     "pocket_tts": "voice",
-    "voice": "voice",
     "mind": "responder",
+    "reflection": "responder",
     "heartbeat": "pulse",
     "vision": "eye",
     "maintenance": "sleep",
@@ -32,10 +32,10 @@ type Stages = tuple[dict[str, int], frozenset[str]]
 def stages(state: BrainState, functions: Iterable[str], now: float) -> Stages:
     """Returns the stage of every function's blocks and the functions that are dark.
 
-    A function owns the systems that `BLOCK_SYSTEMS` maps to it. While the mind, the voice or
+    A function owns the systems that `BLOCK_SYSTEMS` maps to it. While the mind or
     the microphone loads, a function with no system that reported has stage 0, one with a system
     that reported has `LABEL`, and one whose systems all reported `STAGE_S` ago has `ENCLOSURE`;
-    the ear stays at stage 0 until the microphone reports. Once the mind, the voice and the
+    the ear stays at stage 0 until the microphone reports. Once the mind and the
     microphone report, every function is `LIT`. While Jarvis closes, every function is `LIT`
     and a function is dark when all of its systems are closed or failed; a function that owns no
     system goes dark when every registered system is down. Outside the closing phase a function

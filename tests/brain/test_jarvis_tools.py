@@ -1,3 +1,4 @@
+import asyncio
 import base64
 
 import cv2
@@ -82,6 +83,7 @@ def make_tools(
         embedder,
         lexicon,
         lambda: "responder-7",
+        lambda name, args, result: None,
     )
 
 
@@ -223,10 +225,54 @@ async def test_start_task_submits_with_the_chosen_effort(tools: JarvisTools, tas
     assert (record.question, record.effort, record.kind) == (question, "medium", "answer")
     assert (record.conversation_id, record.origin_turn_id) == ("C-1", "T-4")
     assert record.task_id.startswith("K-")
+    assert record.started_by == "quick"
     assert text_of(result) == (
         f"You are now researching this in the background ({record.task_id}, queued, effort "
-        "medium); you will come back with what you find."
+        "medium); you will come back with what you find. The person heard your announcement, "
+        "so add only what is left of what they asked and finish."
     )
+
+
+async def test_task_status_lists_only_the_tasks_system_one_started(
+    tools: JarvisTools, tasks: FakeTasks
+):
+    await by_name(tools, "start_task").handler({"question": "q", "effort": "low", "kind": "answer"})
+    other = tasks.records[0].model_copy(update={"task_id": "K-2", "started_by": "reflection"})
+    tasks.records.append(other)
+    listing = text_of(await by_name(tools, "task_status").handler({}))
+    assert "K-2" not in listing and listing.count("\n") == 0
+
+
+async def test_a_call_reports_its_result_and_waits_for_the_hold(
+    tasks, context, memory, embedder
+):
+    seen = []
+    tools = JarvisTools(
+        tasks,
+        context,
+        lambda: ("C-1", "T-4"),
+        None,
+        memory.memories,
+        memory.turns,
+        embedder,
+        None,
+        lambda: "responder-7",
+        lambda name, args, result: seen.append((name, args, result)),
+    )
+    hold = asyncio.get_running_loop().create_future()
+    tools.hold = hold
+    status = by_name(tools, "task_status")
+    call = asyncio.create_task(status.handler({}))
+    await asyncio.sleep(0.02)
+    assert not call.done() and seen == []
+    hold.set_result(True)
+    await call
+    assert seen == [("task_status", {}, "No tasks are queued or running.")]
+    tools.hold = asyncio.get_running_loop().create_future()
+    tools.hold.set_result(False)
+    skipped = await status.handler({})
+    assert "stays undone" in text_of(skipped)
+    assert len(seen) == 1
 
 
 async def test_start_task_reports_a_refusal(tools: JarvisTools, tasks: FakeTasks):
@@ -279,6 +325,7 @@ async def test_introduce_and_forget_person_reach_people(tasks, context, memory, 
         embedder,
         None,
         lambda: "responder-7",
+        lambda name, args, result: None,
         people=people,
     )
     assert tools.names[-3:] == ["introduce", "correct_speaker", "forget_person"]
@@ -318,6 +365,7 @@ async def test_correct_speaker_records_this_or_the_previous_spoken_turn(
         embedder,
         None,
         lambda: "responder-7",
+        lambda name, args, result: None,
         people=people,
     )
     await memory.conversations.open("C-1", 1_000.0)

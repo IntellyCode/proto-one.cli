@@ -187,7 +187,7 @@ its next per-turn context. Heartbeat proposals carry an instruction that the res
 
 **Reason:** Keeps facts exactly as Opus wrote them at zero added latency.
 
-**Status:** pending Denis's review
+**Status:** superseded by D-085; System 1 words every answer from the worker's full result.
 
 ---
 
@@ -1620,5 +1620,119 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 **Chosen option:** The transcripts of the memory pass and the lessons capture keep task ids (`K-...`) in the delivered-answer lines, the `[Task]` lines and the task table, as `config/prompts/sleep_ingest.md` and `config/prompts/lessons_capture.md` describe them. Core numbers are reused across tasks, so an id identifies one task for the whole record.
 
 **Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 7); core numbers repeat once a task ends and task ids are unique.
+
+**Status:** decided by Denis
+
+## D-084 One mind with two speeds
+
+**Date:** 2026-11-12
+
+**Decision:** How many Claude models take part in a conversation, and who writes the words the room hears.
+
+**Chosen option:** Jarvis is one mind with two speeds (`.claude/memory/project-jarvis-round6.md`). System 1 is one model as mind and voice: role `responder`, Haiku at `responder.effort` `medium` in the shipped config, one session per conversation, its text spoken as written by `Voice.speak`. The model and the effort are config values (`claude.roles.responder`, `responder.effort`, `claude.roles.reflect`, `reflection.effort`). System 2 is role `reflect`, Opus at `reflection.effort` `medium`, a silent session that reads what System 1 heard, said and did and returns thoughts through `pass_thought`. The code holds one responder session and one reflection session per conversation, and this supersedes the two-model routing of D-004, D-053, D-062, D-066, D-070 and D-078.
+
+**Alternatives considered:**
+1. A Sonnet mind with a Haiku voice wording every sentence (D-062): the room heard each line twice, and every sentence had a second author.
+2. A first line drafted on a warm spare session (D-070): the draft was worded from partial words before the mind had decided anything.
+3. A single session: the words of a turn are final as they are spoken, and a second look at them waits for the reply to end.
+
+**Reason:** One author per spoken word removes repetition and contradiction; the measurements in `research/notes/model_latency_2026-11-12.md` show Haiku and Sonnet reach the first word in about the same time, Haiku generates about 1.4x faster, and effort `low` saves nothing.
+
+**Status:** decided by Denis
+
+## D-085 Worker results reach System 1 as a task injection
+
+**Date:** 2026-11-12
+
+**Decision:** Who words a finished worker task's answer.
+
+**Chosen option:** A task System 1 started (`started_by="quick"`) becomes a `SpeechProposal` whose injection is one `[Task]` line holding the worker's summary, `speech` and `detail` whole, or its error. When the gate accepts it, `Responder.inject` sends that line through System 1's session and System 1 tells what matters now in its own words, through the normal speaking path; the assistant turn is recorded with `end_of_turn_mode="proactive"` and the task id. A `<|nothing|>` answer leaves the task still to tell. This supersedes D-008 and adopts backlog item 21a.
+
+**Alternatives considered:**
+1. The worker's `speech` spoken verbatim past System 1 (D-008): a cut delivery left System 1 with only the heard part.
+2. A separate summary pass: another model and another latency on the path to speech.
+
+**Reason:** System 1 holds the whole result and decides what to say and when; every spoken word keeps one author.
+
+**Status:** decided by Denis
+
+## D-086 A second thought steers System 1 by interrupt
+
+**Date:** 2026-11-12
+
+**Decision:** How a serious thought from System 2 reaches a running reply.
+
+**Chosen option:** A `second` thought publishes `ThoughtPassed`, and `TurnController` routes it by state. While the owner speaks or pauses it waits and rides with the owner's turn as a `[Second thought]` line. While System 1 generates, `Responder.steer` interrupts the running query (text or tool loop), drains it to its aborted result, and sends the thought as the next query; `SpokenReply.steer` drops the units that wait, lets the clause that plays finish, stops the audio at the clause boundary, and speaks the steered answer as the next utterance of the same reply. With nothing generating, `Interjection.repair` answers it at once in `interjecting`. The controller publishes `ThoughtResolved` with fate `voiced` or `declined`, and the assistant turn records `end_of_turn_mode="repair"` when a steered answer spoke. A `background` thought queues, merges into one `[Background thought]` line, and rides with System 1's next turn.
+
+**Alternatives considered:**
+1. Waiting for the reply to end: the correction arrives after the person has acted on the wrong words.
+2. Cutting the playing clause mid-word: `SpokenReply` stops at the clause boundary and keeps the audio whole.
+3. Re-asking the whole turn from the start: loses the actions already taken and the words already said.
+
+**Reason:** A wrong fact, figure, name or yes or no reaches the person as a natural self-repair while it still matters, and System 1 keeps the work it already did.
+
+**Status:** decided by Denis
+
+## D-087 `pass_thought` is System 2's only channel
+
+**Date:** 2026-11-12
+
+**Decision:** What of System 2's output reaches System 1.
+
+**Chosen option:** `pass_thought(level, text, grounds)` is the one tool that carries anything from System 2 to System 1; every other word System 2 writes stays in its own session. A `second` thought requires `grounds` naming evidence outside System 2's reasoning (a tool result, a stored record, a person's own words in the lines), and a call without them is refused with a line that asks for the grounds or a `background` thought. A thought passed stays passed; the `[Reflection]` lines report its fate on the next pass. System 2's other tools are `start_task`, `tasks`, `task_result`, `subscribe`, `recall_deep` and the wiki `Read`, `Glob` and `Grep`.
+
+**Alternatives considered:**
+1. System 2 writing into System 1's session directly: two authors for the same reply.
+2. A dedicated review pass between turns: adds a model call and a delay to every turn.
+
+**Reason:** One channel with one shape lets System 1 treat a thought as its own and keeps System 2's reasoning private.
+
+**Status:** decided by Denis
+
+## D-088 Task ownership and subscriptions
+
+**Date:** 2026-11-12
+
+**Decision:** Which self sees which task, and what starts a System 2 pass.
+
+**Chosen option:** `TaskRequest.started_by` is `quick` for a task System 1 started and `reflection` for System 2's. A System 1 task reaches System 1 as a proposal when it ends and System 2 through its `tasks` and `task_result` tools; `subscribe(task_id)` in System 2 makes that task's result also start a System 2 pass, beside its delivery to System 1. A System 2 task's result reaches System 2 alone and starts its next pass. Every pass opens with `[Tasks]` lines listing each queued and running task with its id, question, kind, effort, status, age, starter and subscription; the tally is a snapshot and the tools give the exact state. A conversation's end clears the subscriptions.
+
+**Alternatives considered:**
+1. Every task visible to both selves: System 1 answers for work that belongs to the other self.
+2. A System 2 task announced to System 1: System 1 words a result that belongs to other work.
+
+**Reason:** Each self carries its own work, and the subscription gives System 2 the result it needs without a second delivery path.
+
+**Status:** decided by Denis
+
+## D-089 Principles reach System 2 through core and memory
+
+**Date:** 2026-11-12
+
+**Decision:** How the owner's principles enter System 2's reasoning.
+
+**Chosen option:** System 2's session prompt carries the `[Core]` lines and the `[Index]` lines from `ContextAssembler.reflection_blocks`, and its calibration section lists the active `reflection` principles and candidates from memory, best-supported first, with the bar line and worked cases. `reflect.md` states that the core principles arrive in `[Core]`, that the rest sit in memory and are reached through `[Index]`, the room's `[Memory]` lines and `recall_deep`, and that System 2 holds System 1's words and actions against them. The model judges which principle a passage of text concerns.
+
+**Alternatives considered:**
+1. Per-turn scoping of principles by keyword: code cannot know what words mean, and the lists miss and misfire.
+2. Every principle in every pass: the prompt would carry the whole store each time.
+
+**Reason:** The principles reach System 2 the way they reach System 1, through the core and through recall, and the model decides which one a moment bears on.
+
+**Status:** decided by the orchestrator
+
+## D-090 Language judgement belongs to the models
+
+**Date:** 2026-11-12
+
+**Decision:** Where the judgement of what words mean lives.
+
+**Chosen option:** Every judgement of language is a model's, made in its prompt. The appraisal pass reads the conversation's turns and judges the owner's reactions; the character pass and its verifier judge drift and epistemic claims from `personality_character.md` and `personality_verify.md`; the memory prompts state that task progress lives in the task records and an episode records what was learned, decided and promised; and System 1's reply is spoken as written. `TurnSignalDetector` reads turn fields and embeddings alone, for interruption and engaged follow-up. `memory/injection_scan.py` is the one pattern list, the security guard against injected instructions from untrusted sources (D-057). Code moves text, records facts, routes events and measures time.
+
+**Alternatives considered:**
+1. Word lists and regular expressions over replies and memories: they miss paraphrases and fire on ordinary words.
+2. Code that filters or trims model output: the model's text is the content.
+
+**Reason:** The models read the text and judge it; the prompts state each rule as a positive instruction (D-067, D-069).
 
 **Status:** decided by Denis

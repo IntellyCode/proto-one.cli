@@ -7,7 +7,7 @@ from loguru import logger
 from jarvis.character.character_seeder import ALL_STAGES
 from jarvis.character.portrait_draft import PortraitDraft
 from jarvis.config import JarvisConfig
-from jarvis.contracts import SignalLine, SpeechProposal
+from jarvis.contracts import Injection, SignalLine, SpeechProposal
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.people.owner_name import OwnerName
@@ -26,9 +26,9 @@ class PortraitPass:
 
     It runs on the first Sunday of a local month, once per month (`kv['character.portrait_month']`).
     One Sonnet query at effort medium, role `personality`, reads the month's trait revisions, its
-    declines and the `SALIENT` most salient appraisals and returns a `PortraitDraft`. The three
-    sentences become a deferred proposal of source `heartbeat` and priority 1, whose instruction
-    asks the responder to tell the owner, with the month's revision ids as evidence.
+    declines and the `SALIENT` most salient appraisals and returns a `PortraitDraft`. The
+    sentences become a deferred proposal of source `heartbeat` and priority 1, whose injection
+    asks System 1 to tell the owner, with the month's revision ids as evidence.
     """
 
     def __init__(
@@ -118,11 +118,22 @@ class PortraitPass:
             source="heartbeat",
             source_ref=f"portrait-{month}",
             priority=1,
-            instruction=(
-                f"Tell {self._owner.label}, in your own voice, how you have changed this month: "
-                + " ".join(draft.sentences[:3])
+            injection=Injection(
+                kind="heartbeat",
+                lines=[
+                    SignalRenderer().render(
+                        [
+                            SignalLine(
+                                tag="Context",
+                                label=None,
+                                text=f"Tell {self._owner.label}, in your own voice, how you "
+                                "have changed this month: " + " ".join(draft.sentences),
+                            )
+                        ]
+                    )
+                ],
+                source_ref=f"portrait-{month}",
             ),
-            text=None,
             evidence_ids=[revision.rev_id for revision in revisions],
             created_ts=now,
             expires_ts=now + EXPIRES_S,
@@ -131,5 +142,5 @@ class PortraitPass:
             None, None, kv={"character.portrait_month": month}
         ):
             await self._store.proposals.record(proposal, "deferred")
-        logger.info("Portrait {} proposed: {}", month, proposal.instruction)
+        logger.info("Portrait {} proposed: {}", month, proposal.injection.lines[0])
         return proposal

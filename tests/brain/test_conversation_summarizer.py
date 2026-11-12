@@ -32,7 +32,6 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
         "low",
         "responder-1",
     )
-    assert options["max_turns"] == 1
     assert options["max_budget_usd"] == config.responder.summary_budget_usd
     assert options["cwd"] == config.paths.data_dir / "run" / "sleep_agent"
     assert "Denis" in options["system_prompt"].read_text()

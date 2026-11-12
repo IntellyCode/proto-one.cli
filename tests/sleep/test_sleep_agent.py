@@ -10,7 +10,7 @@ from jarvis.cores import CoreNames
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
 from jarvis.sleep.marker_resolver import UNCLEAR_TARGET
-from jarvis.sleep.sleep_agent import CLEANED_KEY, MARKER_RULE, UNSUPPORTED
+from jarvis.sleep.sleep_agent import MARKER_RULE, UNSUPPORTED
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_result import EscalationResult
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -242,7 +242,6 @@ async def test_options_match_the_sleep_agent_role(agent, gateway, config):
         "job_id": "C-1",
         "system_prompt": system_prompt,
         "cwd": (config.paths.data_dir / "run" / "sleep").resolve(),
-        "max_turns": 1,
         "max_budget_usd": config.sleep.ingest_budget_usd,
     }
     assert "{owner}" not in system_prompt.read_text()
@@ -791,76 +790,24 @@ async def test_tasks_done_inside_the_conversation_leave_no_open_task(gateway, st
         "Denis asked about risk, two tide models and the political risk premium, and Jarvis "
         "sent the last two to background research."
     )
-    episode = {
-        "text": f"{first} Two queued research tasks are still open.",
-        "topics": ["ambiguity"],
-        "importance": 6,
-    }
+    second = "Two queued research tasks are still open."
+    episode = {"text": f"{first} {second}", "topics": ["ambiguity"], "importance": 6}
     gateway.script("sleep_agent", reply({**extraction(), "episode": episode}))
-    gateway.script("verifier", reply(verdicts(1)))
-    logs = []
-    sink = logger.add(logs.append, level="INFO")
+    gateway.script("verifier", reply(verdicts(2)))
     await SleepAgent(gateway, store, bus, owner(), config, escalate).ingest(TIDE)
-    logger.remove(sink)
     ingest_prompt = gateway.sessions[0].prompts[0]
     assert "[Said aloud]: [T-WFR] (delivered answer of task K-WMK)" in ingest_prompt
     assert "[Task]: started task K-4Z2 (effort high):" in ingest_prompt
     assert "K-4Z2 | done |" in ingest_prompt
     verifier_prompt = gateway.sessions[1].prompts[0]
     assert f"[0] {first}" in verifier_prompt
-    assert "still open" not in verifier_prompt
-    assert any("drops task-state sentence" in line and "still open" in line for line in logs)
+    assert f"[1] {second}" in verifier_prompt
     [stored] = await store.memories.by_kind(["episode"])
-    assert stored.text == first
+    assert stored.text == episode["text"]
     assert stored.attrs["task_ids"] == ["K-WMK", "K-4Z2"]
     assert stored.attrs["open_task_ids"] == []
     system_prompt = config.paths.data_dir / "run" / "prompts" / "sleep_ingest.md"
     assert "renders each task's current status from its record" in system_prompt.read_text()
-
-
-async def test_a_task_state_sentence_is_dropped_at_ingest(agent, gateway, store):
-    normal = "Denis asked about the two tide models."
-    planted = "Two research tasks are still open."
-    episode = {"text": f"{normal} {planted}", "topics": ["ambiguity"], "importance": 5}
-    gateway.script("sleep_agent", reply({**extraction(), "episode": episode}))
-    gateway.script("verifier", reply(verdicts(1)))
-    logs = []
-    sink = logger.add(logs.append, level="INFO")
-    report = await agent.ingest("C-1")
-    logger.remove(sink)
-    [stored] = await store.memories.by_kind(["episode"])
-    assert stored.text == normal
-    assert any("drops task-state sentence" in line and planted in line for line in logs)
-    assert report.counts == {"episode.add": 1}
-
-
-async def test_the_first_pass_rewrites_stored_task_state_claims_once(agent, gateway, store):
-    [stale] = await store.memories.apply(
-        [
-            add(
-                "episode",
-                "Two research tasks are still open. Denis asked about risk.",
-                attrs={"conversation_id": "C-old", "t_start": 1.0, "t_end": 2.0},
-            )
-        ],
-        "sleep_agent",
-        "S-0",
-    )
-    gateway.script("sleep_agent", reply(extraction()))
-    gateway.script("verifier", reply(verdicts(1)))
-    await agent.ingest("C-1")
-    [archived] = await store.memories.get([stale])
-    assert archived.status == "archived"
-    rewritten = next(
-        memory
-        for memory in await store.memories.by_kind(["episode"])
-        if memory.supersedes_id == stale
-    )
-    assert rewritten.text == "Denis asked about risk."
-    assert await store.kv.get(CLEANED_KEY) == "1"
-    count = len(await store.memories.by_kind(["episode"]))
-    await agent.ingest("C-1")
-    assert len(await store.memories.by_kind(["episode"])) == count
 
 
 async def test_fact_the_verifier_marks_unsupported_is_left_out(agent, gateway, store):

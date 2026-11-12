@@ -7,7 +7,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 7
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -94,6 +94,57 @@ CORRECTIONS_TABLE_V4 = """CREATE TABLE speaker_corrections (
   turn_id TEXT NOT NULL, ts REAL NOT NULL, score REAL, embedding TEXT NOT NULL, applied_ts REAL
 )"""
 
+THOUGHTS_TABLE_V6 = """CREATE TABLE thoughts (
+  thought_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
+  level TEXT NOT NULL CHECK (level IN ('second','background')),
+  text TEXT NOT NULL, grounds TEXT, as_of_turn_id TEXT NOT NULL,
+  fate TEXT NOT NULL CHECK (fate IN ('queued','voiced','declined','absorbed','expired')),
+  created_ts REAL NOT NULL, fate_ts REAL, voiced_turn_id TEXT,
+  outcome TEXT CHECK (outcome IN ('welcomed','taken_up','waved_off','rejected','unclear')),
+  target TEXT CHECK (target IN ('content','relevance','timing','wording','fidelity','unclear'))
+)"""
+
+ADDED_COLUMNS_V6 = [("worker_tasks", "started_by TEXT NOT NULL DEFAULT 'quick'")]
+
+THOUGHTS_INDEX_V6 ="CREATE INDEX thoughts_conv_ts ON thoughts(conversation_id, created_ts)"
+
+TURNS_TABLE_V7 = """CREATE TABLE turns_v7 (
+  turn_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
+  speaker TEXT NOT NULL CHECK (speaker IN ('user','assistant')),
+  channel TEXT NOT NULL CHECK (channel IN ('voice','text')),
+  t_start REAL NOT NULL, t_end REAL NOT NULL, text TEXT NOT NULL,
+  was_interrupted INTEGER NOT NULL DEFAULT 0, interrupted_at_fraction REAL,
+  latency_to_first_audio_ms REAL, stt_mean_confidence REAL,
+  end_of_turn_mode TEXT CHECK (end_of_turn_mode IN
+    ('confident','gaze_commit','late_commit','hold_expired','text','proactive','barge_in','repair')),
+  bridge_source TEXT CHECK (bridge_source IN ('clip_bank','none')),
+  bridge_text TEXT, task_id TEXT,
+  user_valence REAL, user_arousal REAL, affect_conf REAL,
+  injected_ids TEXT NOT NULL DEFAULT '[]',
+  created_ts REAL NOT NULL,
+  utterance_id TEXT, raw_text TEXT, person_id TEXT, addressee_id TEXT
+)"""
+
+TURN_COLUMNS = (
+    "turn_id, conversation_id, speaker, channel, t_start, t_end, text, was_interrupted, "
+    "interrupted_at_fraction, latency_to_first_audio_ms, stt_mean_confidence, end_of_turn_mode, "
+    "bridge_source, bridge_text, task_id, user_valence, user_arousal, affect_conf, injected_ids, "
+    "created_ts, utterance_id, raw_text, person_id, addressee_id"
+)
+
+COPY_TURNS = (
+    f"INSERT INTO turns_v7 (rowid, {TURN_COLUMNS}) SELECT rowid, "
+    "turn_id, conversation_id, speaker, channel, t_start, t_end, text, was_interrupted, "
+    "interrupted_at_fraction, latency_to_first_audio_ms, stt_mean_confidence, end_of_turn_mode, "
+    "CASE WHEN bridge_source = 'haiku_speculative' THEN 'none' ELSE bridge_source END, "
+    "bridge_text, task_id, user_valence, user_arousal, affect_conf, injected_ids, created_ts, "
+    "utterance_id, raw_text, person_id, addressee_id FROM turns"
+)
+
+TURNS_INDEX_V7 = "CREATE INDEX turns_conv_ts ON turns(conversation_id, t_start)"
+
 OWNER_NAME_V5 = (
     "INSERT INTO persons (person_id, name, created_ts) VALUES ('owner', :name, :created_ts) "
     "ON CONFLICT (person_id) DO UPDATE SET name = COALESCE(persons.name, excluded.name)"
@@ -103,7 +154,7 @@ LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-4 database to schema version 5 on the db thread.
+    """Migrates a version-1 to version-6 database to schema version 7 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -116,8 +167,10 @@ class Migrator:
     the owner's with visibility `shared`; a version-1 to version-3 database gains the version-4
     `speaker_corrections` table; at version 5, the owner `owner` takes the `owner.name` of the
     raw YAML of `<config_dir>/local.yaml`, else of `<config_dir>/jarvis.yaml`, when the owner is
-    unnamed and either file holds the key; every table keeps its row count, and `user_version`
-    becomes 5. A fresh database starts at version 5 with its owner unnamed.
+    unnamed and either file holds the key; a version-1 to version-5 database gains the version-6
+    `thoughts` table and its index; a version-1 to version-6 database rebuilds `turns` with the
+    version-7 CHECKs, every row and rowid kept; every table keeps its row count, and `user_version`
+    becomes 7. A fresh database starts at version 7 with its owner unnamed.
     """
 
     def __init__(
@@ -133,16 +186,16 @@ class Migrator:
         self._config_dir = config_dir
 
     def run(self):
-        """Migrates a version-1 to version-4 database and leaves a fresh or current one as it is.
+        """Migrates a version-1 to version-6 database and leaves a fresh or current one as it is.
 
-        The schema changes and `PRAGMA user_version = 5` commit in one transaction.
+        The schema changes and `PRAGMA user_version = 7` commit in one transaction.
 
         Raises:
             MigrationError: A row count of the snapshot or of the migrated database differs from
                 the source's, the rebuilt database holds a foreign-key violation, or the FTS5
-                `integrity-check` of `memory_fts` fails, with the `sqlite3.DatabaseError` as its
-                cause. The transaction rolls back, the database keeps its version and the
-                snapshot stays in place.
+                `integrity-check` of `memory_fts` or `turn_fts` fails, with the
+                `sqlite3.DatabaseError` as its cause. The transaction rolls back, the database keeps
+                its version and the snapshot stays in place.
         """
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
         memories = self._connection.execute(
@@ -187,6 +240,13 @@ class Migrator:
                     connection.execute(statement)
             if version < 4:
                 connection.execute(CORRECTIONS_TABLE_V4)
+            if version < 6:
+                connection.execute(THOUGHTS_TABLE_V6)
+                connection.execute(THOUGHTS_INDEX_V6)
+                for table, column in ADDED_COLUMNS_V6:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+            if version < 7:
+                _rebuild_turns(connection)
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})
@@ -237,6 +297,27 @@ def _rebuild(connection: sqlite3.Connection):
         raise MigrationError("memory_fts", 0, 1) from error
     for table, column in ADDED_COLUMNS_V2:
         connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+
+
+def _rebuild_turns(connection: sqlite3.Connection):
+    connection.execute(TURNS_TABLE_V7)
+    connection.execute(COPY_TURNS)
+    source = _count(connection, "turns")
+    copied = _count(connection, "turns_v7")
+    if copied != source:
+        raise MigrationError("turns", source, copied)
+    connection.execute("DROP TABLE turns")
+    connection.execute("ALTER TABLE turns_v7 RENAME TO turns")
+    connection.execute(TURNS_INDEX_V7)
+    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise MigrationError(violations[0][0], 0, len(violations))
+    try:
+        connection.execute(
+            "INSERT INTO turn_fts (turn_fts, rank) VALUES ('integrity-check', 1)"
+        )
+    except sqlite3.DatabaseError as error:
+        raise MigrationError("turn_fts", 0, 1) from error
 
 
 def _count(connection: sqlite3.Connection, table: str) -> int:

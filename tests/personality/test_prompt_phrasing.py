@@ -14,15 +14,6 @@ REVIEWED = {
         '{owner} marked it general ("always", "from now on", "remember", "never") or stated a '
         "standing like",
     ): "quoted speech",
-    (
-        "voice.md",
-        "leaves the facts and the decisions to your mind. The first line never promises an action, "
-        "states",
-    ): "the first line speaks before the mind decides; a promise it makes can be contradicted",
-    (
-        "voice.md",
-        "yes or no exactly as written, and never reverse them.",
-    ): "the voice words the mind's decided sentence; a reversal changes what Jarvis says",
 }
 
 

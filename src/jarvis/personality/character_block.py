@@ -78,39 +78,34 @@ class CharacterBlock:
             return block
         return SelfModelBlock(text=f"{block.text}\n{closing}", ids=block.ids)
 
-    async def for_turn(
-        self, text: str, tags: list[str], exclude: set[str], turn_index: int
-    ) -> SelfModelBlock:
+    async def for_turn(self, text: str, exclude: set[str], turn_index: int) -> SelfModelBlock:
         """Returns the `[character]` lines of a turn.
 
-        Up to `turn_items` traits within `turn_tokens`, strongest first, whose scope tags meet
-        `tags` or whose text embeds at cosine `turn_cosine` or more to `text`, outside `exclude`.
-        On every `refresh_every_turns`-th turn the `refresh_items` strongest traits in `exclude`
-        follow as a refresh.
+        Up to `turn_items` traits within `turn_tokens`, strongest first, whose text embeds at
+        cosine `turn_cosine` or more to `text`, outside `exclude`. On every
+        `refresh_every_turns`-th turn the `refresh_items` strongest traits in `exclude` follow as
+        a refresh.
 
         Args:
             text: The text of the turn.
-            tags: The scope tags of the turn.
             exclude: The ids already in the session prompt.
             turn_index: The 1-based index of the user turn in its conversation.
 
         Returns:
-            The trait lines, scoped traits first, and their ids.
+            The trait lines and their ids.
         """
         traits = await self._store.traits(STAGES)
         outside = [trait for trait in traits if trait.trait_id not in exclude]
-        scoped = [trait for trait in outside if set(trait.scope_tags) & set(tags)]
-        rest = [trait for trait in outside if not set(trait.scope_tags) & set(tags)]
         close = []
-        if rest:
+        if outside:
             query = await self._embedder.query(text)
-            vectors = await self._documents([trait.text for trait in rest])
+            vectors = await self._documents([trait.text for trait in outside])
             close = [
                 trait
-                for trait, vector in zip(rest, vectors, strict=True)
+                for trait, vector in zip(outside, vectors, strict=True)
                 if float(vector @ query) >= self._turn_cosine
             ]
-        block = _block(_strongest(scoped + close)[: self._turn_items], self._turn_chars)
+        block = _block(_strongest(close)[: self._turn_items], self._turn_chars)
         if turn_index % self._refresh_every:
             return block
         session = _strongest([trait for trait in traits if trait.trait_id in exclude])

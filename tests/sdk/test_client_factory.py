@@ -22,12 +22,26 @@ async def context() -> str:
 
 
 ROLES = {
+    "reflect": (
+        "opus",
+        "medium",
+        dict(
+            cwd=RUN / "reflect",
+            tools=["Read", "Glob", "Grep"],
+            confine=[WIKI],
+            tool_cap=4,
+            mcp=create_sdk_mcp_server("jarvis"),
+            mcp_tools=["pass_thought", "tasks"],
+            partial=False,
+            thinking="adaptive",
+            auto_compact=False,
+        ),
+    ),
     "responder": (
-        "sonnet",
+        "haiku",
         "medium",
         dict(
             cwd=RUN / "responder",
-            max_turns=4,
             mcp=create_sdk_mcp_server("jarvis"),
             mcp_tools=RESPONDER_MCP,
             prompt_context=context,
@@ -41,7 +55,6 @@ ROLES = {
         "medium",
         dict(
             cwd=WIKI,
-            max_turns=25,
             tools=WORKER_TOOLS,
             confine=[WIKI],
             tool_cap=30,
@@ -51,24 +64,23 @@ ROLES = {
     "escalation": (
         "opus",
         "high",
-        dict(cwd=RUN / "escalation", max_turns=1, max_budget_usd=1.0),
+        dict(cwd=RUN / "escalation", max_budget_usd=1.0),
     ),
     "sleep_agent": (
         "sonnet",
         "medium",
-        dict(cwd=RUN / "sleep", max_turns=1, max_budget_usd=0.30),
+        dict(cwd=RUN / "sleep", max_budget_usd=0.30),
     ),
     "lessons": (
         "sonnet",
         "low",
-        dict(cwd=RUN / "lessons", max_turns=1, max_budget_usd=0.10),
+        dict(cwd=RUN / "lessons", max_budget_usd=0.10),
     ),
     "heartbeat": (
         "sonnet",
         "low",
         dict(
             cwd=WIKI,
-            max_turns=4,
             tools=["Read", "Glob", "Grep"],
             confine=[WIKI],
             tool_cap=4,
@@ -93,7 +105,6 @@ def test_options_match_the_sdk_topology(role):
     assert options.permission_mode == "dontAsk"
     assert options.system_prompt == {"type": "file", "path": str(PROMPT)}
     assert options.cwd == kwargs["cwd"]
-    assert options.max_turns == kwargs["max_turns"]
     assert options.max_budget_usd == kwargs.get("max_budget_usd")
     assert options.include_partial_messages == kwargs.get("partial", False)
     assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == {
@@ -102,7 +113,9 @@ def test_options_match_the_sdk_topology(role):
         "ENABLE_CLAUDEAI_MCP_SERVERS",
         "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
     } | (set(REQUEST_ENV) if role == "responder" else set())
-    assert options.env.get("DISABLE_AUTO_COMPACT") == ("1" if role == "responder" else None)
+    assert options.env.get("DISABLE_AUTO_COMPACT") == (
+        "1" if kwargs.get("auto_compact") is False else None
+    )
     assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
     assert options.strict_mcp_config is True
     if "mcp" in kwargs:
@@ -110,8 +123,7 @@ def test_options_match_the_sdk_topology(role):
     else:
         assert options.mcp_servers == {}
     if "thinking" in kwargs:
-        display = {"display": "summarized"} if role == "responder" else {}
-        assert options.thinking == {"type": kwargs["thinking"], **display}
+        assert options.thinking == {"type": kwargs["thinking"]}
     assert options.extra_args == {"no-session-persistence": None}
     assert options.max_buffer_size == 16 * 1024 * 1024
     hooks = options.hooks or {}
@@ -131,7 +143,6 @@ def test_permissions_open_auto_mode_for_the_worker_role_only(role, permissions):
     claude = CONFIG.claude.model_copy(update={"permissions": permissions})
     kwargs = {
         "cwd": WIKI,
-        "max_turns": 2,
         "tools": WORKER_TOOLS,
         "confine": [WIKI],
         "mcp": create_sdk_mcp_server("jarvis"),
@@ -177,14 +188,15 @@ async def test_prompt_context_becomes_additional_context():
 @pytest.mark.parametrize(
     ("role", "thinking", "expected"),
     [
-        ("responder", "adaptive", {"type": "adaptive", "display": "summarized"}),
+        ("responder", "adaptive", {"type": "adaptive"}),
         ("responder", "disabled", {"type": "disabled"}),
+        ("reflect", "adaptive", {"type": "adaptive"}),
         ("escalation", "adaptive", {"type": "adaptive"}),
     ],
 )
-def test_only_the_mind_role_streams_summarized_thinking(role, thinking, expected):
+def test_thinking_display_stays_unset_for_every_role(role, thinking, expected):
     options = ClientFactory(CONFIG.claude).options(
-        role, "medium", system_prompt=PROMPT, cwd=RUN, max_turns=1, thinking=thinking
+        role, "medium", system_prompt=PROMPT, cwd=RUN, thinking=thinking
     )
     assert options.thinking == expected
 
@@ -192,15 +204,16 @@ def test_only_the_mind_role_streams_summarized_thinking(role, thinking, expected
 def test_config_dir_sets_claude_config_dir():
     claude = CONFIG.claude.model_copy(update={"config_dir": Path("data/claude")})
     options = ClientFactory(claude).options(
-        "lessons", "low", system_prompt=PROMPT, cwd=RUN, max_turns=1
+        "lessons", "low", system_prompt=PROMPT, cwd=RUN
     )
     assert options.env["CLAUDE_CONFIG_DIR"] == "data/claude"
 
 
-@pytest.mark.parametrize("role", ["responder", "voice"])
-def test_request_timeout_and_retries_reach_the_live_roles_env(role):
+def test_request_timeout_and_retries_reach_the_responder_env():
     claude = CONFIG.claude.model_copy(update={"request_timeout_s": 7.5, "request_retries": 2})
-    options = ClientFactory(claude).options(role, "low", system_prompt=PROMPT, cwd=RUN, max_turns=1)
+    options = ClientFactory(claude).options(
+        "responder", "low", system_prompt=PROMPT, cwd=RUN
+    )
     assert options.env["API_TIMEOUT_MS"] == "7500"
     assert options.env["CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS"] == "7500"
     assert options.env["CLAUDE_CODE_MAX_RETRIES"] == "2"
@@ -208,12 +221,12 @@ def test_request_timeout_and_retries_reach_the_live_roles_env(role):
 
 @pytest.mark.parametrize(
     "role",
-    ["worker", "escalation", "sleep_agent", "sleep_light", "lessons", "heartbeat", "verifier"]
-    + ["personality", "probe"],
+    ["reflect", "worker", "escalation", "sleep_agent", "sleep_light", "lessons", "heartbeat"]
+    + ["verifier", "personality", "probe"],
 )
 def test_other_roles_keep_the_cli_request_defaults(role):
     options = ClientFactory(CONFIG.claude).options(
-        role, "low", system_prompt=PROMPT, cwd=RUN, max_turns=1
+        role, "low", system_prompt=PROMPT, cwd=RUN
     )
     assert not set(REQUEST_ENV) & set(options.env)
 
@@ -225,5 +238,5 @@ def test_other_roles_keep_the_cli_request_defaults(role):
 def test_options_reject_a_relative_system_prompt_or_cwd(system_prompt: Path, cwd: Path):
     with pytest.raises(ValueError, match="relative path"):
         ClientFactory(CONFIG.claude).options(
-            "lessons", "low", system_prompt=system_prompt, cwd=cwd, max_turns=1
+            "lessons", "low", system_prompt=system_prompt, cwd=cwd
         )

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.contracts import Memory, MemoryOp
+from jarvis.contracts import Memory, MemoryOp, Thought
 from jarvis.lessons import LessonsConsolidator, lessons_consolidator
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
@@ -396,3 +396,65 @@ async def test_fact_and_preference_notes_become_a_fact_and_an_explicit_observati
     assert observed.attrs["explicit"]
     [candidate] = await rules(store)
     assert candidate.text == "Keep morning answers short."
+
+
+THOUGHT_TURNS = [
+    turn("T-0511", "C-2", T0 - 5, "The paper is from 2019.", speaker="assistant",
+         injected_ids=["R-1"]),
+    turn("T-0512", "C-2", T0, "That is wrong, it is from 2021. Only stop me for errors.",
+         speaker="user"),
+]
+
+
+async def add_thoughts(store: MemoryStore):
+    for thought_id, fate in (("R-1", "voiced"), ("R-2", "queued")):
+        await store.thoughts.add(
+            Thought(
+                thought_id=thought_id,
+                conversation_id="C-2",
+                level="second",
+                text="The paper is from 2019.",
+                grounds=None,
+                as_of_turn_id="T-0511",
+                fate="queued",
+                created_ts=T0 - 6,
+            )
+        )
+        if fate == "voiced":
+            await store.thoughts.set_fate(thought_id, fate, T0 - 4, "T-0511")
+
+
+async def test_a_reaction_to_a_thought_becomes_a_reflection_observation_and_a_label(
+    store, gateway, consolidator
+):
+    await seed(store, THOUGHT_TURNS)
+    await add_thoughts(store)
+    payload = capture(
+        observations=[
+            observation(
+                "That is wrong, it is from 2021.", "T-0512", kind="lesson", polarity="correction",
+                about="content", scope_tags=[], explicit=False, thought_id="R-1",
+                target="content",
+            ),
+            observation(
+                "That is wrong, it is from 2021.", "T-0512", kind="lesson", polarity="correction",
+                about="content", scope_tags=[], explicit=False, target="missed",
+            ),
+        ]
+    )
+    payload["thought_labels"] = [
+        {"thought_id": "R-1", "outcome": "rejected", "target": "content", "quote": "wrong"},
+        {"thought_id": "R-2", "outcome": "welcomed", "target": "content", "quote": "thanks"},
+        {"thought_id": "R-9", "outcome": "welcomed", "target": "content", "quote": "thanks"},
+    ]
+    gateway.script("lessons", reply(payload))
+    await consolidator.capture("C-2")
+    first, second = await observations(store)
+    assert first.attrs["scope_tags"] == second.attrs["scope_tags"] == ["reflection"]
+    assert (first.attrs["thought_id"], first.attrs["target"]) == ("R-1", "content")
+    assert (second.attrs["thought_id"], second.attrs["target"]) == (None, "missed")
+    stored = {
+        thought.thought_id: thought for thought in await store.thoughts.for_conversation("C-2")
+    }
+    assert (stored["R-1"].outcome, stored["R-1"].target) == ("rejected", "content")
+    assert stored["R-2"].outcome is None

@@ -3,6 +3,7 @@ from jarvis.contracts import Memory, Person, TurnRecord, WorkerTaskRecord
 from jarvis.lessons.capture_result import CaptureResult
 from jarvis.memory import MemoryStore
 from jarvis.memory.person_store import OWNER
+from jarvis.memory.stored_thought import StoredThought
 from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -14,12 +15,14 @@ from jarvis.sdk.run_result import RunResult
 class CapturePass:
     """One Sonnet query at effort low that reads a conversation for preferences and lessons.
 
-    The prompt lists every active candidate and principle with its id, then the notes the owner
-    asked Jarvis to keep, then the transcript with turn ids and task markers, each assistant turn
-    followed by the ids of the listed rules injected into it. The transcript holds the owner's
-    turns and the assistant turns that answer the owner; a turn of no person is the owner's. The
-    system prompt is the rendered
-    `lessons_capture.md`; the session cap is `lessons.capture_budget_usd`.
+    The prompt lists every active candidate and principle with its id, then the thoughts System 2
+    passed in the conversation, one line each with its level, its fate and the turn that voiced
+    it, then the notes the owner asked Jarvis to keep, then the transcript with turn ids and task
+    markers. An assistant turn is followed by the ids of the listed rules injected into it and by
+    the ids of the thoughts injected into it; a turn with no thought line had no thought in
+    context. The transcript holds the owner's turns and the assistant turns that answer the owner;
+    a turn of no person is the owner's. The system prompt is the rendered `lessons_capture.md`;
+    the session cap is `lessons.capture_budget_usd`.
     """
 
     def __init__(
@@ -57,9 +60,10 @@ class CapturePass:
             if memory.attrs["stage"] != "observation"
         ]
         persons = await self._store.persons.persons()
+        thoughts = await self._store.thoughts.for_conversation(conversation_id)
         text, result = await self._gateway.ask_once(
             "lessons",
-            self._prompt(turns, tasks, rules, notes, persons),
+            self._prompt(turns, tasks, rules, thoughts, notes, persons),
             self._prompts.file("lessons_capture"),
             self._cwd,
             self._max_budget_usd,
@@ -73,6 +77,7 @@ class CapturePass:
         turns: list[TurnRecord],
         tasks: list[WorkerTaskRecord],
         rules: list[Memory],
+        thoughts: list[StoredThought],
         notes: list[Memory],
         persons: list[Person],
     ) -> str:
@@ -82,6 +87,7 @@ class CapturePass:
             for rule in rules
         ]
         rule_ids = {rule.id for rule in rules}
+        thought_ids = {thought.thought_id for thought in thoughts}
         transcript = []
         for turn in turns:
             if (turn.addressee_id if turn.speaker == "assistant" else turn.person_id) not in (
@@ -93,8 +99,22 @@ class CapturePass:
             injected = [memory_id for memory_id in turn.injected_ids if memory_id in rule_ids]
             if turn.speaker == "assistant" and injected:
                 transcript.append(f"    rules in context: {', '.join(injected)}")
+            passed = [memory_id for memory_id in turn.injected_ids if memory_id in thought_ids]
+            if turn.speaker == "assistant" and passed:
+                transcript.append(f"    thoughts in context: {', '.join(passed)}")
         return (
             "Active rules:\n" + ("\n".join(rule_lines) or "none") + "\n\n"
+            "Thoughts System 2 passed:\n"
+            + ("\n".join(_thought_line(thought) for thought in thoughts) or "none")
+            + "\n\n"
             f"Notes {self._owner.label} asked Jarvis to keep:\n{self._transcripts.notes(notes)}"
             "\n\nTranscript:\n" + "\n".join(transcript)
         )
+
+
+def _thought_line(thought: StoredThought) -> str:
+    fate = thought.fate
+    if thought.voiced_turn_id is not None:
+        fate += f" in turn {thought.voiced_turn_id}"
+    grounds = "" if thought.grounds is None else f" (grounds: {thought.grounds})"
+    return f"[{thought.thought_id}] {thought.level}, {fate}: {thought.text}{grounds}"

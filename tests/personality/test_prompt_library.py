@@ -8,7 +8,9 @@ from tests.fakes.owner import owner
 
 PROMPT = 'Tell {owner} the result. Reply as {"speak": true, "text": "..."}; {owner} decides.\n'
 PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
-PARADIGM = "# The paradigm\n\n## Common\n\nLines.\n\n## Voice\n\nTags.\n\n## Mind\n\nNothing.\n"
+PARADIGM = (
+    "# The paradigm\n\n## Common\n\nLines.\n\n## Mind\n\nNothing.\n\n## Reflection\n\nTags.\n"
+)
 
 
 def _library(tmp_path: Path) -> PromptLibrary:
@@ -64,8 +66,8 @@ def test_file_carries_the_latest_edit(tmp_path):
     ("part", "expected"),
     [
         ("common", "Lines.\n\nSpeak to Denis.\n"),
-        ("voice", "Lines.\n\nTags.\n\nSpeak to Denis.\n"),
         ("mind", "Lines.\n\nNothing.\n\nSpeak to Denis.\n"),
+        ("reflection", "Lines.\n\nTags.\n\nSpeak to Denis.\n"),
     ],
 )
 def test_a_paradigm_header_assembles_its_parts_before_the_role_prompt(tmp_path, part, expected):
@@ -75,7 +77,7 @@ def test_a_paradigm_header_assembles_its_parts_before_the_role_prompt(tmp_path, 
     assert library.text("role") == expected
 
 
-@pytest.mark.parametrize("part", ["common", "voice", "mind"])
+@pytest.mark.parametrize("part", ["common", "mind", "reflection"])
 def test_the_paradigm_file_holds_every_part(tmp_path, part):
     prompts = tmp_path / "prompts"
     prompts.mkdir()
@@ -84,8 +86,8 @@ def test_the_paradigm_file_holds_every_part(tmp_path, part):
     rendered = PromptLibrary(prompts, tmp_path / "run", owner()).text("role")
     assert rendered.startswith("### Lines\n")
     assert rendered.endswith("\n\nRole.\n")
-    assert ("### Asides" in rendered) == (part == "voice")
-    assert ("mute yourself with the `mute` tool" in rendered) == (part == "mind")
+    assert ("### Your one channel" in rendered) == (part == "reflection")
+    assert ("your whole reply when you choose silence" in rendered) == (part == "mind")
     assert "{owner}" not in rendered
 
 

@@ -4,16 +4,16 @@ from pathlib import Path
 from jarvis.people.owner_name import OwnerName
 
 PARADIGM = "PARADIGM.md"
-HEADER = re.compile(r"\A---\nparadigm: (common|voice|mind)\n---\n")
-PART = re.compile(r"^## (Common|Voice|Mind)\n", re.MULTILINE)
+HEADER = re.compile(r"\A---\nparadigm: (common|mind|reflection)\n---\n")
+PART = re.compile(r"^## (Common|Mind|Reflection)\n", re.MULTILINE)
 
 
 class PromptLibrary:
     """The role prompts in `config/prompts/`, assembled with the paradigm and the owner's name.
 
     A prompt that opens with the header `---`, `paradigm: <part>`, `---` is preceded by the
-    common part of `PARADIGM.md`, followed by its voice part for `voice` or its mind part for
-    `mind`; `common` takes the common part alone. The header leaves the rendered prompt, and a
+    common part of `PARADIGM.md`, followed by its mind part for `mind` or its reflection part for
+    `reflection`; `common` takes the common part alone. The header leaves the rendered prompt, and a
     prompt without it renders as written. Every `{owner}` becomes the label of `owner` at the
     call by plain string replacement, so every other brace stays as written. Each call reads the
     files again, so an edit or a learned name reaches the next session.
@@ -50,7 +50,7 @@ class PromptLibrary:
 
 
 def _parts(text: str) -> dict[str, str]:
-    """Returns the text of every `## Common`, `## Voice` and `## Mind` part of `text`."""
+    """Returns the text of every `## Common`, `## Mind` and `## Reflection` part of `text`."""
     headings = list(PART.finditer(text))
     return {
         match[1]: text[

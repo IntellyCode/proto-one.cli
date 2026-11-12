@@ -7,13 +7,16 @@ from jarvis.bus import EventBus
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import (
     FaceSourcePort,
+    Injection,
     ProposalOutcome,
     ProposalResolved,
+    SignalLine,
     SpeechProposal,
     WorkerEvent,
 )
 from jarvis.ids import new_id
 from jarvis.memory.proposal_store import ProposalStore
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.turns.gate_context import GateContext
 from jarvis.turns.proposal_gate import ProposalGate
 from jarvis.turns.turn_state_machine import TurnStateMachine
@@ -22,7 +25,7 @@ WORKER_EXPIRY_S = 1800.0
 
 
 class ProposalQueue:
-    """Proactive-speech proposals through the gate.
+    """Proactive-speech proposals through the gate, each carrying the injection System 1 receives.
 
     A new proposal is evaluated, stored and resolved; a deferred one waits in the queue. A retry
     re-evaluates the waiting proposals, higher priority first, and stops at the first accepted
@@ -85,16 +88,29 @@ class ProposalQueue:
         self._resolve(proposal, "delivered", now)
 
     def from_worker(self, event: WorkerEvent, now: float) -> SpeechProposal:
-        """Returns the proposal for a done or failed worker event, expiring in 30 min."""
-        done = event.status == "done"
-        failure = f'Your research on "{event.summary}" failed: {event.error}'
+        """Returns the proposal for a done or failed worker event, expiring in 30 min.
+
+        The injection is one `[Task]` line holding the worker's speech and detail whole, or its
+        error.
+        """
+        if event.status == "done":
+            text = "\n".join(
+                part
+                for part in (f'finished "{event.summary}"', event.speech, event.detail)
+                if part
+            )
+        else:
+            text = f'failed "{event.summary}": {event.error}'
         return SpeechProposal(
             proposal_id=new_id("Q"),
             source="worker",
             source_ref=event.task_id,
             priority=event.priority,
-            instruction=None if done else failure,
-            text=event.speech if done else None,
+            injection=Injection(
+                kind="task",
+                lines=[SignalRenderer().render([SignalLine(tag="Task", label=None, text=text)])],
+                source_ref=event.task_id,
+            ),
             evidence_ids=[],
             created_ts=now,
             expires_ts=now + WORKER_EXPIRY_S,

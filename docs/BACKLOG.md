@@ -56,6 +56,15 @@ that round's plan and its line under Adopted records the round.
 
 ### People
 
+8a. **Speaker labels anchored on the gallery, with a band per person.** Agreed with Denis
+   (2026-11-12, "Yes use that!"): the design in research/notes/speaker_tracks_design.md. A run that
+   clears its person's own band takes that person's label at any length; short unclear runs join
+   only a track they match; tracks merge only when the gallery agrees; the identity pass fits one
+   band per person. On a three-voice recording it labels 23 of 23 clear runs against 7 today
+   (research/notes/speaker_split_real.md, speaker_tracks_trace.md).
+8c. **A committed turn stored with empty text.** A turn committed on
+   hold_expired was stored with text '' while the live transcript held "You send an email on my
+   behalf to my colleague"; the mind received an empty turn. Trace the final transcript of that path.
 8b. **The memory pass catches misattributions.** A prompt rule for the memory pass
    (`sleep_ingest.md`): "Like any listening system, Jarvis sometimes mishears words and attributes
    a line to the wrong person. Read the conversation for corrections of either kind, a person
@@ -136,6 +145,10 @@ P3. **Logs and privacy.** The log file records at DEBUG today, words included; l
 
 ### Agency
 
+22b. **Check-ups on running workers.** System 1 and System 2 look in on running workers at
+   intervals, notice one that waits on a script or a command without end, and unblock or stop it.
+   Denis (2026-11-12): agents sometimes write scripts and wait on them indefinitely; the main agent
+   and the System 2 model check, unblock and so on.
 22a. **Workers in other folders.** A config list of folders Jarvis may work in beside the wiki;
    `start_task` takes a directory from that list, and read confinement and auto-mode writing apply
    to it. Today every worker runs in the wiki folder only (`workers/task_worker.py:65,68`).
@@ -207,4 +220,5 @@ P3. **Logs and privacy.** The log file records at DEBUG today, words included; l
   per-person memory and aliases, addressee, speaker corrections, the owner learned by name),
   addressed or mentioned, memory tiers for the mind, auto-mode workers, narration tempo, the UI
   redesign with honest state, expressive delivery and the second voice engine as its measurement.
+- Round 6 (docs/PLAN_ROUND6.md): item 21a, task results go to System 1 (D-085, built 2026-11-12).
 - Closed: the wiki CLAUDE.md digest in the worker prompt (worker prompts carry no CLAUDE.md text).

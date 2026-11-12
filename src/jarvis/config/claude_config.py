@@ -11,7 +11,8 @@ class ClaudeConfig(BaseModel):
     the process working directory. `permissions` is `safe` (every session read-only), the
     default, or `auto` (worker sessions open with project settings, auto permission mode and
     write tools). `request_timeout_s` is the time the CLI waits for the API before it gives up and
-    `request_retries` the number of retries it makes; both apply to the mind and voice sessions.
+    `request_retries` the number of retries it makes; both apply to the responder session.
+    The `responder` role runs `haiku` or `sonnet`; the `reflect` role runs System 2.
     """
 
     config_dir: AbsolutePath | None

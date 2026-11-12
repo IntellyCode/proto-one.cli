@@ -102,7 +102,6 @@ async def test_a_pause_refuses_open_and_the_budget_check(config, tmp_path):
             "J-1",
             system_prompt=tmp_path / "prompt.md",
             cwd=tmp_path,
-            max_turns=1,
         )
     session = await gateway.open(
         "responder",
@@ -111,7 +110,6 @@ async def test_a_pause_refuses_open_and_the_budget_check(config, tmp_path):
         bypass=True,
         system_prompt=tmp_path / "prompt.md",
         cwd=tmp_path,
-        max_turns=1,
     )
     assert isinstance(session, SdkSession)
 

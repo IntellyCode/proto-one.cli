@@ -28,7 +28,6 @@ async def test_one_tool_free_query_answers_the_escalation(tmp_path):
             "job_id": ESCALATION.escalation_id,
             "system_prompt": prompt,
             "cwd": cwd,
-            "max_turns": 1,
             "max_budget_usd": 2.5,
         }
     ]

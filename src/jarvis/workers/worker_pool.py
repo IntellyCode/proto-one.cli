@@ -25,7 +25,11 @@ class WorkerPool:
 
     Implements `TaskPort`. Each task runs as its own asyncio task; tasks beyond the limit wait
     queued in submission order. Every status change of a task is stored in `worker_tasks` and
-    published as a `WorkerEvent`, with priority 3 for a finished answer and 2 otherwise. An
+    published as a `WorkerEvent`, with priority 3 for a finished answer and 2 for every other
+    status; the
+    event and the record carry `started_by`, the self the result belongs to. `running()` holds
+    the queued and running records of both selves and `all()` the latest record of every accepted
+    task, ended ones included. An
     accepted task takes a core name from `cores` that its record and events carry, and a task
     that ends returns the number.
     Escalations are stored in `worker_tasks` with kind `research` and the origin in `detail`.
@@ -49,6 +53,7 @@ class WorkerPool:
         self._bus = bus
         self._slots = asyncio.Semaphore(config.max_concurrent)
         self._records: dict[str, WorkerTaskRecord] = {}
+        self._ledger: dict[str, WorkerTaskRecord] = {}
         self._runs: dict[str, asyncio.Task] = {}
 
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
@@ -90,6 +95,10 @@ class WorkerPool:
         """Returns the records of queued and running tasks, oldest first."""
         return list(self._records.values())
 
+    def all(self) -> list[WorkerTaskRecord]:
+        """Returns the latest record of every task accepted this run, oldest first."""
+        return list(self._ledger.values())
+
     async def cancel(self, task_id: str) -> bool:
         """Cancels the task, interrupting its session when it runs.
 
@@ -123,6 +132,7 @@ class WorkerPool:
             kind="research",
             effort=request.effort,
             created_ts=now,
+            started_by="quick",
             status="running",
             started_ts=now,
             finished_ts=None,
@@ -215,6 +225,7 @@ class WorkerPool:
     async def _change(self, record: WorkerTaskRecord, **update) -> WorkerTaskRecord:
         record = record.model_copy(update=update)
         await self._tasks.upsert(record)
+        self._ledger[record.task_id] = record
         if record.status in ACTIVE:
             self._records[record.task_id] = record
         else:
@@ -237,6 +248,7 @@ class WorkerPool:
                 cost_usd=record.cost_usd,
                 error=record.error,
                 core=record.core,
+                started_by=record.started_by,
             )
         )
         return record

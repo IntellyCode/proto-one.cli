@@ -40,7 +40,6 @@ async def test_options_match_the_heartbeat_row(heartbeat_config, reader, prompts
         "job_id": "H-1",
         "system_prompt": opened["system_prompt"],
         "cwd": wiki,
-        "max_turns": 4,
         "tools": ["Read", "Glob", "Grep"],
         "confine": [wiki],
         "tool_cap": 4,

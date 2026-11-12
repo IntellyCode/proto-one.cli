@@ -5,7 +5,6 @@ import pytest
 from jarvis.character.accumulator import Accumulator
 from jarvis.character.character_pass import CharacterPass
 from jarvis.character.character_seeder import CharacterSeeder
-from jarvis.character.drift_lexicon import DriftLexicon
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_result import EscalationResult
 from tests.character.samples import DAY, add_items, appraisal, bearing, reply, trait
@@ -76,7 +75,7 @@ def weekly(store, gateway, prompts, core, config, clock, consistency, escalation
     return CharacterPass(
         store, gateway, prompts, core, escalations,
         SentenceCheck(gateway, prompts, config.character.verify_budget_usd),
-        consistency, DriftLexicon(owner()), owner(), config, clock,
+        consistency, owner(), config, clock,
     )
 
 
@@ -166,29 +165,6 @@ async def test_a_third_revision_in_one_week_is_declined_by_pressure_rank(
     assert declined.reason.startswith("Rate limit")
     assert sorted(t.trait_id for t in activation) == ["TR-2", "TR-3"]
     assert version.status == "shadow"
-
-
-async def test_the_epistemic_lock_and_the_drift_lexicon_refuse_trait_texts(
-    weekly, store, gateway, clock
-):
-    await due(
-        store,
-        trait("TR-1", "relationship", "I enjoy our work.", clock.t, pressure=4.0),
-        trait("TR-2", "taste_ideas", "I like proofs.", clock.t, pressure=3.0),
-    )
-    gateway.script(
-        "personality",
-        reply(decision("TR-1", "reword", "I enjoy agreeing with Denis when he pushes back.")),
-        reply(decision("TR-2", "reword", "I feel a cosmic pull toward elegant proofs.")),
-    )
-    version, _ = await weekly.run()
-    [locked] = await store.personality.revisions("TR-1")
-    [drifted] = await store.personality.revisions("TR-2")
-    assert (locked.op, drifted.op) == ("decline", "decline")
-    assert locked.reason.startswith("Epistemic lock")
-    assert drifted.reason.startswith("Drift lexicon: cosmic")
-    assert version.status == "held"
-    assert [o["role"] for o in gateway.opens] == ["personality"]
 
 
 async def test_a_verify_failure_writes_a_revert(weekly, store, gateway, clock):

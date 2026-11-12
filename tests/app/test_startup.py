@@ -18,7 +18,7 @@ async def statuses(bus: EventBus, run: Callable[[], Awaitable[None]]) -> list[Sy
     return [event.status async for event in subscription]
 
 
-async def test_loads_run_in_order_and_the_open_steps_wait_for_the_mind_and_the_voice():
+async def test_loads_run_in_order_and_the_open_steps_wait_for_the_mind():
     bus = EventBus(asyncio.get_running_loop())
     startup = Startup(bus, Shutdown(bus))
     order: list[str] = []
@@ -32,14 +32,14 @@ async def test_loads_run_in_order_and_the_open_steps_wait_for_the_mind_and_the_v
     await startup.run()
     assert order == ["database"]
     startup.register("mind", mind)
-    startup.register("voice", lambda: order.append("voice"))
+    startup.register("reflection", lambda: order.append("reflection"))
     reported = await statuses(bus, startup.run)
-    assert order == ["database", "mind", "voice", "input"]
+    assert order == ["database", "mind", "reflection", "input"]
     assert [(status.system, status.status) for status in reported] == [
         ("mind", "loading"),
         ("mind", "usage_paused"),
-        ("voice", "loading"),
-        ("voice", "ready"),
+        ("reflection", "loading"),
+        ("reflection", "ready"),
         ("input", "loading"),
         ("input", "ready"),
     ]
@@ -49,10 +49,10 @@ async def test_loads_run_in_order_and_the_open_steps_wait_for_the_mind_and_the_v
 async def test_declared_systems_are_waiting_before_any_step_runs():
     bus = EventBus(asyncio.get_running_loop())
     startup = Startup(bus, Shutdown(bus))
-    startup.declare("mind", "voice", "microphone")
+    startup.declare("mind", "reflection", "microphone")
     assert {name: s.status for name, s in startup.systems.items()} == {
         "mind": "waiting",
-        "voice": "waiting",
+        "reflection": "waiting",
         "microphone": "waiting",
     }
 

@@ -21,6 +21,17 @@ an answer of yours that helped or that {owner} corrected, an idea you found eleg
 something that amused you, a moment that was warm or tense. Each appraisal names one concrete
 event from the conversation or the finished tasks.
 
+## {owner}'s reactions
+
+Read {owner}'s reactions from {owner}'s own words in the transcript, and let each one set the feeling
+and salience of the moment it answers. Praise, thanks and delight mark a moment that helped;
+frustration, a correction, a challenge such as "are you sure" or "how do you know", and a request
+to repeat or explain mark a moment that failed. A question that doubts your grounds marks a moment
+that needs a reason. A short, flat answer such as "ok" or "fine" marks disengagement. A request to
+be serious marks a correction of your tone. An engaged follow-up that carries the talk further
+marks a moment that landed, and so do laughter and explicit amusement. Each judgement comes from
+what {owner} said and from the turn it answers, taken together.
+
 ## Fields
 
 - `source_ref`: the id of the turn or the finished task the appraisal is about.

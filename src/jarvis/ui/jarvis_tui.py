@@ -15,6 +15,7 @@ from textual.events import Key
 from textual.widgets import ContentSwitcher, Input, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
+from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     ClauseStarted,
@@ -115,7 +116,7 @@ class JarvisTui(App[None]):
     view shows spoken or transcribed text.
     Words the lexicon corrected draw in bold brass, in the live text and in a voice user turn.
     The screen starts empty. Each system that reports makes its block appear, first as its name
-    in grey and then with its enclosure; once the mind and the voice report, the header and the
+    in grey and then with its enclosure; once the mind and the microphone report, the header and the
     input line appear, the blocks light up together and the input line opens and takes focus.
     A non-empty line publishes `UserTextSubmitted`, an empty line `StopRequested(source="key")`,
     and the transcript pane records the line as typed. Ctrl-R sets `reload_requested`, and
@@ -130,7 +131,7 @@ class JarvisTui(App[None]):
 
     With `mute` set, which is voice mode, M pressed in a view toggles Denis's microphone mute
     and calls `mute` with the new state; the header then shows the muted indicator and the
-    audio ADC and its caption show the muted microphone. While the voice reports a lost
+    audio ADC and its caption show the muted microphone. While the mind reports a lost
     connection on its latest turn, read on the poll, the header flags `TROUBLE` and the ear
     caption shows its trouble state. Both clear on the poll after the next reply starts. M
     pressed in the input line types, and so does M anywhere without `mute`. Mute is off at
@@ -140,7 +141,7 @@ class JarvisTui(App[None]):
     plate's frame timer and every event apart from `VadFrame` redraws the open view and those of
     the captions, the live text and the status bar whose content changed. A timer at the plate's
     fps redraws the status bar and the clock, which carry the spinner. A poll every `POLL_S`
-    seconds reads the clause being spoken and the voice's connection trouble, and redraws when
+    seconds reads the clause being spoken and the mind's connection trouble, and redraws when
     either changed. Frames go to `terminal`, the process's stderr unless the caller sets
     another stream on the terminal before the run.
     """
@@ -190,15 +191,13 @@ class JarvisTui(App[None]):
     ):
         super().__init__(driver_class=TerminalDriver)
         self._mute = mute
+        self._sources = sources
         self.console._color_system = COLOR_SYSTEMS[color_system]
         self.terminal: TextIO = sys.__stderr__
         self.quit_requested = asyncio.Event()
         self.reload_requested = asyncio.Event()
         self.state = BrainState()
-        self.state.systems = dict(sources.systems())
-        self.state.reported_at = {
-            name: 0.0 for name, status in self.state.systems.items() if status.status not in PENDING
-        }
+        self._seed_systems()
         self.state.playing = sources.playing()
         self.plate = DiePlate(self.state, config.fps, id="plate")
         self.transcript = TranscriptView(id="log")
@@ -206,11 +205,17 @@ class JarvisTui(App[None]):
         self.bar = StatusBar(self.state, id="status")
         self._fps = config.fps
         self._bus = bus
-        self._sources = sources
+        self._subscription: Subscription | None = None
         self._reducer = BrainReducer(config.show_partials)
         self._printer = TranscriptPrinter()
         self._polled: tuple[bool, str | None] | None = None
         self._clock = ""
+
+    def _seed_systems(self):
+        self.state.systems = dict(self._sources.systems())
+        self.state.reported_at = {
+            name: 0.0 for name, status in self.state.systems.items() if status.status not in PENDING
+        }
 
     def compose(self) -> ComposeResult:
         """Yields the header, the views, the input line and the key line."""
@@ -237,14 +242,16 @@ class JarvisTui(App[None]):
         self.query_one(Tabs).can_focus = False
         self.query_one(Input).focus()
         self._subscription = self._bus.subscribe(*EVENTS, queue_size=QUEUE_SIZE)
+        self._seed_systems()
         self.run_worker(self._follow(), name="bus")
         self.set_interval(POLL_S, self._poll)
         self.set_interval(1 / self._fps, self._tick)
         self._redraw()
 
     def on_unmount(self):
-        """Closes the bus subscription."""
-        self._subscription.close()
+        """Closes the bus subscription when it is set."""
+        if self._subscription is not None:
+            self._subscription.close()
 
     def write(self, text: str):
         """Records one clause of Jarvis's speech in the transcript."""

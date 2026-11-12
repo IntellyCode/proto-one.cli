@@ -22,7 +22,7 @@ DEPLOYMENT = re.compile(
 
 def test_the_body_names_each_part_from_config():
     body = BodyFacts(CONFIG).body()
-    assert body.startswith("## My body\nI think here, on this computer, at high effort.")
+    assert body.startswith("## My body\nI think here, on this computer, at medium effort.")
     for part in ("Parakeet", "Pocket TTS voice stuart_bell"):
         assert part in body
     for name in ("Claude", "Opus", "Sonnet", "Haiku"):
@@ -48,6 +48,6 @@ def test_core_holds_the_approved_what_i_am_and_names_no_wiki():
     assert "wiki" not in core.lower()
 
 
-@pytest.mark.parametrize("name", ["responder", "worker", "voice"])
+@pytest.mark.parametrize("name", ["responder", "worker"])
 def test_the_voice_prompts_name_no_deployment(name):
     assert DEPLOYMENT.search((CONFIG_DIR / "prompts" / f"{name}.md").read_text()) is None

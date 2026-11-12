@@ -7,10 +7,11 @@ class ReloadState(BaseModel):
     """The live state a reload carries into the next process.
 
     `conversation_id`, `started_ts` and `last_ts` identify the open conversation, with
-    `conversation_id` None when none is open. `mind` and `voice` are the carried histories of the
-    responder and the voice, `muted` is the microphone gate, `people` holds the voice tracks,
-    temporary guests and people present, `tasks` are the requests of the queued and running
-    tasks with `cores` their numbers, and `typed` is the typed-mode flag.
+    `conversation_id` None when none is open. `mind` and `reflection` are the carried histories
+    of the responder and the reflective self, the latter with its queued thoughts, `muted` is the
+    microphone gate, `people` holds the voice tracks, temporary guests and people present,
+    `tasks` are the requests of the queued and running tasks with `cores` their numbers, and
+    `typed` is the typed-mode flag.
     """
 
     saved_ts: float
@@ -18,7 +19,7 @@ class ReloadState(BaseModel):
     started_ts: float
     last_ts: float
     mind: HandoverState
-    voice: HandoverState
+    reflection: HandoverState
     muted: bool
     people: PeopleState
     tasks: list[TaskRequest]

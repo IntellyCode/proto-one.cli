@@ -15,8 +15,8 @@ CREATE TABLE IF NOT EXISTS turns (
   was_interrupted INTEGER NOT NULL DEFAULT 0, interrupted_at_fraction REAL,
   latency_to_first_audio_ms REAL, stt_mean_confidence REAL,
   end_of_turn_mode TEXT CHECK (end_of_turn_mode IN
-    ('confident','gaze_commit','late_commit','hold_expired','text','proactive','barge_in')),
-  bridge_source TEXT CHECK (bridge_source IN ('haiku_speculative','clip_bank','none')),
+    ('confident','gaze_commit','late_commit','hold_expired','text','proactive','barge_in','repair')),
+  bridge_source TEXT CHECK (bridge_source IN ('clip_bank','none')),
   bridge_text TEXT, task_id TEXT,
   user_valence REAL, user_arousal REAL, affect_conf REAL,
   injected_ids TEXT NOT NULL DEFAULT '[]',
@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS worker_tasks (
   created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
   speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
   injected_ids TEXT NOT NULL DEFAULT '[]',
-  gisted_ts REAL
+  gisted_ts REAL,
+  started_by TEXT NOT NULL DEFAULT 'quick'
 );
 
 CREATE TABLE IF NOT EXISTS sdk_runs (
@@ -262,3 +263,15 @@ CREATE TABLE IF NOT EXISTS personality_versions (
   status TEXT NOT NULL CHECK (status IN ('shadow','active','held','reverted')),
   parent_version TEXT
 );
+
+CREATE TABLE IF NOT EXISTS thoughts (
+  thought_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
+  level TEXT NOT NULL CHECK (level IN ('second','background')),
+  text TEXT NOT NULL, grounds TEXT, as_of_turn_id TEXT NOT NULL,
+  fate TEXT NOT NULL CHECK (fate IN ('queued','voiced','declined','absorbed','expired')),
+  created_ts REAL NOT NULL, fate_ts REAL, voiced_turn_id TEXT,
+  outcome TEXT CHECK (outcome IN ('welcomed','taken_up','waved_off','rejected','unclear')),
+  target TEXT CHECK (target IN ('content','relevance','timing','wording','fidelity','unclear'))
+);
+CREATE INDEX IF NOT EXISTS thoughts_conv_ts ON thoughts(conversation_id, created_ts);

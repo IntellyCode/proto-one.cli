@@ -4,45 +4,49 @@ from jarvis.app import jarvis_app
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     Event,
+    ExchangeRecorded,
     FinalTranscript,
-    Heard,
     PlaybackChanged,
     SpeakerLabelled,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
+    ThoughtPassed,
+    ThoughtResolved,
     TurnRecorded,
     TurnStateChanged,
 )
-from jarvis.voice.line_drafter import LineDrafter, words
 
 RECORDED = (
+    ExchangeRecorded,
     FinalTranscript,
     PlaybackChanged,
     SpeakerLabelled,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
+    ThoughtPassed,
+    ThoughtResolved,
     TurnRecorded,
     TurnStateChanged,
 )
 
 
 class TimelineRecorder:
-    """Records the voice path of a running `JarvisApp` as `(ts, kind, detail)` rows.
+    """Records the speaking path of a running `JarvisApp` as `(ts, kind, detail)` rows.
 
     `install()` swaps `jarvis_app.EventBus` for a bus that notes every speech edge, turn state
-    change, final transcript, speaker label, playback edge and recorded turn, and wraps the
-    line drafter's `draft`, `discard` and `take` to note each call and what `take` returned.
-    `restore()` puts the originals back. `last_ts` is the time of the latest row and
-    `last_commit_ts` the time of the latest user turn.
+    change, final transcript, speaker label, playback edge, recorded turn, generation end
+    (`ExchangeRecorded`) and thought passed or resolved by System 2. `restore()` puts the
+    original bus back. `last_ts` is the time of the latest row and `last_commit_ts` the time of
+    the latest user turn.
     """
 
     def __init__(self):
         self.rows: list[tuple[float, str, str]] = []
         self.last_ts = time.time()
         self.last_commit_ts = 0.0
-        self._originals: tuple = ()
+        self._original_bus: type[EventBus] | None = None
 
     def note(self, kind: str, detail: str, ts: float | None = None):
         """Appends one row stamped `ts`, or with the current time."""
@@ -51,10 +55,9 @@ class TimelineRecorder:
         self.last_ts = stamp
 
     def install(self):
-        """Wraps the event bus and the line drafter."""
+        """Wraps the event bus."""
         recorder = self
-        original_bus = jarvis_app.EventBus
-        draft, discard, take = LineDrafter.draft, LineDrafter.discard, LineDrafter.take
+        self._original_bus = jarvis_app.EventBus
 
         class RecordingBus(EventBus):
             def publish(self, event: Event):
@@ -62,34 +65,11 @@ class TimelineRecorder:
                     recorder.record(event)
                 super().publish(event)
 
-        def noted_draft(drafter: LineDrafter, heard: Heard, said: list[str]):
-            recorder.note("draft_start", repr(words(heard)))
-            draft(drafter, heard, said)
-
-        def noted_discard(drafter: LineDrafter):
-            if drafter._draft is not None:
-                recorder.note("draft_discard", repr(drafter._source))
-            discard(drafter)
-
-        async def noted_take(drafter: LineDrafter, heard: Heard):
-            source = drafter._source
-            reply = await take(drafter, heard)
-            recorder.note("draft_played" if reply is not None else "draft_dropped", repr(source))
-            return reply
-
         jarvis_app.EventBus = RecordingBus
-        LineDrafter.draft, LineDrafter.discard, LineDrafter.take = (
-            noted_draft,
-            noted_discard,
-            noted_take,
-        )
-        self._originals = (original_bus, draft, discard, take)
 
     def restore(self):
-        """Puts the original bus and drafter methods back."""
-        jarvis_app.EventBus, LineDrafter.draft, LineDrafter.discard, LineDrafter.take = (
-            self._originals
-        )
+        """Puts the original bus back."""
+        jarvis_app.EventBus = self._original_bus
 
     def record(self, event: Event):
         """Appends the row of one bus event."""
@@ -111,6 +91,13 @@ class TimelineRecorder:
                 self.note("speaker_labelled", detail, event.ts)
             case PlaybackChanged():
                 self.note("playback", "playing" if event.playing else "idle", event.ts)
+            case ExchangeRecorded():
+                self.note("generation_end", f"{event.turn_id} {len(event.lines)} lines", event.ts)
+            case ThoughtPassed():
+                thought = event.thought
+                self.note("thought_passed", f"{thought.thought_id} {thought.level}", event.ts)
+            case ThoughtResolved():
+                self.note("thought_resolved", f"{event.thought_id} {event.fate}", event.ts)
             case TurnRecorded():
                 record = event.record
                 if record.speaker == "user":

@@ -15,6 +15,7 @@ from jarvis.contracts import (
     Heard,
     HeardRun,
     HumanState,
+    Injection,
     Lane,
     PauseRecord,
     Person,
@@ -24,7 +25,7 @@ from jarvis.contracts import (
     SpeechProposal,
     SpokenClause,
     SpokenResult,
-    ThinkingParagraph,
+    Thought,
     Token,
     TurnRecord,
     Word,
@@ -242,7 +243,7 @@ class FakeSpeechOutput:
         if stop.is_set():
             return self._result(
                 utterance_id,
-                cut.spoken_prefix if cut else "",
+                cut.spoken_prefix if cut else " ".join(texts),
                 first_audio[0] if first_audio else None,
                 True,
                 cut,
@@ -322,120 +323,154 @@ class FakeFaceSource:
 
 
 class EchoVoice:
-    """Voice with no opening line that words each answer unit as its own text."""
+    """Voice that speaks each answer unit as its own text and tags it `understatement`."""
 
-    connection_trouble = False
+    def __init__(self):
+        self.last_humour_types: list[str] = []
 
-    async def opening(self, heard: Heard) -> str:
-        """Returns an empty opening line."""
-        return ""
+    async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]:
+        """Yields one clause per answer unit."""
+        self.last_humour_types = []
+        async for unit in units:
+            self.last_humour_types.append("understatement")
+            yield SpokenClause(text=unit.text, lane="answer")
 
-    def draft(self, heard: Heard):
-        """Drafts nothing."""
 
-    def discard_draft(self):
-        """Discards nothing."""
+class FakeVoice(EchoVoice):
+    """Voice that speaks each answer unit as `worded`."""
 
-    async def speak(
-        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[AnswerUnit]
-    ) -> AsyncIterator[SpokenClause]:
-        """Yields the opening line then one clause per answer unit."""
-        if opener:
-            yield SpokenClause(text=opener, lane="bridge", opener=True)
-        async for event in mind_events:
-            if isinstance(event, AnswerUnit):
-                yield SpokenClause(text=event.text, lane="answer")
+    def __init__(self, worded: str):
+        super().__init__()
+        self.worded = worded
+
+    async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]:
+        """Yields `worded` once per answer unit."""
+        self.last_humour_types = []
+        async for _ in units:
+            self.last_humour_types.append("understatement")
+            yield SpokenClause(text=self.worded, lane="answer")
+
+
+class FakeResponder:
+    """Responder that streams `reply` after `delay_s` virtual seconds.
+
+    `interrupt` ends the stream; `more` units follow `reply`. With `wait_for_steer`, the stream
+    holds after them until `steer` is called and then yields each of `steered`.
+    """
+
+    def __init__(self, clock: VirtualClock, reply: str):
+        self._clock = clock
+        self.reply = reply
+        self.delay_s = 0.0
+        self.calls: list[TurnRecord] = []
+        self.anticipated: list[Heard] = []
+        self.withdrawn = 0
+        self.error: Exception | None = None
+        self.injected: list[Injection] = []
+        self.conversations: list[str] = []
+        self.heard_texts: list[str] = []
+        self.steered_with: list[Injection] = []
+        self.steer_gate: asyncio.Event | None = None
+        self.inject_reply = reply
+        self.more: list[str] = []
+        self.wait_for_steer = False
+        self.steered: list[str] = []
+        self.interrupts = 0
+        self.generating = False
+        self.last_injected_ids = ["M-1"]
+        self.voice = EchoVoice()
+        self._interrupted = asyncio.Event()
+        self._steer = asyncio.Event()
+
+    def anticipate(self, heard: Heard):
+        """Records the heard words."""
+        self.anticipated.append(heard)
+
+    def withdraw(self):
+        """Counts the call."""
+        self.withdrawn += 1
 
     def connection_line(self) -> str:
         """Returns the connection-trouble line."""
         return "The connection dropped."
 
-
-class FakeResponder:
-    """Responder that streams `reply` after `delay_s` virtual seconds; interrupt ends the stream."""
-
-    def __init__(self, clock: VirtualClock, reply: str):
-        self._clock = clock
-        self.reply = reply
-        self.thinking = ""
-        self.delay_s = 0.0
-        self.calls: list[TurnRecord] = []
-        self.prepared: list[tuple[str, str]] = []
-        self.error: Exception | None = None
-        self.delivered: list[SpeechProposal] = []
-        self.interrupts = 0
-        self.last_injected_ids = ["M-1"]
-        self.last_humour_types = ["understatement"]
-        self.voice = EchoVoice()
-        self._interrupted = asyncio.Event()
-
-    def prepare(self, conversation_id: str, text: str):
-        """Records the call."""
-        self.prepared.append((conversation_id, text))
-
-    async def mind(
-        self, turn: TurnRecord
-    ) -> AsyncIterator[AnswerUnit | ThinkingParagraph]:
-        """Records the call and streams `reply` as one answer unit."""
+    async def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
+        """Records the call and streams `reply` as one answer unit, then the steered answer."""
         self.calls.append(turn)
-        if self.delay_s:
-            await first(self._clock.sleep(self.delay_s), self._interrupted.wait())
-        if not self._interrupted.is_set() and self.thinking:
-            yield ThinkingParagraph(text=self.thinking)
-        if not self._interrupted.is_set() and self.reply:
-            yield AnswerUnit(text=self.reply)
-        if self.error is not None:
-            raise self.error
+        async for unit in self._stream(self.reply):
+            yield unit
 
-    async def deliver(self, proposal: SpeechProposal) -> AsyncIterator[str]:
-        """Records the proposal and streams its instruction as the phrasing."""
-        self.delivered.append(proposal)
-        async for chunk in self._stream(f"Phrased: {proposal.instruction}"):
-            yield chunk
+    async def inject(
+        self, injection: Injection, conversation_id: str
+    ) -> AsyncIterator[AnswerUnit]:
+        """Records the injection and its conversation, and streams `inject_reply`."""
+        self.injected.append(injection)
+        self.conversations.append(conversation_id)
+        async for unit in self._stream(self.inject_reply):
+            yield unit
+
+    def heard(self, text: str):
+        """Records the words the room heard of a cut query."""
+        self.heard_texts.append(text)
+
+    async def steer(self, injection: Injection) -> bool:
+        """Records the injection and lets the held stream go on with the steered answer.
+
+        A `steer_gate` holds the call open until the test sets it.
+        """
+        self.steered_with.append(injection)
+        if self.steer_gate is not None:
+            await self.steer_gate.wait()
+        self._steer.set()
+        return True
 
     async def interrupt(self):
         """Ends the running stream."""
         self.interrupts += 1
         self._interrupted.set()
 
-    async def _stream(self, text: str) -> AsyncIterator[str]:
+    async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:
         interrupted = self._interrupted = asyncio.Event()
-        if self.delay_s:
-            await first(self._clock.sleep(self.delay_s), interrupted.wait())
-        if not interrupted.is_set():
-            yield text
+        self._steer = asyncio.Event()
+        self.generating = True
+        try:
+            if self.delay_s:
+                await first(self._clock.sleep(self.delay_s), interrupted.wait())
+            if not interrupted.is_set() and reply:
+                yield AnswerUnit(text=reply)
+                for text in self.more:
+                    yield AnswerUnit(text=text)
+            if self.wait_for_steer and not interrupted.is_set():
+                await first(self._steer.wait(), interrupted.wait())
+                for text in self.steered:
+                    if not interrupted.is_set():
+                        yield AnswerUnit(text=text)
+            if self.error is not None:
+                raise self.error
+        finally:
+            self.generating = False
 
 
-class FakeVoice:
-    """Voice that yields its opening line and words each answer unit as `worded`."""
+class FakeThoughts:
+    """Thought port over the thoughts a test queues."""
 
-    connection_trouble = False
+    def __init__(self):
+        self.queued: dict[str, Thought] = {}
 
-    def __init__(self, worded: str, opening: str = ""):
-        self.worded = worded
-        self.opening_text = opening
-        self.calls: list[tuple[str | None, str]] = []
-        self.opened: list[str] = []
+    def take(self, conversation_id: str) -> list[Thought]:
+        """Returns and removes every queued thought."""
+        taken = list(self.queued.values())
+        self.queued.clear()
+        return taken
 
-    async def opening(self, heard: Heard) -> str:
-        """Records the heard words and returns the configured opening line."""
-        self.opened.append(spoken(heard))
-        return self.opening_text
+    def put_back(self, thoughts: list[Thought]):
+        """Returns `thoughts` to the front of the queue, oldest first."""
+        returned = {thought.thought_id: thought for thought in thoughts}
+        self.queued = returned | self.queued
 
-    async def speak(
-        self, opener: str | None, heard: Heard, mind_events: AsyncIterator[AnswerUnit]
-    ) -> AsyncIterator[SpokenClause]:
-        """Records the opener and the heard words and yields the opening line then the answer."""
-        self.calls.append((opener, spoken(heard)))
-        if opener:
-            yield SpokenClause(text=opener, lane="bridge", opener=True)
-        async for event in mind_events:
-            if isinstance(event, AnswerUnit):
-                yield SpokenClause(text=self.worded, lane="answer")
-
-    def connection_line(self) -> str:
-        """Returns the connection-trouble line."""
-        return "The connection dropped."
+    def take_second(self, thought_id: str) -> Thought | None:
+        """Returns and removes the queued thought `thought_id`."""
+        return self.queued.pop(thought_id, None)
 
 
 class FakeSmartTurn:
@@ -572,11 +607,27 @@ def proposal(source: str, priority: int, now: float, ref: str = "K-1") -> Speech
         source=source,
         source_ref=ref,
         priority=priority,
-        instruction="Mention the new page." if source == "heartbeat" else None,
-        text="The answer is ready." if source == "worker" else None,
+        injection=Injection(
+            kind="heartbeat" if source == "heartbeat" else "task",
+            lines=["[Context]: Mention the new page." if source == "heartbeat" else "[Task]: Done"],
+            source_ref=ref,
+        ),
         evidence_ids=[],
         created_ts=now,
         expires_ts=now + 600,
+    )
+
+
+def thought(thought_id: str = "R-1", text: str = "The paper is from 2019.") -> Thought:
+    return Thought(
+        thought_id=thought_id,
+        conversation_id="C-1",
+        level="second",
+        text=text,
+        grounds="the wiki page",
+        as_of_turn_id="T-1",
+        fate="queued",
+        created_ts=0.0,
     )
 
 

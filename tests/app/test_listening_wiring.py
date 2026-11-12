@@ -156,7 +156,6 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
 ):
     recording_devices(rig, monkeypatch)
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "voice", False).run())
@@ -184,7 +183,6 @@ async def test_text_mode_builds_no_gate_and_no_mute_tool(
 ):
     recording_devices(rig, monkeypatch)
     rig.gateway.script("responder", [])
-    rig.gateway.script("voice")
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text", False).run())

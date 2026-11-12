@@ -12,8 +12,9 @@ from jarvis.sdk.wiki_confinement_hook import WikiConfinementHook
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
+REFLECT_ROLE: Role = "reflect"
 WORKER_ROLE: Role = "worker"
-LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE, "voice")
+LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 
 
 class ClientFactory:
@@ -24,19 +25,22 @@ class ClientFactory:
     `ClaudeConfig.roles`, an `env` that disables CLAUDE.md files and attachments, and a 16 MiB
     `max_buffer_size`, the largest JSON message the SDK reads from the CLI's stdout.
     `strict_mcp_config=True` and `ENABLE_CLAUDEAI_MCP_SERVERS="false"` restrict each session's MCP
-    servers to the in-process `jarvis` server given as `mcp`. The mind role, `responder`, thinks
-    with display `summarized` whenever its thinking is on, so its thinking streams as text.
+    servers to the in-process `jarvis` server given as `mcp`. Thinking, when on, leaves `display`
+    unset for every role. The `reflect` role opens with the built-in read tools in `tools`, the
+    MCP server of its own tools in `mcp`, and the `confine` and `tool_cap` hooks like any
+    other role.
 
     With `ClaudeConfig.permissions == "auto"`, the `worker` role opens with
     `setting_sources=["project"]`, `permission_mode="auto"`, an empty `disallowed_tools` and the
     four mutating built-ins added to `tools`, and an `env` without `CLAUDE_CODE_DISABLE_CLAUDE_MDS`
     so the project's CLAUDE.md files load; every other role keeps the options above.
 
-    The `env` of the live roles (`LIVE_ROLES`: the mind and the voice) carries `API_TIMEOUT_MS`
-    and `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to `ClaudeConfig.request_timeout_s` in
-    milliseconds and `CLAUDE_CODE_MAX_RETRIES` set to `ClaudeConfig.request_retries`; the CLI
-    ends a request to an unreachable API with an error result once the timeouts elapse. Every
-    other role runs with the CLI's defaults for these three variables.
+    The `env` of the live role (`LIVE_ROLES`: the mind, the speaking path) carries
+    `API_TIMEOUT_MS` and `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to
+    `ClaudeConfig.request_timeout_s` in milliseconds and `CLAUDE_CODE_MAX_RETRIES` set to
+    `ClaudeConfig.request_retries`; the CLI ends a request to an unreachable API with an error
+    result once the timeouts elapse. Every other role, the reflective self
+    and the workers included, runs with the CLI's defaults for these three variables.
 
     Every session holds its transcript and prompt history in the memory of its CLI process only:
     the CLI runs with `--no-session-persistence`, the flag the TypeScript SDK sends for
@@ -53,7 +57,6 @@ class ClientFactory:
         *,
         system_prompt: Path,
         cwd: Path,
-        max_turns: int,
         tools: Sequence[str] = (),
         mcp: McpSdkServerConfig | None = None,
         mcp_tools: Sequence[str] = (),
@@ -72,7 +75,6 @@ class ClientFactory:
             effort: The effort level, fixed for the client's lifetime.
             system_prompt: The absolute path of the file holding the system prompt.
             cwd: The absolute working directory of the CLI process.
-            max_turns: The turn cap of one query.
             tools: The built-in tools placed in context and allowed.
             mcp: The in-process MCP server registered as `jarvis`.
             mcp_tools: The tool names of `mcp`, allowed as `mcp__jarvis__<name>`.
@@ -135,11 +137,6 @@ class ClientFactory:
                 }
 
             hooks["UserPromptSubmit"] = [HookMatcher(hooks=[submit_context])]
-        thinking_config: dict[str, Any] | None = None
-        if thinking is not None:
-            thinking_config = {"type": thinking}
-            if role == MIND_ROLE and thinking == "adaptive":
-                thinking_config["display"] = "summarized"
         return ClaudeAgentOptions(
             model=self._config.roles[role],
             effort=effort,
@@ -155,9 +152,8 @@ class ClientFactory:
             env=env,
             extra_args={"no-session-persistence": None},
             hooks=hooks or None,
-            max_turns=max_turns,
             max_budget_usd=max_budget_usd,
             include_partial_messages=partial,
-            thinking=thinking_config,
+            thinking=None if thinking is None else {"type": thinking},
             max_buffer_size=MAX_BUFFER_SIZE,
         )

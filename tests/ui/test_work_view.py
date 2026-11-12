@@ -13,7 +13,7 @@ from tests.ui.test_brain_reducer import turn, worker
 REDUCER = BrainReducer(show_partials=True)
 
 
-def test_agent_rows_list_the_mind_the_voice_the_tasks_and_every_role():
+def test_agent_rows_list_the_mind_the_reflection_the_tasks_and_every_role():
     state = BrainState()
     run = SDK_RUN_RECORD.model_copy(update={"role": "responder", "model": "claude-haiku"})
     for event in [
@@ -24,7 +24,7 @@ def test_agent_rows_list_the_mind_the_voice_the_tasks_and_every_role():
         REDUCER.apply(state, event, 5.0)
     rows = agent_rows(state)
     assert rows[0][:3] == ("mind", "claude-haiku", "composing")
-    assert rows[0][4].endswith("done · $0.420") and rows[1][:3] == ("voice", "—", "thinking")
+    assert rows[0][4].endswith("done · $0.420") and rows[1][:3] == ("reflection", "—", "ready")
     assert rows[2][0] == "Core 1" and rows[2][2] == "running"
     roles = [row[0] for row in rows[3:]]
     assert roles == ["heartbeat", "sleep", "light sleep · lexicon", "lessons", "character",

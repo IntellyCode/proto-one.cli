@@ -49,6 +49,7 @@ async def mark(
         store.embedder,
         None,
         lambda: "J-1",
+        on_action=lambda name, args, result: None,
     )
     remember = next(definition for definition in tools.tools if definition.name == "remember")
     await remember.handler({"about": about} if hint is None else {"about": about, "hint": hint})

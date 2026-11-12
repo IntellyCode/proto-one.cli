@@ -63,7 +63,6 @@ class TaskWorker:
             record.task_id,
             system_prompt=context.system_prompt_path,
             cwd=self._wiki_dir,
-            max_turns=self._config.max_turns[effort],
             tools=self._tools,
             confine=[self._wiki_dir],
             tool_cap=self._config.tool_cap[effort],

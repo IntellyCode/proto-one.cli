@@ -1,6 +1,7 @@
+import asyncio
 import base64
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import cv2
@@ -179,7 +180,12 @@ class JarvisTools:
     returns recent camera frames as JPEG images. `conversation` returns the conversation id and
     turn id of the turn being answered, `frames(n)` returns up to `n` recent frames as
     `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
-    responder session.
+    responder session. `start_task` starts tasks with `started_by="quick"` and `task_status` lists
+    the tasks System 1 started.
+
+    Every call waits for `hold`, the commit of a reply started at a pause: it runs once `hold`
+    resolves true and stays undone when it resolves false. Each call that runs reports
+    `on_action(name, args, result)` with the text of its result.
     """
 
     def __init__(
@@ -193,9 +199,12 @@ class JarvisTools:
         embedder: Embedder,
         lexicon: Lexicon | None,
         job_id: Callable[[], str],
+        on_action: Callable[[str, dict[str, Any], str], None],
         listening: ListeningPort | None = None,
         people: PeoplePort | None = None,
     ):
+        self._on_action = on_action
+        self.hold: asyncio.Future[bool] | None = None
         self._people = people
         self._tasks = tasks
         self._context = context
@@ -216,7 +225,7 @@ class JarvisTools:
             )(self._start_task),
             tool(
                 "task_status",
-                "Lists the queued and running worker tasks.",
+                "Lists the queued and running worker tasks you started.",
                 TASK_STATUS_SCHEMA,
                 READ_ONLY,
             )(self._task_status),
@@ -291,6 +300,22 @@ class JarvisTools:
                     READ_ONLY,
                 )(self._look)
             )
+        for definition in self.tools:
+            definition.handler = self._run(definition.name, definition.handler)
+
+    def _run(
+        self, name: str, handler: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+    ) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
+        """Returns `handler` run once `hold` resolves true and reported through `on_action`."""
+
+        async def run(args: dict[str, Any]) -> dict[str, Any]:
+            if self.hold is not None and not await asyncio.shield(self.hold):
+                return _text("The person went on speaking; this call stays undone.")
+            result = await handler(args)
+            self._on_action(name, args, _result_text(result))
+            return result
+
+        return run
 
     @property
     def names(self) -> list[str]:
@@ -311,13 +336,15 @@ class JarvisTools:
             kind=args["kind"],
             effort=args["effort"],
             created_ts=time.time(),
+            started_by="quick",
         )
         record = await self._tasks.submit(request)
         if record.status == "failed":
             return _text(f"You could not start this research ({record.task_id}): {record.error}.")
         return _text(
             f"You are now researching this in the background ({record.task_id}, {record.status}, "
-            f"effort {record.effort}); you will come back with what you find."
+            f"effort {record.effort}); you will come back with what you find. The person heard "
+            "your announcement, so add only what is left of what they asked and finish."
         )
 
     async def _task_status(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -411,6 +438,10 @@ class JarvisTools:
 
 def _text(text: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": text}]}
+
+
+def _result_text(result: dict[str, Any]) -> str:
+    return "\n".join(part["text"] for part in result["content"] if part["type"] == "text")
 
 
 def _jpeg(rgb: np.ndarray) -> str:

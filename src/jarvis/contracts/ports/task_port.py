@@ -15,6 +15,10 @@ class TaskPort(Protocol):
         """Returns the records of queued and running tasks."""
         ...
 
+    def all(self) -> list[WorkerTaskRecord]:
+        """Returns the records of every task accepted this run, queued, running and ended."""
+        ...
+
     async def cancel(self, task_id: str) -> bool:
         """Cancels the task and returns whether it was still active."""
         ...

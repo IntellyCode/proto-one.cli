@@ -1,4 +1,4 @@
-from jarvis.contracts import MemoryOp, Person
+from jarvis.contracts import MemoryOp, Person, Thought
 from jarvis.lessons.capture_pass import CapturePass
 from tests.fakes.owner import owner
 from tests.lessons.samples import capture, observation
@@ -16,6 +16,22 @@ def rule_op(text: str) -> MemoryOp:
         importance=0.8,
         confidence=0.8,
         scope=None,
+    )
+
+
+def thought(thought_id: str, conversation_id: str, **fields) -> Thought:
+    return Thought(
+        **{
+            "thought_id": thought_id,
+            "conversation_id": conversation_id,
+            "level": "second",
+            "text": "The paper is from 2019.",
+            "grounds": None,
+            "as_of_turn_id": "T-1",
+            "fate": "queued",
+            "created_ts": 1_000.0,
+            **fields,
+        }
     )
 
 
@@ -42,6 +58,7 @@ async def test_prompt_lists_rules_and_transcript_with_injected_rule_ids(
         "Active rules:\n"
         f"[{rule_id}] candidate preference, about style, scope voice: "
         "End the answer when its content is done.\n\n"
+        "Thoughts System 2 passed:\nnone\n\n"
         "Notes Denis asked Jarvis to keep:\nnone\n\n"
         "Transcript:\n"
         "[Said aloud]: [T-1] Two urns. So, in short, two.\n"
@@ -50,6 +67,38 @@ async def test_prompt_lists_rules_and_transcript_with_injected_rule_ids(
     )
     assert result.observations[0].quote == "You're doing it again."
     assert run.cost_usd == 0.02
+
+
+async def test_prompt_lists_thoughts_with_their_fate_and_marks_the_turns_that_held_them(
+    gateway, store, config
+):
+    await seed(
+        store,
+        [
+            turn("T-1", "C-1", 1_000.0, "The paper is from 2019.", speaker="assistant",
+                 injected_ids=["R-1", "M-other"]),
+            turn("T-2", "C-1", 1_010.0, "Why mention that?", speaker="user"),
+            turn("T-3", "C-1", 1_020.0, "It came up earlier.", speaker="assistant"),
+        ],
+    )
+    await store.thoughts.add(thought("R-1", "C-1", grounds="the wiki page dates it 2019"))
+    await store.thoughts.add(thought("R-2", "C-1", level="background", grounds=None))
+    await store.thoughts.set_fate("R-1", "voiced", 1_001.0, "T-1")
+    gateway.script("lessons", reply(capture()))
+    await CapturePass(gateway, store, owner(), config).run("C-1", [])
+    [prompt] = gateway.sessions[0].prompts
+    assert (
+        "Thoughts System 2 passed:\n"
+        "[R-1] second, voiced in turn T-1: The paper is from 2019. "
+        "(grounds: the wiki page dates it 2019)\n"
+        "[R-2] background, queued: The paper is from 2019.\n\n"
+    ) in prompt
+    assert prompt.endswith(
+        "[Said aloud]: [T-1] The paper is from 2019.\n"
+        "    thoughts in context: R-1\n"
+        "[Person: Denis]: [T-2] Why mention that?\n"
+        "[Said aloud]: [T-3] It came up earlier."
+    )
 
 
 async def test_transcript_holds_the_owners_turns_and_the_replies_to_the_owner(
@@ -91,7 +140,6 @@ async def test_options_match_the_lessons_role(gateway, store, config):
             "job_id": "C-1",
             "system_prompt": system_prompt,
             "cwd": (config.paths.data_dir / "run" / "lessons").resolve(),
-            "max_turns": 1,
             "max_budget_usd": config.lessons.capture_budget_usd,
         }
     ]

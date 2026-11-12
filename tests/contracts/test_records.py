@@ -4,9 +4,12 @@ import pytest
 from pydantic import ValidationError
 
 from jarvis.contracts import (
+    HandoverState,
     HeartbeatRecord,
+    Injection,
     Memory,
     PauseRecord,
+    Thought,
     Trait,
     TurnRecord,
     TurnView,
@@ -14,14 +17,34 @@ from jarvis.contracts import (
 )
 from tests.contracts.samples import (
     HEARTBEAT_RECORD_V2,
+    INJECTION,
     MEMORY,
     PAUSE_RECORD_V2,
     RECORDS,
+    THOUGHT,
     TRAIT,
     TURN_RECORD,
     TURN_RECORD_V2,
     WORKER_TASK_RECORD_V2,
 )
+
+
+def test_thought_rejects_an_unknown_level_or_fate():
+    data = THOUGHT.model_dump()
+    with pytest.raises(ValidationError):
+        Thought.model_validate(data | {"level": "loud"})
+    with pytest.raises(ValidationError):
+        Thought.model_validate(data | {"fate": "forgotten"})
+
+
+def test_injection_rejects_an_unknown_kind():
+    with pytest.raises(ValidationError):
+        Injection.model_validate(INJECTION.model_dump() | {"kind": "rumour"})
+
+
+def test_handover_state_room_defaults_to_empty():
+    state = HandoverState(summary=None, lines=[], pending=[])
+    assert state.room == []
 
 
 @pytest.mark.parametrize("record", RECORDS, ids=lambda r: type(r).__name__)

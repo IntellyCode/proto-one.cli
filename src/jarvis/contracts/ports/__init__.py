@@ -1,3 +1,4 @@
+from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.ports.face_source_port import FaceSourcePort
 from jarvis.contracts.ports.listening_port import ListeningPort
 from jarvis.contracts.ports.people_port import PeoplePort
@@ -7,12 +8,12 @@ from jarvis.contracts.ports.speaker_embedder_port import SpeakerEmbedderPort
 from jarvis.contracts.ports.speech_input_port import SpeechInputPort
 from jarvis.contracts.ports.speech_output_port import SpeechOutputPort
 from jarvis.contracts.ports.task_port import TaskPort
-from jarvis.contracts.ports.voice_port import MindEvent, VoicePort
+from jarvis.contracts.ports.thought_port import ThoughtPort
 
 __all__ = [
+    "ClauseSpeakerPort",
     "FaceSourcePort",
     "ListeningPort",
-    "MindEvent",
     "PeoplePort",
     "ProposalPort",
     "ResponderPort",
@@ -20,5 +21,5 @@ __all__ = [
     "SpeechInputPort",
     "SpeechOutputPort",
     "TaskPort",
-    "VoicePort",
+    "ThoughtPort",
 ]

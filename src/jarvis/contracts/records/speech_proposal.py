@@ -1,14 +1,15 @@
-from typing import Literal, Self
+from typing import Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel
 
 from jarvis.contracts.literals import ProposalSource
+from jarvis.contracts.records.injection import Injection
 
 
 class SpeechProposal(BaseModel):
     """A request to speak unprompted, decided by the proposal gate.
 
-    Exactly one of `instruction` (phrased by the responder) and `text` (spoken verbatim) is set.
+    `injection` holds the signal lines System 1 receives when the proposal is accepted.
     `source_ref` is the task id or heartbeat tick id and keys the delivery ledger.
     """
 
@@ -16,14 +17,7 @@ class SpeechProposal(BaseModel):
     source: ProposalSource
     source_ref: str
     priority: Literal[1, 2, 3]
-    instruction: str | None
-    text: str | None
+    injection: Injection
     evidence_ids: list[str]
     created_ts: float
     expires_ts: float
-
-    @model_validator(mode="after")
-    def _one_of_instruction_or_text(self) -> Self:
-        if (self.instruction is None) == (self.text is None):
-            raise ValueError("exactly one of instruction and text is set")
-        return self
