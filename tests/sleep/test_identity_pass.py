@@ -4,15 +4,15 @@ import numpy as np
 import pytest
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Person
+from jarvis.contracts import Person, SpeakerCorrection
 from jarvis.memory.database import Database
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.person_store import OWNER, PersonStore
-from jarvis.memory.speaker_correction_store import SpeakerCorrection, SpeakerCorrectionStore
+from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import VoiceGallery
-from jarvis.sleep.identity_pass import IdentityPass
+from jarvis.sleep.identity_pass import IdentityPass, _equal_error
 from tests.db_template import preopened
 from tests.people.voices import DENIS, VARGA, OTHER, STRANGER, voice
 
@@ -129,3 +129,53 @@ async def test_a_lead_of_a_misattribution_widens_the_tie_margin(
     lead = scores[OWNER] - scores["PN-L"]
     assert lead > prior
     assert bands.tie_margin == pytest.approx((lead + 20 * prior) / 21)
+
+
+async def test_each_person_with_five_embeddings_gets_an_unshrunk_band(
+    gallery: VoiceGallery, database: Database, base_config
+):
+    bands = IdentityPass(
+        SpeakerCorrectionStore(database), gallery, base_config.people
+    ).person_bands()
+    assert set(bands) == {OWNER, "PN-L"}
+    assert all(-1.0 <= value <= 1.0 for value in bands.values())
+    embeddings = gallery.embeddings(OWNER)
+    total = np.sum(embeddings, axis=0)
+    same = [float(e @ (total - e) / np.linalg.norm(total - e)) for e in embeddings]
+    different = [gallery.scores(e)[OWNER] for e in gallery.embeddings("PN-L")]
+    assert bands[OWNER] == pytest.approx(_equal_error(same, different, base_config.people.t_lo))
+
+
+async def test_a_person_with_four_embeddings_gets_no_band(
+    database: Database, base_config
+):
+    persons = PersonStore(database)
+    await persons.seed_owner()
+    await persons.add(
+        Person(person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0, last_spoken_ts=None)
+    )
+    gallery = VoiceGallery(VoiceProfileStore(database), KvStore(database), base_config.people)
+    await gallery.enrol(
+        OWNER, [voice(DENIS, c, towards=OTHER) for c in (0.85, 0.9, 0.95, 1.0)]
+    )
+    await gallery.enrol(
+        "PN-L", [voice(VARGA, c, towards=OTHER) for c in (0.86, 0.89, 0.91, 0.94, 0.97)]
+    )
+    bands = IdentityPass(
+        SpeakerCorrectionStore(database), gallery, base_config.people
+    ).person_bands()
+    assert OWNER not in bands
+    assert "PN-L" in bands
+
+
+async def test_run_stores_the_per_person_bands(
+    gallery: VoiceGallery,
+    corrections: SpeakerCorrectionStore,
+    database: Database,
+    base_config,
+):
+    bands = await IdentityPass(corrections, gallery, base_config.people).run()
+    assert set(bands.per_person) == {OWNER, "PN-L"}
+    reloaded = VoiceGallery(VoiceProfileStore(database), KvStore(database), base_config.people)
+    await reloaded.load()
+    assert reloaded.bands.per_person == bands.per_person

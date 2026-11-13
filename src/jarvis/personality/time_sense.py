@@ -34,7 +34,7 @@ class TimeSense:
         heartbeats: HeartbeatLog,
         timezone: str | None,
         owner: OwnerName,
-    ):
+    ) -> None:
         self._turns = turns
         self._conversations = conversations
         self._heartbeats = heartbeats

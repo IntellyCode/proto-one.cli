@@ -73,10 +73,10 @@ class VoiceRun:
 class InstantEngine:
     """Synthesises one chunk per clause with no delay and records the texts it receives."""
 
-    def __init__(self, _voice: str, _frames_after_eos: int | None):
+    def __init__(self, _voice: str, _frames_after_eos: int | None) -> None:
         self.texts: list[str] = []
 
-    def load(self):
+    def load(self) -> None:
         """Records the load call."""
 
     def synthesize(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
@@ -88,11 +88,11 @@ class InstantEngine:
 class RecordingPlayer:
     """Records the first audio block it receives and reports every clause played."""
 
-    def __init__(self, _device: int | str | None, _blocksize: int):
+    def __init__(self, _device: int | str | None, _blocksize: int) -> None:
         self.first_ts: float | None = None
         self._clauses: set[str] = set()
 
-    def enqueue(self, _lane, clause_id: str, samples: np.ndarray, final: bool):
+    def enqueue(self, _lane: str, clause_id: str, samples: np.ndarray, final: bool) -> None:
         """Records the first audio block and the clause id."""
         if not final and self.first_ts is None:
             self.first_ts = time.perf_counter()
@@ -106,15 +106,15 @@ class RecordingPlayer:
         """Returns False."""
         return False
 
-    def stop(self):
+    def stop(self) -> None:
         """Returns None."""
         return None
 
-    def close(self):
+    def close(self) -> None:
         """Releases nothing."""
 
 
-def main():
+def main() -> None:
     """Measures both speech stages and prints the machine, the inputs and the table."""
     config = _load_config()
     audio, source, synthetic = _stt_input(_project_root() / "data" / "pause_audio")
@@ -241,7 +241,7 @@ def _stream_utterance(
     )
 
 
-def _drain(partials: queue.SimpleQueue[tuple[float, str]]):
+def _drain(partials: queue.SimpleQueue[tuple[float, str]]) -> None:
     while True:
         try:
             partials.get_nowait()
@@ -313,7 +313,7 @@ async def _measure_voice_path(config: JarvisConfig) -> list[VoiceRun]:
 
 def _print_table(
     stt: list[SttRun], tts: list[TtsRun], voice: list[VoiceRun], machine: str, synthetic: bool
-):
+) -> None:
     rows = [
         (
             "STT: first sample -> first partial",

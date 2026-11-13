@@ -48,7 +48,7 @@ async def test_consistent_pairs_become_appraisals_and_scores(
     assert len(outcomes) == 4
     btl = json.loads(await store.kv.get("character.btl"))
     by_text = {label: btl["items"][item] for item, label in btl["labels"].items()}
-    assert by_text[TEXTS[0][:120]] > by_text[TEXTS[1][:120]]
+    assert by_text[TEXTS[0]] > by_text[TEXTS[1]]
 
 
 def test_the_duel_prompt_names_every_allowed_value_of_each_appraisal_field(prompts):
@@ -108,6 +108,24 @@ async def test_flagged_items_and_stances_citing_one_stay_out_of_the_duel(
     assert injection not in prompt
     assert "A stance that cites the flagged page." not in prompt
     assert all(text in prompt for text in TEXTS)
+
+
+LONG = (
+    "A long stance holds one assumption, states what it separates, names the paper it comes "
+    "from and closes on the tension it leaves for the next round of reading."
+)
+
+
+async def test_duel_labels_hold_the_whole_text(store, gateway, prompts, core, config, clock):
+    await add_items(store, [LONG, "A short stance."])
+    taste = duel(store, gateway, prompts, core, config, clock, 1)
+    gateway.script("personality", reply({"choices": {}}))
+    await taste.run()
+    layout = gateway.sessions[0].prompts[0]
+    gateway.script("personality", reply({"choices": duel_choices(layout, lambda a, b: LONG)}))
+    await taste.run()
+    [outcome] = json.loads(await store.kv.get("character.duel_outcomes"))
+    assert (outcome["winner_label"], outcome["loser_label"]) == (LONG, "A short stance.")
 
 
 async def test_fewer_than_two_items_skip_the_duel(store, gateway, prompts, core, config, clock):

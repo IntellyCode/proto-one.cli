@@ -1,7 +1,7 @@
 import json
+import sqlite3
 
-from pydantic import BaseModel
-
+from jarvis.contracts import SpeakerCorrection
 from jarvis.memory.database import Database
 from jarvis.memory.read_back import verify
 
@@ -19,27 +19,6 @@ CORRECTION_COLUMNS = (
 )
 
 
-class SpeakerCorrection(BaseModel):
-    """A person's correction of who spoke one speech segment.
-
-    `start_ts` and `end_ts` are the segment's wall-clock span, `attributed_id` the person the
-    label named (None for a temporary guest) and `corrected_id` the person who spoke. `score` is
-    the label's score, None for the `assumed` band, and `embedding` the segment's unit speaker
-    embedding. `applied_ts` is when `IdentityPass` moved the segment, None until then.
-    """
-
-    segment_id: str
-    start_ts: float
-    end_ts: float
-    attributed_id: str | None
-    corrected_id: str
-    turn_id: str
-    ts: float
-    score: float | None
-    embedding: list[float]
-    applied_ts: float | None
-
-
 class SpeakerCorrectionStore:
     """The `speaker_corrections` table: one correction per segment, its embedding held as JSON.
 
@@ -47,10 +26,10 @@ class SpeakerCorrectionStore:
     before the commit.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def add(self, corrections: list[SpeakerCorrection]):
+    async def add(self, corrections: list[SpeakerCorrection]) -> None:
         """Stores `corrections`, replacing the stored correction of each segment.
 
         Raises:
@@ -67,7 +46,7 @@ class SpeakerCorrectionStore:
         """Returns every stored correction, oldest first."""
         return await self._select("")
 
-    async def applied(self, corrections: list[SpeakerCorrection], ts: float):
+    async def applied(self, corrections: list[SpeakerCorrection], ts: float) -> None:
         """Marks `corrections` as applied at `ts`.
 
         Raises:
@@ -88,7 +67,7 @@ class SpeakerCorrectionStore:
         ]
 
 
-def _write(connection, corrections: list[SpeakerCorrection]):
+def _write(connection: sqlite3.Connection, corrections: list[SpeakerCorrection]) -> None:
     rows = [
         {**correction.model_dump(), "embedding": json.dumps(correction.embedding)}
         for correction in corrections

@@ -72,6 +72,7 @@ def responder_context(config: JarvisConfig, tmp_path: Path) -> ContextAssembler:
         None,
         owner(),
         changed,
+        present=dict,
     )
 
 

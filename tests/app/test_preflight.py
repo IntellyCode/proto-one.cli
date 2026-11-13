@@ -11,7 +11,6 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
-from jarvis.app import preflight
 from jarvis.app.jarvis_app import JarvisApp
 from jarvis.app.preflight import RUN_DIRS, Preflight
 from jarvis.bus import EventBus
@@ -84,10 +83,10 @@ def test_reports_missing_smart_turn_in_voice_mode_and_parakeet_in_both(
     assert len(Preflight().check(config, "voice")) == 2
 
 
-def test_reports_a_missing_wiki(config: JarvisConfig, tmp_path: Path):
+def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):
     paths = config.paths.model_copy(update={"wiki_dir": tmp_path / "absent"})
     errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    assert errors == [f"wiki directory {tmp_path / 'absent'} is missing"]
+    assert errors == [f"folder {tmp_path / 'absent'} is missing"]
 
 
 def absent_wiki(config: JarvisConfig, tmp_path: Path, **paths: Path) -> JarvisConfig:
@@ -102,41 +101,12 @@ def test_check_writes_accepts_write_locations_elsewhere_when_the_wiki_is_absent(
     assert Preflight().check_writes(absent_wiki(config, tmp_path)) == []
 
 
-def test_check_writes_reports_a_models_dir_inside_the_configured_wiki_path(
-    config: JarvisConfig, tmp_path: Path
-):
-    models = tmp_path / "absent" / "models"
-    errors = Preflight().check_writes(absent_wiki(config, tmp_path, models_dir=models))
-    assert errors == [
-        f"models directory {models} lies inside the read-only wiki {tmp_path / 'absent'}"
-    ]
-
-
-def test_check_writes_reports_a_write_location_containing_the_configured_wiki_path(
-    config: JarvisConfig, tmp_path: Path
-):
-    errors = Preflight().check_writes(absent_wiki(config, tmp_path, models_dir=tmp_path))
-    assert errors == [
-        f"models directory {tmp_path} contains the read-only wiki {tmp_path / 'absent'}"
-    ]
-
-
-def test_reports_a_data_dir_inside_the_wiki(config: JarvisConfig):
-    data = config.paths.wiki_dir / "x"
+def test_a_data_directory_inside_the_folder_is_accepted(config: JarvisConfig):
+    data = config.paths.wiki_dir / "data"
     paths = config.paths.model_copy(update={"data_dir": data})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    wiki = config.paths.wiki_dir
-    assert f"data directory {data} lies inside the read-only wiki {wiki}" in errors
-    assert f"log directory {data / 'logs'} lies inside the read-only wiki {wiki}" in errors
-
-
-def test_reports_a_models_dir_containing_the_wiki(config: JarvisConfig):
-    root = config.paths.wiki_dir.parent
-    (root / "parakeet-tdt-0.6b-v3").mkdir()
-    paths = config.paths.model_copy(update={"models_dir": root})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [f"models directory {root} contains the read-only wiki {wiki}"]
+    inside = config.model_copy(update={"paths": paths})
+    assert Preflight().check(inside, "text") == []
+    assert Preflight().check_writes(inside) == []
 
 
 def test_reports_a_symlinked_log_dir_into_the_wiki(config: JarvisConfig):
@@ -145,12 +115,7 @@ def test_reports_a_symlinked_log_dir_into_the_wiki(config: JarvisConfig):
     errors = Preflight().check(config, "text")
     logs = config.paths.data_dir / "logs"
     wiki = config.paths.wiki_dir
-    assert errors == [
-        f"log directory {logs} lies inside the read-only wiki {wiki}",
-        f"log file {logs / 'jarvis.log'} lies inside the read-only wiki {wiki}",
-        f"native log file {logs / 'native.log'} lies inside the read-only wiki {wiki}",
-        escape(config, logs, wiki),
-    ]
+    assert errors == [escape(config, logs, wiki)]
 
 
 def test_reports_a_native_log_symlinked_to_a_wiki_file(config: JarvisConfig):
@@ -161,11 +126,7 @@ def test_reports_a_native_log_symlinked_to_a_wiki_file(config: JarvisConfig):
     native = logs / "native.log"
     native.symlink_to(page)
     errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [
-        f"native log file {native} lies inside the read-only wiki {wiki}",
-        escape(config, native, page),
-    ]
+    assert errors == [escape(config, native, page)]
     assert page.read_text() == "wiki text\n"
 
 
@@ -176,10 +137,7 @@ def test_reports_a_symlinked_run_subdirectory_into_the_wiki(config: JarvisConfig
     (run / name).symlink_to(config.paths.wiki_dir)
     errors = Preflight().check(config, "text")
     wiki = config.paths.wiki_dir
-    assert errors == [
-        f"{name} run directory {run / name} lies inside the read-only wiki {wiki}",
-        escape(config, run / name, wiki),
-    ]
+    assert errors == [escape(config, run / name, wiki)]
 
 
 def test_reports_a_symlinked_database_file_into_the_wiki(config: JarvisConfig):
@@ -188,10 +146,7 @@ def test_reports_a_symlinked_database_file_into_the_wiki(config: JarvisConfig):
     database.symlink_to(config.paths.wiki_dir / "jarvis.db")
     errors = Preflight().check(config, "text")
     wiki = config.paths.wiki_dir
-    assert errors == [
-        f"database file {database} lies inside the read-only wiki {wiki}",
-        escape(config, database, wiki / "jarvis.db"),
-    ]
+    assert errors == [escape(config, database, wiki / "jarvis.db")]
 
 
 def test_reports_a_symlinked_backups_dir_into_the_wiki(config: JarvisConfig):
@@ -200,10 +155,7 @@ def test_reports_a_symlinked_backups_dir_into_the_wiki(config: JarvisConfig):
     backups.symlink_to(config.paths.wiki_dir)
     errors = Preflight().check(config, "text")
     wiki = config.paths.wiki_dir
-    assert errors == [
-        f"backups directory {backups} lies inside the read-only wiki {wiki}",
-        escape(config, backups, wiki),
-    ]
+    assert errors == [escape(config, backups, wiki)]
 
 
 def test_reports_any_symlink_under_the_data_dir_leaving_it(config: JarvisConfig, tmp_path: Path):
@@ -244,98 +196,6 @@ def test_reports_a_hard_linked_file_under_the_data_dir(config: JarvisConfig):
     assert errors == [f"file {logs / 'native.log'} has a second hard link"]
 
 
-def test_reports_a_hugging_face_cache_inside_the_wiki(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    hub = config.paths.wiki_dir / "huggingface" / "hub"
-    monkeypatch.setattr(preflight.constants, "HF_HUB_CACHE", str(hub))
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [f"Hugging Face cache directory {hub} lies inside the read-only wiki {wiki}"]
-
-
-def test_reports_a_data_dir_naming_the_wiki_in_another_case(config: JarvisConfig, tmp_path: Path):
-    variant = tmp_path / "WIKI"
-    if not variant.exists():
-        pytest.skip("the filesystem of tmp_path is case-sensitive")
-    data = variant / "x"
-    paths = config.paths.model_copy(update={"data_dir": data})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    wiki = config.paths.wiki_dir
-    assert f"data directory {data} lies inside the read-only wiki {wiki}" in errors
-
-
-def test_reports_a_symlinked_wiki_holding_the_data_dir(config: JarvisConfig, tmp_path: Path):
-    link = tmp_path / "wiki-link"
-    link.symlink_to(config.paths.data_dir.parent)
-    paths = config.paths.model_copy(update={"wiki_dir": link})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    assert f"data directory {config.paths.data_dir} lies inside the read-only wiki {link}" in errors
-
-
-def test_reports_a_claude_login_dir_inside_the_wiki(config: JarvisConfig):
-    login = config.paths.wiki_dir / ".claude"
-    claude = config.claude.model_copy(update={"config_dir": login})
-    errors = Preflight().check(config.model_copy(update={"claude": claude}), "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [
-        f"Claude login directory {login} lies inside the read-only wiki {wiki}",
-        f"Claude settings file {login / '.claude.json'} lies inside the read-only wiki {wiki}",
-    ]
-
-
-def test_reports_an_inherited_claude_config_dir_inside_the_wiki(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    login = config.paths.wiki_dir / ".claude"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(login))
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [
-        f"Claude login directory {login} lies inside the read-only wiki {wiki}",
-        f"Claude settings file {login / '.claude.json'} lies inside the read-only wiki {wiki}",
-    ]
-
-
-def test_reports_a_default_claude_login_dir_inside_the_wiki(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("HOME", str(config.paths.wiki_dir))
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    pocket = wiki / ".cache" / "pocket_tts"
-    login = wiki / ".claude"
-    settings = wiki / ".claude.json"
-    assert errors == [
-        f"Pocket TTS cache directory {pocket} lies inside the read-only wiki {wiki}",
-        f"Claude login directory {login} lies inside the read-only wiki {wiki}",
-        f"Claude settings file {settings} lies inside the read-only wiki {wiki}",
-    ]
-
-
-def test_reports_a_default_claude_settings_file_symlinked_into_the_wiki(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
-    home = tmp_path / "home"
-    home.mkdir()
-    settings = home / ".claude.json"
-    settings.symlink_to(config.paths.wiki_dir / ".claude.json")
-    monkeypatch.setenv("HOME", str(home))
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [f"Claude settings file {settings} lies inside the read-only wiki {wiki}"]
-
-
-def test_reports_a_hugging_face_xet_cache_containing_the_wiki(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    xet = config.paths.wiki_dir.parent
-    monkeypatch.setattr(preflight.constants, "HF_XET_CACHE", str(xet))
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [f"Hugging Face xet cache directory {xet} contains the read-only wiki {wiki}"]
-
-
 def test_reports_an_unwritable_data_dir(config: JarvisConfig, tmp_path: Path):
     locked = tmp_path / "locked"
     locked.mkdir(mode=0o500)
@@ -372,7 +232,15 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
         pipe.send_text("hello Jarvis\r")
         await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 2)
         start_task = rig.brains[0].tools.tools[0]
-        await start_task.handler({"question": "Who is Knight?", "effort": "low", "kind": "answer"})
+        await start_task.handler(
+            {
+                "said": "hello Jarvis",
+                "question": "Who is Knight?",
+                "done_when": "the name",
+                "effort": "low",
+                "kind": "answer",
+            }
+        )
         await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 3)
         jobs = runners[0].jobs
         for job in [*jobs.long, *jobs.light, *jobs.daily, *jobs.weekly]:

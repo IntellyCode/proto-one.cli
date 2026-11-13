@@ -111,7 +111,10 @@ async def test_a_stored_seed_spelling_turns_active_with_source_seed(
 async def test_correct_now_adds_an_active_alias_and_reloads(lexicon: Lexicon, store: MemoryStore):
     await lexicon.start()
     line = await lexicon.correct_now("Zorblick", "Zorbleck", None)
-    assert line == "Saved: Zorblick now reads as Zorbleck."
+    assert line == (
+        "Saved: Zorblick now reads as Zorbleck. "
+        "You already said so; the reply ends here unless more was asked."
+    )
     corrected = lexicon.matcher.correct(final("Ask Zorblick."))
     assert corrected.text == "Ask Zorbleck."
     terms = await store.lexicon.terms("shared", ["active"])
@@ -135,7 +138,10 @@ async def test_correct_now_with_a_term_as_heard_records_an_undo(
 ):
     await lexicon.start()
     line = await lexicon.correct_now("Jarvis", "Jervis", None)
-    assert line == "Noted: Jervis stays as heard."
+    assert line == (
+        "Noted: Jervis stays as heard. "
+        "You already said so; the reply ends here unless more was asked."
+    )
     [undone] = await store.lexicon.aliases("owner", ["candidate"])
     assert (undone.alias, undone.undone) == ("Jervis", 1)
     await lexicon.correct_now("Jarvis", "Jervis", None)

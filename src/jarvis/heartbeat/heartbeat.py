@@ -1,7 +1,9 @@
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
@@ -14,6 +16,7 @@ from jarvis.contracts.events.conversation_started import ConversationStarted
 from jarvis.contracts.events.heartbeat_ticked import HeartbeatTicked
 from jarvis.contracts.ports.face_source_port import FaceSourcePort
 from jarvis.contracts.ports.proposal_port import ProposalPort
+from jarvis.contracts.records.appraisal import SALIENCE_FACTOR
 from jarvis.contracts.records.heartbeat_record import HeartbeatRecord
 from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.signal_line import SignalLine
@@ -34,7 +37,6 @@ POLL_S = 60.0
 MAX_BACKOFF = 4
 PROPOSAL_TTL_S = 600.0
 CHALLENGE_BONUS = 2
-SALIENCE_FACTOR = {1: 0.5, 2: 1.0, 3: 1.5}
 MODEL = "sonnet"
 
 
@@ -49,12 +51,16 @@ class Heartbeat:
 
     Each tick stores its prediction through `PersonalityStore`, then the grade when its quote
     occurs in the page text, and at most one appraisal with source `heartbeat_read` and weight
-    `source_weight` times the salience factor (0.5, 1.0, 1.5 for salience 1 to 3). It writes one
-    `heartbeat_log` row with its gist draft and the prediction and appraisal ids, and publishes
-    `HeartbeatTicked`; a tick whose read fails writes an `aborted` row with the cost the read
-    spent and stores nothing else. A finding on a work page whose gist relation is `challenges`
-    gains `CHALLENGE_BONUS` importance, up to 10; a finding worth saying with importance of at least
-    `importance_to_speak` goes to the proposal gate as a priority-1 injection.
+    `source_weight` times the salience factor (0.5, 1.0, 1.5 for salience 1 to 3). The grade's
+    `prediction_id` takes the stored prediction's id, and an appraisal with salience outside
+    1..3 stays unstored. It writes one `heartbeat_log` row with its gist draft and the
+    prediction and appraisal ids, and publishes `HeartbeatTicked`; a tick whose read fails
+    writes an `aborted` row with the cost the read spent and stores nothing else; a tick whose
+    storing raises part way writes an `aborted` row, and what it stored before the raise stays.
+    A finding on a work page whose gist relation is `challenges` gains `CHALLENGE_BONUS`
+    importance, up to 10; a finding worth saying with importance of at least
+    `importance_to_speak` goes to the proposal gate as a priority-1 injection. A finding worth
+    saying below `importance_to_speak` waits on the shelf through `wait`.
     """
 
     def __init__(
@@ -71,7 +77,8 @@ class Heartbeat:
         bus: EventBus,
         config: HeartbeatConfig,
         source_weight: float,
-    ):
+        wait: Callable[[str, str, str], Awaitable[Any]] | None = None,
+    ) -> None:
         self._policy = policy
         self._picker = picker
         self._tick = tick
@@ -84,11 +91,12 @@ class Heartbeat:
         self._bus = bus
         self._config = config
         self._source_weight = source_weight
+        self._wait = wait
         self._open: set[str] = set()
         self._backoff = 1
         self._last_tick_ts: float | None = None
 
-    async def run(self):
+    async def run(self) -> None:
         """Follows conversations and ticks under admission until cancelled.
 
         Returns at once when the heartbeat is disabled.
@@ -136,11 +144,11 @@ class Heartbeat:
         await self._run_tick(page, now)
         return admission.next_check_s
 
-    async def _schedule(self):
+    async def _schedule(self) -> None:
         while True:
             await asyncio.sleep(min(await self.step(time.time()), POLL_S))
 
-    async def _follow(self, subscription: Subscription):
+    async def _follow(self, subscription: Subscription) -> None:
         async for event in subscription:
             match event:
                 case ConversationStarted():
@@ -149,7 +157,7 @@ class Heartbeat:
                     self._open.discard(event.conversation_id)
                     self._backoff = 1
 
-    async def _run_tick(self, page: Path, now: float):
+    async def _run_tick(self, page: Path, now: float) -> None:
         tick_id = new_id("H")
         record = HeartbeatRecord(
             tick_id=tick_id,
@@ -232,6 +240,13 @@ class Heartbeat:
         quoted = outcome.grade is not None and _occurs(outcome.grade.evidence_quote, page.text)
         if outcome.appraisal is None:
             return prediction, quoted, None
+        if outcome.appraisal.salience not in SALIENCE_FACTOR:
+            logger.info(
+                "Appraisal of tick {} with salience {} stays unstored",
+                tick_id,
+                outcome.appraisal.salience,
+            )
+            return prediction, quoted, None
         fields = outcome.appraisal.model_dump(exclude={"humour_type"})
         appraisal = Appraisal(
             **{
@@ -255,6 +270,8 @@ class Heartbeat:
         self, outcome: HeartbeatOutcome, tick_id: str, page: Path, now: float
     ) -> str | None:
         if not outcome.worth_saying or outcome.importance < self._config.importance_to_speak:
+            if outcome.worth_saying and self._wait is not None:
+                await self._wait("heartbeat", tick_id, outcome.summary)
             return None
         proposal = SpeechProposal(
             proposal_id=new_id("Q"),

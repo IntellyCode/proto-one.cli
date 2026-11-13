@@ -4,7 +4,15 @@ import numpy as np
 from tools.silent_sink import SilentSink
 
 RATE = 24_000
-BLOCK = 480
+BLOCK = 120
+
+
+def until(condition, timeout: float = 2.0) -> None:
+    """Waits for `condition` to hold, checking every millisecond, and asserts before `timeout`."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.001)
 
 
 def make(calls: list) -> SilentSink:
@@ -26,7 +34,7 @@ def test_blocks_are_requested_at_playback_speed():
     calls: list = []
     sink = make(calls)
     sink.start()
-    time.sleep(0.5)
+    until(lambda: len(calls) >= 22)
     sink.stop()
     sink.close()
     stamps = [stamp for stamp, _, _ in calls]
@@ -38,13 +46,14 @@ def test_blocks_are_requested_at_playback_speed():
 
 
 def test_no_blocks_arrive_after_close():
+    """A closed sink requests no block; the wait after close is one block period, 5 ms."""
     calls: list = []
     sink = make(calls)
     sink.start()
-    time.sleep(0.1)
+    until(lambda: len(calls) >= 5)
     sink.close()
     count = len(calls)
-    time.sleep(0.1)
+    time.sleep(BLOCK / RATE)
     assert len(calls) == count
     assert isinstance(sink.frames_played, int)
     assert np.isfinite(sink.frames_played)

@@ -68,6 +68,10 @@ class FakeTurns:
         """Returns every turn."""
         return list(self.turns.values())
 
+    async def on_record(self, conversation_id):
+        """Returns the turns on the record."""
+        return [turn for turn in self.turns.values() if not turn.off_record]
+
 
 class FakeMemories:
     """`MemoryRepository` stand-in holding memories of every kind."""
@@ -80,8 +84,8 @@ class FakeMemories:
         return self.memories
 
 
-def turn(turn_id: str, speaker: str, text: str):
-    return SimpleNamespace(turn_id=turn_id, speaker=speaker, text=text)
+def turn(turn_id: str, speaker: str, text: str, off_record: bool = False):
+    return SimpleNamespace(turn_id=turn_id, speaker=speaker, text=text, off_record=off_record)
 
 
 def test_the_bar_line_counts_declined_and_rejected_thoughts_as_wrong():
@@ -154,3 +158,17 @@ async def test_an_empty_history_yields_no_blocks():
         FakeThoughts([]), FakeTurns([]), FakeMemories([]), CONFIG, owner()
     )
     assert await calibration.blocks() == []
+
+
+async def test_the_next_words_leave_out_turns_off_the_record():
+    thoughts = [stored("1", "voiced", "welcomed", "content", ts=12.0)]
+    turns = [
+        turn("T-1", "assistant", "The paper is from 2019."),
+        turn("T-2", "user", "Between us, it is actually 2021.", off_record=True),
+        turn("T-3", "user", "Good catch."),
+    ]
+    calibration = Calibration(
+        FakeThoughts(thoughts), FakeTurns(turns), FakeMemories([]), CONFIG, owner()
+    )
+    [part] = await calibration.blocks()
+    assert 'Denis answered "Good catch."' in part

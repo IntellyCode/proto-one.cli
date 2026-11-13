@@ -26,7 +26,7 @@ class FileMic:
         channels: int,
         dtype: str,
         callback: Callable,
-    ):
+    ) -> None:
         self._waveform = waveform
         self._finished = finished
         self._period = blocksize / samplerate
@@ -35,21 +35,21 @@ class FileMic:
         self._halt = threading.Event()
         self._thread = threading.Thread(target=self._run, name="file-mic", daemon=True)
 
-    def start(self):
+    def start(self) -> None:
         """Starts delivering blocks."""
         self._thread.start()
 
-    def stop(self):
+    def stop(self) -> None:
         """Stops delivering blocks."""
         self._halt.set()
 
-    def close(self):
+    def close(self) -> None:
         """Stops delivery and waits for the thread to end."""
         self._halt.set()
         if self._thread.is_alive():
             self._thread.join()
 
-    def _run(self):
+    def _run(self) -> None:
         origin = time.monotonic()
         index = 0
         while not self._halt.is_set():

@@ -14,7 +14,7 @@ class FaceAnalyzer:
     Each call reports the largest face by landmark box area.
     """
 
-    def __init__(self, model_path: Path):
+    def __init__(self, model_path: Path) -> None:
         options = vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,

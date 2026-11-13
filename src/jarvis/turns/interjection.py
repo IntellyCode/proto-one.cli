@@ -11,6 +11,7 @@ from jarvis.contracts import (
     SpeechProposal,
     ThoughtFate,
     TurnRecord,
+    TypedMode,
 )
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.reply_runner import ReplyRunner
@@ -24,7 +25,8 @@ class Interjection:
     `Responder.inject` answers the injection in the conversation of `started_ts`, and the voice
     speaks its sentences, queued behind any audio that still plays. An answer of `<|nothing|>`
     speaks nothing and writes no turn. The assistant turn is written only when something was
-    said: `deliver` writes it with `end_of_turn_mode="proactive"` and, for a worker, the task id,
+    said: `deliver` writes it with `end_of_turn_mode="proactive"` and, for a worker or a worker's
+    question, the task id,
     and marks the proposal delivered, a told-silent answer included. `repair` runs the injection
     of a second thought. A reply that a steer repaired writes its turn with
     `end_of_turn_mode="repair"`. Each thought the reply carried and its own thought reach
@@ -32,7 +34,8 @@ class Interjection:
     when it spoke, `declined` when it said nothing while the reply stayed current, and `None`
     when the runner cut the reply. A delivery that raises or loses its stream is logged, and its
     proposal stays out of the delivery ledger. Every delivery ends by returning the controller to
-    `idle`. Time comes from `now` and waits from `sleep`.
+    `idle`. A written answer records its assistant turn on the text channel while `typed.on` is
+    set. Time comes from `now` and waits from `sleep`.
     """
 
     def __init__(
@@ -41,6 +44,7 @@ class Interjection:
         recorder: TurnRecorder,
         queue: ProposalQueue,
         speech_out: SpeechOutputPort,
+        typed: TypedMode,
         responder: ResponderPort,
         resolved: Callable[[str, ThoughtFate | None, str | None], None],
         now: Callable[[], float],
@@ -50,6 +54,7 @@ class Interjection:
         self._recorder = recorder
         self._queue = queue
         self._speech_out = speech_out
+        self._typed = typed
         self._responder = responder
         self._resolved = resolved
         self._now = now
@@ -57,7 +62,11 @@ class Interjection:
 
     async def deliver(self, proposal: SpeechProposal, started_ts: float):
         """Delivers `proposal`, started at `started_ts`, and writes its turn."""
-        task_id = proposal.source_ref if proposal.source == "worker" else None
+        task_id = (
+            proposal.injection.source_ref
+            if proposal.source in ("worker", "question")
+            else None
+        )
         delivered = await self._run(proposal.injection, started_ts, "proactive", task_id)
         if delivered:
             self._queue.delivered(proposal, self._now())
@@ -105,6 +114,7 @@ class Interjection:
                     humour_types=humour_types,
                     humour_clause_indices=reply.humour_clauses[: len(humour_types)],
                     raw_text=reply.text or None,
+                    channel="text" if self._typed.on else None,
                 )
         except Exception:
             logger.exception("Delivering {} failed", injection.source_ref)

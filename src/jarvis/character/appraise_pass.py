@@ -6,6 +6,7 @@ from loguru import logger
 from jarvis.character.appraisal_batch import AppraisalBatch
 from jarvis.character.concern_list import ConcernList
 from jarvis.character.plays_along_batch import PlaysAlongBatch
+from jarvis.character.trait_export import LIVE_STAGES
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     Appraisal,
@@ -19,6 +20,7 @@ from jarvis.contracts import (
     TurnSignal,
     WorkerTaskRecord,
 )
+from jarvis.contracts.records.appraisal import SALIENCE_FACTOR
 from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.people.owner_name import OwnerName
@@ -27,7 +29,6 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.signals.signal_renderer import SignalRenderer
 
-SALIENCE_FACTOR = {1: 0.5, 2: 1.0, 3: 1.5}
 SIGNAL_SOURCE = {
     "praise": "denis_explicit",
     "frustration": "denis_explicit",
@@ -37,9 +38,7 @@ SIGNAL_SOURCE = {
     "repair_request": "denis_inferred",
 }
 SELF_WEIGHT = 0.2
-MAX_QUOTE_CHARS = 200
 FAMILIES = frozenset(get_args(TraitFamily))
-LIVE_STAGES = ["seed", "active", "fading"]
 
 
 class AppraisePass:
@@ -56,10 +55,12 @@ class AppraisePass:
     `appraisal.max_per_conversation`. An appraisal of a turn carries as `signal_ids` the owner
     signals of that turn and, for an assistant turn, of the user turn after it. Its weight is the
     largest source weight of those signals times their confidence, `SELF_WEIGHT` for an assistant
-    turn without them, and `own_conversation` otherwise; a task appraisal weighs
+    turn without them, and `own_conversation` for the remaining turns; a task appraisal weighs
     `worker_result`. The salience factor multiplies every weight. The appraisals, the played-along
     labels and the conversation's watermark `character.appraised.<id>` commit in one
     `pass_scope`; a conversation with a watermark is skipped.
+
+    Turns spoken off the record are left out.
     """
 
     def __init__(
@@ -71,7 +72,7 @@ class AppraisePass:
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
-    ):
+    ) -> None:
         self._store = store
         self._gateway = gateway
         self._prompts = prompts
@@ -95,12 +96,16 @@ class AppraisePass:
             logger.info("Personality budget spent; {} stays unappraised", conversation_id)
             return []
         personality = self._store.personality
-        turns = await self._store.turns.conversation(conversation_id)
+        turns = await self._store.turns.on_record(conversation_id)
+        if not turns:
+            logger.info("Conversation {} was off the record; nothing ingested", conversation_id)
+            await self._store.kv.set(key, str(self._now()))
+            return []
         turn_ids = [turn.turn_id for turn in turns]
         signals = await personality.signals(turn_ids)
         attempts = await personality.attempts(turn_ids)
         played = await self._plays_along(turns, signals, attempts)
-        traits = await personality.traits(LIVE_STAGES)
+        traits = await personality.traits(list(LIVE_STAGES))
         tasks = [
             task
             for task in await self._store.tasks.for_conversation(
@@ -223,12 +228,12 @@ class AppraisePass:
         """Returns `draft` cleaned against its evidence, or None when it fails a check.
 
         A draft fails when its quote is absent from `evidence`, its salience lies outside 1..3, its
-        elegance outside -2..2, or it names no known concern. The quote is cut to
-        `MAX_QUOTE_CHARS`; unknown concern ids leave; a `norm_commit_id` outside the
-        Commitments becomes None; a bearing item stays when its family is a trait family, its sign
-        is 1 or -1 and its direction is set. Its `trait_id` stays when `live`, the live traits'
-        families by id, gives it the item's family, and becomes None otherwise; the draft's
-        `humour_type` joins a `humour_finds_funny` item.
+        elegance outside -2..2, or it names no known concern. Unknown concern ids leave; a
+        `norm_commit_id` outside the Commitments becomes None; a bearing item stays when its
+        family is a trait family, its sign is 1 or -1 and its direction is set. Its `trait_id`
+        stays when `live`, the live traits' families by id, gives it the item's family, and
+        becomes None when `live` gives another family or none; the draft's `humour_type` joins a
+        `humour_finds_funny` item.
         """
         if draft.quote is not None and _normal(draft.quote) not in _normal(evidence):
             return None
@@ -263,7 +268,7 @@ class AppraisePass:
             norm_commit_id = None
         return draft.model_copy(
             update={
-                "quote": None if draft.quote is None else draft.quote[:MAX_QUOTE_CHARS],
+                "quote": draft.quote,
                 "concern_ids": concern_ids,
                 "norm_commit_id": norm_commit_id,
                 "bearing": bearing,
@@ -314,7 +319,10 @@ class AppraisePass:
             return None
         cleaned = self.validated(draft, evidence, concerns, live)
         if cleaned is None:
-            logger.warning("Appraisal of {} failed validation: {}", draft.source_ref, draft.quote)
+            logger.warning("Appraisal of {} failed validation", draft.source_ref)
+            logger.debug(
+                "Appraisal of {} failed validation: {}", draft.source_ref, draft.quote
+            )
             return None
         return Appraisal(
             **cleaned.model_dump(exclude={"humour_type", "prediction_id", "prediction_outcome"}),

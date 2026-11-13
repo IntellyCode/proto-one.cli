@@ -113,6 +113,23 @@ async def settle():
         await asyncio.sleep(0)
 
 
+async def drain(limit: int = 200) -> None:
+    """Yields to the loop until no callback is ready, at most `limit` times.
+
+    A thread hop then runs once while the loop's default executor holds queued or running work.
+    """
+    loop = asyncio.get_running_loop()
+    for _ in range(limit):
+        await asyncio.sleep(0)
+        if not getattr(loop, "_ready", True):
+            break
+    executor = getattr(loop, "_default_executor", None)
+    if executor is not None and (
+        executor._work_queue.qsize() or executor._idle_semaphore._value < len(executor._threads)
+    ):
+        await settle()
+
+
 async def first(*awaitables: Awaitable[object]):
     """Waits for the first of `awaitables` and cancels the rest."""
     tasks = [asyncio.ensure_future(a) for a in awaitables]
@@ -140,7 +157,10 @@ class VirtualClock:
         await future
 
     async def advance(self, seconds: float):
-        """Moves the virtual time ahead by `seconds`, letting each woken sleeper run."""
+        """Moves the virtual time ahead by `seconds`, letting each woken sleeper run.
+
+        Thread hops run at the start and at the end; between sleepers the ready queue drains.
+        """
         end = self.t + seconds
         await settle()
         while self._sleepers and self._sleepers[0][0] <= end:
@@ -148,7 +168,7 @@ class VirtualClock:
             self.t = max(self.t, deadline)
             if not future.done():
                 future.set_result(None)
-            await settle()
+            await drain()
         self.t = end
         await settle()
 
@@ -212,6 +232,8 @@ class FakeSpeechOutput:
         self._playing: dict[str, str] = {}
         self._texts: dict[str, list[str]] = {}
         self._cuts: dict[str, PlaybackCut] = {}
+        self.progress: list[tuple[str, float] | None] = []
+        self._progress: tuple[str, float] | None = None
         self.said: list[tuple[Lane, str]] = []
         self.stops = 0
 
@@ -283,6 +305,12 @@ class FakeSpeechOutput:
     def current_clause_text(self) -> str | None:
         """Returns the latest playing utterance."""
         return list(self._playing.values())[-1] if self._playing else None
+
+    def current_clause_progress(self) -> tuple[str, float] | None:
+        """Pops the next recorded progress, repeating the last one once the list runs out."""
+        if self.progress:
+            self._progress = self.progress.pop(0)
+        return self._progress
 
     def _result(
         self,
@@ -363,12 +391,15 @@ class FakeResponder:
         self.reply = reply
         self.delay_s = 0.0
         self.calls: list[TurnRecord] = []
+        self.speech_ends: list[float | None] = []
         self.anticipated: list[Heard] = []
+        self.anticipated_audio: list[float] = []
         self.withdrawn = 0
         self.error: Exception | None = None
         self.injected: list[Injection] = []
         self.conversations: list[str] = []
         self.heard_texts: list[str] = []
+        self.heard_last_texts: list[str] = []
         self.steered_with: list[Injection] = []
         self.steer_gate: asyncio.Event | None = None
         self.inject_reply = reply
@@ -382,9 +413,10 @@ class FakeResponder:
         self._interrupted = asyncio.Event()
         self._steer = asyncio.Event()
 
-    def anticipate(self, heard: Heard):
-        """Records the heard words."""
+    def anticipate(self, heard: Heard, audio_end_ts: float):
+        """Records the heard words and the audio they cover."""
         self.anticipated.append(heard)
+        self.anticipated_audio.append(audio_end_ts)
 
     def withdraw(self):
         """Counts the call."""
@@ -394,9 +426,12 @@ class FakeResponder:
         """Returns the connection-trouble line."""
         return "The connection dropped."
 
-    async def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
+    async def mind(
+        self, turn: TurnRecord, speech_end_ts: float | None = None
+    ) -> AsyncIterator[AnswerUnit]:
         """Records the call and streams `reply` as one answer unit, then the steered answer."""
         self.calls.append(turn)
+        self.speech_ends.append(speech_end_ts)
         async for unit in self._stream(self.reply):
             yield unit
 
@@ -412,6 +447,10 @@ class FakeResponder:
     def heard(self, text: str):
         """Records the words the room heard of a cut query."""
         self.heard_texts.append(text)
+
+    def heard_last(self, text: str):
+        """Records the words that played of the latest finished query."""
+        self.heard_last_texts.append(text)
 
     async def steer(self, injection: Injection) -> bool:
         """Records the injection and lets the held stream go on with the steered answer.

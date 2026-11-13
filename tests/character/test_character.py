@@ -193,6 +193,11 @@ async def test_concerns_render_the_concern_list(character):
     assert concerns.splitlines()[0].startswith("K-commit-1: I say what I actually think")
 
 
+async def test_a_weekly_run_without_an_active_version_waits(character, gateway):
+    await character.weekly()
+    assert gateway.opens == []
+
+
 async def test_a_disabled_character_makes_no_call(store, gateway, prompts, core, config, clock):
     disabled = config.model_copy(
         update={"character": config.character.model_copy(update={"enabled": False})}

@@ -22,7 +22,7 @@ class DieGeometry:
     `leaders` the cells its leader line crosses, ordered from the block outwards.
     """
 
-    def __init__(self, cols: int, rows: int):
+    def __init__(self, cols: int, rows: int) -> None:
         self.cols = cols
         self.rows = rows
         self.scale = min(cols / WIDTH, rows * 2 / HEIGHT)
@@ -75,7 +75,7 @@ class DieGeometry:
                     counts[function] = counts.get(function, 0) + 1
         return max(counts, key=counts.__getitem__) if counts else None
 
-    def _place_labels(self):
+    def _place_labels(self) -> None:
         for i, part in enumerate(PARTS):
             x0, y0, x1, y1 = part.rect
             c0, r0 = self._cell(x0, y0)
@@ -95,7 +95,7 @@ class DieGeometry:
             return list(range(col - 5, -1, -1))
         return list(range(col + 5, self.cols))
 
-    def _rasterise(self):
+    def _rasterise(self) -> None:
         leader_rows: dict[int, list[str]] = {}
         for function, (_, row) in self.anchor.items():
             leader_rows.setdefault(row, []).append(function)
@@ -113,7 +113,7 @@ class DieGeometry:
                 if color is not None:
                     self._mark(sx, sy, color)
 
-    def _mark(self, sx: int, sy: int, color: str):
+    def _mark(self, sx: int, sy: int, color: str) -> None:
         row, col = sy // 4, sx // 2
         first = self.bits[row][col] == 0
         self.bits[row][col] |= BITS[sy % 4][sx % 2]

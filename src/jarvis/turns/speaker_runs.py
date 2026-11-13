@@ -1,7 +1,10 @@
+import numpy as np
+
 from jarvis.contracts import (
     FinalTranscript,
     Heard,
     HeardRun,
+    IdentityBand,
     PartialTranscript,
     PeoplePort,
     SpeakerLabel,
@@ -28,7 +31,8 @@ class SpeakerRuns:
     words is one run of the owner, displayed by the label of `owner` at the run, band `assumed`,
     as is `owner_heard()`. The
     latest `Heard` of `heard()` stays for `of()`, which the mind reads its turn from.
-    `present()` lists the labels of the people present.
+    `present()` lists the labels of the people present, and `bands()` the identity band of each
+    speaker of the latest built turn, by person id.
     """
 
     def __init__(self, people: PeoplePort, owner: OwnerName):
@@ -61,14 +65,29 @@ class SpeakerRuns:
         """Returns the labels of the people present, in order of first speech."""
         return [display(person) for person in self._people.roster]
 
+    def bands(self) -> dict[str, IdentityBand]:
+        """Returns the identity band of each speaker of the latest built turn, by person id.
+
+        A person with a `known` run counts as `known`.
+        """
+        runs = [] if self._latest is None else self._latest[1].runs
+        bands: dict[str, IdentityBand] = {}
+        for run in runs:
+            if run.person_id is None:
+                continue
+            if run.band == "known" or run.person_id not in bands:
+                bands[run.person_id] = run.band
+        return bands
+
     def _runs(
         self, transcript: FinalTranscript | PartialTranscript, t_start: float, t_end: float
     ) -> Heard:
         labels = self._people.labels(transcript.utterance_id)
         groups: list[tuple[list[SpeakerLabel], list[Word]]] = []
         if labels:
-            for word in transcript.words:
-                label = _label(labels, (word.start_ts + word.end_ts) / 2)
+            for word, label in zip(
+                transcript.words, _labels(labels, transcript.words), strict=True
+            ):
                 if groups and groups[-1][0][-1].display == label.display:
                     groups[-1][0].append(label)
                     groups[-1][1].append(word)
@@ -116,11 +135,15 @@ class SpeakerRuns:
         )
 
 
-def _label(labels: list[SpeakerLabel], midpoint: float) -> SpeakerLabel:
-    """Returns the label whose span holds `midpoint`, or the label nearest it."""
-    return min(
-        labels, key=lambda label: max(label.start_ts - midpoint, midpoint - label.end_ts, 0.0)
+def _labels(labels: list[SpeakerLabel], words: list[Word]) -> list[SpeakerLabel]:
+    """Returns for each word the label whose span holds its midpoint, or the nearest label."""
+    starts = np.array([label.start_ts for label in labels])
+    ends = np.array([label.end_ts for label in labels])
+    midpoints = np.array([(word.start_ts + word.end_ts) / 2 for word in words])
+    distance = np.maximum(
+        np.maximum(starts[None, :] - midpoints[:, None], midpoints[:, None] - ends[None, :]), 0.0
     )
+    return [labels[index] for index in distance.argmin(axis=1)]
 
 
 def _text(words: list[Word], transcript: FinalTranscript | PartialTranscript) -> str:
@@ -136,6 +159,8 @@ def _text(words: list[Word], transcript: FinalTranscript | PartialTranscript) ->
             continue
         stop = transcript.text.find(" ", correction.end)
         parts.append(transcript.text[correction.start : None if stop < 0 else stop])
+        before = index
         while index < len(words) and words[index].end_ts <= correction.end_ts:
             index += 1
+        index = max(index, before + 1)
     return " ".join(parts)

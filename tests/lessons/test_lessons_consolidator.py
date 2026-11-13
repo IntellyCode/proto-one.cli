@@ -458,3 +458,64 @@ async def test_a_reaction_to_a_thought_becomes_a_reflection_observation_and_a_la
     }
     assert (stored["R-1"].outcome, stored["R-1"].target) == ("rejected", "content")
     assert stored["R-2"].outcome is None
+
+
+async def test_an_observation_carries_its_conversation(store, gateway, consolidator):
+    await first_conversation(store, gateway, consolidator)
+    [observed] = await observations(store)
+    assert observed.attrs["conversation_id"] == "C-1"
+
+
+async def test_a_note_from_an_off_record_turn_stays_out_of_lessons(
+    store, gateway, consolidator
+):
+    turns = [
+        turn("T-1", "C-1", T0, "Remember I like short morning answers.", speaker="user"),
+        turn("T-2", "C-1", T0 + 5, "And remember I like long evening answers.",
+             speaker="user", off_record=True),
+        turn("T-3", "C-1", T0 + 10, "Saved.", speaker="assistant"),
+    ]
+    await seed(store, turns)
+    kept_note, off_note = await store.memories.apply(
+        [
+            note("Denis likes short morning answers.", "preference", turns[0]),
+            note("Denis likes long evening answers.", "preference", turns[1]),
+        ],
+        "responder",
+        "J-1",
+    )
+    gateway.script(
+        "lessons",
+        reply(
+            capture(
+                observations=[
+                    observation("short morning answers", "T-3", note_id=kept_note,
+                                general_rule_text="Keep morning answers short.")
+                ]
+            )
+        ),
+    )
+    await consolidator.capture("C-1")
+    capture_prompt = gateway.sessions[0].prompts[0]
+    assert f"[{kept_note}] about preference, from turn T-1:" in capture_prompt
+    assert off_note not in capture_prompt
+    [observed] = await observations(store)
+    assert observed.attrs["turn_id"] == "T-1"
+
+
+async def test_nightly_and_weekly_delegate_to_their_passes(store, gateway, bus, config):
+    consolidator = LessonsConsolidator(gateway, store, bus, owner(), config)
+
+    class Recorder:
+        def __init__(self):
+            self.runs = 0
+
+        async def run(self):
+            self.runs += 1
+
+    nightly, weekly = Recorder(), Recorder()
+    consolidator._nightly_pass = nightly
+    consolidator._weekly_pass = weekly
+    await consolidator.nightly()
+    await consolidator.weekly()
+    assert (nightly.runs, weekly.runs) == (1, 1)

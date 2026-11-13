@@ -206,3 +206,41 @@ def test_a_silence_gap_stops_the_trim(gate):
     hit = gate.match(shifted)
     assert hit is not None
     assert hit.sentence_start_ts == pytest.approx(jarvis.start_ts + 0.5)
+
+
+def test_a_name_is_judged_once_as_the_segment_grows(gate):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    spoken = tokens("one two three four five Jarvis, seven eight nine ten", 100.0)
+    for end in range(7, len(spoken) + 1):
+        gate.match_new(spoken[:end])
+    logger.remove(sink)
+    assert len([line for line in lines if line.startswith("wake decision")]) == 1
+
+
+def test_a_comma_in_the_next_partial_still_wakes(gate):
+    full = tokens("Jarvis, what is the time", 100.0)
+    assert gate.match_new(full[:1]) is None
+    hit = gate.match_new(full[:2])
+    assert hit is not None
+    assert hit.token == "Jarvis,"
+
+
+def test_a_name_mid_sentence_stays_asleep_as_words_follow(gate):
+    spoken = tokens("I told Jarvis about it", 100.0)
+    hits = [gate.match_new(spoken[:end]) for end in range(1, len(spoken) + 1)]
+    assert hits == [None] * len(spoken)
+
+
+def test_an_incremental_hit_keeps_the_sentence_start_of_a_whole_match(gate, listen, lexicon):
+    full = tokens("so can you tell me now, Jarvis, what is the time", 100.0)
+    hits = [
+        hit
+        for end in range(1, len(full) + 1)
+        if (hit := gate.match_new(full[:end])) is not None
+    ]
+    whole = NameGate(listen, lexicon).match(full)
+    assert whole is not None
+    assert len(hits) == 1
+    assert hits[0].sentence_start_ts == pytest.approx(whole.sentence_start_ts)
+    assert hits[0].keep_start_ts == pytest.approx(whole.keep_start_ts)

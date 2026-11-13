@@ -16,7 +16,6 @@ class HeartbeatConfig(BaseModel):
     after_conversation_min: int
     proactive_cooldown_min: int
     importance_to_speak: int
-    tool_cap: int
     max_budget_usd: PositiveFloat
     reread_after_h: int
     presence_window_min: int

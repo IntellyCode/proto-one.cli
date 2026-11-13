@@ -7,6 +7,7 @@ from jarvis.memory.kv_store import KvStore
 
 PAIRS = 4
 MIN_AGREEMENT = 3
+DUEL_FAMILIES = frozenset({"taste_ideas", "taste_writing", "humour_finds_funny"})
 
 
 class ConsistencyCheck:
@@ -17,7 +18,7 @@ class ConsistencyCheck:
     way in both orders of a fresh duel query and that choice is the item the trait predicts.
     """
 
-    def __init__(self, duel: TasteDuel, kv: KvStore, rng: random.Random):
+    def __init__(self, duel: TasteDuel, kv: KvStore, rng: random.Random) -> None:
         self._duel = duel
         self._kv = kv
         self._rng = rng

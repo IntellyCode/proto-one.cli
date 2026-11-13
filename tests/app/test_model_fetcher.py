@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from jarvis.app import model_fetcher
@@ -28,6 +30,9 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 
     monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
     monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
+    monkeypatch.setattr(
+        model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"onnx").hexdigest()
+    )
     for name in ("Embedder", "PocketTtsEngine", "VisionModelFiles"):
         monkeypatch.setattr(model_fetcher, name, type(name, (Recorder,), {}))
     return calls
@@ -44,12 +49,19 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
         (
             "snapshot_download",
             "mlx-community/parakeet-tdt-0.6b-v3",
-            {"local_dir": models / "parakeet-tdt-0.6b-v3"},
+            {
+                "revision": model_fetcher.PARAKEET_REVISION,
+                "local_dir": models / "parakeet-tdt-0.6b-v3",
+            },
         ),
         (
             "snapshot_download",
             "pipecat-ai/smart-turn-v3",
-            {"allow_patterns": ["smart-turn-v3.2-cpu.onnx"], "local_dir": models},
+            {
+                "revision": model_fetcher.SMART_TURN_REVISION,
+                "allow_patterns": ["smart-turn-v3.2-cpu.onnx"],
+                "local_dir": models,
+            },
         ),
         ("Embedder", "nomic-ai/nomic-embed-text-v1.5", models),
         ("load",),
@@ -69,3 +81,65 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
 def test_fetches_only_the_named_models(config: JarvisConfig, calls: list[tuple]):
     ModelFetcher(config).fetch(["vision"])
     assert calls == [("VisionModelFiles", config.paths.models_dir), ("ensure",)]
+
+
+def test_an_unknown_name_raises_before_any_download(
+    config: JarvisConfig, calls: list[tuple]
+):
+    with pytest.raises(ValueError, match="Unknown model names"):
+        ModelFetcher(config).fetch(["parakeet", "whisper"])
+    assert calls == []
+
+
+def test_snapshot_downloads_pass_the_pinned_revisions(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    downloads = []
+
+    def snapshot_download(repo_id, **kwargs):
+        downloads.append((repo_id, kwargs["revision"]))
+
+    monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
+    ModelFetcher(config).fetch(["parakeet", "smart-turn"])
+    assert downloads == [
+        (model_fetcher.PARAKEET_REPO, model_fetcher.PARAKEET_REVISION),
+        (model_fetcher.SMART_TURN_REPO, model_fetcher.SMART_TURN_REVISION),
+    ]
+
+
+def at_models(base_config: JarvisConfig, models_dir) -> JarvisConfig:
+    return base_config.model_copy(
+        update={"paths": base_config.paths.model_copy(update={"models_dir": models_dir})}
+    )
+
+
+def test_a_speaker_download_with_another_digest_is_refused_and_removed(
+    base_config: JarvisConfig, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    def urlretrieve(url, path):
+        path.write_bytes(b"x")
+
+    monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
+    monkeypatch.setattr(
+        model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"y").hexdigest()
+    )
+    models = tmp_path / "models"
+    with pytest.raises(RuntimeError):
+        ModelFetcher(at_models(base_config, models)).fetch(["speaker"])
+    assert not (models / model_fetcher.SPEAKER_FILE).exists()
+    assert not list(models.glob("*.part"))
+
+
+def test_a_speaker_download_with_the_pinned_digest_lands(
+    base_config: JarvisConfig, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    def urlretrieve(url, path):
+        path.write_bytes(b"x")
+
+    monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
+    monkeypatch.setattr(
+        model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"x").hexdigest()
+    )
+    models = tmp_path / "models"
+    ModelFetcher(at_models(base_config, models)).fetch(["speaker"])
+    assert (models / model_fetcher.SPEAKER_FILE).read_bytes() == b"x"

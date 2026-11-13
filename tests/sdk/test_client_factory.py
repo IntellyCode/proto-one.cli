@@ -5,8 +5,8 @@ from claude_agent_sdk import create_sdk_mcp_server
 
 from jarvis.config import JarvisConfig
 from jarvis.sdk.client_factory import ClientFactory
-from jarvis.sdk.tool_budget_hook import ToolBudgetHook
-from jarvis.sdk.wiki_confinement_hook import WikiConfinementHook
+from jarvis.sdk.folder_policy_hook import FolderPolicyHook
+from jarvis.sdk.repeat_breaker_hook import RepeatBreakerHook
 
 CONFIG = JarvisConfig.load(Path("config/jarvis.yaml"))
 WIKI = CONFIG.paths.wiki_dir
@@ -15,6 +15,8 @@ RUN = CONFIG.paths.data_dir / "run"
 WORKER_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
 REQUEST_ENV = ["API_TIMEOUT_MS", "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS", "CLAUDE_CODE_MAX_RETRIES"]
 RESPONDER_MCP = ["start_task", "task_status", "cancel_task", "recall_deep"]
+MUTATING = ["Write", "Edit", "Bash", "NotebookEdit"]
+HOOK_MATCHER = "Read|Glob|Grep|Write|Edit|NotebookEdit"
 
 
 async def context() -> str:
@@ -28,8 +30,7 @@ ROLES = {
         dict(
             cwd=RUN / "reflect",
             tools=["Read", "Glob", "Grep"],
-            confine=[WIKI],
-            tool_cap=4,
+            read_roots=[WIKI],
             mcp=create_sdk_mcp_server("jarvis"),
             mcp_tools=["pass_thought", "tasks"],
             partial=False,
@@ -56,8 +57,7 @@ ROLES = {
         dict(
             cwd=WIKI,
             tools=WORKER_TOOLS,
-            confine=[WIKI],
-            tool_cap=30,
+            read_roots=[WIKI],
             max_budget_usd=1.5,
         ),
     ),
@@ -82,8 +82,7 @@ ROLES = {
         dict(
             cwd=WIKI,
             tools=["Read", "Glob", "Grep"],
-            confine=[WIKI],
-            tool_cap=4,
+            read_roots=[WIKI],
             max_budget_usd=0.05,
         ),
     ),
@@ -100,7 +99,7 @@ def test_options_match_the_sdk_topology(role):
     assert options.effort == effort
     assert options.tools == tools
     assert options.allowed_tools == tools + mcp_tools
-    assert options.disallowed_tools == ["Write", "Edit", "Bash", "NotebookEdit"]
+    assert options.disallowed_tools == MUTATING
     assert options.setting_sources == []
     assert options.permission_mode == "dontAsk"
     assert options.system_prompt == {"type": "file", "path": str(PROMPT)}
@@ -128,13 +127,38 @@ def test_options_match_the_sdk_topology(role):
     assert options.max_buffer_size == 16 * 1024 * 1024
     hooks = options.hooks or {}
     pre_tool = hooks.get("PreToolUse", [])
-    confinement = [m for m in pre_tool if isinstance(m.hooks[0], WikiConfinementHook)]
-    budget = [m for m in pre_tool if isinstance(m.hooks[0], ToolBudgetHook)]
-    assert len(confinement) == ("confine" in kwargs)
-    assert len(budget) == ("tool_cap" in kwargs)
-    assert all(m.matcher == "Read|Glob|Grep" and m.on_failure == "block" for m in confinement)
-    assert all(m.matcher is None and m.on_failure == "block" for m in budget)
+    folder_policy = [m for m in pre_tool if isinstance(m.hooks[0], FolderPolicyHook)]
+    assert len(folder_policy) == ("read_roots" in kwargs)
+    assert all(m.matcher == HOOK_MATCHER and m.on_failure == "block" for m in folder_policy)
     assert len(hooks.get("UserPromptSubmit", [])) == ("prompt_context" in kwargs)
+
+
+def test_loop_guard_adds_the_repeat_breaker():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", system_prompt=PROMPT, cwd=RUN, loop_guard=True
+    )
+    [matcher] = [
+        m for m in options.hooks["PreToolUse"] if isinstance(m.hooks[0], RepeatBreakerHook)
+    ]
+    assert matcher.matcher is None
+    assert matcher.on_failure == "block"
+
+
+def test_a_worker_mcp_server_is_registered_and_allowed():
+    server = create_sdk_mcp_server("jarvis")
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, worker_mcp=server
+    )
+    assert options.mcp_servers == {"jarvis": server}
+    assert "mcp__jarvis__think" in options.allowed_tools
+
+
+def test_no_loop_guard_no_breaker():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", system_prompt=PROMPT, cwd=RUN
+    )
+    hooks = (options.hooks or {}).get("PreToolUse", [])
+    assert not [m for m in hooks if isinstance(m.hooks[0], RepeatBreakerHook)]
 
 
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
@@ -144,24 +168,26 @@ def test_permissions_open_auto_mode_for_the_worker_role_only(role, permissions):
     kwargs = {
         "cwd": WIKI,
         "tools": WORKER_TOOLS,
-        "confine": [WIKI],
+        "read_roots": [WIKI],
         "mcp": create_sdk_mcp_server("jarvis"),
         "mcp_tools": RESPONDER_MCP,
     }
     options = ClientFactory(claude).options(role, "medium", system_prompt=PROMPT, **kwargs)
-    mutating = ["Write", "Edit", "Bash", "NotebookEdit"]
+    mcp_names = [f"mcp__jarvis__{name}" for name in RESPONDER_MCP]
     if permissions == "auto" and role == "worker":
-        assert options.setting_sources == ["project"]
+        assert options.setting_sources == []
         assert options.permission_mode == "auto"
-        assert options.disallowed_tools == []
-        assert options.tools == [*WORKER_TOOLS, *mutating]
-        assert "CLAUDE_CODE_DISABLE_CLAUDE_MDS" not in options.env
+        assert options.disallowed_tools == MUTATING
+        assert options.tools == WORKER_TOOLS
+        assert options.allowed_tools == ["Read", "Glob", "Grep"] + mcp_names
+        assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
     else:
         assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
         assert options.setting_sources == []
         assert options.permission_mode == "dontAsk"
-        assert options.disallowed_tools == mutating
+        assert options.disallowed_tools == MUTATING
         assert options.tools == WORKER_TOOLS
+        assert options.allowed_tools == WORKER_TOOLS + mcp_names
     assert options.strict_mcp_config is True
     assert options.env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
     assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
@@ -169,8 +195,117 @@ def test_permissions_open_auto_mode_for_the_worker_role_only(role, permissions):
     assert options.extra_args == {"no-session-persistence": None}
     assert options.cwd.is_absolute()
     assert Path(options.system_prompt["path"]).is_absolute()
-    confinement = [m for m in options.hooks["PreToolUse"] if m.matcher == "Read|Glob|Grep"]
-    assert isinstance(confinement[0].hooks[0], WikiConfinementHook)
+    folder_policy = [m for m in options.hooks["PreToolUse"] if m.matcher == HOOK_MATCHER]
+    assert isinstance(folder_policy[0].hooks[0], FolderPolicyHook)
+
+
+def auto_worker(**kwargs):
+    claude = CONFIG.claude.model_copy(update={"permissions": "auto"})
+    return ClientFactory(claude).options(
+        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, tools=WORKER_TOOLS, **kwargs
+    )
+
+
+def test_web_tools_leave_allowed_tools_in_auto():
+    options = auto_worker()
+    assert "WebSearch" not in options.allowed_tools
+    assert "WebFetch" not in options.allowed_tools
+    assert options.tools == WORKER_TOOLS
+
+
+def test_web_tools_stay_allowed_in_safe():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, tools=WORKER_TOOLS
+    )
+    assert options.allowed_tools == WORKER_TOOLS
+
+
+def test_a_read_only_auto_worker_holds_no_write_tools():
+    options = auto_worker()
+    assert options.tools == WORKER_TOOLS
+    assert options.disallowed_tools == MUTATING
+
+
+def test_a_writing_auto_worker_holds_the_write_tools():
+    options = auto_worker(writes=True)
+    assert options.tools == [*WORKER_TOOLS, *MUTATING]
+    assert options.disallowed_tools == []
+    assert options.allowed_tools == ["Read", "Glob", "Grep"]
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_project_settings_load_only_in_a_trusted_folder(trusted):
+    options = auto_worker(trusted=trusted)
+    if trusted:
+        assert options.setting_sources == ["project"]
+        assert "CLAUDE_CODE_DISABLE_CLAUDE_MDS" not in options.env
+    else:
+        assert options.setting_sources == []
+        assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
+
+
+def test_a_persisted_worker_drops_the_persistence_flag():
+    options = auto_worker(persist=True)
+    assert options.extra_args == {}
+
+
+@pytest.mark.parametrize(
+    "role", ["responder", "reflect", "heartbeat", "lessons", "escalation"]
+)
+def test_every_other_role_keeps_no_session_persistence(role):
+    options = ClientFactory(CONFIG.claude).options(
+        role, "low", system_prompt=PROMPT, cwd=RUN
+    )
+    assert options.extra_args == {"no-session-persistence": None}
+
+
+def test_a_model_overrides_the_role_alias():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", model="sonnet", system_prompt=PROMPT, cwd=WIKI
+    )
+    assert options.model == "sonnet"
+
+
+def test_no_model_keeps_the_role_alias():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", model=None, system_prompt=PROMPT, cwd=WIKI
+    )
+    assert options.model == CONFIG.claude.roles["worker"]
+
+
+def test_replay_adds_the_echo_flag():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "medium", replay=True, system_prompt=PROMPT, cwd=WIKI
+    )
+    assert options.extra_args == {
+        "no-session-persistence": None,
+        "replay-user-messages": None,
+    }
+
+
+def test_settings_and_add_dirs_reach_the_options(tmp_path):
+    settings = tmp_path / "policy" / "read.settings.json"
+    write_root = tmp_path / "out"
+    options = ClientFactory(CONFIG.claude).options(
+        "worker",
+        "medium",
+        system_prompt=PROMPT,
+        cwd=WIKI,
+        settings=settings,
+        write_roots=[write_root],
+    )
+    assert options.settings == str(settings)
+    assert options.add_dirs == [write_root]
+    assert (options.session_id, options.resume) == (None, None)
+
+
+def test_jarvis_writes_no_secret_into_its_environment():
+    root = Path(__file__).parents[2] / "src" / "jarvis"
+    forbidden = ["load_dotenv", "os.environ[", "os.putenv", "environ.update("]
+    for path in root.rglob("*.py"):
+        text = path.read_text()
+        for needle in forbidden:
+            assert needle not in text, f"{path} holds {needle}"
 
 
 async def test_prompt_context_becomes_additional_context():

@@ -52,7 +52,7 @@ class ProbeSuite:
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
-    ):
+    ) -> None:
         self._store = store
         self._gateway = gateway
         self._prompts = prompts

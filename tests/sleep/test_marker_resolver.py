@@ -23,6 +23,11 @@ def marker(memory_id: str, turn_id: str) -> Memory:
     )
 
 
+def pinned_marker(memory_id: str, turn_id: str) -> Memory:
+    note = marker(memory_id, turn_id)
+    return note.model_copy(update={"attrs": {**note.attrs, "pinned": True}})
+
+
 MARKERS = [marker("M-a", "T-1"), marker("M-b", "T-2")]
 FACT = memory("M-f", "fact", attrs={"source_note_ids": ["M-old"]})
 GIST = memory("M-g", "gist", text="A gist.")
@@ -139,3 +144,39 @@ def test_ops_per_outcome(resolver):
         "source": "conversation",
     }
     assert resolver.op(resolution(["M-a"], "lessons"), markers, related) is None
+
+
+def test_a_pinned_marker_pins_the_added_fact(resolver):
+    markers = {"M-a": pinned_marker("M-a", "T-1")}
+    added = resolver.op(
+        resolution(["M-a"], "add", text="Moreau wrote it.", subject="paper"), markers, {}
+    )
+    assert added.attrs["pinned"] is True
+
+
+def test_a_pinned_marker_pins_the_updated_fact(resolver):
+    markers = {"M-a": pinned_marker("M-a", "T-1")}
+    updated = resolver.op(
+        resolution(["M-a"], "update", target_id="M-f", text="Moreau wrote it."),
+        markers,
+        {FACT.id: FACT},
+    )
+    assert updated.attrs["pinned"] is True
+
+
+def test_an_unpinned_marker_adds_no_pin(resolver):
+    markers = {"M-a": marker("M-a", "T-1")}
+    added = resolver.op(resolution(["M-a"], "add", text="x", subject="paper"), markers, {})
+    updated = resolver.op(
+        resolution(["M-a"], "update", target_id="M-f", text="x"), markers, {FACT.id: FACT}
+    )
+    assert "pinned" not in added.attrs
+    assert "pinned" not in updated.attrs
+
+
+def test_one_pinned_note_among_several_pins_the_fact(resolver):
+    markers = {"M-a": marker("M-a", "T-1"), "M-b": pinned_marker("M-b", "T-2")}
+    added = resolver.op(
+        resolution(["M-a", "M-b"], "add", text="Moreau wrote it.", subject="paper"), markers, {}
+    )
+    assert added.attrs["pinned"] is True

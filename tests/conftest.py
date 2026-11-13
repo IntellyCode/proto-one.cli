@@ -1,6 +1,8 @@
+from functools import partialmethod
 from pathlib import Path
 
 import pytest
+from prompt_toolkit.patch_stdout import StdoutProxy
 
 from jarvis.config import JarvisConfig
 from jarvis.turns.prosody_meter import ProsodyMeter
@@ -25,3 +27,11 @@ def migrated_database(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def warm_prosody():
     """Compiles the pitch kernels once for the session."""
     ProsodyMeter().warm()
+
+
+@pytest.fixture(autouse=True)
+def immediate_stdout_flush(monkeypatch: pytest.MonkeyPatch):
+    """Flushes prompt_toolkit's patched stdout at once, with no pause between writes."""
+    monkeypatch.setattr(
+        StdoutProxy, "__init__", partialmethod(StdoutProxy.__init__, sleep_between_writes=0.0)
+    )

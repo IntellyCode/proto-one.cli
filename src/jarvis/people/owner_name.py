@@ -13,7 +13,7 @@ class OwnerName:
     unknown. Every prompt, transcript and line that names the owner reads `label` at its use.
     """
 
-    def __init__(self, persons: PersonStore):
+    def __init__(self, persons: PersonStore) -> None:
         self._persons = persons
         self.name: str | None = None
 
@@ -22,12 +22,12 @@ class OwnerName:
         """The owner's name, or "the owner" while it is unknown."""
         return OWNER_LABEL if self.name is None else self.name
 
-    async def load(self):
+    async def load(self) -> None:
         """Reads the owner's name from the stored person `owner`."""
         self.name = (await self._persons.get(OWNER)).name
         logger.info("Owner's name: {}", self.label)
 
-    async def learn(self, name: str):
+    async def learn(self, name: str) -> None:
         """Records `name` as the owner's name.
 
         Raises:

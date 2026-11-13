@@ -6,13 +6,15 @@ from collections.abc import Callable
 from loguru import logger
 
 from jarvis.character import bradley_terry
-from jarvis.character.appraise_pass import LIVE_STAGES, SALIENCE_FACTOR, AppraisePass
+from jarvis.character.appraise_pass import AppraisePass
 from jarvis.character.concern_list import ConcernList
 from jarvis.character.duel_batch import DuelBatch
+from jarvis.character.trait_export import LIVE_STAGES
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Appraisal, Memory, SignalLine
+from jarvis.contracts.records.appraisal import SALIENCE_FACTOR
 from jarvis.ids import new_id
-from jarvis.memory import MemoryStore
+from jarvis.memory import MemoryStore, scoring
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
@@ -22,17 +24,9 @@ PAIRS = 8
 WINDOW_DAYS = 14
 OUTCOME_DAYS = 120
 ITEM_KINDS = ["gist", "stance"]
-LABEL_CHARS = 120
 DAY_S = 86_400.0
 
 type Pair = tuple[Memory, Memory]
-
-
-def _excluded(memory: Memory, flagged: set[str]) -> bool:
-    return bool(memory.attrs.get("flagged")) or (
-        memory.kind == "stance"
-        and bool(set(memory.attrs.get("evidence_refs", [])) & flagged)
-    )
 
 
 class TasteDuel:
@@ -58,7 +52,7 @@ class TasteDuel:
         config: JarvisConfig,
         rng: random.Random,
         now: Callable[[], float],
-    ):
+    ) -> None:
         self._store = store
         self._gateway = gateway
         self._prompts = prompts
@@ -80,7 +74,7 @@ class TasteDuel:
         return [
             memory
             for memory in await self._store.memories.by_kind(ITEM_KINDS)
-            if memory.created_ts >= since and not _excluded(memory, flagged)
+            if memory.created_ts >= since and not scoring.excluded(memory, flagged)
         ]
 
     async def choose(
@@ -170,7 +164,7 @@ class TasteDuel:
             winners.append(chosen.pop() if both and len(chosen) == 1 else None)
         return winners, batch, asked
 
-    async def run(self):
+    async def run(self) -> None:
         """Runs the daily duel and commits its appraisals and scores in one `pass_scope`."""
         if not await self._gateway.allows("personality"):
             logger.info("Personality budget spent; the taste duel waits")
@@ -186,7 +180,7 @@ class TasteDuel:
         concerns = await self._concerns.concerns()
         live = {
             trait.trait_id: trait.family
-            for trait in await self._store.personality.traits(LIVE_STAGES)
+            for trait in await self._store.personality.traits(list(LIVE_STAGES))
         }
         now = self._now()
         appraisals: list[Appraisal] = []
@@ -201,8 +195,8 @@ class TasteDuel:
                     "ts": now,
                     "winner": won.id,
                     "loser": loser.id,
-                    "winner_label": won.text[:LABEL_CHARS],
-                    "loser_label": loser.text[:LABEL_CHARS],
+                    "winner_label": won.text,
+                    "loser_label": loser.text,
                     "winner_tags": batch.tags.get(won.id, []),
                     "loser_tags": batch.tags.get(loser.id, []),
                 }

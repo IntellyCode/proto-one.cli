@@ -15,7 +15,7 @@ class ReloadPreflight:
     built, then imports `jarvis.cli` in an isolated interpreter subprocess.
     """
 
-    def __init__(self, project: Path):
+    def __init__(self, project: Path) -> None:
         self._project = project
         self._pyproject = project / "pyproject.toml"
         self._built_mtime = self._mtime()

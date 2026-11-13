@@ -10,6 +10,7 @@ class TurnsConfig(BaseModel):
     and `jaw_open_quiet` parameterise the fusion-rule baseline that pause replay scores. Speech
     that stops within `backchannel_ms` of its onset and whose words, heard until
     `backchannel_settle_ms` after its stop, all belong to `words.acknowledgment` is a backchannel.
+    `loop_stall_s` is the length of an event-loop stall that the loop watch reports.
     """
 
     silence_enter_ms: int
@@ -25,3 +26,4 @@ class TurnsConfig(BaseModel):
     jaw_open_quiet: float
     backchannel_ms: int
     backchannel_settle_ms: int
+    loop_stall_s: float = 5.0

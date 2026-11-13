@@ -7,7 +7,7 @@ from jarvis.contracts.records.face_frame import FaceFrame
 class FaceRingBuffer:
     """The last 8 face frames, written by the vision thread and read from any thread."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._frames: deque[FaceFrame] = deque(maxlen=8)
 
     def push(self, frame: FaceFrame) -> None:

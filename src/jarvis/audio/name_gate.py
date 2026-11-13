@@ -28,7 +28,10 @@ class NameGate:
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
     punctuation before and after it, the deciding pass and the decision, and one DEBUG line with
-    the words.
+    the words. `match_new` searches a growing partial from the first token of the previous
+    search's last word, with `wake_back_s` of earlier tokens as context, judges a name once a
+    word or a punctuation mark follows it, and judges each name window once; `reset` starts
+    again for a new muted segment.
     """
 
     def __init__(self, config: ListenConfig, lexicon: LexiconMatcher):
@@ -38,18 +41,71 @@ class NameGate:
         self._gap_s = config.sentence_gap_ms / 1000.0
         self._preroll_s = config.wake_preroll_ms / 1000.0
         self._back_s = config.wake_back_s
+        self._searched = 0
+        self._judged_ts: float | None = None
+
+    def reset(self):
+        """Returns the searched position to the start of a muted segment."""
+        self._searched = 0
+        self._judged_ts = None
+
+    def match_new(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
+        """Searches a growing partial from the first token of the previous search's last word.
+
+        The search takes `wake_back_s` of earlier tokens as context, so the punctuation before
+        the name and the sentence start read as in `match`. A name whose last word ends the
+        partial with a letter waits for the next partial; every other name window is judged
+        once per segment.
+        """
+        if len(tokens) < self._searched:
+            self.reset()
+        if not tokens:
+            return None
+        resume = min(self._searched, len(tokens) - 1)
+        floor_ts = tokens[resume].start_ts - self._back_s
+        start = resume
+        while start > 0 and tokens[start - 1].start_ts >= floor_ts:
+            start -= 1
+        self._searched = _last_word_start(tokens)
+        hit, judged_ts = self._judge(tokens[start:], source, self._judged_ts, settled_only=True)
+        if judged_ts is not None:
+            self._judged_ts = judged_ts
+        return hit
 
     def match(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Returns the first name hit in `tokens`, or None when the name is absent.
 
         `source` names the pass that produced the tokens, `streaming` or `batch`, in the log.
         """
+        return self._judge(tokens, source, None, settled_only=False)[0]
+
+    def _judge(
+        self,
+        tokens: list[Token],
+        source: str,
+        judged_ts: float | None,
+        settled_only: bool,
+    ) -> tuple[NameHit | None, float | None]:
+        """Returns the first waking hit in `tokens` and the end of the last window judged.
+
+        Windows ending at or before `judged_ts` are skipped. With `settled_only`, a window whose
+        last word is the last word of `tokens` and ends with a letter or digit waits.
+        """
         spans = _spans(tokens)
         words = [Word(text=text, start_ts=start, end_ts=end) for text, start, end, _ in spans]
         corrected, corrections = self._lexicon.correct_words(words)
         if self._name not in PhoneticKey.windows(corrected, WINDOW):
-            return None
-        windows = self._windows(spans, corrections)
+            return None, None
+        windows = [
+            (start, size)
+            for start, size in self._windows(spans, corrections)
+            if (judged_ts is None or spans[start + size - 1][2] > judged_ts)
+            and not (
+                settled_only
+                and start + size == len(spans)
+                and spans[-1][0][-1:].isalnum()
+            )
+        ]
         for start, size in windows:
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
@@ -57,10 +113,11 @@ class NameGate:
             if not _vocative(spans, start, size):
                 continue
             _log_decision(source, spans, start, size, woke=True)
-            return self._hit(spans, start, window)
-        if windows:
-            _log_decision(source, spans, *windows[0], woke=False)
-        return None
+            return self._hit(spans, start, window), window[-1][2]
+        if not windows:
+            return None, None
+        _log_decision(source, spans, *windows[0], woke=False)
+        return None, max(spans[start + size - 1][2] for start, size in windows)
 
     def _windows(self, spans: list[Span], corrections: list[Correction]) -> list[NameWindow]:
         found: list[NameWindow] = []
@@ -168,3 +225,12 @@ def _spans(tokens: list[Token]) -> list[Span]:
 
 def _has_letters(token: Token) -> bool:
     return any(character.isalnum() for character in token.text)
+
+
+def _last_word_start(tokens: list[Token]) -> int:
+    """Returns the index of the first token of the last word, grouped as `_spans` groups."""
+    for index in range(len(tokens) - 1, 0, -1):
+        token = tokens[index]
+        if token.text.startswith(" ") and _has_letters(token):
+            return index
+    return 0

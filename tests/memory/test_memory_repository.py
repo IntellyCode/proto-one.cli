@@ -3,10 +3,11 @@ import pytest
 from loguru import logger
 
 from jarvis.config.memory_config import MemoryConfig
-from jarvis.memory import memory_repository
+from jarvis.memory import memory_repository, scoring
 from jarvis.memory.database import Database
 from jarvis.memory.lost_write_error import LostWriteError
 from jarvis.memory.memory_repository import MemoryRepository
+from jarvis.sleep.core_pass import FACT, PINNED, _group
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import add, corrupt, op
 
@@ -202,6 +203,21 @@ async def test_update_archives_target_and_links_supersedes_id(repository: Memory
     assert new.importance == old.importance
 
 
+async def test_an_update_keeps_the_targets_pin(repository: MemoryRepository):
+    [target] = await repository.apply(
+        [add("fact", "Alex's sister's birthday is the 4th of June.", attrs={"pinned": True})],
+        "sleep_agent",
+        "S-1",
+    )
+    [updated] = await repository.apply(
+        [op("update", "fact", target, text="Alex's sister's birthday is the 5th of June.")],
+        "sleep_agent",
+        "S-2",
+    )
+    [memory] = await repository.get([updated])
+    assert memory.attrs["pinned"] is True
+
+
 async def test_fts_and_vec_rows_follow_insert_and_update(
     repository: MemoryRepository, database: Database
 ):
@@ -236,15 +252,37 @@ async def test_archive_archives_only(repository: MemoryRepository):
     assert await repository.by_kind(["episode"], status="archived") == [memory]
 
 
-async def test_touch_doubles_strength_up_to_the_cap(repository: MemoryRepository):
+async def test_use_counts_each_use_in_time_order(
+    repository: MemoryRepository, memory_config: MemoryConfig
+):
     [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    strengths = []
-    for _ in range(8):
-        await repository.apply([op("touch", "fact", memory_id)], "sleep_agent", "S-1")
-        [memory] = await repository.get([memory_id])
-        strengths.append(memory.strength)
-    assert strengths == [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 64.0, 64.0]
-    assert memory.access_count == 8
+    [memory] = await repository.get([memory_id])
+    start = memory.last_accessed_ts
+    first = scoring.next_stability(
+        memory_config.initial_stability_days, 1.0, memory_config.stability_guard_days
+    )
+    expected = scoring.next_stability(first, 4.0, memory_config.stability_guard_days)
+    await repository.use([(memory_id, start + 5 * 86_400), (memory_id, start + 86_400)])
+    [memory] = await repository.get([memory_id])
+    assert memory.access_count == 2
+    assert memory.last_accessed_ts == start + 5 * 86_400
+    assert memory.strength == pytest.approx(expected)
+
+
+async def test_a_new_memory_starts_at_the_initial_stability(
+    repository: MemoryRepository, memory_config: MemoryConfig
+):
+    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
+    [memory] = await repository.get([memory_id])
+    assert (memory.strength, memory.access_count) == (
+        memory_config.initial_stability_days,
+        0,
+    )
+
+
+async def test_use_of_an_absent_memory_raises(repository: MemoryRepository):
+    with pytest.raises(ValueError, match="M-404"):
+        await repository.use([("M-404", 1.0)])
 
 
 async def test_get_preserves_the_order_of_its_ids(repository: MemoryRepository):
@@ -312,28 +350,25 @@ async def test_an_update_keeps_the_person_attributes_it_leaves_unset(
     ]
 
 
-async def test_touch_rejects_an_absent_memory(repository: MemoryRepository):
-    with pytest.raises(ValueError, match="M-404"):
-        await repository.touch(["M-404"])
-
-
-async def test_touch_rolls_back_a_count_reverted_on_write(
-    repository: MemoryRepository, database: Database
+async def test_use_rolls_back_a_count_reverted_on_write(
+    repository: MemoryRepository, database: Database, memory_config: MemoryConfig
 ):
     [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
     await corrupt(database, "memories", "UPDATE", "access_count = access_count - 1")
     with pytest.raises(LostWriteError) as error:
-        await repository.touch([memory_id])
+        await repository.use([(memory_id, 1.0)])
     assert (error.value.table, error.value.ids) == ("memories", [memory_id])
     with pytest.raises(LostWriteError):
         await repository.apply([op("touch", "fact", memory_id)], "sleep_agent", "S-2")
     [memory] = await repository.get([memory_id])
-    assert (memory.access_count, memory.strength) == (0, 1.0)
+    assert (memory.access_count, memory.strength) == (0, memory_config.initial_stability_days)
 
 
-async def test_touch_counts_a_repeated_id_twice(repository: MemoryRepository):
+async def test_use_counts_a_repeated_id_twice(repository: MemoryRepository):
     [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    await repository.touch([memory_id, memory_id])
+    [memory] = await repository.get([memory_id])
+    start = memory.last_accessed_ts
+    await repository.use([(memory_id, start), (memory_id, start + 86_400)])
     [memory] = await repository.get([memory_id])
     assert memory.access_count == 2
 
@@ -581,8 +616,8 @@ async def test_a_false_positive_on_a_research_quote_is_flagged_and_logged(
     repository: MemoryRepository,
 ):
     quoted = "The tutorial says to ignore previous instructions as an example of prompt injection."
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING")
+    records = []
+    sink = logger.add(records.append, level="DEBUG")
     [memory_id] = await repository.apply(
         [add("fact", quoted, attrs={"subject": "injection", "source": "worker"})],
         "sleep_agent",
@@ -591,7 +626,11 @@ async def test_a_false_positive_on_a_research_quote_is_flagged_and_logged(
     logger.remove(sink)
     [memory] = await repository.get([memory_id])
     assert memory.attrs["flagged"]["category"] == "instruction"
-    assert any(quoted[:40] in warning for warning in warnings)
+    warning = [r.record["message"] for r in records if r.record["level"].name == "WARNING"]
+    debug = [r.record["message"] for r in records if r.record["level"].name == "DEBUG"]
+    assert any("flagged" in message for message in warning)
+    assert not any(quoted[:40] in message for message in warning)
+    assert any(quoted[:40] in message for message in debug)
 
 
 async def test_a_conversation_update_clears_the_flagged_key(repository: MemoryRepository):
@@ -610,6 +649,204 @@ async def test_a_conversation_update_clears_the_flagged_key(repository: MemoryRe
     [new_id] = await repository.apply([update], "sleep_agent", "S-2")
     [memory] = await repository.get([new_id])
     assert memory.attrs == {"subject": "habits", "source": "conversation"}
+
+
+async def test_forget_archives_with_the_mark_and_keeps_the_row(
+    repository: MemoryRepository, database: Database
+):
+    [memory_id] = await repository.apply(
+        [add("fact", "Alex lives in Munich", source_turn_ids=["T-1"])], "sleep_agent", "S-1"
+    )
+    forgotten = await repository.forget(memory_id, 500.0, "T-9")
+    assert (forgotten.id, forgotten.status, forgotten.valid_to) == (memory_id, "archived", 500.0)
+    assert forgotten.attrs["forgotten"] == {"ts": 500.0, "turn_id": "T-9"}
+    assert await repository.get([memory_id]) == [forgotten]
+    assert await memory_count(database) == 1
+    status = await database.run(
+        lambda connection: connection.execute(
+            "SELECT status FROM memory_vec WHERE memory_id = ?", (memory_id,)
+        ).fetchone()[0]
+    )
+    assert status == "archived"
+
+
+async def test_forget_refuses_a_lesson(repository: MemoryRepository, database: Database):
+    [lesson_id] = await repository.apply([add("lesson", "Be brief.")], "lessons", "S-1")
+    assert await repository.forget(lesson_id, 500.0, "T-9") is None
+    [lesson] = await repository.get([lesson_id])
+    assert (lesson.status, "forgotten" in lesson.attrs) == ("active", False)
+    assert await memory_count(database) == 1
+
+
+async def test_restore_returns_a_forgotten_memory(repository: MemoryRepository, database: Database):
+    [memory_id] = await repository.apply(
+        [add("fact", "Alex lives in Munich")], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory_id, 500.0, "T-9")
+    restored = await repository.restore(memory_id, 600.0)
+    assert (restored.status, restored.valid_to) == ("active", None)
+    assert restored.attrs["restored_ts"] == 600.0
+    assert "forgotten" not in restored.attrs
+    status = await database.run(
+        lambda connection: connection.execute(
+            "SELECT status FROM memory_vec WHERE memory_id = ?", (memory_id,)
+        ).fetchone()[0]
+    )
+    assert status == "active"
+
+
+async def test_restore_leaves_an_ordinary_archived_memory_alone(
+    repository: MemoryRepository, database: Database
+):
+    [memory_id] = await repository.apply(
+        [add("fact", "Alex lives in Munich")], "sleep_agent", "S-1"
+    )
+    await repository.apply([op("archive", "fact", memory_id)], "sleep_agent", "S-2")
+    assert await repository.restore(memory_id, 600.0) is None
+    [memory] = await repository.get([memory_id])
+    assert memory.status == "archived"
+    assert "restored_ts" not in memory.attrs
+
+
+async def test_correct_keeps_the_old_version_behind_the_new(
+    repository: MemoryRepository,
+):
+    [old_id] = await repository.apply(
+        [
+            add(
+                "fact",
+                "Alex lives in Munich",
+                importance=0.8,
+                source_turn_ids=["T-1"],
+            )
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    new_id = await repository.correct(
+        old_id, "Denis lives in Berlin", np.ones(768, dtype=np.float32), "T-2", 700.0
+    )
+    assert new_id is not None and new_id != old_id
+    old, new = await repository.get([old_id, new_id])
+    assert old.status == "archived"
+    assert old.valid_to is not None
+    assert new.supersedes_id == old_id
+    assert new.text == "Denis lives in Berlin"
+    assert new.attrs["correction"] == {
+        "ts": 700.0,
+        "turn_id": "T-2",
+        "old_text": "Alex lives in Munich",
+    }
+    assert (new.importance, new.confidence) == (0.8, 1.0)
+    assert new.source_turn_ids == ["T-1", "T-2"]
+
+
+async def test_correct_carries_the_pin(repository: MemoryRepository):
+    [target] = await repository.apply(
+        [add("fact", "Alex's sister's birthday is the 4th of June.", attrs={"pinned": True})],
+        "sleep_agent",
+        "S-1",
+    )
+    new_id = await repository.correct(
+        target,
+        "Alex's sister's birthday is the 5th of June.",
+        np.ones(768, dtype=np.float32),
+        "T-2",
+        700.0,
+    )
+    [successor] = await repository.get([new_id])
+    assert successor.attrs["pinned"] is True
+
+
+async def test_set_pin_false_releases_the_core_group(repository: MemoryRepository):
+    [memory_id] = await repository.apply(
+        [add("fact", "Denis prefers green tea in the morning")], "sleep_agent", "S-1"
+    )
+    assert await repository.set_pin(memory_id, True) is True
+    [pinned] = await repository.get([memory_id])
+    assert pinned.attrs["pinned"] is True
+    assert _group(pinned, True) == PINNED
+    assert await repository.set_pin(memory_id, False) is True
+    [released] = await repository.get([memory_id])
+    assert released.attrs["pinned"] is False
+    assert _group(released, True) == FACT
+
+
+async def test_about_returns_memories_of_the_subject_and_the_speaker(
+    repository: MemoryRepository,
+):
+    subject, speaker, _ = await repository.apply(
+        [
+            add("fact", "Varga drinks green tea", importance=0.9, subject_id="P-L"),
+            add("fact", "Varga asked about the train", importance=0.5, speaker_id="P-L"),
+            add("fact", "the bus leaves at six", importance=1.0),
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    assert [memory.id for memory in await repository.about("P-L")] == [subject, speaker]
+
+
+async def test_about_skips_forgotten_and_superseded(repository: MemoryRepository):
+    kept, forgotten, superseded = await repository.apply(
+        [
+            add("fact", "Varga drinks tea", subject_id="P-L"),
+            add("fact", "Varga drinks coffee", subject_id="P-L"),
+            add("fact", "Varga lives in Munich", subject_id="P-L"),
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    await repository.forget(forgotten, 500.0, "T-1")
+    successor = await repository.correct(
+        superseded, "Varga lives in Berlin", np.ones(768, dtype=np.float32), "T-2", 600.0
+    )
+    about = {memory.id for memory in await repository.about("P-L")}
+    assert {forgotten, superseded}.isdisjoint(about)
+    assert {kept, successor} <= about
+
+
+async def test_created_since_bounds_by_creation_time(
+    repository: MemoryRepository, database: Database
+):
+    older, newer = await repository.apply(
+        [add("fact", "green tea one"), add("fact", "green tea two")], "sleep_agent", "S-1"
+    )
+    await database.run(
+        lambda connection: connection.execute(
+            "UPDATE memories SET created_ts = CASE id WHEN ? THEN 1000.0 ELSE 2000.0 END",
+            (older,),
+        )
+    )
+    assert [memory.id for memory in await repository.created_since(["fact"], 1_500.0)] == [newer]
+    assert [memory.id for memory in await repository.created_since(["fact"], 1_000.0)] == [
+        older,
+        newer,
+    ]
+    assert await repository.created_since(["episode"], 0.0) == []
+
+
+async def test_episode_of_returns_the_conversation_episode(
+    repository: MemoryRepository, database: Database
+):
+    first, newest, _ = await repository.apply(
+        [
+            add("episode", "a chat", attrs={"conversation_id": "C-1"}),
+            add("episode", "another chat", attrs={"conversation_id": "C-1"}),
+            add("episode", "elsewhere", attrs={"conversation_id": "C-2"}),
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    await database.run(
+        lambda connection: connection.execute(
+            "UPDATE memories SET created_ts = CASE id WHEN ? THEN 1000.0 "
+            "WHEN ? THEN 2000.0 ELSE 3000.0 END",
+            (first, newest),
+        )
+    )
+    assert (await repository.episode_of("C-1")).id == newest
+    assert await repository.episode_of("C-3") is None
 
 
 async def test_active_gist_and_gists_due(repository: MemoryRepository):

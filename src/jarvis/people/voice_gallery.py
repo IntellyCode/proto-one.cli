@@ -19,13 +19,15 @@ class VoiceGallery:
     """The stored voices of the people Jarvis knows, scored against unit speaker embeddings.
 
     Each profile holds up to `GALLERY_SIZE` unit embeddings and their centroid, the normalised
-    mean of the embeddings. A score is the cosine to a centroid, banded by `bands`: the bands
-    `IdentityPass` fitted, stored in the key-value store under `BANDS_KEY`, or the config's
-    `t_hi`, `t_lo` and `tie_margin` until a fit exists. A segment of `MIN_EVIDENCE_S` seconds or
-    more whose track scores `known` and leads the runner-up by `tie_margin` adds its embedding to
-    the profile, replacing the embedding closest to the centroid once the profile is full.
-    `move` takes a segment's embedding out of one profile and into another. Every change is
-    written through `VoiceProfileStore`. Time comes from `now`.
+    mean of the embeddings. A score is the cosine to a centroid, banded by each person's known
+    floor and assignment threshold (`SpeakerBands.per_person`): the bands `IdentityPass` fitted,
+    stored in the key-value store under `BANDS_KEY`, or the config's `t_hi`, `t_lo` and
+    `tie_margin` until a fit exists. A segment of `MIN_EVIDENCE_S` seconds or more whose track
+    scores `known` and leads the runner-up by `tie_margin` adds its embedding to the profile,
+    replacing the embedding closest to the centroid once the profile is full. `known` names the
+    person a vector matches at their own floor and the tie margin. `move` takes a segment's
+    embedding out of one profile and into another. Every change is written through
+    `VoiceProfileStore`. Time comes from `now`.
     """
 
     def __init__(
@@ -34,7 +36,7 @@ class VoiceGallery:
         kv: KvStore,
         config: PeopleConfig,
         now: Callable[[], float] = time.time,
-    ):
+    ) -> None:
         self._store = store
         self._kv = kv
         self._now = now
@@ -43,7 +45,7 @@ class VoiceGallery:
             t_hi=config.t_hi, t_lo=config.t_lo, tie_margin=config.tie_margin
         )
 
-    async def load(self):
+    async def load(self) -> None:
         """Loads every stored profile and the fitted bands."""
         self._profiles = {profile.person_id: profile for profile in await self._store.profiles()}
         fitted = await self._kv.get(BANDS_KEY)
@@ -62,6 +64,34 @@ class VoiceGallery:
             for person_id, profile in self._profiles.items()
         }
 
+    def low(self, person_id: str) -> float:
+        """Returns the assignment threshold of `person_id`."""
+        return max(self.bands.t_lo, self.bands.per_person.get(person_id, self.bands.t_lo))
+
+    def high(self, person_id: str) -> float:
+        """Returns the known floor of `person_id`."""
+        return max(self.bands.t_hi, self.bands.per_person.get(person_id, self.bands.t_hi))
+
+    def lows(self) -> dict[str, float]:
+        """Returns the assignment threshold of every person with a profile."""
+        return {person_id: self.low(person_id) for person_id in self._profiles}
+
+    def known(self, vector: np.ndarray) -> tuple[str, float, float] | None:
+        """Returns the person the gallery recognises in `vector`.
+
+        The person is recognised at their known floor and the tie margin. The tuple holds the
+        person, the score and the runner-up's score.
+        """
+        scores = self.scores(vector)
+        if not scores:
+            return None
+        ranked = sorted(scores, key=scores.get, reverse=True)
+        best = ranked[0]
+        runner_up = scores[ranked[1]] if len(ranked) > 1 else -1.0
+        if scores[best] >= self.high(best) and scores[best] - runner_up >= self.bands.tie_margin:
+            return best, scores[best], runner_up
+        return None
+
     def knows(self, person_id: str) -> bool:
         """Returns whether `person_id` has a voice profile."""
         return person_id in self._profiles
@@ -72,24 +102,26 @@ class VoiceGallery:
             return []
         return list(np.asarray(self._profiles[person_id].embeddings, dtype=np.float32))
 
-    def band(self, score: float) -> IdentityBand:
-        """Returns the identity band of `score`."""
-        if score >= self.bands.t_hi:
+    def band(self, score: float, person_id: str | None = None) -> IdentityBand:
+        """Returns the identity band of `score`; `person_id` gives that person's thresholds."""
+        high = self.bands.t_hi if person_id is None else self.high(person_id)
+        low = self.bands.t_lo if person_id is None else self.low(person_id)
+        if score >= high:
             return "known"
-        return "tentative" if score >= self.bands.t_lo else "unknown"
+        return "tentative" if score >= low else "unknown"
 
-    async def set_bands(self, bands: SpeakerBands):
+    async def set_bands(self, bands: SpeakerBands) -> None:
         """Scores with `bands` from now on and stores them under `BANDS_KEY`."""
         await self._kv.set(BANDS_KEY, bands.model_dump_json())
         self.bands = bands
 
-    async def enrol(self, person_id: str, vectors: list[np.ndarray]):
+    async def enrol(self, person_id: str, vectors: list[np.ndarray]) -> None:
         """Stores the profile of `person_id` from its latest `GALLERY_SIZE` unit `vectors`."""
         await self._put(person_id, np.stack(vectors[-GALLERY_SIZE:]), 0)
 
     async def update(
         self, person_id: str, vector: np.ndarray, seconds: float, score: float, runner_up: float
-    ):
+    ) -> None:
         """Adds unit `vector` of a segment `seconds` long to the profile of `person_id`.
 
         The vector enters for a segment of `MIN_EVIDENCE_S` seconds or more whose `score` is
@@ -98,13 +130,13 @@ class VoiceGallery:
         """
         if (
             seconds < MIN_EVIDENCE_S
-            or self.band(score) != "known"
+            or self.band(score, person_id) != "known"
             or score - runner_up < self.bands.tie_margin
         ):
             return
         await self._add(person_id, vector)
 
-    async def move(self, vector: np.ndarray, from_id: str | None, to_id: str):
+    async def move(self, vector: np.ndarray, from_id: str | None, to_id: str) -> None:
         """Moves the unit `vector` of one segment from the profile of `from_id` to `to_id`.
 
         The profile of `from_id` drops its embedding of that segment when it holds one, and
@@ -123,12 +155,12 @@ class VoiceGallery:
         else:
             await self.enrol(to_id, [vector])
 
-    async def forget(self, person_id: str):
+    async def forget(self, person_id: str) -> None:
         """Deletes the profile of `person_id`."""
         self._profiles.pop(person_id, None)
         await self._store.delete(person_id)
 
-    async def _add(self, person_id: str, vector: np.ndarray):
+    async def _add(self, person_id: str, vector: np.ndarray) -> None:
         profile = self._profiles[person_id]
         embeddings = np.asarray(profile.embeddings, dtype=np.float32)
         if len(embeddings) < GALLERY_SIZE:
@@ -137,7 +169,7 @@ class VoiceGallery:
             embeddings[np.argmax(embeddings @ np.asarray(profile.centroid))] = vector
         await self._put(person_id, embeddings, profile.n_updates + 1)
 
-    async def _put(self, person_id: str, embeddings: np.ndarray, n_updates: int):
+    async def _put(self, person_id: str, embeddings: np.ndarray, n_updates: int) -> None:
         mean = embeddings.mean(axis=0)
         profile = VoiceProfile(
             person_id=person_id,

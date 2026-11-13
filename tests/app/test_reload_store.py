@@ -1,3 +1,4 @@
+import stat
 from pathlib import Path
 
 from jarvis.app.reload_state import ReloadState
@@ -66,3 +67,10 @@ def test_an_unreadable_file_is_removed_and_takes_nothing(tmp_path: Path):
 
 def test_a_start_without_a_file_takes_nothing(tmp_path: Path):
     assert ReloadStore(tmp_path / "reload.json").take(1.0, 600.0) is None
+
+
+def test_the_reload_file_is_private(tmp_path: Path):
+    path = tmp_path / "run" / "reload.json"
+    ReloadStore(path).save(state())
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700

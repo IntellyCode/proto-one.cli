@@ -4,12 +4,15 @@ from jarvis.config import JarvisConfig
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.pause_audio_store import PauseAudioStore
 from jarvis.turns.pause_recorder import PauseRecorder
+from jarvis.turns.pause_sample import PauseSample
 from tests.turns.fakes import (
     FakeConversationStore,
     FakePauseLog,
     FakeSpeechInput,
     FakeTurnLog,
     RecordingBus,
+    pause,
+    tokens,
 )
 from tests.turns.samples import WORKED_EOT
 
@@ -123,3 +126,26 @@ async def test_patient_mode_saves_the_audio_with_store_audio_off(tmp_path):
     pauses.open(START)
     await pauses.close(START + 0.5, "resume", None, None, "user_resumed")
     assert log.records[0].audio_path is not None
+
+
+async def test_a_pause_stores_its_tokens_once():
+    pauses, log = recorder()
+    pauses.open(START)
+    spoken = tokens(" ".join(f"w{i}" for i in range(50)), START)
+    for _ in range(30):
+        pauses.tick({"action": "wait", "token_count": len(spoken)}, spoken)
+    await pauses.close(START + 3.0, "resume", None, None, "user_resumed")
+    (record,) = log.records
+    holders = [tick for tick in record.ticks if "tokens" in tick]
+    assert len(holders) == 1
+    assert len(holders[0]["tokens"]) == 50
+    assert all(tick["token_count"] == 50 for tick in record.ticks)
+
+
+async def test_old_rows_with_tokens_per_tick_still_load():
+    record = pause("committed", 0.9, text="what is the plan?")
+    tick = record.ticks[0]
+    old = record.model_copy(update={"ticks": [tick, {**tick, "ts": tick["ts"] + 0.1}]})
+    sample = PauseSample.from_record(old)
+    assert sample is not None
+    assert sample.features.closing_mark == "question"

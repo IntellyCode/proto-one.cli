@@ -8,10 +8,12 @@ from jarvis.config.audio_config import AudioConfig
 from jarvis.config.budget_config import BudgetConfig
 from jarvis.config.character_config import CharacterConfig
 from jarvis.config.claude_config import ClaudeConfig
+from jarvis.config.findings_config import FindingsConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.lessons_config import LessonsConfig
 from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.config.listen_config import ListenConfig
+from jarvis.config.logging_config import LoggingConfig
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.config.people_config import PeopleConfig
@@ -42,6 +44,7 @@ class JarvisConfig(BaseModel):
     turns: TurnsConfig
     responder: ResponderConfig
     reflection: ReflectionConfig
+    findings: FindingsConfig
     workers: WorkersConfig
     memory: MemoryConfig
     sleep: SleepConfig
@@ -53,6 +56,7 @@ class JarvisConfig(BaseModel):
     usage: UsageConfig
     ui: UiConfig
     time: TimeConfig
+    logging: LoggingConfig
 
     @classmethod
     def load(cls, path: Path, override: Path | None = None) -> Self:

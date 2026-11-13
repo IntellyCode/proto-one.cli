@@ -61,7 +61,14 @@ class FakeVad:
 class FakeTranscriber:
     """`StreamingTranscriber` that records its generations; `last` is the latest instance."""
 
-    def __init__(self, model_dir: Path, chunk_s: float, context: tuple[int, int]):
+    def __init__(
+        self,
+        model_dir: Path,
+        chunk_s: float,
+        context: tuple[int, int],
+        window_s: float = 30.0,
+        overlap_s: float = 2.0,
+    ):
         self.model_dir = model_dir
         self.began: list[tuple[str, float]] = []
         self.fed: list[np.ndarray] = []
@@ -80,7 +87,9 @@ class FakeTranscriber:
         """Records the fed audio."""
         self.fed.append(audio)
 
-    def finish(self, audio: np.ndarray) -> Future[FinalTranscript]:
+    def finish(
+        self, audio: np.ndarray, silences: tuple[tuple[float, float], ...] = ()
+    ) -> Future[FinalTranscript]:
         """Returns a resolved future holding the final transcript of the latest generation."""
         utterance_id, start_ts = self.began[-1]
         future: Future[FinalTranscript] = Future()
@@ -195,7 +204,7 @@ async def hear(text: str, end_ts: float):
     word_list = []
     thread = threading.Thread(
         target=FakeTranscriber.last.on_partial,
-        args=(text, word_list, tokens(text, end_ts)),
+        args=(text, word_list, tokens(text, end_ts), end_ts),
     )
     thread.start()
     thread.join()

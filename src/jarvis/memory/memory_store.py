@@ -34,7 +34,7 @@ class MemoryStore:
     the bus.
     """
 
-    def __init__(self, config: JarvisConfig, bus: EventBus, embedder: Embedder):
+    def __init__(self, config: JarvisConfig, bus: EventBus, embedder: Embedder) -> None:
         self._path = config.paths.data_dir / "jarvis.db"
         self._config_dir = config.paths.config_dir
         self._bus = bus
@@ -60,14 +60,14 @@ class MemoryStore:
         self.personality = PersonalityStore(self.database)
         self.thoughts = ThoughtStore(self.database)
 
-    async def open(self):
+    async def open(self) -> None:
         """Creates the data directory, opens and migrates the database and seeds the owner.
 
         The pre-migration snapshot goes to `<data_dir>/backups/`, and a migrated database's owner
         takes the name the config directory's YAML files give it. The owner is person `owner`,
         stored without a name when absent.
         """
-        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         await self.database.open(self._path, self._path.parent / "backups", self._config_dir)
         await self.persons.seed_owner()
 
@@ -105,6 +105,7 @@ class MemoryStore:
                 self.kv,
                 self.lexicon,
                 self.personality,
+                self.turns,
             )
             if marker == "ingested":
                 await self.conversations.mark_ingested(conversation_id)
@@ -113,7 +114,7 @@ class MemoryStore:
             for key, value in (kv or {}).items():
                 await self.kv.set(key, value)
 
-    async def run(self):
+    async def run(self) -> None:
         """Persists presence transitions, presence rollups and proposal resolutions."""
         subscription = self._bus.subscribe(PresenceTransition, PresenceRollup, ProposalResolved)
         async for event in subscription:
@@ -125,6 +126,6 @@ class MemoryStore:
                 case ProposalResolved():
                     await self.proposals.resolve(event)
 
-    async def close(self):
+    async def close(self) -> None:
         """Closes the database."""
         await self.database.close()

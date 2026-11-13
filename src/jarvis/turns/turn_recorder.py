@@ -6,6 +6,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import (
+    Channel,
     EndOfTurnMode,
     FinalTranscript,
     Heard,
@@ -35,12 +36,14 @@ class TurnRecorder:
         clock: ConversationClock,
         channel: Literal["voice", "text"],
         now: Callable[[], float],
+        off_record: Callable[[], bool] = lambda: False,
     ):
         self._turns = turns
         self._bus = bus
         self._clock = clock
         self._channel = channel
         self._now = now
+        self._off_record = off_record
         self._recent: deque[TurnRecord] = deque(maxlen=2)
         self.rollup: PresenceRollup | None = None
 
@@ -91,6 +94,7 @@ class TurnRecorder:
                 if whole
                 else [c for c in final.corrections if run.start_ts <= c.start_ts < run.end_ts],
                 person_id=run.person_id,
+                off_record=self._off_record(),
             )
             await self._append(record)
             records.append(record)
@@ -116,6 +120,7 @@ class TurnRecorder:
             **self._affect(),
             created_ts=now,
             person_id=OWNER,
+            off_record=self._off_record(),
         )
         await self._append(record)
         return record
@@ -128,15 +133,19 @@ class TurnRecorder:
         end_of_turn_mode: EndOfTurnMode | None,
         filler: SpokenResult | None = None,
         failed: bool = False,
+        channel: Channel | None = None,
         **fields: Any,
     ) -> TurnRecord | None:
         """Writes and returns the assistant turn of the words heard in `results`.
 
-        Returns None when no words were heard. `filler` is a floor-taking line played before
-        `results`: its words stay out of the turn's text, and its audio counts toward the turn's
-        span. The latency runs from `last_word_end` to the first audio. A stopped result marks the
-        turn interrupted, with mode `barge_in` when `end_of_turn_mode` is unset. A `failed` reply is
-        written in every case, as interrupted.
+        `channel` is the channel the reply was shown on; the turn carries the recorder's
+        channel when it is None. Returns None when no words were heard. `filler` is a
+        floor-taking line played before `results`: its words stay out of the turn's text, and its
+        audio counts toward the turn's span. The latency runs from `last_word_end` to the first
+        audio. A stopped result marks the turn interrupted, with mode `barge_in` when
+        `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
+        A result with a cut and `was_stopped` false is the reply's own cut: the turn keeps where
+        the cut fell and reads `was_interrupted` false.
         """
         text = " ".join(r.text_spoken for r in results if r.text_spoken)
         if not text and not failed:
@@ -154,7 +163,7 @@ class TurnRecorder:
             turn_id=new_id("T"),
             conversation_id=await self._clock.touch(now),
             speaker="assistant",
-            channel=self._channel,
+            channel=channel or self._channel,
             t_start=first_audio or started_ts,
             t_end=max((r.finished_ts for r in timed), default=now),
             text=text,
@@ -169,6 +178,7 @@ class TurnRecorder:
             user_arousal=None,
             affect_conf=None,
             created_ts=now,
+            off_record=self._off_record(),
             **fields,
         )
         await self._append(record)

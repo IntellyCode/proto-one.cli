@@ -1,22 +1,10 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, PositiveFloat
 
-
-class InjectionScanConfig(BaseModel):
-    """The write-time scan of memories derived from other sources.
-
-    `untrusted_sources` names the memory sources the scan covers; a memory of any other source is
-    stored as written. `patterns` maps a category, such as `instruction` or `exfiltration`, to the
-    regular expressions that category matches. A match stores the memory with
-    `attrs.flagged = {category, pattern}` and logs a WARNING.
-    """
-
-    enabled: bool
-    untrusted_sources: list[str]
-    patterns: dict[str, list[str]]
+from jarvis.config.injection_scan_config import InjectionScanConfig
 
 
 class MemoryConfig(BaseModel):
-    """Embedding model, recall size, retention, gist and provenance settings.
+    """Embedding model, recall size, stability, gist and provenance settings.
 
     `review_days` are the days after successive uses at which a gist is next reviewed. A recalled
     turn of an earlier conversation, an episode or fact from an earlier conversation, and a
@@ -24,18 +12,23 @@ class MemoryConfig(BaseModel):
     `source_weight` multiplies `kind_weight` in recall for each memory source, so the owner's
     words outrank rows derived from background reading. `injection_scan` holds the write-time
     pattern scan. `core_budget_tokens` is the token budget of the core memories in the session
-    prompt. `recall_guard_items` caps the memories one turn injects.
+    prompt. `recall_guard_items` caps the memories one turn injects. `initial_stability_days` is
+    the stability of a new memory, in days; a new fact stays in the core this long.
+    `stability_guard_days` is the runaway guard on stability. A fact enters the core while its
+    retrievability is at least `core_min_retrievability`; a fact or episode archives once its
+    retrievability falls below `archive_below_retrievability`.
     """
 
     embed_model: str
-    embed_dim: int
     recall_k: int
     recall_budget_tokens: int
     recall_guard_items: int
     core_budget_tokens: int
     past_min_cosine: float
-    retention_base_h: float
-    strength_cap: float
+    initial_stability_days: PositiveFloat
+    stability_guard_days: PositiveFloat
+    core_min_retrievability: float
+    archive_below_retrievability: float
     gist_min_cosine: float
     gists_per_turn: int
     gist_budget_tokens: int

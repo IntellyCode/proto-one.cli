@@ -17,7 +17,7 @@ class GazeClassifier:
     is 0.5 on a class boundary and rises by 0.1 per degree of margin, up to 1.
     """
 
-    def __init__(self, config: VisionConfig):
+    def __init__(self, config: VisionConfig) -> None:
         self._agent_cone_deg = config.agent_cone_deg
         self._screen_cone_deg = config.screen_cone_deg
 

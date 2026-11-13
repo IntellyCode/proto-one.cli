@@ -7,7 +7,8 @@ from jarvis.contracts.records.lexicon_revision import LexiconRevision
 from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.ids import new_id
 from jarvis.lexicon.alias_guard import AliasGuard
-from jarvis.lexicon.alias_ledger import AliasLedger
+from jarvis.lexicon.alias_ledger import SHARED, AliasLedger
+from jarvis.lexicon.curation_state import ALIAS_STATES
 from jarvis.lexicon.lexicon_curator import LexiconCurator
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 from jarvis.lexicon.lexicon_seed import LexiconSeed
@@ -15,14 +16,11 @@ from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.lexicon.phonetic_key import PhoneticKey
 from jarvis.lexicon.wiki_harvest import WikiHarvest
 from jarvis.memory import MemoryStore
+from jarvis.memory.person_store import OWNER
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.wiki import WikiReader
-
-OWNER = "owner"
-SHARED = "shared"
-ALIAS_STATES: list[AliasState] = ["candidate", "active", "blocked", "retired"]
 
 
 class Lexicon:
@@ -43,7 +41,7 @@ class Lexicon:
         prompts: PromptLibrary,
         owner: OwnerName,
         config: JarvisConfig,
-    ):
+    ) -> None:
         self._store = store
         self._owner = owner
         ordinary = OrdinaryWords(config.paths.models_dir)
@@ -59,7 +57,7 @@ class Lexicon:
         self._active: list[LexiconTerm] = []
         self._present: list[str] = []
 
-    async def start(self):
+    async def start(self) -> None:
         """Shares the owner's terms, plants the seed and the owner's name, and loads the matchers.
 
         The owner's term rows become `shared` rows with their ids, and the owner's aliases stay
@@ -76,7 +74,7 @@ class Lexicon:
             await self._harvest.run()
         await self._reload()
 
-    async def set_present(self, people: list[Person]):
+    async def set_present(self, people: list[Person]) -> None:
         """Reloads `matcher` with the aliases of the owner and of `people`."""
         self._present = [person.person_id for person in people]
         await self._reload()
@@ -91,12 +89,12 @@ class Lexicon:
         await self._reload()
         return line
 
-    async def curate(self):
+    async def curate(self) -> None:
         """Runs the light-tier curation pass, then reloads the matcher."""
         await self._curator.run()
         await self._reload()
 
-    async def harvest(self):
+    async def harvest(self) -> None:
         """Runs the daily wiki harvest, then reloads the matcher."""
         await self._harvest.run()
         await self._reload()
@@ -115,13 +113,13 @@ class Lexicon:
             terms.append(term.term)
         return line + ", ".join(terms) if terms else ""
 
-    async def _share_terms(self):
+    async def _share_terms(self) -> None:
         owned = await self._store.lexicon.terms(OWNER, ["known", "active", "retired"])
         async with self._store.pass_scope(None, None) as scope:
             for term in owned:
                 await scope.lexicon.upsert_term(term.model_copy(update={"person_id": SHARED}))
 
-    async def _plant(self):
+    async def _plant(self) -> None:
         terms, aliases = self._seed.load()
         terms += self._owner_terms()
         terms = [term.model_copy(update={"person_id": SHARED}) for term in terms]
@@ -188,7 +186,7 @@ class Lexicon:
             for name in names
         ]
 
-    async def _reload(self):
+    async def _reload(self) -> None:
         states: list[AliasState] = ["active", "blocked"]
         terms = await self._store.lexicon.terms(SHARED, ["known", "active"])
         self.matcher.load(terms, await self._ledger.of([OWNER, *self._present], states))

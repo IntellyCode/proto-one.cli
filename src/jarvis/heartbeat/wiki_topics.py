@@ -1,30 +1,22 @@
 import asyncio
 import os
 import re
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 import numpy as np
 from loguru import logger
 
+from jarvis.heartbeat.wiki_facts import WikiFacts
+from jarvis.heartbeat.wiki_picker import GIST_PAGES
 from jarvis.memory.embedder import Embedder
 from jarvis.wiki import front_matter
 
 CATEGORY_FILE = Path("wiki") / "categories.md"
-PAGE_PATTERNS = ("*/wiki/concepts/*.md", "*/wiki/sources/*.md")
 BODY_CHARS = 1_200
 DEFINITION_CHARS = 600
 _DEFINITION = re.compile(
     r"^\*\*(.+?)\*\*\s*[—–-]\s*(.*?)(?=^\*\*.+?\*\*\s*[—–-]|\Z)", re.MULTILINE | re.DOTALL
 )
-
-
-@dataclass(frozen=True)
-class _Facts:
-    front: dict
-    title: str
-    tags: list[str]
-    body: str
 
 
 class WikiTopics:
@@ -39,7 +31,9 @@ class WikiTopics:
     every wiki's categories.
     """
 
-    def __init__(self, wiki_dir: Path, sections: list[str], embedder: Embedder, cosine: float):
+    def __init__(
+        self, wiki_dir: Path, sections: list[str], embedder: Embedder, cosine: float
+    ) -> None:
         self._wiki_dir = wiki_dir
         self._sections = sections
         self._embedder = embedder
@@ -96,7 +90,7 @@ class WikiTopics:
         self._texts[key] = assigned
         return assigned
 
-    async def _assign(self, path: str, facts: _Facts) -> str:
+    async def _assign(self, path: str, facts: WikiFacts) -> str:
         declared = _declared(facts.front)
         if declared is not None:
             return declared
@@ -111,7 +105,7 @@ class WikiTopics:
         cosines = vectors[1:] @ vectors[0]
         return rows[int(np.argmax(cosines))][0]
 
-    async def _cluster(self, section: str, path: str, facts: _Facts) -> str:
+    async def _cluster(self, section: str, path: str, facts: WikiFacts) -> str:
         mapping = self._clusters.get(section)
         if mapping is None:
             mapping = await self._build_clusters(section)
@@ -157,11 +151,11 @@ class WikiTopics:
             pure = PurePosixPath(relative)
             if any(part.startswith(".") for part in pure.parts[:-1]):
                 continue
-            if any(pure.match(pattern) for pattern in PAGE_PATTERNS):
+            if any(pure.match(pattern) for pattern in GIST_PAGES):
                 pages.append(relative)
         return pages
 
-    def _facts(self, path: str) -> _Facts | None:
+    def _facts(self, path: str) -> WikiFacts | None:
         parts = PurePosixPath(path).parts
         section = parts[0] if parts else ""
         if section not in self._sections:
@@ -175,7 +169,7 @@ class WikiTopics:
         except Exception as error:
             logger.warning("Wiki page {} failed to read: {}", path, error)
             return None
-        return _Facts(
+        return WikiFacts(
             front=front,
             title=str(front.get("title") or front.get("concept") or PurePosixPath(path).stem),
             tags=[str(tag) for tag in front.get("tags") or []],
@@ -232,5 +226,5 @@ def _definitions(body: str) -> dict[str, str]:
     }
 
 
-def _text(facts: _Facts) -> str:
+def _text(facts: WikiFacts) -> str:
     return " ".join([facts.title, *facts.tags, facts.body[:BODY_CHARS]]).strip()

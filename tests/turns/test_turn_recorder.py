@@ -30,10 +30,12 @@ TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").
 REPLY_FIELDS = {"bridge_source": "none", "bridge_text": None, "task_id": None}
 
 
-def recorder(channel="voice") -> tuple[TurnRecorder, FakeTurnLog, RecordingBus, VirtualClock]:
+def recorder(
+    channel="voice", off_record=lambda: False
+) -> tuple[TurnRecorder, FakeTurnLog, RecordingBus, VirtualClock]:
     time, bus, log = VirtualClock(), RecordingBus(), FakeTurnLog()
     clock = ConversationClock(TURNS, bus, FakeConversationStore(), log, time.now, time.sleep)
-    return TurnRecorder(log, bus, clock, channel, time.now), log, bus, time
+    return TurnRecorder(log, bus, clock, channel, time.now, off_record=off_record), log, bus, time
 
 
 def one(final: FinalTranscript) -> Heard:
@@ -262,3 +264,49 @@ async def test_recent_keeps_the_last_two_turns():
     written = [await turns.text_user(text, time.now()) for text in ["one", "two", "three"]]
     assert turns.recent == written[1:]
     assert {t.end_of_turn_mode for t in written} == {"text"}
+
+
+async def test_turns_written_off_the_record_carry_the_flag():
+    turns, log, _, time = recorder(off_record=lambda: True)
+    end = time.now()
+    final = FinalTranscript(
+        ts=end,
+        utterance_id="U-1",
+        text="hello there",
+        raw_text="hello there",
+        words=words("hello there", end),
+        tokens=tokens("hello there", end),
+        corrections=[],
+        t_start=end - 1,
+        t_end=end,
+        mean_confidence=0.9,
+    )
+    await turns.voice_user("T-1", "confident", final, one(final))
+    await turns.text_user("hello", time.now())
+    await turns.reply([spoken("Right.", end, end + 1.0)], end, None, None, **REPLY_FIELDS)
+    assert [record.off_record for record in log.records] == [True, True, True]
+
+
+async def test_an_own_cut_keeps_where_it_fell_and_reads_uninterrupted():
+    turns, log, _, time = recorder("text")
+    now = time.now()
+    cut = PlaybackCut(
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="One two",
+        fraction_played=0.5,
+        spoken_prefix="One",
+    )
+    result = SpokenResult(
+        utterance_id="U-1",
+        text_spoken="One",
+        first_audio_ts=now,
+        finished_ts=now + 0.1,
+        was_stopped=False,
+        cut=cut,
+    )
+    await turns.reply([result], now, None, None, **REPLY_FIELDS)
+    (record,) = log.records
+    assert record.was_interrupted is False
+    assert record.interrupted_clause_text == "One two"
+    assert record.end_of_turn_mode is None

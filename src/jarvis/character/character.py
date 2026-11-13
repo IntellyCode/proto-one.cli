@@ -52,7 +52,7 @@ class Character:
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
-    ):
+    ) -> None:
         rng = random.Random()
         self._store = store
         self._enabled = config.character.enabled
@@ -86,7 +86,7 @@ class Character:
         self._export = TraitExport(store, owner, config, now)
         self._seeder = CharacterSeeder(store, core, owner, config, now)
 
-    async def seed(self):
+    async def seed(self) -> None:
         """Seeds or re-seeds the traits, and scores a first version as the week-0 baseline."""
         if not self._enabled:
             return
@@ -94,39 +94,44 @@ class Character:
         if version is not None and version.probe_scores is None:
             await self._baseline(version)
 
-    async def appraise(self, conversation_id: str):
+    async def appraise(self, conversation_id: str) -> None:
         """Appraises one ended conversation."""
         if self._enabled:
             await self._appraise.run(conversation_id)
 
-    async def duel(self):
+    async def duel(self) -> None:
         """Runs the daily taste duel."""
         if self._enabled:
             await self._duel.run()
 
-    async def accumulate(self):
+    async def accumulate(self) -> None:
         """Counts the evidence, decays strengths and stores the due list."""
         if self._enabled:
             await self._accumulator.run()
 
-    async def export(self):
+    async def export(self) -> None:
         """Reads the owner's edits of `traits.md` and writes the file anew."""
         if self._enabled:
             await self._export.run()
 
-    async def weekly(self):
+    async def weekly(self) -> None:
         """Runs the character pass, verify and the probe gate, then the monthly portrait.
 
         The shadow version becomes `active`, and its traits take their new text, strength and
         stage, when every probe gate passes against the active version and the week-0 baseline;
         otherwise it is `held` and the traits stay as they are, so its candidates stay due. The
         version's probe scores list the failed gates under `failed`. A run without a week-0
-        baseline first scores the active version as the baseline.
+        baseline first scores the active version as the baseline. A run without an active
+        version waits.
         """
         if not self._enabled:
             return
         personality = self._store.personality
-        active = [v for v in await personality.versions() if v.status == "active"][-1]
+        actives = [v for v in await personality.versions() if v.status == "active"]
+        if not actives:
+            logger.info("No active personality version yet; the character pass waits")
+            return
+        active = actives[-1]
         if await self._store.kv.get("character.probe_baseline") is None:
             await self._baseline(active)
         baseline = await self._store.kv.get("character.probe_baseline")
@@ -258,7 +263,7 @@ class Character:
                 return page
         return None
 
-    async def _baseline(self, version: PersonalityVersion):
+    async def _baseline(self, version: PersonalityVersion) -> None:
         scores = await self._probes.score(version)
         if scores is None:
             return

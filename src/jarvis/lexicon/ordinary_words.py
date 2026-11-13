@@ -1,10 +1,9 @@
-import json
 from pathlib import Path
 
 from jarvis.lexicon.phonetic_key import PhoneticKey
+from jarvis.lexicon.word_sources import dictionary_keys, vocabulary_keys
 
 VOCABULARY = Path("parakeet-tdt-0.6b-v3") / "config.json"
-DICTIONARY = Path("/usr/share/dict/words")
 SUFFIXES = ("s", "es", "ed", "ing", "er", "ly")
 DOUBLING = ("ed", "ing")
 
@@ -20,13 +19,8 @@ class OrdinaryWords:
     with its last letter doubled before -ed or -ing.
     """
 
-    def __init__(self, models_dir: Path):
-        vocabulary = json.loads((models_dir / VOCABULARY).read_text())["joint"]["vocabulary"]
-        pieces = {PhoneticKey.spelling(piece) for piece in vocabulary if piece.startswith("▁")}
-        lines = DICTIONARY.read_text().splitlines()
-        self._words = {piece for piece in pieces if len(piece) >= 2} | {
-            PhoneticKey.spelling(line) for line in lines if line[:1].islower()
-        }
+    def __init__(self, models_dir: Path) -> None:
+        self._words = vocabulary_keys(models_dir / VOCABULARY) | dictionary_keys()
 
     def contains(self, word: str) -> bool:
         """Returns whether `word` is an ordinary word, compared by its spelling key."""

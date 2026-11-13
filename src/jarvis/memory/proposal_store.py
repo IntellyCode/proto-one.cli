@@ -13,12 +13,12 @@ class ProposalStore:
     The proposal's injection is stored as JSON in the `instruction` column.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
     async def record(
         self, proposal: SpeechProposal, outcome: ProposalOutcome | Literal["expired", "delivered"]
-    ):
+    ) -> None:
         """Stores `proposal` with `outcome`, replacing the stored proposal with the same id."""
         await self._database.run(
             lambda connection: connection.execute(
@@ -36,7 +36,7 @@ class ProposalStore:
             )
         )
 
-    async def resolve(self, event: ProposalResolved):
+    async def resolve(self, event: ProposalResolved) -> None:
         """Sets the outcome and resolution time of the stored proposal named by `event`."""
         await self._database.run(
             lambda connection: connection.execute(

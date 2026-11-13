@@ -1,5 +1,6 @@
 import asyncio
 import time
+from collections.abc import Awaitable, Callable, Sequence
 
 from loguru import logger
 
@@ -14,6 +15,7 @@ from jarvis.contracts import (
     TurnRecord,
     TurnRecorded,
     WorkerEvent,
+    WorkerNotice,
 )
 from jarvis.reflection.reflection_session import ReflectionSession
 from jarvis.reflection.reflection_tools import ReflectionTools
@@ -37,14 +39,17 @@ class ReflectionLoop:
     """Starts System 2's passes from the bus.
 
     A pass starts when System 1's generation ends (`ExchangeRecorded`), when a task System 2
-    started ends, and when a System 1 task System 2 subscribed to ends. One pass runs at a time;
-    a trigger that arrives meanwhile sets a flag, and one follow-up pass covers everything new.
-    A pass sends one message: the `[Tasks]` tally, the `[Reflection]` fate lines and interrupted
-    `[Said aloud]` lines gathered since the last pass, then the room log lines after the cursor.
-    The cursor and the gathered lines move once the pass completes. `ThoughtResolved` writes the
-    fate and the voicing turn to the store. A task result that arrives while no conversation is
-    open starts no pass. A conversation's end, a usage pause and `close()` cancel the pass in
-    flight; the end of a conversation also expires the queued thoughts and rotates the session.
+    started ends, and when a System 1 task System 2 subscribed to ends. A worker notice enters
+    the room log; a question notice opens its task's conversation and starts a pass. One pass
+    runs at a time; a trigger that arrives meanwhile sets a flag, and one follow-up pass covers
+    everything new. A pass sends one message: the `[Tasks]` tally, the lines each source in
+    `lines` returns at the pass time, the `[Reflection]` fate lines and interrupted
+    `[Said aloud]` lines gathered since the last pass, then the room log lines after the
+    cursor. The cursor and the gathered lines move once the pass completes.
+    `ThoughtResolved` writes the fate and the voicing turn to the store. A task result that
+    arrives while no conversation is open starts no pass. A conversation's end, a usage pause
+    and `close()` cancel the pass in flight; the end of a conversation also expires the queued
+    thoughts and rotates the session.
     """
 
     def __init__(
@@ -55,6 +60,7 @@ class ReflectionLoop:
         log: RoomLog,
         routing: TaskRouting,
         thoughts: ThoughtQueue,
+        lines: Sequence[Callable[[float], Awaitable[list[str]]]] = (),
     ):
         self._bus = bus
         self._session = session
@@ -62,6 +68,7 @@ class ReflectionLoop:
         self._log = log
         self._routing = routing
         self._thoughts = thoughts
+        self._lines = list(lines)
         self._conversation_id = ""
         self._as_of_turn_id = ""
         self._notes: list[str] = []
@@ -75,6 +82,7 @@ class ReflectionLoop:
         self._subscription = self._bus.subscribe(
             ExchangeRecorded,
             WorkerEvent,
+            WorkerNotice,
             ThoughtResolved,
             TurnRecorded,
             ConversationEnded,
@@ -125,6 +133,14 @@ class ReflectionLoop:
                     return
                 if self._routing.consume(event):
                     self._trigger()
+            case WorkerNotice():
+                if not self._routing.notice(event):
+                    return
+                if not self._conversation_id:
+                    if event.kind != "question":
+                        return
+                    self._conversation_id = self._routing.conversation(event.task_id)
+                self._trigger()
             case ThoughtResolved():
                 thought = await self._thoughts.resolve(
                     event.thought_id, event.fate, event.turn_id
@@ -177,7 +193,9 @@ class ReflectionLoop:
         if not pending:
             return
         started = time.monotonic()
-        message = "\n".join([*self._routing.tally(time.time()), *notes, *pending])
+        now = time.time()
+        extra = [line for source in self._lines for line in await source(now)]
+        message = "\n".join([*self._routing.tally(now), *extra, *notes, *pending])
         self._tools.begin(self._conversation_id, self._as_of_turn_id)
         try:
             await self._session.think(message)

@@ -13,6 +13,7 @@ from jarvis.contracts import (
     SignalLine,
     SpeechProposal,
     WorkerEvent,
+    WorkerNotice,
 )
 from jarvis.ids import new_id
 from jarvis.memory.proposal_store import ProposalStore
@@ -53,6 +54,10 @@ class ProposalQueue:
         self._delivered: set[str] = set()
         self._last_proactive_ts: float | None = None
 
+    async def load(self, since: float):
+        """Loads the source refs delivered since `since` into the delivery ledger."""
+        self._delivered = await self._proposals.delivered_refs(since)
+
     async def propose(self, proposal: SpeechProposal, now: float) -> ProposalOutcome:
         """Evaluates, stores and resolves `proposal`, keeping it when deferred."""
         outcome = self._gate.evaluate(proposal, self._context(now))
@@ -90,13 +95,19 @@ class ProposalQueue:
     def from_worker(self, event: WorkerEvent, now: float) -> SpeechProposal:
         """Returns the proposal for a done or failed worker event, expiring in 30 min.
 
-        The injection is one `[Task]` line holding the worker's speech and detail whole, or its
-        error.
+        The injection is one `[Task]` line holding the summary, the evidence note, the worker's
+        speech and detail whole, or its error. The proposal's source ref is the task id for the
+        first round and `<task_id>#<round>` for a later one; the injection carries the task id.
         """
         if event.status == "done":
             text = "\n".join(
                 part
-                for part in (f'finished "{event.summary}"', event.speech, event.detail)
+                for part in (
+                    f'finished "{event.summary}"',
+                    event.evidence_note,
+                    event.speech,
+                    event.detail,
+                )
                 if part
             )
         else:
@@ -104,12 +115,38 @@ class ProposalQueue:
         return SpeechProposal(
             proposal_id=new_id("Q"),
             source="worker",
-            source_ref=event.task_id,
+            source_ref=event.task_id if event.round == 1 else f"{event.task_id}#{event.round}",
             priority=event.priority,
             injection=Injection(
                 kind="task",
                 lines=[SignalRenderer().render([SignalLine(tag="Task", label=None, text=text)])],
                 source_ref=event.task_id,
+            ),
+            evidence_ids=[],
+            created_ts=now,
+            expires_ts=now + WORKER_EXPIRY_S,
+        )
+
+    def from_question(self, notice: WorkerNotice, now: float) -> SpeechProposal:
+        """Returns the proposal for a worker's question, expiring in 30 min.
+
+        The injection is one `[Worker question]` line holding the task id, the core and the
+        question. The proposal's source ref is the question id; the injection carries the task id.
+        """
+        text = f"{notice.task_id} ({notice.core}) waits on an answer: {notice.text}"
+        return SpeechProposal(
+            proposal_id=new_id("Q"),
+            source="question",
+            source_ref=notice.question_id,
+            priority=3,
+            injection=Injection(
+                kind="question",
+                lines=[
+                    SignalRenderer().render(
+                        [SignalLine(tag="Worker question", label=None, text=text)]
+                    )
+                ],
+                source_ref=notice.task_id,
             ),
             evidence_ids=[],
             created_ts=now,

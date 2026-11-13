@@ -21,8 +21,9 @@ class PauseJudge:
     feature extractor reads the tokens and the utterance audio up to the VAD stop; Smart Turn
     scores the last 8 s of audio on that tick and every `smart_turn_every_ms` of ticks after, and
     the end-of-turn policy decides each tick. In `patient` mode the pause commits only at
-    `patient_commit_ms`, as `late_commit`. Each tick's features, tokens, `p_audio` and verdict go
-    to the pause recorder. A hold verdict in `user_paused` keeps its reason and time.
+    `patient_commit_ms`, as `late_commit`. Each tick's features, token count, `p_audio` and verdict
+    go to the pause recorder, which keeps one copy of the utterance's tokens. A hold verdict in
+    `user_paused` keeps its reason and time.
     """
 
     def __init__(
@@ -91,9 +92,10 @@ class PauseJudge:
                 "silence_ms": silence_ms,
                 "p_audio": self._p_audio,
                 "features": self._onset.model_dump(),
-                "tokens": [token.model_dump() for token in tokens],
+                "token_count": len(tokens),
                 **verdict.model_dump(),
-            }
+            },
+            tokens,
         )
         if verdict.action == "hold" and state == "user_paused":
             self.hold_reason = verdict.hold_reason

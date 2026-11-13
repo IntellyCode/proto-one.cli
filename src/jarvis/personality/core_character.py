@@ -7,7 +7,7 @@ class CoreCharacter:
     The file is read on every call, so an edit reaches the next session prompt.
     """
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path) -> None:
         self._path = path
 
     def text(self) -> str:

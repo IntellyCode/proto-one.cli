@@ -6,7 +6,13 @@ import pytest
 from loguru import logger
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import FinalTranscript, Injection, TurnStateChanged, TypedMode
+from jarvis.contracts import (
+    FinalTranscript,
+    Injection,
+    PartialTranscript,
+    TurnStateChanged,
+    TypedMode,
+)
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.commit_sequence import CommitSequence
@@ -104,6 +110,35 @@ class Rig:
             raw_text=text,
             words=words(text, end),
             tokens=tokens(text, end),
+            corrections=[],
+            t_start=end - 1,
+            t_end=end,
+            mean_confidence=None,
+        )
+        return end
+
+    def partial(self, text: str) -> PartialTranscript:
+        """Returns the last partial of `text` ending now."""
+        end = self.time.now()
+        return PartialTranscript(
+            ts=end,
+            utterance_id="U-1",
+            text=text,
+            words=words(text, end),
+            tokens=tokens(text, end),
+            audio_end_ts=end,
+        )
+
+    def empty_final(self) -> float:
+        """Sets an empty final transcript ending now; returns its end."""
+        end = self.time.now()
+        self.speech_in.final = FinalTranscript(
+            ts=end,
+            utterance_id="U-1",
+            text="",
+            raw_text="",
+            words=[],
+            tokens=[],
             corrections=[],
             t_start=end - 1,
             t_end=end,
@@ -218,6 +253,42 @@ async def test_a_typed_turn_writes_its_line_then_the_answer():
     assert rig.speech_out.said == [("answer", REPLY)]
     assert assistant.text == REPLY
     assert rig.machine.state == "idle"
+
+
+async def test_a_typed_reply_records_its_assistant_turn_as_text():
+    rig = Rig()
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
+    await rig.time.advance(1.0)
+    user, assistant = rig.log.records
+    assert (user.channel, assistant.channel) == ("text", "text")
+
+
+async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
+    rig = Rig()
+    end = rig.final(HEARD)
+    rig.pause.open(end)
+    rig.machine.enter("user_paused", end)
+    await rig.time.advance(0.6)
+    await rig.sequence.commit("confident", rig.time.now(), end)
+    await rig.time.advance(2.0)
+    assert rig.responder.speech_ends == [end]
+
+
+async def test_a_typed_turn_hands_no_speech_end_to_the_mind():
+    rig = Rig()
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
+    await rig.time.advance(1.0)
+    assert rig.responder.speech_ends == [None]
+
+
+async def test_a_spoken_reply_records_its_assistant_turn_as_voice():
+    rig = Rig()
+    await rig.committed()
+    await rig.time.advance(2.0)
+    _, assistant = rig.log.records
+    assert assistant.channel == "voice"
 
 
 async def test_a_typed_turn_sets_the_typed_flag_and_the_next_spoken_turn_clears_it():
@@ -445,3 +516,59 @@ async def test_a_steer_the_responder_refuses_leaves_the_speech_as_it_is():
     await rig.time.advance(3.0)
     _, assistant = rig.log.records
     assert (assistant.text, assistant.end_of_turn_mode) == (REPLY, None)
+
+
+async def test_an_empty_final_commits_the_last_partial():
+    rig = Rig()
+    partial = rig.partial(HEARD)
+    warnings = []
+    sink = logger.add(warnings.append, level="WARNING")
+    end = rig.empty_final()
+    rig.pause.open(end)
+    rig.machine.enter("user_paused", end)
+    await rig.time.advance(0.6)
+    await rig.sequence.commit("confident", rig.time.now(), None, partial)
+    await rig.time.advance(2.0)
+    logger.remove(sink)
+    user, assistant = rig.log.records
+    assert user.text == HEARD
+    assert rig.responder.calls == [user]
+    assert assistant.text == REPLY
+    assert any(
+        "Final transcript empty; committing the last partial (4 words)" in warning
+        for warning in warnings
+    )
+
+
+async def test_no_words_at_all_commits_no_turn():
+    rig = Rig()
+    messages = []
+    sink = logger.add(messages.append, level="INFO")
+    end = rig.empty_final()
+    rig.pause.open(end)
+    rig.machine.enter("user_paused", end)
+    await rig.time.advance(0.6)
+    await rig.sequence.commit("confident", rig.time.now())
+    await rig.time.advance(2.0)
+    logger.remove(sink)
+    assert rig.log.records == []
+    assert rig.responder.calls == []
+    assert rig.speech_out.said == []
+    assert rig.machine.state == "idle"
+    assert any("Nothing heard; no turn committed" in message for message in messages)
+
+
+async def test_a_hold_expired_commit_keeps_the_words_the_final_dropped():
+    """The final pass returns none for speech a long held silence follows."""
+    rig = Rig()
+    partial = rig.partial(HEARD)
+    end = rig.empty_final()
+    rig.pause.open(end)
+    rig.machine.enter("user_thinking", end)
+    await rig.time.advance(4.0)
+    await rig.sequence.commit("hold_expired", rig.time.now(), None, partial)
+    await rig.time.advance(2.0)
+    user, assistant = rig.log.records
+    assert (user.text, user.end_of_turn_mode) == (HEARD, "hold_expired")
+    assert rig.responder.calls == [user]
+    assert assistant.text == REPLY

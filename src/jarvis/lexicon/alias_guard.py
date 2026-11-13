@@ -17,13 +17,13 @@ class AliasGuard:
     term only inside a phrase alias that carries its context, such as "night uncertainty".
     """
 
-    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig):
+    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig) -> None:
         self._config = config
         self._ordinary = ordinary
         self._fillers = set(words.filler)
         self.load([])
 
-    def load(self, terms: list[LexiconTerm]):
+    def load(self, terms: list[LexiconTerm]) -> None:
         """Replaces the active and known terms the guard checks spans against."""
         self._terms = {
             PhoneticKey.spelling(term.term): term.term_id

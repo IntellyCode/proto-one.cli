@@ -1,14 +1,18 @@
+from datetime import datetime
+
 from jarvis.config.lessons_config import LessonsConfig
 from jarvis.contracts import Memory
 from jarvis.lessons.stage_change import StageChange
 
 DAY_S = 86_400.0
 PRINCIPLE_CONFIDENCE = 0.9
+INFERRED_PRINCIPLE_CONFIDENCE = 0.7
+INFERRED_PRINCIPLE_EXPLICIT_CONFIDENCE = 0.9
 HARMFUL_MARGIN = 3
 
 
 class PromotionPolicy:
-    """The code rules that move rules between the candidate and principle stages.
+    """The code rules that move rules between the candidate and principle stages and expire them.
 
     The evidence of a rule is the observations listed in its `attrs.observation_ids`. An evidence
     observation with relation `contradicts` contradicts the rule and every other one supports it;
@@ -16,12 +20,21 @@ class PromotionPolicy:
 
     An explicit candidate becomes a principle at confidence 0.9 when it is stated a second time, or
     once `explicit_promote_days` have passed since its first observation with no contradicting
-    observation and with one further supporting observation or one application. A principle with
-    `harmful >= helpful + 3` returns to the candidate stage.
+    observation and with one further supporting observation or one application. An inferred
+    candidate becomes a principle once `inferred_min_support` supporting observations created
+    within `inferred_window_days` come from `inferred_min_sessions` sessions, span at least
+    `inferred_min_span_days` days and leave no open contradiction; its confidence is 0.7, or 0.9
+    when an explicit observation supports it. An inferred candidate whose last support is older
+    than `inferred_window_days` expires. A principle with `harmful >= helpful + 3` returns to the
+    candidate stage.
     """
 
-    def __init__(self, config: LessonsConfig):
+    def __init__(self, config: LessonsConfig) -> None:
         self._promote_days = config.explicit_promote_days
+        self._inferred_window = config.inferred_window_days
+        self._min_support = config.inferred_min_support
+        self._min_sessions = config.inferred_min_sessions
+        self._min_span = config.inferred_min_span_days
 
     def changes(
         self, rules: list[Memory], observations: list[Memory], now: float
@@ -55,6 +68,33 @@ class PromotionPolicy:
                             observation_ids=evidence_ids,
                         )
                     )
+            elif attrs["stage"] == "candidate":
+                inferred = self._inferred_reason(attrs, evidence, now)
+                if inferred is not None:
+                    reason, confidence = inferred
+                    changes.append(
+                        StageChange(
+                            rule_id=rule.id,
+                            op="promote",
+                            stage="principle",
+                            confidence=confidence,
+                            reason=reason,
+                            observation_ids=evidence_ids,
+                        )
+                    )
+                else:
+                    expired = self._expiry_reason(attrs, now)
+                    if expired is not None:
+                        changes.append(
+                            StageChange(
+                                rule_id=rule.id,
+                                op="retire",
+                                stage="candidate",
+                                confidence=rule.confidence,
+                                reason=expired,
+                                observation_ids=evidence_ids,
+                            )
+                        )
             elif attrs["stage"] == "principle" and (
                 attrs["harmful"] >= attrs["helpful"] + HARMFUL_MARGIN
             ):
@@ -87,3 +127,51 @@ class PromotionPolicy:
         if attrs["times_applied"] >= 1:
             return f"{self._promote_days} days without contradiction, applied without correction"
         return None
+
+    def _inferred_reason(
+        self, attrs: dict, evidence: list[Memory], now: float
+    ) -> tuple[str, float] | None:
+        if attrs.get("contradictions_open", 0) != 0:
+            return None
+        window_start = now - self._inferred_window * DAY_S
+        supports = [
+            observation
+            for observation in evidence
+            if observation.attrs.get("relation") in (None, "supports")
+            and observation.created_ts >= window_start
+        ]
+        if len(supports) < self._min_support:
+            return None
+        sessions = {session_key(observation) for observation in supports}
+        if len(sessions) < self._min_sessions:
+            return None
+        span = (max(o.created_ts for o in supports) - min(o.created_ts for o in supports)) / DAY_S
+        if span < self._min_span:
+            return None
+        confidence = (
+            INFERRED_PRINCIPLE_EXPLICIT_CONFIDENCE
+            if any(observation.attrs.get("explicit") for observation in supports)
+            else INFERRED_PRINCIPLE_CONFIDENCE
+        )
+        reason = (
+            f"{len(supports)} supporting observations over {len(sessions)} sessions and "
+            f"{round(span)} days"
+        )
+        return reason, confidence
+
+    def _expiry_reason(self, attrs: dict, now: float) -> str | None:
+        last_support_ts = attrs.get("last_support_ts")
+        if last_support_ts is None:
+            return None
+        silent_days = (now - last_support_ts) / DAY_S
+        if silent_days > self._inferred_window:
+            return f"no support for {round(silent_days)} days"
+        return None
+
+
+def session_key(observation: Memory) -> str:
+    """Returns the conversation an observation belongs to, or its local date when it has none."""
+    conversation_id = observation.attrs.get("conversation_id")
+    if conversation_id is not None:
+        return conversation_id
+    return datetime.fromtimestamp(observation.created_ts).date().isoformat()

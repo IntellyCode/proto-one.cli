@@ -11,7 +11,7 @@ from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
-from jarvis.brain.early_reply import EarlyReply, covers, words
+from jarvis.brain.early_reply import EarlyReply, words
 from jarvis.brain.exchange import Exchange
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
@@ -56,7 +56,7 @@ EMPTY = TurnContext(text="", injected_ids=[])
 END = object()
 ENTRY = re.compile(r"\n(?=\[[A-Z])")
 OWN_LINES = ("[Said aloud]", "[Style]", "[Second thought]", "[Background thought]")
-SHOWN_INJECTIONS = ("task", "heartbeat")
+SHOWN_INJECTIONS = ("task", "heartbeat", "intention", "question")
 UNHEARD = RENDERER.render(
     [
         SignalLine(
@@ -85,16 +85,20 @@ class Responder:
     without error, and return to the queue when it fails first; an adopted early reply absorbs
     its thoughts, and a withdrawn one returns them.
 
-    `anticipate()` starts the reply at the person's pause from the words heard so far, and
-    `mind()` adopts it when those words cover the committed words; `withdraw()` interrupts it
-    when the person speaks on, the next query opening with a `[Context]` line that it stayed
-    unheard. `inject()` sends signal lines that carry no speech: a finished task, a heartbeat or a
-    second thought. `steer()` interrupts the running reply, drains it to its aborted result and
+    `anticipate()` starts the reply at the person's pause from the words heard so far and records
+    how much audio they cover; `mind()` adopts it when that audio reaches the end of the committed
+    speech within `early_tolerance_ms`, and `withdraw()` interrupts it when the person speaks on,
+    the next query opening with a `[Context]` line that it stayed unheard. `inject()` sends
+    signal lines that carry no speech: a finished task, a heartbeat or a second thought. A second
+    thought's exchange carries its `[Context]` lines, so System 2 reads where a cut stopped the
+    speech.
+    `steer()` interrupts the running reply, drains it to its aborted result and
     sends its injection as the next query; the reply to it streams on the running `mind()` or
     `inject()` iterator, and the interrupted query's remaining sentences are dropped. `heard()`
     sets the `[Said aloud]` text of each cut query to the words the room heard, and the exchange
-    publishes once the generation ended and every cut query has that text. `generating` is true
-    while System 1 writes a reply.
+    publishes once the generation ended and every cut query has that text. `heard_last()` sets
+    the `[Said aloud]` text of the latest finished query to the words that played, and removes
+    the line when no words played. `generating` is true while System 1 writes a reply.
 
     Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and
     context lines the turn carried, one `[Action]` line per tool call with its result, and the
@@ -140,6 +144,9 @@ class Responder:
         summarizer: ConversationSummarizer,
         hearing: HearingNotes,
         config: ResponderConfig,
+        read_roots: list[Path],
+        deny: list[str],
+        settings: Path,
         bus: EventBus,
         cwd: Path,
         owner: OwnerName,
@@ -156,12 +163,16 @@ class Responder:
         self._voice = voice
         self._hearing = hearing
         self._config = config
+        self._read_roots = read_roots
+        self._deny = deny
+        self._settings = settings
         self._early: EarlyReply | None = None
         self._adopted: EarlyReply | None = None
         self._deferred: set[Exchange] = set()
         self._stopping: set[asyncio.Task[None]] = set()
         self._steers: list[Injection] = []
         self._heard: deque[tuple[Exchange, int | None, int | None, str | None]] = deque()
+        self._last_said: tuple[Exchange, int, int | None, str] | None = None
         self._current: Exchange | None = None
         self._generating = False
         self._trouble = False
@@ -315,14 +326,18 @@ class Responder:
             RENDERER.render([SignalLine(tag="Action", label=None, text=call)])
         )
 
-    def anticipate(self, heard: Heard):
+    def anticipate(self, heard: Heard, audio_end_ts: float):
         """Starts the reply to `heard` at a pause, replacing the earlier one.
 
-        The reply's events wait for the commit; its tool calls wait for `mind()` to adopt it.
+        `heard` covers the audio up to `audio_end_ts`. The reply's events wait for the commit;
+        its tool calls wait for `mind()` to adopt it.
         """
         self.withdraw()
-        early = EarlyReply(words(heard), self._origin[0], Exchange(self._bus, always=True))
+        early = EarlyReply(
+            words(heard), self._origin[0], Exchange(self._bus, always=True), audio_end_ts
+        )
         early.task = asyncio.create_task(self._early_run(early, heard))
+        logger.info("Early reply started, covers audio to {:.2f}", audio_end_ts)
         self._tools.hold = early.hold
         self._deferred.add(early.exchange)
         self._early = early
@@ -346,12 +361,15 @@ class Responder:
         self._stopping.add(stop)
         stop.add_done_callback(self._stopping.discard)
 
-    async def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
+    async def mind(
+        self, turn: TurnRecord, speech_end_ts: float | None = None
+    ) -> AsyncIterator[AnswerUnit]:
         """Streams System 1's reply to `turn` as complete sentences.
 
-        A reply started at the pause streams its held events and then the rest as they arrive.
+        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn. A reply
+        started at the pause streams its held events and then the rest as they arrive.
         """
-        if not self._adopts(turn.conversation_id, turn.text):
+        if not self._adopts(turn.conversation_id, speech_end_ts):
             async for unit in self._exchange(turn):
                 yield unit
             return
@@ -409,6 +427,10 @@ class Responder:
             exchange = Exchange(self._bus, always=False)
             if injection.kind in SHOWN_INJECTIONS:
                 exchange.context = [*injection.lines, *_shown(context.text)]
+            elif injection.kind == "second_thought":
+                exchange.context = [
+                    line for line in injection.lines if not line.startswith(OWN_LINES)
+                ]
             exchange.bind(conversation_id, injection.source_ref)
             self._handover.lines.extend(injection.lines)
             spoken = False
@@ -481,6 +503,26 @@ class Responder:
                 del lines[at]
         exchange.release()
 
+    def heard_last(self, text: str):
+        """Sets the `[Said aloud]` text of the latest finished query to the words that played.
+
+        Removes the line when `text` has no words.
+        """
+        if self._last_said is None:
+            return
+        exchange, index, at, old = self._last_said
+        lines = self._handover.lines
+        if text.strip():
+            line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=text)])
+            exchange.said[index] = line
+            if at is not None and at < len(lines) and lines[at] == old:
+                lines[at] = line
+        else:
+            del exchange.said[index]
+            if at is not None and at < len(lines) and lines[at] == old:
+                del lines[at]
+        self._last_said = None
+
     async def interrupt(self):
         """Interrupts the running reply of System 1, dropping pending steers, and drains it."""
         self._cut = True
@@ -520,7 +562,14 @@ class Responder:
                 early.streaming = True
                 text = "\n".join([*lines, *early.speech])
                 stream = self._stream(session, text, context, "early", early.exchange)
+                first = True
                 async for item in stream:
+                    if first and isinstance(item, AnswerUnit):
+                        first = False
+                        logger.info(
+                            "Early reply first text after {:.2f} s",
+                            time.monotonic() - early.started_ts,
+                        )
                     early.queue.put_nowait(item)
         except (UsagePausedError, ConnectionTroubleError) as error:
             if not early.withdrawn:
@@ -691,9 +740,12 @@ class Responder:
         said = "".join(chunk for chunk in chunks if NOTHING not in chunk)
         if said and said.strip():
             line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said)])
+            at = None
             if exchange not in self._deferred:
+                at = len(self._handover.lines)
                 self._handover.lines.append(line)
             exchange.said.append(line)
+            self._last_said = (exchange, len(exchange.said) - 1, at, line)
 
     def _flush_early(self, early: EarlyReply):
         """Adds the early reply's recorded `[Said aloud]` lines to the handover lines."""
@@ -722,17 +774,24 @@ class Responder:
         if thoughts and self._thoughts is not None:
             self._thoughts.put_back(thoughts)
 
-    def _adopts(self, conversation_id: str, text: str) -> bool:
+    def _adopts(self, conversation_id: str, speech_end_ts: float | None) -> bool:
         early = self._early
         if early is None:
+            logger.info("Early reply absent")
             return False
         if early.adopted:
             return True
-        if early.conversation_id in (None, conversation_id) and covers(early.words, text):
-            logger.info("Early reply from {!r} adopted", early.words)
+        tolerance_s = self._config.early_tolerance_ms / 1000.0
+        covered = speech_end_ts is not None and early.audio_end_ts >= speech_end_ts - tolerance_s
+        if early.conversation_id in (None, conversation_id) and covered:
+            logger.info("Early reply adopted")
             early.adopted = True
             return True
-        logger.info("Early reply from {!r} falls short of {!r}", early.words, text)
+        logger.info(
+            "Early reply dropped: covers {:.2f}, speech ended {:.2f}",
+            early.audio_end_ts,
+            0.0 if speech_end_ts is None else speech_end_ts,
+        )
         self.withdraw()
         return False
 
@@ -835,7 +894,16 @@ class Responder:
     ) -> tuple[ResponderSession, str, SessionPrompt]:
         job_id = new_id("responder")
         prompt = await self._context.session_prompt(job_id, summary, carried)
-        session = ResponderSession(self._gateway, self._tools, self._config, self._cwd, job_id)
+        session = ResponderSession(
+            self._gateway,
+            self._tools,
+            self._config,
+            self._read_roots,
+            self._deny,
+            self._settings,
+            self._cwd,
+            job_id,
+        )
         await session.open(prompt)
         return session, job_id, prompt
 

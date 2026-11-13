@@ -1,4 +1,13 @@
-from jarvis.contracts import TaskRequest, Thought, ThoughtFate, WorkerEvent, WorkerTaskRecord
+from jarvis.contracts import (
+    TaskRequest,
+    Thought,
+    ThoughtFate,
+    TurnRecord,
+    WorkerEvent,
+    WorkerNotice,
+    WorkerNoticeKind,
+    WorkerTaskRecord,
+)
 
 NOW = 1000.0
 
@@ -70,6 +79,30 @@ def worker_event(
     )
 
 
+def worker_notice(
+    task_id: str = "K-1",
+    kind: WorkerNoticeKind = "quiet",
+    text: str = "",
+    core: str | None = "Core 1",
+) -> WorkerNotice:
+    return WorkerNotice(ts=NOW, task_id=task_id, core=core, kind=kind, text=text)
+
+
+class FakeTurns:
+    """`TurnLog` stand-in holding fixed turns."""
+
+    def __init__(self, *records: TurnRecord):
+        self.records = list(records)
+
+    async def get(self, turn_id: str) -> TurnRecord | None:
+        """Returns the turn with `turn_id`, or None."""
+        return next((turn for turn in self.records if turn.turn_id == turn_id), None)
+
+    async def conversation(self, conversation_id: str) -> list[TurnRecord]:
+        """Returns the turns of one conversation."""
+        return [turn for turn in self.records if turn.conversation_id == conversation_id]
+
+
 class FakeThoughtStore:
     """`ThoughtStore` stand-in recording every write."""
 
@@ -92,6 +125,12 @@ class FakeTasks:
     def __init__(self, records: list[WorkerTaskRecord] | None = None):
         self.records = records or []
         self.submitted: list[TaskRequest] = []
+        self.cancelled: list[str] = []
+        self.messages: list[tuple[str, str]] = []
+        self.answers: list[tuple[str, str]] = []
+        self.released: list[str] = []
+        self.relaunched: list[tuple[str, str | None, str | None, str | None]] = []
+        self.earlier: list[WorkerTaskRecord] = []
 
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
         """Records the request and returns it as a queued record."""
@@ -109,5 +148,41 @@ class FakeTasks:
         return list(self.records)
 
     async def cancel(self, task_id: str) -> bool:
-        """Returns False."""
-        return False
+        """Records the cancel and returns whether the task was active."""
+        self.cancelled.append(task_id)
+        return any(record.task_id == task_id for record in self.running())
+
+    async def message(self, task_id: str, text: str) -> str:
+        """Records the message and returns the line the caller reads."""
+        self.messages.append((task_id, text))
+        return f"Sent to {task_id}; its reply comes back like a result."
+
+    async def answer(self, task_id: str, answer: str) -> bool:
+        """Records the answer and returns whether the task had an open question."""
+        self.answers.append((task_id, answer))
+        return True
+
+    async def get(self, task_id: str) -> WorkerTaskRecord | None:
+        """Returns the latest record of `task_id`, from this run or an earlier one."""
+        return next(
+            (
+                record
+                for record in [*self.earlier, *self.records]
+                if record.task_id == task_id
+            ),
+            None,
+        )
+
+    async def release(self, task_id: str):
+        """Records that the held result was delivered."""
+        self.released.append(task_id)
+
+    async def relaunch(
+        self, task_id: str, effort: str | None, model: str | None, note: str | None
+    ) -> str:
+        """Records the relaunch and returns the line the caller reads."""
+        self.relaunched.append((task_id, effort, model, note))
+        return (
+            f"Task {task_id} starts again at effort {effort} with {model}; "
+            "its result comes back like a result."
+        )

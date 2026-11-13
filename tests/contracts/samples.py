@@ -3,6 +3,7 @@ from jarvis.contracts import (
     AppraisalDraft,
     ConversationRecord,
     Correction,
+    Evidence,
     Expression,
     FaceFrame,
     GistDraft,
@@ -11,6 +12,7 @@ from jarvis.contracts import (
     HeartbeatRecord,
     HumourAttempt,
     Injection,
+    Intention,
     LexiconAlias,
     LexiconRevision,
     LexiconTerm,
@@ -19,6 +21,8 @@ from jarvis.contracts import (
     PauseRecord,
     Person,
     PersonalityVersion,
+    Place,
+    PlaceNote,
     PlaybackCut,
     Prediction,
     PredictionDraft,
@@ -44,6 +48,7 @@ from jarvis.contracts import (
     VoiceProfile,
     WikiPage,
     Word,
+    WorkerQuestion,
     WorkerTaskRecord,
 )
 
@@ -534,6 +539,26 @@ INJECTION = Injection(
     kind="second_thought", lines=["[Second thought]: it is from 2019."], source_ref="R-1"
 )
 
+EVIDENCE = Evidence(path="notes/a.md", line=3, quote="the loop is narrow")
+
+PLACE_NOTE = PlaceNote(path="notes", what="reading notes")
+
+PLACE = Place(path="notes", what="reading notes", last_used_ts=TS, uses=2, created_ts=TS)
+
+INTENTION = Intention(
+    intention_id="I-1",
+    text="ask about the draft",
+    trigger="clock",
+    due_ts=TS + 60.0,
+    cue=None,
+    status="open",
+    created_ts=TS,
+)
+
+WORKER_QUESTION = WorkerQuestion(
+    question_id="Q-1", task_id="K-1", core="Core 1", text="Which draft?", asked_ts=TS
+)
+
 RECORDS = [
     WORD,
     FACE_FRAME,
@@ -588,4 +613,9 @@ RECORDS = [
     THOUGHT,
     BACKGROUND_THOUGHT,
     INJECTION,
+    EVIDENCE,
+    PLACE_NOTE,
+    PLACE,
+    INTENTION,
+    WORKER_QUESTION,
 ]

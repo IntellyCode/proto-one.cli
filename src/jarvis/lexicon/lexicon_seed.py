@@ -15,7 +15,7 @@ class LexiconSeed:
     `blocked`. An alias maps a mishearing to the term; a blocked spelling stays as heard.
     """
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path) -> None:
         self._path = path
 
     def load(self) -> tuple[list[LexiconTerm], list[LexiconAlias]]:

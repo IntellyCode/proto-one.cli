@@ -11,7 +11,7 @@ class AppraisalQueue:
     `pending_ingest` nor `pending_capture` returns any more, oldest first, each returned once.
     """
 
-    def __init__(self, conversations: ConversationStore):
+    def __init__(self, conversations: ConversationStore) -> None:
         self._conversations = conversations
         self._waiting: dict[str, ConversationRecord] = {}
 

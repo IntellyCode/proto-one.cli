@@ -6,6 +6,7 @@ from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import PlaybackCut, SpeechOutputPort, SpokenClause
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from tests.speech.fakes import RecordingBus
+from tests.turns.fakes import drain
 
 TTS = TtsConfig(
     engine="pocket",
@@ -32,21 +33,22 @@ async def until(condition: Callable[[], bool]) -> None:
         await asyncio.sleep(0.001)
 
 
-async def test_say_writes_each_clause():
+async def test_say_shows_each_clause_and_writes_the_reply_once():
     written: list[str] = []
     bus = RecordingBus()
     port: SpeechOutputPort = TextSpeechOutput(written.append, TTS, bus)
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("Hello there."))
-    await until(lambda: written == ["Hello there."])
+    await until(lambda: port.current_clause_text() == "Hello there.")
+    assert written == []
     assert bus.edges() == [True]
     assert port.is_playing()
     assert port.current_clause_text() == "Hello there."
     queue.put_nowait(spoken("How are you?"))
     queue.put_nowait(None)
     result = await asyncio.wait_for(say, 1.0)
-    assert written == ["Hello there.", "How are you?"]
+    assert written == ["Hello there. How are you?"]
     assert result.utterance_id == "U-1"
     assert result.text_spoken == "Hello there. How are you?"
     assert result.first_audio_ts is None
@@ -64,7 +66,7 @@ async def test_stop_ends_writing_after_the_current_clause():
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("First clause here."))
-    await until(lambda: written == ["First clause here."])
+    await until(lambda: port.current_clause_text() == "First clause here.")
     cut = port.stop()
     assert cut == PlaybackCut(
         utterance_id="U-1",
@@ -74,15 +76,30 @@ async def test_stop_ends_writing_after_the_current_clause():
         spoken_prefix="First clause here.",
     )
     result = await asyncio.wait_for(say, 1.0)
+    assert written == ["First clause here."]
     assert result.was_stopped
     assert result.cut == cut
     assert result.text_spoken == "First clause here."
     queue.put_nowait(spoken("Second clause here."))
     queue.put_nowait(None)
     await until(queue.empty)
-    await asyncio.sleep(0.01)
+    await drain()
     assert written == ["First clause here."]
     assert bus.edges() == [True, False]
     assert not port.is_playing()
     assert port.current_clause_text() is None
     assert port.stop() is None
+
+
+async def test_a_written_reply_has_no_progress():
+    written: list[str] = []
+    bus = RecordingBus()
+    port: SpeechOutputPort = TextSpeechOutput(written.append, TTS, bus)
+    queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
+    say = asyncio.create_task(port.say(queued(queue), "U-1"))
+    queue.put_nowait(spoken("Hello there."))
+    await until(lambda: port.current_clause_text() == "Hello there.")
+    assert port.current_clause_progress() is None
+    queue.put_nowait(None)
+    await asyncio.wait_for(say, 1.0)
+    assert port.current_clause_progress() is None

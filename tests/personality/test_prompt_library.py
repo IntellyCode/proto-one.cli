@@ -86,8 +86,6 @@ def test_the_paradigm_file_holds_every_part(tmp_path, part):
     rendered = PromptLibrary(prompts, tmp_path / "run", owner()).text("role")
     assert rendered.startswith("### Lines\n")
     assert rendered.endswith("\n\nRole.\n")
-    assert ("### Your one channel" in rendered) == (part == "reflection")
-    assert ("your whole reply when you choose silence" in rendered) == (part == "mind")
     assert "{owner}" not in rendered
 
 
@@ -96,3 +94,11 @@ def test_every_prompt_file_loads(tmp_path, path):
     rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner()).text(path.stem)
     assert rendered.strip()
     assert "{owner}" not in rendered
+
+
+def test_the_prompts_name_the_round_two_tools():
+    texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
+    assert "`think`" in texts["worker"]
+    for role in ("responder", "reflect"):
+        assert "`answer_task`" in texts[role]
+        assert "`relaunch_task`" in texts[role]

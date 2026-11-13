@@ -1,6 +1,7 @@
 import time
 from datetime import datetime
 from functools import cache
+from typing import Any
 
 from rich.segment import Segment
 from rich.style import Style
@@ -28,7 +29,7 @@ class DieCaptions(Widget):
 
     DEFAULT_CSS = f"DieCaptions {{ width: 36; height: 1fr; background: {BG}; }}"
 
-    def __init__(self, side: str, plate: DiePlate, **kwargs):
+    def __init__(self, side: str, plate: DiePlate, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._side = side
         self._plate = plate
@@ -36,7 +37,7 @@ class DieCaptions(Widget):
         self._shown = ""
         self._strips: list[Strip] = []
 
-    def redraw(self):
+    def redraw(self) -> None:
         """Redraws the margin when its captions, the selection or the size changed."""
         content = caption_text(self._plate.state, time.monotonic())
         shown = repr((content, self._plate.look, self._plate.selected, self._plate.size, self.size))
@@ -92,7 +93,7 @@ class DieCaptions(Widget):
             strips.append(Strip(Segment.simplify(segments), width))
         return strips
 
-    def on_click(self, event: Click):
+    def on_click(self, event: Click) -> None:
         """Opens the function of the clicked caption."""
         function = self._blocks.get(event.y)
         if function is not None:
@@ -100,7 +101,7 @@ class DieCaptions(Widget):
 
     def _trace(
         self, grid: list[list[tuple[str, str]]], a: int, b: int, g: int, width: int, ink: str
-    ):
+    ) -> None:
         if self._side == "left":
             if a == b:
                 for k in range(g - 1, width):
@@ -215,7 +216,7 @@ def _style(color: str, bold: bool) -> Style:
     return Style(color=color, bgcolor=BG, bold=bold)
 
 
-def _put(grid: list[list[tuple[str, str]]], row: int, x: int, text: str, color: str):
+def _put(grid: list[list[tuple[str, str]]], row: int, x: int, text: str, color: str) -> None:
     if 0 <= row < len(grid):
         cells = grid[row]
         for i, char in enumerate(text):

@@ -7,7 +7,10 @@ import pytest
 from jarvis.memory import database as database_module
 from jarvis.memory.database import _connect
 
-PRAGMAS = database_module.SCHEMA[: database_module.SCHEMA.index("CREATE")]
+PRAGMAS = database_module.SCHEMA[: database_module.SCHEMA.index("CREATE")] + (
+    "PRAGMA synchronous = OFF;\n"
+    "PRAGMA journal_mode = MEMORY;\n"
+)
 
 
 def build(path: Path) -> Path:

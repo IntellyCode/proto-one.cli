@@ -23,7 +23,7 @@ class ReloadWatch:
         show: Callable[[str], None],
         clear: Callable[[], None],
         poll_s: float = 0.1,
-    ):
+    ) -> None:
         self._requested = requested
         self._idle = idle
         self._check = check
@@ -31,7 +31,7 @@ class ReloadWatch:
         self._clear = clear
         self._poll_s = poll_s
 
-    async def run(self):
+    async def run(self) -> None:
         """Returns once a reload request passes its check."""
         while True:
             await self._requested()
@@ -44,6 +44,6 @@ class ReloadWatch:
             self._show(f"Reload cancelled: {error}")
             self._clear()
 
-    async def _wait_idle(self):
+    async def _wait_idle(self) -> None:
         while not self._idle():
             await asyncio.sleep(self._poll_s)

@@ -1,7 +1,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime
-from string import ascii_uppercase
 from typing import TYPE_CHECKING
 
 from jarvis.contracts import (
@@ -12,11 +11,14 @@ from jarvis.contracts import (
     TurnRecord,
     WorkerTaskRecord,
 )
+from jarvis.memory.guest_letters import GuestLetters
 from jarvis.memory.person_store import OWNER
 from jarvis.signals.signal_renderer import SignalRenderer
 
 if TYPE_CHECKING:
     from jarvis.people.owner_name import OwnerName
+
+TYPED = "(typed at the keyboard)"
 
 
 class TranscriptRenderer:
@@ -27,7 +29,7 @@ class TranscriptRenderer:
     `owner` at each render. Clock times are local `HH:MM`.
     """
 
-    def __init__(self, owner: "OwnerName"):
+    def __init__(self, owner: "OwnerName") -> None:
         self._owner = owner
         self._signals = SignalRenderer()
 
@@ -47,18 +49,21 @@ class TranscriptRenderer:
         appearance within the rendered turns. An assistant turn reads `[Said aloud]: <text>`, a
         delivered task answer `[Said aloud]: [<turn_id>] (delivered answer of task <task_id>)
         <text>`. Each task of `tasks` follows the turn that started it as `[Task]: started task
-        <task_id> (effort <effort>): <question>`.
+        <task_id> (effort <effort>): <question>`. A user turn typed at the keyboard has its text
+        opened by `(typed at the keyboard)`.
         """
         started = defaultdict(list)
         for task in tasks:
             started[task.origin_turn_id].append(task)
         by_id = {person.person_id: person for person in persons}
-        letters: dict[str, str] = {}
+        letters = GuestLetters()
         lines = []
         for turn in turns:
             text = turn.text
             if turn.end_of_turn_mode == "proactive" and turn.task_id is not None:
                 text = f"(delivered answer of task {turn.task_id}) {text}"
+            if turn.speaker == "user" and turn.channel == "text":
+                text = f"{TYPED} {text}"
             if with_ids:
                 text = f"[{turn.turn_id}] {text}"
             lines.append(self._line(turn, text, by_id, letters))
@@ -73,15 +78,14 @@ class TranscriptRenderer:
         return self._signals.render(lines)
 
     def _line(
-        self, turn: TurnRecord, text: str, persons: dict[str, Person], letters: dict[str, str]
+        self, turn: TurnRecord, text: str, persons: dict[str, Person], letters: GuestLetters
     ) -> SignalLine:
         if turn.speaker == "assistant":
             return SignalLine(tag="Said aloud", label=None, text=text)
         if turn.person_id in (None, OWNER):
             return SignalLine(tag="Person", label=self._owner.label, text=text)
         if turn.person_id not in persons:
-            letter = letters.setdefault(turn.person_id, ascii_uppercase[len(letters) % 26])
-            return SignalLine(tag="Guest", label=letter, text=text)
+            return SignalLine(tag="Guest", label=letters.letter(turn.person_id), text=text)
         person = persons[turn.person_id]
         if person.name is None:
             return SignalLine(tag="Guest", label=str(person.guest_number), text=text)

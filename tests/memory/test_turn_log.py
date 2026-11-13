@@ -1,14 +1,16 @@
 import sqlite3
+import time
 
 import pytest
 
 from jarvis.memory.database import Database
 from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.lost_write_error import LostWriteError
+from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.turn_log import TurnLog
 from tests.contracts.samples import LEXICON_TERM, TURN_RECORD_V2
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.memory.samples import corrupt, count, turn
+from tests.memory.samples import add, corrupt, count, turn
 
 
 @pytest.fixture
@@ -109,6 +111,19 @@ async def test_append_round_trips_the_speaker_and_the_addressee(log: TurnLog):
     assert await log.conversation("C-1") == [asked, answered]
 
 
+async def test_off_record_round_trips(log: TurnLog, database: Database):
+    record = turn("T-1", "C-1", 1_000.0, "keep this between us", off_record=True)
+    await log.append(record)
+    assert (await log.get("T-1")).off_record is True
+
+    def stored(connection):
+        return connection.execute(
+            "SELECT off_record FROM turns WHERE turn_id = 'T-1'"
+        ).fetchone()[0]
+
+    assert await database.run(stored) == 1
+
+
 @pytest.mark.parametrize("assignment", ["person_id = 'P-X'", "addressee_id = 'P-X'"])
 async def test_append_raises_on_a_person_column_changed_on_write(
     log: TurnLog, database: Database, assignment: str
@@ -136,8 +151,156 @@ async def test_since_filters_by_time_channel_and_speaker(log: TurnLog):
     assert [t.turn_id for t in await log.since(1_000.0, speaker="assistant")] == ["T-4"]
 
 
+async def test_since_inclusive_keeps_a_turn_at_the_boundary(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "at the boundary", speaker="user"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "later", speaker="user"))
+    assert [t.turn_id for t in await log.since(1_000.0)] == ["T-2"]
+    assert [t.turn_id for t in await log.since(1_000.0, inclusive=True)] == ["T-1", "T-2"]
+
+
 async def test_last_user_turn(log: TurnLog):
     assert await log.last_user_turn() is None
     await log.append(turn("T-1", "C-1", 1_000.0, "question", speaker="user"))
     await log.append(turn("T-2", "C-1", 1_001.0, "answer", speaker="assistant"))
     assert (await log.last_user_turn()).turn_id == "T-1"
+
+
+async def test_reassign_moves_every_turn_of_the_old_id(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-OLD"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "two", speaker="user", person_id="PN-OLD"))
+    await log.append(turn("T-3", "C-1", 1_002.0, "three", speaker="user", person_id="PN-NEW"))
+    assert await log.reassign("PN-OLD", "PN-NEW") == 2
+    assert [record.person_id for record in await log.conversation("C-1")] == [
+        "PN-NEW",
+        "PN-NEW",
+        "PN-NEW",
+    ]
+
+
+async def test_correct_persons_moves_user_turns_only(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-A"))
+    await log.append(
+        turn("T-2", "C-1", 1_001.0, "two", speaker="assistant", person_id="PN-B")
+    )
+    assert await log.correct_persons({"T-1": "PN-L", "T-2": "PN-L"}) == 1
+    assert (await log.get("T-1")).person_id == "PN-L"
+    assert (await log.get("T-2")).person_id == "PN-B"
+
+
+async def test_correct_persons_of_an_absent_turn_changes_nothing(log: TurnLog):
+    assert await log.correct_persons({"T-404": "PN-L"}) == 0
+    assert await log.get("T-404") is None
+
+
+async def test_on_record_leaves_out_off_record_turns(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "on the record"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "between us", off_record=True))
+    await log.append(turn("T-3", "C-1", 1_002.0, "on the record again"))
+    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-3"]
+
+
+async def test_answered_since_returns_assistant_turns_with_ids_after_the_mark(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 49.0, "question", speaker="user", injected_ids=["M-1"]))
+    await log.append(
+        turn("T-2", "C-1", 99.0, "first answer", speaker="assistant", injected_ids=["M-1"])
+    )
+    await log.append(
+        turn("T-3", "C-1", 149.0, "silent answer", speaker="assistant", injected_ids=[])
+    )
+    await log.append(
+        turn("T-4", "C-1", 199.0, "second answer", speaker="assistant", injected_ids=["M-2"])
+    )
+    assert [t.turn_id for t in await log.answered_since(50.0)] == ["T-2", "T-4"]
+    assert [t.turn_id for t in await log.answered_since(100.0)] == ["T-4"]
+    assert [t.turn_id for t in await log.answered_since(200.0)] == []
+
+
+async def test_on_record_leaves_out_the_source_turns_of_a_forgotten_memory(
+    log: TurnLog, repository: MemoryRepository
+):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "two"))
+    await log.append(turn("T-3", "C-1", 1_002.0, "three"))
+    [memory] = await repository.apply(
+        [add("fact", "a forgotten fact", source_turn_ids=["T-2"])], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory, time.time(), "T-9")
+    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-3"]
+
+
+async def test_a_restored_memory_returns_its_source_turns(
+    log: TurnLog, repository: MemoryRepository
+):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "two"))
+    await log.append(turn("T-3", "C-1", 1_002.0, "three"))
+    [memory] = await repository.apply(
+        [add("fact", "a forgotten fact", source_turn_ids=["T-2"])], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory, time.time(), "T-9")
+    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-3"]
+    await repository.restore(memory, time.time())
+    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-2", "T-3"]
+
+
+async def test_since_returns_kept_turns_only(log: TurnLog, repository: MemoryRepository):
+    await log.append(turn("T-1", "C-1", 1_000.0, "kept", speaker="user"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "off", speaker="user", off_record=True))
+    await log.append(turn("T-3", "C-1", 1_002.0, "forgotten source", speaker="user"))
+    await log.append(turn("T-4", "C-1", 1_003.0, "kept again", speaker="user"))
+    [memory] = await repository.apply(
+        [add("fact", "a forgotten fact", source_turn_ids=["T-3"])], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory, time.time(), "T-9")
+    assert [t.turn_id for t in await log.since(999.0)] == ["T-1", "T-4"]
+
+
+async def test_answered_since_returns_kept_turns_only(
+    log: TurnLog, repository: MemoryRepository
+):
+    await log.append(
+        turn("T-1", "C-1", 49.0, "kept", speaker="assistant", injected_ids=["M-1"])
+    )
+    await log.append(
+        turn(
+            "T-2",
+            "C-1",
+            99.0,
+            "off",
+            speaker="assistant",
+            injected_ids=["M-2"],
+            off_record=True,
+        )
+    )
+    await log.append(
+        turn("T-3", "C-1", 149.0, "forgotten source", speaker="assistant", injected_ids=["M-3"])
+    )
+    [memory] = await repository.apply(
+        [add("fact", "a forgotten fact", source_turn_ids=["T-3"])], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory, time.time(), "T-9")
+    assert [t.turn_id for t in await log.answered_since(40.0)] == ["T-1"]
+
+
+async def test_withheld_names_off_record_and_forgotten_sources(
+    log: TurnLog, repository: MemoryRepository
+):
+    await log.append(turn("T-1", "C-1", 1_000.0, "kept"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "off", off_record=True))
+    await log.append(turn("T-3", "C-1", 1_002.0, "forgotten source"))
+    [memory] = await repository.apply(
+        [add("fact", "a forgotten fact", source_turn_ids=["T-3"])], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory, time.time(), "T-9")
+    assert await log.withheld(["T-1", "T-2", "T-3", "T-404"]) == {"T-2", "T-3"}
+
+
+async def test_withheld_of_an_empty_list_is_empty(log: TurnLog):
+    assert await log.withheld([]) == set()
+
+
+async def test_set_off_record_marks_the_turn_once(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "on the record"))
+    assert await log.set_off_record("T-1") is True
+    assert await log.set_off_record("T-1") is False
+    assert (await log.get("T-1")).off_record is True

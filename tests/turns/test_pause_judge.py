@@ -23,14 +23,16 @@ class Ticks:
     def __init__(self):
         self.started_ts = STOP
         self.ticks: list[dict[str, Any]] = []
+        self.tokens: list[Any] = []
 
     @property
     def n_ticks(self) -> int:
         """The number of ticks recorded."""
         return len(self.ticks)
 
-    def tick(self, entry: dict[str, Any]):
-        """Records `entry`."""
+    def tick(self, entry: dict[str, Any], tokens: list[Any] | None = None):
+        """Records `entry` and the token copy."""
+        self.tokens = tokens or []
         self.ticks.append(entry)
 
 
@@ -72,7 +74,8 @@ async def test_each_tick_records_its_inputs_and_verdict():
     assert first["silence_ms"] == pytest.approx(200, abs=0.01)
     assert (first["state"], first["p_audio"], first["required_ms"]) == ("user_paused", 0.95, 600)
     assert first["features"]["closing_mark"] == "question"
-    assert [t["text"] for t in first["tokens"]][-2:] == [" today", "?"]
+    assert first["token_count"] == len(rig.tokens)
+    assert [t.text for t in rig.pause.tokens][-2:] == [" today", "?"]
     assert (last["action"], last["mode"]) == ("commit", "confident")
     assert rig.judge.p_end == last["p_end"]
 

@@ -52,7 +52,7 @@ class GistLightPass:
         verifier: GistVerifier,
         gateway: ClaudeGateway,
         config: MemoryConfig,
-    ):
+    ) -> None:
         self._store = store
         self._reader = reader
         self._writer = writer
@@ -60,7 +60,7 @@ class GistLightPass:
         self._gateway = gateway
         self._config = config
 
-    async def run(self):
+    async def run(self) -> None:
         """Stores the gists of the pending heartbeat drafts and worker-read pages."""
         store = self._store
         ticks = await store.heartbeats.pending_gists()

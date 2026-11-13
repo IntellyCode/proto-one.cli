@@ -14,10 +14,10 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
-from jarvis.sdk.wiki_confinement_hook import WikiConfinementHook
 from tests.fakes import FakeClaudeGateway, FakeRunSink
 from tests.fakes.fake_sdk_session import Fail, Hold
 from tests.fakes.owner import owner
@@ -206,15 +206,15 @@ async def test_extra_options_pass_through_untouched(config, prompt, tmp_path):
         tmp_path / "personality",
         thinking="disabled",
         tools=["Read"],
-        confine=[wiki],
+        read_roots=[wiki],
     )
     options = StubClient.instances[0].options
     assert options.thinking == {"type": "disabled"}
     assert options.allowed_tools == ["Read"]
     assert options.max_budget_usd == 0.5
     [matcher] = options.hooks["PreToolUse"]
-    assert isinstance(matcher.hooks[0], WikiConfinementHook)
-    assert matcher.matcher == "Read|Glob|Grep"
+    assert isinstance(matcher.hooks[0], FolderPolicyHook)
+    assert matcher.matcher == "Read|Glob|Grep|Write|Edit|NotebookEdit"
 
 
 @pytest.mark.parametrize("role", CONVERTED_ROLES)
@@ -323,7 +323,7 @@ async def test_the_fake_gateway_records_the_options_it_is_given(tmp_path):
         tmp_path / "run",
         thinking="disabled",
         tools=["Read"],
-        confine=[tmp_path / "wiki"],
+        read_roots=[tmp_path / "wiki"],
     )
     [opened] = gateway.opens
     assert opened == {
@@ -335,5 +335,5 @@ async def test_the_fake_gateway_records_the_options_it_is_given(tmp_path):
         "max_budget_usd": 0.5,
         "thinking": "disabled",
         "tools": ["Read"],
-        "confine": [tmp_path / "wiki"],
+        "read_roots": [tmp_path / "wiki"],
     }

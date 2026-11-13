@@ -15,6 +15,7 @@ from jarvis.contracts import (
 from jarvis.ids import new_id
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.turns.word_cut import WordCut
 
 END = object()
 CUT = object()
@@ -29,7 +30,8 @@ class SpokenReply:
     voice into speech output and returns the spoken results, one per utterance. A steer the
     responder takes drops the units that wait in the queue, lets the clause that is playing
     finish, stops the audio at the end of that clause and speaks the units of the steered reply
-    as the next utterance. `steer` records its thought on the segment the steer opens; a steer
+    as the next utterance. A steer given a `WordCut` stops the audio at that cut's word boundary.
+    `steer` records its thought on the segment the steer opens; a steer
     that arrives while a cut waits unread joins that cut's segment, so both thoughts share the
     segment's outcome. After `speak`, `steered` maps each thought to `"spoke"` when its segment
     spoke words, `"silent"` when its segment ended with the reply `<|nothing|>`, and `"cut"` when
@@ -39,7 +41,8 @@ class SpokenReply:
     each segment a steer cut, when the segment's `say` returns and in `close` for a cut segment
     still open. `text` joins the units, `humour_types` and `humour_clauses` list the humour tags
     of the spoken clauses in spoken order, and `repaired` is true when a steered utterance spoke.
-    Time for the boundary poll comes from `sleep`.
+    A segment the reply cuts itself, by a steer or after `own_stop()`, keeps its cut in `results`
+    with `was_stopped` false. Time for the boundary poll comes from `sleep`.
     """
 
     def __init__(
@@ -61,6 +64,7 @@ class SpokenReply:
         self._steering = False
         self._cut_pending = False
         self._cut = False
+        self._own_stop = False
         self._in_say = False
         self._current: list[str] = []
         self._next_thoughts: list[str] = []
@@ -101,22 +105,30 @@ class SpokenReply:
             self._current = self._next_thoughts
             self._next_thoughts = []
             self._cut = False
+            self._own_stop = False
             self._spoken_current = []
             self._in_say = True
             result = await self._speech_out.say(self._clauses(), new_id("U"))
             self._in_say = False
             self._cancel_boundary()
-            self.results.append(result)
             self._settle(result)
+            self.results.append(
+                result.model_copy(update={"was_stopped": False})
+                if result.was_stopped and (self._cut or self._own_stop)
+                else result
+            )
             if not self._cut:
                 self._close_pending()
                 return self.results
 
-    async def steer(self, steering: Awaitable[bool], thought_id: str) -> bool:
+    async def steer(
+        self, steering: Awaitable[bool], thought_id: str, word: WordCut | None = None
+    ) -> bool:
         """Awaits `steering` and, when the responder took it, cuts the speech over.
 
         Returns whether the responder took it. A steer that arrives while a cut waits unread
-        joins that cut's segment.
+        joins that cut's segment. A steer given a `WordCut` stops the audio at that cut's word
+        boundary.
         """
         self._steering = True
         try:
@@ -131,8 +143,14 @@ class SpokenReply:
             self._queue.put_nowait(CUT)
             self._cut_pending = True
             self._cancel_boundary()
-            self._boundary = asyncio.create_task(self._cut_at_boundary())
+            self._boundary = asyncio.create_task(
+                self._cut_at_word(word) if word is not None else self._cut_at_boundary()
+            )
         return True
+
+    def own_stop(self):
+        """Marks the next stop of the playing utterance as the reply's own cut."""
+        self._own_stop = True
 
     async def close(self):
         """Ends the pump and the boundary watch and marks the thoughts still waiting as cut."""
@@ -232,6 +250,15 @@ class SpokenReply:
         while playing is not None and self._speech_out.current_clause_text() == playing:
             await self._sleep(BOUNDARY_POLL_S)
         self._speech_out.stop()
+
+    async def _cut_at_word(self, word: WordCut):
+        await word.wait()
+        self._speech_out.stop()
+        if self._cut_pending and not self._own_stop:
+            self._cut_pending = False
+            self._cut = True
+            if not self._queue.empty():
+                self._queue.get_nowait()
 
     def _cancel_boundary(self):
         if self._boundary is not None and not self._boundary.done():

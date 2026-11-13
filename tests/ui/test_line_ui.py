@@ -22,6 +22,7 @@ from jarvis.contracts import (
 from jarvis.ui import line_ui
 from jarvis.ui.line_ui import LineUI
 from tests.contracts.samples import TS, TURN_RECORD
+from tests.turns.fakes import drain
 
 CORRECTION = Correction(
     raw_span="Jervis",
@@ -102,7 +103,7 @@ async def running(
 
 
 async def until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + 2.0
     while not condition():
         assert time.monotonic() < deadline
         await asyncio.sleep(0.001)
@@ -141,6 +142,7 @@ async def test_voice_final_clears_the_line_and_a_late_partial_stays_hidden():
         bus.publish(partial("U-1", "what is ambiguity"))
         bus.publish(partial("U-2", "and risk"))
         await until(lambda: message(ui) == "  ... and risk\n> ")
+        assert "what is ambiguity" not in message(ui)
 
 
 async def test_listening_cue_follows_paused_and_thinking():
@@ -191,9 +193,12 @@ async def test_the_final_prints_plain_without_a_tty(monkeypatch):
 
 
 async def test_partials_stay_hidden_when_disabled():
+    """A hidden partial stays off the line once the loop has processed both events."""
     quiet = CONFIG.model_copy(update={"show_partials": False})
     async with running(lambda: view("user_speaking"), quiet) as (bus, ui):
         bus.publish(partial("U-1", "what is"))
+        await drain()
+        assert message(ui) == "> "
         bus.publish(final("What is ambiguity?"))
-        await asyncio.sleep(0.05)
+        await drain()
         assert message(ui) == "> "

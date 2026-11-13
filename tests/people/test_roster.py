@@ -38,6 +38,22 @@ def test_record_tracks_presence_labels_and_speaker_changes():
     assert roster.vector("SG-2") is None
 
 
+def test_state_and_restore_round_trip():
+    roster = Roster()
+    first = label("SG-1", DENIS, "Denis")
+    second = label("SG-2", GUEST, "Guest 1")
+    roster.record("U-1", first, DENIS, VECTOR)
+    roster.record("U-1", second, GUEST, None)
+    labels, vectors, last = roster.state()
+    restored = Roster()
+    restored.restore([DENIS, GUEST], labels, vectors, last)
+    assert restored.labels("U-1") == [first, second]
+    assert np.array_equal(restored.vector("SG-1"), VECTOR)
+    assert restored.vector("SG-2") is None
+    assert restored.last == second
+    assert restored.present == [DENIS, GUEST]
+
+
 def test_update_renames_a_present_person_and_clear_forgets_the_conversation():
     roster = Roster()
     roster.record("U-1", label("SG-1", GUEST, "Guest 1"), GUEST, VECTOR)

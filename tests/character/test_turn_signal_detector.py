@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.contracts import TurnRecorded
 from tests.character.samples import seed_turns, turn
@@ -127,6 +129,25 @@ async def test_an_interruption_at_the_joke_clause_boundary_is_neutral(store, bus
     assert attempt.outcome == "neutral"
 
 
+async def test_an_off_record_turn_yields_no_signal(store, bus):
+    turns = [
+        turn("T-1", "C-1", 1_000.0,
+             "One assumption about the second order prior explains the premium and the curves.",
+             speaker="assistant", off_record=True, was_interrupted=True,
+             interrupted_at_fraction=0.5, humour_types=["deadpan_number"]),
+        turn("T-2", "C-1", 1_010.0,
+             "So one assumption about the prior explains the premium and the curves?",
+             speaker="user"),
+    ]
+    await seed_turns(store, turns)
+    signals = detector(store, bus)
+    for record in turns:
+        await signals.detect(record)
+    assert await store.personality.signals(["T-1", "T-2"]) == []
+    [attempt] = await store.personality.attempts(["T-1"])
+    assert attempt.outcome is None
+
+
 async def test_run_detects_recorded_turns_from_the_bus(store, bus):
     record = turn("T-1", "C-1", 1_000.0, "I keep reading between conversations.",
                   speaker="assistant", was_interrupted=True, interrupted_at_fraction=0.5)
@@ -141,3 +162,12 @@ async def test_run_detects_recorded_turns_from_the_bus(store, bus):
     await until(stored)
     task.cancel()
     assert [signal.signal for signal in await stored()] == ["interruption"]
+
+
+async def test_cancelling_run_closes_the_subscription(store, bus):
+    task = asyncio.create_task(detector(store, bus).run())
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert bus._subscriptions == []

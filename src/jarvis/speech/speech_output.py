@@ -143,12 +143,20 @@ class SpeechOutput:
 
     def current_clause_text(self) -> str | None:
         """Returns the text of the clause being played, or None between clauses."""
+        progress = self.current_clause_progress()
+        return None if progress is None else progress[0]
+
+    def current_clause_progress(self) -> tuple[str, float] | None:
+        """Returns the text of the clause being played and the fraction of it played.
+
+        Returns None between clauses.
+        """
         if self._player is None:
             return None
         for clause_id, fraction in self._player.progress().items():
             if 0.0 < fraction < 1.0:
                 utterance_id, index = self._clauses[clause_id]
-                return self._texts[utterance_id][index]
+                return self._texts[utterance_id][index], fraction
         return None
 
     def _load(self) -> None:

@@ -25,6 +25,7 @@ from jarvis.contracts import (
     UserTextSubmitted,
     VadFrame,
     WorkerEvent,
+    WorkerNotice,
 )
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
@@ -61,6 +62,14 @@ REPLY = "One two three four five six seven eight nine ten."
 QUESTION = "what is the plan for today?"
 
 
+class LedgerProposalStore(FakeProposalStore):
+    """Proposal store whose delivery ledger is empty."""
+
+    async def delivered_refs(self, since: float) -> set[str]:
+        """Returns no delivered refs."""
+        return set()
+
+
 async def voice() -> str:
     return "- I speak plainly."
 
@@ -82,6 +91,7 @@ class Rig:
         idle_s: int,
         eot: dict[str, object],
         audio_store: PauseAudioStore | None,
+        cut_in: bool = False,
     ):
         worked = DEFAULTS.turns.eot.model_copy(update=WORKED_EOT | eot)
         turns = DEFAULTS.turns.model_copy(update={"eot": worked})
@@ -97,7 +107,7 @@ class Rig:
         self.meter = FakeProsodyMeter()
         self.turns = FakeTurnLog()
         self.pauses = FakePauseLog()
-        self.proposals = FakeProposalStore()
+        self.proposals = LedgerProposalStore()
         self.conversations = FakeConversationStore()
         self.clock = ConversationClock(
             turns.model_copy(update={"conversation_idle_s": idle_s}),
@@ -131,6 +141,7 @@ class Rig:
             lambda now: quiet,
             self.time.now,
             self.time.sleep,
+            cut_in=cut_in,
         )
         subscription = self.bus.subscribe(Event)
         opened = asyncio.Event()
@@ -205,6 +216,25 @@ class Rig:
         return end
 
 
+async def advance_until(
+    rig: Rig, condition, limit_s: float = 5.0, step_s: float = 0.1, align_s: float = 0.0
+):
+    """Advances `rig`'s clock in `step_s` steps until `condition` holds or `limit_s` passes.
+
+    `align_s` moves the clock onto the controller's tick grid before the steps begin.
+    """
+    moved = 0.0
+    if align_s:
+        await rig.time.advance(align_s)
+        await settle()
+        moved += align_s
+    while not condition() and moved < limit_s:
+        await rig.time.advance(step_s)
+        await settle()
+        moved += step_s
+    await until(condition)
+
+
 @pytest.fixture
 async def make():
     rigs: list[Rig] = []
@@ -216,8 +246,11 @@ async def make():
         idle_s=600,
         eot=None,
         audio_store=None,
+        cut_in=False,
     ) -> Rig:
-        rigs.append(Rig(voice, voice_barge_in, quiet, idle_s, eot or {}, audio_store))
+        rigs.append(
+            Rig(voice, voice_barge_in, quiet, idle_s, eot or {}, audio_store, cut_in)
+        )
         await settle()
         return rigs[-1]
 
@@ -254,7 +287,8 @@ async def test_controller_satisfies_proposal_port(make):
 
 async def test_question_commits_at_t_min_and_streams_the_reply(make):
     rig = await make()
-    end = await rig.commit()
+    end = await rig.speak()
+    await advance_until(rig, lambda: rig.responder.calls, limit_s=2.0, align_s=0.03)
     await rig.time.advance(2.0)
     assert rig.states() == [
         "user_speaking",
@@ -414,7 +448,7 @@ async def test_a_late_partial_leaves_the_silence_clock_monotonic(make):
     assert silences[0] == pytest.approx(230, abs=1)
     steps = [b - a for a, b in zip(silences, silences[1:], strict=False)]
     assert steps == pytest.approx([100.0] * len(steps), abs=1)
-    assert pause.ticks[-1]["tokens"][-1]["text"] == "."
+    assert pause.ticks[0]["tokens"][-1]["text"] == "."
 
 
 async def test_speech_300_ms_after_a_commit_stops_it_and_marks_the_pause(make):
@@ -622,6 +656,37 @@ async def test_worker_failure_reaches_the_responder_as_a_task_line(make):
     assert rig.speech_out.said == [("answer", "The research failed.")]
 
 
+async def test_a_worker_question_is_proposed(make):
+    rig = await make()
+    rig.responder.inject_reply = "It is in the notes."
+    await rig.time.advance(1.0)
+    rig.publish(
+        WorkerNotice(
+            ts=rig.time.now(),
+            task_id="K-1",
+            core="Core 1",
+            kind="question",
+            text="Which file?",
+            question_id="Q-7",
+        )
+    )
+    await rig.time.advance(1.0)
+    (injected,) = rig.responder.injected
+    assert (injected.kind, injected.source_ref) == ("question", "K-1")
+    assert injected.lines == ["[Worker question]: K-1 (Core 1) waits on an answer: Which file?"]
+    assert rig.speech_out.said == [("answer", "It is in the notes.")]
+
+
+async def test_an_on_ask_result_is_not_proposed(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(worker_event(rig.time.now()).model_copy(update={"deliver": "on_ask"}))
+    await rig.time.advance(3.0)
+    assert rig.of(ProposalResolved) == []
+    assert rig.responder.injected == []
+    assert rig.speech_out.said == []
+
+
 async def test_a_worker_event_of_the_reflection_goes_to_the_responder_nowhere(make):
     rig = await make()
     await rig.time.advance(1.0)
@@ -689,8 +754,8 @@ async def test_typed_text_turn_runs_in_text_mode(make):
     assert rig.states() == ["answer_speaking", "idle"]
 
 
-async def thinking_rig(make) -> Rig:
-    rig = await make()
+async def thinking_rig(make, cut_in: bool = False) -> Rig:
+    rig = await make(cut_in=cut_in)
     rig.responder.delay_s = 6.0
     await rig.commit()
     await rig.time.advance(2.0)
@@ -816,7 +881,7 @@ async def test_a_commit_hands_the_corrected_text_to_the_mind(make):
         t_end=end,
         mean_confidence=None,
     )
-    await rig.time.advance(1.0)
+    await advance_until(rig, lambda: rig.responder.calls)
     user = rig.turns.records[0]
     assert (user.text, user.raw_text) == (corrected, raw)
     assert rig.responder.calls[-1].text == corrected
@@ -931,6 +996,65 @@ async def test_a_second_thought_before_generation_steers_the_coming_answer(make)
     assert rig.turns.records[-1].end_of_turn_mode == "repair"
 
 
+async def test_cut_in_stops_speech_at_a_word_and_steers_with_where_it_stopped(make):
+    rig = await make(cut_in=True)
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    await rig.commit()
+    await rig.time.advance(0.2)
+    assert rig.speech_out.is_playing()
+    rig.speech_out.progress = [
+        ("One two three four five six seven eight nine ten.", 0.45),
+        ("One two three four five six seven eight nine ten.", 0.6),
+    ]
+    pass_thought(rig)
+    await advance_until(rig, lambda: rig.responder.steered_with)
+    (injection,) = rig.responder.steered_with
+    assert rig.speech_out.stops == 1
+    assert injection.lines[0] == "[Second thought]: The paper is from 2019 (from the wiki page)."
+    assert injection.lines[1].startswith("[Context]: Your speech stopped at this thought")
+    assert 'after the words "One two three four five"' in injection.lines[1]
+
+
+async def test_cut_in_after_generation_interjects_and_sets_said_aloud_to_what_played(make):
+    rig = await make(cut_in=True)
+    rig.responder.inject_reply = "Actually, it is from 2019."
+    await rig.commit()
+    await rig.time.advance(0.2)
+    assert rig.speech_out.is_playing()
+    assert not rig.responder.generating
+    pass_thought(rig)
+    await advance_until(rig, lambda: rig.responder.injected)
+    assert rig.responder.heard_last_texts == ["One two three four five"]
+    (injection,) = rig.responder.injected
+    assert injection.lines[0] == "[Second thought]: The paper is from 2019 (from the wiki page)."
+    assert "Your speech stopped at this thought" in injection.lines[1]
+
+
+async def test_cut_in_off_keeps_the_sentence_boundary_steer(make):
+    rig = await make()
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    await rig.commit()
+    await rig.time.advance(0.2)
+    pass_thought(rig)
+    await advance_until(rig, lambda: rig.responder.steered_with)
+    (injection,) = rig.responder.steered_with
+    assert rig.speech_out.stops == 0
+    assert injection.lines == ["[Second thought]: The paper is from 2019 (from the wiki page)."]
+
+
+async def test_cut_in_with_nothing_playing_routes_as_before(make):
+    rig = await thinking_rig(make, cut_in=True)
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    pass_thought(rig)
+    await advance_until(rig, lambda: rig.responder.steered_with)
+    (injection,) = rig.responder.steered_with
+    assert injection.lines == ["[Second thought]: The paper is from 2019 (from the wiki page)."]
+    assert rig.responder.heard_last_texts == []
+
+
 async def test_a_second_thought_queued_during_the_pause_steers_the_answer(make):
     rig = await make()
     rig.responder.wait_for_steer = True
@@ -939,7 +1063,7 @@ async def test_a_second_thought_queued_during_the_pause_steers_the_answer(make):
     await rig.time.advance(0.3)
     assert rig.controller.state == "user_paused"
     pass_thought(rig)
-    await rig.time.advance(3.0)
+    await advance_until(rig, lambda: fates(rig) == [("R-1", "voiced")])
     assert rig.responder.steered_with[0].source_ref == "R-1"
     assert rig.speech_out.said[-1] == ("answer", "Actually, it is from 2019.")
     assert fates(rig) == [("R-1", "voiced")]
@@ -999,3 +1123,67 @@ async def test_a_steer_that_raises_is_logged_and_leaves_the_thought_without_a_fa
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(0.1)
     assert rig.controller.state == "idle"
+
+
+async def test_cut_in_while_generating_speaks_the_steered_answer_and_voices_the_thought(make):
+    rig = await make(cut_in=True)
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["Actually, it is from 2019."]
+    await rig.commit()
+    await rig.time.advance(0.2)
+    assert rig.speech_out.is_playing()
+    pass_thought(rig)
+    await advance_until(rig, lambda: fates(rig))
+    assert rig.speech_out.said[-1] == ("answer", "Actually, it is from 2019.")
+    assert fates(rig) == [("R-1", "voiced")]
+
+
+async def test_a_cut_in_after_generation_records_jarvis_own_cut(make):
+    rig = await make(cut_in=True)
+    rig.responder.inject_reply = "Actually, it is from 2019."
+    await rig.commit()
+    await rig.time.advance(0.2)
+    assert rig.speech_out.is_playing()
+    assert not rig.responder.generating
+    pass_thought(rig)
+    await advance_until(rig, lambda: rig.responder.injected)
+    assistant = rig.turns.records[1]
+    assert assistant.was_interrupted is False
+    assert assistant.interrupted_clause_text is not None
+
+
+async def test_a_barge_in_stays_an_interruption(make):
+    rig = await make()
+    await rig.commit()
+    await rig.time.advance(0.43)
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.1)
+    assistant = rig.turns.records[1]
+    assert assistant.was_interrupted is True
+
+
+async def test_a_failed_on_ask_worker_stays_silent(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(
+        worker_event(rig.time.now(), status="failed").model_copy(update={"deliver": "on_ask"})
+    )
+    await rig.time.advance(3.0)
+    assert rig.of(ProposalResolved) == []
+    assert rig.responder.injected == []
+    assert rig.speech_out.said == []
+
+
+async def test_a_failed_worker_of_now_is_proposed(make):
+    rig = await make()
+    rig.responder.inject_reply = "The research failed."
+    await rig.time.advance(1.0)
+    rig.publish(
+        worker_event(rig.time.now(), status="failed", priority=2).model_copy(
+            update={"deliver": "now"}
+        )
+    )
+    await rig.time.advance(1.0)
+    (injected,) = rig.responder.injected
+    assert injected.lines == ['[Task]: failed "Find the plan": timeout']
+    assert rig.speech_out.said == [("answer", "The research failed.")]

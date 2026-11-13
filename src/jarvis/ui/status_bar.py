@@ -1,3 +1,5 @@
+from typing import Any
+
 from rich.text import Text
 from textual.widgets import Static
 
@@ -29,7 +31,8 @@ class StatusBar(Static):
     the reply runs without audio, `speaking` while audio plays, `typing` while a reply is
     written, `idle` otherwise and `closing` during shutdown. `working` follows the state while a
     worker task is queued or running. The right side carries the muted indicator, drawn in the
-    faint engraving and the dim bold name of the muted audio ADC, and the `TROUBLE` flag. The
+    faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD` flag and the
+    `TROUBLE` flag. The
     glyph of `thinking` and `closing` spins. `show` redraws the bar from the `BrainState` it was
     built with and changes the widget only when the text changed.
     """
@@ -38,13 +41,13 @@ class StatusBar(Static):
     StatusBar {{ height: 1; margin: 1 0; padding: 0 {MARGIN}; background: {BG}; }}
     """
 
-    def __init__(self, state: BrainState, **kwargs):
+    def __init__(self, state: BrainState, **kwargs: Any) -> None:
         super().__init__("", **kwargs)
         self._state = state
         self.word = "idle"
         self._shown: tuple[str, tuple[tuple[int, int, str], ...]] | None = None
 
-    def show(self, now: float):
+    def show(self, now: float) -> None:
         """Redraws the bar for the monotonic time `now`."""
         state = self._state
         key = phase(
@@ -68,6 +71,8 @@ class StatusBar(Static):
         if state.user_muted:
             right.append(MUTED_MARK, style=INK_FAINT)
             right.append("MUTED", style=f"bold {INK_DIM}")
+        if state.off_record:
+            right.append("   " * bool(right) + "OFF RECORD", style=f"bold {WARM}")
         if state.connection_trouble:
             right.append("   " * bool(right) + "TROUBLE", style=f"bold {WARM}")
         text.append(" " * max(2, self.content_size.width - len(text) - len(right)))

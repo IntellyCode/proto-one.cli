@@ -9,6 +9,7 @@ from jarvis.contracts.events.human_state import HumanState
 from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.maintenance_finished import MaintenanceFinished
 from jarvis.contracts.events.name_heard import NameHeard
+from jarvis.contracts.events.off_record_changed import OffRecordChanged
 from jarvis.contracts.events.partial_transcript import PartialTranscript
 from jarvis.contracts.events.playback_changed import PlaybackChanged
 from jarvis.contracts.events.presence_rollup import PresenceRollup
@@ -23,11 +24,14 @@ from jarvis.contracts.events.stop_requested import StopRequested
 from jarvis.contracts.events.system_status_changed import SystemStatusChanged
 from jarvis.contracts.events.thought_passed import ThoughtPassed
 from jarvis.contracts.events.thought_resolved import ThoughtResolved
+from jarvis.contracts.events.trace_shown import TraceShown
 from jarvis.contracts.events.turn_recorded import TurnRecorded
 from jarvis.contracts.events.turn_state_changed import TurnStateChanged
 from jarvis.contracts.events.user_text_submitted import UserTextSubmitted
 from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.worker_event import WorkerEvent
+from jarvis.contracts.events.worker_notice import WorkerNotice
+from jarvis.contracts.events.worker_step import WorkerStep
 
 __all__ = [
     "ClauseStarted",
@@ -41,6 +45,7 @@ __all__ = [
     "ListeningChanged",
     "MaintenanceFinished",
     "NameHeard",
+    "OffRecordChanged",
     "PartialTranscript",
     "PlaybackChanged",
     "PresenceRollup",
@@ -55,9 +60,12 @@ __all__ = [
     "SystemStatusChanged",
     "ThoughtPassed",
     "ThoughtResolved",
+    "TraceShown",
     "TurnRecorded",
     "TurnStateChanged",
     "UserTextSubmitted",
     "VadFrame",
     "WorkerEvent",
+    "WorkerNotice",
+    "WorkerStep",
 ]

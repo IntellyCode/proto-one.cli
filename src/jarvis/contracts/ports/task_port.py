@@ -1,5 +1,6 @@
 from typing import Protocol
 
+from jarvis.contracts.literals import Effort, WorkerModel
 from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
 
@@ -21,4 +22,26 @@ class TaskPort(Protocol):
 
     async def cancel(self, task_id: str) -> bool:
         """Cancels the task and returns whether it was still active."""
+        ...
+
+    async def message(self, task_id: str, text: str) -> str:
+        """Sends `text` to the task and returns the line the caller reads."""
+        ...
+
+    async def answer(self, task_id: str, answer: str) -> bool:
+        """Answers the task's oldest open question; returns whether one was open."""
+        ...
+
+    async def get(self, task_id: str) -> WorkerTaskRecord | None:
+        """Returns the latest record of the task, from this run or an earlier one."""
+        ...
+
+    async def release(self, task_id: str) -> None:
+        """Marks the held result of the task delivered."""
+        ...
+
+    async def relaunch(
+        self, task_id: str, effort: Effort | None, model: WorkerModel | None, note: str | None
+    ) -> str:
+        """Starts the task again at a new effort or model and returns the line the caller reads."""
         ...

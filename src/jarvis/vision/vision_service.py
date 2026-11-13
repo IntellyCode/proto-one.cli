@@ -37,7 +37,7 @@ class VisionService:
     memory.
     """
 
-    def __init__(self, config: VisionConfig, models_dir: Path, bus: EventBus):
+    def __init__(self, config: VisionConfig, models_dir: Path, bus: EventBus) -> None:
         self._config = config
         self._models_dir = models_dir
         self._bus = bus
@@ -48,7 +48,7 @@ class VisionService:
         }
         self._due_ts = dict.fromkeys(self._periods, 0.0)
         self._ring = FaceRingBuffer()
-        self._frames = FrameRingBuffer()
+        self._frame_buffer = FrameRingBuffer()
         self._gaze = GazeClassifier(config)
         self._activity = ActivityClassifier()
         self._aggregator = StateAggregator(config.debounce_s)
@@ -57,8 +57,10 @@ class VisionService:
         self._thread: threading.Thread | None = None
         self._face: FaceAnalyzer | None = None
         self._pose: PoseAnalyzer | None = None
+        self._affect: AffectAnalyzer | None = None
         self._camera: Camera | None = None
         self._loading: asyncio.Task[None] | None = None
+        self._release_lock = threading.Lock()
 
     async def start(self) -> None:
         """Loads the models, opens the camera and starts the vision thread when enabled.
@@ -77,24 +79,27 @@ class VisionService:
     async def stop(self) -> None:
         """Stops the vision thread and releases the open camera and the loaded models.
 
-        A load in progress runs to its end first. The vision thread gets `JOIN_TIMEOUT_S` to
-        finish; a daemon thread still running after that is logged as a warning, and the camera
-        and the models are released regardless. Each release runs whatever the outcome of the
-        others, and a second call finds everything released.
+        A load in progress runs to its end first, and a load that ended with an error logs it at
+        INFO. The vision thread gets `JOIN_TIMEOUT_S` to finish; a daemon thread still running after
+        that is logged as a warning and releases the camera and the models itself when it ends.
+        Each release runs whatever the outcome of the others, and a second call finds everything
+        released.
         """
         self._stop.set()
         if self._loading is not None:
             await asyncio.wait([self._loading])
+            if not self._loading.cancelled() and (error := self._loading.exception()) is not None:
+                logger.info("Vision load ended with {}", error)
         if self._thread is not None:
             await asyncio.to_thread(self._thread.join, JOIN_TIMEOUT_S)
             if self._thread.is_alive():
-                logger.warning("Vision thread still running after {} s", JOIN_TIMEOUT_S)
-        resources = (self._pose, self._face, self._camera)
-        self._camera = self._face = self._pose = None
-        with ExitStack() as stack:
-            for resource in resources:
-                if resource is not None:
-                    stack.callback(resource.close)
+                logger.warning(
+                    "Vision thread still running after {} s; it releases the camera and models "
+                    "when it ends",
+                    JOIN_TIMEOUT_S,
+                )
+        if self._thread is None or not self._thread.is_alive():
+            self._release()
         logger.info("Vision stopped")
 
     def window(self, ms: int) -> list[FaceFrame]:
@@ -110,9 +115,9 @@ class VisionService:
 
         Each frame's long side is at most 768 px; the buffer covers the last 5 s.
         """
-        return self._frames.recent(n, spacing_s)
+        return self._frame_buffer.recent(n, spacing_s)
 
-    def _load(self):
+    def _load(self) -> None:
         self._face = FaceAnalyzer(self._models_dir / FACE_MODEL)
         self._pose = PoseAnalyzer(self._models_dir / POSE_MODEL)
         self._affect = AffectAnalyzer(self._models_dir / AFFECT_MODEL, self._config.affect_hz > 0)
@@ -120,7 +125,25 @@ class VisionService:
         camera.open()
         self._camera = camera
 
-    def _run(self):
+    def _run(self) -> None:
+        try:
+            self._frames()
+        except Exception:
+            logger.exception("Vision thread failed")
+        finally:
+            self._release()
+
+    def _release(self) -> None:
+        """Releases the affect analyzer, the pose and face analyzers and the camera, each once."""
+        with self._release_lock:
+            resources = (self._affect, self._pose, self._face, self._camera)
+            self._affect = self._pose = self._face = self._camera = None
+        with ExitStack() as stack:
+            for resource in resources:
+                if resource is not None:
+                    stack.callback(resource.close)
+
+    def _frames(self) -> None:
         activity = ("absent", 0.0)
         expression = NO_AFFECT
         n_poses = 0
@@ -131,7 +154,7 @@ class VisionService:
                 self._stop.wait(0.1)
                 continue
             rgb, full, ts = frame
-            self._frames.push(full, ts)
+            self._frame_buffer.push(full, ts)
             if self._due("pose", ts):
                 pose = self._pose.analyze(rgb, ts)
                 n_poses = pose.n_people

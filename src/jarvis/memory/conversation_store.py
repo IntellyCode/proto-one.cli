@@ -7,10 +7,10 @@ from jarvis.memory.database import Database
 class ConversationStore:
     """The `conversations` table: each conversation's span and maintenance passes."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def open(self, conversation_id: str, started_ts: float):
+    async def open(self, conversation_id: str, started_ts: float) -> None:
         """Stores a new conversation started at `started_ts`."""
         await self._database.run(
             lambda connection: connection.execute(
@@ -19,7 +19,7 @@ class ConversationStore:
             )
         )
 
-    async def close(self, conversation_id: str, ended_ts: float, n_turns: int):
+    async def close(self, conversation_id: str, ended_ts: float, n_turns: int) -> None:
         """Records the end time and turn count of a conversation."""
         await self._database.run(
             lambda connection: connection.execute(
@@ -48,11 +48,11 @@ class ConversationStore:
         )
         return [row["conversation_id"] for row in sorted(rows, key=lambda row: row["started_ts"])]
 
-    async def mark_ingested(self, conversation_id: str):
+    async def mark_ingested(self, conversation_id: str) -> None:
         """Stamps the conversation as ingested by the sleep agent now."""
         await self._stamp("ingested_ts", conversation_id)
 
-    async def mark_captured(self, conversation_id: str):
+    async def mark_captured(self, conversation_id: str) -> None:
         """Stamps the conversation as captured by the lessons consolidator now."""
         await self._stamp("captured_ts", conversation_id)
 
@@ -65,6 +65,15 @@ class ConversationStore:
             ).fetchone()
         )
         return None if row is None else ConversationRecord.model_validate(dict(row))
+
+    async def since(self, ts: float) -> list[ConversationRecord]:
+        """Returns the conversations started at or after `ts`, oldest first."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT * FROM conversations WHERE started_ts >= ? ORDER BY started_ts", (ts,)
+            ).fetchall()
+        )
+        return [ConversationRecord.model_validate(dict(row)) for row in rows]
 
     async def pending_ingest(self) -> list[ConversationRecord]:
         """Returns the ended conversations with turns that await the sleep agent, oldest first."""
@@ -83,7 +92,7 @@ class ConversationStore:
         )
         return [ConversationRecord.model_validate(dict(row)) for row in rows]
 
-    async def _stamp(self, column: str, conversation_id: str):
+    async def _stamp(self, column: str, conversation_id: str) -> None:
         await self._database.run(
             lambda connection: connection.execute(
                 f"UPDATE conversations SET {column} = ? WHERE conversation_id = ?",

@@ -102,7 +102,7 @@ def render_sentence_variants(
     return variants
 
 
-def write_listening_test(model: TTSModel, states: dict[str, dict], out_dir: Path):
+def write_listening_test(model: TTSModel, states: dict[str, dict], out_dir: Path) -> None:
     """Writes every E8 variant of every sentence into `out_dir`."""
     for label, text in SENTENCES.items():
         for variant, audio in render_sentence_variants(model, states, text).items():
@@ -127,7 +127,7 @@ def timed_librosa(audio: np.ndarray, factor: float) -> tuple[float, np.ndarray]:
     return time.perf_counter() - start, stretched
 
 
-def write_stretch_timings(model: TTSModel, states: dict[str, dict], out_dir: Path):
+def write_stretch_timings(model: TTSModel, states: dict[str, dict], out_dir: Path) -> None:
     """Stretches each E9 clause with every engine and factor and writes `e9_timings.json`."""
     sample_rate = model.sample_rate
     rows = []
@@ -171,7 +171,7 @@ def row(words: int, duration_s: float, engine: str, factor: float, times: list[f
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("output_dir", type=Path)
     out_dir = parser.parse_args().output_dir

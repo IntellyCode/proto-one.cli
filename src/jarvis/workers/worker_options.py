@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from claude_agent_sdk import McpSdkServerConfig
+from pydantic import BaseModel, ConfigDict
+
+from jarvis.contracts.literals import Effort, WorkerModel
+
+
+class WorkerOptions(BaseModel):
+    """The options one worker session opens with, as `ClaudeGateway.open` takes them."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    effort: Effort
+    job_id: str
+    system_prompt: Path
+    cwd: Path
+    tools: list[str]
+    read_roots: list[Path]
+    write_roots: list[Path]
+    writes: bool
+    trusted: bool
+    settings: Path
+    deny: list[str]
+    max_budget_usd: float
+    worker_mcp: McpSdkServerConfig
+    model: WorkerModel | None = None
+    loop_guard: bool = True

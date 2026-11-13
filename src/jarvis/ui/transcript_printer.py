@@ -78,9 +78,10 @@ class TranscriptPrinter:
     ) -> list[list[tuple[str, str]]]:
         """Returns `segments` wrapped at `width` characters, the latest `rows` rows.
 
-        Rows break at spaces; a word longer than `width` breaks at `width`. Each row keeps the
-        style of every character.
+        A width below 1 wraps at 1 character. Rows break at spaces; a word longer than `width`
+        breaks at `width`. Each row keeps the style of every character.
         """
+        width = max(width, 1)
         lines: list[list[tuple[str, str]]] = [[]]
         for word in _words(segments):
             body = _body(word)

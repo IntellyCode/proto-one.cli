@@ -1,31 +1,67 @@
+import time
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
+from loguru import logger
+
+from jarvis.bus import EventBus
 from jarvis.config.workers_config import WorkersConfig
-from jarvis.contracts.records.task_request import TaskRequest
-from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
+from jarvis.contracts import TaskRequest, WorkerStep, WorkerTaskRecord
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
-from jarvis.sdk.run_result import RunResult
-from jarvis.sdk.sdk_session import SdkSession
+from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.workers.worker_answer import WorkerAnswer
+from jarvis.workers.worker_options import WorkerOptions
+from jarvis.workers.worker_questions import WorkerQuestions
+from jarvis.workers.worker_session import WorkerSession
 
 if TYPE_CHECKING:
     from jarvis.brain.task_context import TaskContext
 
-WIKI_TOOLS = ["Read", "Glob", "Grep"]
+READ_TOOLS = ["Read", "Glob", "Grep"]
 WEB_TOOLS = ["WebSearch", "WebFetch"]
 REPAIR_PROMPT = "Return only the JSON object."
+RESTART_PROMPT = (
+    "Jarvis restarted while you worked. Continue the task where you left off and finish "
+    "with the whole answer in the output form."
+)
+THINK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "question": {
+            "type": "string",
+            "description": (
+                "One clear question, with the options you see and the one you would take."
+            ),
+        }
+    },
+    "required": ["question"],
+}
+THINK_DESCRIPTION = (
+    "Puts a question to Jarvis, who set you this task, when a choice that changes the "
+    "result needs Jarvis's word. Jarvis's answer arrives as your next message."
+)
 
 
 class TaskWorker:
-    """Runs each task in its own Opus session at the task's effort, confined to the wiki.
+    """Runs a task in its own persisted Opus session, round after round, at the task's effort.
 
-    The session's working directory is the wiki root and `Read`, `Glob` and `Grep` resolve inside
-    it; `WebSearch` and `WebFetch` join them when `allow_web` is set. The final reply validates
-    against `WorkerAnswer`; a reply that fails validation gets one repair query in the same
-    session, and a second failure raises.
+    The first round opens the session with the brief from `context`, built once per task; the
+    session stays open after the answer and each later round resumes it. The session works in the
+    task's folder with `Read`, `Glob` and `Grep` over the root folder and the trusted folders,
+    writes in the task's write folders, and carries the credential deny rules of `WorkerPolicy`;
+    `WebSearch` and `WebFetch` join them when `allow_web` is set. The reply validates against
+    `WorkerAnswer`; a reply that fails validation gets one repair query in the same session,
+    and a second failure raises. `flush` sends the task's waiting messages into its live round.
+    Every tool call of a session is kept in `steps` and published as a `WorkerStep` on the bus.
+    The session carries the `think` tool, which records the task's
+    question in `questions` and returns its line at once; the answer arrives as the task's next
+    message through the port `bind` gives. `workspace` returns a replacement working folder for
+    a task, which becomes its `cwd` and its one write root. `mode` is the permission mode of the
+    worker role, recorded on each session for the owner's `claude --resume`.
     """
 
     def __init__(
@@ -34,69 +70,224 @@ class TaskWorker:
         context: Callable[[TaskRequest], Awaitable["TaskContext"]],
         config: WorkersConfig,
         wiki_dir: Path,
+        policy: WorkerPolicy,
+        bus: EventBus,
+        *,
+        workspace: Callable[[WorkerTaskRecord], Awaitable[Path | None]] | None = None,
+        mode: str = "dontAsk",
     ):
         self._gateway = gateway
         self._context = context
         self._config = config
         self._wiki_dir = wiki_dir
-        self._tools = WIKI_TOOLS + WEB_TOOLS if config.allow_web else WIKI_TOOLS
-        self._sessions: dict[str, SdkSession] = {}
+        self._policy = policy
+        self._bus = bus
+        self._trusted = policy.trusted()
+        self._workspace = workspace
+        self._mode = mode
+        self._tools = READ_TOOLS + WEB_TOOLS if config.allow_web else READ_TOOLS
+        self._sessions: dict[str, WorkerSession] = {}
+        self._contexts: dict[str, TaskContext] = {}
+        self._cores: dict[str, str | None] = {}
+        self.steps: dict[str, list[tuple[float, str]]] = {}
+        self.questions = WorkerQuestions(self.session, bus)
 
-    async def run(self, record: WorkerTaskRecord) -> WorkerTaskRecord:
-        """Answers the task of `record` and returns `record` carrying the answer.
+    def bind(self, questions: WorkerQuestions):
+        """Takes the questions object the pool serves, whose answers start a round."""
+        self.questions = questions
+
+    async def run(
+        self,
+        record: WorkerTaskRecord,
+        prompt: str | None = None,
+        inbox: list[str] | None = None,
+    ) -> WorkerTaskRecord:
+        """Runs one round of the task and returns the record carrying its answer.
+
+        The first call for a task builds its context and keeps it; every later round reuses it.
+        The first round sends the brief; a later round sends `prompt` headed `[Jarvis]`. The
+        round keeps `inbox`, whose waiting messages it sends each as its own query. The answer
+        validates against `WorkerAnswer`; a reply that fails gets one repair query, and a second
+        failure raises. The session stays open.
 
         Args:
             record: The running task.
+            prompt: The follow-up message of a later round, or the restart line of a task
+                restored after a reload.
+            inbox: The task's waiting messages; the pool keeps the list and `flush` reads it.
 
         Returns:
-            The task with the answer's speech, detail and sources, the summed cost of its
-            queries and the ids injected into its context.
+            The task with the answer's speech, detail, sources, evidence, places, the summed
+            cost of its results and the ids injected into its context.
 
         Raises:
             ValueError: When the reply to the repair query still fails validation.
         """
-        context = await self._context(record)
-        effort = record.effort
-        session = await self._gateway.open(
-            "worker",
-            effort,
-            record.task_id,
-            system_prompt=context.system_prompt_path,
-            cwd=self._wiki_dir,
-            tools=self._tools,
-            confine=[self._wiki_dir],
-            tool_cap=self._config.tool_cap[effort],
-            max_budget_usd=self._config.max_budget_usd[effort],
-        )
-        self._sessions[record.task_id] = session
+        inbox = [] if inbox is None else inbox
+        context = self._contexts.get(record.task_id)
+        if context is None:
+            context = await self._context(record)
+            self._contexts[record.task_id] = context
+        session = self._sessions.get(record.task_id)
+        if session is None:
+            workspace = None if self._workspace is None else await self._workspace(record)
+            session = self._session_for(record, context.system_prompt_path, workspace)
+        if prompt is None:
+            query = context.prompt
+        elif prompt == RESTART_PROMPT:
+            session.started = True
+            query = f"[Jarvis] {prompt}"
+        elif record.round > 1:
+            query = f"[Jarvis] {prompt}"
+        else:
+            query = f"{context.prompt}\n\n[Jarvis] {prompt}"
+        text, _, results = await session.run(query, inbox)
+        costs = [result.cost_usd for result in results]
         try:
-            _, result = await session.text(context.prompt)
-            costs = [result.cost_usd]
-            try:
-                answer = _answer(result)
-            except ValueError:
-                _, result = await session.text(REPAIR_PROMPT)
-                costs.append(result.cost_usd)
-                answer = _answer(result)
-        finally:
-            del self._sessions[record.task_id]
-            await session.close()
+            answer = _answer(text)
+        except ValueError:
+            text, _, repair = await session.run(REPAIR_PROMPT, inbox)
+            costs.extend(result.cost_usd for result in repair)
+            answer = _answer(text)
         return record.model_copy(
             update={
                 "speech": answer.speech,
                 "detail": answer.detail,
                 "sources": answer.sources,
+                "evidence": answer.evidence,
+                "places": answer.places,
                 "cost_usd": sum(cost or 0.0 for cost in costs),
                 "injected_ids": context.injected_ids,
             }
         )
 
+    async def flush(self, task_id: str):
+        """Sends the task's waiting messages into its live round."""
+        session = self._sessions.get(task_id)
+        if session is not None:
+            await session.flush()
+
+    def forget(self, task_id: str):
+        """Drops the task's session and the context built for it."""
+        self._sessions.pop(task_id, None)
+        self._contexts.pop(task_id, None)
+
     async def interrupt(self, task_id: str):
-        """Interrupts the running query of the task, when its session is open."""
+        """Interrupts the running query of the task and clears its open questions."""
+        self.questions.cancel(task_id)
         session = self._sessions.get(task_id)
         if session is not None:
             await session.interrupt()
 
+    async def close(self, task_id: str):
+        """Closes the task's session, clears its open questions and leaves it on disk."""
+        self.questions.cancel(task_id)
+        session = self._sessions.get(task_id)
+        if session is not None:
+            await session.close()
 
-def _answer(result: RunResult) -> WorkerAnswer:
-    return JsonReply.parse(result.result or "", WorkerAnswer)
+    async def close_idle(self, now: float) -> list[str]:
+        """Closes every open session past `idle_close_s` without work in flight.
+
+        Returns:
+            The ids of the tasks whose sessions closed.
+        """
+        closed: list[str] = []
+        for task_id, session in list(self._sessions.items()):
+            if not session.opened or session.busy:
+                continue
+            idle = now - session.last_activity
+            if idle <= self._config.idle_close_s:
+                continue
+            logger.info("Task {} closed after {:.0f} s idle", task_id, idle)
+            await self.close(task_id)
+            closed.append(task_id)
+        return closed
+
+    def session(self, task_id: str) -> WorkerSession | None:
+        """Returns the task's session, or None when it has none."""
+        return self._sessions.get(task_id)
+
+    def sessions(self) -> dict[str, WorkerSession]:
+        """Returns the run's sessions by task id."""
+        return dict(self._sessions)
+
+    def last_step(self, task_id: str) -> tuple[float, str] | None:
+        """Returns the time and line of the task's latest step, or None."""
+        steps = self.steps.get(task_id)
+        return steps[-1] if steps else None
+
+    def core(self, task_id: str) -> str | None:
+        """Returns the core that carries the task, or None."""
+        return self._cores.get(task_id)
+
+    def _session_for(
+        self, record: WorkerTaskRecord, system_prompt: Path, workspace: Path | None = None
+    ) -> WorkerSession:
+        session = self._sessions.get(record.task_id)
+        if session is not None:
+            return session
+        session = WorkerSession(
+            self._gateway,
+            self._options(record, system_prompt, workspace),
+            record.session_id or str(uuid.uuid4()),
+            on_step=lambda line: self._step(record.task_id, record.core, line),
+            mode=self._mode,
+        )
+        session.started = record.round > 1
+        self._sessions[record.task_id] = session
+        self._cores[record.task_id] = record.core
+        return session
+
+    def _step(self, task_id: str, core: str | None, line: str):
+        ts = time.time()
+        self.steps.setdefault(task_id, []).append((ts, line))
+        self._bus.publish(WorkerStep(ts=ts, task_id=task_id, core=core, line=line))
+
+    def _options(
+        self, record: WorkerTaskRecord, system_prompt: Path, workspace: Path | None = None
+    ) -> WorkerOptions:
+        cwd = Path(record.cwd) if record.cwd else self._wiki_dir
+        write_roots = [Path(path) for path in record.writes]
+        if workspace is not None:
+            cwd = workspace
+            write_roots = [workspace]
+        writes = bool(record.writes)
+        jarvis = any(
+            Path(folder).resolve().is_relative_to(root)
+            for folder in record.writes
+            for root in self._policy.jarvis_roots()
+        )
+        return WorkerOptions(
+            effort=record.effort,
+            job_id=record.task_id,
+            system_prompt=system_prompt,
+            cwd=cwd,
+            tools=self._tools,
+            read_roots=[self._wiki_dir, *self._trusted],
+            write_roots=write_roots,
+            writes=writes,
+            trusted=any(cwd.is_relative_to(folder) for folder in self._trusted),
+            settings=self._policy.write(record.task_id, writes=writes, jarvis=jarvis),
+            deny=self._policy.deny(jarvis=jarvis),
+            max_budget_usd=self._config.max_budget_usd[record.effort],
+            worker_mcp=self._ask_server(record),
+            model=record.model,
+            loop_guard=True,
+        )
+
+    def _ask_server(self, record: WorkerTaskRecord) -> McpSdkServerConfig:
+        """Returns the task's in-process `jarvis` server carrying `think`."""
+
+        async def ask(args: dict[str, Any]) -> dict[str, Any]:
+            answer = await self.questions.ask(record.task_id, record.core, args["question"])
+            return {"content": [{"type": "text", "text": answer}]}
+
+        return create_sdk_mcp_server(
+            "jarvis",
+            tools=[tool("think", THINK_DESCRIPTION, THINK_SCHEMA)(ask)],
+        )
+
+
+def _answer(text: str) -> WorkerAnswer:
+    return JsonReply.parse(text, WorkerAnswer)

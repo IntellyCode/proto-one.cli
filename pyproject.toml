@@ -5,9 +5,9 @@ description = "Local always-on voice-and-camera personal assistant built on the 
 requires-python = ">=3.13"
 dependencies = [
     "claude-agent-sdk==0.2.179",
-    "pydantic>=2",
-    "pyyaml",
-    "loguru",
+    "pydantic==2.14.3",
+    "pyyaml==6.0.3",
+    "loguru==0.7.3",
     "numpy==2.5.4",
     "sounddevice==0.5.6",
     "soundfile==0.14.0",
@@ -18,19 +18,20 @@ dependencies = [
     "pocket-tts==4.0.1",
     "torch==2.15.0",
     "mediapipe==1.2.2",
-    "opencv-python>=4.14,<5",
+    "opencv-python==4.14.0.94",
     "emotiefflib==1.1.1",
     "sqlite-vec==0.1.9",
     "fastembed==0.9.1",
-    "prompt-toolkit>=3.0",
-    "huggingface-hub>=0.30",
-    "python-ulid>=3.0",
+    "prompt-toolkit==3.0.53",
+    "huggingface-hub==1.33.0",
+    "python-ulid==4.1.0",
     "rapidfuzz==3.14.6",
     "scikit-learn==1.9.1",
     "librosa==1.0.0",
     "textual==8.2.8",
     "scipy==1.18.1",
-    "sherpa-onnx>=2.0.1",
+    "sherpa-onnx==2.0.1",
+    "mlx-audio==0.6.5",
 ]
 
 [project.scripts]
@@ -42,6 +43,7 @@ dev = [
     "pytest-asyncio",
     "ruff",
     "mypy",
+    "pytest-xdist==3.8.0",
 ]
 
 [build-system]

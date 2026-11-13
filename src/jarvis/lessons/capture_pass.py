@@ -1,3 +1,5 @@
+from loguru import logger
+
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Memory, Person, TurnRecord, WorkerTaskRecord
 from jarvis.lessons.capture_result import CaptureResult
@@ -23,11 +25,13 @@ class CapturePass:
     context. The transcript holds the owner's turns and the assistant turns that answer the owner;
     a turn of no person is the owner's. The system prompt is the rendered `lessons_capture.md`;
     the session cap is `lessons.capture_budget_usd`.
+
+    Turns spoken off the record are left out.
     """
 
     def __init__(
         self, gateway: ClaudeGateway, store: MemoryStore, owner: OwnerName, config: JarvisConfig
-    ):
+    ) -> None:
         self._gateway = gateway
         self._store = store
         self._prompts = PromptLibrary(
@@ -50,7 +54,17 @@ class CapturePass:
         Returns:
             The validated reply and the `RunResult` of the query.
         """
-        turns = await self._store.turns.conversation(conversation_id)
+        turns = await self._store.turns.on_record(conversation_id)
+        if not turns:
+            logger.info("Conversation {} was off the record; nothing ingested", conversation_id)
+            await self._store.conversations.mark_captured(conversation_id)
+            return (
+                CaptureResult(observations=[], labels=[], retractions=[]),
+                RunResult(
+                    session_id=conversation_id, num_turns=0, cost_usd=0.0,
+                    stop_reason=None, is_error=False, result=None,
+                ),
+            )
         tasks = await self._store.tasks.for_conversation(
             conversation_id, turns[0].t_start, turns[-1].t_end
         )

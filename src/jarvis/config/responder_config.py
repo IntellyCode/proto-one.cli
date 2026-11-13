@@ -15,14 +15,18 @@ class ResponderConfig(BaseModel):
     The four satisfy `carry_verbatim < handover_at < force_at < context_window`.
     `summary_budget_usd` caps one handover summary session in USD. `warm_at_start` sends one
     minimal query when the first session opens, so the system prompt is cached before the first
-    turn. `effort` is `medium` or `high`. `connection_line` lists the lines spoken when the
-    connection to Claude drops; `{owner}` stands for the owner's name.
+    turn. `read_files` gives System 1 the `Read`, `Glob` and `Grep` tools over its folder.
+    `effort` is `medium` or `high`. `connection_line` lists the lines spoken when the
+    connection to Claude drops; `{owner}` stands for the owner's name. `early_tolerance_ms` is
+    the margin within which an early reply's transcript reaches the end of the speech and is kept.
     """
 
     effort: SelfEffort
     connection_line: list[str]
     thinking: str
     warm_at_start: bool
+    read_files: bool = True
+    early_tolerance_ms: int = 120
     context_budget_tokens: int
     carry_verbatim: int
     handover_at: int

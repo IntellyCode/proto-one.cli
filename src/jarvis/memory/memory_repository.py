@@ -11,6 +11,7 @@ from loguru import logger
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.contracts import Memory, MemoryAuthor, MemoryKind, MemoryOp
 from jarvis.ids import new_id
+from jarvis.memory import scoring
 from jarvis.memory.database import Database
 from jarvis.memory.embedder import Embedder
 from jarvis.memory.injection_scan import InjectionScanner
@@ -19,10 +20,22 @@ from jarvis.memory.read_back import require, verify
 
 LESSON_KINDS = frozenset({"preference", "lesson"})
 RESPONDER_KINDS = frozenset({"note"})
+OWNER_EDIT_KINDS = (
+    "episode",
+    "fact",
+    "preference",
+    "stance",
+    "anticipation",
+    "note",
+    "reflection",
+    "gist",
+)
+ABOUT_KINDS = ("episode", "fact", "preference", "stance", "anticipation", "note", "reflection")
 
 OWNERSHIP: dict[str, frozenset[str]] = {
     "lessons": LESSON_KINDS,
     "responder": RESPONDER_KINDS,
+    "owner": frozenset(OWNER_EDIT_KINDS),
     "sleep_agent": frozenset(get_args(MemoryKind)) - LESSON_KINDS - RESPONDER_KINDS,
 }
 
@@ -53,17 +66,25 @@ class MemoryRepository:
     """The only writer of `memories`, `memory_vec` and `memory_fts`.
 
     Author `lessons` writes kinds `preference` and `lesson`; author `responder` writes kind `note`
-    with `add` ops only; author `sleep_agent` writes every other kind. Every inserted memory is
+    with `add` ops only; author `owner` writes `update` ops on the owner-editable kinds; author
+    `sleep_agent` writes every other kind. Every inserted memory is
     indexed in `memory_vec` and `memory_fts` in the transaction that inserts it. Every inserted
     or updated memory carries `attrs.source`; a memory of a source in
     `memory.injection_scan.untrusted_sources` whose text matches a configured pattern carries
     `attrs.flagged` and logs a WARNING.
+
+    `forget` archives an active owner-editable memory with `attrs.forgotten`; `restore` brings a
+    forgotten memory back to the active set; `correct` writes the corrected text as the owner's
+    successor and archives the version it replaces; `set_pin` sets `attrs.pinned`; `about` lists
+    what memory holds about or from a person; `created_since` lists the memories of given kinds
+    created since a time; `episode_of` finds the episode of a conversation.
     """
 
-    def __init__(self, database: Database, embedder: Embedder, config: MemoryConfig):
+    def __init__(self, database: Database, embedder: Embedder, config: MemoryConfig) -> None:
         self._database = database
         self._embedder = embedder
-        self._strength_cap = config.strength_cap
+        self._initial_stability = config.initial_stability_days
+        self._guard = config.stability_guard_days
         self._scanner = InjectionScanner(config.injection_scan)
 
     async def apply(
@@ -80,12 +101,13 @@ class MemoryRepository:
         successor with `supersedes_id` set; the successor keeps the target's kind and
         `core_rank`, takes each other field the op sets and keeps the target's remaining fields,
         with the op's `attrs` merged over the target's. `archive` archives the target.
-        `touch` counts one access. `annotate` merges the op's `attrs`, keys of `ANNOTATE_KEYS`
+        `touch` counts one use now, as `use` does. `annotate` merges the op's `attrs`, keys of
+        `ANNOTATE_KEYS`
         only, into the target's `attrs` in place; the row keeps its id and its embedding.
 
         Args:
             ops: The operations to apply.
-            author: The writing component, `sleep_agent`, `lessons` or `responder`.
+            author: The writing component, `sleep_agent`, `lessons`, `responder` or `owner`.
             run_id: The SDK run that produced the operations.
             vectors: One embedding row per `add` and `update` op, in op order; the embedder
                 computes them when None.
@@ -96,11 +118,12 @@ class MemoryRepository:
 
         Before the commit, the same db-thread call reads back every affected row: each inserted
         memory and its `memory_vec` row hold every column written, each archived or superseded
-        target is archived with its `valid_to` set, each touched target holds its new count,
+        target is archived with its `valid_to` set, each used target holds its new count,
         strength and access time, and each annotated target holds the merged keys.
 
         Raises:
-            ValueError: `author` is unknown; author `responder` sends an op other than `add`; an
+            ValueError: `author` is unknown; author `responder` sends an op other than `add`;
+                author `owner` sends an op other than `update`; an
                 `add` op's kind or a target's stored kind belongs to another author; an `update`
                 op's kind differs from its target's; an `annotate` op sets a key outside
                 `ANNOTATE_KEYS`; a target is absent; an `update` or `archive` target is archived;
@@ -113,6 +136,8 @@ class MemoryRepository:
             raise ValueError(f"unknown author {author!r}")
         if author == "responder" and any(op.op != "add" for op in ops):
             raise ValueError("author 'responder' sends add ops only")
+        if author == "owner" and any(op.op != "update" for op in ops):
+            raise ValueError("author 'owner' sends update ops only")
         for op in ops:
             if op.op == "annotate" and not op.attrs.keys() <= ANNOTATE_KEYS:
                 keys = ", ".join(sorted(op.attrs.keys() - ANNOTATE_KEYS))
@@ -162,6 +187,13 @@ class MemoryRepository:
         else:
             attrs["flagged"] = {"category": hit.category, "pattern": hit.pattern}
             logger.warning(
+                "Memory of kind {} from {} source flagged: {} matched {}",
+                op.kind,
+                source,
+                hit.category,
+                hit.pattern,
+            )
+            logger.debug(
                 "Memory of kind {} from {} source flagged: {} matched {!r} ({})",
                 op.kind,
                 source,
@@ -171,18 +203,20 @@ class MemoryRepository:
             )
         return op.model_copy(update={"attrs": attrs})
 
-    async def touch(self, ids: list[str]):
-        """Counts one access of each memory and doubles its `strength` up to the cap.
+    async def use(self, uses: list[tuple[str, float]]) -> None:
+        """Counts each use of a memory at its time, in time order.
+
+        A use adds one to `access_count`, moves `last_accessed_ts` to the use when later, and
+        grows `strength`, the memory's stability in days, by `scoring.next_stability` over the days
+        since the previous use.
 
         Raises:
-            ValueError: A memory of `ids` is absent.
-            LostWriteError: A touched memory holds another count, strength or access time on
-                read-back.
+            ValueError: A memory of `uses` is absent.
+            LostWriteError: A used memory holds another count, strength or access time on read-back.
         """
-        now = time.time()
-        await self._database.run(lambda connection: self._touch_verified(connection, ids, now))
+        await self._database.run(lambda connection: self._use(connection, uses))
 
-    async def rank_core(self, ranks: dict[str, int]):
+    async def rank_core(self, ranks: dict[str, int]) -> None:
         """Sets `core_rank` on the memories of `ranks` and clears it on every other memory.
 
         Any author may rank the core. Before the commit, the same db-thread call reads back that
@@ -219,6 +253,104 @@ class MemoryRepository:
         )
         return [_memory(row) for row in rows]
 
+    async def forget(self, memory_id: str, now: float, turn_id: str | None) -> Memory | None:
+        """Archives the active memory `memory_id` as forgotten and returns it.
+
+        The row stays: `status` becomes archived, `valid_to` is `now` and `attrs.forgotten`
+        holds the time and the turn of the request. Returns None when no active memory of an
+        owner-editable kind has that id.
+        """
+        changed = await self._database.run(
+            lambda connection: _forget(connection, memory_id, now, turn_id)
+        )
+        return await self._one(memory_id) if changed else None
+
+    async def restore(self, memory_id: str, now: float) -> Memory | None:
+        """Returns a forgotten memory to the active set and returns it.
+
+        The row becomes active with `valid_to` cleared, `attrs.forgotten` removed and
+        `attrs.restored_ts` set to `now`. None when no forgotten memory has that id.
+        """
+        changed = await self._database.run(lambda connection: _restore(connection, memory_id, now))
+        return await self._one(memory_id) if changed else None
+
+    async def correct(
+        self,
+        memory_id: str,
+        text: str,
+        vector: np.ndarray,
+        turn_id: str | None,
+        now: float,
+    ) -> str | None:
+        """Writes `text` as the successor of the active memory `memory_id` and returns the new id.
+
+        The old version stays archived behind `supersedes_id`, and the successor's
+        `attrs.correction` holds the time, the turn and the old text. None when no active memory
+        of an owner-editable kind has that id.
+        """
+        target = await self._one(memory_id)
+        if target is None or target.status != "active" or target.kind not in OWNER_EDIT_KINDS:
+            return None
+        correction = MemoryOp(
+            op="update",
+            kind=target.kind,
+            target_id=memory_id,
+            text=text,
+            attrs={"correction": {"ts": now, "turn_id": turn_id, "old_text": target.text}},
+            importance=None,
+            confidence=1.0,
+            source_turn_ids=[] if turn_id is None else [turn_id],
+            scope=None,
+        )
+        [new_id] = await self.apply(
+            [correction], author="owner", run_id=f"owner:{turn_id}", vectors=vector[None, :]
+        )
+        return new_id
+
+    async def set_pin(self, memory_id: str, pinned: bool) -> bool:
+        """Sets `attrs.pinned` of the active memory `memory_id`; returns whether a row changed."""
+        return await self._database.run(lambda connection: _set_pin(connection, memory_id, pinned))
+
+    async def about(self, person_id: str) -> list[Memory]:
+        """Returns the active memories about or spoken by `person_id`, most important first."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                f"SELECT {COLUMNS} FROM memories m WHERE m.status = 'active' "
+                "AND (m.subject_id = ? OR m.speaker_id = ?) "
+                "AND m.kind IN (SELECT value FROM json_each(?)) "
+                "AND json_extract(m.attrs, '$.flagged') IS NULL "
+                "AND m.id NOT IN (SELECT supersedes_id FROM memories "
+                "WHERE supersedes_id IS NOT NULL) "
+                "ORDER BY m.importance DESC, m.created_ts DESC LIMIT 1000",
+                (person_id, person_id, json.dumps(ABOUT_KINDS)),
+            ).fetchall()
+        )
+        return [_memory(row) for row in rows]
+
+    async def created_since(self, kinds: list[str], ts: float) -> list[Memory]:
+        """Returns the active memories of `kinds` created at or after `ts`, oldest first."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                f"SELECT {COLUMNS} FROM memories WHERE status = 'active' "
+                "AND kind IN (SELECT value FROM json_each(?)) AND created_ts >= ? "
+                "ORDER BY created_ts",
+                (json.dumps(kinds), ts),
+            ).fetchall()
+        )
+        return [_memory(row) for row in rows]
+
+    async def episode_of(self, conversation_id: str) -> Memory | None:
+        """Returns the newest active episode of the conversation, or None."""
+        row = await self._database.run(
+            lambda connection: connection.execute(
+                f"SELECT {COLUMNS} FROM memories WHERE kind = 'episode' AND status = 'active' "
+                "AND json_extract(attrs, '$.conversation_id') = ? "
+                "ORDER BY created_ts DESC LIMIT 1",
+                (conversation_id,),
+            ).fetchone()
+        )
+        return None if row is None else _memory(row)
+
     async def get(self, ids: list[str]) -> list[Memory]:
         """Returns the memories with `ids`, in the order of `ids`."""
         rows = await self._database.run(
@@ -229,6 +361,10 @@ class MemoryRepository:
         )
         by_id = {row["id"]: _memory(row) for row in rows}
         return [by_id[memory_id] for memory_id in ids if memory_id in by_id]
+
+    async def _one(self, memory_id: str) -> Memory | None:
+        memories = await self.get([memory_id])
+        return memories[0] if memories else None
 
     async def flagged_ids(self) -> set[str]:
         """Returns the ids of the memories whose text matched an injection pattern."""
@@ -278,7 +414,7 @@ class MemoryRepository:
         for op in ops:
             match op.op:
                 case "add":
-                    memory = _added(op, now)
+                    memory = _added(op, now, self._initial_stability)
                     vector = next(vectors)
                     _insert(connection, memory, vector, author, run_id)
                     ids.append(memory.id)
@@ -302,12 +438,13 @@ class MemoryRepository:
                     indexed.append({"memory_id": op.target_id, "status": "archived"})
                 case "touch":
                     target = targets[op.target_id]
-                    self._touch(connection, [op.target_id], now)
+                    self._use(connection, [(op.target_id, now)])
                     ids.append(op.target_id)
-                    self._touched(
+                    self._used(
                         expected.setdefault(op.target_id, {}),
                         target.access_count,
                         target.strength,
+                        target.last_accessed_ts,
                         now,
                     )
                 case "annotate":
@@ -319,28 +456,41 @@ class MemoryRepository:
         verify(connection, "memory_vec", ("memory_id",), indexed)
         return ids
 
-    def _touch(self, connection: sqlite3.Connection, ids: list[str], now: float):
-        connection.executemany(
-            "UPDATE memories SET access_count = access_count + 1, "
-            "strength = MIN(strength * 2, ?), last_accessed_ts = ? WHERE id = ?",
-            [(self._strength_cap, now, memory_id) for memory_id in ids],
-        )
-
-    def _touch_verified(self, connection: sqlite3.Connection, ids: list[str], now: float):
+    def _use(self, connection: sqlite3.Connection, uses: list[tuple[str, float]]) -> None:
+        ordered = sorted(uses, key=lambda use: use[1])
+        ids = list(dict.fromkeys(memory_id for memory_id, _ in ordered))
         stored = {row["id"]: row for row in require(connection, "memories", "id", ids)}
         expected: dict[str, dict[str, Any]] = {}
-        for memory_id in ids:
+        for memory_id, ts in ordered:
             row = stored[memory_id]
-            self._touched(
-                expected.setdefault(memory_id, {}), row["access_count"], row["strength"], now
+            self._used(
+                expected.setdefault(memory_id, {}),
+                row["access_count"],
+                row["strength"],
+                row["last_accessed_ts"],
+                ts,
             )
-        self._touch(connection, ids, now)
+        connection.executemany(
+            "UPDATE memories SET access_count = :access_count, strength = :strength, "
+            "last_accessed_ts = :last_accessed_ts WHERE id = :id",
+            [{"id": memory_id, **fields} for memory_id, fields in expected.items()],
+        )
         _verify(connection, expected)
 
-    def _touched(self, fields: dict[str, Any], access_count: int, strength: float, now: float):
+    def _used(
+        self,
+        fields: dict[str, Any],
+        access_count: int,
+        strength: float,
+        last_accessed_ts: float,
+        ts: float,
+    ) -> None:
         fields["access_count"] = fields.get("access_count", access_count) + 1
-        fields["strength"] = min(fields.get("strength", strength) * 2, self._strength_cap)
-        fields["last_accessed_ts"] = now
+        previous = fields.get("last_accessed_ts", last_accessed_ts)
+        fields["strength"] = scoring.next_stability(
+            fields.get("strength", strength), (ts - previous) / 86400, self._guard
+        )
+        fields["last_accessed_ts"] = max(previous, ts)
 
 
 def _source(op: MemoryOp, author: MemoryAuthor, target: Memory | None) -> str:
@@ -368,13 +518,14 @@ def _snippet(text: str) -> str:
     return " ".join(text.split())[:80]
 
 
-def _added(op: MemoryOp, now: float) -> Memory:
+def _added(op: MemoryOp, now: float, strength: float) -> Memory:
     return Memory(
         id=new_id("M"),
         kind=op.kind,
         text=op.text,
         attrs=op.attrs,
         importance=op.importance,
+        strength=strength,
         last_accessed_ts=now,
         created_ts=now,
         valid_from=now,
@@ -421,7 +572,7 @@ def _updated(op: MemoryOp, target: Memory, now: float) -> Memory:
 
 def _insert(
     connection: sqlite3.Connection, memory: Memory, vector: np.ndarray, author: str, run_id: str
-):
+) -> None:
     cursor = connection.execute(
         f"INSERT INTO memories ({COLUMNS}, author, run_id) VALUES (:id, :kind, :text, :attrs, "
         ":importance, :strength, :access_count, :last_accessed_ts, :created_ts, :valid_from, "
@@ -438,7 +589,54 @@ def _insert(
     )
 
 
-def _archive(connection: sqlite3.Connection, memory_id: str, now: float):
+def _forget(
+    connection: sqlite3.Connection, memory_id: str, now: float, turn_id: str | None
+) -> bool:
+    cursor = connection.execute(
+        "UPDATE memories SET status = 'archived', valid_to = ?, "
+        "attrs = json_set(attrs, '$.forgotten', json(?)) "
+        "WHERE id = ? AND status = 'active' "
+        "AND kind IN (SELECT value FROM json_each(?))",
+        (
+            now,
+            json.dumps({"ts": now, "turn_id": turn_id}),
+            memory_id,
+            json.dumps(OWNER_EDIT_KINDS),
+        ),
+    )
+    if cursor.rowcount == 0:
+        return False
+    connection.execute(
+        "UPDATE memory_vec SET status = 'archived' WHERE memory_id = ?", (memory_id,)
+    )
+    return True
+
+
+def _restore(connection: sqlite3.Connection, memory_id: str, now: float) -> bool:
+    cursor = connection.execute(
+        "UPDATE memories SET status = 'active', valid_to = NULL, "
+        "attrs = json_set(json_remove(attrs, '$.forgotten'), '$.restored_ts', ?) "
+        "WHERE id = ? AND json_extract(attrs, '$.forgotten') IS NOT NULL",
+        (now, memory_id),
+    )
+    if cursor.rowcount == 0:
+        return False
+    connection.execute(
+        "UPDATE memory_vec SET status = 'active' WHERE memory_id = ?", (memory_id,)
+    )
+    return True
+
+
+def _set_pin(connection: sqlite3.Connection, memory_id: str, pinned: bool) -> bool:
+    cursor = connection.execute(
+        "UPDATE memories SET attrs = json_set(attrs, '$.pinned', json(?)) "
+        "WHERE id = ? AND status = 'active'",
+        ("true" if pinned else "false", memory_id),
+    )
+    return cursor.rowcount > 0
+
+
+def _archive(connection: sqlite3.Connection, memory_id: str, now: float) -> None:
     connection.execute(
         "UPDATE memories SET status = 'archived', valid_to = ? WHERE id = ?", (now, memory_id)
     )
@@ -447,7 +645,7 @@ def _archive(connection: sqlite3.Connection, memory_id: str, now: float):
     )
 
 
-def _rank_core(connection: sqlite3.Connection, ranks: dict[str, int]):
+def _rank_core(connection: sqlite3.Connection, ranks: dict[str, int]) -> None:
     require(connection, "memories", "id", list(ranks))
     connection.execute(
         "UPDATE memories SET core_rank = NULL WHERE core_rank IS NOT NULL "
@@ -472,7 +670,7 @@ def _rank_core(connection: sqlite3.Connection, ranks: dict[str, int]):
         raise LostWriteError("memories", lost)
 
 
-def _annotate(connection: sqlite3.Connection, memory_id: str, attrs: dict[str, Any]):
+def _annotate(connection: sqlite3.Connection, memory_id: str, attrs: dict[str, Any]) -> None:
     connection.execute(
         "UPDATE memories SET attrs = json_patch(attrs, ?) WHERE id = ?",
         (json.dumps(attrs), memory_id),
@@ -508,7 +706,7 @@ def _archived(now: float) -> dict[str, Any]:
     return {"status": "archived", "valid_to": now}
 
 
-def _verify(connection: sqlite3.Connection, expected: dict[str, dict[str, Any]]):
+def _verify(connection: sqlite3.Connection, expected: dict[str, dict[str, Any]]) -> None:
     rows = connection.execute(
         "SELECT * FROM memories WHERE id IN (SELECT value FROM json_each(?))",
         (json.dumps(list(expected)),),

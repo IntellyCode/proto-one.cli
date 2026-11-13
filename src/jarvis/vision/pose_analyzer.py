@@ -13,7 +13,7 @@ class PoseAnalyzer:
     Each call reports the largest person by keypoint box area.
     """
 
-    def __init__(self, model_path: Path):
+    def __init__(self, model_path: Path) -> None:
         options = vision.PoseLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,

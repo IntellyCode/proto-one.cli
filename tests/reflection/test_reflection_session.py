@@ -5,6 +5,7 @@ from jarvis.contracts import HandoverState
 from jarvis.reflection.reflection_session import ReflectionSession
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
+from jarvis.sdk.worker_policy import WorkerPolicy
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Fail
 
@@ -57,14 +58,30 @@ def prompt(tmp_path) -> StubPrompt:
 
 
 @pytest.fixture
-def session(gateway, prompt, base_config: JarvisConfig, tmp_path) -> ReflectionSession:
+def policy(base_config: JarvisConfig, tmp_path) -> WorkerPolicy:
+    workers = base_config.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
+    paths = base_config.paths.model_copy(
+        update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
+    )
+    return WorkerPolicy(workers, paths, tmp_path)
+
+
+@pytest.fixture
+def session(gateway, prompt, base_config: JarvisConfig, tmp_path, policy) -> ReflectionSession:
     return ReflectionSession(
-        gateway, base_config.reflection, StubTools(), prompt, tmp_path / "wiki", summarise
+        gateway,
+        base_config.reflection,
+        StubTools(),
+        prompt,
+        tmp_path / "wiki",
+        summarise,
+        deny=policy.deny(),
+        settings=policy.write("read", writes=False),
     )
 
 
 async def test_think_opens_the_reflect_role_and_returns_the_result(
-    session, gateway, base_config, tmp_path
+    session, gateway, base_config, tmp_path, policy
 ):
     gateway.script("reflect", [RESULT])
     assert await session.think("[Tasks]: none") == RESULT
@@ -72,7 +89,9 @@ async def test_think_opens_the_reflect_role_and_returns_the_result(
     assert opened["role"] == "reflect"
     assert opened["effort"] == base_config.reflection.effort
     assert opened["tools"] == ["Read", "Glob", "Grep"]
-    assert opened["confine"] == [tmp_path / "wiki"]
+    assert opened["read_roots"] == [tmp_path / "wiki"]
+    assert opened["deny"] == policy.deny()
+    assert opened["settings"] == policy.write("read", writes=False)
     assert opened["mcp_tools"] == ["pass_thought"]
     assert gateway.sessions[0].prompts == ["[Tasks]: none"]
 

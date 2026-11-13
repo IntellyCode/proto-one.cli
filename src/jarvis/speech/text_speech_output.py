@@ -16,12 +16,13 @@ from jarvis.contracts import (
 
 
 class TextSpeechOutput:
-    """The speech output port for text: each clause is written as it arrives.
+    """The speech output port for text: a reply shows clause by clause and is written once.
 
-    `say()` writes the clauses of one turn as they arrive and publishes a `ClauseStarted` for
-    each. `stop()` ends writing after the clause last written; a written clause counts as fully
-    played. A reply publishes `PlaybackChanged` with `typed` set, playing when its first clause
-    is written and idle when `say()` ends.
+    `say()` publishes a `ClauseStarted` for each clause as it arrives, so the live area shows
+    it, and when the reply ends or is stopped writes the reply's clauses through `write` as one
+    entry. `stop()` ends the reply after the clause last shown; a shown clause counts as fully
+    played. A reply publishes `PlaybackChanged` with `typed` set, playing at its first clause
+    and idle when `say()` ends, after the entry is written.
     """
 
     def __init__(self, write: Callable[[str], None], config: TtsConfig, bus: EventBus):
@@ -57,6 +58,7 @@ class TextSpeechOutput:
         await asyncio.wait({feed, stopped}, return_when=asyncio.FIRST_COMPLETED)
         stopped.cancel()
         if written:
+            self._write(" ".join(written))
             self._publish(False, utterance_id)
         del self._written[utterance_id]
         if not stop.is_set():
@@ -96,6 +98,10 @@ class TextSpeechOutput:
         written = self._written.get(self._last) if self._last is not None else None
         return written[-1] if written else None
 
+    def current_clause_progress(self) -> tuple[str, float] | None:
+        """Returns None: a written clause appears whole."""
+        return None
+
     async def _feed(
         self,
         clauses: AsyncIterator[SpokenClause],
@@ -111,7 +117,6 @@ class TextSpeechOutput:
         for clause in clauses:
             if not written:
                 self._publish(True, utterance_id)
-            self._write(clause)
             self._bus.publish(
                 ClauseStarted(
                     ts=time.time(),

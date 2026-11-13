@@ -5,10 +5,10 @@ from jarvis.memory.database import Database
 class PresenceStore:
     """The `presence_log` and `presence_rollup` tables."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def append_transition(self, event: PresenceTransition):
+    async def append_transition(self, event: PresenceTransition) -> None:
         """Stores one presence transition."""
         await self._database.run(
             lambda connection: connection.execute(
@@ -18,7 +18,7 @@ class PresenceStore:
             )
         )
 
-    async def append_rollup(self, event: PresenceRollup):
+    async def append_rollup(self, event: PresenceRollup) -> None:
         """Stores one rollup, replacing an earlier rollup of the same window."""
         await self._database.run(
             lambda connection: connection.execute(

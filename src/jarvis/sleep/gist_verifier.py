@@ -19,7 +19,7 @@ class GistVerifier:
     `GistWriter.rewrite`, which names the failing sentences, and the rewrite is checked once more.
     """
 
-    def __init__(self, checker: SentenceCheck, writer: GistWriter):
+    def __init__(self, checker: SentenceCheck, writer: GistWriter) -> None:
         self._checker = checker
         self._writer = writer
 
@@ -43,7 +43,8 @@ class GistVerifier:
         failing = await self._failing(rewritten, page)
         if not failing:
             return rewritten
-        logger.info("Gist of {} fails again: {}", page.path, " | ".join(failing))
+        logger.info("Gist of {} fails {} sentences again", page.path, len(failing))
+        logger.debug("Gist of {} fails again: {}", page.path, " | ".join(failing))
         return None
 
     async def _failing(self, draft: GistDraft, page: WikiPage) -> list[str]:

@@ -6,26 +6,26 @@ from loguru import logger
 from jarvis.contracts.records.lexicon_revision import LexiconRevision
 from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.ids import new_id
+from jarvis.lexicon.alias_ledger import SHARED
 from jarvis.lexicon.phonetic_key import PhoneticKey
 from jarvis.memory import MemoryStore
 from jarvis.wiki import WikiReader
-
-SHARED = "shared"
 
 
 class WikiHarvest:
     """Known terms from the wiki: concept page titles, author surnames and tags.
 
-    A surname is the part of an author before the comma, or the author's last word. A tag's
-    hyphens become spaces. Each spelling key enters once, concept titles first, then surnames,
-    then tags; spellings already in the lexicon in any state stay as stored.
+    A surname is the part of an author before the comma, or the author's last word; a blank
+    author gives no surname. A tag's hyphens become spaces. Each spelling key enters once,
+    concept titles first, then surnames, then tags; spellings already in the lexicon in any
+    state stay as stored.
     """
 
-    def __init__(self, reader: WikiReader, store: MemoryStore):
+    def __init__(self, reader: WikiReader, store: MemoryStore) -> None:
         self._reader = reader
         self._store = store
 
-    async def run(self):
+    async def run(self) -> None:
         """Stores every new wiki spelling as a `known` term with source `wiki`, in one pass.
 
         Each new term gets an `add_term` revision by `harvest`.
@@ -79,7 +79,7 @@ class WikiHarvest:
             page = self._reader.read(path)
             if page.level == "concept":
                 titles.append((page.title, _kind(page.title)))
-            for author in page.authors:
+            for author in (author for author in page.authors if author.strip()):
                 surname = author.split(",")[0] if "," in author else author.split()[-1]
                 surnames.append((surname.strip(), "name"))
             for tag in page.tags:

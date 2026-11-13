@@ -21,7 +21,7 @@ class MarkerResolver:
         owner: The owner's name, whose label opens the question an unresolved marker leaves.
     """
 
-    def __init__(self, owner: OwnerName):
+    def __init__(self, owner: OwnerName) -> None:
         self._owner = owner
 
     def validated(
@@ -125,8 +125,8 @@ class MarkerResolver:
         keeping its text for `strengthen`, raising its importance to the resolution's when lower and
         merging the marker and related ids into its `source_note_ids` and `related_ids`.
         `unresolved` adds an `anticipation` that asks the owner what the first marker's words
-        meant, with the reason. Every op carries the turns the resolution names and the markers'
-        turns.
+        meant, with the reason. A pinned marker pins the memory its op writes. Every op carries
+        the turns the resolution names and the markers' turns.
 
         Args:
             resolution: A resolution returned by `validated`.
@@ -136,6 +136,7 @@ class MarkerResolver:
                 answer.
         """
         notes = [markers[i] for i in resolution.note_ids]
+        pinned = any(note.attrs.get("pinned") is True for note in notes)
         turn_ids = list(
             dict.fromkeys([*resolution.source_turn_ids, *(note.attrs["turn_id"] for note in notes)])
         )
@@ -154,6 +155,7 @@ class MarkerResolver:
                         "source": _add_source(
                             resolution, turn_ids, related, turn_sources or {}
                         ),
+                        **({"pinned": True} if pinned else {}),
                     },
                     importance=importance,
                     confidence=None,
@@ -173,6 +175,7 @@ class MarkerResolver:
                         "source_note_ids": _merged(target, "source_note_ids", resolution.note_ids),
                         "related_ids": _merged(target, "related_ids", resolution.related_ids),
                         "source": "conversation",
+                        **({"pinned": True} if pinned else {}),
                     },
                     importance=max(target.importance, importance),
                     confidence=None,
@@ -193,6 +196,7 @@ class MarkerResolver:
                         "note_ids": resolution.note_ids,
                         "reason": resolution.reason,
                         "source": "conversation",
+                        **({"pinned": True} if pinned else {}),
                     },
                     importance=ANTICIPATION_IMPORTANCE,
                     confidence=None,

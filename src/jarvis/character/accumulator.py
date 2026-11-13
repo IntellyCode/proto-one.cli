@@ -55,7 +55,7 @@ class Accumulator:
         config: JarvisConfig,
         now: Callable[[], float],
         topics: WikiTopics,
-    ):
+    ) -> None:
         self._store = store
         self._config = config.character
         self._owner = owner

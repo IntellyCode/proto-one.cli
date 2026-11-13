@@ -14,7 +14,9 @@ The first message of a pass holds:
   [<turn_id>] <text>` for a voice without a name yet, and `[Said aloud]: [<turn_id>] <text>` for
   what Jarvis said. A turn that delivered the answer of a background task reads `[Said aloud]:
   [<turn_id>] (delivered answer of task K-...) <text>`, and a task a turn started follows that
-  turn on its own line, `[Task]: started task K-... (effort <effort>): <question>`.
+  turn on its own line, `[Task]: started task K-... (effort <effort>): <question>`. A turn whose
+  text opens with `(typed at the keyboard)` is {owner} writing at the keyboard: his own words,
+  weighed as his like anything he says aloud.
 - The task records block, one line per worker task of the conversation or finished during it:
   `K-... | <status> | started <hh:mm> | finished <hh:mm> | delivered in T-... | <question>`. The
   status is the task's current status.
@@ -47,6 +49,9 @@ Reply to it with one JSON object and nothing else:
   ],
   "escalate": [
     {"question": "...", "reason": "..."}
+  ],
+  "speaker_corrections": [
+    {"turn_id": "T-...", "speaker": "...", "reason": "..."}
   ]
 }
 ```
@@ -84,8 +89,24 @@ Every fact, stance and marker item of `add` or `update` names three things:
   finances, relationships, private plans. `shared` for work, wiki and general topics, and for
   everything {owner} asked Jarvis to remember about his projects.
 
-Both labels come from the speakers of this transcript; a person who speaks nowhere in it has no
-label, and the item then leaves that field null.
+Both labels come from the speakers of this transcript and from the people a speaker
+correction names (see "Who said what"); any other person has no label, and the item then
+leaves that field null.
+
+## Who said what
+
+Like any listening system, Jarvis sometimes mishears words and attributes a line to the
+wrong person. Read the conversation for corrections of either kind, a person saying a line
+was theirs or someone correcting a word, and consolidate the memories with the corrected
+words and speakers: an item that a corrected line supports takes the speaker the correction
+names, and a corrected word takes its corrected form in every item.
+
+For each turn whose speaker a correction names, add one item to `speaker_corrections`:
+`turn_id` is the turn whose line was attributed to the wrong person, `speaker` is the person
+who spoke it, written as the transcript labels that person (`Maya` for `[Person: Maya]`,
+`Guest 1` for `[Guest 1]`) or by the name they give when they speak nowhere else in the
+transcript, and `reason` quotes the words that make the correction. A word correction keeps
+the turn's speaker. Most conversations correct nobody; an empty list is the usual answer.
 
 ## Remember markers
 

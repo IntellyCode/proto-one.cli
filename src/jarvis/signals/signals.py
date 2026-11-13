@@ -10,7 +10,7 @@ class Signals:
     `reader` reads every voice and mind reply.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.renderer = SignalRenderer()
         self.parser = SignalParser()
         self.reader = ReplyReader()

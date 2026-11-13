@@ -40,7 +40,7 @@ class TraitExport:
 
     def __init__(
         self, store: MemoryStore, owner: OwnerName, config: JarvisConfig, now: Callable[[], float]
-    ):
+    ) -> None:
         self._store = store
         self._path = config.paths.data_dir / "personality" / "traits.md"
         self._config = config.character

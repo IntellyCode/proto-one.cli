@@ -1,7 +1,7 @@
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from functools import partial
 from pathlib import Path
@@ -10,7 +10,6 @@ import mlx.core as mx
 import numpy as np
 from loguru import logger
 from parakeet_mlx import BaseParakeet, StreamingParakeet, from_pretrained
-from parakeet_mlx.audio import get_logmel
 
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.words import tokens_from_aligned, words_from_tokens
@@ -19,6 +18,7 @@ from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
 
 STOP_TIMEOUT_S = 5.0
+MIN_SILENCE_S = 0.2
 
 
 class StreamingTranscriber:
@@ -27,16 +27,26 @@ class StreamingTranscriber:
     The model loads, streams and transcribes only on the `stt` thread, which runs jobs in
     submission order. `feed` cuts the utterance audio into fixed `chunk_s` chunks and queues one
     partial job per chunk; each partial job reports the running transcript through `on_partial`.
-    `begin`, `finish` and `abandon` start a new generation, and queued partial jobs of an earlier
-    generation are dropped. `finish` closes the stream and runs one greedy batch pass on the whole
-    utterance; the final carries every token with its confidence, and `mean_confidence` is the
-    mean token confidence.
+    A partial job that finds further partial jobs of its generation already queued transcribes
+    their audio in one pass. `begin`, `finish` and `abandon` start a new generation, and queued
+    partial jobs of an earlier generation are dropped. `finish` closes the stream and runs one
+    greedy batch pass on the whole utterance in bounded windows; the final carries every token
+    with its confidence, and `mean_confidence` is the mean token confidence.
     """
 
-    def __init__(self, model_dir: Path, chunk_s: float, context: tuple[int, int]):
+    def __init__(
+        self,
+        model_dir: Path,
+        chunk_s: float,
+        context: tuple[int, int],
+        window_s: float = 30.0,
+        overlap_s: float = 2.0,
+    ):
         self._model_dir = model_dir
         self._chunk_samples = round(chunk_s * SAMPLE_RATE)
         self._context = context
+        self._window_s = window_s
+        self._overlap_s = overlap_s
         self._jobs: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
         self._generation = 0
         self._utterance_id = ""
@@ -44,14 +54,15 @@ class StreamingTranscriber:
         self._pending = np.zeros(0, dtype=np.float32)
         self._stream: StreamingParakeet | None = None
         self._stream_generation = -1
+        self._stream_samples = 0
         self._thread: threading.Thread | None = None
 
-    def start(self, on_partial: Callable[[str, list[Word], list[Token]], None]):
+    def start(self, on_partial: Callable[[str, list[Word], list[Token], float], None]):
         """Starts the `stt` thread and blocks until the model has loaded.
 
         Args:
-            on_partial: Receives the running raw text, words and tokens of the current utterance;
-                runs on the `stt` thread.
+            on_partial: Receives the running raw text, words, tokens and the time of the last
+                audio sample the transcript covers; runs on the `stt` thread.
         """
         self._on_partial = on_partial
         loaded: Future[None] = Future()
@@ -81,22 +92,40 @@ class StreamingTranscriber:
         padding = np.zeros(self._chunk_samples - len(self._pending), dtype=np.float32)
         self.feed(padding)
 
-    def batch(self, audio: np.ndarray, start_ts: float) -> Future[list[Token]]:
+    def batch(
+        self,
+        audio: np.ndarray,
+        start_ts: float,
+        silences: Sequence[tuple[float, float]] = (),
+    ) -> Future[list[Token]]:
         """Queues one greedy batch pass on `audio`, whose first sample is at wall-clock `start_ts`.
 
-        The future holds the pass's tokens. A queued pass of an earlier generation is cancelled
-        when it reaches the head of the queue; the pass leaves the stream and the generation
-        untouched.
+        The future holds the pass's tokens. `silences` holds the non-speech stretches inside
+        `audio`. A queued pass of an earlier generation is cancelled when it reaches the head of
+        the queue; the pass leaves the stream and the generation untouched.
         """
         future: Future[list[Token]] = Future()
-        self._jobs.put(partial(self._batch, self._generation, start_ts, audio, future))
+        self._jobs.put(
+            partial(self._batch, self._generation, start_ts, audio, future, silences)
+        )
         return future
 
-    def finish(self, audio: np.ndarray) -> Future[FinalTranscript]:
-        """Queues the batch pass on `audio`, the whole utterance, and drops queued partial jobs."""
+    def finish(
+        self,
+        audio: np.ndarray,
+        silences: Sequence[tuple[float, float]] = (),
+    ) -> Future[FinalTranscript]:
+        """Queues the batch pass on `audio`, the whole utterance, and drops queued partial jobs.
+
+        `silences` holds the non-speech stretches inside `audio`, on the utterance's clock.
+        """
         self._generation += 1
         future: Future[FinalTranscript] = Future()
-        self._jobs.put(partial(self._final, self._utterance_id, self._start_ts, audio, future))
+        self._jobs.put(
+            partial(
+                self._final, self._utterance_id, self._start_ts, audio, future, silences
+            )
+        )
         return future
 
     def abandon(self):
@@ -125,8 +154,52 @@ class StreamingTranscriber:
         logger.info("Parakeet loaded from {}", self._model_dir)
         loaded.set_result(None)
         while (job := self._jobs.get()) is not None:
-            job()
+            if not self._is_partial(job):
+                job()
+                continue
+            audio, following, stopped = self._merge_partials(job)
+            job.func(job.args[0], job.args[1], audio)
+            if stopped:
+                break
+            if following is not None:
+                following()
         self._close_stream()
+
+    @staticmethod
+    def _is_partial(job: Callable[[], None]) -> bool:
+        """Returns whether `job` is a queued partial transcription, a three-argument job."""
+        return isinstance(job, partial) and len(job.args) == 3
+
+    def _merge_partials(
+        self, first: partial
+    ) -> tuple[np.ndarray, Callable[[], None] | None, bool]:
+        """Joins `first` with the partial jobs queued ahead of any other job.
+
+        Returns the joined audio, the first job after the partial run, and whether the stop
+        sentinel ended the run.
+        """
+        generation, _, chunk = first.args
+        chunks = [chunk]
+        while True:
+            try:
+                following = self._jobs.get_nowait()
+            except queue.Empty:
+                return self._joined(chunks), None, False
+            if following is None:
+                return self._joined(chunks), None, True
+            if self._is_partial(following) and following.args[0] == generation:
+                chunks.append(following.args[2])
+                continue
+            return self._joined(chunks), following, False
+
+    @staticmethod
+    def _joined(chunks: list[np.ndarray]) -> np.ndarray:
+        """Returns the chunks' audio as one array, logging a wide merge."""
+        if len(chunks) == 1:
+            return chunks[0]
+        if len(chunks) > 4:
+            logger.debug("Partial merged {} chunks", len(chunks))
+        return np.concatenate(chunks)
 
     def _partial(self, generation: int, start_ts: float, chunk: np.ndarray):
         if generation != self._generation:
@@ -136,7 +209,9 @@ class StreamingTranscriber:
             self._stream = self._model.transcribe_stream(context_size=self._context)
             self._stream.__enter__()
             self._stream_generation = generation
+            self._stream_samples = 0
         self._stream.add_audio(mx.array(chunk))
+        self._stream_samples += len(chunk)
         if generation != self._generation:
             return
         result = self._stream.result
@@ -144,21 +219,26 @@ class StreamingTranscriber:
             result.text,
             words_from_tokens(result.tokens, start_ts),
             tokens_from_aligned(result.tokens, start_ts),
+            start_ts + self._stream_samples / SAMPLE_RATE,
         )
 
     def _batch(
-        self, generation: int, start_ts: float, audio: np.ndarray, future: Future[list[Token]]
+        self,
+        generation: int,
+        start_ts: float,
+        audio: np.ndarray,
+        future: Future[list[Token]],
+        silences: Sequence[tuple[float, float]],
     ):
         if generation != self._generation:
             future.cancel()
             return
         try:
-            mel = get_logmel(mx.array(audio), self._model.preprocessor_config)
-            result = self._model.generate(mel)[0]
+            _, _, tokens = self._windowed(audio, start_ts, silences)
         except Exception as error:
             future.set_exception(error)
             return
-        future.set_result(tokens_from_aligned(result.tokens, start_ts))
+        future.set_result(tokens)
 
     def _final(
         self,
@@ -166,22 +246,21 @@ class StreamingTranscriber:
         start_ts: float,
         audio: np.ndarray,
         future: Future[FinalTranscript],
+        silences: Sequence[tuple[float, float]],
     ):
         self._close_stream()
         try:
-            mel = get_logmel(mx.array(audio), self._model.preprocessor_config)
-            result = self._model.generate(mel)[0]
+            text, words, tokens = self._windowed(audio, start_ts, silences)
         except Exception as error:
             future.set_exception(error)
             return
-        tokens = tokens_from_aligned(result.tokens, start_ts)
         future.set_result(
             FinalTranscript(
                 ts=time.time(),
                 utterance_id=utterance_id,
-                text=result.text,
-                raw_text=result.text,
-                words=words_from_tokens(result.tokens, start_ts),
+                text=text,
+                raw_text=text,
+                words=words,
                 tokens=tokens,
                 corrections=[],
                 t_start=start_ts,
@@ -191,6 +270,19 @@ class StreamingTranscriber:
                 else None,
             )
         )
+
+    def _windowed(
+        self,
+        audio: np.ndarray,
+        start_ts: float,
+        silences: Sequence[tuple[float, float]],
+    ) -> tuple[str, list[Word], list[Token]]:
+        """Returns the windowed transcript of `audio` on the utterance's clock."""
+        from jarvis.speech.windowed_pass import WindowedPass
+
+        return WindowedPass(
+            self._model, SAMPLE_RATE, self._window_s, self._overlap_s
+        ).run(audio, start_ts, silences)
 
     def _close_stream(self):
         if self._stream is not None:

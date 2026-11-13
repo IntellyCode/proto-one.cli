@@ -1,5 +1,6 @@
 import re
 import time
+from collections.abc import Awaitable, Callable, Sequence
 
 from jarvis.brain.body_facts import BodyFacts
 from jarvis.brain.relevance_floor import RelevanceFloor
@@ -45,7 +46,6 @@ FINISHED_WINDOW_S = 86_400
 OPEN_TASK_STATES = frozenset({"queued", "running"})
 TASK_WRITING_TRAITS = 2
 UNTOLD_ITEMS = 10
-PRESENT: dict[str, IdentityBand] = {OWNER: "assumed"}
 GUEST = re.compile(r"Guest (\d+)")
 UNKNOWN_OWNER = "The owner's name is unknown."
 WOKEN_BY_NAME = "Your name just woke you."
@@ -61,7 +61,11 @@ class ContextAssembler:
     terms line of the session prompt, which is left out without it. `persons` names the speakers
     of stored turns. The session prompt's `[Index]` lines come from a `MemoryIndex` over
     `memories`. `thoughts` is System 2's port: each turn context reads the thoughts queued for the
-    conversation, and a context built without it carries none.
+    conversation, and a context built without it carries none. `places` returns the rendered
+    `[Context]` place lines of a worker task's brief. `day` returns the `[Last time]`, `[Today]`
+    and `[Briefing ready]` lines of a conversation's first turn, and `waiting` the
+    `[Background thought]` lines of findings close to a turn's words. `present` returns the bands
+    of the turn's speakers, which the recall's privacy rule reads.
     """
 
     def __init__(
@@ -82,9 +86,18 @@ class ContextAssembler:
         config: JarvisConfig,
         listening: ListeningPort | None = None,
         thoughts: ThoughtPort | None = None,
+        places: Callable[[str], Awaitable[list[str]]] | None = None,
+        day: Callable[[str, float], Awaitable[list[SignalLine]]] | None = None,
+        waiting: Callable[[str, str], Awaitable[list[SignalLine]]] | None = None,
+        *,
+        present: Callable[[], dict[str, IdentityBand]],
     ):
         self._listening = listening
         self._thoughts = thoughts
+        self._places = places
+        self._day = day
+        self._waiting = waiting
+        self._present = present
         self._persons = persons
         self._transcripts = TranscriptRenderer(owner)
         self._personality = personality
@@ -101,6 +114,7 @@ class ContextAssembler:
         self._prompts = prompts
         self._owner = owner
         self._run_dir = config.paths.data_dir / "run"
+        self._root = config.paths.wiki_dir
         self._turn_chars = 4 * config.responder.context_budget_tokens
         self._recall_k = config.memory.recall_k
         self._recall_tokens = config.memory.recall_budget_tokens
@@ -109,6 +123,19 @@ class ContextAssembler:
         self._gists_k = config.memory.gists_per_turn
         self._terms_tokens = config.lexicon.terms_line_tokens
         self._constitution = config.character.constitution_sections
+
+    def _bands(self, channel: Channel | None) -> dict[str, IdentityBand]:
+        """Returns the bands recall reads.
+
+        A typed turn reads the owner at `known`; every other turn reads the live speakers' bands.
+
+        Args:
+            channel: The channel of the turn the recall belongs to.
+
+        Returns:
+            The bands keyed by person id.
+        """
+        return {OWNER: "known"} if channel == "text" else self._present()
 
     async def for_turn(
         self,
@@ -121,23 +148,25 @@ class ContextAssembler:
         """Returns the paradigm lines of context of the responder turn answering `text`.
 
         The lines come in this order. `[Said aloud]`: every earlier assistant turn's spoken
-        words, one line per turn. `[Context]`: the time block, then the human state of a face
-        source that has one. `[Task]`: one line per queued or running task System 1 started, or
-        "nothing running"; the tasks of this conversation System 1 started that finished in the
-        last 24 hours and the finished tasks of the recalled episodes; the proactive assistant
+        words, one line per turn. `[Context]`: the time block, then on the first turn the `day`
+        lines, then the human state of a face source that has one. `[Task]`: one line per queued
+        or running task System 1 started and per held result, or "nothing running"; the tasks of
+        this conversation System 1 started
+        that finished in the last 24 hours and the finished tasks of the recalled episodes; the
+        proactive assistant
         turns since the last responder turn, as delivered; the expired undelivered proposals, of
         the latest 10, that pass the relevance floor against `text`, as still to tell.
         `[Context]`: the previous assistant turn's words when it was interrupted.
         `[Second thought]`: one line per queued second thought of the conversation, oldest
         first. `[Background thought]`: the queued side notes of the conversation merged into one
-        line. Reading the queue through `ThoughtPort.take` hands the thoughts to this turn.
-        `[Memory]`: the
-        recalled items outside `exclude` that pass the relevance floor, at most
+        line. Reading the queue through `ThoughtPort.take` hands the thoughts to this turn; the
+        `waiting` lines follow the thoughts on every turn. `[Memory]`: the recalled items
+        outside `exclude` that pass the relevance floor, at most
         `memory.recall_guard_items` within the turn's token budget, the gist slot outside
         `exclude`. `[Style]`: the traits close in meaning to the text and, on every refresh
         turn, the refresh lines. At the token budget the lowest-scored memories go first, then
         the second gist, then the refresh lines. A turn of channel
-        `text` recalls shared memories only.
+        `text` recalls shared memories and the owner's private memories.
 
         Args:
             conversation_id: The conversation of the turn.
@@ -169,7 +198,7 @@ class ContextAssembler:
             conversation_id,
             self._recall_guard,
             self._turn_chars // 4,
-            present=PRESENT,
+            present=self._bands(channel),
             turn_text=text,
             exclude=exclude,
             typed=channel == "text",
@@ -181,10 +210,13 @@ class ContextAssembler:
         ]
         fixed = self._said_aloud(earlier)
         fixed.append(_line("Context", await self._personality.time.block(now, conversation)))
+        if not earlier and self._day is not None:
+            fixed += await self._day(conversation_id, now)
         state = None if self._faces is None else self._faces.latest_state()
         if state is not None:
             fixed.append(_line("Context", state.description))
-        fixed += [_line("Task", task) for task in self.tasks(now) or ["nothing running"]]
+        held = await self._task_records.held()
+        fixed += [_line("Task", task) for task in self.tasks(now, held) or ["nothing running"]]
         finished = await self._finished(now, conversation_id, [ref for _, ref in bullets if ref])
         fixed += [_line("Task", line) for line in finished]
         fixed += [_line("Task", f"delivered: {line}") for line in _delivered(earlier)]
@@ -198,7 +230,9 @@ class ContextAssembler:
             fixed.append(_line("Context", note))
         thought_lines, taken = self._take_thoughts(conversation_id)
         fixed += thought_lines
-        gists = await self._gists(text, now, exclude, channel == "text")
+        if self._waiting is not None:
+            fixed += await self._waiting(text, conversation_id)
+        gists = await self._gists(text, now, exclude, channel)
         index = 1 + sum(record.speaker == "user" for record in earlier)
         character = await self._personality.character.for_turn(text, exclude, index)
         traits = [
@@ -342,35 +376,58 @@ class ContextAssembler:
     async def for_task(self, request: TaskRequest) -> TaskContext:
         """Writes the system prompt of a worker task and returns it with the task's user prompt.
 
-        The system prompt holds `worker.md`, "## Where I live", the `Voice` section of `core.md`
-        with at most 2
+        The system prompt holds `worker.md`, the check list of the task's kind from
+        `worker_<kind>.md`, "## Where I live", the `Voice` section of `core.md` with at most 2
         `taste_writing` trait lines, the principles scoped `wiki_fact` or `wiki_summary`, and the
-        time block. The user prompt is paradigm lines: the question as `[Intent]`, the last 6
-        turns of its conversation as speech and `[Said aloud]` lines, and the other memories
-        recalled for it as `[Memory]` lines after the recall header as `[Context]`.
+        time block. The user prompt is paradigm lines: the owner's words as the first `[Intent]`
+        when the request carries them, the task as the next `[Intent]`, what done looks like as
+        the `[Intent]` after it when the request carries it, the folder and write scope as
+        `[Context]`, the places the `places` source returns for the question after that line,
+        the last 6 turns of its conversation as speech and `[Said aloud]` lines, and the other
+        memories recalled for it as `[Memory]` lines after the recall header as `[Context]`.
         """
         now = time.time()
         block = await self._personality.self_model.for_scope(["wiki_fact", "wiki_summary"], set())
         writing = await self._personality.character.for_task(TASK_WRITING_TRAITS)
         voice = "\n".join(filter(None, [self._personality.core.section("Voice"), writing.text]))
-        system = [self._prompts.text("worker").strip(), self._body.home(), f"## Voice\n{voice}"]
+        system = [
+            self._prompts.text("worker").strip(),
+            self._prompts.text(f"worker_{request.kind}").strip(),
+            self._body.home(),
+            f"## Voice\n{voice}",
+        ]
         if block.ids:
             system.append(f"## Your principles for wiki answers\n{block.text}")
         system.append(f"## Time\n{await self._personality.time.block(now, None)}")
         path = self._run_dir / "worker" / f"{request.task_id}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n\n".join(system) + "\n")
-        prompt = [RENDERER.render([_line("Intent", request.question)])]
+        prompt: list[str] = []
+        if request.said:
+            prompt.append(
+                RENDERER.render(
+                    [_line("Intent", f"{self._owner.label} said: {request.said}")]
+                )
+            )
+        prompt.append(RENDERER.render([_line("Intent", request.question)]))
+        if request.done_when:
+            prompt.append(
+                RENDERER.render([_line("Intent", f"Done when: {request.done_when}")])
+            )
+        prompt.append(self._work_line(request))
+        if self._places is not None and (places := await self._places(request.question)):
+            prompt.append("\n".join(places))
         if request.conversation_id is not None:
             turns = (await self._turns.conversation(request.conversation_id))[-6:]
             persons = await self._persons.persons()
             prompt.append(self._transcripts.render(turns, with_ids=False, persons=persons))
+        turn = await self._turns.get(request.origin_turn_id) if request.origin_turn_id else None
         recalled = await self._retriever.recall(
             request.question,
             request.conversation_id,
             self._recall_k,
             self._recall_tokens,
-            present=PRESENT,
+            present=self._bands(turn.channel if turn else None),
             turn_text=request.question,
         )
         items = [item for item in recalled if item.ref not in block.ids]
@@ -384,6 +441,15 @@ class ContextAssembler:
             + writing.ids
             + [item.ref for item in items if item.source == "memory"],
         )
+
+    def _work_line(self, request: TaskRequest) -> str:
+        """Returns the `[Context]` line naming the folder the task works in and its write scope."""
+        folder = request.cwd or str(self._root)
+        if request.writes:
+            text = f"Work in {folder}. You may write in: {', '.join(request.writes)}."
+        else:
+            text = f"Work in {folder}. This task reads only."
+        return RENDERER.render([_line("Context", text)])
 
     async def recall_deep(self, query: str, since: str | None, until: str | None) -> str:
         """Returns the deep-recall `[Memory]` lines for `query`: memories and past turns.
@@ -402,18 +468,25 @@ class ContextAssembler:
             return "No saved memories or past turns match."
         return RENDERER.render([self._item_line(item, now) for item in items])
 
-    def tasks(self, now: float) -> list[str]:
-        """Returns one line per queued or running task System 1 started.
+    def tasks(self, now: float, held: Sequence[WorkerTaskRecord] = ()) -> list[str]:
+        """Returns one line per queued or running task System 1 started and per held result.
 
-        A line holds the id, status, age, effort and question.
+        A running line holds the id, status, age, effort and question. A held line reads
+        `<id> finished, held until <owner> asks: <question>`.
         """
-        return [
+        lines = [
             f"{record.task_id} | {record.status} | "
             f"{self._personality.time.duration(now - record.created_ts)} old | "
             f"effort {record.effort} | {record.question}"
             for record in self._tasks.running()
             if record.started_by == "quick"
         ]
+        lines += [
+            f"{record.task_id} finished, held until {self._owner.label} asks: {record.question}"
+            for record in held
+            if record.started_by == "quick"
+        ]
+        return lines
 
     def _take_thoughts(self, conversation_id: str) -> tuple[list[SignalLine], list[Thought]]:
         """Takes the conversation's queued thoughts and returns their lines and the thoughts."""
@@ -432,7 +505,11 @@ class ContextAssembler:
         lines = []
         seen = set()
         for record in await self._task_records.finished_since(now - FINISHED_WINDOW_S):
-            if record.conversation_id != conversation_id or record.started_by != "quick":
+            if (
+                record.conversation_id != conversation_id
+                or record.started_by != "quick"
+                or record.held
+            ):
                 continue
             lines.append(self._finished_line(record, now))
             seen.add(record.task_id)
@@ -447,6 +524,7 @@ class ContextAssembler:
                     or record is None
                     or record.status in OPEN_TASK_STATES
                     or record.started_by != "quick"
+                    or record.held
                 ):
                     continue
                 seen.add(task_id)
@@ -468,10 +546,15 @@ class ContextAssembler:
         return await self._floor.matching(things, text)
 
     async def _gists(
-        self, query: str, now: float, exclude: set[str], typed: bool
+        self, query: str, now: float, exclude: set[str], channel: Channel
     ) -> list[tuple[SignalLine, str | None]]:
         items = await self._retriever.gists(
-            query, self._gists_k, present=PRESENT, turn_text=query, exclude=exclude, typed=typed
+            query,
+            self._gists_k,
+            present=self._bands(channel),
+            turn_text=query,
+            exclude=exclude,
+            typed=channel == "text",
         )
         titles = {
             memory.id: memory.attrs["title"]

@@ -1,9 +1,9 @@
 import asyncio
+import os
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from contextvars import ContextVar
 from pathlib import Path
 
 import sqlite_vec
@@ -13,8 +13,6 @@ from jarvis.memory.migrator import SCHEMA_VERSION, Migrator
 
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
 
-_owner: ContextVar[object | None] = ContextVar("database_transaction_owner", default=None)
-
 
 class Database:
     """The SQLite connection and the single `db` thread that runs every statement on it.
@@ -23,15 +21,15 @@ class Database:
     `sqlite3.Row`.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="db")
         self._connection: sqlite3.Connection | None = None
         self._lock = asyncio.Lock()
-        self._scope: object | None = None
+        self._owner_task: asyncio.Task[object] | None = None
 
     async def open(
         self, path: Path, backups_dir: Path | None = None, config_dir: Path | None = None
-    ):
+    ) -> None:
         """Opens the database file at `path` on the db thread at schema version `SCHEMA_VERSION`.
 
         The open runs `Migrator` on the connection, then applies `schema.sql` and sets
@@ -59,7 +57,7 @@ class Database:
         block's transaction, and calls from every other task wait for the block to end.
         """
         loop = asyncio.get_running_loop()
-        if self._scope is not None and _owner.get() is self._scope:
+        if self._owner_task is not None and asyncio.current_task() is self._owner_task:
             return await loop.run_in_executor(self._executor, fn, self._connection)
         async with self._lock:
             return await loop.run_in_executor(self._executor, self._transaction, fn)
@@ -75,9 +73,7 @@ class Database:
         """
         loop = asyncio.get_running_loop()
         async with self._lock:
-            scope = object()
-            self._scope = scope
-            token = _owner.set(scope)
+            self._owner_task = asyncio.current_task()
             try:
                 await loop.run_in_executor(self._executor, self._connection.execute, "BEGIN")
                 yield
@@ -86,10 +82,9 @@ class Database:
                 await asyncio.shield(loop.run_in_executor(self._executor, self._rollback))
                 raise
             finally:
-                _owner.reset(token)
-                self._scope = None
+                self._owner_task = None
 
-    async def close(self):
+    async def close(self) -> None:
         """Closes the open connection and stops the db thread; a second call finds both closed."""
         connection, self._connection = self._connection, None
         try:
@@ -102,12 +97,14 @@ class Database:
         with self._connection:
             return fn(self._connection)
 
-    def _rollback(self):
+    def _rollback(self) -> None:
         if self._connection.in_transaction:
             self._connection.rollback()
 
 
 def _connect(path: Path, backups_dir: Path, config_dir: Path | None) -> sqlite3.Connection:
+    if not path.exists():
+        os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
     connection = sqlite3.connect(path)
     try:
         connection.row_factory = sqlite3.Row

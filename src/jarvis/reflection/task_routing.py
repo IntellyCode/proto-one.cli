@@ -1,4 +1,12 @@
-from jarvis.contracts import SignalLine, TaskPort, WorkerEvent, WorkerTaskRecord
+from collections.abc import Callable
+
+from jarvis.contracts import (
+    SignalLine,
+    TaskPort,
+    WorkerEvent,
+    WorkerNotice,
+    WorkerTaskRecord,
+)
 from jarvis.reflection.room_log import RoomLog
 from jarvis.signals.signal_renderer import SignalRenderer
 
@@ -11,15 +19,24 @@ class TaskRouting:
     """Sends the results of System 2's tasks and of the System 1 tasks it subscribed to into a pass.
 
     `consume` takes a `WorkerEvent`; an ended task that System 2 started or subscribed to enters
-    the room log as one `[Task]` line with its full result, and `consume` returns True. `subscribe`
-    adds a task to the subscribed ones. `tally` renders the `[Tasks]` lines of the queued and
-    running tasks, a snapshot of the moment, and `listing` one line per task of the run. `clear`
-    drops the subscriptions; `subscribed` lists them and `restore` sets them.
+    the room log as one `[Task]` line with its full result, and `consume` returns True. `notice`
+    takes a `WorkerNotice`; a quiet or question notice enters the room log and returns True, and
+    an owner-session notice enters and returns False. `subscribe` adds a task to the subscribed
+    ones. `tally` renders the `[Tasks]` lines of the queued and running tasks, a snapshot of the
+    moment with the latest step of each running task when `last_step` is given, and `listing` one
+    line per task of the run. `clear` drops the subscriptions; `subscribed` lists them and
+    `restore` sets them.
     """
 
-    def __init__(self, tasks: TaskPort, log: RoomLog):
+    def __init__(
+        self,
+        tasks: TaskPort,
+        log: RoomLog,
+        last_step: Callable[[str], tuple[float, str] | None] | None = None,
+    ):
         self._tasks = tasks
         self._log = log
+        self._last_step = last_step
         self._subscribed: set[str] = set()
 
     @property
@@ -50,9 +67,33 @@ class TaskRouting:
         parts = [head + event.summary, event.speech, event.detail, event.error]
         if event.sources:
             parts.append("Sources: " + ", ".join(event.sources))
+        if event.evidence_note:
+            parts.append(event.evidence_note)
+        if event.evidence_misses:
+            parts.append("Quotes the files lack:\n" + "\n".join(event.evidence_misses))
         text = "\n".join(part for part in parts if part)
         self._log.append([RENDERER.render([SignalLine(tag="Task", label=None, text=text)])])
         return True
+
+    def notice(self, event: WorkerNotice) -> bool:
+        """Logs a worker notice and returns whether a pass should start."""
+        match event.kind:
+            case "quiet":
+                self._log.append([_line("Task", event.text)])
+                return True
+            case "question":
+                text = f"{event.task_id} ({event.core}) asks: {event.text}"
+                self._log.append([_line("Worker question", text)])
+                return True
+            case "owner_session":
+                text = f"the owner worked in {event.core}'s session ({event.task_id})"
+                self._log.append([_line("Task", text)])
+                return False
+
+    def conversation(self, task_id: str) -> str:
+        """Returns the conversation the task serves, or an empty id."""
+        record = next((item for item in self._tasks.all() if item.task_id == task_id), None)
+        return "" if record is None or record.conversation_id is None else record.conversation_id
 
     def tally(self, now: float) -> list[str]:
         """Returns the `[Tasks]` lines of the queued and running tasks."""
@@ -81,11 +122,19 @@ class TaskRouting:
         )
         if record.started_by == "quick":
             line += " | subscribed" if record.task_id in self._subscribed else " | unsubscribed"
+        if record.status == "running" and self._last_step is not None:
+            step = self._last_step(record.task_id)
+            if step is not None:
+                line += f" | last step {_age(now - step[0])} ago: {step[1]}"
         return line
 
 
 def _render(text: str) -> str:
     return RENDERER.render([SignalLine(tag="Tasks", label=None, text=text)])
+
+
+def _line(tag: str, text: str) -> str:
+    return RENDERER.render([SignalLine(tag=tag, label=None, text=text)])
 
 
 def _age(seconds: float) -> str:

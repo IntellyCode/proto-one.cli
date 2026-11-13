@@ -23,11 +23,12 @@ LIVE = ("responder", "reflect", "worker")
 class WorkView(PlateView):
     """The work page: what each agent is doing, in plain lines.
 
-    Five sections: the agents (a table of the mind, the reflection, each worker task and every other
+    Six sections: the agents (a table of the mind, the reflection, each worker task and every other
     role that runs, each with its model, state, work and last run), the latest task with its
-    detail and sources, the heartbeat ticks, the maintenance passes and the memory recalled for
-    the last turn. Every list section shows its latest `SECTION_ROWS` rows, and a cell or line
-    longer than its column wraps onto further lines.
+    detail and sources, the heartbeat ticks, the maintenance passes, the memory recalled for
+    the last turn and the last trace. The lists show their latest `SECTION_ROWS` rows, and the
+    trace shows its claim and every line. A cell or line longer than its column wraps onto
+    further lines.
     """
 
     def draw(self, state: BrainState) -> RenderableType:
@@ -42,6 +43,7 @@ class WorkView(PlateView):
             ("Heartbeat", tick_rows(state)),
             ("Maintenance", pass_rows(state)),
             ("Recalled memory", recalled_rows(state)),
+            ("Trace", trace_rows(state)),
         ):
             parts += [self.heading(title), lines(rows or [("", "nothing yet")]), Text()]
         return Group(*parts)
@@ -131,3 +133,10 @@ def recalled_rows(state: BrainState) -> list[tuple[str, str]]:
     """Returns one row per memory id injected into the last turn."""
     return [(f"turn {state.turns}" if k == 0 else "", memory_id)
             for k, memory_id in enumerate(state.recalled[:SECTION_ROWS])]
+
+
+def trace_rows(state: BrainState) -> list[tuple[str, str]]:
+    """Returns the last trace: its claim, then one row per source line."""
+    if state.trace_claim is None:
+        return []
+    return [("trace", state.trace_claim), *(("", line) for line in state.trace)]

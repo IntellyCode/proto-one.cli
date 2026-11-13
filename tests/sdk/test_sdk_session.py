@@ -12,11 +12,15 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     TextBlock,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
 )
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
+from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.text_delta import TextDelta
@@ -292,6 +296,19 @@ async def test_full_messages_yield_assistant_text():
     assert result == RUN_RESULT
 
 
+async def test_a_string_user_message_becomes_a_prompt_echo():
+    client = StubClient(True, [UserMessage(content="Also say DONE-TWO."), RESULT])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages == [PromptEcho(text="Also say DONE-TWO."), RUN_RESULT]
+
+
+async def test_a_tool_result_user_message_yields_nothing():
+    tool_result = UserMessage(content=[ToolResultBlock(tool_use_id="t-1", content="line 1")])
+    client = StubClient(False, [tool_result, TEXT, RESULT])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages == [AssistantText(text="Hello there."), RUN_RESULT]
+
+
 async def test_result_is_recorded_and_published():
     sink = FakeRunSink()
     bus = EventBus(asyncio.get_running_loop())
@@ -522,3 +539,17 @@ async def test_a_result_error_carrying_a_limit_pauses_the_gate():
             ).ask("hi")
         ]
     assert not gate.available
+
+
+async def test_send_leaves_the_query_running_and_receive_returns_each_result():
+    client = ClosingClient(True, [delta("Hello "), RESULT, delta("Again."), REPAIR_RESULT])
+    sdk = session(client)
+    await sdk.send("one")
+    await sdk.send("two")
+    messages = [message async for message in sdk.receive()]
+    assert client.prompts == ["one", "two"]
+    assert client.interrupts == 0
+    assert [message.result for message in messages if isinstance(message, RunResult)] == [
+        "Hello there.",
+        "Actually, it is from 2019.",
+    ]

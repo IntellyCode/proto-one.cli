@@ -5,7 +5,15 @@ import numpy as np
 from tools.file_mic import FileMic
 
 RATE = 16_000
-BLOCK = 512
+BLOCK = 80
+
+
+def until(condition, timeout: float = 2.0) -> None:
+    """Waits for `condition` to hold, checking every millisecond, and asserts before `timeout`."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.001)
 
 
 def make(waveform: np.ndarray, blocks: list, finished: threading.Event) -> FileMic:
@@ -30,7 +38,7 @@ def test_blocks_carry_the_waveform_then_silence_at_real_time():
     mic = make(waveform, blocks, finished)
     mic.start()
     assert finished.wait(2.0)
-    time.sleep(0.1)
+    until(lambda: len(blocks) > 4)
     mic.stop()
     mic.close()
     stamps = [stamp for stamp, _, _ in blocks]

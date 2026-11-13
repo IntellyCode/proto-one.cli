@@ -20,7 +20,7 @@ class PlateView(Static, can_focus=True):
     PlateView {{ padding: 0 4; background: {BG}; color: {INK}; height: 1fr; overflow-y: auto; }}
     """
 
-    def show(self, state: BrainState):
+    def show(self, state: BrainState) -> None:
         """Redraws the page from `state`."""
         self.update(self.draw(state))
 

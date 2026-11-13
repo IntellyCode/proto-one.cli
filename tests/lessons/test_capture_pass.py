@@ -146,3 +146,19 @@ async def test_options_match_the_lessons_role(gateway, store, config):
     assert "Active rules:\nnone" in gateway.sessions[0].prompts[0]
     assert gateway.sessions[0].closed
     assert config.claude.roles["lessons"] == "sonnet"
+
+
+async def test_off_record_turns_reach_no_observation(gateway, store, config):
+    await seed(
+        store,
+        [
+            turn("T-1", "C-1", 1_000.0, "My safe code is 4417.", speaker="user",
+                 off_record=True),
+            turn("T-2", "C-1", 1_010.0, "Keep it short.", speaker="user"),
+        ],
+    )
+    gateway.script("lessons", reply(capture()))
+    await CapturePass(gateway, store, owner(), config).run("C-1", [])
+    [prompt] = gateway.sessions[0].prompts
+    assert "safe code is 4417" not in prompt
+    assert "[Person: Denis]: [T-2] Keep it short." in prompt

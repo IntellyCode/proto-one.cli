@@ -19,7 +19,9 @@ import io
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
@@ -91,7 +93,7 @@ async def _run(
     finished = threading.Event()
     waveform = script.waveform()
 
-    def microphone(**kwargs) -> FileMic:
+    def microphone(**kwargs: Any) -> FileMic:
         started["t0"] = time.time()
         return FileMic(waveform, finished, **kwargs)
 
@@ -113,7 +115,7 @@ async def _run(
         return await asyncio.wait_for(run, args.shutdown_timeout)
 
 
-async def _until(condition, run: asyncio.Task, timeout: float):
+async def _until(condition: Callable[[], bool], run: asyncio.Task, timeout: float) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
         if run.done():

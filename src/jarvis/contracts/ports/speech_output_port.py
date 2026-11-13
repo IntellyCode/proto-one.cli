@@ -26,3 +26,10 @@ class SpeechOutputPort(Protocol):
     def current_clause_text(self) -> str | None:
         """Returns the text of the clause being played, or None when nothing plays."""
         ...
+
+    def current_clause_progress(self) -> tuple[str, float] | None:
+        """Returns the text of the clause being played and the fraction of it played.
+
+        Returns None between clauses.
+        """
+        ...

@@ -33,7 +33,7 @@ class PtySession:
         *,
         cols: int,
         rows: int,
-    ):
+    ) -> None:
         self._command = command
         self._cwd = cwd
         self._transcript = transcript
@@ -44,7 +44,7 @@ class PtySession:
         self._reader: threading.Thread | None = None
         self._closed = False
 
-    def start(self):
+    def start(self) -> None:
         """Opens the pseudo-terminal and starts the process and its reader thread."""
         master, slave = os.openpty()
         size = struct.pack("HHHH", self._rows, self._cols, 0, 0)
@@ -71,7 +71,7 @@ class PtySession:
         os.write(self._master_fd(), (text + "\r").encode("utf-8"))
         return mark
 
-    def send_eof(self):
+    def send_eof(self) -> None:
         """Writes Ctrl-D, which the line interface reads as end of input."""
         os.write(self._master_fd(), b"\x04")
 
@@ -79,7 +79,7 @@ class PtySession:
         """Whether the process is still running."""
         return self._process is not None and self._process.poll() is None
 
-    def wait_for(self, check: Callable[[], bool], timeout: float, description: str):
+    def wait_for(self, check: Callable[[], bool], timeout: float, description: str) -> None:
         """Blocks until `check` holds, the process exits, or `timeout` seconds pass."""
         deadline = time.monotonic() + timeout
         while not check():
@@ -95,7 +95,7 @@ class PtySession:
             raise RuntimeError("the process has not started")
         return self._process.wait(timeout)
 
-    def close(self):
+    def close(self) -> None:
         """Closes the terminal, stops the reader and reaps the process."""
         if self._closed:
             return
@@ -118,14 +118,14 @@ class PtySession:
             raise RuntimeError("the terminal is closed")
         return self._master
 
-    def _signal(self, number: int):
+    def _signal(self, number: int) -> None:
         if self._process is not None and self._process.poll() is None:
             try:
                 os.killpg(self._process.pid, number)
             except ProcessLookupError:
                 return
 
-    def _read(self):
+    def _read(self) -> None:
         while True:
             fd = self._master
             if fd is None:

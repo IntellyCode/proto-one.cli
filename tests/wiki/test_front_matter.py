@@ -1,3 +1,5 @@
+import pytest
+
 from jarvis.wiki import front_matter
 
 PAGE = """---
@@ -30,6 +32,14 @@ def test_parse_returns_whole_text_without_front_matter():
 
 def test_parse_reads_empty_front_matter_as_empty_mapping():
     assert front_matter.parse("---\n\n---\nBody.\n") == ({}, "Body.\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["---\n- a\n- b\n---\nBody.\n", "---\nplain\n---\nBody.\n"],
+)
+def test_a_list_or_scalar_block_gives_empty_front_matter(text):
+    assert front_matter.parse(text) == ({}, "Body.\n")
 
 
 def test_links_returns_distinct_targets_without_labels_or_anchors():

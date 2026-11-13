@@ -1,4 +1,6 @@
 import time
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from jarvis.bus import EventBus
 from jarvis.contracts import Thought, ThoughtFate, ThoughtPassed
@@ -13,12 +15,18 @@ class ThoughtQueue:
     thoughts to the front of the queue. `take_second` hands over one queued `second` thought and
     leaves its fate to the caller. `resolve` writes a fate and the turn that voiced it to the
     store, and `expire` writes `expired` for every thought still queued at the end of a
-    conversation.
+    conversation; an expired `background` thought waits on the shelf through `wait`.
     """
 
-    def __init__(self, store: ThoughtStore, bus: EventBus):
+    def __init__(
+        self,
+        store: ThoughtStore,
+        bus: EventBus,
+        wait: Callable[..., Awaitable[Any]] | None = None,
+    ):
         self._store = store
         self._bus = bus
+        self._wait = wait
         self._queued: list[Thought] = []
         self._passed: dict[str, Thought] = {}
 
@@ -84,4 +92,8 @@ class ThoughtQueue:
         self._queued = [t for t in self._queued if t.conversation_id != conversation_id]
         for thought in expired:
             await self._store.set_fate(thought.thought_id, "expired", time.time())
+            if thought.level == "background" and self._wait is not None:
+                await self._wait(
+                    "thought", thought.thought_id, thought.text, thought.as_of_turn_id
+                )
         self._passed.clear()

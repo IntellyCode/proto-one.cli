@@ -13,12 +13,15 @@ class ReflectionConfig(BaseModel):
     prompt, and `max_rules` is the number of System 2 rules its session prompt lists.
     `carry_verbatim`, `handover_at`, `force_at` and `context_window` follow the responder's
     rolling window and satisfy `carry_verbatim < handover_at < force_at < context_window`.
+    With `cut_in`, a second thought that arrives while System 1's speech plays stops it at the
+    next word, and System 1 carries on from there.
     """
 
     effort: SelfEffort
     bar_window: PositiveInt
     max_cases: int = Field(ge=0)
     max_rules: PositiveInt
+    cut_in: bool
     carry_verbatim: int
     handover_at: int
     force_at: int

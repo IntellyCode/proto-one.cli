@@ -1,3 +1,4 @@
+import sqlite3
 import time
 
 from jarvis.contracts import Person
@@ -18,17 +19,17 @@ class PersonStore:
     its rows before the commit.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def seed_owner(self):
+    async def seed_owner(self) -> None:
         """Stores the owner as person `owner` without a name when the owner is absent.
 
         Raises:
             ValueError: The owner row is absent on read-back.
         """
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             connection.execute(
                 "INSERT OR IGNORE INTO persons (person_id, created_ts) VALUES (?, ?)",
                 (OWNER, time.time()),
@@ -37,7 +38,7 @@ class PersonStore:
 
         await self._database.run(write)
 
-    async def add(self, person: Person):
+    async def add(self, person: Person) -> None:
         """Stores `person`.
 
         Raises:
@@ -46,7 +47,7 @@ class PersonStore:
         """
         row = person.model_dump()
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             connection.execute(
                 f"INSERT INTO persons ({', '.join(PERSON_COLUMNS)}) "
                 f"VALUES ({', '.join(':' + column for column in PERSON_COLUMNS)})",
@@ -82,7 +83,7 @@ class PersonStore:
             ).fetchone()[0]
         )
 
-    async def rename(self, person_id: str, name: str):
+    async def rename(self, person_id: str, name: str) -> None:
         """Records `name` as the name of `person_id`; a guest keeps its guest number.
 
         Raises:
@@ -91,7 +92,7 @@ class PersonStore:
         """
         await self._update(person_id, {"name": name})
 
-    async def spoke(self, person_id: str, ts: float):
+    async def spoke(self, person_id: str, ts: float) -> None:
         """Records `ts` as the time of the latest speech of `person_id`.
 
         Raises:
@@ -100,7 +101,7 @@ class PersonStore:
         """
         await self._update(person_id, {"last_spoken_ts": ts})
 
-    async def add_name(self, person_id: str, name: str):
+    async def add_name(self, person_id: str, name: str) -> None:
         """Adds `name` to the aliases and learned names of `person_id`; a stored name stays.
 
         Raises:
@@ -109,7 +110,7 @@ class PersonStore:
         """
         row = {"person_id": person_id, "name": name}
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             require(connection, "persons", "person_id", [person_id])
             connection.execute(
                 "INSERT OR IGNORE INTO person_names (person_id, name, created_ts) "
@@ -127,7 +128,7 @@ class PersonStore:
         then its aliases and learned names, oldest first.
         """
 
-        def read(connection) -> list[str]:
+        def read(connection: sqlite3.Connection) -> list[str]:
             person = connection.execute(
                 "SELECT name, guest_number FROM persons WHERE person_id = ?", (person_id,)
             ).fetchone()
@@ -147,14 +148,14 @@ class PersonStore:
 
         return await self._database.run(read)
 
-    async def delete(self, person_id: str):
+    async def delete(self, person_id: str) -> None:
         """Deletes `person_id` with its names and its voice profile.
 
         Raises:
             LostWriteError: A row of the person remains on read-back.
         """
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             connection.execute("DELETE FROM persons WHERE person_id = ?", (person_id,))
             remaining = connection.execute(
                 "SELECT (SELECT COUNT(*) FROM persons WHERE person_id = :id) "
@@ -167,11 +168,11 @@ class PersonStore:
 
         await self._database.run(write)
 
-    async def _update(self, person_id: str, fields: dict):
+    async def _update(self, person_id: str, fields: dict) -> None:
         row = {"person_id": person_id, **fields}
         assignments = ", ".join(f"{column} = :{column}" for column in fields)
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             require(connection, "persons", "person_id", [person_id])
             connection.execute(
                 f"UPDATE persons SET {assignments} WHERE person_id = :person_id", row

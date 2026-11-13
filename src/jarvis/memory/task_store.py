@@ -9,23 +9,32 @@ from jarvis.memory.database import Database
 class TaskStore:
     """The `worker_tasks` table: every background task and its latest status."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def upsert(self, record: WorkerTaskRecord):
+    async def upsert(self, record: WorkerTaskRecord) -> None:
         """Stores `record`, replacing the stored task with the same id."""
         await self._database.run(
             lambda connection: connection.execute(
                 "INSERT OR REPLACE INTO worker_tasks (task_id, conversation_id, origin_turn_id, "
                 "kind, question, effort, status, created_ts, started_ts, finished_ts, speech, "
-                "detail, sources, cost_usd, error, injected_ids, gisted_ts, started_by) VALUES "
+                "detail, sources, cost_usd, error, injected_ids, gisted_ts, started_by, said, "
+                "done_when, cwd, writes, deliver, session_id, round, model, evidence, "
+                "evidence_note, evidence_misses, places, held) VALUES "
                 "(:task_id, :conversation_id, :origin_turn_id, :kind, :question, :effort, "
                 ":status, :created_ts, :started_ts, :finished_ts, :speech, :detail, :sources, "
-                ":cost_usd, :error, :injected_ids, :gisted_ts, :started_by)",
+                ":cost_usd, :error, :injected_ids, :gisted_ts, :started_by, :said, :done_when, "
+                ":cwd, :writes, :deliver, :session_id, :round, :model, :evidence, :evidence_note, "
+                ":evidence_misses, :places, :held)",
                 {
                     **record.model_dump(),
                     "sources": json.dumps(record.sources),
                     "injected_ids": json.dumps(record.injected_ids),
+                    "writes": json.dumps(record.writes),
+                    "evidence": json.dumps([item.model_dump() for item in record.evidence]),
+                    "evidence_misses": json.dumps(record.evidence_misses),
+                    "places": json.dumps([place.model_dump() for place in record.places]),
+                    "held": int(record.held),
                 },
             )
         )
@@ -63,13 +72,26 @@ class TaskStore:
         """Returns the done tasks whose `gisted_ts` is unset, in finishing order."""
         return await self._select("status = 'done' AND gisted_ts IS NULL ORDER BY finished_ts")
 
-    async def mark_gisted(self, task_id: str):
+    async def mark_gisted(self, task_id: str) -> None:
         """Stamps the task with `task_id` as gisted now."""
         await self._database.run(
             lambda connection: connection.execute(
                 "UPDATE worker_tasks SET gisted_ts = ? WHERE task_id = ?", (time.time(), task_id)
             )
         )
+
+    async def held(self) -> list[WorkerTaskRecord]:
+        """Returns the held tasks, oldest first."""
+        return await self._select("held = 1 ORDER BY created_ts")
+
+    async def session(self, task_id: str) -> str | None:
+        """Returns the session id of the task with `task_id`, or None when it has none."""
+        row = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT session_id FROM worker_tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        )
+        return None if row is None else row["session_id"]
 
     async def _select(self, where: str, parameters: tuple = ()) -> list[WorkerTaskRecord]:
         rows = await self._database.run(
@@ -86,5 +108,10 @@ def _task(row: sqlite3.Row) -> WorkerTaskRecord:
             **row,
             "sources": json.loads(row["sources"]),
             "injected_ids": json.loads(row["injected_ids"]),
+            "writes": json.loads(row["writes"]),
+            "evidence": json.loads(row["evidence"]),
+            "evidence_misses": json.loads(row["evidence_misses"]),
+            "places": json.loads(row["places"]),
+            "held": bool(row["held"]),
         }
     )

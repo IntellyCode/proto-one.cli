@@ -29,8 +29,8 @@ class UtteranceTracker:
     a paused state writes the pause as resumed.
 
     At the pause onset the responder starts its reply from the speaker runs of the partial, read
-    by `SpeakerRuns`, and a partial with changed words during the pause starts it again. A speech
-    start in a paused state withdraws the reply.
+    by `SpeakerRuns`, together with the time the partial's audio reaches; a partial with changed
+    words during the pause starts it again. A speech start in a paused state withdraws the reply.
     """
 
     def __init__(
@@ -119,11 +119,13 @@ class UtteranceTracker:
         self._verdict = verdict
         if verdict.action == "commit":
             logger.info("Pause commit: {}", _verdict_line(verdict, verdict.mode))
-            await self._commits.commit(verdict.mode, now)
+            await self._commits.commit(verdict.mode, now, self._vad_stop_ts, self._partial)
         elif verdict.action == "hold" and state == "user_paused":
             self._machine.enter("user_thinking", now)
 
     def _draft(self):
         if self._text and self._text != self._drafted:
-            self._responder.anticipate(self._runs.partial(self._partial))
+            self._responder.anticipate(
+                self._runs.partial(self._partial), self._partial.audio_end_ts
+            )
             self._drafted = self._text

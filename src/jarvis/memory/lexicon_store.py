@@ -38,7 +38,7 @@ ALIAS_COLUMNS = (
 class LexiconStore:
     """The lexicon tables: canonical terms, their aliases, applied corrections and curation."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
     async def terms(self, person_id: str, states: list[LexiconState]) -> list[LexiconTerm]:
@@ -66,7 +66,7 @@ class LexiconStore:
             for row in rows
         ]
 
-    async def upsert_term(self, term: LexiconTerm):
+    async def upsert_term(self, term: LexiconTerm) -> None:
         """Stores `term`, replacing every field of the stored term with the same `term_id`.
 
         Raises:
@@ -76,7 +76,7 @@ class LexiconStore:
             lambda connection: _upsert(connection, "lexicon_terms", TERM_COLUMNS, term.model_dump())
         )
 
-    async def upsert_alias(self, alias: LexiconAlias):
+    async def upsert_alias(self, alias: LexiconAlias) -> None:
         """Stores `alias`, replacing every field of the stored alias with the same `alias_id`.
 
         Raises:
@@ -91,7 +91,7 @@ class LexiconStore:
             )
         )
 
-    async def append_revision(self, revision: LexiconRevision):
+    async def append_revision(self, revision: LexiconRevision) -> None:
         """Stores `revision` in the curation history.
 
         Raises:
@@ -103,7 +103,7 @@ class LexiconStore:
             )
         )
 
-    async def record_hits(self, term_ids: list[str], alias_ids: list[str], ts: float):
+    async def record_hits(self, term_ids: list[str], alias_ids: list[str], ts: float) -> None:
         """Counts one hit on each term and alias, and stamps each term as last seen at `ts`.
 
         Raises:
@@ -112,7 +112,7 @@ class LexiconStore:
         """
         await self._database.run(lambda connection: _hits(connection, term_ids, alias_ids, ts))
 
-    async def mark_undone(self, event_ids: list[str]):
+    async def mark_undone(self, event_ids: list[str]) -> None:
         """Sets the outcome of the applied corrections with `event_ids` to `undone`.
 
         Raises:
@@ -121,8 +121,14 @@ class LexiconStore:
         """
         await self._database.run(lambda connection: _undo(connection, event_ids))
 
+    async def forget_person(self, person_id: str) -> int:
+        """Deletes every lexicon row of `person_id` and returns the number of rows deleted."""
+        return await self._database.run(lambda connection: _forget_person(connection, person_id))
 
-def _upsert(connection: sqlite3.Connection, table: str, columns: tuple[str, ...], values: dict):
+
+def _upsert(
+    connection: sqlite3.Connection, table: str, columns: tuple[str, ...], values: dict
+) -> None:
     key = columns[0]
     updates = ", ".join(f"{column} = excluded.{column}" for column in columns[1:])
     connection.execute(
@@ -134,7 +140,7 @@ def _upsert(connection: sqlite3.Connection, table: str, columns: tuple[str, ...]
     verify(connection, table, (key,), [{column: values[column] for column in columns}])
 
 
-def _append_revision(connection: sqlite3.Connection, values: dict):
+def _append_revision(connection: sqlite3.Connection, values: dict) -> None:
     connection.execute(
         "INSERT INTO lexicon_revisions (rev_id, person_id, target_id, op, author, model, "
         "reason, evidence, confidence, run_id, ts) VALUES (:rev_id, :person_id, "
@@ -144,7 +150,9 @@ def _append_revision(connection: sqlite3.Connection, values: dict):
     verify(connection, "lexicon_revisions", ("rev_id",), [values])
 
 
-def _hits(connection: sqlite3.Connection, term_ids: list[str], alias_ids: list[str], ts: float):
+def _hits(
+    connection: sqlite3.Connection, term_ids: list[str], alias_ids: list[str], ts: float
+) -> None:
     terms = require(connection, "lexicon_terms", "term_id", term_ids)
     aliases = require(connection, "lexicon_aliases", "alias_id", alias_ids)
     connection.execute(
@@ -171,7 +179,15 @@ def _hits(connection: sqlite3.Connection, term_ids: list[str], alias_ids: list[s
     )
 
 
-def _undo(connection: sqlite3.Connection, event_ids: list[str]):
+def _forget_person(connection: sqlite3.Connection, person_id: str) -> int:
+    deleted = 0
+    for table in ("lexicon_aliases", "lexicon_terms", "lexicon_events", "lexicon_revisions"):
+        cursor = connection.execute(f"DELETE FROM {table} WHERE person_id = ?", (person_id,))
+        deleted += cursor.rowcount
+    return deleted
+
+
+def _undo(connection: sqlite3.Connection, event_ids: list[str]) -> None:
     require(connection, "lexicon_events", "event_id", event_ids)
     connection.execute(
         "UPDATE lexicon_events SET outcome = 'undone' "

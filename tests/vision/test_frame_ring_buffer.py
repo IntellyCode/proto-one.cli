@@ -18,19 +18,19 @@ def test_empty_buffer_returns_no_frames():
 
 
 def test_frames_are_spaced_and_newest_last():
-    frames = filled(6.0).recent(4, 0.5)
+    frames = filled(6.0, shape=(8, 8, 3)).recent(4, 0.5)
     assert [f.ts - T0 for f in frames] == pytest.approx([4.5, 5.0, 5.5, 6.0])
 
 
 def test_spacing_is_a_lower_bound():
-    frames = filled(6.0).recent(3, 0.6)
+    frames = filled(6.0, shape=(8, 8, 3)).recent(3, 0.6)
     gaps = np.diff([f.ts for f in frames])
     assert len(frames) == 3 and (gaps >= 0.6).all()
     assert frames[-1].ts == pytest.approx(T0 + 6.0)
 
 
 def test_caps_at_eight_frames_and_covers_five_seconds():
-    buffer = filled(10.0)
+    buffer = filled(10.0, shape=(8, 8, 3))
     frames = buffer.recent(20, 0.25)
     assert len(frames) == 8
     assert frames[-1].ts - frames[0].ts == pytest.approx(1.75)

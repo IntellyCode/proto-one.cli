@@ -138,7 +138,7 @@ def _started(log: Path) -> bool:
     return STARTED in log.read_text(encoding="utf-8", errors="replace")
 
 
-def _wait_reply(session: PtySession, database: Path, index: int, timeout: float):
+def _wait_reply(session: PtySession, database: Path, index: int, timeout: float) -> None:
     deadline = time.monotonic() + timeout
     reader = TurnReader()
     while reader.count_assistants(database) <= index:

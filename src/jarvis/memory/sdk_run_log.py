@@ -12,11 +12,11 @@ class SdkRunLog:
     `timezone` is None.
     """
 
-    def __init__(self, database: Database, timezone: str | None):
+    def __init__(self, database: Database, timezone: str | None) -> None:
         self._database = database
         self._zone = None if timezone is None else ZoneInfo(timezone)
 
-    async def record(self, run: SdkRunRecord):
+    async def record(self, run: SdkRunRecord) -> None:
         """Stores one finished SDK run."""
         await self._database.run(
             lambda connection: connection.execute(

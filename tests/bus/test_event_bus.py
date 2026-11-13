@@ -57,6 +57,13 @@ async def test_publish_threadsafe_delivers_from_worker_thread():
     assert [e.text for e in await take(subscription, 3)] == ["0", "1", "2"]
 
 
+def test_publish_threadsafe_after_the_loop_closes_drops_the_event():
+    loop = asyncio.new_event_loop()
+    bus = EventBus(loop)
+    loop.close()
+    bus.publish_threadsafe(text(0))
+
+
 async def test_close_detaches_and_ends_iteration():
     bus = EventBus(asyncio.get_running_loop())
     subscription = bus.subscribe(UserTextSubmitted)

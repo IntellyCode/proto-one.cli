@@ -6,7 +6,7 @@ from loguru import logger
 
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.name_gate import NameGate
-from jarvis.audio.streaming_transcriber import StreamingTranscriber
+from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.audio.vad_model import VadModel
@@ -34,15 +34,21 @@ class MutedNameSearch:
     each later block; a stop records the segment's offset. A start within `muted_pause_s` of
     the offset continues the same generation, and a pause of `muted_pause_s` closes the segment
     with a flush of the transcriber's tail and queues one batch pass on the segment's retained
-    audio; `feed` matches the batch tokens with `gate` once they arrive, and a segment that
-    has already reopened skips its batch pass.
+    audio; the non-speech stretches of at least 200 ms travel with that audio. `feed` matches the
+    batch tokens with `gate` once they arrive, and a segment that has already reopened skips its
+    batch pass.
 
-    `hear(tokens)` takes one partial of that generation. It corrects and matches the tokens
-    with `gate`. A hit from a partial or from the batch pass cuts the retained audio from
-    `hit.keep_start_ts`, reopens `buffer` with that audio, begins the generation again there,
-    resets `speech_hysteresis`, publishes `SpeechStarted`, `SpeechStopped` and the
-    `SpeechSegment` from `hit.keep_start_ts` to the offset when the segment had stopped, and
-    publishes `NameHeard`.
+    A segment that reaches `muted_window_s` rolls over: a new transcription generation starts
+    `wake_back_s` before the roll under the same utterance id, the name gate starts again, and
+    the window's retained audio goes to one batch pass. The batch pass of a window covers the
+    retained audio, at most `wake_window_s`, stamped from its first retained sample.
+
+    `hear(tokens)` takes one partial of that generation. It corrects and matches the tokens that
+    arrived since the last search with `gate`. A hit from a partial or from the batch pass cuts
+    the retained audio from `hit.keep_start_ts`, reopens `buffer` with that audio, begins the
+    generation again there, resets `speech_hysteresis`, publishes `SpeechStarted`, `SpeechStopped`
+    and the `SpeechSegment` from `hit.keep_start_ts` to the offset when the segment had stopped,
+    and publishes `NameHeard`.
 
     `reset()` clears the segment and returns the VAD edge to silence.
     """
@@ -68,11 +74,15 @@ class MutedNameSearch:
         self._utterance_id: str | None = None
         self._preroll_s = listen.preroll_s
         self._pause_s = listen.muted_pause_s
+        self._window_s = listen.muted_window_s
+        self._back_s = listen.wake_back_s
         self._onset_ts = 0.0
         self._start_ts = 0.0
         self._offset_ts: float | None = None
         self._streaming = False
         self._batch: tuple[str, Future[list[Token]]] | None = None
+        self._silences: list[tuple[float, float]] = []
+        self._silence_start: float | None = None
 
     def feed(self, block: np.ndarray, ts: float, rms: float):
         """Retains one muted block and streams its segment to the transcriber."""
@@ -82,42 +92,98 @@ class MutedNameSearch:
         self._bus.publish(VadFrame(ts=ts, prob=prob, rms=rms, muted=True))
         edge = self._hysteresis.update(prob, ts)
         if edge == "start" and not self._streaming:
+            self._gate.reset()
             self._utterance_id = new_id("U")
             self._batch = None
             self._onset_ts = self._hysteresis.edge_ts
             self._start_ts = self._onset_ts - self._preroll_s
+            self._silences = []
+            self._silence_start = None
             self._transcriber.begin(self._utterance_id, self._start_ts)
             self._transcriber.feed(self._buffer.slice(self._start_ts))
             self._streaming = True
         elif self._streaming:
             self._transcriber.feed(block)
         if edge == "start":
+            if self._silence_start is not None:
+                self._record_silence(self._hysteresis.edge_ts)
             self._offset_ts = None
         elif edge == "stop":
             self._offset_ts = self._hysteresis.edge_ts
+            self._silence_start = self._hysteresis.edge_ts
+        end_ts = ts + len(block) / SAMPLE_RATE
+        if self._streaming and end_ts - self._start_ts >= self._window_s:
+            self._roll(end_ts)
         if self._streaming and self._offset_ts is not None:
-            if ts + len(block) / SAMPLE_RATE - self._offset_ts >= self._pause_s:
+            if end_ts - self._offset_ts >= self._pause_s:
                 self._transcriber.flush()
                 self._streaming = False
-                audio = self._buffer.slice(self._start_ts)
-                batch = self._transcriber.batch(audio, self._start_ts)
+                audio, start_ts = self._retained()
+                silences = self._silences_to(start_ts + len(audio) / SAMPLE_RATE)
+                batch = self._transcriber.batch(audio, start_ts, silences)
                 self._batch = (self._utterance_id, batch)
 
     def hear(self, tokens: list[Token]):
         """Reopens the utterance with the kept audio when the tokens hold the owner's name."""
         if self._utterance_id is None:
             return
-        hit = self._gate.match(tokens, "streaming")
+        hit = self._gate.match_new(tokens, "streaming")
         if hit is not None:
             self._reopen(hit)
 
     def reset(self):
         """Clears the segment in progress and returns the VAD edge to silence."""
+        self._gate.reset()
         self._utterance_id = None
         self._offset_ts = None
         self._streaming = False
         self._batch = None
         self._hysteresis.reset()
+        self._silences = []
+        self._silence_start = None
+
+    def _record_silence(self, end_ts: float):
+        """Appends the open stretch when it lasts at least `MIN_SILENCE_S`."""
+        start_ts = self._silence_start
+        self._silence_start = None
+        if start_ts is not None and end_ts - start_ts >= MIN_SILENCE_S:
+            self._silences.append((start_ts, end_ts))
+
+    def _silences_to(self, end_ts: float) -> list[tuple[float, float]]:
+        """Returns the segment's silences, closing an open stretch at `end_ts`."""
+        if self._silence_start is not None:
+            self._record_silence(end_ts)
+        return list(self._silences)
+
+    def _open_silences(self, end_ts: float) -> list[tuple[float, float]]:
+        """Returns the segment's silences with the open stretch closed at `end_ts`."""
+        silences = list(self._silences)
+        if self._silence_start is not None and end_ts - self._silence_start >= MIN_SILENCE_S:
+            silences.append((self._silence_start, end_ts))
+        return silences
+
+    def _retained(self) -> tuple[np.ndarray, float]:
+        """Returns the segment's retained audio and the time of its first sample."""
+        first_ts = self._buffer.first_ts
+        start_ts = self._start_ts if first_ts is None else max(self._start_ts, first_ts)
+        return self._buffer.slice(start_ts), start_ts
+
+    def _roll(self, end_ts: float):
+        """Starts a new transcription `wake_back_s` before `end_ts` and queues its batch pass."""
+        audio, start_ts = self._retained()
+        silences = [
+            (start, end) for start, end in self._open_silences(end_ts) if end > start_ts
+        ]
+        new_start = end_ts - self._back_s
+        self._gate.reset()
+        self._start_ts = new_start
+        self._transcriber.begin(self._utterance_id, new_start)
+        self._batch = (self._utterance_id, self._transcriber.batch(audio, start_ts, silences))
+        self._transcriber.feed(self._buffer.slice(new_start))
+        self._silences = [(max(a, new_start), b) for a, b in self._silences if b > new_start]
+        if self._silence_start is not None and self._silence_start < new_start:
+            self._silence_start = new_start
+        logger.info("Muted segment rolls over after {:.0f} s", self._window_s)
 
     def _hear_batch(self):
         if self._batch is None or not self._batch[1].done():

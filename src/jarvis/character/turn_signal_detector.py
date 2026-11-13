@@ -28,6 +28,8 @@ class TurnSignalDetector:
     neutral. The detector holds the latest assistant record it reads on the bus, so the clause
     fields reach the label. An engaged follow-up stays `neutral` here and the appraisal labels it
     `landed` when the owner plays along.
+
+    Turns spoken off the record are left out.
     """
 
     def __init__(
@@ -36,21 +38,26 @@ class TurnSignalDetector:
         turns: TurnLog,
         personality: PersonalityStore,
         embedder: Embedder,
-    ):
+    ) -> None:
         self._bus = bus
         self._turns = turns
         self._personality = personality
         self._embedder = embedder
         self._assistant: dict[str, TurnRecord] = {}
 
-    async def run(self):
+    async def run(self) -> None:
         """Detects the signals of every `TurnRecorded` turn."""
         subscription = self._bus.subscribe(TurnRecorded)
-        async for event in subscription:
-            await self.detect(event.record)
+        try:
+            async for event in subscription:
+                await self.detect(event.record)
+        finally:
+            subscription.close()
 
-    async def detect(self, record: TurnRecord):
+    async def detect(self, record: TurnRecord) -> None:
         """Stores the signals of `record` and labels the humour attempts it answers."""
+        if record.off_record:
+            return
         if record.speaker == "assistant":
             self._assistant[record.conversation_id] = record
             if record.was_interrupted:
@@ -60,7 +67,7 @@ class TurnSignalDetector:
             return
         previous = [
             turn
-            for turn in await self._turns.conversation(record.conversation_id)
+            for turn in await self._turns.on_record(record.conversation_id)
             if turn.speaker == "assistant" and turn.t_start < record.t_start
         ]
         before = previous[-1] if previous else None

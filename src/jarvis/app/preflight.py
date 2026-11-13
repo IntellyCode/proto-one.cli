@@ -11,6 +11,7 @@ from jarvis.turns.smart_turn_model import MODEL_FILE
 RUN_DIRS = (
     "responder",
     "worker",
+    "policy",
     "reflect",
     "escalation",
     "sleep",
@@ -28,16 +29,15 @@ RUN_DIRS = (
 class Preflight:
     """The environment checks that run before Jarvis starts.
 
-    Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the wiki directory
-    missing, a write location inside the read-only wiki or containing it, a symlink under the
-    data or models directory resolving outside both, a hard-linked file there, the data
-    directory unwritable, the Parakeet directory missing under `models_dir` (the lexicon reads its
-    vocabulary in both modes), and in voice mode the Smart Turn file missing there.
+    Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the folder
+    missing, a symlink under the data or models directory resolving outside both, a
+    hard-linked file there, the data directory unwritable, the Parakeet directory missing
+    under `models_dir` (the lexicon reads its vocabulary in both modes), and in voice mode the
+    Smart Turn file missing there.
 
-    The walk for inner links covers the data and models directories. The Claude CLI's own
-    directory and settings file and the Hugging Face and Pocket TTS caches are checked as
-    locations. Worker and heartbeat sessions run with the wiki as working directory and
-    read-only tools only.
+    `write_locations` lists every place Jarvis writes or runs a Claude session, the Claude
+    CLI's own directory and settings file and the Hugging Face and Pocket TTS caches
+    included.
     """
 
     def check(self, config: JarvisConfig, mode: Literal["voice", "text"]) -> list[str]:
@@ -49,7 +49,7 @@ class Preflight:
                 "ANTHROPIC_API_KEY is set; unset it so Claude runs on the subscription login"
             )
         if not paths.wiki_dir.is_dir():
-            errors.append(f"wiki directory {paths.wiki_dir} is missing")
+            errors.append(f"folder {paths.wiki_dir} is missing")
         errors.extend(self.check_writes(config))
         data_dir = paths.data_dir.resolve()
         existing = next(path for path in (data_dir, *data_dir.parents) if path.exists())
@@ -64,24 +64,14 @@ class Preflight:
         return errors
 
     def check_writes(self, config: JarvisConfig) -> list[str]:
-        """Returns one line per write location that reaches the wiki or leaves Jarvis's tree.
+        """Returns one line per link under the data and models directories that leaves them.
 
-        Each location of `write_locations`, existing or not, is resolved through its symlinks
-        and compared with the wiki by filesystem identity, `(st_dev, st_ino)`, across its
-        existing ancestors and the wiki's; a location inside the wiki or containing it is an
-        error. A wiki directory that is absent is compared by resolved path name: a location
-        equal to the configured wiki path, inside it, or containing it is an error. Every entry
-        under the data and models directories is walked: a symlink is an error when it resolves
-        outside both directories, and a regular file is an error when it has a second hard link.
+        Every entry under the data and models directories is walked: a symlink is an error when
+        it resolves outside both directories, and a regular file is an error when it has a
+        second hard link.
         """
         paths = config.paths
-        wiki = paths.wiki_dir
         errors = []
-        for name, path in self.write_locations(config).items():
-            if _inside(path, wiki):
-                errors.append(f"{name} {path} lies inside the read-only wiki {wiki}")
-            elif _contains(path, wiki):
-                errors.append(f"{name} {path} contains the read-only wiki {wiki}")
         roots = (paths.data_dir, paths.models_dir)
         identities = {_identity(root) for root in roots if root.exists()}
         for root in roots:
@@ -136,20 +126,6 @@ class Preflight:
             if login
             else Path.home() / ".claude.json",
         }
-
-
-def _inside(path: Path, wiki: Path) -> bool:
-    if wiki.is_dir():
-        return _identity(wiki) in _ancestry(path)
-    real = path.resolve()
-    return wiki.resolve() in (real, *real.parents)
-
-
-def _contains(path: Path, wiki: Path) -> bool:
-    real = path.resolve()
-    if wiki.is_dir():
-        return real.exists() and _identity(real) in _ancestry(wiki)
-    return real in wiki.resolve().parents
 
 
 def _identity(path: Path) -> tuple[int, int]:

@@ -16,6 +16,9 @@ class AudioConfig(BaseModel):
     stt_engine: str
     stt_chunk_s: float
     stt_context: tuple[int, int]
+    final_window_s: float
+    final_overlap_s: float
+    partial_tail_words: int
     mute_tail_ms: int
     voice_barge_in: bool
     barge_in_min_ms: int

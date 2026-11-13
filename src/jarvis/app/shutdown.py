@@ -5,8 +5,9 @@ from typing import Any
 
 from loguru import logger
 
+from jarvis.app.status_publisher import StatusPublisher
 from jarvis.bus import EventBus
-from jarvis.contracts import SystemName, SystemPhase, SystemStatus, SystemStatusChanged
+from jarvis.contracts import SystemName, SystemStatus
 
 
 class Shutdown:
@@ -17,20 +18,24 @@ class Shutdown:
     latest status published for each system.
     """
 
-    def __init__(self, bus: EventBus):
-        self._bus = bus
-        self.systems: dict[SystemName, SystemStatus] = {}
+    def __init__(self, bus: EventBus) -> None:
+        self._status = StatusPublisher(bus)
         self._steps: list[tuple[SystemName, Callable[[], Awaitable[Any] | Any]]] = []
 
-    def register(self, system: SystemName, step: Callable[[], Awaitable[Any] | Any]):
+    @property
+    def systems(self) -> dict[SystemName, SystemStatus]:
+        """The latest status published for each system."""
+        return self._status.systems
+
+    def register(self, system: SystemName, step: Callable[[], Awaitable[Any] | Any]) -> None:
         """Adds the close step of `system`; it runs before every step registered earlier."""
         self._steps.append((system, step))
 
-    async def run(self):
+    async def run(self) -> None:
         """Runs every registered step once, the last registered first."""
         steps, self._steps = self._steps, []
         for system, step in reversed(steps):
-            self._publish(system, "closing", None, None)
+            self._status.publish(system, "closing", None, None)
             started = time.monotonic()
             try:
                 result = step()
@@ -38,15 +43,6 @@ class Shutdown:
                     await result
             except Exception as error:
                 logger.exception("{} close failed", system)
-                self._publish(system, "failed", str(error), time.monotonic() - started)
+                self._status.publish(system, "failed", str(error), time.monotonic() - started)
                 continue
-            self._publish(system, "closed", None, time.monotonic() - started)
-
-    def _publish(
-        self, system: SystemName, phase: SystemPhase, detail: str | None, took_s: float | None
-    ):
-        if took_s is not None:
-            logger.info("System {} {} in {:.2f} s", system, phase, took_s)
-        status = SystemStatus(system=system, status=phase, detail=detail, took_s=took_s)
-        self.systems[system] = status
-        self._bus.publish(SystemStatusChanged(ts=time.time(), status=status))
+            self._status.publish(system, "closed", None, time.monotonic() - started)

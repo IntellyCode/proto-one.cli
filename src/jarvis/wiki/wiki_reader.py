@@ -13,7 +13,7 @@ class WikiReader:
     the file with mode `"r"`. The methods block on file I/O and run on the default executor.
     """
 
-    def __init__(self, wiki_dir: Path, sections: list[str]):
+    def __init__(self, wiki_dir: Path, sections: list[str]) -> None:
         self._wiki_dir = wiki_dir
         self._sections = sections
 

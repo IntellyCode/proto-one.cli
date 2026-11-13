@@ -11,11 +11,11 @@ class ProposalGate:
     """The rules that decide whether a speech proposal is spoken now, later or never.
 
     A proposal whose source ref is in the delivery ledger is refused. Presence counts as true
-    without a human state. A worker proposal is accepted after 1 s of idle and deferred
-    otherwise; one at priority 3 is also deferred while the owner is absent. A heartbeat proposal
-    is refused while the owner is absent and during quiet hours, deferred while they type or are
-    on the phone, before 3 s of idle, and within `proactive_cooldown_min` of the last proactive
-    speech, and accepted otherwise.
+    without a human state. A worker, intention or question proposal is accepted after 1 s of idle
+    and is deferred while it waits for that idle; one at priority 3 is also deferred while the
+    owner is absent. A heartbeat proposal is refused while the owner is absent and during quiet
+    hours, is deferred while they type or are on the phone, before 3 s of idle, and within
+    `proactive_cooldown_min` of the last proactive speech, and is accepted in every other case.
     """
 
     def __init__(self, config: HeartbeatConfig):

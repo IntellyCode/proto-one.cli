@@ -7,6 +7,7 @@ from jarvis.contracts import Channel, Speaker, TurnRecord
 from jarvis.ids import new_id
 from jarvis.memory.database import Database
 from jarvis.memory.embedder import Embedder
+from jarvis.memory.kept_turns import kept_turns
 from jarvis.memory.read_back import verify
 
 TURN_COLUMNS = (
@@ -34,6 +35,7 @@ TURN_COLUMNS = (
     "raw_text",
     "person_id",
     "addressee_id",
+    "off_record",
 )
 
 EVENT_COLUMNS = (
@@ -56,13 +58,16 @@ class TurnLog:
     A turn's lexicon corrections live in `lexicon_events` and its humour attempts in
     `humour_attempts`; every read returns them on the `TurnRecord`. A user turn carries the
     `person_id` of its speaker and an assistant turn the `addressee_id` of the person it answers.
+    `on_record`, `since` and `answered_since` return kept turns only: spoken on the record and
+    outside the source turns of forgotten memories. `withheld` names the stored turns among a
+    list that memory leaves out. `set_off_record` marks a turn spoken off the record.
     """
 
-    def __init__(self, database: Database, embedder: Embedder):
+    def __init__(self, database: Database, embedder: Embedder) -> None:
         self._database = database
         self._embedder = embedder
 
-    async def append(self, record: TurnRecord):
+    async def append(self, record: TurnRecord) -> None:
         """Stores `record` with its indexes, corrections and humour attempts in one transaction.
 
         Raises:
@@ -84,6 +89,16 @@ class TurnLog:
             {"conversation_id": conversation_id},
         )
 
+    async def on_record(self, conversation_id: str) -> list[TurnRecord]:
+        """Returns the conversation's kept turns in time order.
+
+        Kept turns are spoken on the record and outside the source turns of forgotten memories.
+        """
+        return await self._select(
+            f"conversation_id = :conversation_id AND {kept_turns('turns')} ORDER BY t_start",
+            {"conversation_id": conversation_id},
+        )
+
     async def recent(self, n: int, before_ts: float | None = None) -> list[TurnRecord]:
         """Returns the last `n` turns that start before `before_ts` when set, oldest first."""
         turns = await self._select(
@@ -93,11 +108,20 @@ class TurnLog:
         return turns[::-1]
 
     async def since(
-        self, ts: float, channel: Channel = "voice", speaker: Speaker = "user"
+        self,
+        ts: float,
+        channel: Channel = "voice",
+        speaker: Speaker = "user",
+        inclusive: bool = False,
     ) -> list[TurnRecord]:
-        """Returns the turns of `channel` and `speaker` that start after `ts`, in start order."""
+        """Returns the kept turns of `channel` and `speaker` that start after `ts`, in start order.
+
+        With `inclusive`, the turns that start at `ts` join them.
+        """
+        operator = ">=" if inclusive else ">"
         return await self._select(
-            "t_start > :ts AND channel = :channel AND speaker = :speaker ORDER BY t_start",
+            f"t_start {operator} :ts AND channel = :channel AND speaker = :speaker "
+            f"AND {kept_turns('turns')} ORDER BY t_start",
             {"ts": ts, "channel": channel, "speaker": speaker},
         )
 
@@ -106,11 +130,63 @@ class TurnLog:
         turns = await self._select("speaker = 'user' ORDER BY t_start DESC LIMIT 1", {})
         return turns[0] if turns else None
 
+    async def reassign(self, old_id: str, new_id: str) -> int:
+        """Moves every turn of `old_id` to `new_id` and returns the number of turns moved."""
+        return await self._database.run(lambda connection: _reassign(connection, old_id, new_id))
+
+    async def correct_persons(self, persons: dict[str, str]) -> int:
+        """Sets the person of each user turn in `persons` (turn id to person id).
+
+        Returns:
+            The number of turns changed. A turn id of no user turn changes nothing.
+
+        Raises:
+            LostWriteError: A changed turn holds another person on read-back.
+        """
+        return await self._database.run(lambda connection: _correct_persons(connection, persons))
+
+    async def answered_since(self, ts: float) -> list[TurnRecord]:
+        """Returns the kept assistant turns created after `ts`.
+
+        The returned turns carry injected ids, oldest first.
+        """
+        return await self._select(
+            "speaker = 'assistant' AND created_ts > :ts AND injected_ids != '[]' "
+            f"AND {kept_turns('turns')} ORDER BY created_ts",
+            {"ts": ts},
+        )
+
+    async def withheld(self, turn_ids: list[str]) -> set[str]:
+        """Returns the ids among `turn_ids` of stored turns that memory leaves out.
+
+        A withheld turn is spoken off the record or is a source of a forgotten memory.
+        """
+        if not turn_ids:
+            return set()
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT turn_id FROM turns WHERE turn_id IN (SELECT value FROM json_each(:ids)) "
+                f"AND NOT ({kept_turns('turns')})",
+                {"ids": json.dumps(turn_ids)},
+            ).fetchall()
+        )
+        return {row["turn_id"] for row in rows}
+
+    async def set_off_record(self, turn_id: str) -> bool:
+        """Marks the turn as spoken off the record; returns whether a row changed."""
+        return await self._database.run(
+            lambda connection: connection.execute(
+                "UPDATE turns SET off_record = 1 WHERE turn_id = :turn_id AND off_record = 0",
+                {"turn_id": turn_id},
+            ).rowcount
+            > 0
+        )
+
     async def _select(self, where: str, parameters: dict) -> list[TurnRecord]:
         return await self._database.run(lambda connection: _turns(connection, where, parameters))
 
 
-def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarray):
+def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarray) -> None:
     turn = {
         **record.model_dump(include=set(TURN_COLUMNS)),
         "injected_ids": json.dumps(record.injected_ids),
@@ -153,6 +229,34 @@ def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarr
         "INSERT INTO humour_attempts (turn_id, type, ts) VALUES (:turn_id, :type, :ts)", attempts
     )
     verify(connection, "humour_attempts", ("turn_id", "type"), attempts)
+
+
+def _reassign(connection: sqlite3.Connection, old_id: str, new_id: str) -> int:
+    cursor = connection.execute(
+        "UPDATE turns SET person_id = :new WHERE person_id = :old",
+        {"new": new_id, "old": old_id},
+    )
+    return cursor.rowcount
+
+
+def _correct_persons(connection: sqlite3.Connection, persons: dict[str, str]) -> int:
+    rows = [
+        {"turn_id": turn_id, "person_id": person_id} for turn_id, person_id in persons.items()
+    ]
+    cursor = connection.executemany(
+        "UPDATE turns SET person_id = :person_id WHERE turn_id = :turn_id AND speaker = 'user'",
+        rows,
+    )
+    user_turns = {
+        row[0]
+        for row in connection.execute(
+            "SELECT turn_id FROM turns WHERE speaker = 'user' "
+            "AND turn_id IN (SELECT value FROM json_each(?))",
+            (json.dumps([row["turn_id"] for row in rows]),),
+        )
+    }
+    verify(connection, "turns", ("turn_id",), [row for row in rows if row["turn_id"] in user_turns])
+    return cursor.rowcount
 
 
 def _turns(connection: sqlite3.Connection, where: str, parameters: dict) -> list[TurnRecord]:

@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -7,7 +8,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 10
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -145,6 +146,91 @@ COPY_TURNS = (
 
 TURNS_INDEX_V7 = "CREATE INDEX turns_conv_ts ON turns(conversation_id, t_start)"
 
+WORKER_TASKS_V8 = """CREATE TABLE worker_tasks_v8 (
+  task_id TEXT PRIMARY KEY, conversation_id TEXT, origin_turn_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('answer','research','code','write')), question TEXT NOT NULL,
+  effort TEXT NOT NULL CHECK (effort IN ('low','medium','high')),
+  status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed','cancelled')),
+  created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
+  speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
+  injected_ids TEXT NOT NULL DEFAULT '[]',
+  gisted_ts REAL,
+  started_by TEXT NOT NULL DEFAULT 'quick',
+  said TEXT NOT NULL DEFAULT '', done_when TEXT NOT NULL DEFAULT '', cwd TEXT,
+  writes TEXT NOT NULL DEFAULT '[]',
+  deliver TEXT NOT NULL DEFAULT 'now' CHECK (deliver IN ('now','on_ask')),
+  session_id TEXT, round INTEGER NOT NULL DEFAULT 1,
+  evidence TEXT NOT NULL DEFAULT '[]', evidence_note TEXT,
+  evidence_misses TEXT NOT NULL DEFAULT '[]', places TEXT NOT NULL DEFAULT '[]',
+  held INTEGER NOT NULL DEFAULT 0
+)"""
+
+WORKER_TASK_COLUMNS_V7 = (
+    "task_id, conversation_id, origin_turn_id, kind, question, effort, status, created_ts, "
+    "started_ts, finished_ts, speech, detail, sources, cost_usd, error, injected_ids, "
+    "gisted_ts, started_by"
+)
+
+COPY_WORKER_TASKS = (
+    f"INSERT INTO worker_tasks_v8 (rowid, {WORKER_TASK_COLUMNS_V7}) SELECT rowid, "
+    f"{WORKER_TASK_COLUMNS_V7} FROM worker_tasks"
+)
+
+PLACES_TABLE_V8 = """CREATE TABLE IF NOT EXISTS places (
+  path TEXT PRIMARY KEY, what TEXT NOT NULL, vector BLOB,
+  last_used_ts REAL NOT NULL, uses INTEGER NOT NULL DEFAULT 0, created_ts REAL NOT NULL,
+  stale_ts REAL
+)"""
+
+INTENTIONS_TABLE_V8 = """CREATE TABLE IF NOT EXISTS intentions (
+  intention_id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'say' CHECK (kind IN ('say','check')),
+  text TEXT NOT NULL,
+  trigger TEXT NOT NULL CHECK (trigger IN ('clock','cue','both')),
+  due_ts REAL, cue TEXT,
+  status TEXT NOT NULL CHECK (status IN ('open','done','dropped')),
+  created_ts REAL NOT NULL, done_ts REAL, turn_id TEXT
+)"""
+
+INTENTIONS_INDEX_V8 = (
+    "CREATE INDEX IF NOT EXISTS intentions_open ON intentions(status, due_ts)"
+)
+
+ADDED_COLUMNS_V9 = [("turns", "off_record INTEGER NOT NULL DEFAULT 0")]
+
+INTENTIONS_V9 = """CREATE TABLE intentions_v9 (
+  intention_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'say' CHECK (kind IN ('say','check','night')),
+  text TEXT NOT NULL,
+  trigger TEXT NOT NULL CHECK (trigger IN ('clock','cue','both','night')),
+  due_ts REAL, cue TEXT,
+  status TEXT NOT NULL CHECK (status IN ('open','done','dropped')),
+  created_ts REAL NOT NULL, done_ts REAL, turn_id TEXT, task_id TEXT
+)"""
+
+COPY_INTENTIONS = (
+    "INSERT INTO intentions_v9 (rowid, intention_id, kind, text, trigger, due_ts, cue, status, "
+    "created_ts, done_ts, turn_id) SELECT rowid, intention_id, kind, text, trigger, due_ts, cue, "
+    "status, created_ts, done_ts, turn_id FROM intentions"
+)
+
+BRIEFINGS_TABLE_V9 = """CREATE TABLE IF NOT EXISTS briefings (
+  day TEXT PRIMARY KEY, text TEXT NOT NULL, created_ts REAL NOT NULL,
+  offered_ts REAL, read_ts REAL
+)"""
+
+WAITING_FINDINGS_TABLE_V9 = """CREATE TABLE IF NOT EXISTS waiting_findings (
+  finding_id TEXT PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('heartbeat','thought')),
+  source_ref TEXT NOT NULL, text TEXT NOT NULL, vector BLOB NOT NULL,
+  created_ts REAL NOT NULL, expires_ts REAL NOT NULL,
+  surfaced_ts REAL, surfaced_conversation_id TEXT
+)"""
+
+WAITING_FINDINGS_INDEX_V9 = (
+    "CREATE INDEX IF NOT EXISTS waiting_findings_open "
+    "ON waiting_findings(surfaced_ts, expires_ts)"
+)
+
 OWNER_NAME_V5 = (
     "INSERT INTO persons (person_id, name, created_ts) VALUES ('owner', :name, :created_ts) "
     "ON CONFLICT (person_id) DO UPDATE SET name = COALESCE(persons.name, excluded.name)"
@@ -154,7 +240,7 @@ LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-6 database to schema version 7 on the db thread.
+    """Migrates a version-1 to version-9 database to schema version 10 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -169,8 +255,16 @@ class Migrator:
     raw YAML of `<config_dir>/local.yaml`, else of `<config_dir>/jarvis.yaml`, when the owner is
     unnamed and either file holds the key; a version-1 to version-5 database gains the version-6
     `thoughts` table and its index; a version-1 to version-6 database rebuilds `turns` with the
-    version-7 CHECKs, every row and rowid kept; every table keeps its row count, and `user_version`
-    becomes 7. A fresh database starts at version 7 with its owner unnamed.
+    version-7 CHECKs, every row and rowid kept; a version-1 to version-7 database rebuilds
+    `worker_tasks` with the version-8 columns and kind CHECK, every row and rowid kept, and gains
+    the `places` and `intentions` tables and the `intentions_open` index; a version-1 to
+    version-8 database gains the version-9 `off_record` column on `turns` and rebuilds
+    `intentions` with the `night` kind and trigger and the `task_id`, every row and rowid kept,
+    and gains the `briefings` and `waiting_findings` tables and the `waiting_findings_open`
+    index; a version-1 to version-9 database gains the version-10 `model` column on
+    `worker_tasks`; every table keeps its row count, and `user_version` becomes 10. A fresh
+    database starts at version 10 with its owner unnamed. The backups directory is created with
+    mode 0o700 and each snapshot file with mode 0o600.
     """
 
     def __init__(
@@ -179,16 +273,17 @@ class Migrator:
         path: Path,
         backups_dir: Path,
         config_dir: Path | None,
-    ):
+    ) -> None:
         self._connection = connection
         self._path = path
         self._backups_dir = backups_dir
         self._config_dir = config_dir
 
-    def run(self):
-        """Migrates a version-1 to version-6 database and leaves a fresh or current one as it is.
+    def run(self) -> None:
+        """Migrates a version-1 to version-9 database to schema version 10.
 
-        The schema changes and `PRAGMA user_version = 7` commit in one transaction.
+        A fresh or current database stays as it is. The schema changes, including the worker's
+        model on `worker_tasks`, and `PRAGMA user_version = 10` commit in one transaction.
 
         Raises:
             MigrationError: A row count of the snapshot or of the migrated database differs from
@@ -196,11 +291,16 @@ class Migrator:
                 `integrity-check` of `memory_fts` or `turn_fts` fails, with the
                 `sqlite3.DatabaseError` as its cause. The transaction rolls back, the database keeps
                 its version and the snapshot stays in place.
+            RuntimeError: The database is at a version above `SCHEMA_VERSION`; it stays untouched.
         """
         version = self._connection.execute("PRAGMA user_version").fetchone()[0]
         memories = self._connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories'"
         ).fetchone()
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"{self._path} is at schema version {version}, above {SCHEMA_VERSION}"
+            )
         if version == SCHEMA_VERSION or memories is None:
             return
         source = _counts(self._connection)
@@ -211,9 +311,11 @@ class Migrator:
         )
 
     def _snapshot(self, version: int, source: dict[str, int]) -> Path:
-        self._backups_dir.mkdir(parents=True, exist_ok=True)
+        self._backups_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         name = time.strftime(SNAPSHOT_NAME.format(version=version), time.gmtime())
         path = self._backups_dir / name
+        if not path.exists():
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         target = sqlite3.connect(path)
         try:
             self._connection.backup(target)
@@ -226,7 +328,7 @@ class Migrator:
         logger.info("Snapshot {} holds {} tables with equal row counts", path, len(copied))
         return path
 
-    def _migrate(self, version: int, source: dict[str, int]):
+    def _migrate(self, version: int, source: dict[str, int]) -> None:
         connection = self._connection
         connection.execute("PRAGMA foreign_keys = OFF")
         connection.execute("BEGIN")
@@ -247,6 +349,20 @@ class Migrator:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             if version < 7:
                 _rebuild_turns(connection)
+            if version < 8:
+                _rebuild_worker_tasks(connection)
+                connection.execute(PLACES_TABLE_V8)
+                connection.execute(INTENTIONS_TABLE_V8)
+                connection.execute(INTENTIONS_INDEX_V8)
+            if version < 9:
+                for table, column in ADDED_COLUMNS_V9:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+                _rebuild_intentions(connection)
+                connection.execute(BRIEFINGS_TABLE_V9)
+                connection.execute(WAITING_FINDINGS_TABLE_V9)
+                connection.execute(WAITING_FINDINGS_INDEX_V9)
+            if version < 10:
+                connection.execute("ALTER TABLE worker_tasks ADD COLUMN model TEXT")
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})
@@ -275,7 +391,7 @@ def legacy_owner(config_dir: Path) -> str | None:
     return None
 
 
-def _rebuild(connection: sqlite3.Connection):
+def _rebuild(connection: sqlite3.Connection) -> None:
     connection.execute(MEMORIES_V2)
     connection.execute(COPY_MEMORIES)
     source = _count(connection, "memories")
@@ -299,7 +415,7 @@ def _rebuild(connection: sqlite3.Connection):
         connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
 
-def _rebuild_turns(connection: sqlite3.Connection):
+def _rebuild_turns(connection: sqlite3.Connection) -> None:
     connection.execute(TURNS_TABLE_V7)
     connection.execute(COPY_TURNS)
     source = _count(connection, "turns")
@@ -318,6 +434,35 @@ def _rebuild_turns(connection: sqlite3.Connection):
         )
     except sqlite3.DatabaseError as error:
         raise MigrationError("turn_fts", 0, 1) from error
+
+
+def _rebuild_worker_tasks(connection: sqlite3.Connection) -> None:
+    connection.execute(WORKER_TASKS_V8)
+    connection.execute(COPY_WORKER_TASKS)
+    source = _count(connection, "worker_tasks")
+    copied = _count(connection, "worker_tasks_v8")
+    if copied != source:
+        raise MigrationError("worker_tasks", source, copied)
+    connection.execute("DROP TABLE worker_tasks")
+    connection.execute("ALTER TABLE worker_tasks_v8 RENAME TO worker_tasks")
+    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise MigrationError(violations[0][0], 0, len(violations))
+
+
+def _rebuild_intentions(connection: sqlite3.Connection) -> None:
+    connection.execute(INTENTIONS_V9)
+    connection.execute(COPY_INTENTIONS)
+    source = _count(connection, "intentions")
+    copied = _count(connection, "intentions_v9")
+    if copied != source:
+        raise MigrationError("intentions", source, copied)
+    connection.execute("DROP TABLE intentions")
+    connection.execute("ALTER TABLE intentions_v9 RENAME TO intentions")
+    connection.execute(INTENTIONS_INDEX_V8)
+    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise MigrationError(violations[0][0], 0, len(violations))
 
 
 def _count(connection: sqlite3.Connection, table: str) -> int:

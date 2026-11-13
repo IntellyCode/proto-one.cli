@@ -8,7 +8,8 @@ class PartialTranscript(Event):
     """The running transcript of the current utterance, with its words and raw tokens.
 
     `text` is lexicon-corrected and `raw_text` is the Parakeet text; `corrections` lists every
-    span the lexicon replaced.
+    span the lexicon replaced. `audio_end_ts` is the time of the last audio sample the transcript
+    covers.
     """
 
     utterance_id: str
@@ -17,3 +18,4 @@ class PartialTranscript(Event):
     tokens: list[Token] = []
     raw_text: str = ""
     corrections: list[Correction] = []
+    audio_end_ts: float = 0.0

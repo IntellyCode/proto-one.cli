@@ -42,36 +42,36 @@ class TimelineRecorder:
     the latest user turn.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.rows: list[tuple[float, str, str]] = []
         self.last_ts = time.time()
         self.last_commit_ts = 0.0
         self._original_bus: type[EventBus] | None = None
 
-    def note(self, kind: str, detail: str, ts: float | None = None):
+    def note(self, kind: str, detail: str, ts: float | None = None) -> None:
         """Appends one row stamped `ts`, or with the current time."""
         stamp = time.time() if ts is None else ts
         self.rows.append((stamp, kind, detail))
         self.last_ts = stamp
 
-    def install(self):
+    def install(self) -> None:
         """Wraps the event bus."""
         recorder = self
         self._original_bus = jarvis_app.EventBus
 
         class RecordingBus(EventBus):
-            def publish(self, event: Event):
+            def publish(self, event: Event) -> None:
                 if isinstance(event, RECORDED):
                     recorder.record(event)
                 super().publish(event)
 
         jarvis_app.EventBus = RecordingBus
 
-    def restore(self):
+    def restore(self) -> None:
         """Puts the original bus back."""
         jarvis_app.EventBus = self._original_bus
 
-    def record(self, event: Event):
+    def record(self, event: Event) -> None:
         """Appends the row of one bus event."""
         match event:
             case SpeechStarted():

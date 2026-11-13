@@ -4,8 +4,8 @@ from loguru import logger
 from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.sleep.faithfulness_check import MARKER_RULE
 from jarvis.sleep.sentence_checker import SentenceCheck
-from jarvis.sleep.sleep_agent import MARKER_RULE
 from tests.fakes import FakeRunSink
 from tests.fakes.owner import owner
 from tests.memory.samples import turn

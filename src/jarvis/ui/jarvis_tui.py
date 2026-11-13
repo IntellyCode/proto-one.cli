@@ -12,7 +12,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.events import Key
-from textual.widgets import ContentSwitcher, Input, Static, Tab, Tabs
+from textual.widgets import ContentSwitcher, Input, OptionList, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -23,6 +23,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     ListeningChanged,
     MaintenanceFinished,
+    OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
@@ -32,12 +33,14 @@ from jarvis.contracts import (
     SpeechStopped,
     StopRequested,
     SystemStatusChanged,
+    TraceShown,
     TurnRecord,
     TurnRecorded,
     TurnStateChanged,
     UserTextSubmitted,
     VadFrame,
     WorkerEvent,
+    WorkerStep,
 )
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
@@ -58,6 +61,7 @@ from jarvis.ui.transcript_printer import (
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.ui_sources import UiSources
 from jarvis.ui.work_view import WorkView
+from jarvis.ui.worker_picker import WorkerPicker
 
 VIEWS = ["brain", "transcript", "work"]
 FUNCTION_VIEWS = {
@@ -77,9 +81,11 @@ EVENTS = (
     TurnStateChanged,
     TurnRecorded,
     WorkerEvent,
+    WorkerStep,
     HeartbeatTicked,
     ListeningChanged,
     MaintenanceFinished,
+    OffRecordChanged,
     SdkRunRecorded,
     ProposalResolved,
     ConversationStarted,
@@ -88,14 +94,15 @@ EVENTS = (
     SpeechStarted,
     SpeechStopped,
     SystemStatusChanged,
+    TraceShown,
     SpeakerLabelled,
 )
 SPEAKING = frozenset({"answer_speaking", "interjecting"})
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
-    "esc map ↔ input · ←/→ views · ctrl+t/b/w transcript/brain/work · "
-    "ctrl+r reload · ctrl+d quit"
+    "esc map ↔ input · ←/→ views · ⏎/ctrl+← open worker · "
+    "ctrl+t/b/w tabs · ctrl+r reload · ctrl+d quit"
 )
 MUTE_KEY = " · esc m mute"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
@@ -179,6 +186,7 @@ class JarvisTui(App[None]):
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
         Binding("m,M", "toggle_mute", show=False, priority=True),
+        Binding("ctrl+left", "open_worker", show=False, priority=True),
     ]
 
     def __init__(
@@ -188,9 +196,11 @@ class JarvisTui(App[None]):
         sources: UiSources,
         color_system: str,
         mute: Callable[[bool], Awaitable[None]] | None = None,
-    ):
+        open_worker: Callable[[str], None] | None = None,
+    ) -> None:
         super().__init__(driver_class=TerminalDriver)
         self._mute = mute
+        self._open_worker = open_worker
         self._sources = sources
         self.console._color_system = COLOR_SYSTEMS[color_system]
         self.terminal: TextIO = sys.__stderr__
@@ -209,9 +219,10 @@ class JarvisTui(App[None]):
         self._reducer = BrainReducer(config.show_partials)
         self._printer = TranscriptPrinter()
         self._polled: tuple[bool, str | None] | None = None
+        self._steps: dict[str, str] = {}
         self._clock = ""
 
-    def _seed_systems(self):
+    def _seed_systems(self) -> None:
         self.state.systems = dict(self._sources.systems())
         self.state.reported_at = {
             name: 0.0 for name, status in self.state.systems.items() if status.status not in PENDING
@@ -233,11 +244,13 @@ class JarvisTui(App[None]):
             with Vertical(id="transcript"):
                 yield self.transcript
                 yield self.live
-            yield WorkView(id="work")
+            with Vertical(id="work"):
+                yield WorkerPicker(id="workers")
+                yield WorkView(id="work-page")
         yield Input(placeholder=PLACEHOLDER, disabled=loading(self.state.systems), id="input")
         yield Static(KEYS if self._mute is None else KEYS + MUTE_KEY, id="keys")
 
-    def on_mount(self):
+    def on_mount(self) -> None:
         """Focuses the input line, subscribes to the bus and starts the poll and the timer."""
         self.query_one(Tabs).can_focus = False
         self.query_one(Input).focus()
@@ -248,59 +261,61 @@ class JarvisTui(App[None]):
         self.set_interval(1 / self._fps, self._tick)
         self._redraw()
 
-    def on_unmount(self):
+    def on_unmount(self) -> None:
         """Closes the bus subscription when it is set."""
         if self._subscription is not None:
             self._subscription.close()
 
-    def write(self, text: str):
+    def write(self, text: str) -> None:
         """Records one clause of Jarvis's speech in the transcript."""
         self.transcript.add_turn(ASSISTANT_LABEL, text)
 
-    async def action_quit(self):
+    async def action_quit(self) -> None:
         """Sets `quit_requested`; the app runs on until its owner exits it."""
         self.quit_requested.set()
 
-    async def action_reload(self):
+    async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""
         self.reload_requested.set()
 
-    def show_system(self, text: str):
+    def show_system(self, text: str) -> None:
         """Records `text` as a system line in the transcript and opens the transcript view."""
         self.transcript.add(text, dim=True)
         self.show_view("transcript")
 
-    def show_history(self, records: list[TurnRecord]):
+    def show_history(self, records: list[TurnRecord]) -> None:
         """Records the earlier turns of the conversation in the transcript, oldest first."""
         for record in records:
             words = self._marked(record) if record.channel == "voice" else record.text
             self.transcript.add_turn(self._printer.speaker(record), words)
 
-    def show_closing(self):
+    def show_closing(self) -> None:
         """Shows the brain view in its closing state; the input line closes."""
         self.state.closing = True
         self.state.closing_from = len(self.state.passes)
         self.plate.restyle()
         self.show_view("brain")
 
-    async def fade(self):
+    async def fade(self) -> None:
         """Dims every part of the screen into the background over `FADE_S` seconds."""
+        if not self.screen_stack:
+            return
         for widget in self.screen.children:
             widget.styles.animate("opacity", 0.0, duration=FADE_S, easing="in_out_cubic")
         await self.animator.wait_until_complete()
 
-    def show_view(self, name: str):
+    def show_view(self, name: str) -> None:
         """Opens the view `name`."""
         self.query_one(ContentSwitcher).current = name
         self.query_one(Tabs).active = f"tab-{name}"
         self.plate.wake()
         self._redraw()
 
-    def action_view(self, name: str):
+    def action_view(self, name: str) -> None:
         """Opens the view `name`."""
         self.show_view(name)
 
-    def action_step(self, delta: int):
+    def action_step(self, delta: int) -> None:
         """Moves `delta` views along the tabs while the input line is focused and empty."""
         field = self.query_one(Input)
         if self.focused is not field or field.value:
@@ -308,7 +323,7 @@ class JarvisTui(App[None]):
         current = VIEWS.index(self.query_one(ContentSwitcher).current or "brain")
         self.show_view(VIEWS[(current + delta) % len(VIEWS)])
 
-    async def action_toggle_mute(self):
+    async def action_toggle_mute(self) -> None:
         """Toggles Denis's microphone mute in voice mode, drawn first; in text mode the key types.
 
         The binding reaches this action from a view; the input line keeps M for typing.
@@ -320,28 +335,30 @@ class JarvisTui(App[None]):
         self._redraw()
         await self._mute(self.state.user_muted)
 
-    def action_toggle_focus(self):
+    def action_toggle_focus(self) -> None:
         """Moves focus between the input line and the current view."""
         field = self.query_one(Input)
         if self.focused is not field:
             field.focus()
             return
         current = self.query_one(ContentSwitcher).current
-        target = {"brain": "#plate", "transcript": "#log"}.get(current, f"#{current}")
+        target = {"brain": "#plate", "transcript": "#log", "work": "#workers"}.get(
+            current, f"#{current}"
+        )
         self.query_one(target).focus()
 
-    def on_tabs_tab_activated(self, event: Tabs.TabActivated):
+    def on_tabs_tab_activated(self, event: Tabs.TabActivated) -> None:
         """Opens the view of a clicked tab."""
         name = event.tab.id.removeprefix("tab-")
         if self.query_one(ContentSwitcher).current != name:
             self.show_view(name)
 
-    def on_die_plate_opened(self, event: DiePlate.Opened):
+    def on_die_plate_opened(self, event: DiePlate.Opened) -> None:
         """Opens the view of an opened block and returns focus to the input line."""
         self.show_view(FUNCTION_VIEWS[event.function])
         self.query_one(Input).focus()
 
-    def on_key(self, event: Key):
+    def on_key(self, event: Key) -> None:
         """Sends a printable key pressed outside the input line to the input line."""
         field = self.query_one(Input)
         typing = event.is_printable and event.character and not field.disabled
@@ -350,12 +367,29 @@ class JarvisTui(App[None]):
             field.insert_text_at_cursor(event.character)
             event.stop()
 
-    def on_die_plate_selected(self, event: DiePlate.Selected):
+    def on_die_plate_selected(self, event: DiePlate.Selected) -> None:
         """Redraws the captions for the new selection."""
         for captions in self.query(DieCaptions):
             captions.redraw()
 
-    def on_input_submitted(self, event: Input.Submitted):
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        """Starts opening the worker of the selected picker row and returns."""
+        if self._open_worker is not None and event.option.id is not None:
+            self._open_worker(event.option.id)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Enables `open_worker` on the work page only; every other action stays enabled."""
+        if action == "open_worker":
+            return self.query_one(ContentSwitcher).current == "work"
+        return True
+
+    def action_open_worker(self) -> None:
+        """Starts opening the highlighted worker of the work page and returns."""
+        option = self.query_one(WorkerPicker).highlighted_option
+        if self._open_worker is not None and option is not None and option.id is not None:
+            self._open_worker(option.id)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
         """Publishes a typed line, or a stop for an empty one, and records it as typed."""
         self.transcript.add_turn(USER_LABEL, PROMPT + event.value)
         event.input.clear()
@@ -365,7 +399,7 @@ class JarvisTui(App[None]):
         else:
             self._bus.publish(StopRequested(ts=time.time(), source="key"))
 
-    async def _follow(self):
+    async def _follow(self) -> None:
         async for event in self._subscription:
             self._reducer.apply(self.state, event, time.monotonic())
             self.plate.wake()
@@ -374,6 +408,8 @@ class JarvisTui(App[None]):
             if isinstance(event, SystemStatusChanged):
                 self.plate.restyle()
             match event:
+                case WorkerStep(task_id=task_id, line=line):
+                    self._steps[task_id] = line
                 case TurnRecorded(record=record) if record.channel == "voice":
                     self.transcript.add_turn(self._printer.speaker(record), self._marked(record))
                 case _:
@@ -382,7 +418,7 @@ class JarvisTui(App[None]):
                         self.transcript.add(line)
             self._redraw()
 
-    def _poll(self):
+    def _poll(self) -> None:
         self.state.connection_trouble = self._sources.connection_trouble()
         if self.state.turn_state in SPEAKING:
             self.state.clause = self._sources.clause() or self.state.clause
@@ -391,19 +427,19 @@ class JarvisTui(App[None]):
             self._polled = polled
             self._redraw()
 
-    def _tick(self):
+    def _tick(self) -> None:
         self._show_status()
         if self.state.reply:
             self._show_live()
 
-    def _show_status(self):
+    def _show_status(self) -> None:
         self.bar.show(time.monotonic())
         clock = datetime.now().strftime("%a %-d %b  %H:%M")
         if clock != self._clock:
             self._clock = clock
             self.query_one("#clock", Static).update(clock)
 
-    def _gate(self):
+    def _gate(self) -> None:
         field = self.query_one(Input)
         booting = loading(self.state.systems)
         open_ = not self.state.closing and not booting
@@ -414,7 +450,7 @@ class JarvisTui(App[None]):
             if open_:
                 field.focus()
 
-    def _redraw(self):
+    def _redraw(self) -> None:
         self._show_status()
         self._gate()
         self._show_live()
@@ -422,7 +458,10 @@ class JarvisTui(App[None]):
             captions.redraw()
         current = self.query_one(ContentSwitcher).current
         if current not in ("brain", "transcript", None):
-            self.query_one(f"#{current}", PlateView).show(self.state)
+            page = "#work-page" if current == "work" else f"#{current}"
+            self.query_one(page, PlateView).show(self.state)
+            if current == "work":
+                self.query_one(WorkerPicker).show(self.state.workers, self._steps)
 
     def _marked(self, record: TurnRecord) -> Text:
         marked = Text(style=INK)
@@ -430,7 +469,7 @@ class JarvisTui(App[None]):
             marked.append(piece, style=f"bold {BRASS}" if style else None)
         return marked
 
-    def _show_live(self):
+    def _show_live(self) -> None:
         state = self.state
         width = self.size.width - 2 * TRANSCRIPT_MARGIN - SCROLLBAR - LABEL_WIDTH - 2
         if state.reply:

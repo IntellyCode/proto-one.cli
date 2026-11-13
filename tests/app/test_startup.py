@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 
 import pytest
+from pydantic import ValidationError
 
 from jarvis.app.shutdown import Shutdown
 from jarvis.app.startup import Startup
@@ -55,6 +56,33 @@ async def test_declared_systems_are_waiting_before_any_step_runs():
         "reflection": "waiting",
         "microphone": "waiting",
     }
+
+
+async def test_a_step_returning_none_publishes_ready():
+    bus = EventBus(asyncio.get_running_loop())
+    startup = Startup(bus, Shutdown(bus))
+    startup.register("database", lambda: None)
+    reported = await statuses(bus, startup.run)
+    assert [(s.status, s.detail) for s in reported] == [("loading", None), ("ready", None)]
+
+
+async def test_only_none_from_a_step_publishes_ready():
+    bus = EventBus(asyncio.get_running_loop())
+    startup = Startup(bus, Shutdown(bus))
+    startup.register("database", lambda: "")
+    with pytest.raises(ValidationError):
+        await startup.run()
+
+
+async def test_a_step_returning_a_phase_publishes_that_phase():
+    bus = EventBus(asyncio.get_running_loop())
+    startup = Startup(bus, Shutdown(bus))
+    startup.register("mind", lambda: "usage_paused")
+    reported = await statuses(bus, startup.run)
+    assert [(s.status, s.detail) for s in reported] == [
+        ("loading", None),
+        ("usage_paused", None),
+    ]
 
 
 async def test_a_step_returning_a_phase_and_a_detail_publishes_both():

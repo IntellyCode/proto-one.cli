@@ -4,11 +4,10 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from loguru import logger
-
 from jarvis.app.shutdown import Shutdown
+from jarvis.app.status_publisher import StatusPublisher
 from jarvis.bus import EventBus
-from jarvis.contracts import SystemName, SystemPhase, SystemStatus, SystemStatusChanged
+from jarvis.contracts import SystemName, SystemPhase, SystemStatus
 
 GATE = frozenset({"mind"})
 
@@ -33,30 +32,34 @@ class Startup:
     holds the latest status published for each system.
     """
 
-    def __init__(self, bus: EventBus, shutdown: Shutdown):
-        self._bus = bus
+    def __init__(self, bus: EventBus, shutdown: Shutdown) -> None:
+        self._status = StatusPublisher(bus)
         self._shutdown = shutdown
-        self.systems: dict[SystemName, SystemStatus] = {}
         self._loads: list[tuple[SystemName, Step, Close | None]] = []
         self._opens: list[tuple[SystemName, Step, Close | None]] = []
         self._reported: set[SystemName] = set()
 
-    def declare(self, *systems: SystemName):
+    @property
+    def systems(self) -> dict[SystemName, SystemStatus]:
+        """The latest status published for each system."""
+        return self._status.systems
+
+    def declare(self, *systems: SystemName) -> None:
         """Publishes `waiting` for each of `systems`, every system the run will start."""
         for system in systems:
-            self._publish(system, "waiting", None, None)
+            self._status.publish(system, "waiting", None, None)
 
-    def register(self, system: SystemName, step: Step, close: Close | None = None):
+    def register(self, system: SystemName, step: Step, close: Close | None = None) -> None:
         """Adds the load step of `system`, with the close step shutdown runs once it began."""
         self._loads.append((system, step, close))
-        self._publish(system, "waiting", None, None)
+        self._status.publish(system, "waiting", None, None)
 
-    def register_open(self, system: SystemName, step: Step, close: Close | None = None):
+    def register_open(self, system: SystemName, step: Step, close: Close | None = None) -> None:
         """Adds a step that runs once the mind has reported."""
         self._opens.append((system, step, close))
-        self._publish(system, "waiting", None, None)
+        self._status.publish(system, "waiting", None, None)
 
-    async def run(self):
+    async def run(self) -> None:
         """Runs the pending load steps, then the open steps once the gate's systems reported."""
         loads, self._loads = self._loads, []
         results = await asyncio.gather(
@@ -71,26 +74,19 @@ class Startup:
             for system, step, close in opens:
                 await self._run(system, step, close)
 
-    async def _run(self, system: SystemName, step: Step, close: Close | None):
-        self._publish(system, "loading", None, None)
+    async def _run(self, system: SystemName, step: Step, close: Close | None) -> None:
+        self._status.publish(system, "loading", None, None)
         if close is not None:
             self._shutdown.register(system, close)
         started = time.monotonic()
         try:
             result = step()
-            outcome = (await result if inspect.isawaitable(result) else result) or "ready"
+            outcome = await result if inspect.isawaitable(result) else result
+            if outcome is None:
+                outcome = "ready"
         except Exception as error:
-            self._publish(system, "failed", str(error), time.monotonic() - started)
+            self._status.publish(system, "failed", str(error), time.monotonic() - started)
             raise
         phase, detail = outcome if isinstance(outcome, tuple) else (outcome, None)
         self._reported.add(system)
-        self._publish(system, phase, detail, time.monotonic() - started)
-
-    def _publish(
-        self, system: SystemName, phase: SystemPhase, detail: str | None, took_s: float | None
-    ):
-        if took_s is not None:
-            logger.info("System {} {} in {:.2f} s", system, phase, took_s)
-        status = SystemStatus(system=system, status=phase, detail=detail, took_s=took_s)
-        self.systems[system] = status
-        self._bus.publish(SystemStatusChanged(ts=time.time(), status=status))
+        self._status.publish(system, phase, detail, time.monotonic() - started)

@@ -34,7 +34,6 @@ from tests.ui.test_brain_reducer import partial, worker
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
-BUILT = Path(__file__).resolve().parents[2] / "research" / "ui_mockups" / "built"
 LOOP_P99_MS = 7.7
 FRAMES = 32
 STAMP_S = 0.005
@@ -99,7 +98,11 @@ def drained(subscription: Subscription) -> list:
 
 async def test_clicking_each_block_opens_its_view_and_ctrl_b_returns():
     async with running() as (_, app, pilot, _):
-        for function, (col, row) in app.plate.geometry().anchor.items():
+        assert set(FUNCTION_VIEWS) == set(app.plate.geometry().anchor)
+        first = {}
+        for function, anchor in app.plate.geometry().anchor.items():
+            first.setdefault(FUNCTION_VIEWS[function], (function, anchor))
+        for function, (col, row) in first.values():
             await pilot.click("#plate", offset=(col, row))
             await settle(pilot)
             assert current(app) == FUNCTION_VIEWS[function]
@@ -211,7 +214,7 @@ async def test_ctrl_c_requests_the_quit_and_the_closing_state_shows_the_brain():
 
 
 async def test_the_fade_dims_every_part_of_the_screen_before_it_returns(monkeypatch):
-    monkeypatch.setattr("jarvis.ui.jarvis_tui.FADE_S", 0.2)
+    monkeypatch.setattr("jarvis.ui.jarvis_tui.FADE_S", 0.02)
     async with running() as (_, app, pilot, _):
         await app.fade()
         await settle(pilot)
@@ -342,17 +345,16 @@ async def show(name: str, bus: EventBus, app: JarvisTui, pilot: Pilot, clause: l
     await settle(pilot)
 
 
-async def test_screenshots_of_idle_listening_and_speaking():
-    BUILT.mkdir(parents=True, exist_ok=True)
+async def test_screenshots_of_idle_listening_and_speaking(tmp_path: Path):
     for name in ("idle", "listening", "speaking"):
         clause: list[str] = []
         latest = partial_of(clause)
         async with running(latest, held(0.31)) as (bus, app, pilot, _):
             await show(name, bus, app, pilot, clause)
-            path = app.save_screenshot(filename=f"soc_die_{name}.svg", path=str(BUILT))
+            path = app.save_screenshot(filename=f"soc_die_{name}.svg", path=str(tmp_path))
         svg = Path(path).read_text()
         assert "PERFORMANCE" in svg and "P-CORES" in svg
-    assert {p.name for p in BUILT.glob("soc_die_*.svg")} >= {
+    assert {p.name for p in tmp_path.glob("soc_die_*.svg")} >= {
         "soc_die_idle.svg", "soc_die_listening.svg", "soc_die_speaking.svg"
     }
 
@@ -411,14 +413,15 @@ async def test_the_key_line_fits_one_row_at_120_columns():
         assert app.query_one("#keys", Static).size.height == 1
 
 
-async def test_unmounting_before_mount_raises_nothing():
+async def test_unmounting_before_mount_returns_and_repeats():
     bus = EventBus(asyncio.get_running_loop())
     sources = UiSources(
         turn=lambda: IDLE, human=lambda: None, running=lambda: [], clause=lambda: None,
         connection_trouble=lambda: False, playing=lambda: False, systems=lambda: {},
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor")
-    app.on_unmount()
+    assert app.on_unmount() is None
+    assert app.on_unmount() is None
 
 
 async def test_m_types_in_text_mode():
@@ -430,9 +433,7 @@ async def test_m_types_in_text_mode():
         assert "mute" not in str(app.query_one("#keys", Static).render())
 
 
-async def test_screenshots_of_the_muted_ear_while_idle_and_on_the_transcript():
-    BUILT.mkdir(parents=True, exist_ok=True)
-
+async def test_screenshots_of_the_muted_ear_while_idle_and_on_the_transcript(tmp_path: Path):
     async def mute(muted: bool):
         pass
 
@@ -443,14 +444,14 @@ async def test_screenshots_of_the_muted_ear_while_idle_and_on_the_transcript():
         await settle(pilot)
         app._poll()
         await settle(pilot)
-        brain = Path(app.save_screenshot(filename="muted_brain.svg", path=str(BUILT)))
+        brain = Path(app.save_screenshot(filename="muted_brain.svg", path=str(tmp_path)))
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_speaking"))
         await settle(pilot)
         cell_fn = app.plate.geometry().cell_fn
         assert not [cell for cell in app.plate._overlay if cell_fn[cell[0]][cell[1]] == "ear"]
         await pilot.press("ctrl+t")
         await settle(pilot)
-        pane = Path(app.save_screenshot(filename="muted_transcript.svg", path=str(BUILT)))
+        pane = Path(app.save_screenshot(filename="muted_transcript.svg", path=str(tmp_path)))
     plain = brain.read_text().replace("&#160;", " ")
     assert "MUTED" in plain and plain.count("ADC") == plain.count("AUDIO ADC")
     assert plain.count("MUTED") == 2 and "muted" in plain

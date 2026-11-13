@@ -2,6 +2,10 @@ from jarvis.config import JarvisConfig
 from jarvis.memory import MemoryStore
 from jarvis.sleep.core_pass import CorePass
 from tests.personality.samples import memory, rule
+from tests.sleep.gist_samples import set_column
+
+DAY_S = 86_400.0
+NOW = 1_800_000_000.0
 
 
 async def test_core_ranks_conduct_style_open_threads_and_facts(
@@ -70,3 +74,53 @@ async def test_core_fills_the_budget_and_clears_the_previous_core(
     [only] = await CorePass(store.memories, tiny).run()
     assert only not in ids
     assert [m.core_rank for m in await store.memories.get(ids)] == [None, None, None]
+
+
+async def test_a_fact_in_use_enters_the_core(store: MemoryStore, config: JarvisConfig):
+    [fact] = await store.memories.apply(
+        [memory("fact", "Denis drinks tea.")], "sleep_agent", "S-1"
+    )
+    await set_column(store, fact, strength=10.0, last_accessed_ts=NOW - 5 * DAY_S)
+    core = CorePass(store.memories, config.memory, now=lambda: NOW)
+    assert await core.run() == [fact]
+
+
+async def test_a_fact_unused_for_longer_than_its_stability_stays_out(
+    store: MemoryStore, config: JarvisConfig
+):
+    [fact] = await store.memories.apply(
+        [memory("fact", "Denis drinks tea.")], "sleep_agent", "S-1"
+    )
+    await set_column(store, fact, strength=2.3, last_accessed_ts=NOW - 10 * DAY_S)
+    core = CorePass(store.memories, config.memory, now=lambda: NOW)
+    assert await core.run() == []
+
+
+async def test_a_pinned_fact_enters_whatever_its_retrievability(
+    store: MemoryStore, config: JarvisConfig
+):
+    [fact] = await store.memories.apply(
+        [memory("fact", "Alex's sister's birthday is the 4th of June.", pinned=True)],
+        "sleep_agent",
+        "S-1",
+    )
+    await set_column(store, fact, strength=1.0, last_accessed_ts=NOW - 365 * DAY_S)
+    core = CorePass(store.memories, config.memory, now=lambda: NOW)
+    assert await core.run() == [fact]
+
+
+async def test_pinned_memories_rank_after_rules_and_before_open_threads(
+    store: MemoryStore, config: JarvisConfig
+):
+    [conduct] = await store.memories.apply(
+        [rule("Answer first.", about="process")], "lessons", "S-1"
+    )
+    [pinned] = await store.memories.apply(
+        [memory("fact", "Alex's sister's birthday is the 4th of June.", pinned=True)],
+        "sleep_agent",
+        "S-2",
+    )
+    [question] = await store.memories.apply(
+        [memory("anticipation", "Ask Denis what 'the second plan' meant.")], "sleep_agent", "S-3"
+    )
+    assert await CorePass(store.memories, config.memory).run() == [conduct, pinned, question]

@@ -15,7 +15,7 @@ class Personality:
     name comes from `owner`.
     """
 
-    def __init__(self, config: JarvisConfig, memory: MemoryStore, owner: OwnerName):
+    def __init__(self, config: JarvisConfig, memory: MemoryStore, owner: OwnerName) -> None:
         self.core = CoreCharacter(config.paths.config_dir / "personality" / "core.md")
         self.time = TimeSense(
             memory.turns, memory.conversations, memory.heartbeats, config.time.timezone, owner

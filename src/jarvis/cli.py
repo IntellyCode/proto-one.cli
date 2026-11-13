@@ -35,8 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     policy. `--patient` sets the end-of-turn mode to `patient`. Each refuses with exit code 1
     when its preflight reports errors: the full preflight for a run, the write locations for the
     subcommands. After a reload the process replaces itself with the same command line. The log
-    goes to `<data_dir>/logs/jarvis.log`, rotated at 10 MB and kept for
-    7 files.
+    goes to `<data_dir>/logs/jarvis.log` at `logging.level`, rotated at 10 MB and kept for 7 files;
+    a traceback carries no variable values.
     """
     args = _parser().parse_args(argv)
     config = JarvisConfig.load(DEFAULTS, args.config)
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="jarvis", description="A local voice assistant over a research wiki."
+        prog="jarvis", description="A local voice assistant for your Mac."
     )
     parser.add_argument("--text", action="store_true", help="typed input, replies as text")
     parser.add_argument("--no-heartbeat", action="store_true", help="run without the heartbeat")
@@ -96,7 +96,7 @@ async def _calibrate(config: JarvisConfig) -> str:
     data_dir = config.paths.data_dir
     path = data_dir / "turn_calibration.json"
     database = Database()
-    data_dir.mkdir(parents=True, exist_ok=True)
+    data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     await database.open(data_dir / "jarvis.db", data_dir / "backups", config.paths.config_dir)
     try:
         pauses = PauseLog(database)
@@ -111,11 +111,20 @@ async def _calibrate(config: JarvisConfig) -> str:
     return "\n".join(lines)
 
 
-def _log_to(config: JarvisConfig):
+def _log_to(config: JarvisConfig) -> None:
     logger.remove()
+    logs = config.paths.data_dir / "logs"
+    logs.mkdir(mode=0o700, parents=True, exist_ok=True)
     logger.add(
-        config.paths.data_dir / "logs" / "jarvis.log",
-        level="DEBUG",
+        logs / "jarvis.log",
+        level=config.logging.level,
         rotation="10 MB",
         retention=7,
+        diagnose=False,
+        enqueue=True,
+        opener=_private,
     )
+
+
+def _private(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)

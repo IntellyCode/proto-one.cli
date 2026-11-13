@@ -37,13 +37,13 @@ class LexiconMatcher:
     at equal cost, without overlap; each replaced window keeps its trailing punctuation.
     """
 
-    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig):
+    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig) -> None:
         self._config = config
         self._ordinary = ordinary
         self._fillers = set(words.filler)
         self.load([], [])
 
-    def load(self, terms: list[LexiconTerm], aliases: list[LexiconAlias]):
+    def load(self, terms: list[LexiconTerm], aliases: list[LexiconAlias]) -> None:
         """Replaces the snapshot with `terms` and `aliases`.
 
         Active and known terms protect their spelling and active terms are fuzzy targets; active

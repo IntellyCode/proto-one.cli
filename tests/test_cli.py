@@ -1,11 +1,18 @@
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from loguru import logger
 
 from jarvis import cli
-from jarvis.app.preflight import Preflight
 from jarvis.cli import main
+
+
+@pytest.fixture(autouse=True)
+def clean_logs():
+    yield
+    logger.remove()
 
 
 @pytest.fixture
@@ -46,7 +53,7 @@ def test_help_exits_zero(capsys):
     assert exit_.value.code == 0
     out = capsys.readouterr().out
     assert "fetch-models" in out and "calibrate" in out
-    assert "A local voice assistant over a research wiki." in out
+    assert "A local voice assistant for your Mac." in out
     assert "camera" not in out
 
 
@@ -103,18 +110,48 @@ def test_calibrate_prints_the_report_of_an_empty_pause_log(rig, tmp_path: Path, 
     assert rig.apps == []
 
 
-def test_fetch_models_refuses_a_data_dir_inside_the_wiki(
-    rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
-):
-    monkeypatch.setattr(cli, "Preflight", Preflight)
-    wiki = tmp_path / "wiki"
-    wiki.mkdir()
-    override = tmp_path / "override.yaml"
-    override.write_text(f"paths:\n  wiki_dir: {wiki}\n")
-    data = wiki / "data"
-    assert main(["--config", str(override), "--data-dir", str(data), "fetch-models"]) == 1
-    assert rig.fetched == []
-    assert not data.exists()
-    assert f"jarvis: data directory {data} lies inside the read-only wiki {wiki}\n" in (
-        capsys.readouterr().err
+def log_config(base_config, data_dir: Path, level: str = "INFO"):
+    return base_config.model_copy(
+        update={
+            "paths": base_config.paths.model_copy(update={"data_dir": data_dir}),
+            "logging": base_config.logging.model_copy(update={"level": level}),
+        }
     )
+
+
+def test_the_log_records_info_and_leaves_out_debug(base_config, tmp_path: Path):
+    cli._log_to(log_config(base_config, tmp_path))
+    logger.info("an event")
+    logger.debug("a word heard")
+    logger.remove()
+    text = (tmp_path / "logs" / "jarvis.log").read_text()
+    assert "an event" in text
+    assert "a word heard" not in text
+
+
+def test_debug_level_records_debug_lines(base_config, tmp_path: Path):
+    cli._log_to(log_config(base_config, tmp_path, "DEBUG"))
+    logger.debug("a word heard")
+    logger.remove()
+    assert "a word heard" in (tmp_path / "logs" / "jarvis.log").read_text()
+
+
+def test_a_traceback_in_the_log_holds_no_local_values(base_config, tmp_path: Path):
+    cli._log_to(log_config(base_config, tmp_path))
+    try:
+        secret = "words heard"
+        len(secret) / 0
+    except ZeroDivisionError:
+        logger.exception("a pass failed")
+    logger.remove()
+    text = (tmp_path / "logs" / "jarvis.log").read_text()
+    assert "ZeroDivisionError" in text
+    assert "words heard" not in text
+
+
+def test_a_new_log_file_is_private(base_config, tmp_path: Path):
+    cli._log_to(log_config(base_config, tmp_path))
+    logger.info("an event")
+    logger.remove()
+    assert stat.S_IMODE((tmp_path / "logs" / "jarvis.log").stat().st_mode) == 0o600
+    assert stat.S_IMODE((tmp_path / "logs").stat().st_mode) == 0o700

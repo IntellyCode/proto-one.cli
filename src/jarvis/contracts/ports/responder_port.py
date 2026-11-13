@@ -12,16 +12,24 @@ from jarvis.contracts.records.turn_record import TurnRecord
 class ResponderPort(Protocol):
     """System 1, the conversational self that answers turns and injections."""
 
-    def anticipate(self, heard: Heard) -> None:
-        """Starts the reply to the words `heard` so far, replacing an earlier one."""
+    def anticipate(self, heard: Heard, audio_end_ts: float) -> None:
+        """Starts the reply to the words `heard` so far, replacing an earlier one.
+
+        `heard` covers the audio up to `audio_end_ts`.
+        """
         ...
 
     def withdraw(self) -> None:
         """Drops the reply started by `anticipate`."""
         ...
 
-    def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
-        """Streams the reply to `turn` as answer sentences."""
+    def mind(
+        self, turn: TurnRecord, speech_end_ts: float | None = None
+    ) -> AsyncIterator[AnswerUnit]:
+        """Streams the reply to `turn` as answer sentences.
+
+        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn.
+        """
         ...
 
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
@@ -39,6 +47,13 @@ class ResponderPort(Protocol):
         """Sets the `[Said aloud]` text of the query the latest steer cut to `text`.
 
         `text` holds the words the room heard.
+        """
+        ...
+
+    def heard_last(self, text: str) -> None:
+        """Sets the `[Said aloud]` text of the latest finished query to the words that played.
+
+        Removes the line when `text` has no words.
         """
         ...
 

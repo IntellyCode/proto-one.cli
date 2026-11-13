@@ -2,29 +2,66 @@ import pytest
 
 from jarvis.config.people_config import PeopleConfig
 from jarvis.contracts import Person
+from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
+from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.person_store import OWNER, PersonStore
+from jarvis.memory.turn_log import TurnLog
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people.display import display
 from jarvis.people.enrolment import Enrolment
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.track_assigner import TrackAssigner
 from jarvis.people.voice_gallery import VoiceGallery
+from tests.contracts.samples import LEXICON_ALIAS, LEXICON_TERM
+from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
+from tests.memory.samples import turn
 from tests.people.voices import DENIS, VARGA, STRANGER, voice
 
 STORED = Person(person_id="PN-S", name=None, guest_number=1, created_ts=1.0, last_spoken_ts=None)
 
 
 @pytest.fixture
+def lexicon(database: Database) -> LexiconStore:
+    return LexiconStore(database)
+
+
+@pytest.fixture
+def turns(database: Database) -> TurnLog:
+    return TurnLog(database, FakeEmbedder())
+
+
+@pytest.fixture
 def enrolment(
-    persons: PersonStore, gallery: VoiceGallery, tracks: TrackAssigner, config: PeopleConfig
+    persons: PersonStore,
+    gallery: VoiceGallery,
+    tracks: TrackAssigner,
+    config: PeopleConfig,
+    lexicon: LexiconStore,
+    turns: TurnLog,
+    database: Database,
 ) -> Enrolment:
-    return Enrolment(persons, gallery, tracks, owner("Denis", persons), config, now=lambda: 70.0)
+    return Enrolment(
+        persons,
+        gallery,
+        tracks,
+        owner("Denis", persons),
+        config,
+        lexicon,
+        turns,
+        database,
+        now=lambda: 70.0,
+    )
 
 
 async def test_the_owner_introduced_under_its_label_learns_its_name(
-    database: Database, gallery: VoiceGallery, tracks: TrackAssigner, config: PeopleConfig
+    database: Database,
+    gallery: VoiceGallery,
+    tracks: TrackAssigner,
+    config: PeopleConfig,
+    lexicon: LexiconStore,
+    turns: TurnLog,
 ):
     persons = PersonStore(database)
     await persons.seed_owner()
@@ -35,7 +72,9 @@ async def test_the_owner_introduced_under_its_label_learns_its_name(
         "the owner",
         "the owner",
     )
-    enrolment = Enrolment(persons, gallery, tracks, named, config, now=lambda: 70.0)
+    enrolment = Enrolment(
+        persons, gallery, tracks, named, config, lexicon, turns, database, now=lambda: 70.0
+    )
     person = await enrolment.introduce("the owner", "Denis")
     assert (person.person_id, person.name, named.label) == (OWNER, "Denis", "Denis")
     assert (await persons.get(OWNER)).name == "Denis"
@@ -175,3 +214,106 @@ async def test_forget_of_the_owner_deletes_the_profile_and_keeps_the_person(
     assert await enrolment.forget("Denis")
     assert await voices.get(OWNER) is None
     assert (await persons.get(OWNER)).name == "Denis"
+
+
+async def test_forget_removes_the_persons_lexicon_rows(
+    enrolment: Enrolment, persons: PersonStore, lexicon: LexiconStore
+):
+    await persons.add(STORED)
+    await persons.rename("PN-S", "Varga")
+    await lexicon.upsert_term(LEXICON_TERM)
+    await lexicon.upsert_alias(LEXICON_ALIAS.model_copy(update={"person_id": "PN-S"}))
+    await lexicon.upsert_alias(
+        LEXICON_ALIAS.model_copy(
+            update={"alias_id": "AL-owner", "person_id": OWNER, "alias": "heard by the owner"}
+        )
+    )
+    assert await enrolment.forget("Varga")
+    assert await lexicon.aliases("PN-S", ["candidate"]) == []
+    assert len(await lexicon.aliases(OWNER, ["candidate"])) == 1
+
+
+async def test_keep_of_an_unknown_label_raises(enrolment: Enrolment):
+    with pytest.raises(ValueError, match="No temporary guest is labelled Guest 9"):
+        await enrolment.keep("Guest 9")
+
+
+async def test_introducing_an_unknown_label_raises(enrolment: Enrolment):
+    with pytest.raises(ValueError, match="No voice is labelled Guest 9"):
+        await enrolment.introduce("Guest 9", "Sam")
+
+
+async def test_introducing_a_known_name_with_an_unknown_label_raises(
+    enrolment: Enrolment, persons: PersonStore, gallery: VoiceGallery
+):
+    await persons.add(STORED)
+    await persons.rename("PN-S", "Varga")
+    await gallery.enrol("PN-S", [voice(VARGA)])
+    with pytest.raises(ValueError, match="No voice is labelled Guest 9"):
+        await enrolment.introduce("Guest 9", "Varga")
+
+
+async def test_naming_a_stored_guest_moves_their_turns_to_the_named_person(
+    enrolment: Enrolment,
+    persons: PersonStore,
+    gallery: VoiceGallery,
+    turns: TurnLog,
+    database: Database,
+):
+    await persons.add(STORED)
+    await persons.rename("PN-S", "Varga")
+    await gallery.enrol("PN-S", [voice(VARGA)])
+    await persons.add(
+        Person(person_id="PN-G", name=None, guest_number=2, created_ts=2.0, last_spoken_ts=None)
+    )
+    await ConversationStore(database).open("C-1", 1.0)
+    await turns.append(turn("T-1", "C-1", 1.0, "Hello.", speaker="user", person_id="PN-G"))
+    named = await enrolment.introduce("Guest 2", "varga")
+    assert named.person_id == "PN-S"
+    assert (await turns.get("T-1")).person_id == "PN-S"
+
+
+async def test_a_failing_lexicon_delete_keeps_the_person(
+    enrolment: Enrolment,
+    persons: PersonStore,
+    lexicon: LexiconStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    await persons.add(STORED)
+    await persons.rename("PN-S", "Varga")
+
+    async def fail(person_id: str) -> int:
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(lexicon, "forget_person", fail)
+    with pytest.raises(RuntimeError):
+        await enrolment.forget("Varga")
+    stored = await persons.get("PN-S")
+    assert stored is not None and stored.name == "Varga"
+
+
+async def test_a_failing_turn_move_keeps_the_stored_guest(
+    enrolment: Enrolment,
+    persons: PersonStore,
+    gallery: VoiceGallery,
+    turns: TurnLog,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    await persons.add(STORED)
+    await persons.rename("PN-S", "Varga")
+    await gallery.enrol("PN-S", [voice(VARGA)])
+    await persons.add(
+        Person(person_id="PN-G", name=None, guest_number=2, created_ts=2.0, last_spoken_ts=None)
+    )
+    await ConversationStore(database).open("C-1", 1.0)
+    await turns.append(turn("T-1", "C-1", 1.0, "Hello.", speaker="user", person_id="PN-G"))
+
+    async def fail(person_id: str) -> None:
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(persons, "delete", fail)
+    with pytest.raises(RuntimeError):
+        await enrolment.introduce("Guest 2", "varga")
+    assert (await turns.get("T-1")).person_id == "PN-G"
+    assert await persons.get("PN-G") is not None

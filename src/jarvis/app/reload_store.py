@@ -9,14 +9,16 @@ from jarvis.app.reload_state import ReloadState
 class ReloadStore:
     """The reload file: one `ReloadState` handed from a process to its successor."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path) -> None:
         self._path = path
 
-    def save(self, state: ReloadState):
+    def save(self, state: ReloadState) -> None:
         """Writes `state` to the reload file in one atomic replace."""
-        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary = self._path.with_suffix(".tmp")
-        temporary.write_text(state.model_dump_json())
+        descriptor = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w") as file:
+            file.write(state.model_dump_json())
         os.replace(temporary, self._path)
 
     def take(self, now: float, max_age_s: float) -> ReloadState | None:

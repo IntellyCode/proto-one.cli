@@ -3,6 +3,7 @@ from typing import Any
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.contracts import Memory, TurnRecord
 from jarvis.memory import MemoryStore
+from tests.brain.fakes import make_task_tools
 from tests.memory.samples import add
 
 LZ = "C-LZ"
@@ -50,6 +51,7 @@ async def mark(
         None,
         lambda: "J-1",
         on_action=lambda name, args, result: None,
+        task_tools=make_task_tools(None, store.turns),
     )
     remember = next(definition for definition in tools.tools if definition.name == "remember")
     await remember.handler({"about": about} if hint is None else {"about": about, "hint": hint})

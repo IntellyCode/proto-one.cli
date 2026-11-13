@@ -1,0 +1,213 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+from claude_agent_sdk import create_sdk_mcp_server
+from loguru import logger
+
+from jarvis.sdk.prompt_echo import PromptEcho
+from jarvis.sdk.run_result import RunResult
+from jarvis.sdk.text_delta import TextDelta
+from jarvis.workers.worker_options import WorkerOptions
+from jarvis.workers.worker_session import WorkerSession
+from tests.fakes import FakeClaudeGateway
+from tests.fakes.fake_sdk_session import Fail, RunTool
+from tests.workers.samples import answer_reply, echoed, reply
+
+OPTIONS = WorkerOptions(
+    effort="low",
+    job_id="K-1",
+    system_prompt=Path("/notes/system.md"),
+    cwd=Path("/notes"),
+    tools=["Read", "Glob", "Grep"],
+    read_roots=[Path("/notes")],
+    write_roots=[],
+    writes=False,
+    trusted=False,
+    settings=Path("/notes/settings.json"),
+    deny=[],
+    max_budget_usd=1.0,
+    worker_mcp=create_sdk_mcp_server("jarvis"),
+)
+
+
+def noop(line: str) -> None:
+    """Does nothing with the step line."""
+
+
+async def run_tool(data: dict) -> None:
+    """Does nothing for the tool call."""
+
+
+async def test_the_first_open_asks_for_the_session_id_and_persists():
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", answer_reply())
+    session = WorkerSession(gateway, OPTIONS, "s-9", noop)
+    await session.open()
+    [opened] = gateway.opens
+    assert opened["session_id"] == "s-9"
+    assert opened["persist"] is True
+    assert "resume" not in opened
+
+
+async def test_a_reopen_resumes_the_session():
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", answer_reply())
+    gateway.script("worker", answer_reply())
+    session = WorkerSession(gateway, OPTIONS, "s-9", noop)
+    await session.open()
+    await session.close()
+    await session.open()
+    assert gateway.opens[1]["resume"] == "s-9"
+    assert "persist" not in gateway.opens[1]
+    assert "session_id" not in gateway.opens[1]
+
+
+async def test_each_tool_call_becomes_a_step():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            PromptEcho(text="Read the note."),
+            RunTool("Read", run_tool, {"file_path": "/notes/a.md"}),
+            *answer_reply(),
+        ],
+    )
+    steps: list[str] = []
+    session = WorkerSession(gateway, OPTIONS, "s-1", steps.append)
+    await session.run("Read the note.", [])
+    assert steps == ["Read /notes/a.md"]
+
+
+async def test_every_message_stamps_last_activity():
+    ticks = iter(range(10))
+
+    def clock() -> float:
+        return float(next(ticks))
+
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            PromptEcho(text="Read the note."),
+            RunTool("Read", run_tool, {"file_path": "/notes/a.md"}),
+            TextDelta(text="."),
+            *answer_reply(),
+        ],
+    )
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop, clock=clock)
+    await session.run("Read the note.", [])
+    assert session.last_activity == 5.0
+
+
+async def test_a_message_waiting_before_the_round_is_live_goes_after_the_prompt():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        echoed("Go.", reply("one", cost=0.1)),
+        echoed("[Jarvis] First.", reply("two", cost=0.2)),
+    )
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+    async with asyncio.timeout(1.0):
+        text, result, results = await session.run("Go.", ["First."])
+    [opened] = gateway.sessions
+    assert opened.prompts == ["Go.", "[Jarvis] First."]
+    assert text == "two"
+    assert [r.cost_usd for r in results] == [0.1, 0.2]
+    assert result is results[-1]
+
+
+async def test_flush_outside_a_round_keeps_the_inbox():
+    gateway = FakeClaudeGateway()
+    session = WorkerSession(gateway, OPTIONS, "s-9", noop)
+    inbox = ["First."]
+    session._inbox = inbox
+    await session.flush()
+    assert inbox == ["First."]
+    assert gateway.opens == []
+
+
+async def test_a_second_run_during_a_round_raises():
+    reached = asyncio.Event()
+    go = asyncio.Event()
+
+    async def gate(_data: dict) -> None:
+        reached.set()
+        await asyncio.wait_for(go.wait(), 1.0)
+
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            RunTool("Read", gate, {"file_path": "/notes/a.md"}),
+            PromptEcho(text="first"),
+            *reply("the answer"),
+        ],
+    )
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+    round_ = asyncio.create_task(session.run("first", []))
+    await asyncio.wait_for(reached.wait(), 1.0)
+    with pytest.raises(RuntimeError, match="A round is running"):
+        await session.run("second", [])
+    go.set()
+    async with asyncio.timeout(1.0):
+        await round_
+
+
+async def test_a_result_after_the_round_ended_is_logged_and_dropped():
+    warnings: list[str] = []
+    sink = logger.add(lambda line: warnings.append(str(line)), level="WARNING", format="{message}")
+    late = RunResult(
+        session_id="s-1",
+        num_turns=1,
+        cost_usd=0.1,
+        stop_reason="end_turn",
+        is_error=False,
+        result="late",
+    )
+    try:
+        gateway = FakeClaudeGateway()
+        gateway.script("worker", [PromptEcho(text="first"), *reply("the answer"), late])
+        session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+        text, _, results = await session.run("first", [])
+        assert (text, len(results)) == ("the answer", 1)
+        async with asyncio.timeout(1.0):
+            while not warnings:
+                await asyncio.sleep(0)
+        assert any("Task s-1 streamed RunResult after its round ended" in line for line in warnings)
+    finally:
+        logger.remove(sink)
+
+
+async def test_a_reader_error_is_logged_with_its_traceback():
+    records: list[str] = []
+    sink = logger.add(lambda line: records.append(str(line)), level="ERROR", format="{message}")
+    try:
+        gateway = FakeClaudeGateway()
+        gateway.script(
+            "worker", [PromptEcho(text="first"), Fail(RuntimeError("connection dropped"))]
+        )
+        session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+        async with asyncio.timeout(1.0):
+            with pytest.raises(RuntimeError, match="connection dropped"):
+                await session.run("first", [])
+        assert any("Task session s-1 failed" in line for line in records)
+    finally:
+        logger.remove(sink)
+
+
+async def test_the_cut_clears_at_each_round():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [PromptEcho(text="first"), *reply("one")],
+        [PromptEcho(text="second"), *reply("two")],
+    )
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+    await session.run("first", [])
+    assert session.cut is False
+    await session.interrupt()
+    assert session.cut is True
+    async with asyncio.timeout(1.0):
+        text, _, _ = await session.run("second", [])
+    assert (text, session.cut) == ("two", False)

@@ -77,6 +77,17 @@ def test_between_cuts_the_open_utterance_by_time():
     assert (audio[0], audio[-1]) == (2.0, 3.0)
 
 
+def test_first_ts_is_the_oldest_retained_block():
+    buffer = UtteranceBuffer(300, 1.5 * BLOCK_S)
+    for i in range(3):
+        buffer.push(block(float(i)), 100.0 + i * BLOCK_S)
+    assert buffer.first_ts == pytest.approx(100.0 + BLOCK_S)
+
+
+def test_first_ts_is_none_when_empty():
+    assert UtteranceBuffer(300, 20.0).first_ts is None
+
+
 def test_the_ring_keeps_its_last_seconds():
     buffer = UtteranceBuffer(300, 1.0)
     for i in range(40):
@@ -84,3 +95,16 @@ def test_the_ring_keeps_its_last_seconds():
     audio = buffer.slice(0.0)
     assert len(audio) == 32 * BLOCK_SIZE
     assert audio[0] == 8.0
+
+
+def test_audio_grows_without_copying_the_whole_utterance():
+    buffer = UtteranceBuffer(300, 20.0)
+    pushed = [block(float(i)) for i in range(1000)]
+    buffer.push(pushed[0], 0.0)
+    buffer.begin("U-1")
+    for i, piece in enumerate(pushed[1:], 1):
+        buffer.push(piece, i * BLOCK_S)
+    audio = buffer.audio()
+    assert np.array_equal(audio, np.concatenate(pushed))
+    assert np.shares_memory(buffer.audio(), buffer.audio())
+

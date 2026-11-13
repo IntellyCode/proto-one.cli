@@ -14,6 +14,7 @@ from jarvis.memory.embedder import Embedder
 from jarvis.memory.sdk_run_log import SdkRunLog
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.wiki import WikiReader
 from tests.fakes.owner import owner
 from tests.heartbeat.conftest import DEFAULTS, PROMPTS
@@ -44,6 +45,13 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
             paths.wiki_sections,
             embedder,
             config.character.accumulation["cluster_cosine"],
+        ),
+        WorkerPolicy(
+            config.workers.model_copy(update={"deny_read": [], "trusted_folders": []}),
+            config.paths.model_copy(
+                update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
+            ),
+            tmp_path,
         ),
     )
     started = time.monotonic()

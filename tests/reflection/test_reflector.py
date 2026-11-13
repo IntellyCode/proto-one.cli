@@ -6,10 +6,11 @@ from jarvis.contracts import ExchangeRecorded, HandoverState, Thought, TurnRecor
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.reflection.reflector import Reflector
 from jarvis.sdk.run_result import RunResult
+from jarvis.sdk.worker_policy import WorkerPolicy
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold
 from tests.fakes.owner import owner
-from tests.reflection.fakes import FakeTasks, FakeThoughtStore, thought
+from tests.reflection.fakes import FakeTasks, FakeThoughtStore, FakeTurns, thought
 
 RESULT = RunResult(
     session_id="s-1",
@@ -42,14 +43,22 @@ async def no_recall(query, since, until) -> str:
     return ""
 
 
+async def until(condition):
+    async with asyncio.timeout(2.0):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
 def make(config: JarvisConfig, tmp_path) -> tuple[Reflector, FakeClaudeGateway, EventBus]:
     run = tmp_path / "run"
     prompts = PromptLibrary(config.paths.config_dir / "prompts", run, owner())
     paths = config.paths.model_copy(update={"data_dir": tmp_path})
+    workers = config.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
     gateway = FakeClaudeGateway()
     bus = EventBus(asyncio.get_running_loop())
     reflector = Reflector(
         config.model_copy(update={"paths": paths}),
+        WorkerPolicy(workers, paths, tmp_path),
         gateway,
         bus,
         FakeThoughtStore(),
@@ -60,6 +69,7 @@ def make(config: JarvisConfig, tmp_path) -> tuple[Reflector, FakeClaudeGateway, 
         no_blocks,
         no_summary,
         no_recall,
+        turns=FakeTurns(),
     )
     return reflector, gateway, bus
 
@@ -102,7 +112,7 @@ async def test_a_reload_carries_the_unread_room_lines(base_config: JarvisConfig,
                 ts=1.0, conversation_id="C-1", turn_id="T-1", lines=["[Person: Maya]: Hello."]
             )
         )
-        await asyncio.sleep(0.05)
+        await until(lambda: len(first.snapshot().room) == 2)
         state = first.snapshot()
     finally:
         await first.close()
@@ -120,7 +130,7 @@ async def test_a_reload_carries_the_unread_room_lines(base_config: JarvisConfig,
                 ts=2.0, conversation_id="C-1", turn_id="T-3", lines=["[Said aloud]: Hi."]
             )
         )
-        await asyncio.sleep(0.05)
+        await until(lambda: gateway2.sessions and gateway2.sessions[0].prompts)
         [prompt] = gateway2.sessions[0].prompts
     finally:
         await second.close()

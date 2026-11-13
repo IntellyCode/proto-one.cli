@@ -5,10 +5,19 @@ from jarvis.memory.kv_store import KvStore
 from jarvis.memory.person_store import OWNER
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people.speaker_bands import SpeakerBands
-from jarvis.people.voice_gallery import GALLERY_SIZE, VoiceGallery
-from tests.people.voices import DENIS, VARGA, voice
+from jarvis.people.voice_gallery import BANDS_KEY, GALLERY_SIZE, VoiceGallery
+from tests.people.voices import DENIS, DIM, VARGA, STRANGER, voice
 
 LONG_S = 2.0
+
+
+def scores_at(varga: float, denis: float) -> np.ndarray:
+    """Returns the unit vector scoring `varga` to basis VARGA and `denis` to basis DENIS."""
+    vector = np.zeros(DIM, dtype=np.float32)
+    vector[VARGA] = varga
+    vector[DENIS] = denis
+    vector[STRANGER] = np.sqrt(1.0 - varga**2 - denis**2)
+    return vector
 
 
 @pytest.fixture
@@ -24,6 +33,58 @@ def test_bands_follow_the_config(gallery: VoiceGallery):
         "tentative",
         "unknown",
     ]
+
+
+async def test_a_person_band_never_falls_below_the_global_band(gallery: VoiceGallery):
+    await gallery.set_bands(
+        SpeakerBands(
+            t_hi=0.29, t_lo=0.19, tie_margin=0.03, per_person={"owner": 0.11, "PN-L": 0.48}
+        )
+    )
+    assert gallery.low("owner") == 0.19
+    assert gallery.high("owner") == 0.29
+    assert gallery.low("PN-L") == 0.48
+    assert gallery.high("PN-L") == 0.48
+
+
+async def test_known_needs_the_persons_floor_and_the_tie_margin(
+    persons, varga_row, gallery: VoiceGallery
+):
+    await gallery.enrol(OWNER, [voice(DENIS)])
+    await gallery.enrol("PN-L", [voice(VARGA)])
+    await gallery.set_bands(
+        SpeakerBands(t_hi=0.29, t_lo=0.19, tie_margin=0.03, per_person={"PN-L": 0.48})
+    )
+    assert gallery.known(scores_at(0.40, 0.0)) is None
+    assert gallery.known(scores_at(0.52, 0.10)) == (
+        "PN-L",
+        pytest.approx(0.52),
+        pytest.approx(0.10),
+    )
+    assert gallery.known(scores_at(0.52, 0.50)) is None
+
+
+async def test_known_with_one_profile_uses_minus_one_as_runner_up(enrolled: VoiceGallery):
+    person, score, runner_up = enrolled.known(voice(DENIS))
+    assert (person, score, runner_up) == (OWNER, pytest.approx(1.0), -1.0)
+
+
+async def test_band_of_a_person_uses_their_floor(gallery: VoiceGallery):
+    await gallery.set_bands(
+        SpeakerBands(t_hi=0.29, t_lo=0.19, tie_margin=0.03, per_person={"PN-L": 0.48})
+    )
+    assert [gallery.band(score) for score in (0.29, 0.19, 0.18)] == [
+        "known",
+        "tentative",
+        "unknown",
+    ]
+    assert [gallery.band(score, "PN-L") for score in (0.48, 0.47)] == ["known", "unknown"]
+
+
+async def test_stored_bands_without_per_person_load(gallery: VoiceGallery, kv: KvStore):
+    await kv.set(BANDS_KEY, '{"t_hi":0.3,"t_lo":0.2,"tie_margin":0.03}')
+    await gallery.load()
+    assert gallery.bands.per_person == {}
 
 
 async def test_fitted_bands_are_stored_and_loaded(

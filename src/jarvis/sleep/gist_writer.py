@@ -21,7 +21,9 @@ class GistWriter:
         max_budget_usd: The USD cap of each session, `sleep.gist_budget_usd`.
     """
 
-    def __init__(self, gateway: ClaudeGateway, prompts: PromptLibrary, max_budget_usd: float):
+    def __init__(
+        self, gateway: ClaudeGateway, prompts: PromptLibrary, max_budget_usd: float
+    ) -> None:
         self._gateway = gateway
         self._prompts = prompts
         self._max_budget_usd = max_budget_usd

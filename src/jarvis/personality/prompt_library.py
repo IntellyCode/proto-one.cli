@@ -19,7 +19,7 @@ class PromptLibrary:
     files again, so an edit or a learned name reaches the next session.
     """
 
-    def __init__(self, prompts_dir: Path, run_dir: Path, owner: OwnerName):
+    def __init__(self, prompts_dir: Path, run_dir: Path, owner: OwnerName) -> None:
         self._prompts_dir = prompts_dir
         self._rendered_dir = run_dir / "prompts"
         self._owner = owner

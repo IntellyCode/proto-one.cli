@@ -1,6 +1,6 @@
 from jarvis.contracts import Thought
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.signals.thought_lines import background_thought, second_thought
+from jarvis.signals.thought_lines import background_thought, second_thought, speech_cut
 
 
 def _thought(level: str, text: str, grounds: str | None = None) -> Thought:
@@ -30,4 +30,25 @@ def test_two_background_thoughts_join_oldest_first_into_one_line():
     ]
     assert SignalRenderer().render([background_thought(thoughts)]) == (
         "[Background thought]: Maya sounded tired. She mentioned a deadline."
+    )
+
+
+def test_speech_cut_names_the_sentence_and_the_heard_words():
+    assert SignalRenderer().render([speech_cut("we meet at seven tonight", "we meet at")]) == (
+        '[Context]: Your speech stopped at this thought, in the sentence "we meet at seven '
+        'tonight", after the words "we meet at"; the rest of that answer went unheard.'
+    )
+
+
+def test_speech_cut_before_the_first_word():
+    assert SignalRenderer().render([speech_cut("we meet at seven tonight", "")]) == (
+        '[Context]: Your speech stopped at this thought, just before the sentence "we meet at '
+        'seven tonight"; that sentence and the rest of that answer went unheard.'
+    )
+
+
+def test_speech_cut_at_the_end_of_a_sentence():
+    assert SignalRenderer().render([speech_cut(None, "")]) == (
+        "[Context]: Your speech stopped at this thought, at the end of a sentence; the rest "
+        "of that answer went unheard."
     )

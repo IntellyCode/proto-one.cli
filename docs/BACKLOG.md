@@ -8,10 +8,6 @@ that round's plan and its line under Adopted records the round.
 
 ### Conversation and voice
 
-0a. **Potential feature: a second thought cuts into the sentence being spoken.** Today a second
-   thought lets the sentence already playing finish, then System 1 voices the correction. As a
-   possible step, a serious second thought stops playback mid-sentence and System 1 corrects itself
-   at once, the way a person breaks off ("...at seven, no wait, at six"). Denis (2026-11-13).
 1. **Echo cancellation and voice barge-in.** WebRTC AEC3 through livekit.rtc (D-020), then voice
    barge-in by default, backchannel filtering and post-commit pause audio; macOS voice processing
    is the fallback. Decided by Denis's loopback test.
@@ -36,16 +32,15 @@ that round's plan and its line under Adopted records the round.
    free of stacked acknowledgements ("Yes, Denis, I agree. Denis, you're right."), with each turn
    carrying on from the last. Judged on logged conversations with the new "Mind sentence" and
    "Voice reply" lines.
-6b. **Typed in, typed out.** A turn typed at the keyboard gets its answer as text in the
-   transcript, silent; a spoken turn gets a spoken answer. For a quiet place where Denis would
-   rather type than speak.
 6c. **What makes Jarvis feel alive: a literature review.** A deeper review of research on
    lifelike conversational agents (presence, timing, expressiveness, initiative, personality,
    memory in conversation) to find what Jarvis lacks; ends in a ranked list of directions.
-7. **A better expressive TTS engine.** An engine that pronounces expressively by itself, clones a
-   voice close to `stuart_bell`, streams fast first audio and fits the RAM ceiling. Decided by a
-   listening comparison of Chatterbox, Qwen3-TTS and Kokoro (research/notes/expressive_tts.md);
-   each install needs Denis's approval.
+7. **A better expressive TTS engine.** Qwen3-TTS replacing Pocket TTS. Denis leans to cloning
+   `stuart_bell` with the 1.7B Base model (no style instructions); the alternative is a built-in
+   voice with style instructions (CustomVoice or VoiceDesign). Facts in
+   research/notes/r7_fast_qwen3tts.md. Unmeasured on this Mac: RAM at 4-bit and 8-bit (about 2 GB
+   at 8-bit beside Parakeet), first-audio latency, real-time factor. Decided by a
+   listening comparison against Pocket TTS with `stuart_bell`; each install needs Denis's approval.
 8. **OpenAI's voice models as Jarvis's ears or mouth.** OpenAI's realtime voice models and
    speech-only models (transcription, speech with delivery instructions) against today's Parakeet
    and Pocket TTS: expressiveness, first-audio latency, word timestamps, cost per hour, privacy of
@@ -60,29 +55,11 @@ that round's plan and its line under Adopted records the round.
 
 ### People
 
-8a. **Speaker labels anchored on the gallery, with a band per person.** Agreed with Denis
-   (2026-11-12, "Yes use that!"): the design in research/notes/speaker_tracks_design.md. A run that
-   clears its person's own band takes that person's label at any length; short unclear runs join
-   only a track they match; tracks merge only when the gallery agrees; the identity pass fits one
-   band per person. On a three-voice recording it labels 23 of 23 clear runs against 7 today
-   (research/notes/speaker_split_real.md, speaker_tracks_trace.md).
-8c. **A committed turn stored with empty text.** A turn committed on
-   hold_expired was stored with text '' while the live transcript held "You send an email on my
-   behalf to my colleague"; the mind received an empty turn. Trace the final transcript of that path.
-8b. **The memory pass catches misattributions.** A prompt rule for the memory pass
-   (`sleep_ingest.md`): "Like any listening system, Jarvis sometimes mishears words and attributes
-   a line to the wrong person. Read the conversation for corrections of either kind, a person
-   saying a line was theirs or someone correcting a word, and consolidate the memories with the
-   corrected words and speakers." Today a speaker correction fixes only the voiceprint galleries,
-   in the nightly identity pass; the stored turn keeps its first speaker.
 9. **Several voices inside one segment.** An online diarizer (Nemotron 3 or Sortformer in
    mlx-audio), adopted when the recorded speaker corrections show segments holding two voices
    (research/notes/speaker_identity.md section 2).
 10. **Character with several people.** Signals, humour outcomes and agency attributed per person,
     one global character, the owner's sessions weighted highest (research/notes/people.md 4.5).
-11. **"What do you know about me?"** A spoken summary of what Jarvis holds about the person
-    asking, "forget that" and "correct that" by voice, and "off the record" conversations that
-    skip memory and personality passes. Builds on the per-person memory.
 
 ### Memory and reading
 
@@ -104,58 +81,34 @@ that round's plan and its line under Adopted records the round.
     reach the mind; and whether style and memory stay two stores, including the fixed count of
     voice traits the style takes. And whether Claude Code skills have a place beside this memory:
     procedures written as skill files that workers or the mind load on demand, against keeping
-    every learned procedure in memory.
+    every learned procedure in memory. Round 7 built FSRS stability from spaced use, tiers by
+    retrievability and pins (D-132 to D-134).
 13. **Curiosity agenda.** The heartbeat keeps open questions from its findings and conversations,
     pursues the most promising one across the wiki each tick, writes a note, and opens new
     questions; a daily journal holds its reflections.
-14. **Responder wiki lookup.** A cheap confined wiki search for the mind, so a simple question
-    gets a grounded first answer without an Opus task. Decided by measured first answers.
-15. **Where we left off, and the working day.** Jarvis picks up an unfinished thread across days,
-    says what it read since, and knows how long Denis has worked today and on a topic. Denis:
-    "amazing".
-16. **"Why do you believe that?"** Spoken provenance on demand: the sources, gists and
-    conversations behind a claim or a stance, also shown in the brain view.
-17. **Morning briefing.** What Jarvis read and noticed overnight, in two minutes, with "curate for
-    tomorrow". Needs silent reading during quiet hours.
-18. **Sleep on it.** "Think about that overnight": the question goes to a night queue, the quiet
-    hours pursue it across sources, and the answer leads the morning briefing. Denis: "so cool".
-19. **Findings that wait for their moment.** A finding below the speak-now bar waits until the
-    conversation reaches its topic or Denis asks "anything on your mind?", and expires with
-    decay. Denis: "amazing".
-
-### Privacy
-
-P1. **Typed turns in memory.** Check how the memory pass treats typed turns; a typed line enters
-    memory only when attributed to a named person.
-P2. **Typed lines and stored turns.** Per-turn recall (`memory/retriever.py` `_candidates`,
-    `with_turns=True`) searches the raw turns of past conversations beside the memories, and the
-    privacy gate checks memories only. This hybrid recall comes from an earlier round's memory
-    design, with no recorded decision behind it. Agreed with Denis: per-turn recall becomes
-    memories only, since a working memory pass quotes what matters; the archive of past turns
-    stays reachable through `recall_deep` when the mind searches deliberately. First measure how
-    often a past turn is the only source of a useful recall.
-P3. **Logs and privacy.** The log file records at DEBUG today, words included; levels and what
-    the muted path writes are revisited here.
 
 ### Interface and platform
 
 20. **Brain view phase 2.** Live detail from new events (worker steps, recalls, clauses, speech
     level, passes, appraisals, trait revisions) on round 3's pages (research/notes/ui.md).
-21. **Jarvis learns where it lives.** At first start in a folder, Jarvis explores it read-only and
-    writes the deployment description that comes from config today.
-22. **Jarvis reloads itself.** New code loads while Jarvis runs, in process or by a fresh process
-    taking over the terminal, with conversation, memory and calibration carried across; later the
-    path for self-improvement Denis approves.
+21. Adopted in round 7 (docs/PLAN_R7_E_HANDS2.md): places, remembered on the first start of a
+    folder and found by words and meaning (D-123, D-124).
+22. Adopted in round 7 (docs/PLAN_R7_E_HANDS2.md): the `reload` tool on the Ctrl+R path, and a
+    worker's session opened for the owner from the work pane (D-126, D-127).
+
+### Plugins
+
+D1. **A DeepSeek tool (plugin, off by default).** Jarvis runs on Claude only; DeepSeek is a tool
+   Jarvis can hand work to, the way the owner uses it, to save Claude usage on long execution
+   work. `config/jarvis.yaml` ships it disabled; every DeepSeek setting (enable flag, base URL,
+   model names per slot, API key) lives in `config/local.yaml`, which git ignores. The tool starts a
+   Claude Code CLI session pointed at DeepSeek's Anthropic-compatible API through per-session
+   environment variables (`options.env`), separate from the worker roles. A short probe first
+   establishes which CLI features behave the same (tools, web search, caching). Denis
+   (2026-11-13).
 
 ### Agency
 
-22b. **Check-ups on running workers.** System 1 and System 2 look in on running workers at
-   intervals, notice one that waits on a script or a command without end, and unblock or stop it.
-   Denis (2026-11-12): agents sometimes write scripts and wait on them indefinitely; the main agent
-   and the System 2 model check, unblock and so on.
-22a. **Workers in other folders.** A config list of folders Jarvis may work in beside the wiki;
-   `start_task` takes a directory from that list, and read confinement and auto-mode writing apply
-   to it. Today every worker runs in the wiki folder only (`workers/task_worker.py:65,68`).
 23. **Initiative and joining talk.** Jarvis takes part when the room talks among itself, and once
     the camera returns asks, notices what is going on and acts on its own in the day. Denis: not
     yet; the main risk is bombarding him with questions, so any design starts from strict
@@ -203,15 +156,17 @@ P3. **Logs and privacy.** The log file records at DEBUG today, words included; l
     The round's documentation step checked this list against the code on 2026-11-10 and added
     the `Migrator` `config_dir` parameters, the calibration tolerance in
     `turns/end_of_turn_policy.py` and the bridge columns.
-26. **Lessons nightly and weekly passes.** Sonnet, with single-item Opus escalation (D-024).
-27. **Split the large files.** `sleep/sleep_agent.py` and `character/character_pass.py` into small
-    one-responsibility classes.
 28. **Remove real names before going public.** Real names, the owner's username and the wiki path
     in about 110 files, the `denis` literals of the character schema included, move to
     placeholders and `config/local.yaml`. Applies when the repository goes public.
 29. **Parked.** Ghost shelf of missing cited works; the bridge to a second wiki author (wiki
     change watch, questions for them); spoken debate and critique formats; the answer ladder with a learned
     depth dial; spaced resurfacing.
+30. **Pass the turn's recall embedding to `FindingShelf.lines`.** A per-turn query embedding
+    takes a median of 20.3 ms (95th percentile 21.1 ms) over 20 user-turn-length sentences,
+    measured by `uv run python -I <scratchpad>/f2emb/time_query.py`
+    (research/notes/r7_findings_threshold.md). The turn's recall already computes an embedding,
+    and `FindingShelf.lines` takes that vector.
 
 ## Adopted
 
@@ -225,4 +180,23 @@ P3. **Logs and privacy.** The log file records at DEBUG today, words included; l
   addressed or mentioned, memory tiers for the mind, auto-mode workers, narration tempo, the UI
   redesign with honest state, expressive delivery and the second voice engine as its measurement.
 - Round 6 (docs/PLAN_ROUND6.md at commit fbcd6af): item 21a, task results go to System 1 (D-085, built 2026-11-12).
+- Round 7 (docs/PLAN_R7_B_CLEAN.md): P1 typed turns marked in the memory pass (D-101); P2 per-turn
+  recall returns memories and `recall_deep` passes the privacy gate (D-102); P3 the log records
+  events at INFO with words at DEBUG (D-103); item 27, the large pass classes split behind the
+  same public surface (D-107); item 6b of docs/PLAN_R7_A_HEARING.md, a typed turn answered in text
+  (D-098); item 8c of docs/PLAN_R7_A_HEARING.md, a committed turn carries its words (D-097).
+- Round 7 (docs/PLAN_R7_D_MEMORY.md): item 8a, speaker labels anchored on the gallery with a band
+  per person (D-130); item 8b, a speaker correction moves the stored turn (D-131); item 26, the
+  lessons nightly and weekly passes (D-135).
+- Round 7 (docs/PLAN_R7_C_HANDS.md): item 14, System 1 reads files with the read tools (D-115);
+  item 22a, workers in any folder (D-111, D-114); item 22b, check-ups on running workers (D-119).
+- Round 7 (docs/PLAN_R7_E_HANDS2.md): item 21, places with one line each, found by words and
+  meaning, and the first-start survey (D-123, D-124); intentions held at a time or on a cue
+  (D-125); item 22, the `reload` tool (D-127) and the owner stepping into a worker's session
+  (D-126).
+- Round 7 (docs/PLAN_R7_F_BACKLOG.md): item 0a, a second thought cuts into the sentence being
+  spoken (D-160); item 11, memory by voice (D-161) and conversations off the record (D-162);
+  item 15, where we left off and the working day (D-163); item 16, "why do you believe that?"
+  (D-164); item 17, the morning briefing (D-166); item 18, sleep on it (D-165); item 19, findings
+  that wait for their moment (D-167).
 - Closed: the wiki CLAUDE.md digest in the worker prompt (worker prompts carry no CLAUDE.md text).

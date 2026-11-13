@@ -144,7 +144,7 @@ def recording_devices(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     return stopped
 
 
-async def until(condition, timeout: float = 15.0):
+async def until(condition, timeout: float = 5.0):
     deadline = time.monotonic() + timeout
     while not condition():
         assert time.monotonic() < deadline, "condition unmet before the timeout"
@@ -160,12 +160,14 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "voice", False).run())
         await until(lambda: rig.brains and rig.gateway.opens)
-        await asyncio.sleep(0.1)
+        await until(lambda: "mute" in rig.brains[0].tools.names)
         tools = rig.brains[0].tools
         assert "mute" in tools.names
         mute = next(definition for definition in tools.tools if definition.name == "mute")
         result = await mute.handler({})
-        assert result["content"][0]["text"] == "You will stop listening when this reply ends."
+        assert result["content"][0]["text"] == (
+            "Listening stops when this reply ends; the reply ends here."
+        )
         assert rig.speech_inputs[0].user_muted == []
         events = rig.buses[0].events
         record = turn("T-9", "C-1", time.time(), "Of course.", speaker="assistant")

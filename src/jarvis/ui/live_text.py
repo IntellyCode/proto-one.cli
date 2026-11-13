@@ -1,3 +1,5 @@
+from typing import Any
+
 from rich.text import Text
 from textual.widgets import Static
 
@@ -20,7 +22,7 @@ class LiveText(Static):
     LiveText {{ height: auto; margin-top: 1; background: {BG}; display: none; }}
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__("", **kwargs)
         self._rows = 0
 

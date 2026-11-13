@@ -15,14 +15,16 @@ from jarvis.sdk.tool_started import ToolStarted
 
 
 class ResponderSession:
-    """System 1's session of one conversation, with the `jarvis` tools.
+    """System 1's session of one conversation, with the `jarvis` tools and the read tools.
 
-    The session runs as role `responder` at the configured effort and thinking mode, with the
-    CLI's auto-compaction off. Each query's `UserPromptSubmit` hook returns the context set by the
-    latest `stream()` call. `stream()` yields the answer as complete sentences; the start of a
-    tool call releases the sentence written before it. `interrupt()` interrupts the running query
-    and drains it to its result; the cut query's stream yields no further sentence and ends
-    early. `result` holds the `RunResult` of the latest completed query.
+    With `read_files` on, the session holds `Read`, `Glob` and `Grep` over its folder, and the
+    folder-policy hook bounds them. The session runs as role `responder` at the configured effort
+    and thinking mode, with the CLI's auto-compaction off. Each query's `UserPromptSubmit` hook
+    returns the context set by the latest `stream()` call. `stream()` yields the answer as
+    complete sentences; the start of a tool call releases the sentence written before it.
+    `interrupt()` interrupts the running query and drains it to its result; the cut query's
+    stream yields no further sentence and ends early. `result` holds the `RunResult` of the
+    latest completed query.
     """
 
     def __init__(
@@ -30,12 +32,18 @@ class ResponderSession:
         gateway: ClaudeGateway,
         tools: JarvisTools,
         config: ResponderConfig,
+        read_roots: list[Path],
+        deny: list[str],
+        settings: Path,
         cwd: Path,
         job_id: str,
     ):
         self._gateway = gateway
         self._tools = tools
         self._config = config
+        self._read_roots = read_roots
+        self._deny = deny
+        self._settings = settings
         self._cwd = cwd
         self._job_id = job_id
         self._pending = ""
@@ -53,6 +61,10 @@ class ResponderSession:
             cwd=self._cwd,
             mcp=self._tools.server(),
             mcp_tools=self._tools.names,
+            tools=["Read", "Glob", "Grep"] if self._config.read_files else [],
+            read_roots=self._read_roots,
+            deny=self._deny,
+            settings=self._settings,
             prompt_context=self._context,
             partial=True,
             thinking=self._config.thinking,

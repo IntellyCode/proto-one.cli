@@ -79,14 +79,46 @@ async def test_fresh_memory_ranks_above_the_same_text_30_days_old(
     assert [item.ref for item in items] == [fresh, old]
 
 
-async def test_recall_touches_returned_memories(
+async def test_recall_leaves_strength_and_access_count_as_they_are(
     retriever: Retriever, repository: MemoryRepository
 ):
     [memory_id] = await repository.apply([add("fact", "green tea")], "sleep_agent", "S-1")
+    [before] = await repository.get([memory_id])
     await retriever.recall("green tea", None, 8, 900, **ALONE)
     await retriever.recall("green tea", None, 8, 900, **ALONE)
     [memory] = await repository.get([memory_id])
-    assert (memory.strength, memory.access_count) == (4.0, 2)
+    assert (memory.strength, memory.access_count, memory.last_accessed_ts) == (
+        before.strength,
+        before.access_count,
+        before.last_accessed_ts,
+    )
+
+
+async def test_an_old_unused_memory_keeps_over_half_its_score(
+    retriever: Retriever,
+    repository: MemoryRepository,
+    database: Database,
+    memory_config: MemoryConfig,
+):
+    [memory] = await repository.apply(
+        [add("fact", "Denis prefers green tea")], "sleep_agent", "S-1"
+    )
+    [fresh_item] = await retriever.recall("green tea", None, 8, 900, **ALONE)
+    fresh = fresh_item.score
+    await age(database, memory, 365)
+    await database.run(
+        lambda connection: connection.execute(
+            "UPDATE memories SET strength = 2.3 WHERE id = ?", (memory,)
+        )
+    )
+    [aged_item] = await retriever.recall("green tea", None, 8, 900, **ALONE)
+    aged = aged_item.score
+    assert aged / fresh == pytest.approx(
+        (0.15 + 0.85 * scoring.retrievability(365.0, 2.3))
+        / (0.15 + 0.85 * scoring.retrievability(0.0, memory_config.initial_stability_days)),
+        rel=1e-3,
+    )
+    assert aged / fresh > 0.5
 
 
 async def test_recall_and_gists_leave_out_the_excluded_ids_untouched(
@@ -117,14 +149,13 @@ async def test_recall_stops_at_the_token_budget(
     assert len(await retriever.recall("green tea note", None, 1, 900, **ALONE)) == 1
 
 
-async def test_recall_excludes_turns_of_the_given_conversation(
+async def test_recall_returns_no_turn_of_any_conversation(
     retriever: Retriever, database: Database, embedder: FakeEmbedder, conversations
 ):
     turns = TurnLog(database, embedder)
     await turns.append(turn("T-1", "C-1", 1_000.0, "green tea talk"))
     await turns.append(turn("T-2", "C-2", 2_000.0, "green tea talk"))
-    items = await retriever.recall("green tea", "C-1", 8, 900, **ALONE)
-    assert [(item.ref, item.source, item.kind) for item in items] == [("T-2", "turn", "turn")]
+    assert await retriever.recall("green tea", "C-1", 8, 900, **ALONE) == []
 
 
 async def test_recall_deep_includes_archived_and_newest_of_each_chain(
@@ -278,8 +309,8 @@ async def test_author_or_year_in_the_query_adds_005(
     assert by_year.score - plain.score == pytest.approx(0.05, abs=0.001)
 
 
-async def test_gists_are_touched_and_fit_the_token_budget(
-    scripted: Retriever, repository: MemoryRepository
+async def test_gists_fit_the_token_budget(
+    scripted: Retriever, repository: MemoryRepository, memory_config: MemoryConfig
 ):
     ops = [
         add("gist", f"gist {word} " + "word " * 300, attrs={"page": f"{word}.md"})
@@ -290,7 +321,10 @@ async def test_gists_are_touched_and_fit_the_token_budget(
     )
     assert [item.ref for item in await gist_slot(scripted, "gist")] == [one]
     [memory] = await repository.get([one])
-    assert memory.access_count == 1
+    assert (memory.strength, memory.access_count) == (
+        memory_config.initial_stability_days,
+        0,
+    )
 
 
 async def test_recall_accepts_fts_syntax_characters_in_queries(
@@ -555,7 +589,66 @@ async def test_a_private_memory_enters_for_its_subject_present_with_a_known_band
     varga, guest = await private_tea(repository, persons)
     assert await recalled(retriever, {"owner": "known"}, "who drinks green tea") == set()
     assert await recalled(retriever, {"P-L": "known"}, "green tea") == {varga}
-    assert await recalled(retriever, {"P-L": "tentative", "P-G": "assumed"}, "tea") == set()
+    assert await recalled(retriever, {"P-L": "tentative"}, "tea") == set()
+
+
+async def test_a_private_memory_of_the_owner_enters_when_the_owner_is_known_or_named(
+    retriever: Retriever, repository: MemoryRepository, persons: PersonStore
+):
+    [tea] = await repository.apply(
+        [add("fact", "Denis drinks green tea at night", speaker_id="owner",
+             subject_id="owner", visibility="private")],
+        "sleep_agent",
+        "S-1",
+    )
+    assert tea in await recalled(retriever, {"owner": "assumed"}, "what does Denis drink")
+    assert tea in await recalled(retriever, {"owner": "known"}, "green tea")
+    assert await recalled(retriever, {"owner": "assumed"}, "green tea") == {tea}
+    deep = await retriever.recall_deep("green tea", None, None, present={"owner": "known"})
+    assert tea in {item.ref for item in deep}
+
+
+async def test_a_guest_present_assumed_keeps_the_owners_private_memory_out(
+    retriever: Retriever, repository: MemoryRepository
+):
+    [tea] = await repository.apply(
+        [add("fact", "Denis drinks green tea at night", speaker_id="owner",
+             subject_id="owner", visibility="private")],
+        "sleep_agent",
+        "S-1",
+    )
+    assert tea not in await recalled(retriever, {"G-1": "assumed"}, "green tea")
+
+
+async def test_a_typed_turn_admits_the_owners_private_memory(
+    retriever: Retriever, repository: MemoryRepository
+):
+    [tea] = await repository.apply(
+        [add("fact", "Denis drinks green tea at night", speaker_id="owner",
+             subject_id="owner", visibility="private")],
+        "sleep_agent",
+        "S-1",
+    )
+    items = await retriever.recall(
+        "green tea", None, 8, 900, present={}, turn_text="green tea", typed=True
+    )
+    assert [item.ref for item in items] == [tea]
+
+
+async def test_a_typed_turn_keeps_a_guests_private_memory_out(
+    retriever: Retriever, repository: MemoryRepository, persons: PersonStore
+):
+    varga, guest = await private_tea(repository, persons)
+    items = await retriever.recall(
+        "green tea",
+        None,
+        8,
+        900,
+        present={"P-L": "known", "P-G": "assumed"},
+        turn_text="green tea",
+        typed=True,
+    )
+    assert {item.ref for item in items}.isdisjoint({varga, guest})
 
 
 async def test_a_typed_turn_admits_no_private_memory_even_when_it_names_the_subject(
@@ -580,6 +673,14 @@ async def test_a_partial_name_names_its_subject_only_as_a_stored_name(
     await persons.add_name("P-L", "Varga")
     assert await recalled(retriever, ALONE["present"], "what does Varga drink") == {varga}
     assert await recalled(retriever, ALONE["present"], "what does Vargas drink") == set()
+
+
+async def test_an_empty_stored_name_names_nobody(
+    retriever: Retriever, repository: MemoryRepository, persons: PersonStore
+):
+    varga, _ = await private_tea(repository, persons)
+    await persons.add_name("P-L", "")
+    assert await recalled(retriever, ALONE["present"], "who drinks green tea") == set()
 
 
 async def test_a_guest_label_names_the_guest_that_holds_its_number(
@@ -608,5 +709,187 @@ async def test_a_private_gist_leaves_the_slot_unless_its_subject_is_present(
     present = {"owner": "known", "P-L": "known"}
     [item] = await scripted.gists("ambiguity", present=present, turn_text="ambiguity")
     assert item.ref == gist
-    deep = await scripted.recall_deep("ambiguity", None, None)
+    deep = await scripted.recall_deep("ambiguity", None, None, present={"P-L": "known"})
     assert gist in [item.ref for item in deep]
+
+
+async def test_recall_returns_no_turns(
+    retriever: Retriever,
+    repository: MemoryRepository,
+    database: Database,
+    embedder: FakeEmbedder,
+    conversations,
+):
+    [memory] = await repository.apply([add("fact", "green tea talk")], "sleep_agent", "S-1")
+    await TurnLog(database, embedder).append(
+        turn("T-1", "C-2", 2_000.0, "green tea talk", speaker="user", person_id="owner")
+    )
+    items = await retriever.recall("green tea", None, 8, 900, **ALONE)
+    assert [item.ref for item in items] == [memory]
+    assert {item.source for item in items} == {"memory"}
+
+
+async def test_recall_deep_returns_past_turns_of_the_owner(
+    retriever: Retriever, database: Database, embedder: FakeEmbedder, conversations
+):
+    await TurnLog(database, embedder).append(
+        turn("T-1", "C-2", 2_000.0, "green tea talk", speaker="user", person_id="owner")
+    )
+    deep = {item.ref for item in await retriever.recall_deep("green tea", None, None)}
+    assert "T-1" in deep
+
+
+async def maya_turn(database: Database, embedder: FakeEmbedder, persons: PersonStore) -> None:
+    await persons.add(
+        Person(
+            person_id="PN-1", name="Maya", guest_number=1, created_ts=1.0, last_spoken_ts=None
+        )
+    )
+    await TurnLog(database, embedder).append(
+        turn("T-1", "C-2", 2_000.0, "green tea talk", speaker="user", person_id="PN-1")
+    )
+
+
+async def test_recall_deep_leaves_out_a_guests_turn_when_nobody_names_them(
+    retriever: Retriever,
+    persons: PersonStore,
+    database: Database,
+    embedder: FakeEmbedder,
+    conversations,
+):
+    await maya_turn(database, embedder, persons)
+    deep = {item.ref for item in await retriever.recall_deep("green tea", None, None)}
+    assert "T-1" not in deep
+
+
+async def test_recall_deep_admits_a_persons_turn_when_they_are_present(
+    retriever: Retriever,
+    persons: PersonStore,
+    database: Database,
+    embedder: FakeEmbedder,
+    conversations,
+):
+    await maya_turn(database, embedder, persons)
+    deep = {
+        item.ref
+        for item in await retriever.recall_deep(
+            "green tea", None, None, present={"PN-1": "known"}
+        )
+    }
+    assert "T-1" in deep
+
+
+async def test_recall_deep_admits_a_persons_turn_when_the_request_names_them(
+    retriever: Retriever,
+    persons: PersonStore,
+    database: Database,
+    embedder: FakeEmbedder,
+    conversations,
+):
+    await maya_turn(database, embedder, persons)
+    deep = {
+        item.ref
+        for item in await retriever.recall_deep(
+            "green tea", None, None, turn_text="what did Maya say"
+        )
+    }
+    assert "T-1" in deep
+
+
+async def test_recall_deep_leaves_out_a_private_memory_of_an_absent_person(
+    retriever: Retriever, repository: MemoryRepository, persons: PersonStore
+):
+    varga, guest = await private_tea(repository, persons)
+    deep = {item.ref for item in await retriever.recall_deep("green tea", None, None)}
+    assert {varga, guest}.isdisjoint(deep)
+
+
+async def test_recall_deep_admits_a_turn_of_a_forgotten_persons_id_only_never(
+    retriever: Retriever, database: Database, embedder: FakeEmbedder, conversations
+):
+    await TurnLog(database, embedder).append(
+        turn("T-1", "C-2", 2_000.0, "green tea talk", speaker="user", person_id="PN-GONE")
+    )
+    deep = {
+        item.ref
+        for item in await retriever.recall_deep(
+            "green tea", None, None, turn_text="what did Maya say"
+        )
+    }
+    assert "T-1" not in deep
+
+
+async def test_recall_leaves_out_a_forgotten_memory(
+    retriever: Retriever, repository: MemoryRepository
+):
+    [memory_id] = await repository.apply(
+        [add("fact", "green tea in the morning")], "sleep_agent", "S-1"
+    )
+    await repository.forget(memory_id, time.time(), "T-1")
+    assert await retriever.recall("green tea", None, 8, 900, **ALONE) == []
+
+
+async def test_recall_deep_leaves_out_a_forgotten_memory_and_its_source_turns(
+    retriever: Retriever,
+    repository: MemoryRepository,
+    database: Database,
+    embedder: FakeEmbedder,
+    conversations,
+):
+    [memory_id] = await repository.apply(
+        [add("fact", "green tea talk", source_turn_ids=["T-1"])], "sleep_agent", "S-1"
+    )
+    turns = TurnLog(database, embedder)
+    await turns.append(
+        turn("T-1", "C-2", 2_000.0, "green tea talk", speaker="user", person_id="owner")
+    )
+    await turns.append(
+        turn("T-2", "C-2", 2_001.0, "green tea talk", speaker="user", person_id="owner")
+    )
+    await repository.forget(memory_id, time.time(), "T-9")
+    deep = {item.ref for item in await retriever.recall_deep("green tea", None, None)}
+    assert memory_id not in deep
+    assert "T-1" not in deep
+    assert "T-2" in deep
+
+
+async def test_recall_deep_leaves_out_off_record_turns(
+    retriever: Retriever, database: Database, embedder: FakeEmbedder, conversations
+):
+    turns = TurnLog(database, embedder)
+    await turns.append(
+        turn(
+            "T-1",
+            "C-2",
+            2_000.0,
+            "green tea talk",
+            speaker="user",
+            person_id="owner",
+            off_record=True,
+        )
+    )
+    await turns.append(
+        turn("T-2", "C-2", 2_001.0, "green tea talk", speaker="user", person_id="owner")
+    )
+    deep = {item.ref for item in await retriever.recall_deep("green tea", None, None)}
+    assert "T-1" not in deep
+    assert "T-2" in deep
+
+
+async def test_about_admits_private_memories_for_a_present_subject(
+    retriever: Retriever, repository: MemoryRepository
+):
+    private, shared = await repository.apply(
+        [
+            add("fact", "Varga drinks green tea", subject_id="P-L", visibility="private"),
+            add("fact", "Varga works on ambiguity", subject_id="P-L", visibility="shared"),
+        ],
+        "sleep_agent",
+        "S-1",
+    )
+    known = {memory.id for memory in await retriever.about("P-L", {"P-L": "known"})}
+    assumed = {memory.id for memory in await retriever.about("P-L", {"P-L": "assumed"})}
+    tentative = {memory.id for memory in await retriever.about("P-L", {"P-L": "tentative"})}
+    assert known == {private, shared}
+    assert assumed == {private, shared}
+    assert tentative == {shared}

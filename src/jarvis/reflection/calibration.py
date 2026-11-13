@@ -102,7 +102,11 @@ class Calibration:
         )
 
     async def _next_words(self, thought: StoredThought) -> str | None:
-        turns = await self._turns.conversation(thought.conversation_id)
+        """Returns the owner's next words after the thought's turn.
+
+        The turns read are the conversation's turns on the record.
+        """
+        turns = await self._turns.on_record(thought.conversation_id)
         ids = [turn.turn_id for turn in turns]
         if thought.voiced_turn_id not in ids:
             return None

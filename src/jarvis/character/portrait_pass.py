@@ -39,7 +39,7 @@ class PortraitPass:
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
-    ):
+    ) -> None:
         self._store = store
         self._gateway = gateway
         self._prompts = prompts
@@ -142,5 +142,6 @@ class PortraitPass:
             None, None, kv={"character.portrait_month": month}
         ):
             await self._store.proposals.record(proposal, "deferred")
-        logger.info("Portrait {} proposed: {}", month, proposal.injection.lines[0])
+        logger.info("Portrait {} proposed", month)
+        logger.debug("Portrait {} proposed: {}", month, proposal.injection.lines[0])
         return proposal

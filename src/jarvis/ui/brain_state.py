@@ -35,7 +35,9 @@ class BrainState(BaseModel):
     status of every registered system, `reported_at` the monotonic time each system last left
     the waiting and loading phases, `playing` is whether audio reaches the device or a reply is
     written, `typing` whether that reply is written, and
-    `speech_active` whether the voice activity detector sees speech.
+    `speech_active` whether the voice activity detector sees speech. `off_record` is set while
+    the conversation stays off the record. `trace_claim` and `trace` hold the last trace shown on
+    the work page: the claim and its source lines.
     """
 
     turn_state: TurnState = "idle"
@@ -72,3 +74,6 @@ class BrainState(BaseModel):
     playing: bool = False
     typing: bool = False
     speech_active: bool = False
+    off_record: bool = False
+    trace_claim: str | None = None
+    trace: list[str] = []

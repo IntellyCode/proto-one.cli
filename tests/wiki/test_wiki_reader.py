@@ -61,6 +61,10 @@ def test_pages_lists_markdown_of_the_sections_outside_hidden_directories(reader)
     ]
 
 
+def test_no_sections_give_no_pages(wiki: Path):
+    assert WikiReader(wiki, []).pages() == []
+
+
 def test_read_parses_a_source_page(reader):
     page = reader.read("AmbiguityWiki/wiki/sources/knight.md")
     assert (page.section, page.level, page.title) == (

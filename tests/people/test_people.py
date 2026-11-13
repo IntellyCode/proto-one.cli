@@ -8,6 +8,7 @@ from jarvis.bus import EventBus
 from jarvis.contracts import (
     ConversationEnded,
     PeoplePort,
+    PeopleState,
     Person,
     SpeakerLabel,
     SpeakerLabelled,
@@ -16,11 +17,15 @@ from jarvis.contracts import (
     TurnRecorded,
 )
 from jarvis.memory.kv_store import KvStore
+from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
+from jarvis.memory.turn_log import TurnLog
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people import People
+from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import VoiceGallery
+from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.people.voices import (
     DENIS,
@@ -107,7 +112,12 @@ def record(speaker: str, utterance_id: str | None) -> TurnRecord:
 async def start(persons, voices, database, base_config, embedder) -> Room:
     bus = EventBus(asyncio.get_running_loop())
     store = SimpleNamespace(
-        persons=persons, voices=voices, kv=KvStore(database), database=database
+        persons=persons,
+        voices=voices,
+        kv=KvStore(database),
+        database=database,
+        lexicon=LexiconStore(database),
+        turns=TurnLog(database, FakeEmbedder()),
     )
     people = People(store, bus, embedder, owner("Denis", persons), base_config)
     await people.load()
@@ -227,6 +237,30 @@ async def test_a_short_reply_inherits_the_track_of_its_speaker(room: Room):
     assert [p.person_id for p in room.people.roster] == ["PN-L"]
 
 
+async def test_a_known_short_interjection_labels_as_its_speaker_inside_another_track(
+    room: Room,
+):
+    await room.say("U-1", voice(VARGA), seconds=2.5)
+    owner = await room.say("U-1", voice(DENIS, 0.9), seconds=0.8)
+    assert (owner.person_id, owner.band) == (OWNER, "known")
+    assert len(room.people.snapshot().tracks) == 1
+
+
+async def test_a_short_unknown_run_takes_the_current_tracks_label(room: Room):
+    await room.say("U-1", voice(VARGA), seconds=2.5)
+    stranger = await room.say("U-1", voice(STRANGER), seconds=0.6)
+    assert (stranger.person_id, stranger.display) == ("PN-L", "Varga")
+    assert len(room.people.snapshot().tracks) == 1
+
+
+async def test_a_persons_own_threshold_keeps_a_weak_track_unassigned(room: Room):
+    await room.people.gallery.set_bands(
+        SpeakerBands(t_hi=0.45, t_lo=0.25, tie_margin=0.03, per_person={"PN-L": 0.60})
+    )
+    label = await room.say("U-1", voice(VARGA, 0.5), seconds=2.0)
+    assert label.person_id is None
+
+
 @pytest.fixture
 async def fresh(persons: PersonStore, voices: VoiceProfileStore, database, base_config):
     room = await start(persons, voices, database, base_config, FakeSpeakerEmbedder())
@@ -279,6 +313,21 @@ async def test_a_correction_records_each_misattributed_segment(
     assert (correction.start_ts, correction.end_ts, correction.turn_id) == (10.0, 12.0, "T-9")
     assert correction.score == pytest.approx(0.95)
     assert np.asarray(correction.embedding) @ voice(DENIS, 0.95) == pytest.approx(1.0)
+
+
+async def test_a_correction_after_a_restore_finds_the_labels_of_the_snapshot(
+    room: Room, persons: PersonStore, voices: VoiceProfileStore, database, base_config
+):
+    await room.say("U-1", voice(DENIS, 0.95))
+    await room.say("U-1", voice(VARGA, 0.8))
+    state = PeopleState.model_validate_json(room.people.snapshot().model_dump_json())
+    restored = await start(persons, voices, database, base_config, FakeSpeakerEmbedder())
+    try:
+        restored.people.restore(state)
+        turn = record("user", "U-1").model_copy(update={"turn_id": "T-9"})
+        assert await restored.people.correct_speaker("varga", turn) == 1
+    finally:
+        restored.task.cancel()
 
 
 async def test_a_segment_of_two_voices_publishes_one_label_per_run(

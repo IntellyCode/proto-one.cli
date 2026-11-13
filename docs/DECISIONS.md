@@ -1736,3 +1736,1029 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 **Reason:** The models read the text and judge it; the prompts state each rule as a positive instruction (D-067, D-069).
 
 **Status:** decided by Denis
+
+## D-091 Every loop ends and the loop watch reports a stall
+
+**Date:** 2026-11-13
+
+**Decision:** How a loop whose progress depends on the data reaches its end, and what the log holds when the event loop stops.
+
+**Chosen option:** `SpeakerRuns._text` advances the index by at least one word on every pass (`index = max(index, before + 1)`), so a correction whose `end_ts` sits below its first word's `end_ts` consumes that word. `TranscriptPrinter.partial_rows` wraps at `width = max(width, 1)`, so a terminal reporting zero width wraps at one character. `LoopWatch` (`app/loop_watch.py`) stores the clock in `_beat` every `stall_s / 4` seconds on the loop; its `loop-watch` daemon thread wakes on the same interval and, when the beat stands still for longer than `stall_s`, appends one header with the wall-clock time and the stall length to `data/logs/stalls.log`, writes every thread's stack through `faulthandler.dump_traceback(all_threads=True)`, and logs one ERROR line. The first beat after a stall logs `Event loop resumed after <n> s` at INFO and arms the watch for the next stall; each stall writes one dump. `turns.loop_stall_s` (default 5.0) sets the stall length. `start()` sets the beat to the current time before the thread starts, and the thread stops when the `run()` task ends, so the watch reports stalls only while the beat runs.
+
+**Alternatives considered:**
+1. A timeout on each data-driven loop: the loops carry their own advance guard, and the watch reports the code that holds the event loop beyond it.
+2. A dump on every watch wake: one stall fills the file with copies of the same stacks.
+
+**Reason:** A loop that stalls on the event loop stops the timers, the terminal and every turn; the two guards keep each pass advancing, and the watch leaves the stack of every thread for the stall that follows.
+
+**Status:** decided by the orchestrator
+
+## D-092 Constant work per audio block
+
+**Date:** 2026-11-13
+
+**Decision:** How hearing holds the same cost in the tenth minute of speech as in the first second.
+
+**Chosen option:** Four changes bound the work. `StreamingTranscriber` merges the partial jobs already waiting for an utterance into one transcription pass, and the queue holds the jobs that arrive during that pass. `UtteranceBuffer` extends one growing array as blocks arrive and returns a view of its filled part from `audio()`. The lexicon correction covers the tail `audio.partial_tail_words` words on the loop and joins them to the corrected prefix, which ends before any correction that spans the tail's first word, so a multi-word term stays whole. `NameGate.match_new` searches from the first token of the previous search's last word with `listen.wake_back_s` of earlier tokens as context, judges a name once a word or a punctuation mark follows it and judges each name window once per segment, and a pause stores its tokens once with each tick's features and token count. Step 3 closed on its unit tests under the owner's rule of 2026-11-13 (`docs/PLAN_R7_COMMON.md` 2.6b); the real-time after run sits outside the step. `research/notes/r7_hearing_measure.md` holds the before table: at minute 1 the queue depth is 1 and the loop correction is 1.81 ms; at minute 10 the queue depth is 85 and the loop correction is 14.13 ms over 1,372 tokens. The two rows show the queue growing with the length of the utterance and the loop-side correction growing with the token count.
+
+**Alternatives considered:**
+1. Dropping the waiting partial jobs: the transcript loses the words of their chunks.
+2. Concatenating every block at each `audio()` call: 11.01 ms per call at 600 s.
+
+**Reason:** The unit tests prove the merge, the shared-memory buffer, the once-judged name and the once-stored tokens, and the before rows record the growth the four changes bound.
+
+**Status:** decided by the orchestrator
+
+## D-093 Long speech is transcribed in bounded windows
+
+**Date:** 2026-11-13
+
+**Decision:** How a final transcript keeps its memory cost in proportion to a window, so the cost follows the number of windows.
+
+**Chosen option:** `WindowedPass` (`speech/windowed_pass.py`) transcribes consecutive windows of the utterance and joins the results on the utterance clock. A window ends at the end of the longest silence that overlaps its second half; when no silence overlaps its second half, the window ends at `audio.final_window_s` and the next window starts `audio.final_overlap_s` earlier. The join keeps the earlier window's copy of each repeated word. Audio within one window takes one pass. `mx.clear_cache()` runs between windows. The silences are the VAD stretches of at least 200 ms that `SpeechInput` and `MutedNameSearch` keep for the open utterance and clear with it. `StreamingTranscriber._final` and `_batch` call `WindowedPass`. `audio.final_window_s` is 30.0 and `audio.final_overlap_s` is 2.0. Step 4's bounds (1.5 GB per window, 2 GB at 600 s) are read as the cost above the loaded model: the Parakeet model holds 1.24 GB resident, and a final pass peaks at about 2.6 GB including it (2573 MB at 30, 300 and 600 s). `research/notes/r7_hearing_measure.md` holds the table: one pass over 30, 60, 90, 120 and 180 s peaks at 2573, 2881, 2983, 3072 and 3790 MB, over the resident model by 1337, 1645, 1748, 1836 and 2554 MB. The windowed pass over 300 s runs in 5.65 s and over 600 s in 11.91 s, both at 2573 MB peak and 1337 MB over the resident model; the resident model reads 1236 MB. The step's 2 GB bound reads as the transient over the resident model: MLX counts the resident weights in the peak, so the 1337 MB transient sits under 2 GB while the peak including the model reads 2573 MB. The three joins on 120 s keep every word of each later window once: join 1 at 30.00 s is the overlap join and keeps the earlier copy of the five repeated words, and joins 2 and 3 start inside silence stretches.
+
+**Alternatives considered:**
+1. One pass over the whole utterance: 6,648 MB peak over 300 s (`research/notes/audit_runtime.md` A3), above the 6 GB ceiling for every local model together.
+2. A fixed split at a chosen length: the cut lands inside a word and the two windows word its edges differently.
+
+**Reason:** The measurement picks the 30 s window at the 1.5 GB transient, and the windowed pass holds that transient at 300 and 600 s while the join keeps each word once.
+
+**Status:** decided by the orchestrator
+
+## D-094 System 1 mutes itself with the `mute` tool
+
+**Date:** 2026-11-13
+
+**Decision:** How Jarvis steps back when the speech in front of it belongs elsewhere.
+
+**Chosen option:** System 1 answers in one of three ways: an action with its sentence first, an answer, or `<|nothing|>` with a `mute` call when the speech belongs elsewhere. `mute` is the only way Jarvis mutes itself; a silent reply to a passing remark keeps it listening. `config/prompts/responder.md` carries the `## Stepping back` passage and the three-item reply list, and `src/jarvis/brain/jarvis_tools.py` carries the `mute` description. `tests/turns/test_live_mute.py` (marked `sdk`, run by hand) runs eight invented scenarios on the real Haiku model as a diagnostic for reading System 1's replies, and `research/notes/r7_mute_measure.md` keeps the replies of round 7's three runs as a record. The `mute` result reads `Listening stops when this reply ends; the reply ends here.` The wake rule stays as built: the name followed by a comma brings Jarvis back.
+
+**Alternatives considered:**
+1. A code rule that mutes on silence: muting is System 1's act through its tool, and a silent reply keeps Jarvis listening.
+2. An apology after a mistaken wake: the owner wants silence in that moment.
+
+**Reason:** The prompt states the principle, the tool is the one way Jarvis mutes itself, and Jarvis learns the boundary cases from the owner's corrections (`docs/PLAN_R7_COMMON.md` 2.6d).
+
+**Status:** decided by the owner
+
+## D-095 The early reply is adopted by audio coverage
+
+**Date:** 2026-11-13
+
+**Decision:** When the reply started at the pause carries the committed turn.
+
+**Chosen option:** `Responder.mind` adopts the early reply when `early.audio_end_ts >= speech_end_ts - responder.early_tolerance_ms / 1000`, the reply belongs to the same conversation and it carries its withdrawn mark unset. `PartialTranscript.audio_end_ts` is the time of the last audio sample the partial covers. `StreamingTranscriber` sets it from the streamed samples, `SpeechInput` publishes it on the partial, and `UtteranceTracker` passes it to `Responder.anticipate(heard, audio_end_ts)`. The commit passes the VAD stop time to `Responder.mind(turn, speech_end_ts)`, and a typed turn passes `None`. `responder.early_tolerance_ms` defaults to 120. `EarlyReply` holds `audio_end_ts` and `started_ts`; `early_reply.py` holds the `words` helper, and the adoption reads audio coverage. INFO lines record the start, the first text, the adoption, and the drop with its coverage and the speech end.
+
+**Alternatives considered:**
+1. A word-prefix comparison: the final pass words the same audio differently, and the comparison turns away replies that cover the speech.
+2. A looser word match: code judging language.
+
+**Reason:** Audio is what the two transcripts share; a reply covering the last audio sample answers the committed turn, and the tolerance absorbs the stop-edge delay.
+
+**Status:** decided by the orchestrator
+
+## D-096 One acknowledgement per act
+
+**Date:** 2026-11-13
+
+**Decision:** How many times System 1 acknowledges a tool call.
+
+**Chosen option:** The sentence before a tool call is the acknowledgement. `config/prompts/responder.md` states that the sentence is the acknowledgement, that System 1 speaks after a result which holds something new, and that the reply ends at a result which confirms what System 1 said it would do. The `## Remembering` passage states that the call's result confirms the saving and the reply ends there. Four tool results close with `You already said so; the reply ends here unless more was asked.`: `remember` (`Saved. ...`), `introduce` (`<label> is <name> from now on. ...`), `correct_speaker` (`Recorded: <speaker> spoke that turn. ...`) and `forget_person` (`<name> and their voice are forgotten. ...`). `start_task` states that the task runs in the background and its result arrives later. `mute` returns `Listening stops when this reply ends; the reply ends here.` Each of those replies carries one sentence before the call.
+
+**Alternatives considered:**
+1. A prompt prohibition on words like "Noted": a positive rule states when to speak after a result.
+2. Bare confirmation results: a bare confirmation invites a second acknowledgement.
+
+**Reason:** The words of one act reach the person once, and the sentence before the tool carries the acknowledgement.
+
+**Status:** decided by the orchestrator
+
+## D-097 A committed turn carries its words
+
+**Date:** 2026-11-13
+
+**Decision:** How a committed user turn keeps the words the room heard.
+
+**Chosen option:** `UtteranceTracker.decide` passes the last partial with the commit, and `CommitSequence.commit(mode, now, speech_end_ts, partial)` hands it to `voice` and `_written`. The final pass supplies the words. When the final transcript is empty and the last partial holds words, `_from_partial(partial)` stands in for it and the commit logs at WARNING `Final transcript empty; committing the last partial ({} words)`. `_from_partial` builds a `FinalTranscript` from the partial's text, raw text, words, tokens and corrections, with `t_start` at the first word and `t_end` at `partial.audio_end_ts`. When both carry an empty text, the commit logs at INFO `Nothing heard; no turn committed`, ends with the user turn unrecorded, and `voice` returns at the empty `finals` list before the reply is recorded. `WindowedPass` trims a trailing non-speech stretch that runs to the end of the audio to 0.25 s of that stretch before the pass (`_drop_trailing_silence` in `speech/windowed_pass.py`). On 2026-11-11 at 20:25:54 a turn committed on `hold_expired` carried an empty text; its 5.324 s clip holds about 3.5 s of speech and 1.8 s of held silence, the batch pass over the whole clip returns `''`, and the same 3.4 s of speech returns the sentence.
+
+**Alternatives considered:**
+1. Recording a turn with an empty text so the state machine moves on: the mind receives a turn with empty text.
+2. Running the final pass over the whole clip: the held silence at the end returns `''`.
+
+**Reason:** The partial holds the words the room heard, and each committed turn reaches the mind with the words of the speech it covers; the trim removes the held silence before the pass.
+
+**Status:** decided by the orchestrator
+
+## D-098 Typed in, typed out
+
+**Date:** 2026-11-13
+
+**Decision:** Where a reply is written and where it is spoken.
+
+**Chosen option:** `SpeechRouter.say` is the one show-or-speak switch. While `TypedMode.on` it hands the clauses to `TextSpeechOutput`, which publishes a `ClauseStarted` for each clause as it arrives, so the live area shows it, and when the reply ends or is stopped writes the reply as one transcript entry through its writer (`ui.write`); a spoken turn hands the clauses to Pocket TTS. `CommitSequence.text` sets `typed.on`, writes the user turn on the text channel, and records the assistant turn on the text channel with the words shown. `CommitSequence.voice` clears `typed.on` when a spoken turn commits. An injection keeps the mode of the moment: `Interjection` records its assistant turn on the text channel while `typed.on` is set, and its clauses follow the same switch. A `<|nothing|>` reply to a typed line ends with the transcript quiet.
+
+**Alternatives considered:**
+1. A second reply path for typed turns: one pipeline reaches the switch at the end.
+2. Showing the text and speaking it: the owner types in quiet places.
+
+**Reason:** One switch reads the mode of the moment, so the answer matches the keyboard or the voice that carried the turn.
+
+**Status:** decided by the orchestrator
+
+## D-099 The partial correction tail is 50 words
+
+**Date:** 2026-11-13
+
+**Decision:** How many of a partial's last words the lexicon corrects again on each partial.
+
+**Chosen option:** `audio.partial_tail_words` is 50, a stated default. The words before the tail
+keep the correction they received when they left it, and the settled prefix ends before any
+correction that spans the tail's first word. The value stands without a measurement under the
+owner's rule of 2026-11-13 (`docs/PLAN_R7_COMMON.md` 2.6b): the ten-minute real-time run that
+would measure it waits on the clock.
+
+**Alternatives considered:**
+1. 200 words, the plan's first default: four times the per-partial correction work on the loop.
+2. Correcting every word of every partial: the loop cost grows with the length of the speech
+   (`research/notes/r7_hearing_measure.md`, 14.13 ms at minute 10).
+
+**Reason:** Fifty words cover the span in which streaming Parakeet revises its words, and the
+correction stays a constant cost per partial.
+
+**Status:** decided by the orchestrator
+
+## D-100 A quick test suite
+
+**Date:** 2026-11-13
+
+**Decision:** How the test suite's run time comes down while every test keeps its meaning.
+
+**Chosen option:** The full suite took 71.49 s before the changes and 52.15 s after them on this machine, measured with `uv run pytest -q -p no:cacheprovider --durations=40` in `research/notes/r7_tests_speed.md`. Four levers moved the time. Every test keeps a fresh database copied from the session template, and the copies run with `PRAGMA synchronous = OFF` through `tests/db_template.py`. The system dictionary and the Parakeet vocabulary load once per process through `functools.cache` in `lexicon/word_sources.py`, and `OrdinaryWords` reads both sets from there. `VirtualClock.advance` yields with zero-length sleeps between woken sleepers and calls `settle()` once at the start and once at the end. The two TUI screenshot tests write their images under `tmp_path`. `pytest-xdist==3.8.0` is a pinned dev dependency; `addopts` keeps its marker expression and the suite runs serially, because a parallel run crossed 25 s in round 2.
+
+Round 2's parallel runs read 22.66 s with two plan C context-assembler failures, 23.70 s green, 23.49 s green, and 28.59 s green; the discovery run read 24.50 s with one write-location failure from the `policy` run directory. The context-assembler tests pass in the two later runs. The final serial run reads 54.38 s (`57.620 total`).
+
+**Alternatives considered:**
+1. One database shared by every test: test isolation changes, and one test's writes reach the next.
+2. `settle()` shortened to zero real waiting: 83 call sites in 10 test files await thread hops through it, and three turn-controller tests hang inside one `VirtualClock.advance` without the 1 ms wait.
+3. `-n auto` in `addopts`: two round-2 runs finish under 25 s and one crosses it, so the serial default stays.
+
+**Reason:** The measurements show where the time went and which lever moved it; the note holds the per-part database timings and both wall times.
+
+**Status:** decided by the orchestrator
+
+## D-101 A typed turn is marked as typed for the memory pass
+
+**Date:** 2026-11-13
+
+**Decision:** How the memory pass knows that a turn came from the keyboard.
+
+**Chosen option:** `TranscriptRenderer.render` opens a user turn of channel `text` with `(typed at the keyboard)` after its turn id, so the line reads `[Person: <owner>]: [<turn_id>] (typed at the keyboard) <text>`. `config/prompts/sleep_ingest.md` and `config/prompts/lessons_capture.md` state that a turn whose text opens with that mark is `{owner}` writing at the keyboard, weighed as his own words like anything he says aloud. The reply label keeps the owner's name, because `PersonLabels` maps reply labels back to ids by the label text.
+
+**Alternatives considered:**
+1. A changed label `[Person: <owner>, typed]`: the label is the key the person-label validation reads.
+2. Marking every text-channel turn, assistant turns included: an assistant turn is Jarvis's writing in every channel.
+
+**Reason:** A typed line carries the channel already; the renderer states it in the transcript the memory prompts read, and the model weighs it with its prompt.
+
+**Status:** decided by the orchestrator
+
+## D-102 Recall returns memories; the deliberate search passes the privacy gate
+
+**Date:** 2026-11-13
+
+**Decision:** What automatic recall returns, and which turns the deliberate search may return.
+
+**Chosen option:** `Retriever.recall` searches memories only: `_candidates` runs with `with_turns=False`. `recall_deep` searches memories and the turns of past conversations with `with_turns=True`, and every hit passes `_admitted`: a shared memory joins, and a private memory or a turn of a person other than the owner joins when that person is present with band `known` or named in `turn_text`. `recall_deep` takes `present: dict[str, IdentityBand] | None` and `turn_text: str` as keyword arguments with the strict defaults of nobody present and no names. `SearchHit` carries the speaker's `person_id`. The measurement in `research/notes/r7_privacy_measure.md` reads the last 200 user turns: 0 turns carry any injected id, 0 carry an injected turn id, and 0 carry injected turn ids alone.
+
+**Alternatives considered:**
+1. Raw turns in automatic recall beside memories: the gate checked memories and passed every turn.
+2. Holding the decision until the measurement showed use: the decision rests on who said the words, whatever the count.
+
+**Reason:** The memory pass quotes what matters into memories, so automatic recall reads memories; past talk stays reachable through the mind's deliberate search under the same privacy rule.
+
+**Status:** decided by the orchestrator
+
+## D-103 The log records events; words live at DEBUG
+
+**Date:** 2026-11-13
+
+**Decision:** What the log file records, and how private its files are.
+
+**Chosen option:** `logging.level` in `config/jarvis.yaml` sets the file's level, `INFO` in the shipped config: `INFO` holds events, decisions and errors; `DEBUG` adds the words Jarvis heard and spoke and the text its models wrote. The lines of step 2.3 keep their event at `INFO` with ids and counts, and a second line at `DEBUG` carries the words. The sink opens with `diagnose=False` and `enqueue=True`. `cli._log_to` creates the logs directory with mode `0o700` and each log file with `0o600` through its opener; `Database._connect` creates a new database file with `0o600`, and its `-wal` and `-shm` files follow that mode; `MemoryStore` and `cli.py` create the data directory with mode `0o700`; `ReloadStore` writes its temporary file with `0o600` and replaces the old file. Files that exist keep their modes.
+
+**Alternatives considered:**
+1. Level `DEBUG` as the shipped default: the log carried 14,398 traceback lines with transcript text in 32,890 lines.
+2. loguru's default `diagnose=True`: every traceback carries the local variable values.
+3. A process-wide `umask`: it changes the mode of every file of every library.
+
+**Reason:** The log records what happened; the words belong to a deliberate debugging level, and new files belong to the owner's account.
+
+**Status:** decided by the orchestrator
+
+## D-104 Downloads and dependencies are pinned
+
+**Date:** 2026-11-13
+
+**Decision:** Which model files and package versions Jarvis downloads and installs.
+
+**Chosen option:** `ModelFetcher` passes `revision=PARAKEET_REVISION` (`ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15`) and `revision=SMART_TURN_REVISION` (`f766f81d3cfdf7737ac64aad813d91bbfd56bf93`) to `snapshot_download`, and checks the CAM++ speaker download against `SPEAKER_SHA256` (`357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b`). `VisionModelFiles` checks each of its three downloads against its SHA-256 in `MODEL_SHA256` before the file replaces the old one. A digest mismatch deletes the part file and raises. The eight runtime dependencies in `pyproject.toml` carry `==` versions from `uv.lock`; `pytest-xdist` is the one added dev dependency.
+
+**Alternatives considered:**
+1. The repositories' latest revisions: a download changes under the code between runs.
+2. Version ranges: a sync installs a version the tests have yet to see.
+
+**Reason:** The downloaded weights and the installed packages are the ones measured and tested on this machine.
+
+**Status:** decided by the orchestrator
+
+## D-105 Unknown persons read as unnamed guests
+
+**Date:** 2026-11-13
+
+**Decision:** How every reader treats a turn whose person the store has dropped, and what the paths that remove a person delete.
+
+**Chosen option:** `GuestLetters` assigns `A` to `Z`, then `AA`, `AB` and on, in order of first appearance, and both `TranscriptRenderer` and `PersonLabels` use it, so an unknown id reads `[Guest A]` in the transcript and `Guest A` in a reply label, and the label maps back to that id. `LexiconCurator` reads an unknown speaker as `[Guest]`. The merge in `Enrolment._attach` moves the guest's turns to the named person through `TurnLog.reassign`. `Enrolment.forget` deletes the person's rows in `lexicon_aliases`, `lexicon_terms`, `lexicon_events` and `lexicon_revisions` through `LexiconStore.forget_person` and logs `Forgot person {} and {} lexicon rows`. A person's turns keep their ids and read as an unnamed guest; the person's memories stay stored, and the privacy gate admits a private memory only for a person whose names exist. The owner is never deleted. Pause audio clips and the prompt files under `data/run/` stay for plan D.
+
+**Alternatives considered:**
+1. Setting a removed person's turns to `person_id NULL`: NULL is the owner, so the person's words would read as the owner's.
+2. Deleting the person's turns: the conversation's record loses what was said.
+
+**Reason:** The two conversations that failed named temporary guest ids that were never stored; every reader now reads such a turn as an unnamed guest and carries on, and every removal path leaves the data in that shape.
+
+**Status:** decided by the orchestrator
+
+## D-106 Code keeps structure and passes language and text whole
+
+**Date:** 2026-11-13
+
+**Decision:** Which code sites that touch words stay, and which change.
+
+**Chosen option:** Table rows 20 to 24 of plan B's step 4 change: an appraisal stores its quote whole, a duel outcome stores its labels whole, the character pass accepts a trait text and an example as the model wrote them, and a gist rewrite that keeps each earlier sentence verbatim is accepted whatever it adds. Rows 1 to 19 and 26 to 32 stay: each one parses a structure the prompt asks for, reads a file format, compares characters for a fact, selects whole records, or applies a numeric policy. `memory/injection_scan.py` stays as the security guard against injected instructions from untrusted sources (D-057).
+
+**Alternatives considered:**
+1. Larger slices in place of the removed ones: a cut with another number.
+2. A sentence count on a gist rewrite: the earlier sentences staying verbatim is the structural rule, and the prompt guides how much to add.
+
+**Reason:** Models judge language and their text reaches memory whole; code moves text, records facts, routes events and measures time (D-090).
+
+**Status:** decided by the orchestrator
+
+## D-107 Three large classes split behind the same public surface
+
+**Date:** 2026-11-13
+
+**Decision:** How the three large pass classes are divided.
+
+**Chosen option:** `SleepAgent` (296 lines) composes `IngestPrompts`, `MemoryOpBuilder`, `ContestSelector`, `DecisionApplier` and `FaithfulnessCheck`. `CharacterPass` (267 lines) composes `CandidatePrompts`, `CandidateDecider`, `DecisionGate` and `TraitReviser`; `DUEL_FAMILIES` lives in `consistency_check.py`. `LexiconCurator` (175 lines) composes `HeardTurn`, `CurationState`, `AliasLifecycle`, `CurationQuery` and `CurationApplier`; `lexicon_curator._raw` stays as an alias of `HeardTurn.raw`. Each new class has one file in its package, a Google docstring stating its one responsibility, and a mirrored test file. The public class keeps its name, file, constructor signature and public methods, and the existing tests of that public surface stay as they are; `ContestedDraft` holds the candidate type both sleep classes read.
+
+**Alternatives considered:**
+1. Keeping each large file as one class: a reader meets several responsibilities in one file.
+2. Splitting the public surface with the internals: every caller changes with the split.
+
+**Reason:** Each file then holds one class with one responsibility, and behaviour stays as it was.
+
+**Status:** decided by the orchestrator
+
+## D-108 Schema 8 for open workers, places and intentions
+
+**Date:** 2026-11-13
+
+**Decision:** What schema 8 stores for plan C's open workers, and how an existing database reaches it.
+
+**Context:** Plan C's request on `research/BOARD.md:606` asks for a worker task record with the words that started the task, its brief, its folder and writable paths, its delivery, its session, its rounds, its evidence, its places and its held state, and for remembered places and intentions.
+
+**Chosen option:** Version 8 rebuilds `worker_tasks` with the twelve new columns and the kinds `code` and `write`, and adds the `places` and `intentions` tables with the index `intentions_open`. A version-1 to version-7 database migrates once, every row and rowid kept, after a snapshot of the database; the backups directory is created with mode 0o700 and each snapshot file with mode 0o600. `TaskStore` writes and reads the new columns, `held()` lists the held tasks oldest first, and `session(task_id)` returns the stored session id.
+
+**Consequences:** A database opened by schema-8 code refuses older code: `Migrator.run` raises when `user_version` is above `SCHEMA_VERSION`.
+
+**Status:** decided by the orchestrator
+
+## D-110 Count caps leave and the dollar guard keeps its measured size
+
+**Date:** 2026-11-13
+
+**Decision:** What limits a worker session carries, and the size of its dollar guard.
+
+**Context:** Models act with the Claude Code CLI defaults, and a count cap is a limit on a model's judgement. The one remaining guard on a worker's work is the dollar guard, sized at least ten times the measured normal cost. M4 read `data/jarvis.db` read-only and summed `sdk_runs.cost_usd` per `(effort, job_id)` for role `worker`.
+
+**Chosen option:** The per-session tool caps leave with their keys, callers and tests: `workers.tool_cap` (15/30/50), `heartbeat.tool_cap` (4), `ToolBudgetHook` and `sdk/tool_budget_hook.py`. `RepeatBreakerHook` stays as the loop guard: the third identical `(tool, input)` call is denied. `workers.max_budget_usd` stays as the runaway guard for one worker session, sized by rule R4 as `max(current value, 10 × p99)` rounded up to the whole dollar for each effort with at least five tasks; an effort with fewer tasks keeps the current value. The measured table:
+
+| effort | tasks | median | p90 | p99 | max | 10 × p99 | current | value under R4 |
+|---|---|---|---|---|---|---|---|---|
+| low | 10 | 0.1866 | 0.2335 | 0.2517 | 0.2537 | 2.5171 | 5.0 | 5.0 |
+| medium | 12 | 0.2519 | 0.3822 | 0.3920 | 0.3924 | 3.9197 | 10.0 | 10.0 |
+| high | 4 | 0.6884 | 1.4608 | 1.7523 | 1.7847 | 17.523 | 20.0 | 20.0 |
+
+`config/jarvis.yaml` holds low 5.0, medium 10.0 and high 20.0.
+
+**Consequences:** A worker's tool use runs on the CLI defaults. The repeated identical call and the dollar guard end a runaway run, and `research/notes/r7_hands_measure.md` holds the command and the numbers.
+
+**Status:** decided by the orchestrator
+
+## D-111 The worker policy travels in a settings file
+
+**Date:** 2026-11-13
+
+**Decision:** What bounds a session's reach, and how that boundary reaches the SDK session and the owner's `claude --resume`.
+
+**Context:** The audit of the security judgement (sections 3 and 4) names the worker boundaries; questions 2 and 4 on the board settle Jarvis's own data, and M1 measures the rule form. The boundary holds identically under the SDK and under the CLI.
+
+**Chosen option:** `WorkerPolicy` writes `<run_dir>/policy/<name>.settings.json` with mode 0o600. The JSON holds `permissions.deny` with a `Read(...)` and an `Edit(...)` rule per deny pattern, the rules `Bash(osascript:*)` and `Bash(shortcuts:*)`, and the sandbox key when the sandbox is on. Rules use the `//abs` form (`Read(//Users/x/.ssh/**)`, `Read(**/.env)`); M1 records that the form denies in the SDK and in `claude --resume`. The deny list carries the credential patterns `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile` and `~/.zprofile`, and Jarvis's own data `<data_dir>/jarvis.db*`, `<data_dir>/backups/**` and `<config_dir>/local.yaml`; the logs stay readable. A worker whose task `writes` lists the Jarvis repository or its data folder runs with the three data patterns left out of its deny list. `FolderPolicyHook` enforces the same list for every role. `setting_sources=["project"]` and a folder's `CLAUDE.md` load only in a trusted folder; the Jarvis repository is always trusted, and `workers.trusted_folders` adds folders. In auto mode `WebSearch` and `WebFetch` stay in a worker's `tools` and leave `allowed_tools`, so each web call reaches the classifier.
+
+**Consequences:** Every session, read-only or writing, carries the same credential closure. A write lands inside the task's write roots. Auto mode reviews each web call.
+
+**Status:** decided by the orchestrator
+
+## D-112 The sandbox default stays off for the owner's test
+
+**Date:** 2026-11-13
+
+**Decision:** Whether a writing worker's Bash commands run inside the SDK sandbox.
+
+**Context:** M2, the sandbox probe on three worker-like tasks, sits outside the mechanical runs of section 3b and waits for the owner's own test. The credential deny rules and the folder-policy hook carry the boundary in the meantime.
+
+**Chosen option:** The sandbox default is off. `worker_policy.py` holds `WORKER_SANDBOX: bool = False`, and a writing worker's settings file carries the credential rules, the folder hook and the folder root. When the value turns on, the settings file holds `"sandbox": {"enabled": true, "allowUnsandboxedCommands": false}` as a key of that file, and `ClientFactory` passes `settings=<path>` alone. The owner decides the value after his test.
+
+**Consequences:** A writing task runs its commands unsandboxed while the deny rules and hook bound its files. With the sandbox off, a writing worker's `Bash` commands are reviewed by auto mode's classifier; the folder-policy hook and the settings file bound the file tools. The owner's test sets the next value, and `worker_policy.py` carries the constant.
+
+**Status:** decided by the orchestrator
+
+## D-113 A session's environment merges over the shell's
+
+**Date:** 2026-11-13
+
+**Decision:** How a session's environment is composed, and what Jarvis puts into its own environment.
+
+**Context:** `claude_agent_sdk/_internal/transport/subprocess_cli.py:819-825` builds the child environment as the parent environment minus `CLAUDECODE`, plus `CLAUDE_CODE_ENTRYPOINT`, then `options.env`. `types.py` documents `env` as "Merged over the parent process's environment". `grep -rn "load_dotenv\|os.environ\[\|putenv\|environ.update" src` prints nothing.
+
+**Chosen option:** Options add to and override the parent environment; the parent's other variables stay in place. Jarvis loads no secret into its own environment, so every secret stays in the shell that launched it. The test `test_jarvis_writes_no_secret_into_its_environment` walks `src/jarvis/**/*.py` and asserts that no file contains `load_dotenv`, `os.environ[`, `os.putenv` or `environ.update(`.
+
+**Consequences:** A session inherits every variable the launching shell exported plus the options' own. A clean launching shell gives a clean session, and the source walk keeps the guarantee.
+
+**Status:** decided by the orchestrator
+
+## D-114 The folder is the root Jarvis reads anywhere in
+
+**Date:** 2026-11-13
+
+**Decision:** What `paths.wiki_dir` names, and the startup checks the folder carries.
+
+**Context:** The owner's aim is `~` as the folder Jarvis works in. The key `paths.wiki_dir` stays for existing installs, and the wiki layout logic moves inside the optional section list.
+
+**Chosen option:** `paths.wiki_dir` is the root folder Jarvis reads anywhere in. `paths.wiki_sections: list[str] = []` names the parts the heartbeat and gist passes read on their own; with an empty list those passes read no pages. `paths.folder_description: str = ""` says in words what the folder holds. `BodyFacts.home()` names the folder, adds the description when set and the sections when set, and states "I read anything in it myself, and my background tasks write in it where I am asked to." Preflight reports a missing folder as `folder <path> is missing`, and refuses every write location that is a symlink or carries a second hard link; the write-location registry of D-043 stays.
+
+**Consequences:** An install with the default empty sections reads files through gists and deliberate reads. Every session reads anywhere in the root within the deny list, and its writes land in the folders its task names.
+
+**Status:** decided by the orchestrator
+
+## D-115 System 1 holds the read tools
+
+**Date:** 2026-11-13
+
+**Decision:** Whether System 1 opens with `Read`, `Glob` and `Grep` over its folder.
+
+**Context:** Backlog item 14 asks System 1 to answer a simple question about a file itself. M5, the first-word timing with and without the read tools, sits outside the mechanical runs of section 3b.
+
+**Chosen option:** `responder.read_files: true` is the default. `ResponderSession` opens with `tools=["Read","Glob","Grep"]`, `read_roots=[paths.wiki_dir]`, the deny list and the shared read settings file. With `read_files: false` it opens with an empty tool list. The default stands under section 3b, and the M5 note records the two medians and percentiles when the measurement runs.
+
+**Consequences:** System 1 answers a simple file question with its own reads, bounded by `FolderPolicyHook`. The config key selects either tool set.
+
+**Status:** decided by the orchestrator
+
+## D-116 Schema 8 for the task brief, places and intentions
+
+**Date:** 2026-11-13
+
+**Decision:** What schema 8 stores for plan C's worker records, and how a database reaches the version.
+
+**Context:** The brief, delivery, session, round, evidence, places and held fields of a task cross the component boundary, and plan E stores remembered places and intentions.
+
+**Chosen option:** Version 8 rebuilds `worker_tasks` with the columns `said`, `done_when`, `cwd`, `writes`, `deliver`, `session_id`, `round`, `evidence`, `evidence_note`, `evidence_misses`, `places` and `held`, and the kinds `answer`, `research`, `code` and `write`. It adds the `places` and `intentions` tables and the index `intentions_open`. `Migrator` rebuilds the table through `_rebuild_worker_tasks`, keeps every row and rowid, and runs `PRAGMA foreign_key_check`. `TaskStore.upsert` writes the new columns, `_task` reads them, `held()` lists held tasks oldest first, and `session(task_id)` returns the stored session id.
+
+**Consequences:** A version-1 to version-7 database migrates once on open and keeps every task. D-108 records the same schema and the snapshot of the database taken before the migration.
+
+**Status:** decided by the orchestrator
+
+## D-117 The brief and the admission of a writing task
+
+**Date:** 2026-11-13
+
+**Decision:** What a task carries, which requests start a writing task, and which folders it may reach.
+
+**Context:** The owner says one thing and Jarvis starts the work; the worker reads the owner's words and the folders the task may change. A writing task starts from the owner's own request.
+
+**Chosen option:** `start_task` carries `said` (the owner's words verbatim), `question`, `done_when`, `kind` (`answer`, `research`, `code`, `write`), `effort`, `cwd`, `writes` and `deliver` (`now` or `on_ask`). `TaskAdmission.admit` accepts a `cwd` and every `writes` folder inside the root folder or a trusted folder, resolved through real paths; a folder outside raises the refusal line and the task starts nothing. A task with `writes` runs as a writing task when `claude.permissions` is `auto` and the turn is the owner's own: typed (`channel == "text"`) or every speaker run in the owner's voice with identity band `known`. Every other request runs read-only with the line "Writing tasks need the owner's own request; this one runs read-only." or "Writing tasks need claude.permissions auto; this one runs read-only." The worker's user prompt carries `[Intent]` lines for `said`, `question` and `done when`, then `[Context]` with the folder and the write scope; the system prompt appends the kind's check list. `WorkerAnswer` carries `evidence` and `places`.
+
+**Consequences:** The worker reads the owner's words word for word. A guest, an assumed voice and safe mode start read-only tasks, and the caller reads the reason line. Every writing folder lies inside the root or a trusted folder.
+
+**Status:** decided by the orchestrator
+
+## D-118 Worker sessions persist, close when idle and take messages
+
+**Date:** 2026-11-13
+
+**Decision:** How a worker session lives past its first answer, and how a message reaches it.
+
+**Context:** Orchestrator answer 3 on the board; round 6 measured that `query()` sent during a tool loop reaches the model at the next step boundary (D-086).
+
+**Chosen option:** A worker session persists: the worker role opens with session persistence, keeps its session open after the answer, and reopens with `resume=<session_id>` after an idle close or a reload. `workers.idle_close_s` (600) closes an open session with no query in flight after its last activity. `message_task` sends the message with `query()` on the live session and leaves a running query alone; a query sent during a tool loop lands at the next step boundary, and a query sent during text generation queues behind the running one. The reader reads until it has received one `ResultMessage` per query sent, counts sent against received, and delivers each result under its own key `<task_id>#<round>`. `cancel_task` keeps its interrupt. Every other role opens with `--no-session-persistence`.
+
+**Consequences:** A follow-up reaches a running or finished task and its reply arrives as a new result of the same task. The owner can resume the session from the CLI because the session lives on disk.
+
+**Status:** decided by the orchestrator
+
+## D-119 Every worker step is seen and a quiet worker reaches System 2
+
+**Date:** 2026-11-13
+
+**Decision:** How Jarvis sees what a worker does, and how a quiet worker reaches System 2.
+
+**Context:** Backlog item 22b asks for the steps of a running task. Code measures time; System 2 judges the work.
+
+**Chosen option:** Every `ToolCall` becomes a `StepLine` and is kept in memory and published as `WorkerStep` on the bus. The line forms are `Read <file_path>`, `Edit <file_path>`, `Write <file_path>`, `Bash <command>`, `Grep <pattern> in <path or .>`, `Glob <pattern>`, `WebFetch <url>`, `WebSearch <query>`, and `"<name> " + json.dumps(input, sort_keys=True)` for every other tool; the whole input is kept. `WorkerSupervisor` compares each running session's latest activity with the clock every `tick_s` (30 s); past `workers.quiet_s` (300) it publishes one `WorkerNotice(kind="quiet")` with the minutes and the last step line, and arms again when a new step arrives. It skips a session marked stepped-in, a session with a waiting question and a session with no query in flight. `TaskRouting` turns a quiet or question notice into a `[Task]` line and starts a System 2 pass; the `[Tasks]` tally adds `| last step <age> ago: <line>`.
+
+**Consequences:** System 2 reads what a worker is doing and hears when it stops advancing. One notice marks one quiet stretch.
+
+**Status:** decided by the orchestrator
+
+## D-120 A worker asks Jarvis and the answer arrives as its next message
+
+**Date:** 2026-11-13
+
+**Decision:** How a worker asks a question, and how the answer reaches it.
+
+**Context:** M3, the long-waiting MCP probe, sits outside the mechanical runs of section 3b, so the fallback of step 9 item 4 is the built path.
+
+**Chosen option:** Each worker session carries an in-process MCP server named `jarvis` with the tool `ask_jarvis`. `ask_jarvis` returns at once with a line that tells the worker to carry on with the work its question leaves open, to end its turn with a one-line status, and to expect the answer as its next message. The call marks the session busy, and `WorkerQuestions` publishes `WorkerNotice(kind="question")`. `WorkerQuestions.answer` calls `WorkerPool.message(task_id, answer)`, and the answer arrives as the worker's next message. System 2 answers from the conversation, memory and files with `answer_worker`, or passes a question only the owner can answer through `ask_owner` and System 1. The `MCP_TOOL_TIMEOUT` variable is absent.
+
+**Consequences:** A question reaches Jarvis and waits for an answer only as long as the worker takes to finish its turn. The answer enters the session as a follow-up message.
+
+**Status:** decided by the orchestrator
+
+## D-121 The evidence check holds worker quotes against their files
+
+**Date:** 2026-11-13
+
+**Decision:** How a worker's quoted lines are checked before anyone relies on the result.
+
+**Context:** A worker states numbers, dates and lines; the file holds the truth. Code reads files and compares text.
+
+**Chosen option:** `EvidenceCheck.check` reads each evidence path relative to the task's folder when the path is relative, normalises whitespace as `" ".join(text.split())`, and counts a quote found when its normalised text occurs in the normalised file. A URL counts as a web quote and stays unchecked. The call returns the note `<found> of <checked> quotes found in their files`, with `; <web> web quotes unchecked` when any, and one line per miss naming its path, its line and the quote; an unreadable file reads `<path>: unreadable (<error class name>)`. File reads run on a worker thread. The note and the misses ride on `WorkerTaskRecord`, `WorkerEvent`, the proposal line and System 2's routing.
+
+**Consequences:** Jarvis speaks a result beside the count of quotes found, and System 2 sees each miss. The check compares text and leaves judgement of meaning to the models.
+
+**Status:** decided by the orchestrator
+
+## D-122 Held results, round keys and the persisted delivered set
+
+**Date:** 2026-11-13
+
+**Decision:** When a result reaches the owner, and how a delivered result stays delivered.
+
+**Context:** The owner can ask for a result later, a follow-up result arrives like the first, and a restart keeps the delivered state.
+
+**Chosen option:** A done result with `deliver == "on_ask"` is held: the pool stores `held=True`, `turn_controller` proposes nothing, and System 1's context lists `<task_id> finished, held until <owner> asks: <question>`. `task_result` on a held record returns the result and calls `WorkerPool.release(task_id)`. `ProposalQueue.from_worker` sets `source_ref` to `<task_id>#<round>` when `round > 1` and to `task_id` for the first round, while `Injection.source_ref` stays `task_id`; `proposal_gate` admits each key once. `ProposalQueue.load(since)` loads `delivered_refs` for the last week from `proposal_store` at start, and a delivered result stays delivered across restarts. Intention and question proposals follow the worker rule, and `SHOWN_INJECTIONS` lists `task`, `heartbeat`, `intention` and `question`.
+
+**Consequences:** A held result waits for the owner's question and leaves the context when he reads it. Each round has its own delivery key, and the proposals table carries the delivered set.
+
+**Status:** decided by the orchestrator
+
+## D-123 Places: where things are, with one line each
+
+**Date:** 2026-11-13
+
+**Decision:** Jarvis remembers locations as places in a store of their own; the folder tree stays out of the database.
+
+**Context:** A worker's answer often names the folder that holds the thing asked for, and the owner asks about the same places again. `research/notes/audit_workers_folders.md` B9 records that no store held a location.
+
+**Chosen option:** The `places` table (path primary key, `what`, `vector`, `last_used_ts`, `uses`, `created_ts`, `stale_ts`) holds one row per path with one line on what is there. `PlaceBook` ranks every place by the cosine of its vector with the query's plus one when the query occurs in its path or line, returns the best five, stamps the places it finds on disk as used, and stamps a missing path as stale with `| missing on disk` on its line. Places arrive from three sources: the `remember_place` and `find_place` tools, the `places` list of every finished worker answer (`PlaceBook.follow`), and the first-start survey. A place is stored when its absolute path exists and lies inside the root folder or a trusted folder. The `[Context]` lines of the best places join a worker's brief through `ContextAssembler`'s `places` callable.
+
+**Consequences:** The owner asks "where are the grant drafts" and Jarvis answers with a stored place, its age and its use count, checking the disk each time. The tree itself is read by workers when a place is unknown.
+
+**Status:** decided by the orchestrator
+
+## D-124 The first start in a folder surveys it once
+
+**Date:** 2026-11-13
+
+**Decision:** With no place stored, Jarvis starts one read-only survey task at startup.
+
+**Context:** A folder the owner starts working in has no stored places, and the first question about it reaches a worker with no context on the folder.
+
+**Chosen option:** `PlaceBook.survey_if_empty(pool.submit)` submits one `TaskRequest` when `PlaceStore.count()` is zero: kind `research`, effort `low`, `started_by="reflection"`, `writes=[]`, with `SURVEY_QUESTION` asking for the top two levels and a project's obvious markers, and `SURVEY_DONE` asking for 15 to 30 places. Its places arrive through `follow()`; the rest of the answer is dropped. Later starts find the store populated and submit nothing.
+
+**Consequences:** One worker task per empty places table, read-only, at startup.
+
+**Status:** decided by the orchestrator
+
+## D-125 Intentions: what Jarvis holds to do later
+
+**Date:** 2026-11-13
+
+**Decision:** What the owner asks for later lives in an `intentions` table, fires at its clock time or on its cue, and survives restarts and reloads.
+
+**Context:** "Remind me at nine" and "tell me when we talk about the grant" had no home; `research/notes/r7_mind.md` 2.5 records it.
+
+**Chosen option:** `IntentionStore` holds `add`, `open`, `due` and `close`. `IntentionClock` reads the due clock intentions every 15 s, proposes each as one `intention` speech proposal whose line reads `a reminder you held is due: <text>`, and closes it as done once the delivery ledger holds its id (D-128); one whose `due_ts` lies before the clock's start adds `(it was due at <time>, while you were closed)`. Cue intentions reach System 2 as `[Tasks]: intention <id> waits for: <cue> | <text>` lines through the reflector's `lines` hook; System 2 judges the cue. System 1 holds and drops them with `hold_intention`, `list_intentions` and `drop_intention`, the time parsed by `TimeSense.parse`.
+
+**Consequences:** A reminder is spoken once, from its time on, and an intention missed while Jarvis was closed fires at the next start with its original time stated.
+
+**Status:** decided by the orchestrator
+
+## D-126 The owner steps into a worker's session
+
+**Date:** 2026-11-13
+
+**Decision:** A worker row in the work pane opens the worker's own Claude Code session in the terminal, and Jarvis resumes when the owner leaves.
+
+**Context:** The owner wants to talk to a worker directly. `research/notes/audit_workers_folders.md` A5 records the work pane as an unselectable page, and a probe settled Textual's suspend with this app's driver (`research/notes/r7_stepin_probe.md`, rule S1).
+
+**Chosen option:** `WorkerPicker` lists one option per worker task; Enter or a click calls `StepInRunner.open`, which releases the task's session, suspends the brain view, runs `claude --resume=<session_id>` in the worker's folder with `--permission-mode`, `--settings`, `--tools`, `--allowedTools`, `--strict-mcp-config`, `--add-dir` per write root and `--setting-sources project` for a trusted folder, with descriptor 2 on the view's terminal, and waits without a time limit. `CLAUDE_CONFIG_DIR` carries the session's config directory, `ENABLE_CLAUDEAI_MCP_SERVERS=false` holds, and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` holds for an untrusted folder. The session is reclaimed when the owner exits, on every path. The credential deny rules reach the child through `--settings`; the write roots through `--add-dir`; auto mode approves edits across the working folder, and the owner sits at the keyboard.
+
+**Consequences:** The owner's messages wake neither System 1 nor System 2; System 2 reads `the owner worked in <core>'s session` at its next pass, and the worker's next round reopens its session with `resume`.
+
+**Status:** decided by the orchestrator
+
+## D-127 The reload tool, and Jarvis's own files as an ordinary writing folder
+
+**Date:** 2026-11-13
+
+**Decision:** System 1 reloads Jarvis through the Ctrl+R path with a `reload` tool, and a worker edits Jarvis's own files the way it edits any folder.
+
+**Context:** The owner decided that editing Jarvis's internals carries no separate mechanism: a writing task whose `writes` lists the Jarvis repository or a folder under it writes there under the worker policy, `data/` included.
+
+**Chosen option:** `ReloadTrigger` races the keyboard's request with its own event; `ReloadWatch` receives `trigger.wait` and `trigger.clear`, and the `reload` tool sets the trigger and returns `Reloading once the room is quiet.`. The single reload path keeps its idle wait and its preflight import check. `WorkerPolicy` leaves `<data_dir>/jarvis.db*`, `<data_dir>/backups/**` and `<config_dir>/local.yaml` out of the deny list of a worker whose task writes in the Jarvis repository (plan C answer 4, test `test_a_task_writing_in_jarvis_may_read_its_data`). The worker policy and the `reload` tool are the whole mechanism.
+
+**Consequences:** A task that changed Jarvis's files ends, the owner asks for a reload, and the next process runs the new code.
+
+**Status:** decided by the owner
+
+## D-128 A reminder closes when it is delivered
+
+**Date:** 2026-11-13
+
+**Decision:** A clock reminder stays open until System 1 has spoken it, and one proposed but unheard is proposed again.
+
+**Context:** The owner's need is met when he hears the reminder; a proposal can expire unheard, and the in-memory queue empties on a reload or a quit.
+
+**Chosen option:** `IntentionClock` reads `ProposalStore.delivered_refs` each tick: a due intention whose id is delivered closes as `done`; one with a live proposal waits; every other one is proposed for 30 minutes, again after an unheard proposal expires, its line stating the original time. The gate refuses a delivered source ref, so the reminder is spoken once. `run` reads its clock as the run's start. `hold_intention` answers `<at> has passed; give a time still to come.` for a past time.
+
+**Consequences:** A reminder due while the owner is away is proposed every 30 minutes until it is spoken; one due while Jarvis is closed is proposed at the next start.
+
+**Status:** decided by the orchestrator
+
+## D-130 Speaker labels anchored on the voice gallery, with a band per person
+
+**Date:** 2026-11-13
+
+**Decision:** How a run of speech takes a person's label, and how each person's identity threshold is set.
+
+**Context:** On a recording that mixes a video, the owner and a synthetic voice, a single voice track pools the room's voices when labels follow tracks alone. The design anchors labels on the voice gallery and fits one band for each person's own voice.
+
+**Chosen option:** `VoiceGallery.known(vector)` scores a unit vector against every centroid and returns the best person, that score and the runner-up's score when the score reaches the person's `high()` and leads the runner-up by `bands.tie_margin`. `low(person_id)` and `high(person_id)` return the larger of the global `t_lo` or `t_hi` and the person's entry in `SpeakerBands.per_person`; `band(score, person_id)` reads `known`, `tentative` and `unknown` from those values. `IdentityPass.person_bands` fits an unshrunk equal-error threshold for every person holding at least `MIN_PERSON_EMBEDDINGS` (5) gallery embeddings, and `run` stores the map in the bands. `TrackAssigner.place` keeps a run shorter than `MIN_EVIDENCE_S` (1.5 s) off the tracks when its best track scores below `OPEN_COS` (0.25); `join` adds a gallery-recognised run to its person's track and opens one for a run of 1.5 s or more; `merge` skips a pair whose gallery scores differ by `MERGE_VETO` (0.20) or more; `assign` shifts each person's cosine by that person's threshold above the global `t_lo`. `SpeakerLabeller` labels every gallery-recognised run with its person at that person's band and places every other run on the tracks. Replayed on the 28 real runs of a three-voice recording, the rule labels 23 of 23 clear runs (55.8 of 55.8 s), and the synthetic set scores 0.976 correct seconds. Read guest by guest, as the design counts, the synthetic set gives 38 false splits and 68 missed changes, the design's numbers. Each person carries a band of their own.
+
+**Consequences:** A recognised run takes its person's label at any length, and each person's threshold follows their own voice. The replay totals and the per-run table stand in `research/notes/r7_speaker_replay.md`.
+
+**Status:** decided by the orchestrator
+
+## D-131 A speaker correction moves the stored turn
+
+**Date:** 2026-11-13
+
+**Decision:** What happens to a stored turn when someone in the conversation says a line was theirs.
+
+**Context:** The memory pass runs after the conversation, when the roster and the segment embeddings are gone; the correction found there reaches the turn's stored person.
+
+**Chosen option:** `config/prompts/sleep_ingest.md` asks the pass for `speaker_corrections`, each a `SpeakerFixDraft` holding the turn, the speaker as the transcript labels that person or by the name they give, and the words that make the correction. `PersonLabels.corrected` resolves each draft to a user turn and a stored person, keeps the first draft of a turn, logs each kept correction at INFO and each dropped one with its reason. The sleep pass calls `PassScope.correct_speakers`, which reaches `TurnLog.correct_persons` inside the pass's transaction: one `UPDATE turns SET person_id = :person_id WHERE turn_id = :turn_id AND speaker = 'user'` per turn, read back through `verify`. `SpeakerCorrector` receives the `TurnLog` and moves the stored turn as the `correct_speaker` tool records the correction. The `sleep_log` row of the pass records each moved turn in `attrs.speaker_corrections` as `turn_id`, `from_person_id` and `to_person_id`, in the same transaction, and the INFO line names both persons; the live tool's log line names both as well. A person a correction names by stored name becomes a label for the reply's items.
+
+**Consequences:** Recall, the transcript renderer and `recall_deep` attribute the line to the corrected person. A pass that fails after the correction rolls the turn back with the rest of the pass.
+
+**Status:** decided by the orchestrator
+
+## D-132 FSRS stability from spaced use
+
+**Date:** 2026-11-13
+
+**Decision:** How a memory's strength grows when the memory is used.
+
+**Context:** A strength that doubles on every recall reaches a cap after six recalls, and age alone then orders recall. FSRS models the spacing effect: a use after a long gap raises stability most, and a use soon after the previous one raises it little.
+
+**Chosen option:** The `memories.strength` column holds stability in days, the time over which retrievability falls to 0.9. `scoring.retrievability(elapsed_days, stability)` is `(1 + FACTOR * elapsed_days / stability) ** DECAY` with `DECAY = -0.1542` and `FACTOR = 0.9 ** (1 / DECAY) - 1`. `scoring.next_stability(stability, elapsed_days, guard_days)` is `S * (1 + e^W8 * (11 - D) * S^-W9 * (e^((1 - R) * W10) - 1))` with `W8 = 1.8722`, `W9 = 0.1666`, `W10 = 0.796`, `D = GOOD_DIFFICULTY = 6.4133 - e^(0.8334 * 2) + 1` (about 2.118) and `R` the retrievability at the use; elapsed days below zero count as zero, and the result stays at or below `stability_guard_days` (36500, FSRS's maximum interval). `MemoryRepository.use(uses)` folds the uses in time order, raises `access_count`, moves `last_accessed_ts` to the later use and grows strength with `next_stability` over the days since the previous use. A new memory starts at `initial_stability_days` (14.0). The retrieval score multiplies `(0.15 + 0.85 * retrievability)`.
+
+**Consequences:** A memory's stability grows most from a use after a long gap; a memory in the core counts no use while it sits there, and grows from recalls once it leaves; `strength` reads as days everywhere. The formula and its constants carry the source line of the FSRS defaults.
+
+**Status:** decided by the orchestrator
+
+## D-133 A use is an injection into an answered turn
+
+**Date:** 2026-11-13
+
+**Decision:** Which moments count as a use of a memory.
+
+**Context:** The assistant `TurnRecord` holds `injected_ids` when Jarvis spoke words, and the session prompt's core memories ride on every turn. Whether a reply drew on a memory is a judgement of language, which code leaves to the models.
+
+**Chosen option:** `UsePass` counts one use, at the turn's `created_ts`, of each injected memory that is active and holds no `core_rank`, for every assistant turn created after `kv[memory.uses_through_ts]`. The session prompt's core memories count none, and worker recall counts none because no spoken turn answers it. `TurnLog.answered_since(ts)` returns the assistant turns after the mark that carry injected ids, oldest first. The uses and the new mark, the newest turn's `created_ts`, commit in one `pass_scope`. On the first run, with no mark, the pass stores the current time and counts nothing. `PassScope.use` reaches `MemoryRepository.use`.
+
+**Consequences:** Strength grows from the turns Jarvis answered aloud that carried the memory, and a recall nobody heard leaves the memory as it was.
+
+**Status:** decided by the orchestrator
+
+## D-134 Tiers by retrievability, pins, and an archive below 0.5
+
+**Date:** 2026-11-13
+
+**Decision:** Which memories hold the core, and when a memory leaves the active set.
+
+**Context:** A core that admits facts by importance fills its token budget, and a fact or episode leaves the active set by supersession or an explicit archive decision alone. The owner asks Jarvis to keep a fact in mind at all times, and a note carrying `attrs.pinned` marks that request.
+
+**Chosen option:** `CorePass` ranks five groups in order: conduct rules, style rules, pinned memories, open threads and facts. A memory carrying `attrs.pinned` joins the pinned group and stays in the core whatever its retrievability. A fact without a pin joins when `scoring.retrievability((now - last_accessed_ts) / 86400, strength) >= core_min_retrievability` (0.9). `core_budget_tokens` (25000) remains the runaway guard on the core's size. `MarkerResolver` carries `pinned: True` into the `add`, `update` and unresolved `anticipation` ops of a pinned marker. `DailyPass` archives every active episode and fact without a pin and outside the core whose retrievability is below `archive_below_retrievability` (0.5); the archived memory stays reachable through `recall_deep`. Over a simulated year on the owner's recorded use, the rule holds 69 core facts in 11,619 characters at day 365 with no memory archived, against 532 core facts in 99,760 characters and 793 archived episodes for the doubling rule; at day 30 it holds 75 core facts in 12,670 characters, against 151 in 25,323. Retrievability falls to 0.5 at 90.35 stability lengths, so a new memory (14 days) that is never used archives after about 1,265 days, about 3.5 years. `MemoryIndex` keeps its lines, newest topic first, within `INDEX_GUARD_CHARS` (90,000 characters), ten times the 8,966 characters (179 lines) measured on the owner's store on 2026-11-13.
+
+**Consequences:** The core follows use and recency, a pinned fact stays for good, and the archive keeps every memory reachable. The simulated tables stand in `research/notes/r7_memory_strength_measure.md`.
+
+**Status:** decided by the orchestrator
+
+## D-135 Lessons nightly and weekly passes
+
+**Date:** 2026-11-13
+
+**Decision:** How Jarvis turns recurring observations into rules and keeps the rule set small over time.
+
+**Context:** The capture pass writes observations and promotes explicit candidates, and the rule set grows without a review. `research/notes/personality.md` B8.3 holds the design of the nightly and weekly passes, and D-024 sets Sonnet with single-item Opus escalation; this entry records the schedule and models of the two passes as built.
+
+**Chosen option:** `LessonsNightlyPass` groups the loose observations through `ObservationGroups` (same kind and polarity within `cluster_cosine` 0.80 and `cluster_window_days` 30, or one `error_class` within `error_class_window_days` 60), sends the groups and the principles awaiting their general wording to Sonnet medium with `config/prompts/lessons_nightly.md`, escalates each flagged item alone to Opus high, and checks every text through `SentenceCheck`. A same-rule group writes a candidate at confidence 0.5 with its evidence and counters; a principle takes its wording as an update and a `reword` revision; the writes and the promotion commit in one `pass_scope`. `PromotionPolicy` promotes an inferred candidate with at least `inferred_min_support` (3) supporting observations from `inferred_min_sessions` (2) sessions spanning `inferred_min_span_days` (3) days within `inferred_window_days` (60), at confidence 0.7, or 0.9 when an explicit observation supports it; a candidate without support for 60 days takes a `retire` stage change and an archive op. `LessonsWeeklyPass` sends the active rules with their evidence and code's flags (`violated recently`, `close to <id>`) to Sonnet medium with `config/prompts/lessons_weekly.md`, validates every decision's structure in code, checks every new text and example, and applies `reword`, `add_example`, `merge`, `split` and `retire` in one `pass_scope` that also stores the violation counts. A rule with explicit support changes only when the decision cites an explicit observation of its evidence. `RuleWriter` holds the `revise` and `promote` calls shared with the capture pass. The session caps are `lessons.nightly_budget_usd` (1.00), 11.9 times the nightly query's measured $0.08424, and `lessons.weekly_budget_usd` (2.50), 11.1 times the weekly query's measured $0.22434. A weekly reply gives each rule at most one applied decision: a later decision naming a decided rule is refused, and an escalated rule takes the escalation's answer alone. Every row the weekly writes carries `worded_version` equal to its `version`, so the nightly leaves it as it is until its next promotion. The nightly counts the observations of retired rules (an archived rule with a `retired_reason`) as covered.
+
+**Consequences:** Recurring observations become inferred candidates each night, promoted rules take their general wording, and the weekly review rewords, adds examples, merges, splits and retires rules from evidence. This entry holds the schedule and models of the two passes in place of the nightly and weekly schedule rows of `research/notes/personality.md` B8.3. The dry run on a copy of the store found 3 groups, wrote 1 candidate and 1 principle wording, applied 2 weekly decisions and cost $0.3844 (`research/notes/r7_lessons_dry_run.md`).
+
+**Status:** decided by the orchestrator
+
+## D-150 mlx-audio and three Qwen3-TTS checkpoints for the speech measurement
+
+**Date:** 2026-11-13
+
+**Decision:** The project adds `mlx-audio` as a dependency and holds three Qwen3-TTS Base checkpoints under `models/`, for the round 7 measurement of a more expressive speech engine.
+
+**Context:** The owner approved the install and the downloads on 2026-11-13. `research/notes/r7_fast_qwen3tts.md` gathers the variants and their cloning rule. Plan T measures memory, speed and the `stuart_bell` clone before any engine decision.
+
+**Chosen option:** `mlx-audio==0.6.5`, the newest PyPI release, added through `uv add`. The environment keeps every existing package version; the four additions are `mlx-audio`, `transformers`, `regex` and `miniaudio`. Three repository snapshots sit under `models/`, at the revisions below, downloaded with `huggingface_hub.snapshot_download(cache_dir="models")`:
+
+| Checkpoint | Repository | Revision |
+|---|---|---|
+| 1.7B Base 4-bit | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit` | `37e955a1deb861c088ae5f3a67043185f3d1a60c` |
+| 1.7B Base 8-bit | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | `e7dd0585652209fa0d7783659aad4e8a324de11c` |
+| 0.6B Base 8-bit | `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit` | `50f45ef0047cde7e84c2ef04326acb8ada2436a7` |
+
+Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numbers and the listening files are in `research/notes/r7_tts_measure.md` and `research/voice_samples/r7_qwen/`, and the engine decision follows the owner's listening.
+
+**Consequences:** `mlx-audio` and its three additions are installed in the project `.venv`. `models/` grows by 7.0 GB across the three snapshots (gitignored).
+
+**Status:** decided by the orchestrator
+
+## D-160 A second thought cuts in at the next spoken word
+
+**Date:** 2026-11-13
+
+**Decision:** A second thought that arrives while System 1's speech plays stops the speech at the next word, and System 1 corrects itself from there.
+
+**Context:** System 1 writes a reply faster than the voice speaks it, so the steer path that waits for a generation to finish leaves a second thought unheard until the whole answer has played. The owner asked for the break a person makes: "...at seven, no wait, at six."
+
+**Chosen option:** `reflection.cut_in` (true) turns the path on. `SpeechOutputPort.current_clause_progress` returns the playing clause's text and the fraction of it played; `SpeechOutput` reads it from the player's progress map, and `TextSpeechOutput` returns None because a written clause appears whole. `ReplyRunner.playing` reports speech at the speaker. `ReplyRunner.cut_at_word` reads the playing clause, takes each word as an equal share of the clause, computes the next word boundary, polls every `WORD_POLL_S` (0.01 s) up to `WORD_POLLS` (200, a 2 s runaway guard), and returns `speech_out.stop()`, whose `PlaybackCut` carries the clause and the fraction played. `PlaybackCut.heard_words` returns the words of the cut clause that played, rounded as the player rounds. `TurnController._cut_into` stops at the word, delivers the thought with a `[Context]` line from `speech_cut` that quotes the sentence and the heard words, steers the reply while it generates, and otherwise interjects and sets the last `[Said aloud]` line to what played through `Responder.heard_last`. A written reply reports its clause as whole and stops at once.
+
+**Consequences:** Speech stops mid-sentence, and the turn record and System 1's `[Said aloud]` line hold the words the owner heard. A stalled player ends the wait after 2 s and stops the audio.
+
+**Status:** decided by the orchestrator
+
+## D-161 Memory by voice
+
+**Date:** 2026-11-13
+
+**Decision:** System 1 answers "what do you know about me?", forgets, restores, corrects and unpins a memory on the owner's word, through tools over the memory stores.
+
+**Context:** Memory holds each person's facts, preferences and episodes behind the privacy gate. The owner asked to reach them by voice.
+
+**Chosen option:** `MemoryTools` is served to System 1 through the `extra` hook, beside `JarvisTools`. `recall_about` resolves "me" to the asking turn's person (the owner for a typed turn) and a name to the person whose `Person.name` or alias matches it casefolded, then reads `Retriever.about` and returns one line per memory, `<kind> <id>: <text>`. `forget` archives an active owner-editable memory with `attrs.forgotten = {"ts", "turn_id"}` and moves its `memory_vec` row to archived; the row stays in `memories`. `restore_memory` returns a forgotten row to active, clears the mark and sets `attrs.restored_ts`. `correct_memory` sends an `update` op as author `owner` with the corrected text and `attrs.correction = {"ts", "turn_id", "old_text"}`; the old version stays archived behind `supersedes_id`, and the successor keeps the pin. `unpin` writes `attrs.pinned` false. `Retriever.MEMORY_FILTER` leaves out every forgotten row on every path, `recall_deep` included, and `TURN_FILTER` leaves out the source turns of forgotten memories. Forget, restore, correct, unpin and off the record pass through `OwnerTurn.holds`: a typed turn, or a voice turn whose speaker runs are all the owner at band `known`. `recall_about` serves anyone behind the privacy gate: shared memories, and private ones whose subject is present at band `known`.
+
+**Consequences:** The owner reaches memory in his own words; a forgotten memory stays restorable, and a correction keeps its earlier version. A request in another voice leaves the store as it was.
+
+**Status:** decided by the orchestrator
+
+## D-162 Off the record is a span of the conversation
+
+**Date:** 2026-11-13
+
+**Decision:** Going off the record marks the turns of the current conversation, which stay out of memory, lessons and character, and the span ends at the owner's word or the conversation's end.
+
+**Context:** A conversation can hold material the owner wants out of every store, and a span that outlives the conversation would leave later conversations out of memory until it is switched back.
+
+**Chosen option:** `OffRecord` holds the state, starts on the record, publishes `OffRecordChanged(on)` and logs each change; `follow` subscribes to `ConversationEnded` and switches the state off there. `TurnRecorder` stamps every turn it writes with `off_record` from the state, and `turns.off_record` (default 0) stores it. `TurnLog.on_record(conversation_id)` returns the conversation's turns with `off_record = 0`; the sleep ingest, the lessons capture pass and the character appraisal pass read it, the turn signal detector returns no signal for a flagged turn, and a conversation wholly off the record is marked ingested or captured with no content written. `recall_deep` leaves out off-record turns. The status bar shows `OFF RECORD` while the state holds. System 1 keeps hearing the conversation.
+
+**Consequences:** The record resumes at each conversation's end, and the stored conversation keeps its turns as the record of what was said. Memory, lessons and character see the on-record turns alone.
+
+**Status:** decided by the orchestrator
+
+## D-163 `[Last time]` and `[Today]` open the first turn
+
+**Date:** 2026-11-13
+
+**Decision:** The first turn of a conversation carries `[Last time]` lines about the previous conversation and its open threads, and a `[Today]` line about the owner's talk since local midnight.
+
+**Context:** The owner picks threads up across days and wants Jarvis to know where the last conversation ended, what stayed open and what it read since.
+
+**Chosen option:** `DayLines.lines(conversation_id, now)` runs when the turn's earlier turns are empty. `[Last time]` states when the previous conversation ended with `TimeSense.moment`, appends its episode text whole and its `attrs.topics` once the episode exists, adds one line per open thread (`open: <text> (<when>)` for intentions, with `at <time> on <day>` for clock, `when <cue>` for cue, both joined, and `tonight` for a night question; one line per held task result), and lists the pages read since the conversation ended from the gists created after it, by title or path. `[Today]` sums the earlier conversations started since local midnight, rounds their minutes, states the owner's name, the minutes and the count, and appends the topics of their episodes in order, each once. Topics come from the episodes the sleep pass wrote. The lines enter `ContextAssembler.for_turn` after the time block.
+
+**Consequences:** System 1 opens a conversation with where the last one stands and how the day has gone. Every later turn carries neither line.
+
+**Status:** decided by the orchestrator
+
+## D-164 Provenance from the sources memory records
+
+**Date:** 2026-11-13
+
+**Decision:** "Why do you believe that?" is answered from what memory already records: each memory or past turn that `recall_deep` finds for a claim, with its source.
+
+**Context:** A claim comes from a conversation, a wiki page, a worker task or a heartbeat reading, and each store already records its origin. The measurement of the owner's store (`research/notes/r7_provenance_sources.md`) found 306 memory rows, 268 traceable and 38 untraceable.
+
+**Chosen option:** The measurement classified a row as traceable when a source turn, `attrs.turn_id`, `attrs.conversation_id`, `attrs.page`, `attrs.origin`, `attrs.source_note_ids` or `attrs.evidence_refs` resolves in a copy of the store. The 34 `sleep_log` rows carried the conversation in `run_id` alone, and the four daily rollups carried the day and their episode ids. `DailyPass` now writes `evidence_refs` with its episodes' ids, and `SleepAgent` carries `conversation_id` and `t_start` into the `sleep_log` `attrs`. `Provenance.trace` runs `recall_deep` for the claim with `TRACE_K` 10 and renders one line per item: `<kind> <id>: <text> | from <source>` for a memory, with the memory text whole, and `turn <id>: <text> | from a conversation on <day>, said by <name>` for a turn. The source is the first of: the page of a gist, with the question of a worker task that read it or `read on your own` for a heartbeat reading; the worker task of `attrs.origin` with its question and `sources`; the first source turn or `attrs.turn_id`, with the conversation's day and the speaker's name; the first episode named by `attrs.evidence_refs`, with its day; `attrs.conversation_id` with `attrs.t_start`; and finally `attrs.source`, or `unknown source`. The `trace` tool publishes `TraceShown(claim, lines)` and the work page shows the latest trace.
+
+**Consequences:** The trace reads the existing stores and adds no table. A memory with no resolvable source names the source its attrs record, and an empty result leaves System 1 to say the belief may come from general knowledge.
+
+**Status:** decided by the orchestrator
+
+## D-165 Night questions run as held read-only workers
+
+**Date:** 2026-11-13
+
+**Decision:** "Think about that overnight" stores a night question, and the quiet hours run one read-only Opus research worker for it whose result waits for the owner.
+
+**Context:** The owner wants a question worked on between conversations and its answer kept for the morning. Worker results already support `deliver="on_ask"` holding.
+
+**Chosen option:** `sleep_on` stores an `Intention` with `kind="night"`, `trigger="night"`, no due time and the asking turn's id; `IntentionStore.night` returns the open ones and `attach_task` closes one as done with the task that answers it. `IntentionStore.due` fires clock and both intentions, so a night question waits for the night. `NightRunner.pursue` is the daily maintenance job: it starts one worker per open night question through `WorkerPool.submit` with `kind="research"`, `effort="medium"`, `writes=[]`, `deliver="on_ask"`, `cwd=None`, the question inside `NIGHT_QUESTION` and `done_when=NIGHT_DONE`, links the question to the task, and queues the night. `NightRunner.run` is a service loop that takes each queued night, waits until every task has ended or quiet hours have ended, and has `BriefingWriter` write the briefing. The wait polls every `POLL_S` (30 s) for at most `MAX_POLLS` (2880, one day of polls). The daily tier starts the work and returns; the service loop carries the wait.
+
+**Consequences:** Night questions run beside the conversation and their results wait for the owner. The daily tier keeps its schedule, and a task that never ends leaves the loop after its poll guard.
+
+**Status:** decided by the orchestrator
+
+## D-166 The morning briefing is a record of facts written by code
+
+**Date:** 2026-11-13
+
+**Decision:** The briefing of a day is a record of the night's facts, written by code, that System 1 offers at the first conversation of the day and speaks in its own words.
+
+**Context:** The owner wants what Jarvis read and noticed overnight, the night questions' answers and what is due today, in a form the mind can offer at the moment that suits.
+
+**Chosen option:** `briefings` holds one row per local day (`day`, `text`, `created_ts`, `offered_ts`, `read_ts`); `BriefingStore.put` replaces a day's row. `BriefingWriter.write` builds the text in order: `Briefing for <day>.`; one `Read <page>: <summary>` line per heartbeat tick with outcome `finding` since the previous briefing's `created_ts` (or the previous day when none exists), with the summary whole; `N more pages read with nothing new.` for the quiet ticks; one `Thought over "<said>": <speech> (task <id>)` line per night task, with the failure or running state in place of the speech; and `Due today at <time>: <text>` for each clock intention due that day. A night with nothing after the first line reads `Briefing for <day>: a quiet night with nothing new.` `Night.ready` returns `the briefing for <day> is ready and unheard` for today's unread briefing once, stamping `offered_ts`; `DayLines` renders it as `[Briefing ready]`. The `briefing` tool returns the latest briefing and stamps `read_ts`. Code writes the facts; System 1 speaks them.
+
+**Consequences:** The briefing carries model text whole and costs no model pass of its own. A second write for the same day replaces the earlier text, and the first conversation of the day sees the offer once.
+
+**Status:** decided by the orchestrator
+
+## D-167 Waiting findings ride with the turn that reaches their topic
+
+**Date:** 2026-11-13
+
+**Decision:** A heartbeat finding below the speak-now bar, or a background thought that expires unvoiced, waits on a shelf with its topic embedding and rides with the turn whose words come close, or answers "anything on your mind?".
+
+**Context:** The heartbeat proposes a finding through the speak gate, and a background thought expires at conversation end. Both carry material worth saying at a later moment.
+
+**Chosen option:** `waiting_findings` stores `finding_id` (`W-`), `source` (`heartbeat` or `thought`), `source_ref`, the text whole, the vector as float32 bytes, `created_ts`, `expires_ts` and the surfaced mark. `FindingShelf.keep` embeds the text and sets the expiry from `character.decay_half_life_days.interest` (21 days). `Heartbeat` keeps a finding that is `worth_saying` and sits below `heartbeat.importance_to_speak`; `ThoughtQueue.expire` keeps an expired thought of level `background`. `FindingShelf.lines` reads the open findings, returns at once when the shelf is empty, otherwise embeds the turn's words once, keeps the findings whose cosine reaches `findings.min_cosine`, sorts them best first, keeps up to `RIDE_GUARD` (10, a runaway guard), marks them surfaced and returns `[BackgroundThought]` lines with the text whole. `waiting` returns every open finding and marks them surfaced; the `waiting_thoughts` tool serves them with their source and age. The measurement (`research/notes/r7_findings_threshold.md`) embedded 37 findings and the 249 stored user turns with words, giving 9,213 pairs: p50 0.5417, p90 0.6161, p95 0.6397 and p99 0.6815. With more than 10 findings and 100 turns, `findings.min_cosine = max(0.68, round(p99, 2))`, which the config sets at 0.68.
+
+**Consequences:** One finding in a hundred pairs or fewer rides, at the recall floor of 0.68 or above. A finding rides once and leaves the shelf, and an unridden finding expires after 21 days.
+
+**Status:** decided by the orchestrator
+
+## D-168 The muted path rolls at two minutes and stamps its batch from the retained audio
+
+**Date:** 2026-11-13
+
+**Decision:** A muted segment rolls over every `listen.muted_window_s` (120 s) into a fresh transcription that starts `wake_back_s` before the roll, and every batch pass is stamped from the oldest audio the ring retains.
+
+**Context:** One muted generation and its token list grow with the length of unbroken speech, and a segment longer than the 20 s ring stamped its batch tokens from the segment's start, which sits before the retained audio.
+
+**Chosen option:** `ListenConfig.muted_window_s` is required beside `wake_back_s` and `wake_window_s`, and a validator requires `wake_back_s` below both windows. `UtteranceBuffer.first_ts` returns the wall-clock time of the oldest retained sample. `MutedNameSearch._retained` slices the ring from the later of the segment's start and `first_ts`, and the pause path stamps its batch from that start. In `feed`, a segment that reaches the window rolls: `_roll` reads the retained audio and its open silences, resets the name gate, starts a new transcription generation `wake_back_s` before the roll under the same utterance id, queues one batch pass over the window's retained audio, feeds the ring from the new start, and clips the silence bookkeeping to it. The ring keeps `wake_window_s`; a wake in the overlap is heard once.
+
+**Consequences:** Twenty minutes of unbroken dictation runs as consecutive two-minute windows that overlap by `wake_back_s`, at the same cost per second as twenty seconds. Batch tokens carry the time of the audio they cover.
+
+**Status:** decided by the orchestrator
+
+## D-169 Schema version 9 carries the night, the findings and the off-the-record flag
+
+**Date:** 2026-11-13
+
+**Decision:** One migration adds everything plan F stores: `turns.off_record`, the night intentions, the briefings and the waiting findings.
+
+**Context:** The night questions need an intention kind and trigger of their own and the task that answers them; the briefing and the shelf need one table each; off the record needs a flag on the turn.
+
+**Chosen option:** Version 9 adds `turns.off_record INTEGER NOT NULL DEFAULT 0` with `ALTER TABLE`, rebuilds `intentions` with `kind IN ('say','check','night')`, `trigger IN ('clock','cue','both','night')` and `task_id TEXT`, copying every row with its rowid and recreating the `intentions_open` index, and creates `briefings` (`day` primary key, `text`, `created_ts`, `offered_ts`, `read_ts`) and `waiting_findings` (`finding_id`, `source`, `source_ref`, `text`, `vector`, `created_ts`, `expires_ts`, `surfaced_ts`, `surfaced_conversation_id`) with the index `waiting_findings_open` on `(surfaced_ts, expires_ts)`. The migrator checks every table's row count and `PRAGMA foreign_key_check` after the rebuild, as version 8 does. Version 10 adds `worker_tasks.model`.
+
+**Consequences:** Every existing intention keeps its fields and reads `task_id` empty; a migrated turn reads `off_record` 0. The night question, the briefing and the shelf each read and write their own table. The schema stands at version 10.
+
+**Status:** decided by the orchestrator
+
+## D-170 A task runs one round at a time, and a round ends when every query is taken up
+
+**Date:** 2026-11-13
+
+**Decision:** How a worker session divides its stream into rounds, and what ends a round.
+
+**Context:** A message can arrive while a round runs. M6 opened a session with `extra_args={"replay-user-messages": None}` and sent a second query during a tool loop. The CLI streams a string `UserMessage` carrying each query when it takes the query up. In the three mid-loop runs the second query was taken up inside the running turn, which ended with one `ResultMessage` holding both answers; in the three plain runs the second query opened its own turn, and one result followed its echo. Rule R6a fired.
+
+**Chosen option:** `SdkSession` reads a string `UserMessage` as `PromptEcho(text)`; a `UserMessage` whose content is a list holds tool results, and the reader passes it over. `WorkerSession.run(prompt, inbox)` runs one round, keeps the pool's `inbox` as the round's inbox and returns the round's final text, its final result and every result the round produced; a second `run` while a round runs raises `RuntimeError("A round is running")`. `flush` sends each waiting message as its own `[Jarvis]` query while the round is live, and `run` calls it once the round is live, so a message that arrives while the round waits for a slot, opens its session or builds its brief joins that round after its prompt. A message that arrives after the round's result is sent by `WorkerPool._execute`'s `finally` as the next round's prompt; a message after `cancelled` or `failed` is logged and dropped. The reader counts each `PromptEcho` as one query taken up and ends the round at the result where the count of queries taken equals the count sent, so a query the CLI folds into the running turn ends the round at that turn's one result and a query the CLI runs as its own turn ends the round at that turn's result. A result or text that arrives with no round open is logged as `Task <session> streamed <kind> after its round ended` and dropped. `WorkerPool` starts every round through one `_execute`.
+
+**Consequences:** A round carries every query the CLI took up inside it, and a folded query produces one result. The pool numbers each round from the stored record and starts the next round from that number.
+
+**Status:** decided by the orchestrator
+
+## D-171 Each task names its worker's model, and a relaunch resumes the task's session
+
+**Date:** 2026-11-13
+
+**Decision:** How a task chooses its worker's model, and how a relaunch starts the task again.
+
+**Context:** The start of a task suits a model to the task's stakes and difficulty. M7 opened a persisted session at `model="haiku"` and `effort="low"`, then resumed it with `resume=<session_id>`, `model="sonnet"` and `effort="medium"`: the resumed session answered with the word from the first session and `model_usage` carried the new model's key. Rule R7 fired.
+
+**Chosen option:** `claude.roles.worker` holds the default worker model. `start_task` carries `model` (`haiku`, `sonnet` or `opus`), and a task request that leaves it out runs the role's model; `worker_tasks.model` stores the model a task runs with (schema 10). `ClientFactory.options` takes `model`, and a worker session opens with the task's model. `relaunch_task` passes the new effort, model and note to `WorkerPool.relaunch`, which stops the round in flight, closes the session, keeps the record's work and starts the task again at the new effort and model with `RELAUNCH_PROMPT`; the resumed session keeps its history.
+
+**Consequences:** System 1 and System 2 fit the worker to the task, and a relaunch keeps the task's session, its brief and its work. The stored `model` carries a task through a reload and a restart.
+
+**Status:** decided by the orchestrator
+
+## D-172 A worker asks with `think`, and a round that waits on an answer stays running
+
+**Date:** 2026-11-13
+
+**Decision:** How a worker puts a question to Jarvis, and what a round that ends with a question open becomes.
+
+**Context:** A worker meets choices only Jarvis can settle, and its answer sometimes needs the owner's word. M3 measured that the in-process tool returns at once and the answer reaches the worker as its next message.
+
+**Chosen option:** Each worker session carries the in-process `jarvis` server with the tool `think`, whose schema holds `question` ("One clear question, with the options you see and the one you would take."). `think` records the question in `WorkerQuestions`, publishes `WorkerNotice(kind="question")` and returns `THINK_RESULT` at once, which tells the worker to finish the parts that stand without the answer and name the open question in `detail`. `WorkerQuestions` takes the pool's `message` port at construction. System 1 answers with `answer_task`, which calls `WorkerPool.answer`; the answer reaches the task through its message port and starts the next round. An answer to a task with `writes` comes from the owner's own turn, as a message to that task does (D-173). A round that ends with a question open stores the round's answer, stays `running`, keeps its core and reaches System 1 as a task waiting on an answer, and the answer's round ends the task. Every question reaches System 1, which holds the context and asks the owner when only he knows.
+
+**Consequences:** A question reaches System 1 as waiting on an answer, and the task keeps its core until the round that finishes it. A restored task runs as a running task, and the worker asks again when it needs to.
+
+**Status:** decided by the orchestrator
+
+## D-173 The owner steers a writing task
+
+**Date:** 2026-11-13
+
+**Decision:** Whose word changes a task that writes files.
+
+**Context:** A task with `writes` starts from the owner's own turn (D-117). A message or a relaunch changes what that task writes.
+
+**Chosen option:** `TaskTools.message_task` and `TaskTools.relaunch_task` read the task's record; a record with `writes` set asks `OwnerTurn.holds` for the requester's turn, and a turn that belongs to another speaker returns `Task <id> writes files, so changes to it come from <owner>'s own words; ask him.` and reaches nothing. The owner check follows the record's `writes`, a fact, on every message and relaunch. `start_task` keeps its admission check at `TaskAdmission`.
+
+**Consequences:** A writing task takes a message or a relaunch from the owner's own turn alone. A read-only task takes a message from any turn.
+
+**Status:** decided by the orchestrator
+
+## D-174 Grep excludes the credential patterns, and Glob lists names freely
+
+**Date:** 2026-11-13
+
+**Decision:** How a session carries the credential closure into `Grep`, and what `Glob` may list.
+
+**Context:** M1 showed that a deny rule closes `Read` and leaves `Grep` returning a denied visible file's lines. M8 measured a `PreToolUse` hook on `Grep` whose `updatedInput` adds `glob="!{**/.env,**/.env.*,.ssh/**}"`: the search returned `notes.txt` alone, with the `.env` and `.ssh/key` lines absent. Rule R8 fired.
+
+**Chosen option:** For a `Grep` call whose targets lie inside the roots, clear the credential check and carrying any `glob` of its own, `FolderPolicyHook` returns an allow decision with `updatedInput` whose glob is the exclusion alone or the model's glob followed by the exclusion: one exclusion part per deny pattern that can lie under the search directory, a `**/` pattern as it stands and a pattern with a fixed prefix as its path relative to the search directory, joined inside `!{...}` (a single part as `!<part>`). M9 measured that the CLI splits the string on whitespace into separate `--glob` flags, and ripgrep's last matching glob decides, so the exclusion closes every denied file whatever glob the model wrote and every search it writes still runs. A `Glob` or `Grep` whose search directory lies inside a denied directory (a pattern ending in `/**`, its fixed directory before the first `*`) is denied as `<dir> is a protected credential path`. `Glob` adds its search directory as a target and passes inside the roots; a `Glob` pattern with a `..` segment or a leading `~` segment is denied. `WorkerPolicy` gives the one trusted list through `trusted()`.
+
+**Consequences:** A `Grep` at `~` searches with the credential patterns excluded, and `Glob` lists names across the folder. `Read` stays closed to each credential path.
+
+**Status:** decided by the orchestrator
+
+## D-175 Held results and round numbers cross a restart
+
+**Date:** 2026-11-13
+
+**Decision:** How a held result and a task's round number survive a reload, and how a result stops being new.
+
+**Context:** A reload copies running tasks as `TaskRequest`, and a later round keys its result apart from an earlier round. A held result reads once and leaves the context.
+
+**Chosen option:** `TaskRequest` carries `round`, so `close_workers` copies a running task with its round, and a restored task keeps its round number. `TaskPort` gains `get` and `release`; `WorkerPool.get` reads a task's latest record from this run's ledger or from `TaskStore`, and `WorkerPool.release` stores `held=False` for a held record from either. `TaskTools.task_result` reads `get` and, for a held record of System 1, calls `release`; a held result shows once in the context through its held line, and `ContextAssembler._finished` passes held records over. A result's delivery key carries its round (`<task_id>#<round>`), and the proposals table's delivered set keeps a delivered result delivered across restarts (D-122).
+
+**Consequences:** A reload restarts a later round at its number. A held result reads once from the store, and a delivered result stays delivered after a restart.
+
+**Status:** decided by the orchestrator
+
+## D-176 Recall reads the live bands of the turn's speakers
+
+**Date:** 2026-11-13
+
+**Decision:** Which private memories a turn admits, and whose bands the recall reads.
+
+**Context:** The person speaking reaches their own memories. A typed turn belongs to the owner (D-117, D-161). The owner decided that a typed turn admits the owner's own private memories, and that band `assumed` admits a private memory beside `known`.
+
+**Chosen option:** `SpeakerRuns.bands` returns the identity band of each speaker of the latest built turn by person id, with a person's `known` run counting as `known` and the empty dict before a turn. `ContextAssembler` takes `present`, a callable returning those bands, and its `_bands(channel)` helper returns `{OWNER: "known"}` for a typed turn and `self._present()` for a spoken one, so a typed turn recalls as the owner at `known` whatever voice turn came before. `for_turn` and `_gists` use the turn's channel, and `for_task` reads the origin turn's channel, so a task started from a typed turn carries the same band. `Retriever` admits a private memory when its subject's band is `known` or `assumed`, when the turn's text names the subject, or, on a typed turn, when the subject is the owner. `recall_deep` passes each hit the same gate. A task started from the owner's words recalls with the bands of the turn that started it.
+
+**Consequences:** A private memory joins the turn of its subject at `known` or `assumed`, and the owner's private memories join a typed turn. A guest present at `assumed` leaves the owner's private memory out.
+
+**Status:** decided by the orchestrator
+
+## D-177 One `TaskTools` serves System 1 and System 2
+
+**Date:** 2026-11-13
+
+**Decision:** How the task tools reach each self, and where their admission, owner check and result lines live.
+
+**Context:** System 1 and System 2 each serve the task tools; one class carries the admission, the owner check and the result lines for both.
+
+**Chosen option:** `TaskTools(tasks, admission, owner, origin, started_by, owner_label, clock)` serves `start_task`, `task_result`, `message_task`, `cancel_task` and `relaunch_task`; `started_by == "quick"` adds `answer_task`. `origin` returns a `TaskOrigin` with the conversation, the origin turn and the requester's turn. `started_by` selects the lines each self reads. `JarvisTools` takes `task_tools` and keeps `task_status`; `ReflectionTools` takes `task_tools` and keeps `pass_thought`, `tasks`, `subscribe`, `recall_deep`, `origin` and `extra`. Each self builds its own `TaskTools`: `Brain` serves `started_by="quick"` with `origin` from the responder, and `Reflector` serves `started_by="reflection"` with `origin` from `ReflectionTools`. `answer_worker` and `ask_owner` leave with their handlers.
+
+**Consequences:** One admission, one owner check and one set of result lines serve both selves, and a change to the task tools lands in one class.
+
+**Status:** decided by the orchestrator
+
+## D-178 System 2 is the deep part of the brain
+
+**Date:** 2026-11-13
+
+**Decision:** What System 2 is for, and how it sees the system.
+
+**Context:** System 2 reads what System 1 heard, said and did, reasons in silence and passes thoughts. The owner's prompt passage names its role.
+
+**Chosen option:** System 2 is the deep part of Jarvis's brain: it reasons about abstract concepts and about every part of Jarvis it can see, today the quick self and the workers. It reads each message as one continuing conversation and holds the whole of it in mind. Everything it writes stays with it, and the room hears the quick self alone. It manages the workers: it reads a worker's question and System 1's answer, settles a waiting question with a thought that carries what settles it, sends a drifting worker one `message_task` that names the goal and the next step, fits a task's model and effort with `relaunch_task`, and cancels a worker beyond its reach. `config/prompts/reflect.md` opens with this role.
+
+**Consequences:** System 2 holds the system's whole picture and steers through System 1's own tools and its own thoughts.
+
+**Status:** decided by the orchestrator
+
+## D-179 The cut-in sends the steer first and stops at the word inside the reply's steer
+
+**Date:** 2026-11-13
+
+**Decision:** Where the cut-in sends its steer, where the word boundary lives, and how the reply records a cut it makes itself.
+
+**Context:** A second thought that arrives while System 1 writes and its speech plays reaches the reply through the reply's own steer. A correction the reply makes itself carries its own mark.
+
+**Chosen option:** `TurnController._cut_into` builds a `WordCut` through `ReplyRunner.word_cut()`, reads `point()` and, while `Responder.generating` holds, sends the injection to `ReplyRunner.steer(injection, word)` first; `SpokenReply._cut_at_word` waits for the boundary and stops the audio inside the reply's steer, so the steered answer speaks as the reply's next utterance and the thought resolves `voiced`. With no generation running, `ReplyRunner.cut_at_word(word)` stops at the boundary and the interjection carries the `[Context]` line that `speech_cut` renders from the clause and the heard words. `WordCut` holds the boundary logic: `point()` reads `SpeechOutputPort.current_clause_progress`, counts each word of the playing clause as an equal share, and returns the clause with its words up to the next boundary, or None between clauses; `wait()` polls every `WORD_POLL_S` up to `WORD_POLLS`, returning at the boundary, when the clause changes or ends, or at the guard. `ReplyRunner.cut_at_word` calls `SpokenReply.own_stop()` before the wait, and `SpokenReply.speak` appends a stopped result with `was_stopped` false when the reply cut it through a steer or an own stop, keeping its cut. `TurnRecorder.reply` reads that result as `was_interrupted` false with `interrupted_clause_text`, `interrupted_clause_index` and `interrupted_at_fraction` set.
+
+**Consequences:** An own cut reads as an answer Jarvis cut itself: the character pass takes its interruption signal from `was_interrupted`, and System 2 reads the turn the same way. A barge-in reads `was_interrupted` true.
+
+**Status:** decided by the orchestrator
+
+## D-180 Kept turns are one condition for every pass and for recall
+
+**Date:** 2026-11-13
+
+**Decision:** Which turns memory takes in, and where the condition for them lives.
+
+**Context:** A forgotten memory carries the turns it came from, and an off-record turn belongs outside every pass and every recall.
+
+**Chosen option:** `memory/kept_turns.py` `kept_turns(alias)` returns the one SQL condition on the turns table: a kept turn is spoken on the record and lies outside the source turns of every forgotten memory. `Retriever.TURN_FILTER` builds recall from it, and `TurnLog.on_record`, `since` and `answered_since` read through it; `TurnLog.withheld(turn_ids)` names the stored turns of a list that lie outside it. The `attrs.forgotten` mark on a memory reaches its `source_turn_ids`, so those turns leave every pass and `recall_deep`, and `restore` brings them back. An episode lists every turn of its conversation in `source_turn_ids`, so forgetting an episode hides that conversation and restoring it returns the turns. Live readers (the context assembler, the conversation clock, the heartbeat, time sense, the history view, `correct_speaker` and `ReflectionTools`) read the whole conversation. `Retriever.about` admits a private memory whose subject is present at band `known` or `assumed`.
+
+**Consequences:** One condition governs every pass and recall, and a change to what memory takes in lands in `kept_turns`.
+
+**Status:** decided by the orchestrator
+
+## D-181 Off the record covers the asking turn, `remember` and the waiting shelf
+
+**Date:** 2026-11-13
+
+**Decision:** What the off-the-record span covers: the turn that asks for it, the `remember` tool and the waiting shelf.
+
+**Context:** The turn that says "off the record" is heard before the state switches, and `remember` and a background thought can write during the span.
+
+**Chosen option:** When `OffRecord.switch` turns the span on, `MemoryTools._off_record` calls `TurnLog.set_off_record(turn_id)` on the asking turn, so that turn leaves every pass and recall with the rest of the span. `JarvisTools._remember` returns at its start while `off_record()` holds, with a line that tells System 1 the conversation is off the record and asks it to say so in a few words; `Brain` passes `off_record` from `OffRecord.on`, and `JarvisApp` wires it. `FindingShelf.keep` takes the turn id of a background thought and, when that turn is withheld, logs `Finding from {} stays off the shelf: its turn is off the record` and stores nothing. `config/prompts/responder.md` gives System 1 the same rule.
+
+**Consequences:** The words that ask for the span stay outside memory, and the span reaches the `remember` tool and the waiting shelf.
+
+**Status:** decided by the orchestrator
+
+## D-182 System 2 reads the cut line on the repair's exchange
+
+**Date:** 2026-11-13
+
+**Decision:** What System 2 reads about a cut that follows System 1's generation.
+
+**Context:** `ExchangeRecorded` publishes when System 1's generation ends, before its speech plays out; a cut after that point reaches System 2 through the repair's exchange.
+
+**Chosen option:** In `Responder.inject`, a `second_thought` injection gives the exchange the injection's lines outside `OWN_LINES`: the `[Context]` cut line passes and the `[Second thought]` line stays with System 1. System 2 reads the repair's exchange with the sentence, the words heard and the statement that the rest of that answer went unheard. On the steer path the exchange already waits for `Responder.heard` and carries the heard text.
+
+**Consequences:** System 2 reads the words the room heard after a cut that follows the generation.
+
+**Status:** decided by the orchestrator
+
+## D-183 A failed on-ask task waits, and a night failure reaches the briefing
+
+**Date:** 2026-11-13
+
+**Decision:** Where a failed task waits, and where its failure reaches the owner.
+
+**Context:** A night question runs as a worker that delivers `on_ask`, and its failure carries the same delivery as a finished result.
+
+**Chosen option:** `TurnController._handle` holds every `WorkerEvent` with `deliver == "on_ask"`, whether the task finished or failed: a result or a failure the owner asked to hear later stays with the pool until he asks. `BriefingWriter` writes `Thought over "...": it failed: ...` for a failed night question, so the failure reaches the morning briefing.
+
+**Consequences:** A night failure stays silent at night and reaches the owner in the briefing.
+
+**Status:** decided by the orchestrator
+
+## D-184 `recall_about` admits a present subject at band `known` or `assumed`
+
+**Date:** 2026-11-13
+
+**Decision:** The bands at which `recall_about` serves a private memory.
+
+**Context:** `recall_about` answers "what do you know about me?" through `Retriever.about`, and the owner decided that band `assumed` admits a private memory beside `known` (D-176).
+
+**Chosen option:** `Retriever.about` admits a shared memory, and a private memory whose subject is present at band `known` or `assumed`. `recall_about` serves the result lines of the asking turn's person.
+
+**Consequences:** A subject present at `assumed` reads their private memories through `recall_about`, and a `tentative` or `unknown` band leaves them out.
+
+**Status:** decided by the orchestrator

@@ -23,7 +23,7 @@ class SegmentSplitter:
     neighbour. Each run is embedded whole; a shorter segment is one run.
     """
 
-    def __init__(self, embedder: SpeakerEmbedderPort, config: PeopleConfig):
+    def __init__(self, embedder: SpeakerEmbedderPort, config: PeopleConfig) -> None:
         self._embedder = embedder
         self._config = config
 

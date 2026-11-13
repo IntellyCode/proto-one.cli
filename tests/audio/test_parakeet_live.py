@@ -19,20 +19,28 @@ def test_transcribes_the_test_wav():
     model_dir = Path(snapshot_download("mlx-community/parakeet-tdt-0.6b-v3"))
     transcriber = StreamingTranscriber(model_dir, 0.5, (256, 256))
     partials: queue.Queue = queue.Queue()
-    transcriber.start(lambda text, words, tokens: partials.put((time.perf_counter(), text)))
+    transcriber.start(
+        lambda text, words, tokens, audio_end_ts: partials.put((time.perf_counter(), text))
+    )
     try:
         transcriber.begin("U-live", 1000.0)
-        n_chunks = len(audio) // (SAMPLE_RATE // 2)
         started = time.perf_counter()
         transcriber.feed(audio)
-        received = [partials.get(timeout=30.0) for _ in range(n_chunks)]
+        received = []
+        while True:
+            try:
+                received.append(partials.get(timeout=5.0))
+            except queue.Empty:
+                if transcriber._jobs.qsize() == 0:
+                    break
+                raise
         streamed_s = received[-1][0] - started
         started = time.perf_counter()
         final = transcriber.finish(audio).result(timeout=30.0)
         final_s = time.perf_counter() - started
     finally:
         transcriber.stop()
-    print(f"audio {len(audio) / SAMPLE_RATE:.2f} s, {n_chunks} partials in {streamed_s:.2f} s")
+    print(f"audio {len(audio) / SAMPLE_RATE:.2f} s, {len(received)} partials in {streamed_s:.2f} s")
     print(f"last partial: {received[-1][1]!r}")
     print(f"final in {final_s:.3f} s: {final.text!r}")
     print(f"words: {[(w.text, round(w.start_ts - 1000.0, 2)) for w in final.words]}")

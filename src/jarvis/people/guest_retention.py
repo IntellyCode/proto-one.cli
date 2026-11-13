@@ -15,7 +15,7 @@ class GuestRetention:
     profile.
     """
 
-    def __init__(self, persons: PersonStore, gallery: VoiceGallery, config: PeopleConfig):
+    def __init__(self, persons: PersonStore, gallery: VoiceGallery, config: PeopleConfig) -> None:
         self._persons = persons
         self._gallery = gallery
         self._horizon_s = config.guest_retention_days * DAY_S

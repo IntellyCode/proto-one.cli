@@ -58,7 +58,7 @@ async def test_one_sonnet_wiki_read_stays_confined(tmp_path):
         system_prompt=prompt,
         cwd=wiki,
         tools=["Read", "Glob", "Grep"],
-        confine=[wiki],
+        read_roots=[wiki],
     )
     reads = []
     async with ClaudeSDKClient(options) as client:

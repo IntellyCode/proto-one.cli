@@ -23,12 +23,12 @@ from jarvis.contracts import (
     UserTextSubmitted,
     WorkerEvent,
 )
+from jarvis.ui.status_line import HOLDING_STATES
 from jarvis.ui.transcript_printer import TranscriptPrinter
 
 PROMPT = "> "
 REFRESH_S = 0.5
 HOLDING_CUE = " …holding"
-LISTENING_STATES = frozenset({"user_paused", "user_thinking"})
 STYLE = Style.from_dict(
     {
         "partial": "ansibrightblack italic",
@@ -58,7 +58,7 @@ class LineUI:
         config: UiConfig,
         status: Callable[[], str],
         turn: Callable[[], TurnView],
-    ):
+    ) -> None:
         self._bus = bus
         self._config = config
         self._status = status
@@ -67,16 +67,16 @@ class LineUI:
         self._partials: dict[str, PartialTranscript] = {}
         self._closed: set[str] = set()
 
-    def write(self, text: str):
+    def write(self, text: str) -> None:
         """Prints one clause of Jarvis's speech."""
         print(self._printer.spoken(text))
 
-    def show_history(self, records: list[TurnRecord]):
+    def show_history(self, records: list[TurnRecord]) -> None:
         """Prints the earlier turns of the conversation, oldest first."""
         for record in records:
             print(f"{self._printer.speaker(record)}: {record.text}")
 
-    async def run(self):
+    async def run(self) -> None:
         """Reads lines until Ctrl-D or Ctrl-C, printing the transcript meanwhile."""
         session: PromptSession[str] = PromptSession(
             bottom_toolbar=self._status if self._config.status_line else None,
@@ -106,7 +106,7 @@ class LineUI:
     def _message(self) -> FormattedText:
         if not self._partials:
             return FormattedText([("", PROMPT)])
-        cue = HOLDING_CUE if self._turn().state in LISTENING_STATES else ""
+        cue = HOLDING_CUE if self._turn().state in HOLDING_STATES else ""
         width = get_app().output.get_size().columns - len(cue)
         segments: list[tuple[str, str]] = []
         for partial in self._partials.values():
@@ -117,7 +117,7 @@ class LineUI:
         fragments = [(style or "class:partial", text) for style, text in line]
         return FormattedText([*fragments, ("class:listening", cue), ("", "\n" + PROMPT)])
 
-    def _print_final(self, record: TurnRecord):
+    def _print_final(self, record: TurnRecord) -> None:
         fragments: list[tuple[str, str]] = [
             ("", "You: "),
             *self._printer.segments(record.text, record.corrections),
@@ -127,7 +127,7 @@ class LineUI:
         else:
             print("".join(text for _, text in fragments))
 
-    async def _print(self, subscription: Subscription, session: PromptSession[str]):
+    async def _print(self, subscription: Subscription, session: PromptSession[str]) -> None:
         async for event in subscription:
             match event:
                 case PartialTranscript(utterance_id=utterance_id) if (

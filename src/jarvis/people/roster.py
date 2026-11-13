@@ -12,7 +12,7 @@ class Roster:
     latest segment changed speaker.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._present: dict[str, Person] = {}
         self._labels: dict[str, list[SpeakerLabel]] = {}
         self._vectors: dict[str, np.ndarray] = {}
@@ -38,7 +38,7 @@ class Roster:
 
     def record(
         self, utterance_id: str, label: SpeakerLabel, person: Person, vector: np.ndarray | None
-    ):
+    ) -> None:
         """Records `label`, spoken by `person`, as the latest segment of `utterance_id`.
 
         `vector` is the segment's unit speaker embedding, None without an embedder.
@@ -54,16 +54,38 @@ class Roster:
         else:
             self.change = None
 
-    def update(self, person: Person):
+    def update(self, person: Person) -> None:
         """Replaces the present person with the id of `person` by `person`."""
         if person.person_id in self._present:
             self._present[person.person_id] = person
 
-    def restore(self, people: list[Person]):
-        """Sets the people present to `people`, in order of first speech."""
-        self._present = {person.person_id: person for person in people}
+    def state(
+        self,
+    ) -> tuple[dict[str, list[SpeakerLabel]], dict[str, list[float]], SpeakerLabel | None]:
+        """Returns the utterance labels, the segment vectors and the latest label."""
+        return (
+            {utterance_id: list(items) for utterance_id, items in self._labels.items()},
+            {segment_id: vector.tolist() for segment_id, vector in self._vectors.items()},
+            self.last,
+        )
 
-    def clear(self):
+    def restore(
+        self,
+        people: list[Person],
+        labels: dict[str, list[SpeakerLabel]],
+        vectors: dict[str, list[float]],
+        last: SpeakerLabel | None,
+    ) -> None:
+        """Sets the people present, the utterance labels, the vectors and the latest label."""
+        self._present = {person.person_id: person for person in people}
+        self._labels = {utterance_id: list(items) for utterance_id, items in labels.items()}
+        self._vectors = {
+            segment_id: np.asarray(vector, dtype=np.float32)
+            for segment_id, vector in vectors.items()
+        }
+        self.last = last
+
+    def clear(self) -> None:
         """Forgets the conversation."""
         self._present = {}
         self._labels = {}

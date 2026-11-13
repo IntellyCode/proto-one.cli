@@ -4,7 +4,7 @@ class LostWriteError(RuntimeError):
     `table` names the table and `ids` the keys of the rows that differ.
     """
 
-    def __init__(self, table: str, ids: list[str]):
+    def __init__(self, table: str, ids: list[str]) -> None:
         super().__init__(f"writes to {table} lost on read-back before commit: {', '.join(ids)}")
         self.table = table
         self.ids = ids

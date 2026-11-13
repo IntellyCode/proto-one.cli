@@ -17,6 +17,16 @@ async def test_last_read_uningested_and_mark_ingested(database: Database):
     assert await log.uningested() == []
 
 
+async def test_since_returns_ticks_after(database: Database):
+    log = HeartbeatLog(database)
+    early = HEARTBEAT_RECORD.model_copy(update={"tick_id": "H-1", "ts": 1_000.0})
+    late = HEARTBEAT_RECORD.model_copy(update={"tick_id": "H-2", "ts": 2_000.0})
+    await log.append(early)
+    await log.append(late)
+    assert [record.tick_id for record in await log.since(1_500.0)] == ["H-2"]
+    assert [record.tick_id for record in await log.since(1_000.0)] == ["H-1", "H-2"]
+
+
 async def test_pending_gists_and_mark_gists_ingested(database: Database):
     log = HeartbeatLog(database)
     done = HEARTBEAT_RECORD_V2.model_copy(update={"tick_id": "H-2", "ts": HEARTBEAT_RECORD.ts + 1})

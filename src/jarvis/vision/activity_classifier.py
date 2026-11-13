@@ -56,7 +56,7 @@ class ActivityClassifier:
     Confidence grows from 0.5 when a label appears to 1.0 once it has held for 3 s.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._samples: deque[tuple[float, np.ndarray | None]] = deque()
         self._last_seen_ts: float | None = None
         self._label: Activity = "absent"

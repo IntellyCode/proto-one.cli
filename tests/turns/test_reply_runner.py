@@ -1,5 +1,7 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 
+from jarvis.contracts import Injection
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import (
@@ -11,11 +13,13 @@ from tests.turns.fakes import (
 )
 
 
-def rig() -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder]:
+def rig(
+    sleep: Callable[[float], Awaitable[None]] | None = None,
+) -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder]:
     time = VirtualClock()
     machine = TurnStateMachine(RecordingBus(), time.now(), lambda: None)
     speech_out, responder = FakeSpeechOutput(time), FakeResponder(time, "Ok.")
-    runner = ReplyRunner(machine, speech_out, responder, time.now)
+    runner = ReplyRunner(machine, speech_out, responder, time.now, sleep or asyncio.sleep)
     return runner, machine, speech_out, responder
 
 
@@ -106,3 +110,28 @@ async def test_cut_returns_when_the_responder_raises():
     assert speech_out.stops == 1
     assert runner._task is None
     assert machine.state == "answer_speaking"
+
+
+async def test_cut_at_word_returns_none_when_nothing_plays():
+    runner, _, speech_out, _ = rig()
+    assert await runner.cut_at_word(runner.word_cut()) is None
+    assert speech_out.stops == 0
+
+
+async def test_steer_hands_the_word_cut_to_the_reply():
+    runner, _, _, responder = rig()
+    responder.generating = True
+    seen: list[object] = []
+
+    class FakeReply:
+        async def steer(self, steering, thought_id, word=None):
+            taken = await steering
+            seen.append(word)
+            return taken
+
+    reply = FakeReply()
+    runner._reply = reply
+    word = runner.word_cut()
+    injection = Injection(kind="second_thought", lines=["[Second thought]"], source_ref="R-1")
+    assert await runner.steer(injection, word) is True
+    assert seen == [word]

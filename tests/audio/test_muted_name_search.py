@@ -44,6 +44,7 @@ class FakeGate:
 
     def __init__(self):
         self.sources: list[str] = []
+        self.resets = 0
 
     def match(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Returns a hit at the first token for `NAME`, otherwise None."""
@@ -58,6 +59,14 @@ class FakeGate:
             keep_start_ts=T0 - 0.3,
             confidence=1.0,
         )
+
+    def match_new(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
+        """Matches the whole list, as the growing partial of a test segment."""
+        return self.match(tokens, source)
+
+    def reset(self):
+        """Counts a new muted segment."""
+        self.resets += 1
 
 
 class FakeTranscriber:
@@ -81,22 +90,45 @@ class FakeTranscriber:
         """Counts the call."""
         self.flushed += 1
 
-    def batch(self, audio: np.ndarray, start_ts: float) -> Future[list[Token]]:
+    def batch(
+        self,
+        audio: np.ndarray,
+        start_ts: float,
+        silences: tuple[tuple[float, float], ...] = (),
+    ) -> Future[list[Token]]:
         """Records the pass and returns its pending future."""
         future: Future[list[Token]] = Future()
         self.batches.append((audio, start_ts, future))
         return future
 
 
+class LengthTranscriber(FakeTranscriber):
+    """`FakeTranscriber` that records the sample count fed per generation."""
+
+    def __init__(self):
+        super().__init__()
+        self.lengths: list[list[int]] = []
+
+    def begin(self, utterance_id: str, start_ts: float):
+        """Records the generation start and opens a length list for it."""
+        super().begin(utterance_id, start_ts)
+        self.lengths.append([])
+
+    def feed(self, audio: np.ndarray):
+        """Records the sample count."""
+        self.lengths[-1].append(len(audio))
+
+
 class Run:
     """A `MutedNameSearch` fed block by block from a clock starting at `T0`."""
 
-    def __init__(self):
+    def __init__(self, transcriber: FakeTranscriber | None = None):
         config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+        self.listen = config.listen
         self.preroll_s = config.listen.preroll_s
         self.bus = FakeBus()
         self.gate = FakeGate()
-        self.transcriber = FakeTranscriber()
+        self.transcriber = FakeTranscriber() if transcriber is None else transcriber
         self.search = MutedNameSearch(
             config.audio,
             config.listen,
@@ -182,6 +214,17 @@ def test_a_closed_segment_queues_one_batch_pass_on_its_whole_audio(run):
     assert len(audio) >= round((0.5 + 0.5 + run.preroll_s) * SAMPLE_RATE)
 
 
+def test_a_long_segment_batch_starts_at_its_oldest_retained_sample(run):
+    run.play(SILENCE, 1.5)
+    run.play(SPEECH, 30)
+    run.play(SILENCE, 32 * BLOCK_S)
+    ((audio, start_ts, _),) = run.transcriber.batches
+    assert start_ts > run.transcriber.began[0][1]
+    assert start_ts == run.search._buffer.first_ts
+    close_end = T0 + run.index * BLOCK_S
+    assert len(audio) / SAMPLE_RATE == pytest.approx(close_end - start_ts, abs=BLOCK_S)
+
+
 def test_a_batch_hit_reopens_the_segment_like_a_streaming_hit(run):
     run.close_segment()
     run.transcriber.batches[0][2].set_result(NAME)
@@ -234,3 +277,41 @@ def test_a_cancelled_or_failed_batch_changes_nothing(run):
     run.play(SILENCE, BLOCK_S)
     assert run.name_heard() == []
     assert run.gate.sources == []
+
+
+def test_ten_minutes_of_unbroken_speech_stay_inside_the_window():
+    run = Run(LengthTranscriber())
+    window_s, back_s = run.listen.muted_window_s, run.listen.wake_back_s
+    run.play(SILENCE, 1.5)
+    run.play(SPEECH, 600)
+    for lengths in run.transcriber.lengths:
+        assert sum(lengths) <= (window_s + 2 * BLOCK_S) * SAMPLE_RATE
+    assert len(run.transcriber.lengths) >= 600 // (window_s - back_s)
+    starts = run.transcriber.began
+    for previous, current in zip(starts, starts[1:], strict=False):
+        assert current[1] == pytest.approx(previous[1] + window_s - back_s, abs=BLOCK_S)
+    assert len(run.search._buffer.slice(0.0)) <= (
+        run.listen.wake_window_s + BLOCK_S
+    ) * SAMPLE_RATE
+    for audio, _, _ in run.transcriber.batches:
+        assert len(audio) <= (run.listen.wake_window_s + BLOCK_S) * SAMPLE_RATE
+
+
+def test_a_roll_keeps_the_utterance_id_and_its_batch(run):
+    run.play(SPEECH, 125)
+    ((_, _, _),) = run.transcriber.batches
+    assert len(run.transcriber.began) == 2
+    assert run.transcriber.began[1][0] == run.transcriber.began[0][0]
+    assert run.search._batch[0] == run.transcriber.began[0][0]
+
+
+def test_a_name_in_the_overlap_wakes_once(run):
+    run.play(SPEECH, 125)
+    ((_, _, future),) = run.transcriber.batches
+    run.search.hear(NAME)
+    assert len(run.name_heard()) == 1
+    run.search.hear(NAME)
+    assert len(run.name_heard()) == 1
+    future.set_result(NAME)
+    run.play(SPEECH, BLOCK_S)
+    assert len(run.name_heard()) == 1

@@ -35,7 +35,7 @@ class CharacterSeeder:
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
-    ):
+    ) -> None:
         self._store = store
         self._core = core
         self._config = config.character

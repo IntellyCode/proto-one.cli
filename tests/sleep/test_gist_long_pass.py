@@ -93,6 +93,19 @@ async def test_concept_delta_keeps_every_verified_sentence(long_pass, store, gat
     assert (opened["effort"], opened["system_prompt"].name) == ("medium", "gist_revise.md")
 
 
+async def test_a_rewrite_that_keeps_every_sentence_is_accepted_whatever_it_adds(
+    long_pass, store, gateway, reader
+):
+    concept = await concept_with_three_works(store, reader)
+    added = "Sentence three. Sentence four. Sentence five. Sentence six."
+    gateway.script("sleep_agent", reply(payload(f"{CONCEPT} {added}", relation=None)))
+    gateway.script("verifier", reply(verdicts(6)))
+    await long_pass.run()
+    revised = await store.memories.active_gist(AMBIGUITY)
+    assert revised.supersedes_id == concept
+    assert revised.text == f"{CONCEPT} {added}"
+
+
 async def test_revision_that_drops_a_sentence_is_refused(long_pass, store, gateway, reader):
     concept = await concept_with_three_works(store, reader)
     gateway.script("sleep_agent", reply(payload(f"Ambiguity is doubt about the odds. {ADDED}")))
@@ -147,3 +160,25 @@ async def test_used_gist_without_correction_is_scheduled_for_review(
     assert scheduled.attrs["next_review_ts"] == 5_010.0 + DAY_S
     assert unscheduled.attrs["next_review_ts"] is None
     assert float(await store.kv.get(USES_KEY)) == 5_030.0
+
+
+async def test_reviews_read_kept_turns(long_pass, store, reader):
+    used = await stored_gist(store, reader.read(KNIGHT))
+    await store.conversations.open("C-1", 5_000.0)
+    for record in [
+        turn("T-1", "C-1", 5_000.0, "Who was Knight?", speaker="user", injected_ids=[]),
+        turn("T-2", "C-1", 5_010.0, TEXT, injected_ids=[used]),
+        turn("T-3", "C-1", 5_020.0, "No, that is wrong.", speaker="user", off_record=True,
+             injected_ids=[]),
+    ]:
+        await store.turns.append(record)
+    await store.personality.append_signals(
+        [
+            TurnSignal(
+                turn_id="T-3", signal="challenge", confidence=0.9, detector="test", ts=5_021.0
+            )
+        ]
+    )
+    await long_pass.run()
+    [scheduled] = await store.memories.get([used])
+    assert scheduled.attrs["next_review_ts"] == 5_010.0 + DAY_S

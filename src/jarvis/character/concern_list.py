@@ -15,7 +15,9 @@ class ConcernList:
     `K-owner` is the relationship with the owner; `K-craft` is Jarvis's own work.
     """
 
-    def __init__(self, core: CoreCharacter, personality: PersonalityStore, owner: OwnerName):
+    def __init__(
+        self, core: CoreCharacter, personality: PersonalityStore, owner: OwnerName
+    ) -> None:
         self._core = core
         self._personality = personality
         self._owner = owner

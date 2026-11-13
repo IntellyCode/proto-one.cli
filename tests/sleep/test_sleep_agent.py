@@ -9,8 +9,8 @@ from jarvis.contracts import HeartbeatRecord, MaintenanceFinished, MemoryOp, Per
 from jarvis.cores import CoreNames
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
+from jarvis.sleep.faithfulness_check import MARKER_RULE, UNSUPPORTED
 from jarvis.sleep.marker_resolver import UNCLEAR_TARGET
-from jarvis.sleep.sleep_agent import MARKER_RULE, UNSUPPORTED
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_result import EscalationResult
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -59,6 +59,9 @@ FINDING = HeartbeatRecord(
 )
 ESCALATE = [{"question": "Which reading holds?", "reason": "conflict"}]
 OWNER_PRESENT = {"owner": "assumed"}
+VARGA = Person(person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0,
+               last_spoken_ts=None)
+SPEAKER_FIX = {"turn_id": "T-2", "speaker": "Denis", "reason": "That was me, not Varga"}
 
 
 @pytest.fixture
@@ -109,6 +112,18 @@ async def memory_kinds(store: MemoryStore) -> list[str]:
         lambda connection: connection.execute("SELECT kind FROM memories ORDER BY kind").fetchall()
     )
     return [row[0] for row in rows]
+
+
+async def seed_speaker_fix(store: MemoryStore):
+    await store.persons.add(VARGA)
+    await seed(
+        store,
+        [
+            turn("T-2", "C-3", 2_000.0, "I booked the flights to Lisbon for March.",
+                 speaker="user", person_id="PN-L"),
+            turn("T-3", "C-3", 2_010.0, "That was me, not Varga.", speaker="user"),
+        ],
+    )
 
 
 async def failing_mark_ingested(conversation_id: str):
@@ -730,6 +745,48 @@ async def test_pass_marks_conversation_and_heartbeat_findings_ingested(
     assert [row[0] for row in authors] == ["sleep_agent"]
 
 
+async def test_the_sleep_log_carries_the_conversation_and_its_start(agent, gateway, store):
+    gateway.script("sleep_agent", reply(extraction()))
+    gateway.script("verifier", reply(verdicts(1)))
+    await agent.ingest("C-1")
+    [log] = await store.memories.by_kind(["sleep_log"])
+    assert (log.attrs["conversation_id"], log.attrs["t_start"]) == ("C-1", TURNS[0].t_start)
+
+
+async def test_off_record_turns_reach_no_memory(sleeper, gateway, store):
+    await seed(
+        store,
+        [
+            lz(1, "My safe code is 4417.", off_record=True),
+            lz(2, "I play the cello on Sundays."),
+            lz(3, "Noted.", "assistant"),
+        ],
+    )
+    gateway.script("sleep_agent", reply(extraction()))
+    gateway.script("verifier", reply(verdicts(1)))
+    await sleeper.ingest(LZ)
+    prompt = gateway.sessions[0].prompts[0]
+    assert "safe code is 4417" not in prompt
+    assert "I play the cello on Sundays." in prompt
+    [episode] = await store.memories.by_kind(["episode"])
+    assert episode.source_turn_ids == ["T-L2", "T-L3"]
+
+
+async def test_a_conversation_wholly_off_the_record_is_marked_ingested_with_no_memory(
+    sleeper, gateway, store
+):
+    await seed(store, [lz(1, "My safe code is 4417.", off_record=True)])
+    infos = []
+    sink = logger.add(infos.append, level="INFO")
+    report = await sleeper.ingest(LZ)
+    logger.remove(sink)
+    assert report.ingested
+    assert gateway.opens == []
+    assert await ingested_ts(store) is not None
+    assert await memory_kinds(store) == []
+    assert any("was off the record; nothing ingested" in info for info in infos)
+
+
 async def test_budget_refused_pass_leaves_conversation_uningested(agent, gateway, store):
     gateway.denied.add("sleep_agent")
     report = await agent.ingest("C-1")
@@ -806,8 +863,6 @@ async def test_tasks_done_inside_the_conversation_leave_no_open_task(gateway, st
     assert stored.text == episode["text"]
     assert stored.attrs["task_ids"] == ["K-WMK", "K-4Z2"]
     assert stored.attrs["open_task_ids"] == []
-    system_prompt = config.paths.data_dir / "run" / "prompts" / "sleep_ingest.md"
-    assert "renders each task's current status from its record" in system_prompt.read_text()
 
 
 async def test_fact_the_verifier_marks_unsupported_is_left_out(agent, gateway, store):
@@ -1282,3 +1337,98 @@ async def test_two_person_transcript_stores_speaker_subject_and_visibility(
     assert (stranger.speaker_id, stranger.subject_id, stranger.visibility) == (
         None, None, "private"
     )
+
+
+async def test_a_conversation_with_a_removed_person_is_ingested(
+    gateway, store, bus, config
+):
+    await seed(
+        store,
+        [
+            turn("T-1", "C-2", 1_000.0, "I am nervous about my knee.", speaker="user",
+                 person_id="PN-GONE"),
+            turn("T-2", "C-2", 1_010.0, "That sounds hard.", speaker="assistant"),
+        ],
+    )
+    gateway.script("sleep_agent", reply(extraction()))
+    gateway.script("verifier", reply(verdicts(1)))
+    agent = SleepAgent(gateway, store, bus, owner(), config, None)
+    report = await agent.ingest("C-2")
+    assert report.ingested
+    assert "[Guest A]: [T-1] I am nervous about my knee." in gateway.sessions[0].prompts[0]
+
+
+async def test_a_speaker_correction_moves_the_stored_turn(gateway, store, bus, config):
+    await seed_speaker_fix(store)
+    gateway.script(
+        "sleep_agent",
+        reply({**extraction(), "speaker_corrections": [SPEAKER_FIX]}),
+    )
+    gateway.script("verifier", reply(verdicts(1)))
+    agent = SleepAgent(gateway, store, bus, owner(), config, None)
+    report = await agent.ingest("C-3")
+    assert (await store.turns.get("T-2")).person_id == "owner"
+    [log] = await store.memories.by_kind(["sleep_log"])
+    assert log.attrs["counts"]["turn.speaker"] == 1
+    assert log.attrs["speaker_corrections"] == [
+        {"turn_id": "T-2", "from_person_id": "PN-L", "to_person_id": "owner"}
+    ]
+    assert report.counts == {"episode.add": 1, "turn.speaker": 1}
+
+
+async def test_a_pass_without_corrections_writes_no_correction_record(agent, gateway, store):
+    gateway.script("sleep_agent", reply(extraction()))
+    gateway.script("verifier", reply(verdicts(1)))
+    await agent.ingest("C-1")
+    [log] = await store.memories.by_kind(["sleep_log"])
+    assert "speaker_corrections" not in log.attrs
+
+
+async def test_a_pass_that_fails_after_the_correction_keeps_the_turn(
+    gateway, store, bus, config, monkeypatch
+):
+    await seed_speaker_fix(store)
+    gateway.script(
+        "sleep_agent",
+        reply({**extraction(), "speaker_corrections": [SPEAKER_FIX]}),
+    )
+    gateway.script("verifier", reply(verdicts(1)))
+    monkeypatch.setattr(store.conversations, "mark_ingested", failing_mark_ingested)
+    agent = SleepAgent(gateway, store, bus, owner(), config, None)
+    with pytest.raises(RuntimeError, match="disk I/O error"):
+        await agent.ingest("C-3")
+    assert (await store.turns.get("T-2")).person_id == "PN-L"
+
+
+async def test_a_note_from_an_off_record_turn_reaches_no_marker(sleeper, gateway, store):
+    turns = [
+        lz(1, "My safe code is 4417.", off_record=True),
+        lz(2, "I play the cello on Sundays."),
+        lz(3, "Noted, a calm start.", "assistant"),
+    ]
+    await seed(store, turns)
+    off_note = await mark(store, turns[0])
+    kept_note = await mark(store, turns[1])
+    gateway.script("sleep_agent", reply(extraction()))
+    gateway.script("verifier", reply(verdicts(1)))
+    await sleeper.ingest(LZ)
+    prompt = gateway.sessions[0].prompts[0]
+    assert f"[{kept_note.id}] turn T-L2" in prompt
+    assert f"[{off_note.id}]" not in prompt
+
+
+async def test_a_forgotten_note_source_stays_out_of_the_transcript(sleeper, gateway, store):
+    turns = [
+        lz(1, "I play the cello on Sundays."),
+        lz(2, "My safe code is 4417."),
+        lz(3, "Noted.", "assistant"),
+    ]
+    await seed(store, turns)
+    note = await mark(store, turns[1])
+    await store.memories.forget(note.id, 6_000.0, "T-L2")
+    gateway.script("sleep_agent", reply(extraction()))
+    gateway.script("verifier", reply(verdicts(1)))
+    await sleeper.ingest(LZ)
+    prompt = gateway.sessions[0].prompts[0]
+    assert "I play the cello on Sundays." in prompt
+    assert "safe code is 4417" not in prompt

@@ -5,13 +5,15 @@ import numpy as np
 from loguru import logger
 
 from jarvis.config.people_config import PeopleConfig
-from jarvis.memory.speaker_correction_store import SpeakerCorrection, SpeakerCorrectionStore
+from jarvis.contracts import SpeakerCorrection
+from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import VoiceGallery
 
 PRIOR_N = 20
 FALSE_KNOWN = 0.01
 LEAD_QUANTILE = 0.9
+MIN_PERSON_EMBEDDINGS = 5
 GRID = np.linspace(-1.0, 1.0, 2001)
 
 
@@ -29,7 +31,8 @@ class IdentityPass:
     tie margin the `LEAD_QUANTILE` quantile of the leads by which corrected segments scored
     their attributed person above their corrected one. Each fitted value is the mean of the fit
     and the starting band of the `people` config, weighted by the scores behind the fit and by
-    `PRIOR_N`. Time comes from `now`.
+    `PRIOR_N`. Each person with at least `MIN_PERSON_EMBEDDINGS` gallery embeddings also gets
+    their own equal-error threshold, unshrunk. Time comes from `now`.
     """
 
     def __init__(
@@ -38,7 +41,7 @@ class IdentityPass:
         gallery: VoiceGallery,
         people: PeopleConfig,
         now: Callable[[], float] = time.time,
-    ):
+    ) -> None:
         self._corrections = corrections
         self._gallery = gallery
         self._prior = SpeakerBands(
@@ -58,15 +61,46 @@ class IdentityPass:
                 _vector(correction), correction.attributed_id, correction.corrected_id
             )
         await self._corrections.applied(pending, self._now())
-        bands = self._fit(await self._corrections.corrections())
+        bands = self._fit(await self._corrections.corrections()).model_copy(
+            update={"per_person": self.person_bands()}
+        )
         await self._gallery.set_bands(bands)
         logger.info(
-            "Identity pass moved {} segments; bands t_hi {:.3f}, t_lo {:.3f}, tie margin {:.3f}",
+            "Identity pass moved {} segments; bands t_hi {:.3f}, t_lo {:.3f}, tie margin "
+            "{:.3f}, {} per-person bands",
             len(pending),
             bands.t_hi,
             bands.t_lo,
             bands.tie_margin,
+            len(bands.per_person),
         )
+        return bands
+
+    def person_bands(self) -> dict[str, float]:
+        """Returns each person's equal-error threshold from their own gallery embeddings.
+
+        A person with at least `MIN_PERSON_EMBEDDINGS` gallery embeddings gets the threshold of
+        equal error between their embeddings scored against the rest of their profile and every
+        other person's embeddings scored against their centroid.
+        """
+        person_ids = self._gallery.person_ids
+        bands = {}
+        for person_id in person_ids:
+            embeddings = self._gallery.embeddings(person_id)
+            if len(embeddings) < MIN_PERSON_EMBEDDINGS:
+                continue
+            total = np.sum(embeddings, axis=0)
+            same = [
+                float(embedding @ (total - embedding) / np.linalg.norm(total - embedding))
+                for embedding in embeddings
+            ]
+            impostors = [
+                self._gallery.scores(embedding)[person_id]
+                for other in person_ids
+                if other != person_id
+                for embedding in self._gallery.embeddings(other)
+            ]
+            bands[person_id] = _equal_error(same, impostors, self._prior.t_lo)
         return bands
 
     def _fit(self, corrections: list[SpeakerCorrection]) -> SpeakerBands:

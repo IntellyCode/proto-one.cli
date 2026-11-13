@@ -3,7 +3,7 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Injection, ProposalResolved
+from jarvis.contracts import Injection, ProposalResolved, TypedMode, WorkerNotice
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.interjection import Interjection
 from jarvis.turns.proposal_queue import ProposalQueue
@@ -32,6 +32,7 @@ class Rig:
         self.bus = RecordingBus()
         self.log = FakeTurnLog()
         self.speech_out = FakeSpeechOutput(self.time)
+        self.typed = TypedMode()
         self.responder = FakeResponder(self.time, "unused")
         self.responder.inject_reply = "Told."
         self.resolved: list[tuple[str, str | None, str | None]] = []
@@ -52,6 +53,7 @@ class Rig:
             self.recorder,
             self.queue,
             self.speech_out,
+            self.typed,
             self.responder,
             lambda thought_id, fate, turn_id: self.resolved.append(
                 (thought_id, fate, turn_id)
@@ -83,6 +85,49 @@ async def test_a_worker_injection_is_told_and_carries_the_task_id():
     assert [e.outcome for e in rig.bus.of(ProposalResolved)] == ["delivered"]
     assert rig.responder.conversations == [turn.conversation_id]
     assert rig.machine.state == "idle"
+
+
+async def test_a_second_round_turn_records_the_plain_task_id():
+    rig = Rig()
+    second = proposal("worker", 1, rig.time.now()).model_copy(
+        update={
+            "source_ref": "K-1#2",
+            "injection": Injection(kind="task", lines=["[Task]: Done"], source_ref="K-1"),
+        }
+    )
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.deliver(second, rig.time.now()))
+    await rig.time.advance(1.0)
+    (turn,) = rig.log.records
+    assert turn.task_id == "K-1"
+
+
+async def test_a_question_delivery_records_the_task_id():
+    rig = Rig()
+    question = rig.queue.from_question(
+        WorkerNotice(
+            ts=rig.time.now(),
+            task_id="K-1",
+            core="Core 1",
+            kind="question",
+            text="Which file?",
+            question_id="Q-7",
+        ),
+        rig.time.now(),
+    )
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.deliver(question, rig.time.now()))
+    await rig.time.advance(1.0)
+    (turn,) = rig.log.records
+    assert (turn.end_of_turn_mode, turn.task_id) == ("proactive", "K-1")
+
+
+async def test_a_task_result_after_a_typed_turn_is_recorded_as_text():
+    rig = Rig()
+    rig.typed.on = True
+    await rig.deliver("worker")
+    (turn,) = rig.log.records
+    assert turn.channel == "text"
 
 
 async def test_a_nothing_answer_writes_no_turn_and_the_proposal_is_delivered():

@@ -1,3 +1,5 @@
+import sqlite3
+
 from jarvis.contracts import Thought, ThoughtFate, ThoughtOutcome, ThoughtTarget
 from jarvis.memory.database import Database
 from jarvis.memory.read_back import verify
@@ -21,10 +23,10 @@ class ThoughtStore:
     Every write reads back its row before the commit.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def add(self, thought: Thought):
+    async def add(self, thought: Thought) -> None:
         """Stores `thought` with unset fate timestamp, voiced turn, outcome and target.
 
         Raises:
@@ -36,7 +38,7 @@ class ThoughtStore:
 
     async def set_fate(
         self, thought_id: str, fate: ThoughtFate, ts: float, voiced_turn_id: str | None = None
-    ):
+    ) -> None:
         """Sets the fate of a thought at `ts`, with `voiced_turn_id` the turn that voiced it.
 
         Raises:
@@ -50,7 +52,9 @@ class ThoughtStore:
             )
         )
 
-    async def set_outcome(self, thought_id: str, outcome: ThoughtOutcome, target: ThoughtTarget):
+    async def set_outcome(
+        self, thought_id: str, outcome: ThoughtOutcome, target: ThoughtTarget
+    ) -> None:
         """Labels a voiced thought with the owner's `outcome` and its `target`.
 
         Raises:
@@ -83,7 +87,7 @@ class ThoughtStore:
         return [StoredThought.model_validate({**row}) for row in rows]
 
 
-def _add(connection, thought: Thought):
+def _add(connection: sqlite3.Connection, thought: Thought) -> None:
     row = thought.model_dump()
     connection.execute(
         f"INSERT INTO thoughts ({', '.join(THOUGHT_COLUMNS)}) "
@@ -93,7 +97,7 @@ def _add(connection, thought: Thought):
     verify(connection, "thoughts", ("thought_id",), [row])
 
 
-def _update(connection, thought_id: str, values: dict):
+def _update(connection: sqlite3.Connection, thought_id: str, values: dict) -> None:
     connection.execute(
         f"UPDATE thoughts SET {', '.join(f'{column} = :{column}' for column in values)} "
         "WHERE thought_id = :thought_id",

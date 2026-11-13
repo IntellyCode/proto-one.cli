@@ -4,8 +4,8 @@ import os
 import platform
 import sys
 import termios
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -49,7 +49,8 @@ class TerminalUI:
         sources: UiSources,
         native_log: Path,
         mute: Callable[[bool], Awaitable[None]] | None = None,
-    ):
+        open_worker: Callable[[str], None] | None = None,
+    ) -> None:
         self._native_log = native_log
         self._stack = ExitStack()
         self._app_run: asyncio.Task[Any] | None = None
@@ -59,7 +60,7 @@ class TerminalUI:
         self._view: JarvisTui | LineUI
         if config.mode == "plate" and sys.stdout.isatty():
             self._view = JarvisTui(
-                bus, config, sources, _color_system(config.color_system), mute
+                bus, config, sources, _color_system(config.color_system), mute, open_worker
             )
         else:
             status = StatusLine()
@@ -76,11 +77,11 @@ class TerminalUI:
                 sources.turn,
             )
 
-    def write(self, text: str):
+    def write(self, text: str) -> None:
         """Shows one clause of Jarvis's speech."""
         self._view.write(text)
 
-    async def run(self):
+    async def run(self) -> None:
         """Runs the active UI until the user quits; the brain view stays on screen after."""
         if isinstance(self._view, LineUI):
             with native_output(self._native_log):
@@ -100,35 +101,49 @@ class TerminalUI:
         finally:
             quit_requested.cancel()
 
-    async def wait_reload(self):
+    @asynccontextmanager
+    async def suspended(self) -> AsyncIterator[int | None]:
+        """Suspends the brain view and yields its terminal descriptor; the line UI yields None."""
+        if isinstance(self._view, JarvisTui):
+            with self._view.suspend():
+                yield self._view.terminal.fileno()
+        else:
+            yield None
+
+    async def wait_reload(self) -> None:
         """Returns when the user presses Ctrl-R in the brain view; the line UI never returns."""
         if isinstance(self._view, JarvisTui):
             await self._view.reload_requested.wait()
         else:
             await asyncio.Event().wait()
 
-    def clear_reload(self):
+    def clear_reload(self) -> None:
         """Readies the brain view for the next Ctrl-R."""
         if isinstance(self._view, JarvisTui):
             self._view.reload_requested.clear()
 
-    def show_history(self, records: list[TurnRecord]):
+    def show_history(self, records: list[TurnRecord]) -> None:
         """Shows the earlier turns of a resumed conversation."""
         self._view.show_history(records)
 
-    def show_system(self, text: str):
+    def show_system(self, text: str) -> None:
         """Shows `text` as a system line."""
         if isinstance(self._view, JarvisTui):
             self._view.show_system(text)
         else:
             print(text)
 
-    def show_closing(self):
+    def show_work(self) -> None:
+        """Opens the brain view's work page; the line UI shows nothing."""
+        if isinstance(self._view, JarvisTui):
+            self._view.show_view("work")
+
+    def show_closing(self) -> None:
         """Shows the brain view's closing state."""
         if isinstance(self._view, JarvisTui) and self._app_run is not None:
             self._view.show_closing()
 
-    async def close(self, line: str, fade: bool = True):
+    async def close(self, line: str, fade: bool = True) -> None:
         """Exits the brain view, restores the terminal and prints `line`; later calls return.
 
         The brain view fades into the background first when `fade` holds.
@@ -148,7 +163,7 @@ class TerminalUI:
             self._restore()
         print(line)
 
-    def _restore(self):
+    def _restore(self) -> None:
         if self._restored:
             return
         self._restored = True
@@ -165,17 +180,22 @@ class TerminalUI:
 def native_output(log: Path) -> Iterator[TextIO]:
     """Points file descriptor 2 at `log` and yields a stream on the former descriptor 2.
 
-    Descriptor 2 returns to its former target when the block ends, on every path.
+    Descriptor 2 returns to its former target when the block ends, on every path. A new log
+    file is created with mode 0o600 and a new directory with 0o700.
     """
-    log.parent.mkdir(parents=True, exist_ok=True)
+    log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     terminal = os.fdopen(os.dup(2), "w", encoding="utf-8")
-    with open(log, "ab") as native:
+    with open(log, "ab", opener=_private) as native:
         os.dup2(native.fileno(), 2)
     try:
         yield terminal
     finally:
         os.dup2(terminal.fileno(), 2)
         terminal.close()
+
+
+def _private(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)
 
 
 def _color_system(setting: str) -> str:

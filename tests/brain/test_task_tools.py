@@ -1,0 +1,337 @@
+import pytest
+
+from jarvis.brain.owner_turn import OwnerTurn
+from jarvis.brain.task_admission import TaskAdmission
+from jarvis.brain.task_origin import TaskOrigin
+from jarvis.brain.task_tools import TaskTools
+from jarvis.contracts import Heard, HeardRun, WorkerTaskRecord
+from tests.brain.fakes import FakeTasks
+from tests.memory.samples import turn
+from tests.reflection.fakes import FakeTurns
+
+NOW = 1_000.0
+QUICK_STARTED = (
+    "You are now working on this in the background ({task_id}, Core 1, effort medium, sonnet); "
+    "the result comes back to you. The person heard your announcement, so add only what is left "
+    "of what they asked and finish."
+)
+
+
+class GuestSpeakers:
+    """`SpeakerRuns` stand-in whose utterance carries the owner and a guest."""
+
+    def of(self, utterance_id: str | None) -> Heard:
+        """Returns one known owner run and one known guest run."""
+        return Heard(
+            runs=[
+                HeardRun(
+                    person_id="owner",
+                    display="Denis",
+                    band="known",
+                    text="Edit the budget.",
+                    start_ts=0.0,
+                    end_ts=1.0,
+                ),
+                HeardRun(
+                    person_id="guest-1",
+                    display="Guest 1",
+                    band="known",
+                    text="Make it bigger.",
+                    start_ts=1.0,
+                    end_ts=2.0,
+                ),
+            ]
+        )
+
+
+def record(
+    task_id: str = "K-1",
+    status: str = "running",
+    writes: list[str] | None = None,
+) -> WorkerTaskRecord:
+    """Returns a task record that writes the given folders."""
+    return WorkerTaskRecord(
+        task_id=task_id,
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        question="Edit the budget.",
+        kind="write",
+        effort="low",
+        created_ts=NOW - 30.0,
+        started_by="quick",
+        status=status,
+        started_ts=None if status == "queued" else NOW - 20.0,
+        finished_ts=None if status in ("queued", "running") else NOW - 1.0,
+        speech="The budget is updated." if status == "done" else None,
+        detail="Two figures changed." if status == "done" else None,
+        sources=["notes/budget.md"] if status == "done" else [],
+        cost_usd=None,
+        error=None,
+        injected_ids=[],
+        writes=[] if writes is None else writes,
+    )
+
+
+def make_tools(
+    started_by: str,
+    tasks: FakeTasks,
+    turns: FakeTurns,
+    root,
+    speakers=None,
+) -> TaskTools:
+    async def origin() -> TaskOrigin:
+        return TaskOrigin(
+            conversation_id="C-1", origin_turn_id="T-1", requester_turn_id="T-1"
+        )
+
+    return TaskTools(
+        tasks,
+        TaskAdmission(root=root, trusted=[], auto=True),
+        OwnerTurn(turns, speakers),
+        origin,
+        started_by,
+        owner_label="Denis",
+        clock=lambda: NOW,
+    )
+
+
+@pytest.fixture
+def tasks() -> FakeTasks:
+    return FakeTasks()
+
+
+@pytest.fixture
+def owner_turns() -> FakeTurns:
+    return FakeTurns(turn("T-1", "C-1", 900.0, "Do it.", speaker="user", channel="text"))
+
+
+@pytest.fixture
+def guest_turns() -> FakeTurns:
+    return FakeTurns(turn("T-1", "C-1", 900.0, "Edit the budget.", speaker="user"))
+
+
+async def call(tools: TaskTools, name: str, args: dict) -> str:
+    handler = next(definition.handler for definition in tools.tools() if definition.name == name)
+    result = await handler(args)
+    return result["content"][0]["text"]
+
+
+BRIEF = {
+    "said": "Write up the urn notes, please.",
+    "question": "Write the urn notes into notes/urns.md.",
+    "done_when": "the three figures with the page each comes from",
+    "kind": "write",
+    "effort": "medium",
+    "model": "sonnet",
+}
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_start_task_carries_the_brief_fields_and_the_model(
+    tasks, owner_turns, tmp_path, started_by
+):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(
+        tools, "start_task", {**BRIEF, "cwd": str(folder), "writes": [str(folder)]}
+    )
+    [made] = tasks.records
+    assert (made.said, made.question, made.done_when) == (
+        BRIEF["said"],
+        BRIEF["question"],
+        BRIEF["done_when"],
+    )
+    assert (made.kind, made.effort, made.model) == ("write", "medium", "sonnet")
+    assert (made.cwd, made.writes) == (str(folder), [str(folder)])
+    assert (made.conversation_id, made.origin_turn_id) == ("C-1", "T-1")
+    assert made.started_by == started_by
+    if started_by == "quick":
+        assert reply == QUICK_STARTED.format(task_id=made.task_id)
+    else:
+        assert reply == (
+            f"Task {made.task_id} is queued; its full result starts your next pass."
+        )
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_a_guest_writing_task_starts_read_only(
+    tasks, guest_turns, tmp_path, started_by
+):
+    tools = make_tools(started_by, tasks, guest_turns, tmp_path, GuestSpeakers())
+    reply = await call(tools, "start_task", {**BRIEF, "writes": [str(tmp_path)]})
+    [made] = tasks.records
+    assert made.writes == []
+    assert "this one runs read-only" in reply
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_a_folder_outside_returns_the_refusal_and_submits_nothing(
+    tasks, owner_turns, tmp_path, started_by
+):
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(tools, "start_task", {**BRIEF, "cwd": "/etc"})
+    assert reply == (
+        "These folders lie outside your folder and the trusted folders: /etc. "
+        "Name folders inside them and start the task again."
+    )
+    assert tasks.records == []
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_a_message_to_a_writing_task_from_a_guest_turn_is_refused(
+    tasks, guest_turns, owner_turns, tmp_path, started_by
+):
+    tasks.records.append(record(writes=[str(tmp_path)]))
+    guest = make_tools(started_by, tasks, guest_turns, tmp_path, GuestSpeakers())
+    reply = await call(guest, "message_task", {"task_id": "K-1", "text": "Use 2019."})
+    assert reply == (
+        "Task K-1 writes files, so changes to it come from Denis's own words; ask him."
+    )
+    assert tasks.messages == []
+
+    owner = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(owner, "message_task", {"task_id": "K-1", "text": "Use 2019."})
+    assert reply == "Sent to K-1; its reply comes back like a result."
+    assert tasks.messages == [("K-1", "Use 2019.")]
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_a_relaunch_of_a_writing_task_needs_the_owner(
+    tasks, guest_turns, owner_turns, tmp_path, started_by
+):
+    tasks.records.append(record(writes=[str(tmp_path)]))
+    guest = make_tools(started_by, tasks, guest_turns, tmp_path, GuestSpeakers())
+    reply = await call(
+        guest, "relaunch_task", {"task_id": "K-1", "effort": "high", "model": "opus"}
+    )
+    assert reply == (
+        "Task K-1 writes files, so changes to it come from Denis's own words; ask him."
+    )
+    assert tasks.relaunched == []
+
+    owner = make_tools(started_by, tasks, owner_turns, tmp_path)
+    await call(owner, "relaunch_task", {"task_id": "K-1", "effort": "high", "model": "opus"})
+    assert tasks.relaunched == [("K-1", "high", "opus", None)]
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_relaunch_passes_effort_model_and_note_to_the_port(
+    tasks, owner_turns, tmp_path, started_by
+):
+    tasks.records.append(record())
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(
+        tools,
+        "relaunch_task",
+        {"task_id": "K-1", "effort": "high", "model": "sonnet", "note": "The data moved."},
+    )
+    assert tasks.relaunched == [("K-1", "high", "sonnet", "The data moved.")]
+    assert reply == (
+        "Task K-1 starts again at effort high with sonnet; its result comes back like a result."
+    )
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_task_result_reads_a_task_from_an_earlier_run_and_releases_it(
+    tasks, owner_turns, tmp_path, started_by
+):
+    held = record("K-2", "done")
+    held.held = True
+    tasks.earlier.append(held)
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(tools, "task_result", {"task_id": "K-2"})
+    assert reply == (
+        "Task K-2 done: Edit the budget.\nThe budget is updated.\nTwo figures changed.\n"
+        "Sources: notes/budget.md"
+    )
+    assert tasks.all() == []
+    assert tasks.released == (["K-2"] if started_by == "quick" else [])
+
+
+def test_answer_task_is_served_to_system_1_only(tasks, owner_turns, tmp_path):
+    quick = make_tools("quick", tasks, owner_turns, tmp_path)
+    reflection = make_tools("reflection", tasks, owner_turns, tmp_path)
+    assert [definition.name for definition in quick.tools()][-1] == "answer_task"
+    assert "answer_task" not in [definition.name for definition in reflection.tools()]
+
+
+async def test_answer_task_answers_through_the_port(tasks, owner_turns, tmp_path):
+    tasks.records.append(record("K-3"))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    reply = await call(tools, "answer_task", {"task_id": "K-3", "answer": "The 2019 edition."})
+    assert reply == "Answered; K-3 continues."
+    assert tasks.answers == [("K-3", "The 2019 edition.")]
+    tasks.question_open = False
+    closed = await call(tools, "answer_task", {"task_id": "K-3", "answer": "Again."})
+    assert closed == "K-3 is asking nothing at the moment."
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_the_failed_start_line_reads_stopped_before_it_started(
+    tasks, owner_turns, tmp_path, started_by
+):
+    tasks.refuse = True
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(
+        tools,
+        "start_task",
+        {
+            "said": "q",
+            "question": "q",
+            "done_when": "the answer",
+            "effort": "high",
+            "kind": "research",
+        },
+    )
+    [made] = tasks.records
+    assert reply == (
+        f"Task {made.task_id} stopped before it started: daily worker budget reached."
+    )
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_message_task_returns_the_ports_line(tasks, owner_turns, tmp_path, started_by):
+    tasks.records.append(record())
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    reply = await call(tools, "message_task", {"task_id": "K-1", "text": "Use 2019."})
+    assert reply == "Sent to K-1; its reply comes back like a result."
+    assert tasks.messages == [("K-1", "Use 2019.")]
+
+
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+async def test_cancel_task_reports_whether_the_task_was_active(
+    tasks, owner_turns, tmp_path, started_by
+):
+    tasks.records.append(record("K-1", "running"))
+    tools = make_tools(started_by, tasks, owner_turns, tmp_path)
+    assert await call(tools, "cancel_task", {"task_id": "K-1"}) == "Task K-1 is cancelled."
+    assert await call(tools, "cancel_task", {"task_id": "K-9"}) == "Task K-9 has ended."
+    assert tasks.cancelled == ["K-1", "K-9"]
+
+
+async def test_an_answer_to_a_writing_task_from_a_guest_turn_is_refused(
+    tasks, guest_turns, owner_turns, tmp_path
+):
+    tasks.records.append(record(writes=[str(tmp_path)]))
+    guest = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
+    reply = await call(guest, "answer_task", {"task_id": "K-1", "answer": "The 2019 edition."})
+    assert reply == (
+        "Task K-1 writes files, so changes to it come from Denis's own words; ask him."
+    )
+    assert tasks.answers == []
+
+    owner = make_tools("quick", tasks, owner_turns, tmp_path)
+    reply = await call(owner, "answer_task", {"task_id": "K-1", "answer": "The 2019 edition."})
+    assert reply == "Answered; K-1 continues."
+    assert tasks.answers == [("K-1", "The 2019 edition.")]
+
+
+async def test_an_answer_to_a_reading_task_needs_no_owner(tasks, guest_turns, tmp_path):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
+    reply = await call(tools, "answer_task", {"task_id": "K-1", "answer": "The 2019 edition."})
+    assert reply == "Answered; K-1 continues."
+    assert tasks.answers == [("K-1", "The 2019 edition.")]
+    unknown = await call(tools, "answer_task", {"task_id": "K-9", "answer": "Anything."})
+    assert unknown == "Task K-9 is unknown."

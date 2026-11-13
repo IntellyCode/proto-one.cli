@@ -16,7 +16,7 @@ from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_started import ToolStarted
-from tests.brain.fakes import FakeTasks
+from tests.brain.fakes import FakeTasks, make_task_tools
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold
 
@@ -38,11 +38,27 @@ def tools(tasks: FakeTasks, context: ContextAssembler, memory: MemoryStore) -> J
         None,
         lambda: "responder-1",
         lambda name, args, result: None,
+        task_tools=make_task_tools(tasks, memory.turns),
     )
 
 
-async def opened(gateway: FakeClaudeGateway, tools: JarvisTools, config: JarvisConfig, tmp_path):
-    session = ResponderSession(gateway, tools, config.responder, tmp_path, "responder-1")
+async def opened(
+    gateway: FakeClaudeGateway,
+    tools: JarvisTools,
+    config: JarvisConfig,
+    tmp_path,
+    read_files: bool = True,
+):
+    session = ResponderSession(
+        gateway,
+        tools,
+        config.responder.model_copy(update={"read_files": read_files}),
+        read_roots=[tmp_path],
+        deny=["**/.env"],
+        settings=tmp_path / "read.settings.json",
+        cwd=tmp_path,
+        job_id="responder-1",
+    )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[]))
     return session
 
@@ -78,7 +94,21 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert options["auto_compact"] is False
     assert options["mcp"]["name"] == "jarvis"
     assert options["mcp_tools"] == tools.names
-    assert "tools" not in options
+
+
+async def test_the_session_holds_the_read_tools_over_its_folder(session, gateway, tmp_path):
+    [options] = gateway.opens
+    assert options["tools"] == ["Read", "Glob", "Grep"]
+    assert options["read_roots"] == [tmp_path]
+    assert options["deny"] == ["**/.env"]
+    assert options["settings"] == tmp_path / "read.settings.json"
+
+
+async def test_read_files_off_opens_without_tools(gateway, tools, config, tmp_path):
+    gateway.script("responder", [RESULT])
+    await opened(gateway, tools, config, tmp_path, read_files=False)
+    [options] = gateway.opens
+    assert options["tools"] == []
 
 
 async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_tool(

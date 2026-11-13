@@ -16,7 +16,9 @@ came from, the statement and his words), then the transcript, one paradigm line 
 text opened by the turn id: `[Person: <name>]: [<turn_id>] <text>` for a person Jarvis knows by
 name, {owner} included, `[Guest <n>]: [<turn_id>] <text>` for a voice without a name yet, and
 `[Said aloud]: [<turn_id>] <text>` for what Jarvis said, its assistant turn. The transcript holds
-{owner}'s turns and the replies addressed to him, so every `[Person: ...]` line is {owner}'s. A turn that delivered
+{owner}'s turns and the replies addressed to him, so every `[Person: ...]` line is {owner}'s. A turn whose
+text opens with `(typed at the keyboard)` is {owner} writing at the keyboard: his own words,
+weighed as his like anything he says aloud. A turn that delivered
 the answer of a background task reads `[Said aloud]: [<turn_id>] (delivered answer of task K-...)
 <text>`, and a task a turn started follows that turn as `[Task]: started task K-... (effort
 <effort>): <question>`. An assistant turn may be followed by `rules in context:` and the ids of

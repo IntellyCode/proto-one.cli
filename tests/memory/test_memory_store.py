@@ -1,4 +1,6 @@
 import asyncio
+import shutil
+import stat
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,7 @@ from tests.contracts.samples import (
     WORKER_TASK_RECORD,
 )
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.memory.samples import add, version_1
+from tests.memory.samples import add
 
 
 @pytest.fixture
@@ -108,20 +110,26 @@ async def test_pass_retry_after_failure_yields_the_rows_of_one_pass(store: Memor
 
 async def test_pass_scope_holds_other_tasks_until_it_ends(store: MemoryStore):
     entered = asyncio.Event()
+    held = asyncio.Event()
 
     async def failing_pass():
+        """Holds the scope until `held` is set, then raises."""
         async with store.pass_scope("C-1", marker="ingested") as scope:
             await scope.apply([add("episode", "a chat")], "sleep_agent", "C-1")
             entered.set()
-            await asyncio.sleep(0.05)
+            await held.wait()
             raise RuntimeError("pass failed")
 
     task = asyncio.create_task(failing_pass())
     await entered.wait()
-    await store.kv.set("key", "value")
-    assert task.done()
+    write = asyncio.create_task(store.kv.set("key", "value"))
+    await asyncio.sleep(0)
+    assert not write.done()
+    held.set()
     with pytest.raises(RuntimeError):
         await task
+    await write
+    assert task.done()
     assert await store.kv.get("key") == "value"
     assert await table_counts(store) == EMPTY
 
@@ -170,16 +178,20 @@ async def test_pass_scope_commits_its_kv_pairs_with_the_marker(store: MemoryStor
 
 
 async def test_open_migrates_into_the_backups_directory_of_the_data_dir(
-    config: JarvisConfig, tmp_path: Path
+    config: JarvisConfig, tmp_path: Path, version_1_database: Path
 ):
     data = tmp_path / "data"
     data.mkdir()
-    version_1(data / "jarvis.db")
+    shutil.copy(version_1_database, data / "jarvis.db")
     config = config.model_copy(update={"paths": config.paths.model_copy(update={"data_dir": data})})
     store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())
     await store.open()
     await store.close()
     assert [entry.name.startswith("jarvis-v1-") for entry in (data / "backups").iterdir()] == [True]
+
+
+async def test_a_new_data_directory_is_private(store: MemoryStore, tmp_path: Path):
+    assert stat.S_IMODE((tmp_path / "data").stat().st_mode) == 0o700
 
 
 async def test_open_seeds_an_unnamed_owner(store: MemoryStore):

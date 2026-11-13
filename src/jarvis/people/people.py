@@ -32,15 +32,24 @@ class People:
         embedder: SpeakerEmbedderPort | None,
         owner: OwnerName,
         config: JarvisConfig,
-    ):
+    ) -> None:
         self.gallery = VoiceGallery(store.voices, store.kv, config.people)
         tracks = TrackAssigner()
         self._tracks = tracks
         self._roster = Roster()
-        self._enrolment = Enrolment(store.persons, self.gallery, tracks, owner, config.people)
+        self._enrolment = Enrolment(
+            store.persons,
+            self.gallery,
+            tracks,
+            owner,
+            config.people,
+            store.lexicon,
+            store.turns,
+            store.database,
+        )
         self.retention = GuestRetention(store.persons, self.gallery, config.people)
         self._corrector = SpeakerCorrector(
-            SpeakerCorrectionStore(store.database), self._roster, self._enrolment
+            SpeakerCorrectionStore(store.database), self._roster, self._enrolment, store.turns
         )
         splitter = None if embedder is None else SegmentSplitter(embedder, config.people)
         self._labeller = SpeakerLabeller(
@@ -52,28 +61,32 @@ class People:
         """The people present in the current conversation, in order of first speech."""
         return self._roster.present
 
-    async def load(self):
+    async def load(self) -> None:
         """Loads the stored voice profiles and the fitted identity bands."""
         await self.gallery.load()
 
-    async def run(self):
+    async def run(self) -> None:
         """Labels speech segments until cancelled."""
         await self._labeller.run()
 
     def snapshot(self) -> PeopleState:
-        """Returns the conversation's voice tracks, temporary guests and people present."""
+        """Returns the conversation's tracks, guests, people present, labels and latest label."""
+        labels, vectors, last = self._roster.state()
         return PeopleState(
             tracks=self._tracks.snapshot(),
             current=self._tracks.current,
             guests=self._enrolment.guests,
             present=self.roster,
+            labels=labels,
+            vectors=vectors,
+            last=last,
         )
 
-    def restore(self, state: PeopleState):
-        """Sets the conversation's voice tracks, temporary guests and people present."""
+    def restore(self, state: PeopleState) -> None:
+        """Sets the conversation's tracks, guests, people present, labels and latest label."""
         self._tracks.restore(state.tracks, state.current)
         self._enrolment.restore(state.guests)
-        self._roster.restore(state.present)
+        self._roster.restore(state.present, state.labels, state.vectors, state.last)
 
     async def introduce(self, label: str, name: str) -> Person:
         """Gives the voice labelled `label` the name `name` and keeps it as a permanent guest.

@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS turns (
   user_valence REAL, user_arousal REAL, affect_conf REAL,
   injected_ids TEXT NOT NULL DEFAULT '[]',
   created_ts REAL NOT NULL,
-  utterance_id TEXT, raw_text TEXT, person_id TEXT, addressee_id TEXT
+  utterance_id TEXT, raw_text TEXT, person_id TEXT, addressee_id TEXT,
+  off_record INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS turns_conv_ts ON turns(conversation_id, t_start);
 CREATE VIRTUAL TABLE IF NOT EXISTS turn_vec USING vec0(turn_id TEXT PRIMARY KEY, embedding float[768]);
@@ -72,15 +73,39 @@ CREATE INDEX IF NOT EXISTS principle_revisions_pid ON principle_revisions(princi
 
 CREATE TABLE IF NOT EXISTS worker_tasks (
   task_id TEXT PRIMARY KEY, conversation_id TEXT, origin_turn_id TEXT,
-  kind TEXT NOT NULL CHECK (kind IN ('answer','research')), question TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('answer','research','code','write')), question TEXT NOT NULL,
   effort TEXT NOT NULL CHECK (effort IN ('low','medium','high')),
   status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed','cancelled')),
   created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
   speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
   injected_ids TEXT NOT NULL DEFAULT '[]',
   gisted_ts REAL,
-  started_by TEXT NOT NULL DEFAULT 'quick'
+  started_by TEXT NOT NULL DEFAULT 'quick',
+  said TEXT NOT NULL DEFAULT '', done_when TEXT NOT NULL DEFAULT '', cwd TEXT,
+  writes TEXT NOT NULL DEFAULT '[]',
+  deliver TEXT NOT NULL DEFAULT 'now' CHECK (deliver IN ('now','on_ask')),
+  session_id TEXT, round INTEGER NOT NULL DEFAULT 1,
+  evidence TEXT NOT NULL DEFAULT '[]', evidence_note TEXT,
+  evidence_misses TEXT NOT NULL DEFAULT '[]', places TEXT NOT NULL DEFAULT '[]',
+  held INTEGER NOT NULL DEFAULT 0, model TEXT
 );
+
+CREATE TABLE IF NOT EXISTS places (
+  path TEXT PRIMARY KEY, what TEXT NOT NULL, vector BLOB,
+  last_used_ts REAL NOT NULL, uses INTEGER NOT NULL DEFAULT 0, created_ts REAL NOT NULL,
+  stale_ts REAL
+);
+
+CREATE TABLE IF NOT EXISTS intentions (
+  intention_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'say' CHECK (kind IN ('say','check','night')),
+  text TEXT NOT NULL,
+  trigger TEXT NOT NULL CHECK (trigger IN ('clock','cue','both','night')),
+  due_ts REAL, cue TEXT,
+  status TEXT NOT NULL CHECK (status IN ('open','done','dropped')),
+  created_ts REAL NOT NULL, done_ts REAL, turn_id TEXT, task_id TEXT
+);
+CREATE INDEX IF NOT EXISTS intentions_open ON intentions(status, due_ts);
 
 CREATE TABLE IF NOT EXISTS sdk_runs (
   run_id TEXT PRIMARY KEY, role TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
@@ -275,3 +300,17 @@ CREATE TABLE IF NOT EXISTS thoughts (
   target TEXT CHECK (target IN ('content','relevance','timing','wording','fidelity','unclear'))
 );
 CREATE INDEX IF NOT EXISTS thoughts_conv_ts ON thoughts(conversation_id, created_ts);
+
+CREATE TABLE IF NOT EXISTS briefings (
+  day TEXT PRIMARY KEY, text TEXT NOT NULL, created_ts REAL NOT NULL,
+  offered_ts REAL, read_ts REAL
+);
+
+CREATE TABLE IF NOT EXISTS waiting_findings (
+  finding_id TEXT PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('heartbeat','thought')),
+  source_ref TEXT NOT NULL, text TEXT NOT NULL, vector BLOB NOT NULL,
+  created_ts REAL NOT NULL, expires_ts REAL NOT NULL,
+  surfaced_ts REAL, surfaced_conversation_id TEXT
+);
+CREATE INDEX IF NOT EXISTS waiting_findings_open ON waiting_findings(surfaced_ts, expires_ts);

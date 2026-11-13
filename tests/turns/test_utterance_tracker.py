@@ -56,36 +56,53 @@ class Judge:
 
 
 class Commits:
-    """Commit sequence recording each commit."""
+    """Commit sequence recording each commit, its VAD stop and its last partial's text."""
 
     def __init__(self):
-        self.commits: list[tuple[str, float]] = []
+        self.commits: list[tuple[str, float, float | None, str | None]] = []
 
-    async def commit(self, mode: str, now: float):
+    async def commit(
+        self,
+        mode: str,
+        now: float,
+        speech_end_ts: float | None = None,
+        partial: PartialTranscript | None = None,
+    ):
         """Records the commit."""
-        self.commits.append((mode, now))
+        self.commits.append(
+            (mode, now, speech_end_ts, None if partial is None else partial.text)
+        )
 
 
 class Responder:
-    """Responder recording the words of each anticipation and each withdrawal."""
+    """Responder recording the words and audio end of each anticipation and each withdrawal."""
 
     def __init__(self):
         self.drafts: list[str] = []
+        self.audio_ends: list[float] = []
         self.discards = 0
 
-    def anticipate(self, heard: Heard):
-        """Records the words of `heard`."""
+    def anticipate(self, heard: Heard, audio_end_ts: float):
+        """Records the words of `heard` and the audio they cover."""
         self.drafts.append(spoken(heard))
+        self.audio_ends.append(audio_end_ts)
 
     def withdraw(self):
         """Counts the call."""
         self.discards += 1
 
 
-def hear(utterance: UtteranceTracker, raw: list[Token], text: str):
+def hear(
+    utterance: UtteranceTracker, raw: list[Token], text: str, audio_end_ts: float = 0.0
+):
     """Gives `utterance` the partial of `raw` tokens corrected to `text`."""
     partial = PartialTranscript(
-        ts=NOW, utterance_id="U-1", text=text, words=words(text, NOW), tokens=raw
+        ts=NOW,
+        utterance_id="U-1",
+        text=text,
+        words=words(text, NOW),
+        tokens=raw,
+        audio_end_ts=audio_end_ts,
     )
     utterance.heard(partial)
 
@@ -117,6 +134,19 @@ def test_the_pause_onset_anticipates_from_the_corrected_text():
     utterance.stopped(NOW + 1)
     utterance.open_pause(NOW + 1.3)
     assert responder.drafts == ["what did Gilboa write"]
+
+
+def test_the_draft_passes_the_partials_audio_end():
+    utterance, _, responder = drafting()
+    hear(
+        utterance,
+        tokens("what did Gilboa write", NOW),
+        "what did Gilboa write",
+        audio_end_ts=4.5,
+    )
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    assert responder.audio_ends == [4.5]
 
 
 def test_changed_words_in_the_pause_anticipate_again_and_unchanged_words_keep_the_reply():
@@ -157,9 +187,15 @@ async def test_a_partial_revised_after_the_commit_anticipates_nothing():
     commits = Commits()
 
     class Answering(Commits):
-        async def commit(self, mode: str, now: float):
+        async def commit(
+            self,
+            mode: str,
+            now: float,
+            speech_end_ts: float | None = None,
+            partial: PartialTranscript | None = None,
+        ):
             machine.enter("answer_speaking", now)
-            await commits.commit(mode, now)
+            await commits.commit(mode, now, speech_end_ts, partial)
 
     utterance = UtteranceTracker(TURNS, machine, Pause(), judge, Answering(), responder, runs())
     utterance.begin(NOW)
@@ -229,7 +265,32 @@ async def test_decide_passes_the_utterance_and_commits():
     judge.action = "commit"
     await utterance.decide(NOW + 1.4)
     assert judge.calls[0] == (NOW + 1.3, "user_paused", heard, NOW)
-    assert commits.commits == [("confident", NOW + 1.4)]
+    assert commits.commits == [("confident", NOW + 1.4, None, "what is the plan")]
+
+
+async def test_a_commit_passes_the_vad_stop_to_the_commit_sequence():
+    utterance, machine, _, judge, commits = tracker()
+    utterance.begin(NOW)
+    machine.enter("user_speaking", NOW)
+    hear(utterance, tokens("what is the plan", NOW + 1), "what is the plan")
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    judge.action = "commit"
+    await utterance.decide(NOW + 1.4)
+    assert commits.commits == [("confident", NOW + 1.4, NOW + 1, "what is the plan")]
+
+
+async def test_a_commit_passes_the_last_partial_to_the_commit_sequence():
+    utterance, machine, _, judge, commits = tracker()
+    utterance.begin(NOW)
+    machine.enter("user_speaking", NOW)
+    hear(utterance, tokens("what did I say", NOW + 1), "what did I say")
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    hear(utterance, tokens("what did I say now", NOW + 1.4), "what did I say now")
+    judge.action = "commit"
+    await utterance.decide(NOW + 2)
+    assert commits.commits[-1][3] == "what did I say now"
 
 
 async def test_a_commit_carries_the_corrected_text_beside_the_raw_tokens():

@@ -42,10 +42,10 @@ class PersonalityStore:
     `trait_revisions` and `personality_versions`.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def append_appraisals(self, rows: list[Appraisal]):
+    async def append_appraisals(self, rows: list[Appraisal]) -> None:
         """Stores the appraisals `rows`.
 
         Raises:
@@ -57,7 +57,7 @@ class PersonalityStore:
         """Returns the appraisals made at or after `since_ts`, oldest first."""
         return await self._select(Appraisal, "appraisals", "ts >= ? ORDER BY ts", (since_ts,))
 
-    async def append_prediction(self, prediction: Prediction):
+    async def append_prediction(self, prediction: Prediction) -> None:
         """Stores `prediction`.
 
         Raises:
@@ -67,7 +67,7 @@ class PersonalityStore:
             lambda connection: _insert(connection, "predictions", [prediction])
         )
 
-    async def grade_prediction(self, grade: PredictionGrade, quote_verified: bool):
+    async def grade_prediction(self, grade: PredictionGrade, quote_verified: bool) -> None:
         """Stores the outcome and evidence quote of `grade` on its prediction, graded now.
 
         Raises:
@@ -87,7 +87,7 @@ class PersonalityStore:
         """Returns the predictions made at or after `since_ts`, oldest first."""
         return await self._select(Prediction, "predictions", "ts >= ? ORDER BY ts", (since_ts,))
 
-    async def append_signals(self, rows: list[TurnSignal]):
+    async def append_signals(self, rows: list[TurnSignal]) -> None:
         """Stores the turn signals `rows`.
 
         Raises:
@@ -104,7 +104,9 @@ class PersonalityStore:
             (json.dumps(turn_ids),),
         )
 
-    async def label_attempts(self, turn_id: str, outcome: Literal["landed", "missed", "neutral"]):
+    async def label_attempts(
+        self, turn_id: str, outcome: Literal["landed", "missed", "neutral"]
+    ) -> None:
         """Sets the outcome of every humour attempt of the turn with `turn_id`.
 
         Raises:
@@ -131,7 +133,7 @@ class PersonalityStore:
             (json.dumps(stages),),
         )
 
-    async def upsert_traits(self, traits: list[Trait]):
+    async def upsert_traits(self, traits: list[Trait]) -> None:
         """Stores `traits`, replacing every field of each stored trait with the same `trait_id`.
 
         Raises:
@@ -139,7 +141,9 @@ class PersonalityStore:
         """
         await self._database.run(lambda connection: _upsert_traits(connection, traits))
 
-    async def apply_revisions(self, revisions: list[TraitRevision], version: PersonalityVersion):
+    async def apply_revisions(
+        self, revisions: list[TraitRevision], version: PersonalityVersion
+    ) -> None:
         """Stores `revisions`, each with its `before_hash`, and the version they belong to.
 
         Raises:
@@ -147,7 +151,7 @@ class PersonalityStore:
                 read-back.
         """
 
-        def write(connection: sqlite3.Connection):
+        def write(connection: sqlite3.Connection) -> None:
             _insert(connection, "trait_revisions", revisions)
             _insert(connection, "personality_versions", [version])
 
@@ -168,7 +172,9 @@ class PersonalityStore:
             {"status": status},
         )
 
-    async def set_version_status(self, version_id: str, status: str, probe_scores: dict | None):
+    async def set_version_status(
+        self, version_id: str, status: str, probe_scores: dict | None
+    ) -> None:
         """Sets the status of a version, and its probe scores when `probe_scores` is set.
 
         Raises:
@@ -209,7 +215,7 @@ def _values(table: str, row: BaseModel) -> dict:
     }
 
 
-def _insert(connection: sqlite3.Connection, table: str, rows: list[BaseModel]):
+def _insert(connection: sqlite3.Connection, table: str, rows: list[BaseModel]) -> None:
     values = [_values(table, row) for row in rows]
     if values:
         columns = list(values[0])
@@ -221,7 +227,7 @@ def _insert(connection: sqlite3.Connection, table: str, rows: list[BaseModel]):
     verify(connection, table, KEYS[table], values)
 
 
-def _upsert_traits(connection: sqlite3.Connection, traits: list[Trait]):
+def _upsert_traits(connection: sqlite3.Connection, traits: list[Trait]) -> None:
     values = [_values("traits", trait) for trait in traits]
     if values:
         columns = list(values[0])
@@ -235,7 +241,7 @@ def _upsert_traits(connection: sqlite3.Connection, traits: list[Trait]):
     verify(connection, "traits", KEYS["traits"], values)
 
 
-def _grade(connection: sqlite3.Connection, row: dict):
+def _grade(connection: sqlite3.Connection, row: dict) -> None:
     require(connection, "predictions", "prediction_id", [row["prediction_id"]])
     connection.execute(
         "UPDATE predictions SET outcome = :outcome, evidence_quote = :evidence_quote, "
@@ -246,7 +252,7 @@ def _grade(connection: sqlite3.Connection, row: dict):
     verify(connection, "predictions", KEYS["predictions"], [row])
 
 
-def _label(connection: sqlite3.Connection, turn_id: str, outcome: str):
+def _label(connection: sqlite3.Connection, turn_id: str, outcome: str) -> None:
     attempts = require(connection, "humour_attempts", "turn_id", [turn_id])
     connection.execute(
         "UPDATE humour_attempts SET outcome = ? WHERE turn_id = ?", (outcome, turn_id)
@@ -259,7 +265,7 @@ def _label(connection: sqlite3.Connection, turn_id: str, outcome: str):
     )
 
 
-def _set_status(connection: sqlite3.Connection, row: dict):
+def _set_status(connection: sqlite3.Connection, row: dict) -> None:
     require(connection, "personality_versions", "version_id", [row["version_id"]])
     connection.execute(
         "UPDATE personality_versions SET status = :status, "

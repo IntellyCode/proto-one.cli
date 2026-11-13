@@ -4,7 +4,7 @@ from typing import Any, Literal
 from loguru import logger
 
 from jarvis.config.turns_config import TurnsConfig
-from jarvis.contracts import EndOfTurnMode, PauseRecord, SpeechInputPort
+from jarvis.contracts import EndOfTurnMode, PauseRecord, SpeechInputPort, Token
 from jarvis.ids import new_id
 from jarvis.memory.pause_log import PauseLog
 from jarvis.turns.conversation_clock import ConversationClock
@@ -16,14 +16,14 @@ PAUSE_AUDIO_S = 8.0
 class PauseRecorder:
     """The record of each pause, from its onset to the pause log.
 
-    A pause collects one entry per tick. A resumed pause is written to the pause log when it
-    closes. A committed pause waits for `window_ms` after the commit and for the answer to begin:
-    playback seen meanwhile marks it `censored`, a resume inside the window writes it as
-    `committed_then_resumed` with the resume time as its end, and once both have passed it is
-    written as `committed`. The user taking the turn back before the answer has begun, at any
-    time, writes it as an uncensored `committed_then_resumed`, a false commit. Each record carries
-    `mode`, `rule_version` and, when `store_audio` is on or the mode is `patient`, the path of its
-    last 8 s of audio.
+    A pause collects one entry per tick and one copy of the utterance's tokens. A resumed pause is
+    written to the pause log when it closes. A committed pause waits for `window_ms` after the
+    commit and for the answer to begin: playback seen meanwhile marks it `censored`, a resume
+    inside the window writes it as `committed_then_resumed` with the resume time as its end, and
+    once both have passed it is written as `committed`. The user taking the turn back before the
+    answer has begun, at any time, writes it as an uncensored `committed_then_resumed`, a false
+    commit. Each record carries `mode`, `rule_version` and, when `store_audio` is on or the mode is
+    `patient`, the path of its last 8 s of audio.
     """
 
     def __init__(
@@ -44,6 +44,7 @@ class PauseRecorder:
         self._pause_id: str | None = None
         self._started_ts = 0.0
         self._ticks: list[dict[str, Any]] = []
+        self._tokens: list[dict[str, Any]] = []
         self._committed: PauseRecord | None = None
         self._answered = False
 
@@ -62,10 +63,13 @@ class PauseRecorder:
         self._pause_id = new_id("P")
         self._started_ts = started_ts
         self._ticks = []
+        self._tokens = []
         self._answered = False
 
-    def tick(self, entry: dict[str, Any]):
-        """Appends one tick's inputs and verdict to the current pause."""
+    def tick(self, entry: dict[str, Any], tokens: list[Token] | None = None):
+        """Appends one tick's inputs and verdict and extends the utterance's token copy."""
+        if tokens is not None and len(tokens) > len(self._tokens):
+            self._tokens.extend(token.model_dump() for token in tokens[len(self._tokens) :])
         self._ticks.append(entry)
 
     async def close(
@@ -82,6 +86,8 @@ class PauseRecorder:
         audio_path = None
         if self._audio_store is not None and (self._eot.store_audio or self._eot.mode == "patient"):
             audio_path = await asyncio.to_thread(self._audio_store.save, pause_id, audio)
+        if self._ticks:
+            self._ticks[0]["tokens"] = self._tokens
         record = PauseRecord(
             pause_id=pause_id,
             conversation_id=await self._clock.touch(now),

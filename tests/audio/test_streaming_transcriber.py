@@ -10,8 +10,9 @@ from loguru import logger
 from parakeet_mlx import AlignedResult, AlignedSentence, AlignedToken
 
 from jarvis.audio import streaming_transcriber
-from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
+from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.streaming_transcriber import StreamingTranscriber
+from jarvis.speech import windowed_pass
 
 CHUNK = SAMPLE_RATE // 2
 
@@ -27,7 +28,7 @@ def result(texts: list[str], confidences: list[float] | None = None) -> AlignedR
 
 
 class FakeStream:
-    """`StreamingParakeet` that records its chunks and returns one word per chunk."""
+    """`StreamingParakeet` that records its chunks and returns one word per 0.5 s of audio."""
 
     def __init__(self, model: "FakeModel"):
         self.model = model
@@ -46,12 +47,14 @@ class FakeStream:
         self.model.threads.add(threading.current_thread().name)
         self.model.started.set()
         self.model.gate.wait(2.0)
+        self.model.events.append("partial")
         self.chunks.append(np.array(audio.astype(mx.float32)))
 
     @property
     def result(self) -> AlignedResult:
-        """Returns the words `w0`, `w1`, ... for the recorded chunks."""
-        return result([f" w{i}" for i in range(len(self.chunks))])
+        """Returns the words `w0`, `w1`, ... for the recorded audio."""
+        total = sum(len(chunk) for chunk in self.chunks)
+        return result([f" w{i}" for i in range(total // CHUNK)])
 
 
 class FakeModel:
@@ -65,6 +68,7 @@ class FakeModel:
         self.started = threading.Event()
         self.gate = threading.Event()
         self.gate.set()
+        self.events: list[str] = []
         self.stream_open_at_final = None
 
     def transcribe_stream(self, context_size: tuple[int, int], depth: int = 1) -> FakeStream:
@@ -76,6 +80,7 @@ class FakeModel:
     def generate(self, mel: mx.array) -> list[AlignedResult]:
         """Returns the transcript "the quick" and records whether a stream is open."""
         self.threads.add(threading.current_thread().name)
+        self.events.append("final")
         self.stream_open_at_final = any(stream.entered for stream in self.streams)
         return [result([" the", " qu", "ick"], [1.0, 0.8, 0.9])]
 
@@ -89,7 +94,7 @@ def model(monkeypatch) -> FakeModel:
         return model
 
     monkeypatch.setattr(streaming_transcriber, "from_pretrained", load)
-    monkeypatch.setattr(streaming_transcriber, "get_logmel", lambda audio, config: audio)
+    monkeypatch.setattr(windowed_pass, "get_logmel", lambda audio, config: audio)
     return model
 
 
@@ -101,22 +106,21 @@ def partials() -> queue.Queue:
 @pytest.fixture
 def transcriber(model, partials):
     transcriber = StreamingTranscriber(Path("models/parakeet-tdt-0.6b-v3"), 0.5, (256, 256))
-    transcriber.start(lambda text, words, tokens: partials.put((text, words, tokens)))
+    transcriber.start(
+        lambda text, words, tokens, audio_end_ts: partials.put(
+            (text, words, tokens, audio_end_ts)
+        )
+    )
     yield transcriber
     transcriber.stop()
 
 
-def blocks(seconds: float) -> list[np.ndarray]:
-    n = round(seconds * SAMPLE_RATE / BLOCK_SIZE)
-    return [np.full(BLOCK_SIZE, 0.1, dtype=np.float32) for _ in range(n)]
-
-
 def test_one_partial_per_fixed_length_chunk(transcriber, model, partials):
     transcriber.begin("U-1", 1000.0)
-    for block in blocks(1.2):
-        transcriber.feed(block)
+    transcriber.feed(np.full(CHUNK, 0.1, dtype=np.float32))
     first = partials.get(timeout=1.0)
-    text, words, tokens = partials.get(timeout=1.0)
+    transcriber.feed(np.full(CHUNK, 0.1, dtype=np.float32))
+    text, words, tokens, _ = partials.get(timeout=1.0)
     assert first[0] == "w0"
     assert text == "w0 w1"
     assert [(w.text, w.start_ts) for w in words] == [("w0", 1000.0), ("w1", 1000.5)]
@@ -137,6 +141,16 @@ def test_flush_transcribes_the_tail_padded_to_a_chunk(transcriber, model, partia
     assert chunk[: CHUNK // 2].min() == pytest.approx(0.1)
     assert not chunk[CHUNK // 2 :].any()
     assert len(model.streams[0].chunks) == 1
+
+
+def test_a_partial_carries_the_end_of_the_audio_it_covers(transcriber, model, partials):
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    _, _, _, audio_end_ts = partials.get(timeout=1.0)
+    assert audio_end_ts == pytest.approx(1000.5)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    _, _, _, audio_end_ts = partials.get(timeout=1.0)
+    assert audio_end_ts == pytest.approx(1001.0)
 
 
 def test_batch_returns_the_tokens_of_a_greedy_pass_on_the_stt_thread(transcriber, model):
@@ -197,6 +211,35 @@ def test_partial_jobs_queued_behind_a_final_are_dropped(transcriber, model, part
     assert partials.empty()
 
 
+def test_waiting_partials_merge_into_one_pass(transcriber, model, partials):
+    model.gate.clear()
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    assert model.started.wait(1.0)
+    transcriber.feed(np.zeros(5 * CHUNK, dtype=np.float32))
+    model.gate.set()
+    first = partials.get(timeout=2.0)
+    last = partials.get(timeout=2.0)
+    assert first[0] == "w0"
+    assert last[0] == "w0 w1 w2 w3 w4 w5"
+    assert len(last[1]) == 6
+    assert len(model.streams[0].chunks) == 2
+
+
+def test_a_final_keeps_its_order_behind_merged_partials(transcriber, model, partials):
+    model.gate.clear()
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    assert model.started.wait(1.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    future = transcriber.finish(np.zeros(SAMPLE_RATE, dtype=np.float32))
+    model.gate.set()
+    final = future.result(timeout=2.0)
+    assert model.events == ["partial", "final"]
+    assert (final.t_start, final.t_end) == (1000.0, 1001.0)
+    assert final.text == "the quick"
+
+
 def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(transcriber, model, partials):
     model.gate.clear()
     transcriber.begin("U-1", 1000.0)
@@ -206,7 +249,7 @@ def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(transcriber
     transcriber.begin("U-2", 2000.0)
     transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
     model.gate.set()
-    _, words, _ = partials.get(timeout=1.0)
+    _, words, _, _ = partials.get(timeout=1.0)
     assert [(w.text, w.start_ts) for w in words] == [("w0", 2000.0)]
     assert len(model.streams) == 2
     assert not model.streams[0].entered

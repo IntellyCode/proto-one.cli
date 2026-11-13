@@ -38,14 +38,14 @@ from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.sleep.core_pass import CorePass
 from jarvis.turns.speaker_runs import SpeakerRuns
-from tests.brain.fakes import FakeTasks, same_shape
+from tests.brain.fakes import FakeTasks, make_task_tools, same_shape
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Fail, Hold, RunTool
 from tests.fakes.owner import owner as named_owner
 from tests.memory.samples import turn
 from tests.personality.samples import memory as memory_op
 from tests.personality.samples import rule
-from tests.turns.fakes import FakePeople, label
+from tests.turns.fakes import FakePeople, drain, label
 
 DENIS_PERSON = Person(
     person_id="owner", name="Denis", guest_number=None, created_ts=1.0, last_spoken_ts=None
@@ -214,6 +214,7 @@ def make_responder(
         lambda: holder[0].job_id,
         lambda name, args, result: holder[0].record_action(name, args, result),
         listening=listening,
+        task_tools=make_task_tools(tasks, memory.turns, speakers=speakers),
     )
     cwd = config.paths.data_dir / "run" / "responder"
     summarizer = summarizer or FakeSummarizer()
@@ -226,6 +227,9 @@ def make_responder(
             summarizer,
             HearingNotes(bus, config.audio.unsure_confidence),
             settings,
+            [config.paths.wiki_dir],
+            [],
+            config.paths.data_dir / "run" / "policy" / "read.settings.json",
             bus,
             cwd,
             named_owner(owner),
@@ -260,7 +264,16 @@ async def collect_mind(stream) -> list[str]:
 
 
 def test_responder_satisfies_responder_port():
-    names = ["anticipate", "withdraw", "mind", "inject", "steer", "interrupt", "connection_line"]
+    names = [
+        "anticipate",
+        "withdraw",
+        "mind",
+        "inject",
+        "steer",
+        "heard_last",
+        "interrupt",
+        "connection_line",
+    ]
     assert same_shape(Responder, ResponderPort, names)
 
 
@@ -277,15 +290,20 @@ async def test_options_match_the_responder_row(responder, gateway, config):
     assert options["cwd"] == config.paths.data_dir / "run" / "responder"
     assert options["mcp_tools"] == [
         "start_task",
-        "task_status",
+        "task_result",
+        "message_task",
         "cancel_task",
+        "relaunch_task",
+        "answer_task",
+        "task_status",
         "recall_deep",
         "remember",
     ]
     assert responder.job_id == options["job_id"]
     assert options["system_prompt"].parent == config.paths.data_dir / "run" / "responder"
     assert options["prompt_context"] is not None
-    assert options.get("tools", ()) == ()
+    assert options["tools"] == ["Read", "Glob", "Grep"]
+    assert options["read_roots"] == [config.paths.wiki_dir]
     assert options["cwd"].is_dir()
 
 
@@ -627,13 +645,12 @@ async def test_inject_tells_denis_through_the_same_session(responder, gateway):
 async def test_inject_yields_and_records_nothing_for_a_nothing_reply(responder, gateway, bus):
     gateway.script("responder", reply("<|nothing|>"))
     await responder.start()
-    exchanges = aiter(bus.subscribe(ExchangeRecorded))
+    sub = bus.subscribe(ExchangeRecorded)
     assert await collect_mind(responder.inject(TASK, "C-1")) == []
     assert responder._handover.lines == ["[Task]: finished: the Ellsberg page changed."]
-    await asyncio.sleep(0.02)
+    await drain()
     assert responder.last_injected_ids == []
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(anext(exchanges), 0.05)
+    assert sub._queue.empty()
 
 
 async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text(
@@ -643,7 +660,13 @@ async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text
     start = RunTool(
         "start_task",
         tool.handler,
-        {"question": "What is ambiguity aversion?", "effort": "low", "kind": "answer"},
+        {
+            "said": "I'll look.",
+            "question": "What is ambiguity aversion?",
+            "done_when": "the question is answered",
+            "effort": "low",
+            "kind": "answer",
+        },
     )
     gateway.script(
         "responder",
@@ -662,7 +685,8 @@ async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text
     assert (exchange.conversation_id, exchange.turn_id) == ("C-1", "T-1")
     assert exchange.lines[0:2] == ["[Context]: Channel: spoken.", f"{DENIS}How are you?"]
     action = next(line for line in exchange.lines if line.startswith("[Action]: start_task("))
-    assert "What is ambiguity aversion?" in action and "-> You are now researching" in action
+    assert "What is ambiguity aversion?" in action
+    assert "-> You are now working on this in the background" in action
     assert exchange.lines[-1] == f"{SAID}I'll look. On it."
     assert not any(line.startswith("[Style]") for line in exchange.lines)
     assert [record.started_by for record in tasks.records] == ["quick"]
@@ -678,7 +702,7 @@ async def test_steer_interrupts_the_running_reply_and_streams_the_repair_on_the_
     )
     await responder.start()
     exchanges = aiter(bus.subscribe(ExchangeRecorded))
-    held = aiter(bus.subscribe(ExchangeRecorded))
+    held = bus.subscribe(ExchangeRecorded)
     second = Injection(
         kind="second_thought", lines=["[Second thought]: it is from 2019."], source_ref="R-1"
     )
@@ -692,8 +716,8 @@ async def test_steer_interrupts_the_running_reply_and_streams_the_repair_on_the_
     assert gateway.sessions[0].interrupts == 1
     assert not responder.generating
     assert responder.last_injected_ids[-1] == "R-1"
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(anext(held), 0.05)
+    await drain()
+    assert held._queue.empty()
     responder.heard("The paper is from 2021.")
     assert responder._handover.lines[1:] == [
         f"{SAID}The paper is from 2021.",
@@ -705,6 +729,30 @@ async def test_steer_interrupts_the_running_reply_and_streams_the_repair_on_the_
         f"{SAID}The paper is from 2021.",
         f"{SAID}Actually, it is from 2019.",
     ]
+
+
+async def test_heard_last_replaces_the_last_said_aloud_line(responder, gateway):
+    gateway.script("responder", reply("The paper is from 2021."))
+    await responder.start()
+    assert await collect_mind(responder.mind(user_turn("T-1"))) == ["The paper is from 2021."]
+    assert responder._handover.lines[-1] == f"{SAID}The paper is from 2021."
+    responder.heard_last("The paper is from")
+    assert responder._handover.lines[-1] == f"{SAID}The paper is from"
+    assert responder._last_said is None
+
+
+async def test_heard_last_with_no_words_removes_the_line(responder, gateway):
+    gateway.script("responder", reply("The paper is from 2021."))
+    await responder.start()
+    await collect_mind(responder.mind(user_turn("T-1")))
+    responder.heard_last("")
+    assert all(not line.startswith(SAID) for line in responder._handover.lines)
+    assert responder._last_said is None
+
+
+async def test_heard_last_without_a_query_does_nothing(responder):
+    responder.heard_last("The paper is from")
+    assert responder._handover.lines == []
 
 
 async def test_two_thoughts_steer_one_after_the_other_and_merge_when_waiting_together(
@@ -768,10 +816,12 @@ HELLO = Heard(
 async def test_an_early_reply_whose_words_cover_the_commit_is_adopted(responder, gateway):
     gateway.script("responder", reply("Fine, ", "thanks."))
     await responder.start()
-    responder.anticipate(HELLO)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
     assert not responder.generating
-    assert await collect_mind(responder.mind(user_turn("T-1", "How are"))) == ["Fine, thanks."]
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.05)
+    ) == ["Fine, thanks."]
     assert gateway.sessions[0].prompts == [
         "[Context]: Channel: spoken.\n[Context]: Identity: Denis known.\n[Person: Denis]: How are"
     ]
@@ -781,15 +831,72 @@ async def test_an_early_reply_whose_words_cover_the_commit_is_adopted(responder,
     assert responder.last_humour_types == []
 
 
+async def test_an_early_reply_is_adopted_when_it_covers_the_speech(responder, gateway):
+    gateway.script("responder", reply("Fine, ", "thanks."))
+    await responder.start()
+    responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions[0].prompts)
+    chunks = await collect_mind(
+        responder.mind(user_turn("T-1", "How are you, then?"), speech_end_ts=10.05)
+    )
+    assert chunks == ["Fine, thanks."]
+    assert len(gateway.sessions[0].prompts) == 1
+    assert responder._early is None
+
+
+async def test_an_early_reply_is_dropped_when_speech_went_on(responder, gateway):
+    gateway.script("responder", [TextDelta(text="Early. "), Hold()], reply("Fresh."))
+    await responder.start()
+    responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions[0].prompts)
+    chunks = await asyncio.wait_for(
+        collect_mind(
+            responder.mind(user_turn("T-1", "How are you, then?"), speech_end_ts=11.0)
+        ),
+        5,
+    )
+    assert chunks == ["Fresh."]
+    assert len(gateway.sessions[0].prompts) == 2
+
+
+@pytest.mark.parametrize(("speech_end_ts", "adopted"), [(10.12, True), (10.13, False)])
+async def test_the_tolerance_bounds_adoption(responder, gateway, speech_end_ts, adopted):
+    early = reply("Early. ") if adopted else [TextDelta(text="Early. "), Hold()]
+    gateway.script("responder", early, reply("Fresh."))
+    await responder.start()
+    responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions[0].prompts)
+    chunks = await asyncio.wait_for(
+        collect_mind(responder.mind(user_turn("T-1", "How are"), speech_end_ts=speech_end_ts)),
+        5,
+    )
+    assert chunks == (["Early. "] if adopted else ["Fresh."])
+    assert len(gateway.sessions[0].prompts) == (1 if adopted else 2)
+
+
+async def test_an_early_reply_from_another_conversation_is_dropped(responder, gateway):
+    gateway.script("responder", [TextDelta(text="Early. "), Hold()], reply("Fresh."))
+    await responder.start()
+    responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions[0].prompts)
+    responder._early.conversation_id = "C-0"
+    chunks = await asyncio.wait_for(
+        collect_mind(responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.05)),
+        5,
+    )
+    assert chunks == ["Fresh."]
+    assert responder._early is None
+
+
 async def test_an_early_reply_that_the_person_outspoke_is_withdrawn_and_marked_unheard(
     responder, gateway
 ):
     gateway.script("responder", [TextDelta(text="Fine. "), Hold()], reply("Two urns."))
     await responder.start()
-    responder.anticipate(HELLO)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
     longer = user_turn("T-1", "How are the urns")
-    assert await collect_mind(responder.mind(longer)) == ["Two urns."]
+    assert await collect_mind(responder.mind(longer, speech_end_ts=11.0)) == ["Two urns."]
     prompt = gateway.sessions[0].prompts[1]
     assert prompt.startswith(
         "Before this message, the conversation went on:\n[Context]: The person"
@@ -803,11 +910,11 @@ async def test_a_tool_call_of_a_withdrawn_early_reply_stays_undone(responder, ga
     call = RunTool("start_task", tool.handler, {"question": "q", "effort": "low", "kind": "answer"})
     gateway.script("responder", [call, RESULT])
     await responder.start()
-    responder.anticipate(HELLO)
-    await asyncio.sleep(0.05)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions and gateway.sessions[0].prompts)
     assert tasks.records == []
     responder.withdraw()
-    await asyncio.sleep(0.05)
+    await drain()
     assert tasks.records == []
 
 
@@ -818,15 +925,14 @@ async def test_a_withdrawn_early_reply_puts_its_thoughts_back(responder, gateway
     responder._thoughts = thoughts
     gateway.script("responder", [TextDelta(text="Fine. "), Hold()], reply("Two urns."))
     await responder.start()
-    absorbed = aiter(bus.subscribe(ThoughtResolved))
-    responder.anticipate(HELLO)
+    absorbed = bus.subscribe(ThoughtResolved)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
     responder.withdraw()
-    await asyncio.sleep(0.02)
+    await drain()
     assert thoughts.queued == [thought]
     assert thoughts.put_backs == [[thought]]
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(anext(absorbed), 0.05)
+    assert absorbed._queue.empty()
 
 
 async def test_an_adopted_early_reply_absorbs_its_thoughts(responder, gateway, context, bus):
@@ -836,15 +942,18 @@ async def test_an_adopted_early_reply_absorbs_its_thoughts(responder, gateway, c
     responder._thoughts = thoughts
     gateway.script("responder", reply("Fine, ", "thanks."))
     await responder.start()
-    absorbed = aiter(bus.subscribe(ThoughtResolved))
-    responder.anticipate(HELLO)
+    sub = bus.subscribe(ThoughtResolved)
+    absorbed = aiter(sub)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
-    assert await collect_mind(responder.mind(user_turn("T-1", "How are"))) == ["Fine, thanks."]
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.05)
+    ) == ["Fine, thanks."]
     event = await asyncio.wait_for(anext(absorbed), 1.0)
     assert (event.thought_id, event.fate, event.turn_id) == ("R-1", "absorbed", None)
     assert thoughts.put_backs == []
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(anext(absorbed), 0.05)
+    await drain()
+    assert sub._queue.empty()
 
 
 async def test_a_steered_early_reply_records_only_the_sentence_the_room_heard(
@@ -860,9 +969,9 @@ async def test_a_steered_early_reply_records_only_the_sentence_the_room_heard(
     second = Injection(
         kind="second_thought", lines=["[Second thought]: it is from 2019."], source_ref="R-1"
     )
-    responder.anticipate(HELLO)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
-    stream = responder.mind(user_turn("T-1", "How are"))
+    stream = responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.05)
     assert (await anext(stream)).text == "The paper is from 2021. "
     assert await responder.steer(second)
     assert await collect_mind(stream) == ["<|nothing|>"]
@@ -918,12 +1027,14 @@ async def test_a_restored_conversation_takes_its_queued_thoughts_at_the_pause(
     gateway.script("responder", reply("Fine, ", "thanks."))
     await responder.start()
     absorbed = aiter(bus.subscribe(ThoughtResolved))
-    responder.anticipate(HELLO)
+    responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
     assert thoughts.taken == ["C-1"]
     context_text = await gateway.opens[0]["prompt_context"]()
     assert "[Second thought]: it is from 2019 (from the wiki, line 3)." in context_text
-    assert await collect_mind(responder.mind(user_turn("T-1", "How are"))) == ["Fine, thanks."]
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.05)
+    ) == ["Fine, thanks."]
     event = await asyncio.wait_for(anext(absorbed), 1.0)
     assert (event.thought_id, event.fate) == ("R-1", "absorbed")
 
@@ -989,7 +1100,7 @@ async def test_a_reply_below_handover_at_reports_its_context_and_keeps_the_sessi
     gateway.script("responder", reply_at(99, "Fine."))
     await responder.start()
     await collect_mind(responder.mind(user_turn()))
-    await asyncio.sleep(0.05)
+    await drain()
     assert responder.context_tokens == 99
     assert len(gateway.opens) == 1
     assert summarizer.calls == []
@@ -1056,7 +1167,7 @@ async def test_the_swap_waits_for_the_reply_in_progress_and_catches_up_on_it(rol
     head = await anext(stream)
     summarizer.release.set()
     await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].prompts == [PRIME])
-    await asyncio.sleep(0.05)
+    await drain()
     assert responder.job_id == first
     assert not gateway.sessions[0].closed
     rest = await collect_mind(stream)
@@ -1114,7 +1225,7 @@ async def test_a_failed_handover_keeps_the_session_and_stops_after_its_retries(
     await collect_mind(responder.mind(user_turn("T-1", LONG)))
     await until(lambda: len(errors) == 3)
     await collect_mind(responder.mind(user_turn("T-2")))
-    await asyncio.sleep(0.05)
+    await drain()
     logger.remove(sink)
     assert responder.job_id == first
     assert len(gateway.opens) == 1
@@ -1311,9 +1422,40 @@ async def test_words_heard_poorly_join_the_context(responder, gateway, bus):
     await asyncio.sleep(0)
     text = "Oh this is transcriptsage now. Can you hear me?"
     bus.publish(final_transcript(text, {"transcriptsage": 0.3}))
-    await asyncio.sleep(0.01)
+    await drain()
     spoken = user_turn("T-1", text).model_copy(update={"utterance_id": "U-1"})
     await collect_mind(responder.mind(spoken))
     listening.cancel()
     context = gateway.opens[0]["prompt_context"]
     assert (await context()).endswith('\n[Hearing]: heard poorly: "transcriptsage"')
+
+
+async def test_a_second_thought_exchange_carries_the_cut_line(responder, gateway, bus):
+    gateway.script("responder", reply("Noted."))
+    await responder.start()
+    exchanges = aiter(bus.subscribe(ExchangeRecorded))
+    cut = (
+        "[Context]: Your speech stopped at this thought, at the end of a sentence; the rest of "
+        "that answer went unheard."
+    )
+    injection = Injection(
+        kind="second_thought",
+        lines=["[Second thought]: it is from 2019.", cut],
+        source_ref="R-1",
+    )
+    assert await collect_mind(responder.inject(injection, "C-1")) == ["Noted."]
+    exchange = await asyncio.wait_for(anext(exchanges), 1.0)
+    assert cut in exchange.lines
+    assert all(not line.startswith("[Second thought]") for line in exchange.lines)
+
+
+async def test_a_second_thought_without_a_cut_carries_no_context(responder, gateway, bus):
+    gateway.script("responder", reply("Noted."))
+    await responder.start()
+    exchanges = aiter(bus.subscribe(ExchangeRecorded))
+    injection = Injection(
+        kind="second_thought", lines=["[Second thought]: it is from 2019."], source_ref="R-1"
+    )
+    assert await collect_mind(responder.inject(injection, "C-1")) == ["Noted."]
+    exchange = await asyncio.wait_for(anext(exchanges), 1.0)
+    assert exchange.lines == [f"{SAID}Noted."]

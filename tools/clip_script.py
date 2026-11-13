@@ -17,7 +17,7 @@ class ClipScript:
     end in seconds from the session start.
     """
 
-    def __init__(self, items: list[str], lead_s: float, gap_s: float):
+    def __init__(self, items: list[str], lead_s: float, gap_s: float) -> None:
         self._parts: list[tuple[str, np.ndarray]] = [("silence", _silence(lead_s))]
         previous_clip = False
         for item in items:

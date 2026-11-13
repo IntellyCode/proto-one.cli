@@ -18,7 +18,6 @@ from jarvis.wiki import WikiReader
 ROLE: Role = "sleep_agent"
 USES_KEY = "sleep.gist_uses_through_ts"
 REVISE_AFTER = 3
-MAX_ADDED = 2
 CORRECTIONS = frozenset({"challenge", "repair_request"})
 DAY_S = 86_400.0
 
@@ -31,13 +30,13 @@ class GistLongPass:
     1. `reverify` checks each gist whose page hash differs from `verified_sha256`.
     2. A concept gist with `REVISE_AFTER` or more work gists of its section naming its slug in
        `concept_slugs`, created after it, is revised by `GistWriter.revise`. The revision keeps
-       every sentence of the gist and adds at most two; it passes `GistVerifier` against the
-       concept page and becomes an `update`.
+       every sentence of the gist; the revise prompt guides the sentences it adds. It passes
+       `GistVerifier` against the concept page and becomes an `update`.
     3. Each gist injected into an assistant turn after `kv[USES_KEY]` whose next user turn
        carries no `challenge` or `repair_request` signal gets `next_review_ts` at the turn's
        start plus `review_days[access_count - 1]` days, the last entry from then on.
     4. Above `concept_gist_cap` concept or `work_gist_cap` work gists, the gists of that level
-       with the lowest `retention x importance`, then `access_count`, are archived.
+       with the lowest `retrievability x importance`, then `access_count`, are archived.
 
     A gist changes at most once per run, in the first step that touches it. The vectors are
     computed after every Claude call; then the ops and the new `kv[USES_KEY]` commit in one
@@ -53,7 +52,7 @@ class GistLongPass:
         verifier: GistVerifier,
         gateway: ClaudeGateway,
         config: MemoryConfig,
-    ):
+    ) -> None:
         self._store = store
         self._reader = reader
         self._writer = writer
@@ -61,7 +60,7 @@ class GistLongPass:
         self._gateway = gateway
         self._config = config
 
-    async def run(self):
+    async def run(self) -> None:
         """Re-verifies, revises, schedules and caps the active gists."""
         store = self._store
         gists = await store.memories.by_kind(["gist"])
@@ -165,7 +164,7 @@ class GistLongPass:
             if not ids:
                 continue
             if turn.conversation_id not in conversations:
-                conversations[turn.conversation_id] = await store.turns.conversation(
+                conversations[turn.conversation_id] = await store.turns.on_record(
                     turn.conversation_id
                 )
             replies = [
@@ -207,10 +206,9 @@ class GistLongPass:
         return capped
 
     def _worth(self, gist: Memory, now: float) -> float:
-        age_h = (now - gist.last_accessed_ts) / 3600
-        return scoring.retention(age_h, gist.strength, self._config.retention_base_h) * (
-            gist.importance
-        )
+        return scoring.retrievability(
+            (now - gist.last_accessed_ts) / 86400, gist.strength
+        ) * (gist.importance)
 
     async def _digest(self, gist: Memory) -> str | None:
         try:
@@ -232,7 +230,7 @@ def _targets(ops: list[MemoryOp]) -> set[str | None]:
 def _keeps(old: str, new: str) -> bool:
     before = [_plain(sentence) for sentence in SentenceCheck.split(old)]
     after = [_plain(sentence) for sentence in SentenceCheck.split(new)]
-    return set(before) <= set(after) and len(after) - len(before) <= MAX_ADDED
+    return set(before) <= set(after)
 
 
 def _plain(sentence: str) -> str:

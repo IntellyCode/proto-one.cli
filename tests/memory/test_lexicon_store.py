@@ -159,3 +159,46 @@ async def test_append_revision_rolls_back_a_revision_changed_on_write(
         await store.append_revision(LEXICON_REVISION)
     assert (error.value.table, error.value.ids) == ("lexicon_revisions", [LEXICON_REVISION.rev_id])
     assert await count(database, "lexicon_revisions") == 0
+
+
+async def test_forget_person_deletes_only_that_persons_rows(
+    store: LexiconStore, database: Database
+):
+    other_term = LEXICON_TERM.model_copy(
+        update={"term_id": "L-other", "person_id": "PN-OTHER", "term": "Other"}
+    )
+    await store.upsert_term(LEXICON_TERM)
+    await store.upsert_term(other_term)
+    await store.upsert_alias(LEXICON_ALIAS)
+    await store.upsert_alias(
+        LEXICON_ALIAS.model_copy(
+            update={
+                "alias_id": "AL-other",
+                "term_id": "L-other",
+                "person_id": "PN-OTHER",
+                "alias": "uther",
+            }
+        )
+    )
+    await store.append_revision(LEXICON_REVISION)
+    await store.append_revision(
+        LEXICON_REVISION.model_copy(update={"rev_id": "X-other", "person_id": "PN-OTHER"})
+    )
+    await database.run(
+        lambda connection: connection.execute(
+            "INSERT INTO lexicon_events (event_id, person_id, turn_id, raw_span, term_id, cost, "
+            "method, ts) VALUES ('E-other', 'PN-OTHER', 'T-1', 'uther', 'L-other', 0.1, "
+            "'alias', 1.0)"
+        )
+    )
+    assert await store.forget_person("PN-OTHER") == 4
+    assert await store.terms("PN-OTHER", ["active"]) == []
+    assert await store.aliases("PN-OTHER", ["candidate"]) == []
+    assert await store.terms(LEXICON_ALIAS.person_id, ["active"]) == [LEXICON_TERM]
+    assert await store.aliases(LEXICON_ALIAS.person_id, ["candidate"]) == [LEXICON_ALIAS]
+    revisions = await database.run(
+        lambda connection: connection.execute(
+            "SELECT COUNT(*) FROM lexicon_revisions WHERE person_id = 'PN-OTHER'"
+        ).fetchone()[0]
+    )
+    assert revisions == 0

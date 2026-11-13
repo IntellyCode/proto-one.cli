@@ -191,7 +191,7 @@ def _status(name: str, phase: str, took_s: float | None = None) -> SystemStatusC
     return SystemStatusChanged(ts=time.time(), status=status)
 
 
-def _agents(harness: _Harness):
+def _agents(harness: _Harness) -> None:
     ts = time.time()
     publish = harness.bus.publish
     for role, model, effort, cost in AGENT_RUNS:
@@ -217,7 +217,7 @@ def _agents(harness: _Harness):
     )))
 
 
-def _listen(harness: _Harness, text: str, corrections: list[Correction]):
+def _listen(harness: _Harness, text: str, corrections: list[Correction]) -> None:
     ts = time.time()
     harness.bus.publish(
         TurnStateChanged(ts=ts, old=harness.app.state.turn_state, new="user_speaking")
@@ -237,7 +237,7 @@ def _listen(harness: _Harness, text: str, corrections: list[Correction]):
         harness.bus.publish(VadFrame(ts=ts, prob=0.9, rms=rms, muted=False))
 
 
-def _speak(harness: _Harness, clause: str):
+def _speak(harness: _Harness, clause: str) -> None:
     ts = time.time()
     harness.clause.append(clause)
     harness.bus.publish(
@@ -247,7 +247,7 @@ def _speak(harness: _Harness, clause: str):
     harness.app._poll()
 
 
-def _publish(harness: _Harness, step: str):
+def _publish(harness: _Harness, step: str) -> None:
     name, _, argument = step.partition("=")
     systems = argument.split(",")
     ts = time.time()
@@ -290,7 +290,7 @@ def _publish(harness: _Harness, step: str):
         raise SystemExit(f"unknown event {name!r}; choose {', '.join(sorted(EVENTS))}")
 
 
-async def _wait(harness: _Harness, name: str, timeout: float):
+async def _wait(harness: _Harness, name: str, timeout: float) -> None:
     if name not in SCREENS:
         raise SystemExit(f"unknown screen {name!r}; choose {', '.join(sorted(SCREENS))}")
     deadline = time.monotonic() + timeout
@@ -300,7 +300,7 @@ async def _wait(harness: _Harness, name: str, timeout: float):
         await harness.pilot.pause(WAIT_POLL_S)
 
 
-async def _run_step(harness: _Harness, step: str, timeout: float):
+async def _run_step(harness: _Harness, step: str, timeout: float) -> None:
     verb, _, value = step.partition(":")
     if not value:
         raise SystemExit(f"step {step!r} needs a value, for example shot:idle")
@@ -331,7 +331,7 @@ async def _drive(out: Path, steps: list[str], timeout: float) -> _Harness:
     clause: list[str] = []
     mutes: list[bool] = []
 
-    async def mute(muted: bool):
+    async def mute(muted: bool) -> None:
         mutes.append(muted)
 
     app = JarvisTui(bus, CONFIG, _sources(clause), COLOR_SYSTEM, mute)
@@ -347,7 +347,7 @@ async def _drive(out: Path, steps: list[str], timeout: float) -> _Harness:
     return harness
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Drive the Jarvis TUI headlessly and save SVG screenshots."
     )

@@ -2,6 +2,7 @@ import asyncio
 import threading
 from concurrent.futures import Future
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -64,7 +65,14 @@ class FakeVad:
 class FakeTranscriber:
     """`StreamingTranscriber` that records its calls; `last` is the latest instance."""
 
-    def __init__(self, model_dir: Path, chunk_s: float, context: tuple[int, int]):
+    def __init__(
+        self,
+        model_dir: Path,
+        chunk_s: float,
+        context: tuple[int, int],
+        window_s: float = 30.0,
+        overlap_s: float = 2.0,
+    ):
         self.model_dir = model_dir
         self.began: list[tuple[str, float]] = []
         self.fed: list[np.ndarray] = []
@@ -83,7 +91,9 @@ class FakeTranscriber:
         """Records the fed audio."""
         self.fed.append(audio)
 
-    def finish(self, audio: np.ndarray) -> Future[FinalTranscript]:
+    def finish(
+        self, audio: np.ndarray, silences: tuple[tuple[float, float], ...] = ()
+    ) -> Future[FinalTranscript]:
         """Returns a resolved future holding the final transcript "hello"."""
         utterance_id, start_ts = self.began[-1]
         future: Future[FinalTranscript] = Future()
@@ -308,7 +318,7 @@ async def test_partials_are_published_for_the_open_utterance(setup, matcher):
     word = Word(text="hello", start_ts=100.0, end_ts=100.3)
     token = Token(text=" hello", start_ts=100.0, end_ts=100.3, confidence=0.9)
     thread = threading.Thread(
-        target=FakeTranscriber.last.on_partial, args=("hello", [word], [token])
+        target=FakeTranscriber.last.on_partial, args=("hello", [word], [token], 100.3)
     )
     thread.start()
     thread.join()
@@ -496,3 +506,64 @@ async def test_abandon_drops_the_utterance(setup):
     assert len(speech.recent_audio(8.0)) == 0
     await feed(tone(0.9), tone(0.9))
     assert len(FakeTranscriber.last.began) == 2
+
+
+class PairLexicon:
+    """Lexicon stand-in that replaces the two words `new york` with `NYC`."""
+
+    def correct_words(self, words: list[Word]) -> tuple[str, list[Correction]]:
+        """Returns the corrected text and one correction per replaced pair."""
+        texts: list[str] = []
+        corrections: list[Correction] = []
+        index = 0
+        offset = 0
+        while index < len(words):
+            pair = words[index : index + 2]
+            if [word.text for word in pair] == ["new", "york"]:
+                corrections.append(
+                    Correction(
+                        raw_span="new york",
+                        term="NYC",
+                        term_id="L-1",
+                        alias_id=None,
+                        method="fuzzy",
+                        cost=0.1,
+                        start_ts=pair[0].start_ts,
+                        end_ts=pair[1].end_ts,
+                        start=offset,
+                        end=offset + 3,
+                    )
+                )
+                texts.append("NYC")
+                offset += 4
+                index += 2
+            else:
+                texts.append(words[index].text)
+                offset += len(words[index].text) + 1
+                index += 1
+        return " ".join(texts), corrections
+
+
+def tail_input(tail: int) -> SpeechInput:
+    """Returns a `SpeechInput` holding only what `_correct_partial` reads."""
+    speech = object.__new__(SpeechInput)
+    speech._config = SimpleNamespace(partial_tail_words=tail)
+    speech._lexicon = PairLexicon()
+    speech._reset_partial_correction()
+    return speech
+
+
+@pytest.mark.parametrize(
+    "spoken", ["a b new york c d e f g", "new york a b c d e f", "a b c d e f new york"]
+)
+def test_a_two_word_term_keeps_its_correction_as_it_settles(spoken: str):
+    speech = tail_input(3)
+    every = [
+        Word(text=text, start_ts=float(i), end_ts=i + 0.5)
+        for i, text in enumerate(spoken.split())
+    ]
+    for end in range(1, len(every) + 1):
+        text, corrections = speech._correct_partial(every[:end])
+        whole, _ = PairLexicon().correct_words(every[:end])
+        assert text == whole
+        assert all(text[c.start : c.end] == c.term for c in corrections)

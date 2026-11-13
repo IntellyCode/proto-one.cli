@@ -17,7 +17,7 @@ class AdmissionPolicy:
     owner is present while the latest user turn ended at most `presence_window_min` ago.
     """
 
-    def __init__(self, config: HeartbeatConfig):
+    def __init__(self, config: HeartbeatConfig) -> None:
         self._quiet = QuietHours(config.quiet_start, config.quiet_end)
         self._after_turn_s = config.after_conversation_min * 60.0
         self._present_s = config.present_interval_min * 60.0

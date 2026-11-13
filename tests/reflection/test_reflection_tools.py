@@ -2,17 +2,30 @@ import asyncio
 
 import pytest
 
+from jarvis.brain.owner_turn import OwnerTurn
+from jarvis.brain.task_admission import TaskAdmission
+from jarvis.brain.task_origin import TaskOrigin
+from jarvis.brain.task_tools import TaskTools
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.reflection.reflection_tools import ReflectionTools
 from jarvis.reflection.room_log import RoomLog
 from jarvis.reflection.task_routing import TaskRouting
 from jarvis.reflection.thought_queue import ThoughtQueue
-from tests.reflection.fakes import NOW, FakeTasks, FakeThoughtStore, record
+from tests.memory.samples import turn
+from tests.reflection.fakes import NOW, FakeTasks, FakeThoughtStore, FakeTurns, record
+
+
+def smith_turns() -> FakeTurns:
+    """Returns a typed user turn and the assistant turn that answers it."""
+    return FakeTurns(
+        turn("T-0", "C-1", 990.0, "Who wrote the Smith paper?", speaker="user", channel="text"),
+        turn("T-1", "C-1", 1_000.0, "Smith wrote it.", speaker="assistant"),
+    )
 
 
 @pytest.fixture
-async def setup(base_config: JarvisConfig):
+async def setup(base_config: JarvisConfig, tmp_path):
     tasks = FakeTasks()
     store = FakeThoughtStore()
     queue = ThoughtQueue(store, EventBus(asyncio.get_running_loop()))
@@ -24,11 +37,33 @@ async def setup(base_config: JarvisConfig):
         return "[Memory]: found"
 
     clock = [NOW]
-    tools = ReflectionTools(
-        base_config.reflection, queue, tasks, routing, recall, lambda: clock[0]
+    turns = smith_turns()
+    holder: list[ReflectionTools] = []
+
+    async def origin() -> TaskOrigin:
+        return await holder[0].origin()
+
+    task_tools = TaskTools(
+        tasks,
+        TaskAdmission(root=tmp_path, trusted=[], auto=True),
+        OwnerTurn(turns, None),
+        origin,
+        "reflection",
+        owner_label="Denis",
     )
+    tools = ReflectionTools(
+        base_config.reflection,
+        queue,
+        tasks,
+        routing,
+        turns,
+        task_tools,
+        recall,
+        clock=lambda: clock[0],
+    )
+    holder.append(tools)
     tools.begin("C-1", "T-1")
-    return tools, tasks, store, queue, routing, recalled, clock
+    return tools, tasks, store, queue, routing, recalled, clock, turns, tmp_path
 
 
 async def call(tools: ReflectionTools, name: str, args: dict) -> str:
@@ -41,8 +76,11 @@ async def test_the_tool_names(setup):
     assert tools.names == [
         "pass_thought",
         "start_task",
-        "tasks",
         "task_result",
+        "message_task",
+        "cancel_task",
+        "relaunch_task",
+        "tasks",
         "subscribe",
         "recall_deep",
     ]
@@ -83,24 +121,10 @@ async def test_begin_starts_a_pass_with_its_thoughts_cleared(setup):
     assert tools.passed == []
 
 
-async def test_start_task_records_reflection_as_its_starter(setup):
-    tools, tasks, *_ = setup
-    reply = await call(
-        tools, "start_task", {"question": "Who wrote it?", "effort": "low", "kind": "answer"}
-    )
-    [request] = tasks.submitted
-    assert request.started_by == "reflection" and request.conversation_id == "C-1"
-    assert reply.startswith(f"Task {request.task_id} is queued")
-
-
-async def test_tasks_and_task_result_read_the_port(setup):
+async def test_tasks_reads_the_port(setup):
     tools, tasks, *_ = setup
     tasks.records += [record("K-1", "running"), record("K-2", "done")]
     assert "K-1 |" in await call(tools, "tasks", {})
-    assert await call(tools, "task_result", {"task_id": "K-1"}) == "Task K-1 is running."
-    result = await call(tools, "task_result", {"task_id": "K-2"})
-    assert "Smith, 2019, in full." in result and "Sources: Methods/Smith2019.md" in result
-    assert "No task K-9" in await call(tools, "task_result", {"task_id": "K-9"})
 
 
 async def test_subscribe_routes_a_running_task(setup):
@@ -112,7 +136,7 @@ async def test_subscribe_routes_a_running_task(setup):
 
 
 async def test_recall_deep_passes_its_arguments(setup):
-    tools, *_, recalled, _ = setup
+    tools, _, _, _, _, recalled, *_ = setup
     assert await call(tools, "recall_deep", {"query": "Smith", "since": "2026-11-01"}) == (
         "[Memory]: found"
     )

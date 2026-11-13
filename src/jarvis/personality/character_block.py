@@ -38,7 +38,7 @@ class CharacterBlock:
         embedder: Embedder,
         config: CharacterConfig,
         owner: OwnerName,
-    ):
+    ) -> None:
         prompt = config.prompt
         self._store = store
         self._embedder = embedder

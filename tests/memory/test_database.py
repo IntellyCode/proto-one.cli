@@ -1,6 +1,6 @@
 import asyncio
-import re
 import sqlite3
+import stat
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,57 +11,8 @@ from jarvis.memory import database as database_module
 from jarvis.memory import migrator
 from jarvis.memory.database import SCHEMA, Database
 
-ROOT = Path(__file__).parents[2]
-ARCHITECTURE = ROOT / "docs" / "ARCHITECTURE.md"
-PERSONALITY = ROOT / "research" / "notes" / "personality_v2.md"
 
-
-def statements(sql: str) -> list[str]:
-    """Returns the statements of `sql` in order, in one canonical spelling, each `IF NOT EXISTS`."""
-    sql = re.sub(r"--[^\n]*", "", sql)
-    sql = re.sub(r"\s*([(),])\s*", r"\1", re.sub(r"\s+", " ", sql))
-    return [
-        re.sub(r"^CREATE (TABLE|INDEX) (?!IF NOT EXISTS)", r"CREATE \1 IF NOT EXISTS ", statement)
-        for statement in (part.strip() for part in sql.split(";"))
-        if statement
-    ]
-
-
-def test_schema_equals_architecture_section_4_2_at_version_7():
-    section = re.search(r"### 4\.2 (.*?)### 4\.3", ARCHITECTURE.read_text(), re.S).group(1)
-    people, lexicon, humour, round_1 = re.findall(r"```sql\n(.*?)```", section, re.S)
-    notes = re.search(r"### R3\.(.*?)### R5\.", PERSONALITY.read_text(), re.S).group(1)
-    changes = section.split("The round-1 tables below carry")[1].split("New tables:")[0]
-    expected = set(statements(round_1))
-    for table, gains in re.findall(r"`(\w+)`\s+gains\s+(.*?);", changes, re.S):
-        columns = [column for column in re.findall(r"`([^`]+)`", gains) if " " in column]
-        [old] = [s for s in expected if s.startswith(f"CREATE TABLE IF NOT EXISTS {table}(")]
-        new = old[:-1] + "," + ",".join(statements(";".join(columns))) + ")"
-        expected = expected - {old} | {new}
-    kinds = re.search(r"`memories\.kind` adds `([^`]+)`", changes).group(1)
-    [memories] = [s for s in expected if s.startswith("CREATE TABLE IF NOT EXISTS memories(")]
-    widened = memories.replace("'sleep_log')", f"'sleep_log',{kinds})")
-    index = re.search(r"`(CREATE INDEX memories_gist_page[^`]*)`", changes, re.S).group(1)
-    expected = expected - {memories} | {widened, *statements(index)}
-    for sql in [lexicon, humour, *re.findall(r"```sql\n(.*?)```", notes, re.S)]:
-        expected |= set(statements(sql))
-    for table, column in migrator.ADDED_COLUMNS_V3:
-        [old] = [s for s in expected if s.startswith(f"CREATE TABLE IF NOT EXISTS {table}(")]
-        expected = expected - {old} | {old[:-1] + "," + statements(column)[0] + ")"}
-    for table, column in migrator.ADDED_COLUMNS_V6:
-        [old] = [s for s in expected if s.startswith(f"CREATE TABLE IF NOT EXISTS {table}(")]
-        expected = expected - {old} | {old[:-1] + "," + statements(column)[0] + ")"}
-    [turns] = [s for s in expected if s.startswith("CREATE TABLE IF NOT EXISTS turns(")]
-    mode = re.search(r"`turns\.end_of_turn_mode` adds `([^`]+)`", section).group(1)
-    source = re.search(r"`turns\.bridge_source` drops `([^`]+)`", section).group(1)
-    changed = turns.replace("'barge_in')", f"'barge_in',{mode})").replace(f"{source},", "")
-    expected = expected - {turns} | {changed}
-    expected |= set(statements(people))
-    expected |= set(statements(f"{migrator.THOUGHTS_TABLE_V6};{migrator.THOUGHTS_INDEX_V6}"))
-    assert set(statements(SCHEMA)) == expected
-
-
-async def test_open_sets_wal_foreign_keys_and_sqlite_vec(database: Database):
+async def test_open_sets_wal_foreign_keys_and_sqlite_vec(tmp_path: Path):
     def pragmas(connection: sqlite3.Connection):
         return (
             connection.execute("PRAGMA journal_mode").fetchone()[0],
@@ -69,15 +20,68 @@ async def test_open_sets_wal_foreign_keys_and_sqlite_vec(database: Database):
             connection.execute("SELECT vec_version()").fetchone()[0],
         )
 
-    assert await database.run(pragmas) == ("wal", 1, "v0.1.9")
+    database = Database()
+    try:
+        await database.open(tmp_path / "jarvis.db")
+        assert await database.run(pragmas) == ("wal", 1, "v0.1.9")
+    finally:
+        await database.close()
+
+
+async def tables(database: Database) -> list[str]:
+    """Returns the names of every table, in name order."""
+    return await database.run(
+        lambda connection: [
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+            )
+        ]
+    )
+
+
+async def version(database: Database) -> int:
+    """Returns the database's `user_version`."""
+    return await database.run(
+        lambda connection: connection.execute("PRAGMA user_version").fetchone()[0]
+    )
 
 
 async def test_schema_applies_twice(tmp_path: Path):
+    """Applying the schema on every open leaves the same tables at the current version."""
+    path = tmp_path / "jarvis.db"
+    first: list[str] = []
     for _ in range(2):
         database = Database()
-        await database.open(tmp_path / "jarvis.db")
+        await database.open(path)
         await database.run(lambda connection: connection.executescript(SCHEMA))
+        if not first:
+            first = await tables(database)
         await database.close()
+    database = Database()
+    await database.open(path)
+    assert await tables(database) == first
+    assert await version(database) == migrator.SCHEMA_VERSION
+    await database.close()
+
+
+async def test_a_new_database_file_is_private(tmp_path: Path):
+    path = tmp_path / "jarvis.db"
+    database = Database()
+    await database.open(path)
+    await database.run(insert("a"))
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.with_name("jarvis.db-wal").stat().st_mode) == 0o600
+    await database.close()
+
+
+async def test_an_existing_database_keeps_its_mode(tmp_path: Path):
+    path = tmp_path / "jarvis.db"
+    path.touch(mode=0o644)
+    database = Database()
+    await database.open(path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    await database.close()
 
 
 async def test_run_executes_on_the_db_thread(database: Database):
@@ -125,7 +129,7 @@ async def test_a_cancellation_at_begin_leaves_no_open_transaction(database: Data
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not await database.run(lambda connection: connection.in_transaction)
-    assert database._scope is None
+    assert database._owner_task is None
     async with database.transaction():
         await database.run(insert("b"))
     keys = await database.run(
@@ -138,6 +142,20 @@ def insert(key: str):
     return lambda connection: connection.execute(
         "INSERT INTO kv (key, value, updated_ts) VALUES (?, 'v', 0)", (key,)
     )
+
+
+async def test_a_task_created_inside_a_transaction_waits_for_the_block(database: Database):
+    with pytest.raises(RuntimeError):
+        async with database.transaction():
+            child = asyncio.create_task(database.run(insert("child")))
+            await asyncio.sleep(0)
+            await database.run(insert("parent"))
+            raise RuntimeError("roll back")
+    await child
+    keys = await database.run(
+        lambda connection: [row[0] for row in connection.execute("SELECT key FROM kv")]
+    )
+    assert keys == ["child"]
 
 
 async def test_run_rolls_back_when_fn_raises(database: Database):

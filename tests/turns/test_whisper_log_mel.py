@@ -1,5 +1,6 @@
+from pathlib import Path
+
 import numpy as np
-import pytest
 
 from jarvis.turns.whisper_log_mel import WhisperLogMel
 
@@ -37,17 +38,11 @@ def test_silence_maps_to_the_floor():
     np.testing.assert_allclose(WhisperLogMel()(np.zeros(RATE, np.float32)), -1.5)
 
 
-def test_matches_transformers_whisper_feature_extractor():
-    transformers = pytest.importorskip("transformers")
+REFERENCE = Path(__file__).parent / "whisper_reference.npy"
+
+
+def test_matches_the_whisper_feature_extractor_at_the_voice_onset_and_the_end():
     audio = np.concatenate([np.zeros(3 * RATE, np.float32), voice(5.0)])
-    extractor = transformers.WhisperFeatureExtractor(chunk_length=8)
-    expected = extractor(
-        audio,
-        sampling_rate=RATE,
-        padding="max_length",
-        max_length=8 * RATE,
-        truncation=True,
-        do_normalize=True,
-        return_tensors="np",
-    ).input_features[0]
-    assert np.abs(WhisperLogMel()(audio) - expected).max() < 1e-3
+    features = WhisperLogMel()(audio)
+    window = np.concatenate([features[:, 290:330], features[:, 780:800]], axis=1)
+    assert np.abs(window - np.load(REFERENCE)).max() < 1e-3

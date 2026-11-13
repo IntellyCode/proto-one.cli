@@ -1,4 +1,4 @@
-from jarvis.contracts import WorkerTaskRecord
+from jarvis.contracts import Evidence, PlaceNote, WorkerTaskRecord
 from jarvis.memory.database import Database
 from jarvis.memory.task_store import TaskStore
 from tests.contracts.samples import WORKER_TASK_RECORD, WORKER_TASK_RECORD_V2
@@ -54,3 +54,52 @@ async def test_ungisted_done_and_mark_gisted(database: Database):
     assert await store.ungisted_done() == []
     assert (await store.get(WORKER_TASK_RECORD.task_id)).gisted_ts is not None
     assert await store.get("K-3") == gisted
+
+
+async def test_the_brief_and_session_fields_round_trip(database: Database):
+    store = TaskStore(database)
+    record = WORKER_TASK_RECORD.model_copy(
+        update={
+            "said": "look it up",
+            "done_when": "a link",
+            "cwd": "/tmp/x",
+            "writes": ["a.md"],
+            "deliver": "on_ask",
+            "session_id": "S-9",
+            "round": 2,
+            "evidence": [Evidence(path="a.md", line=1, quote="q")],
+            "evidence_note": "1 of 1 found",
+            "evidence_misses": ["r"],
+            "places": [PlaceNote(path="a.md", what="notes")],
+            "held": True,
+        }
+    )
+    await store.upsert(record)
+    assert await store.get("K-1") == record
+
+
+async def test_the_model_and_round_round_trip(database: Database):
+    store = TaskStore(database)
+    record = WORKER_TASK_RECORD.model_copy(update={"model": "sonnet", "round": 3})
+    await store.upsert(record)
+    stored = await store.get(record.task_id)
+    assert (stored.model, stored.round) == ("sonnet", 3)
+
+
+async def test_held_returns_only_held_results(database: Database):
+    store = TaskStore(database)
+    late = task("K-2", "C-1", 2.0, None, held=True)
+    early = task("K-1", "C-1", 1.0, None, held=True)
+    other = task("K-3", "C-1", 3.0, None)
+    for record in (late, other, early):
+        await store.upsert(record)
+    assert [held_task.task_id for held_task in await store.held()] == ["K-1", "K-2"]
+
+
+async def test_session_returns_the_stored_id_or_none(database: Database):
+    store = TaskStore(database)
+    await store.upsert(task("K-1", "C-1", 1.0, None, session_id="S-1"))
+    await store.upsert(task("K-2", "C-1", 2.0, None))
+    assert await store.session("K-1") == "S-1"
+    assert await store.session("K-2") is None
+    assert await store.session("K-404") is None

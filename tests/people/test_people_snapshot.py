@@ -42,6 +42,6 @@ def test_the_snapshot_vector_is_a_unit_vector():
 
 def test_a_restored_roster_lists_its_people_in_order():
     roster = Roster()
-    roster.restore([VARGA_ROW])
+    roster.restore([VARGA_ROW], {}, {}, None)
     assert roster.present == [VARGA_ROW]
     assert roster.person("PN-L") == VARGA_ROW

@@ -17,8 +17,6 @@ from jarvis.sleep.gist_long_pass import GistLongPass
 DAY_KEY = "sleep.last_daily_date"
 DAY_KINDS: list[MemoryKind] = ["episode", "fact", "stance", "reflection", "gist", "note"]
 REFLECTION_IMPORTANCE = 0.7
-DECAY_AGE_S = 30 * 86_400.0
-DECAY_FLOOR = 0.02
 
 
 class DailyPass:
@@ -27,13 +25,15 @@ class DailyPass:
     For each previous local day after `kv[DAY_KEY]`, one Sonnet query at effort medium (role
     `sleep_agent`, no tools, a cap of `sleep.daily_budget_usd`, `sleep_daily.md`) reads the
     session episodes of yesterday and the memories written that day, leaving out
-    flagged memories and a stance that cites one. Its summary
+    flagged memories and a stance that cites one. Notes written from withheld turns leave the
+    day. Its summary
     becomes an `episode` with `attrs.day` and `attrs.episode_ids` citing the session episodes;
     when the day's summed
     importance, on the 1 to 10 scale, exceeds `reflection_threshold`, its reflection becomes a
     `reflection` citing the day's memories. A day with neither session episodes nor a due
-    reflection makes no query. Then code archives every episode older than 30 days with
-    `access_count` 0 and `retention x importance` under 0.02; `GistLongPass.reverify` audits the
+    reflection makes no query. Then code archives every episode and fact without a pin and
+    outside the core whose retrievability has fallen below
+    `memory.archive_below_retrievability`; `GistLongPass.reverify` audits the
     `audit_gists` gists with the oldest `verified_ts`; and each gist re-read since its review fell
     due has its `next_review_ts` cleared. Every op and the new `kv[DAY_KEY]` commit in one
     `pass_scope` under author `sleep_agent`. A run refused by the `sleep_agent` or `verifier`
@@ -54,7 +54,7 @@ class DailyPass:
         prompts: PromptLibrary,
         gists: GistLongPass,
         config: JarvisConfig,
-    ):
+    ) -> None:
         self._gateway = gateway
         self._store = store
         self._prompts = prompts
@@ -62,7 +62,7 @@ class DailyPass:
         self._config = config
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
 
-    async def run(self):
+    async def run(self) -> None:
         """Runs the daily pass for yesterday."""
         if not await self._gateway.allows("sleep_agent", "verifier"):
             logger.info("Daily pass held by the budget")
@@ -74,7 +74,8 @@ class DailyPass:
         ops = []
         if last is None or date.fromisoformat(last) < day:
             ops += await self._summaries(day)
-        ops += self._decayed(await store.memories.by_kind(["episode"]), now)
+        decayed = self._decayed(await store.memories.by_kind(["episode", "fact"]), now)
+        ops += decayed
         gists = await store.memories.by_kind(["gist"])
         oldest = sorted(gists, key=lambda gist: gist.attrs["verified_ts"])
         ops += await self._gists.reverify(oldest[: self._config.sleep.audit_gists])
@@ -90,6 +91,11 @@ class DailyPass:
             if ops:
                 await scope.apply(ops, "sleep_agent", f"daily-{day.isoformat()}", vectors)
         logger.info("Daily pass for {}: {} ops", day.isoformat(), len(ops))
+        logger.info(
+            "Daily pass archives {} episodes and {} facts",
+            sum(op.kind == "episode" for op in decayed),
+            sum(op.kind == "fact" for op in decayed),
+        )
 
     async def _summaries(self, day: date) -> list[MemoryOp]:
         start = datetime.combine(day, clock.min, self._zone).timestamp()
@@ -98,7 +104,15 @@ class DailyPass:
         memories = [
             memory
             for memory in await self._store.memories.by_kind(DAY_KINDS)
-            if start <= memory.created_ts < end and not _excluded(memory, flagged)
+            if start <= memory.created_ts < end and not scoring.excluded(memory, flagged)
+        ]
+        withheld = await self._store.turns.withheld(
+            [memory.attrs["turn_id"] for memory in memories if memory.kind == "note"]
+        )
+        memories = [
+            memory
+            for memory in memories
+            if memory.kind != "note" or memory.attrs["turn_id"] not in withheld
         ]
         episodes = [
             memory
@@ -121,6 +135,7 @@ class DailyPass:
                     attrs={
                         "day": day.isoformat(),
                         "episode_ids": [episode.id for episode in episodes],
+                        "evidence_refs": [episode.id for episode in episodes],
                         "topics": draft.topics,
                     },
                     importance=draft.importance / 10,
@@ -160,32 +175,26 @@ class DailyPass:
         )
         return JsonReply.parse(text, DaySummaryDraft)
 
-    def _decayed(self, episodes: list[Memory], now: float) -> list[MemoryOp]:
-        base_h = self._config.memory.retention_base_h
+    def _decayed(self, memories: list[Memory], now: float) -> list[MemoryOp]:
+        below = self._config.memory.archive_below_retrievability
         return [
             MemoryOp(
                 op="archive",
-                kind="episode",
-                target_id=episode.id,
+                kind=memory.kind,
+                target_id=memory.id,
                 text=None,
                 importance=None,
                 confidence=None,
                 scope=None,
             )
-            for episode in episodes
-            if now - episode.created_ts >= DECAY_AGE_S
-            and episode.access_count == 0
-            and scoring.retention((now - episode.last_accessed_ts) / 3600, episode.strength, base_h)
-            * episode.importance
-            < DECAY_FLOOR
+            for memory in memories
+            if memory.attrs.get("pinned") is not True
+            and memory.core_rank is None
+            and scoring.retrievability(
+                (now - memory.last_accessed_ts) / 86400, memory.strength
+            )
+            < below
         ]
-
-
-def _excluded(memory: Memory, flagged: set[str]) -> bool:
-    return bool(memory.attrs.get("flagged")) or (
-        memory.kind == "stance"
-        and bool(set(memory.attrs.get("evidence_refs", [])) & flagged)
-    )
 
 
 def _cleared(gist: Memory) -> MemoryOp:

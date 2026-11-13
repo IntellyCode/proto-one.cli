@@ -4,6 +4,8 @@ from pydantic import BaseModel
 
 from jarvis.contracts.literals import Effort, Feeling
 
+SALIENCE_FACTOR = {1: 0.5, 2: 1.0, 3: 1.5}
+
 
 class Appraisal(BaseModel):
     """One appraised experience, as stored in the `appraisals` table.

@@ -163,6 +163,44 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     assert np.all(pull(stream, CHUNK) == 0.0)
 
 
+async def test_current_clause_progress_reports_the_playing_clause_and_fraction(speech):
+    output, engine, stream = await speech(False)
+    say = asyncio.create_task(
+        output.say(
+            clauses(
+                spoken("One two three four.", "answer"),
+                spoken("Five six seven eight.", "answer"),
+            ),
+            "U-1",
+        )
+    )
+    await until(lambda: engine.finished == 2)
+    for _ in range(6):
+        pull(stream, CHUNK)
+    assert output.current_clause_progress() == ("Five six seven eight.", 0.5)
+    output.stop()
+    await asyncio.wait_for(say, 1.0)
+
+
+async def test_current_clause_progress_is_none_between_clauses(speech):
+    output, engine, stream = await speech(False)
+    say = asyncio.create_task(
+        output.say(
+            clauses(
+                spoken("One two three four.", "answer"),
+                spoken("Five six seven eight.", "answer"),
+            ),
+            "U-1",
+        )
+    )
+    await until(lambda: engine.finished == 2)
+    for _ in range(4):
+        pull(stream, CHUNK)
+    assert output.current_clause_progress() is None
+    output.stop()
+    await asyncio.wait_for(say, 1.0)
+
+
 async def test_stop_during_bridge_cuts_bridge_and_answer_reports_nothing_spoken(speech):
     output, engine, stream = await speech(False)
     bridge_say = asyncio.create_task(

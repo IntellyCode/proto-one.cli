@@ -10,6 +10,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     HumanState,
     MaintenanceFinished,
+    OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
     PresenceRollup,
@@ -24,11 +25,14 @@ from jarvis.contracts import (
     SystemStatusChanged,
     ThoughtPassed,
     ThoughtResolved,
+    TraceShown,
     TurnRecorded,
     TurnStateChanged,
     UserTextSubmitted,
     VadFrame,
     WorkerEvent,
+    WorkerNotice,
+    WorkerStep,
 )
 from tests.contracts.samples import (
     CORRECTION,
@@ -112,6 +116,10 @@ EVENTS = [
         cost_usd=None,
         error="timeout",
     ),
+    WorkerStep(ts=TS, task_id="K-1", core="Core 1", line="reading notes/a.md"),
+    WorkerNotice(
+        ts=TS, task_id="K-1", core="Core 1", kind="question", text="Which draft?", question_id="Q-1"
+    ),
     ProposalResolved(ts=TS, proposal_id="Q-1", source_ref="K-1", outcome="delivered"),
     ConversationStarted(ts=TS, conversation_id="C-1"),
     ConversationEnded(
@@ -127,6 +135,8 @@ EVENTS = [
     SpeakerLabelled(ts=TS, utterance_id="U-1", label=SPEAKER_LABEL),
     PlaybackChanged(ts=TS, playing=True, utterance_id="U-1"),
     PlaybackChanged(ts=TS, playing=False, utterance_id=None),
+    OffRecordChanged(ts=TS, on=True),
+    TraceShown(ts=TS, claim="Alex prefers the morning train", lines=["fact M-1: Alex"]),
     SystemStatusChanged(ts=TS, status=SYSTEM_STATUS),
     ExchangeRecorded(ts=TS, conversation_id="C-1", turn_id="T-2", lines=["[Said aloud]: Hi."]),
     ThoughtPassed(ts=TS, thought=THOUGHT),
@@ -160,6 +170,15 @@ def test_proposal_resolved_accepts_gate_outcome():
     assert event.outcome == "deferred"
 
 
+def test_off_record_changed_carries_the_state():
+    assert OffRecordChanged(ts=TS, on=True).on is True
+
+
+def test_trace_shown_carries_the_claim_and_its_lines():
+    event = TraceShown(ts=TS, claim="Alex prefers the morning train", lines=["fact M-1: Alex"])
+    assert (event.claim, event.lines) == ("Alex prefers the morning train", ["fact M-1: Alex"])
+
+
 def test_thought_resolved_rejects_an_unknown_fate():
     with pytest.raises(ValidationError):
         ThoughtResolved(ts=TS, thought_id="R-1", fate="forgotten")
@@ -174,6 +193,40 @@ def test_thought_resolved_carries_the_turn_that_voiced_it():
 def test_partial_transcript_tokens_default_to_empty():
     event = PartialTranscript(ts=TS, utterance_id="U-1", text="hello", words=[WORD])
     assert event.tokens == []
+
+
+def test_partial_transcript_defaults_audio_end_to_zero():
+    event = PartialTranscript(ts=TS, utterance_id="U-1", text="hello", words=[WORD])
+    assert event.audio_end_ts == 0.0
+
+
+def test_worker_event_takes_the_plan_c_defaults():
+    event = WorkerEvent(
+        ts=TS,
+        task_id="K-1",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status="failed",
+        effort="low",
+        summary="Lookup failed.",
+        speech=None,
+        detail=None,
+        sources=[],
+        priority=2,
+        cost_usd=None,
+        error="timeout",
+    )
+    assert event.round == 1
+    assert event.deliver == "now"
+    assert event.evidence_note is None
+    assert event.evidence_misses == []
+    assert event.places == []
+
+
+def test_worker_notice_carries_no_question_by_default():
+    event = WorkerNotice(ts=TS, task_id="K-1", core="Core 1", kind="quiet", text="Working.")
+    assert event.question_id is None
 
 
 def test_final_transcript_requires_raw_text_tokens_and_corrections():

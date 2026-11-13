@@ -8,10 +8,10 @@ from jarvis.memory.database import Database
 class HeartbeatLog:
     """The `heartbeat_log` table: one row per heartbeat tick, with its gist draft as JSON."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def append(self, record: HeartbeatRecord):
+    async def append(self, record: HeartbeatRecord) -> None:
         """Stores `record`."""
         await self._database.run(
             lambda connection: connection.execute(
@@ -44,23 +44,27 @@ class HeartbeatLog:
         """Returns the ticks with a gist draft awaiting the gist job, oldest first."""
         return await self._select("gist IS NOT NULL AND gist_ingested = 0")
 
-    async def mark_ingested(self, ids: list[str]):
+    async def since(self, ts: float) -> list[HeartbeatRecord]:
+        """Returns the ticks at or after `ts`, oldest first."""
+        return await self._select("ts >= ?", (ts,))
+
+    async def mark_ingested(self, ids: list[str]) -> None:
         """Marks the ticks with `ids` as ingested into long-term memory."""
         await self._mark("ingested", ids)
 
-    async def mark_gists_ingested(self, ids: list[str]):
+    async def mark_gists_ingested(self, ids: list[str]) -> None:
         """Marks the gist drafts of the ticks with `ids` as ingested by the gist job."""
         await self._mark("gist_ingested", ids)
 
-    async def _select(self, where: str) -> list[HeartbeatRecord]:
+    async def _select(self, where: str, parameters: tuple = ()) -> list[HeartbeatRecord]:
         rows = await self._database.run(
             lambda connection: connection.execute(
-                f"SELECT * FROM heartbeat_log WHERE {where} ORDER BY ts"
+                f"SELECT * FROM heartbeat_log WHERE {where} ORDER BY ts", parameters
             ).fetchall()
         )
         return [_record(row) for row in rows]
 
-    async def _mark(self, column: str, ids: list[str]):
+    async def _mark(self, column: str, ids: list[str]) -> None:
         await self._database.run(
             lambda connection: connection.execute(
                 f"UPDATE heartbeat_log SET {column} = 1 "

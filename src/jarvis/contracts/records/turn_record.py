@@ -17,7 +17,8 @@ class TurnRecord(BaseModel):
     `interrupted_clause_text`.
 
     `person_id` is the person who spoke a user turn; `addressee_id` is the person an assistant
-    turn answers.
+    turn answers. `off_record` marks a turn spoken off the record; memory, lessons and character
+    passes leave it out.
     """
 
     turn_id: str
@@ -49,3 +50,4 @@ class TurnRecord(BaseModel):
     humour_clause_indices: list[int] = []
     person_id: str | None = None
     addressee_id: str | None = None
+    off_record: bool = False

@@ -1,14 +1,15 @@
 from jarvis.contracts.literals import AliasState
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
 from jarvis.memory import MemoryStore
+from jarvis.memory.person_store import OWNER
 
-OWNER = "owner"
+SHARED = "shared"
 
 
 class AliasLedger:
     """Reads aliases across people: the aliases of chosen people or of everyone Jarvis knows."""
 
-    def __init__(self, store: MemoryStore):
+    def __init__(self, store: MemoryStore) -> None:
         self._store = store
 
     async def of(self, person_ids: list[str], states: list[AliasState]) -> list[LexiconAlias]:

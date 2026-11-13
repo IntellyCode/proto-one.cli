@@ -4,27 +4,40 @@ import pytest
 from pydantic import ValidationError
 
 from jarvis.contracts import (
+    Briefing,
+    Evidence,
     HandoverState,
     HeartbeatRecord,
     Injection,
+    Intention,
     Memory,
     PauseRecord,
+    Place,
+    PlaybackCut,
+    TaskRequest,
     Thought,
     Trait,
     TurnRecord,
     TurnView,
+    WaitingFinding,
     WorkerTaskRecord,
 )
 from tests.contracts.samples import (
+    EVIDENCE,
     HEARTBEAT_RECORD_V2,
     INJECTION,
+    INTENTION,
     MEMORY,
     PAUSE_RECORD_V2,
+    PLACE,
     RECORDS,
+    TASK_REQUEST,
     THOUGHT,
     TRAIT,
+    TS,
     TURN_RECORD,
     TURN_RECORD_V2,
+    WORKER_TASK_RECORD,
     WORKER_TASK_RECORD_V2,
 )
 
@@ -141,3 +154,114 @@ def test_trait_defaults():
 def test_humour_types_reject_unknown_type():
     with pytest.raises(ValidationError):
         TurnRecord(**{**TURN_RECORD.model_dump(), "humour_types": ["slapstick"]})
+
+
+def test_a_task_request_takes_the_plan_c_defaults():
+    record = TaskRequest.model_validate(
+        TASK_REQUEST.model_dump(
+            exclude={"said", "done_when", "cwd", "writes", "deliver", "session_id"}
+        )
+    )
+    assert record.said == ""
+    assert record.done_when == ""
+    assert record.cwd is None
+    assert record.writes == []
+    assert record.deliver == "now"
+    assert record.session_id is None
+
+
+def test_a_task_request_defaults_model_none_and_round_one():
+    record = TaskRequest.model_validate(TASK_REQUEST.model_dump(exclude={"model", "round"}))
+    assert (record.model, record.round) == (None, 1)
+
+
+def test_a_worker_task_record_takes_the_plan_c_defaults():
+    record = WorkerTaskRecord.model_validate(
+        WORKER_TASK_RECORD.model_dump(
+            exclude={
+                "said",
+                "done_when",
+                "cwd",
+                "writes",
+                "deliver",
+                "session_id",
+                "round",
+                "evidence",
+                "evidence_note",
+                "evidence_misses",
+                "places",
+                "held",
+            }
+        )
+    )
+    assert record.round == 1
+    assert record.evidence == []
+    assert record.evidence_note is None
+    assert record.evidence_misses == []
+    assert record.places == []
+    assert record.held is False
+
+
+def test_evidence_takes_no_line_by_default():
+    assert Evidence(path=EVIDENCE.path, quote=EVIDENCE.quote).line is None
+
+
+def test_place_is_current_until_it_is_found_gone():
+    record = Place.model_validate(PLACE.model_dump(exclude={"stale_ts"}))
+    assert record.stale_ts is None
+
+
+def test_intention_takes_the_say_kind_by_default():
+    record = Intention.model_validate(
+        INTENTION.model_dump(exclude={"kind", "done_ts", "turn_id", "task_id"})
+    )
+    assert (record.kind, record.done_ts, record.turn_id, record.task_id) == (
+        "say",
+        None,
+        None,
+        None,
+    )
+
+
+def test_heard_words_takes_the_played_share_of_the_clause():
+    cut = PlaybackCut(
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="we meet at seven tonight",
+        fraction_played=0.6,
+        spoken_prefix="we meet at",
+    )
+    assert cut.heard_words == "we meet at"
+
+
+def test_heard_words_is_empty_before_the_first_word():
+    cut = PlaybackCut(
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="we meet at seven tonight",
+        fraction_played=0.05,
+        spoken_prefix="",
+    )
+    assert cut.heard_words == ""
+
+
+def test_briefing_is_unread_and_unoffered_by_default():
+    briefing = Briefing(day="2026-11-13", text="The letter came.", created_ts=TS)
+    assert (briefing.offered_ts, briefing.read_ts) == (None, None)
+
+
+def test_waiting_finding_is_unsurfaced_by_default():
+    finding = WaitingFinding(
+        finding_id="W-1",
+        source="heartbeat",
+        source_ref="H-1",
+        text="A page links two ideas.",
+        created_ts=TS,
+        expires_ts=TS + 1_814_400.0,
+    )
+    assert (finding.surfaced_ts, finding.surfaced_conversation_id) == (None, None)
+
+
+def test_a_task_request_refuses_an_unknown_delivery():
+    with pytest.raises(ValidationError):
+        TaskRequest.model_validate(TASK_REQUEST.model_dump() | {"deliver": "later"})

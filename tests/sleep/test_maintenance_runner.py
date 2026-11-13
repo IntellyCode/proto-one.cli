@@ -151,6 +151,14 @@ async def drain(runner: MaintenanceRunner) -> float:
     return delay
 
 
+async def until(condition, timeout: float = 2.0) -> None:
+    """Waits for `condition` to hold, checking every millisecond, and asserts before `timeout`."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not condition():
+        assert asyncio.get_running_loop().time() < deadline
+        await asyncio.sleep(0.001)
+
+
 async def ended(conversations: ConversationStore, conversation_id: str, started_ts: float):
     await conversations.open(conversation_id, started_ts)
     await conversations.close(conversation_id, started_ts + 60.0, 2)
@@ -199,9 +207,12 @@ async def test_finished_worker_task_brings_the_light_job_to_60_seconds(database,
     await drain(parts.runner)
     parts.jobs.calls.clear()
     run = asyncio.create_task(parts.runner.run())
-    await asyncio.sleep(0.05)
+    await drain(parts.runner)
     parts.bus.publish(worker_done())
-    await asyncio.sleep(0.05)
+    await until(
+        lambda: parts.runner._light_at - parts.clock.t
+        == pytest.approx(sleep_config.light_after_worker_s)
+    )
     parts.clock.t += 59
     await parts.runner.step()
     assert parts.jobs.calls == []

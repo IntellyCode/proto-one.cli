@@ -10,6 +10,7 @@ MODEL_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
     + MODEL_FILE
 )
+SPEAKER_SHA256 = "357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b"
 
 
 class SpeakerEmbedder:
@@ -20,7 +21,7 @@ class SpeakerEmbedder:
     number of windows.
     """
 
-    def __init__(self, model_path: Path, num_threads: int = 1):
+    def __init__(self, model_path: Path, num_threads: int = 1) -> None:
         config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
             model=str(model_path), num_threads=num_threads
         )

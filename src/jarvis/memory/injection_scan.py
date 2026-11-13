@@ -1,17 +1,10 @@
 import re
 import unicodedata
-from typing import NamedTuple
 
-from jarvis.config.memory_config import InjectionScanConfig
+from jarvis.config.injection_scan_config import InjectionScanConfig
+from jarvis.memory.scan_hit import ScanHit
 
 MAX_SCAN_CHARS = 65_536
-
-
-class ScanHit(NamedTuple):
-    """The category and source expression of the first pattern a text matches."""
-
-    category: str
-    pattern: str
 
 
 class InjectionScanner:
@@ -22,7 +15,7 @@ class InjectionScanner:
     match in configuration order is returned.
     """
 
-    def __init__(self, config: InjectionScanConfig):
+    def __init__(self, config: InjectionScanConfig) -> None:
         self._enabled = config.enabled
         self._untrusted = frozenset(config.untrusted_sources)
         self._patterns = [

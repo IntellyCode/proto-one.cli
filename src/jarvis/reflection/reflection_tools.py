@@ -1,5 +1,5 @@
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from claude_agent_sdk import (
@@ -11,9 +11,13 @@ from claude_agent_sdk import (
 )
 from loguru import logger
 
+from jarvis.brain.task_origin import TaskOrigin
+from jarvis.brain.task_schema import TASK_ID_SCHEMA
+from jarvis.brain.task_tools import TaskTools
 from jarvis.config.reflection_config import ReflectionConfig
-from jarvis.contracts import TaskPort, TaskRequest, Thought
+from jarvis.contracts import TaskPort, Thought
 from jarvis.ids import new_id
+from jarvis.memory.turn_log import TurnLog
 from jarvis.reflection.task_routing import TaskRouting
 from jarvis.reflection.thought_queue import ThoughtQueue
 
@@ -43,34 +47,7 @@ PASS_THOUGHT_SCHEMA = {
     "required": ["level", "text"],
 }
 
-START_TASK_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "question": {
-            "type": "string",
-            "description": "The question, phrased so it stands alone without the conversation.",
-        },
-        "effort": {
-            "type": "string",
-            "enum": ["low", "medium", "high"],
-            "description": "low for a single lookup, medium for a synthesis, high for research.",
-        },
-        "kind": {
-            "type": "string",
-            "enum": ["answer", "research"],
-            "description": "answer for a question with one answer, research for an open inquiry.",
-        },
-    },
-    "required": ["question", "effort", "kind"],
-}
-
 EMPTY_SCHEMA = {"type": "object", "properties": {}}
-
-TASK_ID_SCHEMA = {
-    "type": "object",
-    "properties": {"task_id": {"type": "string", "description": "The id of the task, K-..."}},
-    "required": ["task_id"],
-}
 
 RECALL_DEEP_SCHEMA = {
     "type": "object",
@@ -95,12 +72,12 @@ class ReflectionTools:
     """The in-process MCP server `jarvis` with System 2's tools.
 
     `pass_thought` is the one way anything reaches System 1: it stores the thought through the
-    `ThoughtQueue` and a `second` thought needs `grounds`. `start_task` starts a worker task with
-    `started_by="reflection"`. `tasks` lists every task of the run, `task_result` returns one
-    task's state and result, `subscribe` makes the result of a System 1 task start a pass, and
-    `recall_deep` searches every saved memory and past turn through `recall`. `begin` opens a pass
-    for a conversation, with `as_of_turn_id` the latest assistant turn System 2 has read; `passed`
-    holds the thoughts of the current pass.
+    `ThoughtQueue` and a `second` thought needs `grounds`. `task_tools` serves the task tools
+    both selves use. `tasks` lists every task of the run, `subscribe` makes the result of a
+    System 1 task start a pass, and `recall_deep` searches every saved memory and past turn
+    through `recall`. `extra` tools are served beside these. `begin`
+    opens a pass for a conversation, with `as_of_turn_id` the latest assistant turn System 2 has
+    read; `passed` holds the thoughts of the current pass.
     """
 
     def __init__(
@@ -109,8 +86,11 @@ class ReflectionTools:
         thoughts: ThoughtQueue,
         tasks: TaskPort,
         routing: TaskRouting,
+        turns: TurnLog,
+        task_tools: TaskTools,
         recall: Callable[[str, str | None, str | None], Awaitable[str]],
         clock: Callable[[], float] = time.time,
+        extra: Sequence[SdkMcpTool[Any]] = (),
     ):
         self._config = config
         self._thoughts = thoughts
@@ -118,6 +98,7 @@ class ReflectionTools:
         self._routing = routing
         self._recall = recall
         self._clock = clock
+        self._turns = turns
         self._conversation_id = ""
         self._as_of_turn_id = ""
         self.passed: list[Thought] = []
@@ -129,12 +110,7 @@ class ReflectionTools:
                 "with its next turn.",
                 PASS_THOUGHT_SCHEMA,
             )(self._pass_thought),
-            tool(
-                "start_task",
-                "Starts a background research task of your own on a question about the sources; "
-                "its full result starts your next pass.",
-                START_TASK_SCHEMA,
-            )(self._start_task),
+            *task_tools.tools(),
             tool(
                 "tasks",
                 "Lists every task of this run with its exact state, started by you or the quick "
@@ -142,12 +118,6 @@ class ReflectionTools:
                 EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._list_tasks),
-            tool(
-                "task_result",
-                "Returns the status and full result of one task.",
-                TASK_ID_SCHEMA,
-                READ_ONLY,
-            )(self._task_result),
             tool(
                 "subscribe",
                 "Makes the result of a task of the quick self start one of your passes, beside "
@@ -162,6 +132,7 @@ class ReflectionTools:
                 READ_ONLY,
             )(self._recall_deep),
         ]
+        self.tools += list(extra)
 
     @property
     def names(self) -> list[str]:
@@ -202,38 +173,31 @@ class ReflectionTools:
         logger.info("Reflection passed {} thought {}: {}", level, thought.thought_id, args["text"])
         return _text(f"Passed as {thought.thought_id}.")
 
-    async def _start_task(self, args: dict[str, Any]) -> dict[str, Any]:
-        request = TaskRequest(
-            task_id=new_id("K"),
+    async def origin(self) -> TaskOrigin:
+        """Returns the conversation, origin turn and requester turn of the current pass."""
+        return TaskOrigin(
             conversation_id=self._conversation_id,
             origin_turn_id=self._as_of_turn_id or None,
-            question=args["question"],
-            kind=args["kind"],
-            effort=args["effort"],
-            started_by="reflection",
-            created_ts=self._clock(),
+            requester_turn_id=await self._user_turn_id(),
         )
-        record = await self._tasks.submit(request)
-        if record.status == "failed":
-            return _text(f"The task could not start ({record.task_id}): {record.error}.")
-        return _text(
-            f"Task {record.task_id} is {record.status}; its full result starts your next pass."
+
+    async def _user_turn_id(self) -> str | None:
+        """Returns the latest user turn before the assistant turn the pass reads."""
+        turns = await self._turns.conversation(self._conversation_id)
+        assistant = next(
+            (turn for turn in turns if turn.turn_id == self._as_of_turn_id), None
         )
+        if assistant is None:
+            return None
+        earlier = [
+            turn
+            for turn in turns
+            if turn.speaker == "user" and turn.t_start < assistant.t_start
+        ]
+        return earlier[-1].turn_id if earlier else None
 
     async def _list_tasks(self, args: dict[str, Any]) -> dict[str, Any]:
         return _text(self._routing.listing(self._clock()))
-
-    async def _task_result(self, args: dict[str, Any]) -> dict[str, Any]:
-        record = self._record(args["task_id"])
-        if record is None:
-            return _text(f"No task {args['task_id']} exists in this run.")
-        if record.status in ("queued", "running"):
-            return _text(f"Task {record.task_id} is {record.status}.")
-        parts = [f"Task {record.task_id} {record.status}: {record.question}"]
-        parts += [part for part in (record.speech, record.detail, record.error) if part]
-        if record.sources:
-            parts.append("Sources: " + ", ".join(record.sources))
-        return _text("\n".join(parts))
 
     async def _subscribe(self, args: dict[str, Any]) -> dict[str, Any]:
         record = self._record(args["task_id"])

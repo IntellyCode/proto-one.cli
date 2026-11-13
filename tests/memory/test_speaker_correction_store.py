@@ -2,11 +2,11 @@ import sqlite3
 
 import pytest
 
-from jarvis.contracts import Person
+from jarvis.contracts import Person, SpeakerCorrection
 from jarvis.memory.database import Database
 from jarvis.memory.lost_write_error import LostWriteError
 from jarvis.memory.person_store import PersonStore
-from jarvis.memory.speaker_correction_store import SpeakerCorrection, SpeakerCorrectionStore
+from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from tests.memory.samples import corrupt
 
 CORRECTION = SpeakerCorrection(

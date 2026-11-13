@@ -22,12 +22,16 @@ class AffectAnalyzer:
     face, or a face box under 60 px yields an expression with confidence 0.
     """
 
-    def __init__(self, model_path: Path, enabled: bool):
+    def __init__(self, model_path: Path, enabled: bool) -> None:
         self._session = (
             ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
             if enabled
             else None
         )
+
+    def close(self) -> None:
+        """Drops the ONNX session; `analyze` then yields `NO_AFFECT`."""
+        self._session = None
 
     def analyze(self, rgb: np.ndarray, face_box: tuple[int, int, int, int] | None) -> Expression:
         """Returns the affect of the face inside `face_box` `(x0, y0, x1, y1)` of the RGB frame."""

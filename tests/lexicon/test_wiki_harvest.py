@@ -39,6 +39,19 @@ async def test_stores_titles_surnames_and_tags_as_known_terms(
     assert [tuple(row) for row in revisions] == [("add_term", "harvest")] * 5
 
 
+async def test_a_blank_author_gives_no_surname(
+    store: MemoryStore, reader: WikiReader, wiki_dir: Path
+):
+    page(
+        wiki_dir,
+        "Wiki/wiki/sources/blank.md",
+        'title: "Blank"\nauthors: ["", "Knight, F. H."]\ntags: []',
+    )
+    await WikiHarvest(reader, store).run()
+    terms = await store.lexicon.terms("shared", ["known", "active"])
+    assert [term.term for term in terms] == ["Knight"]
+
+
 async def test_stored_spellings_stay_as_stored(
     store: MemoryStore, reader: WikiReader, wiki_dir: Path
 ):

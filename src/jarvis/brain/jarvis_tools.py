@@ -1,7 +1,7 @@
 import asyncio
 import base64
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import cv2
@@ -16,44 +16,14 @@ from claude_agent_sdk import (
 from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
-from jarvis.contracts import ListeningPort, MemoryOp, PeoplePort, TaskPort, TaskRequest
-from jarvis.ids import new_id
+from jarvis.brain.task_tools import TaskTools
+from jarvis.contracts import ListeningPort, MemoryOp, PeoplePort, TaskPort
 from jarvis.lexicon import Lexicon
 from jarvis.memory.embedder import Embedder
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.turn_log import TurnLog
 
-START_TASK_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "question": {
-            "type": "string",
-            "description": "The question, phrased so it stands alone without the conversation.",
-        },
-        "effort": {
-            "type": "string",
-            "enum": ["low", "medium", "high"],
-            "description": (
-                "low for a single lookup, medium for a synthesis across pages, high for hard "
-                "research."
-            ),
-        },
-        "kind": {
-            "type": "string",
-            "enum": ["answer", "research"],
-            "description": "answer for a question with one answer, research for an open inquiry.",
-        },
-    },
-    "required": ["question", "effort", "kind"],
-}
-
 TASK_STATUS_SCHEMA = {"type": "object", "properties": {}}
-
-CANCEL_TASK_SCHEMA = {
-    "type": "object",
-    "properties": {"task_id": {"type": "string", "description": "The id of the task, K-..."}},
-    "required": ["task_id"],
-}
 
 RECALL_DEEP_SCHEMA = {
     "type": "object",
@@ -88,6 +58,13 @@ REMEMBER_SCHEMA = {
             "description": (
                 "A few words on what the request seems to concern, for example 'the main author "
                 "of the paper we discussed'."
+            ),
+        },
+        "pin": {
+            "type": "boolean",
+            "description": (
+                "True when the owner asks you to always remember it or to keep it in mind at "
+                "all times."
             ),
         },
     },
@@ -168,8 +145,10 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True)
 class JarvisTools:
     """The in-process MCP server `jarvis` with the responder's tools.
 
-    `start_task`, `task_status` and `cancel_task` drive background worker tasks through the task
-    port; `recall_deep` searches every saved memory and past turn; `remember` marks the current
+    `task_tools` serves `start_task`, `task_result`, `message_task`, `cancel_task`,
+    `relaunch_task` and `answer_task`, which drive background worker tasks through the task
+    port; `task_status` lists the tasks System 1 started; `recall_deep` searches every saved
+    memory and past turn; `remember` marks the current
     turn as a request to remember with a `note` memory, which recall serves within the
     conversation and the sleep pass resolves at its end; `mute`, present with a listening port,
     closes the listening gate after a false wake or at a request to stop listening;
@@ -180,8 +159,9 @@ class JarvisTools:
     returns recent camera frames as JPEG images. `conversation` returns the conversation id and
     turn id of the turn being answered, `frames(n)` returns up to `n` recent frames as
     `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
-    responder session. `start_task` starts tasks with `started_by="quick"` and `task_status` lists
-    the tasks System 1 started.
+    responder session. `extra` tools are served beside these under the same hold and the
+    same `on_action` report. `remember` writes its note only while the conversation is on the
+    record.
 
     Every call waits for `hold`, the commit of a reply started at a pause: it runs once `hold`
     resolves true and stays undone when it resolves false. Each call that runs reports
@@ -202,6 +182,10 @@ class JarvisTools:
         on_action: Callable[[str, dict[str, Any], str], None],
         listening: ListeningPort | None = None,
         people: PeoplePort | None = None,
+        *,
+        task_tools: TaskTools,
+        extra: Sequence[SdkMcpTool[Any]] = (),
+        off_record: Callable[[], bool] = lambda: False,
     ):
         self._on_action = on_action
         self.hold: asyncio.Future[bool] | None = None
@@ -216,24 +200,15 @@ class JarvisTools:
         self._lexicon = lexicon
         self._job_id = job_id
         self._listening = listening
+        self._off_record = off_record
         self.tools: list[SdkMcpTool[Any]] = [
-            tool(
-                "start_task",
-                "Starts your own background research on a question about your sources, research "
-                "or analysis; you keep talking while it runs.",
-                START_TASK_SCHEMA,
-            )(self._start_task),
+            *task_tools.tools(),
             tool(
                 "task_status",
                 "Lists the queued and running worker tasks you started.",
                 TASK_STATUS_SCHEMA,
                 READ_ONLY,
             )(self._task_status),
-            tool(
-                "cancel_task",
-                "Cancels a queued or running worker task.",
-                CANCEL_TASK_SCHEMA,
-            )(self._cancel_task),
             tool(
                 "recall_deep",
                 "Searches every saved memory, archived ones included, and the turns of all past "
@@ -252,12 +227,11 @@ class JarvisTools:
             self.tools.append(
                 tool(
                     "mute",
-                    "Mutes you whenever the speech in front of you is meant for someone else, "
-                    "whether people talk among themselves or speak to another person, and "
-                    "whether the gate opened by your name, by the key or was open. Reply "
-                    "<|nothing|> and call this. Also when someone asks you to stop listening: "
-                    "say briefly that you will stop listening, then call this. Denis brings "
-                    "you back with your name followed by a comma.",
+                    "Stops you listening at the end of this reply. Call it with the reply "
+                    "<|nothing|> when the speech in front of you belongs elsewhere: dictation to "
+                    "another program, a call, people talking among themselves, a text read aloud. "
+                    "Call it after a few words when someone asks you to stop listening. Your name "
+                    "followed by a comma brings you back.",
                     MUTE_SCHEMA,
                 )(self._mute)
             )
@@ -300,6 +274,7 @@ class JarvisTools:
                     READ_ONLY,
                 )(self._look)
             )
+        self.tools += list(extra)
         for definition in self.tools:
             definition.handler = self._run(definition.name, definition.handler)
 
@@ -326,42 +301,20 @@ class JarvisTools:
         """Returns a new in-process MCP server named `jarvis` carrying the tools."""
         return create_sdk_mcp_server("jarvis", tools=self.tools)
 
-    async def _start_task(self, args: dict[str, Any]) -> dict[str, Any]:
-        conversation_id, turn_id = self._conversation()
-        request = TaskRequest(
-            task_id=new_id("K"),
-            conversation_id=conversation_id,
-            origin_turn_id=turn_id,
-            question=args["question"],
-            kind=args["kind"],
-            effort=args["effort"],
-            created_ts=time.time(),
-            started_by="quick",
-        )
-        record = await self._tasks.submit(request)
-        if record.status == "failed":
-            return _text(f"You could not start this research ({record.task_id}): {record.error}.")
-        return _text(
-            f"You are now researching this in the background ({record.task_id}, {record.status}, "
-            f"effort {record.effort}); you will come back with what you find. The person heard "
-            "your announcement, so add only what is left of what they asked and finish."
-        )
-
     async def _task_status(self, args: dict[str, Any]) -> dict[str, Any]:
         lines = self._context.tasks(time.time())
         return _text("\n".join(lines) if lines else "No tasks are queued or running.")
-
-    async def _cancel_task(self, args: dict[str, Any]) -> dict[str, Any]:
-        task_id = args["task_id"]
-        if await self._tasks.cancel(task_id):
-            return _text(f"Task {task_id} is cancelled.")
-        return _text(f"Task {task_id} has ended.")
 
     async def _recall_deep(self, args: dict[str, Any]) -> dict[str, Any]:
         block = await self._context.recall_deep(args["query"], args.get("since"), args.get("until"))
         return _text(block)
 
     async def _remember(self, args: dict[str, Any]) -> dict[str, Any]:
+        if self._off_record():
+            return _text(
+                "The conversation is off the record, so this stays in the conversation; "
+                "tell them so in a few words."
+            )
         conversation_id, turn_id = self._conversation()
         turn = await self._turns.get(turn_id)
         note = MemoryOp(
@@ -375,6 +328,7 @@ class JarvisTools:
                 "quote": turn.text,
                 "turn_id": turn_id,
                 "conversation_id": conversation_id,
+                "pinned": bool(args.get("pin", False)),
             },
             importance=0.9,
             confidence=1.0,
@@ -385,16 +339,21 @@ class JarvisTools:
         await self._memories.apply(
             [note], author="responder", run_id=self._job_id(), vectors=vectors
         )
-        return _text("Marked.")
+        return _text(
+            "Saved. You already said so; the reply ends here unless more was asked."
+        )
 
     async def _mute(self, args: dict[str, Any]) -> dict[str, Any]:
         logger.info("Mind mutes itself: the speech is meant for someone else")
         self._listening.request_mute("said_for_else")
-        return _text("You will stop listening when this reply ends.")
+        return _text("Listening stops when this reply ends; the reply ends here.")
 
     async def _introduce(self, args: dict[str, Any]) -> dict[str, Any]:
         person = await self._people.introduce(args["label"], args["name"])
-        return _text(f"{args['label']} is {person.name} from now on.")
+        return _text(
+            f"{args['label']} is {person.name} from now on. "
+            "You already said so; the reply ends here unless more was asked."
+        )
 
     async def _correct_speaker(self, args: dict[str, Any]) -> dict[str, Any]:
         conversation_id, turn_id = self._conversation()
@@ -411,11 +370,17 @@ class JarvisTools:
         corrected = await self._people.correct_speaker(args["said_by"], turn)
         if corrected is None:
             return _text(f"You know nobody named {args['said_by']}; introduce them first.")
-        return _text(f"Recorded: {args['said_by']} spoke that turn.")
+        return _text(
+            f"Recorded: {args['said_by']} spoke that turn. "
+            "You already said so; the reply ends here unless more was asked."
+        )
 
     async def _forget_person(self, args: dict[str, Any]) -> dict[str, Any]:
         if await self._people.forget_person(args["name"]):
-            return _text(f"{args['name']} and their voice are forgotten.")
+            return _text(
+                f"{args['name']} and their voice are forgotten. "
+                "You already said so; the reply ends here unless more was asked."
+            )
         return _text(f"You know nobody named {args['name']}.")
 
     async def _lexicon_correct(self, args: dict[str, Any]) -> dict[str, Any]:

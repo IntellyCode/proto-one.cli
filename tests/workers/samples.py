@@ -2,6 +2,7 @@ import json
 
 from jarvis.contracts import TaskRequest, WorkerTaskRecord
 from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.text_delta import TextDelta
@@ -27,9 +28,12 @@ def request(task_id: str = "K-1", effort: str = "low") -> TaskRequest:
     )
 
 
-def running(task_id: str = "K-1", effort: str = "low") -> WorkerTaskRecord:
+def running(
+    task_id: str = "K-1", effort: str = "low", session_id: str = "s-1"
+) -> WorkerTaskRecord:
     return WorkerTaskRecord(
-        **request(task_id, effort).model_dump(),
+        **request(task_id, effort).model_dump(exclude={"session_id"}),
+        session_id=session_id,
         status="running",
         started_ts=1_001.0,
         finished_ts=None,
@@ -58,6 +62,11 @@ def reply(text: str, cost: float = 0.1) -> list[SdkMessage]:
 
 def answer_reply(cost: float = 0.1) -> list[SdkMessage]:
     return reply(json.dumps(ANSWER), cost)
+
+
+def echoed(prompt: str, messages: list[SdkMessage]) -> list[SdkMessage]:
+    """`messages` after the CLI's echo of `prompt`, as one round sends them."""
+    return [PromptEcho(text=prompt), *messages]
 
 
 def long_reply(steps: int = 10_000) -> list[SdkMessage]:

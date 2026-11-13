@@ -6,10 +6,10 @@ from jarvis.reflection.thought_queue import ThoughtQueue
 from tests.reflection.fakes import FakeThoughtStore, thought
 
 
-async def make() -> tuple[ThoughtQueue, FakeThoughtStore, EventBus]:
+async def make(wait=None) -> tuple[ThoughtQueue, FakeThoughtStore, EventBus]:
     bus = EventBus(asyncio.get_running_loop())
     store = FakeThoughtStore()
-    return ThoughtQueue(store, bus), store, bus
+    return ThoughtQueue(store, bus, wait=wait), store, bus
 
 
 async def test_add_stores_and_publishes_a_second_thought():
@@ -84,3 +84,42 @@ async def test_expire_writes_expired_for_the_queued_thoughts():
     await queue.expire("C-1")
     assert store.fates == [("R-2", "expired", None)]
     assert queue.queued == []
+
+
+async def test_an_expired_background_thought_waits_on_the_shelf():
+    waits: list[tuple[str, str, str, str | None]] = []
+
+    async def wait(source: str, ref: str, text: str, turn_id: str | None):
+        waits.append((source, ref, text, turn_id))
+
+    queue, store, _ = await make(wait)
+    text = "The talk is heading to the 2019 paper."
+    await queue.add(thought("R-1", "background", text=text))
+    await queue.expire("C-1")
+    assert waits == [("thought", "R-1", text, "T-1")]
+    assert store.fates == [("R-1", "expired", None)]
+
+
+async def test_an_expired_background_thought_passes_its_turn():
+    waits: list[tuple[str, str, str, str | None]] = []
+
+    async def wait(source: str, ref: str, text: str, turn_id: str | None):
+        waits.append((source, ref, text, turn_id))
+
+    queue, _, _ = await make(wait)
+    expired = thought("R-1", "background")
+    await queue.add(expired)
+    await queue.expire("C-1")
+    assert waits == [("thought", "R-1", expired.text, "T-1")]
+
+
+async def test_an_expired_second_thought_stays_off_the_shelf():
+    waits: list[tuple[str, str, str, str | None]] = []
+
+    async def wait(source: str, ref: str, text: str, turn_id: str | None):
+        waits.append((source, ref, text, turn_id))
+
+    queue, _, _ = await make(wait)
+    await queue.add(thought("R-1", "second"))
+    await queue.expire("C-1")
+    assert waits == []

@@ -13,7 +13,7 @@ class SelfModel:
     when it has violations.
     """
 
-    def __init__(self, memories: MemoryRepository, time: TimeSense):
+    def __init__(self, memories: MemoryRepository, time: TimeSense) -> None:
         self._memories = memories
         self._time = time
 

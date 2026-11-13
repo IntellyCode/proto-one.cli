@@ -1,5 +1,7 @@
 import asyncio
 
+from loguru import logger
+
 from jarvis.bus.subscription import Subscription
 from jarvis.contracts.events.event import Event
 
@@ -11,7 +13,7 @@ class EventBus:
     subscribed types.
     """
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, queue_size: int = 256):
+    def __init__(self, loop: asyncio.AbstractEventLoop, queue_size: int = 256) -> None:
         self._loop = loop
         self._queue_size = queue_size
         self._subscriptions: list[Subscription] = []
@@ -23,8 +25,14 @@ class EventBus:
                 subscription.put(event)
 
     def publish_threadsafe(self, event: Event) -> None:
-        """Schedules `publish(event)` on the loop; callable from any thread."""
-        self._loop.call_soon_threadsafe(self.publish, event)
+        """Schedules `publish(event)` on the loop; callable from any thread.
+
+        An event published after the loop closes is dropped.
+        """
+        try:
+            self._loop.call_soon_threadsafe(self.publish, event)
+        except RuntimeError:
+            logger.debug("Event {} dropped: the loop is closed", type(event).__name__)
 
     def subscribe(self, *types: type[Event], queue_size: int | None = None) -> Subscription:
         """Returns a subscription to `types`, bounded by `queue_size` or the bus default."""

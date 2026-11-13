@@ -10,41 +10,56 @@ import sounddevice
 from loguru import logger
 
 from jarvis.app.appraisal_queue import AppraisalQueue
+from jarvis.app.loop_watch import LoopWatch
 from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_store import ReloadStore
+from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.reload_watch import ReloadWatch
+from jarvis.app.self_tools import SelfTools
 from jarvis.app.shutdown import Shutdown
 from jarvis.app.startup import Startup
+from jarvis.app.step_in import StepInRunner
 from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
 from jarvis.brain import Brain
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
+from jarvis.brain.day_lines import DayLines
+from jarvis.brain.memory_tools import MemoryTools
+from jarvis.brain.provenance import Provenance
 from jarvis.bus import EventBus
 from jarvis.character import Character
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
 from jarvis.contracts import ConversationEnded, SpeakerLabelled, TaskRequest, TypedMode
 from jarvis.cores import CoreNames
+from jarvis.findings import FindingShelf
+from jarvis.findings.finding_store import FindingStore
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from jarvis.heartbeat.quiet_hours import QuietHours
 from jarvis.heartbeat.wiki_picker import WikiPicker
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
+from jarvis.intentions import Intentions
 from jarvis.lessons import LessonsConsolidator
 from jarvis.lexicon import Lexicon
 from jarvis.memory import MemoryStore
 from jarvis.memory.embedder import Embedder
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
+from jarvis.night import Night
 from jarvis.people import People
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.speaker_embedder import MODEL_FILE as SPEAKER_MODEL_FILE
 from jarvis.people.speaker_embedder import SpeakerEmbedder
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.personality.time_sense import TimeSense
+from jarvis.places import PlaceBook
+from jarvis.places.place_store import PlaceStore
 from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.sleep import SleepAgent
 from jarvis.sleep.core_pass import CorePass
 from jarvis.sleep.daily_pass import DailyPass
@@ -56,6 +71,7 @@ from jarvis.sleep.identity_pass import IdentityPass
 from jarvis.sleep.maintenance_jobs import MaintenanceJobs, _attempt
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.sleep.sentence_checker import SentenceCheck
+from jarvis.sleep.use_pass import UsePass
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
@@ -63,6 +79,7 @@ from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.feature_extractor import FeatureExtractor
+from jarvis.turns.off_record import OffRecord
 from jarvis.turns.pause_audio_store import PauseAudioStore
 from jarvis.turns.prosody_meter import ProsodyMeter
 from jarvis.turns.smart_turn_model import MODEL_FILE, SmartTurnModel
@@ -77,6 +94,7 @@ from jarvis.wiki import WikiReader
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_runner import EscalationRunner
 from jarvis.workers.task_worker import TaskWorker
+from jarvis.workers.worker_supervisor import WorkerSupervisor
 
 WORKER_GRACE_S = 5.0
 MAINTENANCE_TIMEOUT_S = 120.0
@@ -181,10 +199,15 @@ class JarvisApp:
         config = self._config
         paths = config.paths
         run_dir = paths.data_dir / "run"
+        loop_watch = LoopWatch(config.turns.loop_stall_s, paths.data_dir / "logs" / "stalls.log")
         bus = EventBus(asyncio.get_running_loop())
         embedder = Embedder(config.memory.embed_model, paths.models_dir)
         memory = MemoryStore(config, bus, embedder)
         owner = OwnerName(memory.persons)
+        time_sense = TimeSense(
+            memory.turns, memory.conversations, memory.heartbeats, config.time.timezone, owner
+        )
+        off_record = OffRecord(bus)
         prompts = PromptLibrary(paths.config_dir / "prompts", run_dir, owner)
         shutdown = Shutdown(bus)
         startup = Startup(bus, shutdown)
@@ -259,6 +282,7 @@ class JarvisApp:
             )
             if gateway.usage is not None:
                 await gateway.usage.load()
+            policy = WorkerPolicy(config.workers, paths, run_dir)
             reader = WikiReader(paths.wiki_dir, paths.wiki_sections)
             lexicon = Lexicon(memory, reader, gateway, prompts, owner, config)
             people = People(memory, bus, speaker_embedder, owner, config)
@@ -269,13 +293,17 @@ class JarvisApp:
                 cores.restore(resume.cores)
             startup.register("lexicon", lexicon.start)
             startup.register("people", people.load)
+            worker = TaskWorker(
+                gateway,
+                lambda request: brain.context.for_task(request),
+                config.workers,
+                paths.wiki_dir,
+                policy=policy,
+                bus=bus,
+                mode="auto" if config.claude.permissions == "auto" else "dontAsk",
+            )
             pool = WorkerPool(
-                TaskWorker(
-                    gateway,
-                    lambda request: brain.context.for_task(request),
-                    config.workers,
-                    paths.wiki_dir,
-                ),
+                worker,
                 EscalationRunner(
                     gateway,
                     prompts.file("escalation"),
@@ -287,7 +315,26 @@ class JarvisApp:
                 bus,
                 config.workers,
                 cores,
+                root=paths.wiki_dir,
             )
+            places = PlaceBook(
+                PlaceStore(memory.database),
+                memory.embedder,
+                bus,
+                root=paths.wiki_dir,
+                trusted=config.workers.trusted_folders,
+                ago=lambda ts, now: brain.personality.time.ago(ts, now),
+            )
+            intentions = Intentions(
+                memory.database,
+                propose=lambda proposal: controller.propose_speech(proposal),
+                parse=lambda text: brain.personality.time.parse(text),
+                time_text=lambda ts: brain.personality.time.local(ts).strftime("%a %d %b %H:%M"),
+                conversation=lambda: brain.responder.origin,
+                delivered=lambda since: memory.proposals.delivered_refs(since),
+            )
+            trigger = ReloadTrigger(lambda: ui.wait_reload(), lambda: ui.clear_reload())
+            self_tools = SelfTools(trigger)
             vision = (
                 VisionService(config.vision, paths.models_dir, bus)
                 if config.vision.enabled
@@ -308,8 +355,17 @@ class JarvisApp:
                     lambda muted: speech_in.set_user_muted(muted),
                     drop_listening_utterance,
                 )
+            shelf = FindingShelf(
+                FindingStore(memory.database),
+                memory.embedder,
+                memory.turns,
+                config.findings.min_cosine,
+                config.character.decay_half_life_days["interest"] * 86400,
+                ago=time_sense.ago,
+            )
             reflector = Reflector(
                 config,
+                policy,
                 gateway,
                 bus,
                 memory.thoughts,
@@ -328,6 +384,52 @@ class JarvisApp:
                     gateway, prompts, config.responder.summary_budget_usd
                 ).summarize,
                 lambda query, since, until: brain.context.recall_deep(query, since, until),
+                turns=memory.turns,
+                speakers=runs,
+                owner=owner,
+                last_step=worker.last_step,
+                extra=places.tools(),
+                lines=[intentions.lines],
+                wait=shelf.keep,
+            )
+            quiet = QuietHours(config.heartbeat.quiet_start, config.heartbeat.quiet_end)
+            provenance = Provenance(
+                memory.retriever,
+                memory.memories,
+                memory.turns,
+                memory.tasks,
+                memory.persons,
+                day_text=lambda ts: f"{time_sense.local(ts):%a %d %b %Y}",
+            )
+            memory_tools = MemoryTools(
+                memory.memories,
+                memory.retriever,
+                memory.turns,
+                memory.persons,
+                memory.embedder,
+                provenance,
+                off_record,
+                bus,
+                conversation=lambda: brain.responder.origin,
+                speakers=runs,
+            )
+            night = Night(
+                memory.database,
+                memory.tasks,
+                memory.heartbeats,
+                pool.submit,
+                quiet,
+                time_sense,
+                lambda: brain.responder.origin,
+            )
+            day_lines = DayLines(
+                memory.conversations,
+                memory.memories,
+                memory.tasks,
+                time_sense,
+                owner,
+                intentions.open,
+                night.ready,
             )
             brain = Brain(
                 config,
@@ -338,11 +440,24 @@ class JarvisApp:
                 _frames(vision),
                 bus,
                 owner,
+                policy=policy,
                 lexicon=lexicon,
                 listening=listening,
                 people=people,
                 speakers=runs,
                 thoughts=reflector.thoughts,
+                extra=[
+                    *places.tools(),
+                    *intentions.tools(),
+                    *self_tools.tools,
+                    *memory_tools.tools,
+                    *night.tools(),
+                    *shelf.tools(),
+                ],
+                places=places.brief,
+                day=day_lines.lines,
+                waiting=shelf.lines,
+                off_record=lambda: off_record.on,
             )
             if resume is not None:
                 brain.restore(resume.mind, resume.conversation_id)
@@ -367,7 +482,9 @@ class JarvisApp:
             typed = TypedMode()
             tts = SpeechOutput(config.tts, bus, self._output_stream) if self._voice else None
             speech_out = (
-                SpeechRouter(tts, TextSpeechOutput(lambda line: None, config.tts, bus), typed)
+                SpeechRouter(
+                    tts, TextSpeechOutput(lambda line: ui.write(line), config.tts, bus), typed
+                )
                 if self._voice
                 else TextSpeechOutput(lambda line: ui.write(line), config.tts, bus)
             )
@@ -385,7 +502,9 @@ class JarvisApp:
                 ),
                 paths.data_dir / "logs" / "native.log",
                 mute if self._voice else None,
+                lambda task_id: step_in.start(task_id),
             )
+            step_in = StepInRunner(pool, ui, config.claude.config_dir)
             speech_in = smart_turn = None
             if self._voice:
 
@@ -415,7 +534,6 @@ class JarvisApp:
                 startup.register("smart_turn", load_smart_turn)
             await startup.run()
             clock = ConversationClock(config.turns, bus, memory.conversations, memory.turns)
-            quiet = QuietHours(config.heartbeat.quiet_start, config.heartbeat.quiet_end)
             calibration = paths.data_dir / "turn_calibration.json"
             controller = TurnController(
                 config.turns,
@@ -439,9 +557,11 @@ class JarvisApp:
                 EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(calibration)),
                 PauseAudioStore(paths.data_dir / "pause_audio", config.turns.eot.pause_audio_cap),
                 lambda now: quiet.contains(datetime.fromtimestamp(now)),
+                cut_in=config.reflection.cut_in,
+                off_record=lambda: off_record.on,
             )
             sleep = SleepAgent(gateway, memory, bus, owner, config, pool.escalate)
-            lessons = LessonsConsolidator(gateway, memory, bus, owner, config)
+            lessons = LessonsConsolidator(gateway, memory, bus, owner, config, pool.escalate)
             checker = SentenceCheck(gateway, prompts, config.sleep.check_budget_usd)
             writer = GistWriter(gateway, prompts, config.sleep.gist_budget_usd)
             verifier = GistVerifier(checker, writer)
@@ -458,10 +578,11 @@ class JarvisApp:
                 light=[
                     GistLightPass(memory, reader, writer, verifier, gateway, config.memory).run,
                     lexicon.curate,
+                    UsePass(memory).run,
                 ],
                 long=[],
                 daily=[],
-                weekly=[partial(_after, seeding, character.weekly)],
+                weekly=[partial(_after, seeding, character.weekly), lessons.weekly],
                 retention=people.retention,
             )
             jobs.long.extend([jobs.drain_end, gist_long.run])
@@ -469,6 +590,7 @@ class JarvisApp:
                 [
                     jobs.drain_end,
                     DailyPass(gateway, memory, prompts, gist_long, config).run,
+                    lessons.nightly,
                     TurnCalibrator(memory.pauses, config.turns.eot, calibration).run,
                     jobs.retire_guests,
                     IdentityPass(
@@ -481,6 +603,7 @@ class JarvisApp:
                     CorePass(memory.memories, config.memory).run,
                 ]
             )
+            jobs.daily.append(night.pursue)
             runner = MaintenanceRunner(
                 config.sleep,
                 bus,
@@ -514,11 +637,11 @@ class JarvisApp:
             reload_check = ReloadPreflight(paths.config_dir.parent)
             reload_watch = asyncio.create_task(
                 ReloadWatch(
-                    ui.wait_reload,
-                    lambda: controller.view.state == "idle",
+                    trigger.wait,
+                    lambda: controller.view.state == "idle" and not step_in.active,
                     reload_check.check,
                     ui.show_system,
-                    ui.clear_reload,
+                    trigger.clear,
                 ).run(),
                 name="reload",
             )
@@ -623,6 +746,7 @@ class JarvisApp:
                         character.concerns,
                         paths.wiki_dir,
                         topics,
+                        policy=policy,
                     ),
                     memory.heartbeats,
                     controller,
@@ -633,6 +757,7 @@ class JarvisApp:
                     bus,
                     config.heartbeat,
                     config.character.appraisal["source_weight"]["heartbeat_read"],
+                    wait=shelf.keep,
                 )
 
                 def start_heartbeat():
@@ -640,12 +765,26 @@ class JarvisApp:
 
                 startup.register_open("heartbeat", start_heartbeat)
             await startup.run()
+            if resume is None:
+                await places.survey_if_empty(pool.submit)
+            loop_watch.start()
+            shutdown.register("loop_watch", loop_watch.stop)
+            shutdown.register("step_in", step_in.close)
             background = {
                 "memory": memory.run(),
+                "loop_watch": loop_watch.run(),
                 "clock": clock.run(),
                 "maintenance": runner.run(),
                 "signals": TurnSignalDetector(
                     bus, memory.turns, memory.personality, embedder
+                ).run(),
+                "workers_idle": pool.run_idle_close(),
+                "places": places.follow(),
+                "intentions": intentions.run(),
+                "off_record": off_record.follow(),
+                "night": night.run(),
+                "workers_watch": WorkerSupervisor(
+                    worker, bus, config.workers.quiet_s
                 ).run(),
             }
             if gateway.usage is not None:

@@ -23,6 +23,7 @@ from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.personality_store import PersonalityStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.wiki import WikiReader
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
@@ -43,6 +44,15 @@ from tests.heartbeat.samples import (
 from tests.memory.samples import turn
 
 MIN = 60.0
+CONFIG = JarvisConfig.load(Path("config/jarvis.yaml"))
+
+
+def policy_for(run_dir: Path) -> WorkerPolicy:
+    workers = CONFIG.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
+    paths = CONFIG.paths.model_copy(
+        update={"data_dir": run_dir / "data", "config_dir": run_dir / "config"}
+    )
+    return WorkerPolicy(workers, paths, run_dir)
 ENDED = ConversationEnded(ts=0.0, conversation_id="C-1", started_ts=0.0, ended_ts=0.0, n_turns=1)
 KNIGHT = "Risk is measurable; uncertainty in the strong sense is not."
 
@@ -63,6 +73,11 @@ def build(
     bus = EventBus(asyncio.get_running_loop())
     proposals = Proposals()
     turns = TurnLog(database, FakeEmbedder())
+    waits: list[tuple[str, str, str]] = []
+
+    async def wait(source: str, ref: str, text: str):
+        waits.append((source, ref, text))
+
     heartbeat = Heartbeat(
         AdmissionPolicy(config),
         WikiPicker(reader, log, kv, memories, config.reread_after_h, no_interest, 0.7, 0),
@@ -74,6 +89,7 @@ def build(
             concerns,
             wiki,
             WikiTopics(wiki, SECTIONS, FakeEmbedder(), 0.8),
+            policy_for(wiki.parent),
         ),
         log,
         proposals,
@@ -84,6 +100,7 @@ def build(
         bus,
         config,
         source_weight,
+        wait=wait,
     )
     return SimpleNamespace(
         heartbeat=heartbeat,
@@ -91,6 +108,7 @@ def build(
         bus=bus,
         proposals=proposals,
         turns=turns,
+        waits=waits,
         database=database,
         wiki=wiki,
     )
@@ -230,6 +248,27 @@ async def test_finding_at_5_stays_in_the_log(parts: SimpleNamespace):
     assert parts.proposals.proposals == []
 
 
+async def test_a_finding_below_the_bar_waits_on_the_shelf(parts: SimpleNamespace):
+    parts.gateway.script("heartbeat", *finding(importance=5, worth_saying=True))
+    await parts.heartbeat.step(time.time())
+    [row] = await rows(parts.database, "heartbeat_log")
+    assert parts.waits == [("heartbeat", row["tick_id"], "The page links two puzzles.")]
+    assert parts.proposals.proposals == []
+
+
+async def test_a_finding_not_worth_saying_stays_off_the_shelf(parts: SimpleNamespace):
+    parts.gateway.script("heartbeat", *finding(importance=5, worth_saying=False))
+    await parts.heartbeat.step(time.time())
+    assert parts.waits == []
+
+
+async def test_a_finding_above_the_bar_is_proposed_and_not_kept(parts: SimpleNamespace):
+    parts.gateway.script("heartbeat", *finding(importance=8, worth_saying=True))
+    await parts.heartbeat.step(time.time())
+    assert len(parts.proposals.proposals) == 1
+    assert parts.waits == []
+
+
 async def test_challenging_work_page_raises_the_finding_by_2(parts: SimpleNamespace):
     page = "AmbiguityWiki/wiki/sources/x.md"
     (parts.wiki / page).write_text("# A wiki work\n")
@@ -253,6 +292,37 @@ async def test_ticks_write_nothing_to_memories(parts: SimpleNamespace):
     await parts.heartbeat.step(now + 30 * MIN)
     assert len(await rows(parts.database, "heartbeat_log")) == 2
     assert await rows(parts.database, "memories") == []
+
+
+class GateDown(Proposals):
+    """`ProposalPort` stand-in whose gate raises."""
+
+    async def propose_speech(self, proposal):
+        """Raises `RuntimeError` for every proposal."""
+        raise RuntimeError("the gate is down")
+
+
+async def test_a_raise_after_the_prediction_records_aborted_and_keeps_the_prediction(
+    parts: SimpleNamespace,
+):
+    parts.heartbeat._proposals = GateDown()
+    parts.gateway.script("heartbeat", *finding(importance=8, worth_saying=True))
+    await parts.heartbeat.step(time.time())
+    [row] = await rows(parts.database, "heartbeat_log")
+    assert row["outcome"] == "aborted"
+    assert len(await rows(parts.database, "predictions")) == 1
+
+
+async def test_an_appraisal_with_salience_4_stores_the_read_without_it(
+    parts: SimpleNamespace,
+):
+    parts.gateway.script("heartbeat", *tick(appraisal={**APPRAISAL, "salience": 4}))
+    await parts.heartbeat.step(time.time())
+    [row] = await rows(parts.database, "heartbeat_log")
+    [prediction] = await rows(parts.database, "predictions")
+    assert (row["outcome"], row["appraisal_id"]) == ("quiet", None)
+    assert prediction["prediction_id"] == row["prediction_id"]
+    assert await rows(parts.database, "appraisals") == []
 
 
 async def test_unparsed_reply_logs_an_aborted_tick_with_its_cost(parts: SimpleNamespace):

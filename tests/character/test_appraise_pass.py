@@ -98,6 +98,20 @@ async def test_invalid_drafts_drop_and_at_most_six_stay(appraiser, store, gatewa
     assert {a.source_ref for a in stored} == {"T-5"}
 
 
+LONG_QUOTE = "The argument holds. " * 20
+
+
+async def test_a_long_quote_is_stored_whole(appraiser, store, gateway):
+    await seed_turns(
+        store,
+        [turn("T-1", "C-9", 2_000.0, f"Before. {LONG_QUOTE}After.", speaker="user")],
+    )
+    gateway.script("personality", reply({"appraisals": [draft("T-1", quote=LONG_QUOTE)]}))
+    [stored] = await appraiser.run("C-9")
+    assert len(LONG_QUOTE) == 400
+    assert stored.quote == LONG_QUOTE
+
+
 async def test_an_appraised_conversation_is_skipped(appraiser, store, gateway):
     await setup(store)
     gateway.script("personality", reply({"appraisals": [draft("T-5")]}))
@@ -175,3 +189,22 @@ async def test_a_spent_verifier_budget_leaves_an_engaged_attempt_neutral(
     assert opened["role"] == "personality"
     [attempt] = await store.personality.attempts(["T-2"])
     assert attempt.outcome == "neutral"
+
+
+async def test_off_record_turns_are_not_appraised(appraiser, store, gateway):
+    await seed_turns(
+        store,
+        [
+            turn("T-1", "C-1", 1_000.0, "My safe code is 4417.", speaker="user",
+                 off_record=True),
+            turn("T-2", "C-1", 1_010.0, "What is the weakest link?", speaker="user"),
+            turn("T-3", "C-1", 1_020.0, "One missing assumption.", speaker="assistant"),
+        ],
+    )
+    gateway.script("personality", reply({"appraisals": []}))
+    await appraiser.run("C-1")
+    [opened] = gateway.opens
+    assert opened["role"] == "personality"
+    prompt = gateway.sessions[0].prompts[0]
+    assert "safe code is 4417" not in prompt
+    assert "[T-2] What is the weakest link?" in prompt

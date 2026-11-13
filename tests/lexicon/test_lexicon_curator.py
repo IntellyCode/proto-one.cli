@@ -1,6 +1,5 @@
-from pathlib import Path
-
 import pytest
+from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Person
@@ -158,8 +157,6 @@ async def test_a_typed_spelling_after_a_mishearing_activates_the_alias(
         gilboa.term_id,
     )
     assert [item["signal"] for item in active.evidence] == ["owner_corrected"]
-    prompt = Path(__file__).parents[2] / "config" / "prompts" / "lexicon_curate.md"
-    assert "typed `meant`" in prompt.read_text()
 
 
 async def test_an_explicit_correction_activates_an_alias_at_once(
@@ -287,6 +284,33 @@ async def test_a_guarded_span_writes_nothing(
     )
     await curator.run()
     assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
+
+
+async def test_a_refused_alias_logs_its_words_at_debug_only(
+    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
+):
+    await store.lexicon.upsert_term(term("Knightian"))
+    await seed(
+        store,
+        [
+            voice("T-1", "C-1", 100.0, "Is nation uncertainty real?"),
+            answer("T-2", "C-1", 102.0, "Knightian uncertainty is real."),
+            voice("T-3", "C-1", 104.0, "Tell me more about nation uncertainty."),
+            answer("T-4", "C-1", 106.0, "Gladly."),
+        ],
+    )
+    gateway.script(
+        "sleep_light", reply([decision("T-1", "nation", "Knightian", "owner_corrected", 0.9)])
+    )
+    records = []
+    sink = logger.add(records.append, level="DEBUG")
+    await curator.run()
+    logger.remove(sink)
+    info = [r.record["message"] for r in records if r.record["level"].name == "INFO"]
+    debug = [r.record["message"] for r in records if r.record["level"].name == "DEBUG"]
+    assert any("Lexicon alias for Knightian refused" in message for message in info)
+    assert not any("nation" in message for message in info)
+    assert any("'nation'" in message for message in debug)
 
 
 async def test_a_phrase_of_ordinary_words_needs_three_conversations(
@@ -513,8 +537,52 @@ async def test_a_guests_alias_is_stored_under_the_guest_and_its_prompt_line_name
     assert {person for person in await revision_people(store)} == {"PN-G"}
 
 
+async def test_a_turn_of_an_unknown_person_is_curated_with_an_unnamed_speaker(
+    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
+):
+    await seed(
+        store,
+        [
+            voice("T-1", "C-1", 100.0, "Ask Zorblick.", person_id="PN-GONE"),
+            answer("T-2", "C-1", 102.0, "Sure."),
+        ],
+    )
+    gateway.script("sleep_light", reply([]))
+    await curator.run()
+    [prompt] = gateway.sessions[0].prompts
+    assert "[Guest]: Ask Zorblick.\n" in prompt
+    assert await store.kv.get("lexicon.through_ts") == "100.0"
+
+
 async def revision_people(store: MemoryStore) -> list[str]:
     rows = await store.database.run(
         lambda connection: connection.execute("SELECT person_id FROM lexicon_revisions").fetchall()
     )
     return [row[0] for row in rows]
+
+
+async def test_a_turn_starting_at_the_watermark_enters_the_next_pass(
+    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
+):
+    await seed(
+        store,
+        [
+            voice("T-1", "C-1", 100.0, "Ask Zorblick."),
+            answer("T-2", "C-1", 102.0, "Sure."),
+            voice("T-3", "C-2", 100.0, "Ask Quuxen."),
+        ],
+    )
+    gateway.script("sleep_light", reply([]))
+    await curator.run()
+    assert await store.kv.get("lexicon.through_ts") == "100.0"
+    assert await store.kv.get("lexicon.through_ids") == '["T-1"]'
+    await store.turns.append(answer("T-4", "C-2", 102.0, "Yes."))
+    gateway.script("sleep_light", reply([]))
+    await curator.run()
+    second = gateway.sessions[1].prompts[0]
+    assert "Ask Quuxen." in second
+    assert "Ask Zorblick." not in second
+    gateway.script("sleep_light", reply([]))
+    await curator.run()
+    assert len(gateway.sessions) == 2
+    assert await store.kv.get("lexicon.through_ids") == '["T-1", "T-3"]'

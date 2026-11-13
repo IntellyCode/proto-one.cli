@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 from jarvis.contracts import VoiceProfile
 from jarvis.memory.database import Database
@@ -14,10 +15,10 @@ class VoiceProfileStore:
     Every write reads back its row before the commit.
     """
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def put(self, profile: VoiceProfile):
+    async def put(self, profile: VoiceProfile) -> None:
         """Stores `profile`, replacing the stored profile of its person.
 
         Raises:
@@ -30,7 +31,7 @@ class VoiceProfileStore:
             "embeddings": json.dumps(profile.embeddings),
         }
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             connection.execute(
                 f"INSERT OR REPLACE INTO voice_profiles ({', '.join(PROFILE_COLUMNS)}) "
                 f"VALUES ({', '.join(':' + column for column in PROFILE_COLUMNS)})",
@@ -58,14 +59,14 @@ class VoiceProfileStore:
         )
         return [_profile(row) for row in rows]
 
-    async def delete(self, person_id: str):
+    async def delete(self, person_id: str) -> None:
         """Deletes the profile of `person_id`.
 
         Raises:
             LostWriteError: The profile remains on read-back.
         """
 
-        def write(connection):
+        def write(connection: sqlite3.Connection) -> None:
             connection.execute("DELETE FROM voice_profiles WHERE person_id = ?", (person_id,))
             if connection.execute(
                 "SELECT 1 FROM voice_profiles WHERE person_id = ?", (person_id,)
@@ -75,7 +76,7 @@ class VoiceProfileStore:
         await self._database.run(write)
 
 
-def _profile(row) -> VoiceProfile:
+def _profile(row: sqlite3.Row) -> VoiceProfile:
     return VoiceProfile.model_validate(
         {
             **row,

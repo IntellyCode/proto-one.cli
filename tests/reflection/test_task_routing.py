@@ -1,12 +1,12 @@
 from jarvis.reflection.room_log import RoomLog
 from jarvis.reflection.task_routing import TaskRouting
-from tests.reflection.fakes import NOW, FakeTasks, record, worker_event
+from tests.reflection.fakes import NOW, FakeTasks, record, worker_event, worker_notice
 
 
-def make(*records) -> tuple[TaskRouting, RoomLog, FakeTasks]:
+def make(*records, last_step=None) -> tuple[TaskRouting, RoomLog, FakeTasks]:
     tasks = FakeTasks(list(records))
     log = RoomLog()
-    return TaskRouting(tasks, log), log, tasks
+    return TaskRouting(tasks, log, last_step=last_step), log, tasks
 
 
 def test_an_ended_task_of_system_two_enters_the_log_in_full():
@@ -16,6 +16,28 @@ def test_an_ended_task_of_system_two_enters_the_log_in_full():
     assert line.startswith("[Task]: K-1 done")
     assert "Smith wrote it." in line and "Smith, 2019, in full." in line
     assert "Sources: Methods/Smith2019.md" in line
+
+
+def test_the_task_line_carries_the_evidence_note_and_the_missing_quotes():
+    routing, log, _ = make()
+    event = worker_event().model_copy(
+        update={
+            "evidence_note": "2 of 3 quotes found in their files",
+            "evidence_misses": [
+                "Methods/Smith2019.md:4: quote absent from the file: The urns."
+            ],
+        }
+    )
+    assert routing.consume(event)
+    [line] = log.pending()
+    assert line == (
+        "[Task]: K-1 done (answer, effort low): Smith wrote the paper.\n"
+        "Smith wrote it.\nSmith, 2019, in full.\n"
+        "Sources: Methods/Smith2019.md\n"
+        "2 of 3 quotes found in their files\n"
+        "Quotes the files lack:\n"
+        "Methods/Smith2019.md:4: quote absent from the file: The urns."
+    )
 
 
 def test_a_task_of_the_quick_self_stays_out_until_subscribed():
@@ -64,6 +86,36 @@ def test_listing_covers_ended_tasks():
     routing, _, _ = make(record("K-3", "done", "quick"))
     assert "K-3 |" in routing.listing(NOW) and "done" in routing.listing(NOW)
     assert make()[0].listing(NOW) == "No tasks have been started."
+
+
+def test_a_quiet_notice_enters_the_room_and_starts_a_pass():
+    routing, log, _ = make()
+    assert routing.notice(worker_notice(text="K-1 quiet for 5 min; last step: none yet"))
+    [line] = log.pending()
+    assert line == "[Task]: K-1 quiet for 5 min; last step: none yet"
+
+
+def test_a_question_notice_enters_as_a_worker_question_line():
+    routing, log, _ = make()
+    assert routing.notice(worker_notice(kind="question", text="Which file?"))
+    [line] = log.pending()
+    assert line == "[Worker question]: K-1 (Core 1) asks: Which file?"
+
+
+def test_an_owner_session_notice_enters_without_starting_a_pass():
+    routing, log, _ = make()
+    assert not routing.notice(worker_notice(kind="owner_session"))
+    [line] = log.pending()
+    assert line == "[Task]: the owner worked in Core 1's session (K-1)"
+
+
+def test_the_tally_shows_the_last_step():
+    routing, _, _ = make(
+        record("K-1", "running", "quick"),
+        last_step=lambda task_id: (NOW - 5.0, "Read notes/a.md"),
+    )
+    [line] = routing.tally(NOW)
+    assert line.endswith("| last step 5 s ago: Read notes/a.md")
 
 
 def test_restore_sets_the_subscriptions_that_snapshot_lists():

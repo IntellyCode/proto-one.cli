@@ -18,7 +18,7 @@ class FrameRingBuffer:
     vision thread writes; any thread reads.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._frames: deque[TimedFrame] = deque(maxlen=DEPTH)
 
     def push(self, rgb: np.ndarray, ts: float) -> None:

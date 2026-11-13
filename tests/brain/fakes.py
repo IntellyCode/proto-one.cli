@@ -1,6 +1,13 @@
 import inspect
+from pathlib import Path
 
-from jarvis.contracts import FaceFrame, HumanState, TaskRequest, WorkerTaskRecord
+from jarvis.brain.owner_turn import OwnerTurn
+from jarvis.brain.task_admission import TaskAdmission
+from jarvis.brain.task_origin import TaskOrigin
+from jarvis.brain.task_tools import TaskTools
+from jarvis.contracts import FaceFrame, HumanState, TaskPort, TaskRequest, WorkerTaskRecord
+from jarvis.memory.turn_log import TurnLog
+from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.contracts.samples import EXPRESSION, TS
 
 HUMAN_STATE = HumanState(
@@ -27,12 +34,19 @@ class FakeTasks:
     def __init__(self):
         self.records: list[WorkerTaskRecord] = []
         self.cancelled: list[str] = []
+        self.messages: list[tuple[str, str]] = []
+        self.answers: list[tuple[str, str]] = []
+        self.released: list[str] = []
+        self.relaunched: list[tuple[str, str | None, str | None, str | None]] = []
+        self.earlier: list[WorkerTaskRecord] = []
+        self.question_open = True
         self.refuse = False
 
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
         """Stores `request` as queued, or as failed while refusing, and returns its record."""
         record = WorkerTaskRecord(
             **request.model_dump(),
+            core="Core 1",
             status="failed" if self.refuse else "queued",
             started_ts=None,
             finished_ts=None,
@@ -46,6 +60,37 @@ class FakeTasks:
         self.records.append(record)
         return record
 
+    async def message(self, task_id: str, text: str) -> str:
+        """Records the message and returns the line the caller reads."""
+        self.messages.append((task_id, text))
+        return f"Sent to {task_id}; its reply comes back like a result."
+
+    async def answer(self, task_id: str, answer: str) -> bool:
+        """Records the answer and returns whether the task had an open question."""
+        self.answers.append((task_id, answer))
+        return self.question_open
+
+    async def release(self, task_id: str):
+        """Records that the held result was delivered."""
+        self.released.append(task_id)
+
+    async def get(self, task_id: str) -> WorkerTaskRecord | None:
+        """Returns the latest record of `task_id`, from this run or an earlier one."""
+        return next(
+            (record for record in [*self.earlier, *self.records] if record.task_id == task_id),
+            None,
+        )
+
+    async def relaunch(
+        self, task_id: str, effort: str | None, model: str | None, note: str | None
+    ) -> str:
+        """Records the relaunch and returns the line the caller reads."""
+        self.relaunched.append((task_id, effort, model, note))
+        return (
+            f"Task {task_id} starts again at effort {effort} with {model}; "
+            "its result comes back like a result."
+        )
+
     def running(self) -> list[WorkerTaskRecord]:
         """Returns the queued and running records."""
         return [record for record in self.records if record.status in ("queued", "running")]
@@ -58,6 +103,32 @@ class FakeTasks:
         """Records the cancel and returns whether the task was active."""
         self.cancelled.append(task_id)
         return any(record.task_id == task_id for record in self.running())
+
+
+def make_task_tools(
+    tasks: TaskPort | None,
+    turns: TurnLog,
+    speakers: SpeakerRuns | None = None,
+    started_by: str = "quick",
+    root: Path = Path("/"),
+    auto: bool = False,
+    owner_label: str = "the owner",
+) -> TaskTools:
+    """Returns `TaskTools` over `tasks` and `turns` for tests of the responder's tools."""
+
+    async def origin() -> TaskOrigin:
+        return TaskOrigin(
+            conversation_id="C-1", origin_turn_id="T-4", requester_turn_id="T-4"
+        )
+
+    return TaskTools(
+        tasks,
+        TaskAdmission(root=root, trusted=[], auto=auto),
+        OwnerTurn(turns, speakers),
+        origin,
+        started_by,
+        owner_label,
+    )
 
 
 class FakeLexicon:

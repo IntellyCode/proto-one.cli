@@ -26,7 +26,14 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     (config_dir / "prompts").mkdir(parents=True)
     (config_dir / "personality").mkdir()
     shutil.copy(REPO_CONFIG / "personality" / "core.md", config_dir / "personality")
-    for name in ("responder.md", "PARADIGM.md"):
+    for name in (
+        "responder.md",
+        "PARADIGM.md",
+        "worker_answer.md",
+        "worker_research.md",
+        "worker_code.md",
+        "worker_write.md",
+    ):
         shutil.copy(REPO_CONFIG / "prompts" / name, config_dir / "prompts")
     (config_dir / "prompts" / "worker.md").write_text("Answer as JSON.\n")
     defaults = base_config
@@ -92,4 +99,5 @@ def context(
         memory.persons,
         owner(),
         config,
+        present=dict,
     )

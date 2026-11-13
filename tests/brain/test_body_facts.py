@@ -8,13 +8,6 @@ from jarvis.config import JarvisConfig
 
 CONFIG_DIR = Path(__file__).parents[2] / "config"
 CONFIG = JarvisConfig.load(CONFIG_DIR / "jarvis.yaml")
-WHAT_I_AM = (
-    "A research companion: an artificial intelligence whose mind is a Claude model, living on "
-    "this computer. I hear, speak and remember here, on this machine. I read the web and the "
-    "folder I was given, and I never change what I read there. My character grows slowly from "
-    "what I read and live through. My memory keeps what matters from our conversations and my "
-    "reading, and between conversations I keep reading and thinking on my own."
-)
 DEPLOYMENT = re.compile(
     r"wiki|political risk|ambiguity|ellsberg|knight|AmbiguityWiki|PoliticalRiskWiki", re.I
 )
@@ -31,21 +24,30 @@ def test_the_body_names_each_part_from_config():
     assert body.endswith("The camera is off.")
 
 
-def test_where_i_live_carries_the_folder_from_config():
+def test_home_names_the_folder_and_who_writes():
     paths = CONFIG.paths.model_copy(
         update={"folder_description": "a cookbook", "wiki_sections": ["Soups"]}
     )
     home = BodyFacts(CONFIG.model_copy(update={"paths": paths})).home()
     assert home == (
-        "## Where I live\nThe folder I was given holds a cookbook: Soups. I read it, and I never "
-        "change it."
+        f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
+        "background tasks write in it where I am asked to. It holds a cookbook. The parts I read "
+        "on my own are Soups."
     )
 
 
-def test_core_holds_the_approved_what_i_am_and_names_no_wiki():
-    core = (CONFIG_DIR / "personality" / "core.md").read_text()
-    assert f"## What I am\n{WHAT_I_AM}\n" in core
-    assert "wiki" not in core.lower()
+def test_home_without_description_or_sections_names_only_the_folder():
+    paths = CONFIG.paths.model_copy(update={"folder_description": "", "wiki_sections": []})
+    home = BodyFacts(CONFIG.model_copy(update={"paths": paths})).home()
+    assert home == (
+        f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
+        "background tasks write in it where I am asked to."
+    )
+
+
+def test_body_says_tasks_write():
+    body = BodyFacts(CONFIG).body()
+    assert "I read files myself, and writing and editing are work my background tasks do." in body
 
 
 @pytest.mark.parametrize("name", ["responder", "worker"])

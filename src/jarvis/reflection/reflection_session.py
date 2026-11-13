@@ -15,16 +15,17 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
-WIKI_TOOLS = ["Read", "Glob", "Grep"]
+READ_TOOLS = ["Read", "Glob", "Grep"]
 
 
 class ReflectionSession:
     """System 2's Opus session of one conversation, with the `jarvis` reflection tools.
 
-    The session runs as role `reflect` at the configured effort, with adaptive thinking, the wiki
-    `Read`, `Glob` and `Grep` confined to `wiki_dir` and the CLI's auto-compaction off. It opens on
-    the first `think()` of a conversation. `think()` sends one message and waits for the pass to
-    end. The history holds each message sent and each line added through `note()`.
+    The session runs as role `reflect` at the configured effort, with adaptive thinking, `Read`,
+    `Glob` and `Grep` over the folder `wiki_dir`, the credential deny rules of `settings`, and the
+    CLI's auto-compaction off. It opens on the first `think()` of a conversation. `think()` sends
+    one message and waits for the pass to end. The history holds each message sent and each line
+    added through `note()`.
     `RollingHandover` describes the handover at `handover_at` and `force_at`. A query that meets a
     usage limit or a connection failure drops the session and raises, and the next `think()` opens
     a fresh session seeded with the summary and the most recent `carry_verbatim` lines.
@@ -39,12 +40,16 @@ class ReflectionSession:
         prompt: ReflectionPrompt,
         wiki_dir: Path,
         summarise: Callable[[str | None, list[str], str], Awaitable[str | None]],
+        deny: list[str],
+        settings: Path,
     ):
         self._gateway = gateway
         self._config = config
         self._tools = tools
         self._prompt = prompt
         self._wiki_dir = wiki_dir
+        self._deny = deny
+        self._settings = settings
         self._lock = asyncio.Lock()
         self._opening = asyncio.Lock()
         self._handover: RollingHandover[SdkSession, None] = RollingHandover(
@@ -124,8 +129,10 @@ class ReflectionSession:
             cwd=self._wiki_dir,
             mcp=self._tools.server(),
             mcp_tools=self._tools.names,
-            tools=WIKI_TOOLS,
-            confine=[self._wiki_dir],
+            tools=READ_TOOLS,
+            read_roots=[self._wiki_dir],
+            deny=self._deny,
+            settings=self._settings,
             thinking="adaptive",
             auto_compact=False,
         )

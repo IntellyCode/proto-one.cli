@@ -7,6 +7,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     ListeningChanged,
     MaintenanceFinished,
+    OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
@@ -14,6 +15,7 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     SystemStatusChanged,
+    TraceShown,
     TurnRecord,
     TurnRecorded,
     TurnStateChanged,
@@ -39,13 +41,14 @@ class BrainReducer:
     the pulse, a maintenance pass the sleep and a delivered proposal the voice. A
     `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
     `PlaybackChanged` sets `playing`, `SpeechStarted` and `SpeechStopped` set `speech_active` and
-    a `SystemStatusChanged` replaces the system's status.
+    a `SystemStatusChanged` replaces the system's status, an `OffRecordChanged` sets the
+    record state, and a `TraceShown` sets the last trace.
     """
 
-    def __init__(self, show_partials: bool):
+    def __init__(self, show_partials: bool) -> None:
         self._show_partials = show_partials
 
-    def apply(self, state: BrainState, event: Event, now: float):
+    def apply(self, state: BrainState, event: Event, now: float) -> None:
         """Updates `state` with `event`, which arrived at `now`."""
         match event:
             case VadFrame():
@@ -104,9 +107,14 @@ class BrainReducer:
                 state.pulses["voice"] = now
             case ConversationStarted():
                 state.turns = 0
+            case OffRecordChanged():
+                state.off_record = event.on
+            case TraceShown():
+                state.trace_claim = event.claim
+                state.trace = list(event.lines)
 
 
-def _turn(state: BrainState, record: TurnRecord, now: float):
+def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
     if record.speaker == "user":
         state.turns += 1
         state.user_ts = record.t_end

@@ -1,8 +1,11 @@
 import asyncio
 import os
+import stat
+import termios
 import time
 from functools import partialmethod
 from pathlib import Path
+from tty import setraw
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -63,6 +66,15 @@ async def test_a_terminal_gets_the_brain_view_in_plate_mode_and_lines_on_request
     assert isinstance(TerminalUI(bus, lines, sources(), LOG)._view, LineUI)
 
 
+async def test_show_work_opens_the_work_page(monkeypatch):
+    tty(monkeypatch, True)
+    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), LOG)
+    calls: list[str] = []
+    monkeypatch.setattr(ui._view, "show_view", calls.append)
+    ui.show_work()
+    assert calls == ["work"]
+
+
 async def test_native_writes_land_in_the_log_while_frames_reach_the_terminal(tmp_path, capfd):
     log = tmp_path / "native.log"
     before = os.fstat(2).st_ino
@@ -100,20 +112,35 @@ async def test_close_runs_once_and_restoration_is_safe_to_repeat(monkeypatch, tm
     assert capfd.readouterr() == ("Jarvis stopped.\n", "")
 
 
-async def test_a_cancelled_close_still_restores_fd_2(monkeypatch, tmp_path):
+def settled(mode: list) -> list:
+    """Returns a terminal mode without the kernel-managed PENDIN flag."""
+    return [*mode[:3], mode[3] & ~termios.PENDIN, *mode[4:]]
+
+
+async def test_a_cancelled_close_restores_fd_2_and_the_terminal_mode(monkeypatch, tmp_path):
     tty(monkeypatch, True)
     headless = partialmethod(JarvisTui.run_async, headless=True, size=(130, 42))
     monkeypatch.setattr(JarvisTui, "run_async", headless)
+    master, slave = os.openpty()
+    stdin = os.fdopen(slave, "r")
+    monkeypatch.setattr(module.sys, "__stdin__", stdin)
+    mode = termios.tcgetattr(slave)
     before = os.fstat(2).st_ino
-    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
-    run = asyncio.create_task(ui.run())
-    await started(ui)
-    closing = asyncio.create_task(ui.close("Jarvis stopped."))
-    await asyncio.sleep(0)
-    closing.cancel()
-    await asyncio.gather(run, closing, return_exceptions=True)
-    assert os.fstat(2).st_ino == before
-    assert ui._app_run is not None and ui._app_run.done()
+    try:
+        ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
+        run = asyncio.create_task(ui.run())
+        await started(ui)
+        setraw(slave)
+        closing = asyncio.create_task(ui.close("Jarvis stopped."))
+        await asyncio.sleep(0)
+        closing.cancel()
+        await asyncio.gather(run, closing, return_exceptions=True)
+        assert os.fstat(2).st_ino == before
+        assert settled(termios.tcgetattr(slave)) == settled(mode)
+        assert ui._app_run is not None and ui._app_run.done()
+    finally:
+        stdin.close()
+        os.close(master)
 
 
 def test_fd_2_returns_when_the_run_raises(tmp_path):
@@ -122,6 +149,14 @@ def test_fd_2_returns_when_the_run_raises(tmp_path):
         assert os.fstat(2).st_ino != before
         raise RuntimeError
     assert os.fstat(2).st_ino == before
+
+
+def test_a_new_native_log_and_its_directory_are_private(tmp_path):
+    log = tmp_path / "logs" / "native.log"
+    with module.native_output(log):
+        pass
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
+    assert stat.S_IMODE(log.parent.stat().st_mode) == 0o700
 
 
 async def test_the_pipe_fallback_publishes_typed_lines_and_stops(monkeypatch, tmp_path):

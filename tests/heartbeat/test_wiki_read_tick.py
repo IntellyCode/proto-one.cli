@@ -3,11 +3,13 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
+from jarvis.config import JarvisConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import PredictionDraft
 from jarvis.heartbeat.wiki_read_tick import QUIET, WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.wiki import WikiReader
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
@@ -15,6 +17,15 @@ from tests.heartbeat.conftest import SECTIONS
 from tests.heartbeat.samples import GIST, concerns, prediction, read, reply, tick
 
 PAGE = Path("AmbiguityWiki/wiki/concepts/b.md")
+CONFIG = JarvisConfig.load(Path("config/jarvis.yaml"))
+
+
+def policy_for(run_dir: Path) -> WorkerPolicy:
+    workers = CONFIG.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
+    paths = CONFIG.paths.model_copy(
+        update={"data_dir": run_dir / "data", "config_dir": run_dir / "config"}
+    )
+    return WorkerPolicy(workers, paths, run_dir)
 
 
 def build(
@@ -26,7 +37,8 @@ def build(
     concern_list=concerns,
 ) -> WikiReadTick:
     topics = WikiTopics(wiki, SECTIONS, FakeEmbedder(), 0.8)
-    return WikiReadTick(gateway, config, reader, prompts, concern_list, wiki, topics)
+    policy = policy_for(wiki.parent)
+    return WikiReadTick(gateway, config, reader, prompts, concern_list, wiki, topics, policy)
 
 
 async def test_options_match_the_heartbeat_row(heartbeat_config, reader, prompts, wiki):
@@ -41,8 +53,10 @@ async def test_options_match_the_heartbeat_row(heartbeat_config, reader, prompts
         "system_prompt": opened["system_prompt"],
         "cwd": wiki,
         "tools": ["Read", "Glob", "Grep"],
-        "confine": [wiki],
-        "tool_cap": 4,
+        "read_roots": [wiki],
+        "deny": policy_for(wiki.parent).deny(),
+        "settings": (wiki.parent / "policy" / "read.settings.json").resolve(),
+        "loop_guard": True,
         "max_budget_usd": heartbeat_config.max_budget_usd,
     }
     assert opened["system_prompt"].name == "heartbeat_wiki.md"
@@ -103,8 +117,13 @@ async def test_unparsed_read_is_a_failed_read_with_its_cost_and_the_raw_reply_lo
 ):
     gateway = FakeClaudeGateway()
     gateway.script("heartbeat", prediction(), reply(text, cost=0.07))
-    warnings: list[str] = []
-    sink = logger.add(warnings.append, level="WARNING")
+    records: list[tuple[str, str]] = []
+    sink = logger.add(
+        lambda message: records.append(
+            (message.record["level"].name, message.record["message"])
+        ),
+        level="DEBUG",
+    )
     try:
         tick_ = build(gateway, heartbeat_config, reader, prompts, wiki)
         result, cost = await tick_.run(PAGE, "H-1")
@@ -114,8 +133,11 @@ async def test_unparsed_read_is_a_failed_read_with_its_cost_and_the_raw_reply_lo
     [session] = gateway.sessions
     assert len(session.prompts) == 2
     assert session.closed
-    [warning] = warnings
-    assert "H-1 read" in warning and text[:40] in warning
+    warning = [message for level, message in records if level == "WARNING"]
+    debug = [message for level, message in records if level == "DEBUG"]
+    assert any("H-1 read" in message for message in warning)
+    assert not any(text[:40] in message for message in warning)
+    assert any(text[:40] in message for message in debug)
 
 
 async def test_unparsed_prediction_ends_the_tick_before_the_read(

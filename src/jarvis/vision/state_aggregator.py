@@ -22,7 +22,7 @@ class StateAggregator:
     affect means cover the updates whose expression has a confidence above 0.
     """
 
-    def __init__(self, debounce_s: float):
+    def __init__(self, debounce_s: float) -> None:
         self._debounce_s = debounce_s
         self._template = DescriptionTemplate()
         self._next_state_ts: float | None = None
@@ -122,7 +122,7 @@ class StateAggregator:
             n_frames_with_face=self._n_faces,
         )
 
-    def _reset_window(self):
+    def _reset_window(self) -> None:
         self._n_updates = 0
         self._n_present = 0
         self._n_faces = 0

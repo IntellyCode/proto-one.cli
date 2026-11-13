@@ -11,6 +11,8 @@ class Memory(BaseModel):
     `speaker_id` is the person who said what the memory holds and `subject_id` the person it is
     about. A `private` memory belongs to its subject; a `shared` memory belongs to everyone
     present. `core_rank` is the memory's place in the core set, 1 first, or None outside it.
+    `strength` is the memory's stability in days, the time over which its retrievability falls
+    to 0.9, and `last_accessed_ts` the time of its last use.
     """
 
     id: str

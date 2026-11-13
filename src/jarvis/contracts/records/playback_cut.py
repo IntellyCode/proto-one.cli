@@ -13,3 +13,9 @@ class PlaybackCut(BaseModel):
     clause_text: str
     fraction_played: float
     spoken_prefix: str
+
+    @property
+    def heard_words(self) -> str:
+        """The words of the cut clause that played before the cut."""
+        words = self.clause_text.split()
+        return " ".join(words[: round(self.fraction_played * len(words))])

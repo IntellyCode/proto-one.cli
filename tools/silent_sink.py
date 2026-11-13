@@ -23,7 +23,7 @@ class SilentSink:
         channels: int,
         dtype: str,
         callback: Callable,
-    ):
+    ) -> None:
         self._period = blocksize / samplerate
         self._blocksize = blocksize
         self._callback = callback
@@ -31,15 +31,15 @@ class SilentSink:
         self._halt = threading.Event()
         self._thread = threading.Thread(target=self._run, name="silent-sink", daemon=True)
 
-    def start(self):
+    def start(self) -> None:
         """Starts consuming blocks."""
         self._thread.start()
 
-    def stop(self):
+    def stop(self) -> None:
         """Stops consuming blocks."""
         self._halt.set()
 
-    def close(self):
+    def close(self) -> None:
         """Stops consumption and waits for the thread to end."""
         self._halt.set()
         if self._thread.is_alive():
@@ -50,7 +50,7 @@ class SilentSink:
         """Returns the number of frames consumed so far."""
         return self._frames
 
-    def _run(self):
+    def _run(self) -> None:
         origin = time.monotonic()
         index = 0
         while not self._halt.is_set():

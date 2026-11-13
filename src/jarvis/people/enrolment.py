@@ -6,7 +6,10 @@ from loguru import logger
 from jarvis.config.people_config import PeopleConfig
 from jarvis.contracts import Person
 from jarvis.ids import new_id
+from jarvis.memory.database import Database
+from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.person_store import OWNER, PersonStore
+from jarvis.memory.turn_log import TurnLog
 from jarvis.people.display import display
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.track_assigner import TrackAssigner
@@ -21,13 +24,14 @@ class Enrolment:
     temporary guest permanent: its person row is stored with its guest number, and its profile
     from its track's embeddings. `introduce` keeps the guest labelled `label` and records its
     name; a name that is already a stored person's name joins the guest's voice to that person's
-    profile and drops the guest; the owner's name, introduced under the owner's label, goes
-    through `OwnerName.learn`. While the owner has no profile, the conversation's first track
-    is the owner's voice, and tracks that `TrackAssigner.merge` joins to it count as the owner's
-    speech; `enrol_owner` gives the owner that voice once the track holds `owner_enrol_s` seconds
-    of speech. `merge` follows a merge of two tracks. `end` forgets the temporary guests.
-    `forget` deletes a stored person with its names and profile; the owner keeps its person row
-    and loses its profile. Time comes from `now`.
+    profile, moves the guest's turns to that person and drops the guest; the owner's name,
+    introduced under the owner's label, goes through `OwnerName.learn`. Until the owner enrols a
+    profile, the conversation's first track is the owner's voice, and tracks that
+    `TrackAssigner.merge` joins to it count as the owner's speech; `enrol_owner` gives the owner
+    that voice once the track holds `owner_enrol_s` seconds of speech. `merge` follows a merge of
+    two tracks. `end` forgets the temporary guests. `forget` deletes a stored person with its
+    names, profile and lexicon rows; the owner keeps its person row and loses its profile. Time
+    comes from `now`.
     """
 
     def __init__(
@@ -37,12 +41,18 @@ class Enrolment:
         tracks: TrackAssigner,
         owner: OwnerName,
         config: PeopleConfig,
+        lexicon: LexiconStore,
+        turns: TurnLog,
+        database: Database,
         now: Callable[[], float] = time.time,
-    ):
+    ) -> None:
         self._persons = persons
         self._owner = owner
         self._gallery = gallery
         self._tracks = tracks
+        self._lexicon = lexicon
+        self._turns = turns
+        self._database = database
         self._owner_enrol_s = config.owner_enrol_s
         self._now = now
         self._guests: dict[int, Person] = {}
@@ -66,10 +76,22 @@ class Enrolment:
         return self._guests[track]
 
     async def keep(self, label: str) -> Person:
-        """Stores the temporary guest labelled `label` as a permanent guest and returns it."""
-        track, guest = next(
-            (track, guest) for track, guest in self._guests.items() if display(guest) == label
+        """Stores the temporary guest labelled `label` as a permanent guest and returns it.
+
+        Raises:
+            ValueError: No temporary guest carries `label`.
+        """
+        found = next(
+            (
+                (track, guest)
+                for track, guest in self._guests.items()
+                if display(guest) == label
+            ),
+            None,
         )
+        if found is None:
+            raise ValueError(f"No temporary guest is labelled {label}")
+        track, guest = found
         del self._guests[track]
         person = guest.model_copy(update={"last_spoken_ts": self._now()})
         await self._persons.add(person)
@@ -82,6 +104,9 @@ class Enrolment:
 
         When `name` is a stored person's name, the voice joins that person's profile and the
         guest labelled `label` is dropped. Otherwise the guest is kept and named `name`.
+
+        Raises:
+            ValueError: No voice carries `label`.
         """
         named = await self.named(name)
         if named is not None and display(named) != label:
@@ -91,7 +116,11 @@ class Enrolment:
         if self.temporary(label):
             person = await self.keep(label)
         else:
-            person = next(p for p in await self._persons.persons() if display(p) == label)
+            person = next(
+                (p for p in await self._persons.persons() if display(p) == label), None
+            )
+            if person is None:
+                raise ValueError(f"No voice is labelled {label}")
         if person.person_id == OWNER:
             await self._owner.learn(name)
         else:
@@ -116,7 +145,7 @@ class Enrolment:
         logger.info("Enrolled the first track, {:.1f} s of speech, as the owner", seconds)
         return True
 
-    def merge(self, kept: int, removed: int):
+    def merge(self, kept: int, removed: int) -> None:
         """Follows the merge of track `removed` into track `kept`.
 
         The temporary guest of `removed` leaves, and the guests of later tracks move down by one
@@ -129,7 +158,7 @@ class Enrolment:
         }
         logger.info("Merged track {} into track {}", removed, kept)
 
-    def end(self):
+    def end(self) -> None:
         """Forgets the temporary guests."""
         self._guests = {}
 
@@ -138,19 +167,27 @@ class Enrolment:
         """The temporary guests by track index."""
         return dict(self._guests)
 
-    def restore(self, guests: dict[int, Person]):
+    def restore(self, guests: dict[int, Person]) -> None:
         """Replaces the temporary guests with `guests`, by track index."""
         self._guests = dict(guests)
 
     async def forget(self, name: str) -> bool:
-        """Deletes the stored person named `name` and returns whether one existed."""
+        """Deletes the stored person named `name` and returns whether one existed.
+
+        The person's voice profile, lexicon aliases, terms, events and revisions leave with it;
+        the owner keeps its person row and loses its profile. The deletes commit together in one
+        transaction.
+        """
         person = await self.named(name)
         if person is None:
             return False
-        await self._gallery.forget(person.person_id)
-        if person.person_id != OWNER:
-            await self._persons.delete(person.person_id)
-        logger.info("Forgot person {}", person.person_id)
+        removed = 0
+        async with self._database.transaction():
+            if person.person_id != OWNER:
+                await self._persons.delete(person.person_id)
+                removed = await self._lexicon.forget_person(person.person_id)
+            await self._gallery.forget(person.person_id)
+        logger.info("Forgot person {} and {} lexicon rows", person.person_id, removed)
         return True
 
     async def named(self, name: str) -> Person | None:
@@ -161,15 +198,28 @@ class Enrolment:
                 return person
         return None
 
-    async def _attach(self, label: str, person: Person):
+    async def _attach(self, label: str, person: Person) -> None:
+        """Joins the voice labelled `label` to `person`'s profile.
+
+        A stored guest's turns move to `person` and the guest leaves in one transaction.
+
+        Raises:
+            ValueError: No voice carries `label`.
+        """
         vectors = self._gallery.embeddings(person.person_id)
         track = next((t for t, guest in self._guests.items() if display(guest) == label), None)
         if track is not None:
             del self._guests[track]
             vectors += self._tracks.embeddings(track)
         else:
-            guest = next(p for p in await self._persons.persons() if display(p) == label)
+            guest = next(
+                (p for p in await self._persons.persons() if display(p) == label), None
+            )
+            if guest is None:
+                raise ValueError(f"No voice is labelled {label}")
             vectors += self._gallery.embeddings(guest.person_id)
-            await self._gallery.forget(guest.person_id)
-            await self._persons.delete(guest.person_id)
+            async with self._database.transaction():
+                await self._turns.reassign(guest.person_id, person.person_id)
+                await self._persons.delete(guest.person_id)
+                await self._gallery.forget(guest.person_id)
         await self._gallery.enrol(person.person_id, vectors)

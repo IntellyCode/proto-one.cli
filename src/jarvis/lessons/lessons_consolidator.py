@@ -1,5 +1,5 @@
 import time
-from typing import Any, Literal
+from collections.abc import Awaitable, Callable
 
 from loguru import logger
 
@@ -8,19 +8,22 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     MaintenanceFinished,
     Memory,
+    MemoryKind,
     MemoryOp,
-    PrincipleRevision,
 )
-from jarvis.ids import new_id
 from jarvis.lessons.capture_pass import CapturePass
+from jarvis.lessons.nightly_pass import LessonsNightlyPass
 from jarvis.lessons.observation_draft import ObservationDraft
 from jarvis.lessons.promotion_policy import PromotionPolicy
+from jarvis.lessons.rule_writer import RuleWriter, principle_id
+from jarvis.lessons.weekly_pass import LessonsWeeklyPass
 from jarvis.memory import MemoryStore
-from jarvis.memory.pass_scope import PassScope
 from jarvis.people.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
+from jarvis.workers.escalation_request import EscalationRequest
+from jarvis.workers.escalation_result import EscalationResult
 
-KINDS: list[Any] = ["preference", "lesson"]
+KINDS: list[MemoryKind] = ["preference", "lesson"]
 LESSON_NOTES = frozenset({"preference", "correction"})
 AUTHOR = "consolidator:capture"
 OBSERVATION_IMPORTANCE = 0.5
@@ -50,6 +53,11 @@ class LessonsConsolidator:
     and every later row carries it in `attrs.principle_id`. Every stage change appends a
     `PrincipleRevision` under the stable id. Once the capture query has returned, every write of
     the pass and the conversation's `captured_ts` commit together in one `pass_scope` transaction.
+
+    `nightly` and `weekly` run the scheduled passes: recurring observations become inferred
+    candidates, promoted rules get their general wording, and the weekly review rewords, adds
+    examples, merges, splits and retires rules from evidence; Sonnet writes, Haiku checks each new
+    text against the quoted observations, and Opus takes each flagged item alone.
     """
 
     def __init__(
@@ -59,35 +67,53 @@ class LessonsConsolidator:
         bus: EventBus,
         owner: OwnerName,
         config: JarvisConfig,
-    ):
+        escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]] | None = None,
+    ) -> None:
         self._gateway = gateway
         self._store = store
         self._bus = bus
         self._capture_pass = CapturePass(gateway, store, owner, config)
-        self._policy = PromotionPolicy(config.lessons)
-        self._model = config.claude.roles["lessons"]
+        self._writer = RuleWriter(
+            store, PromotionPolicy(config.lessons), config.claude.roles["lessons"]
+        )
+        self._nightly_pass = LessonsNightlyPass(
+            gateway, store, bus, owner, config, self._writer, escalate
+        )
+        self._weekly_pass = LessonsWeeklyPass(
+            gateway, store, bus, owner, config, self._writer, escalate
+        )
         self._owner = owner
 
-    async def capture(self, conversation_id: str):
+    async def nightly(self) -> None:
+        """Runs the nightly pass."""
+        await self._nightly_pass.run()
+
+    async def weekly(self) -> None:
+        """Runs the weekly review."""
+        await self._weekly_pass.run()
+
+    async def capture(self, conversation_id: str) -> None:
         """Runs one capture pass over a conversation.
 
-        A pass refused by the daily `lessons` budget writes nothing and leaves the conversation
-        uncaptured.
+        Turns spoken off the record, the source turns of forgotten memories and the notes written
+        from them are left out. A pass refused by the daily `lessons` budget writes nothing and
+        leaves the conversation uncaptured.
         """
         if not await self._gateway.allows("lessons"):
             logger.info("Lessons budget spent; {} stays uncaptured", conversation_id)
             return
         memories = self._store.memories
+        turns = await self._store.turns.on_record(conversation_id)
+        speakers = {turn.turn_id: turn.speaker for turn in turns}
         notes = {
             note.id: note
             for note in await memories.by_kind(["note"])
             if note.attrs["conversation_id"] == conversation_id
             and note.attrs["about"] in LESSON_NOTES
+            and note.attrs["turn_id"] in speakers
         }
         result, run = await self._capture_pass.run(conversation_id, list(notes.values()))
         now = time.time()
-        turns = await self._store.turns.conversation(conversation_id)
-        speakers = {turn.turn_id: turn.speaker for turn in turns}
         rules = {
             memory.id: memory
             for memory in await memories.by_kind(KINDS)
@@ -104,7 +130,9 @@ class LessonsConsolidator:
         ]
         async with self._store.pass_scope(conversation_id, marker="captured") as scope:
             observation_ids = await scope.apply(
-                [_observation(draft, rules) for draft in drafts], "lessons", conversation_id
+                [_observation(draft, rules, conversation_id) for draft in drafts],
+                "lessons",
+                conversation_id,
             )
 
             attrs = {rule_id: dict(rule.attrs) for rule_id, rule in rules.items()}
@@ -159,7 +187,7 @@ class LessonsConsolidator:
                     kind=rules[rule_id].kind,
                     target_id=rule_id,
                     text=None,
-                    attrs={**attrs[rule_id], "principle_id": _principle_id(rules[rule_id])},
+                    attrs={**attrs[rule_id], "principle_id": principle_id(rules[rule_id])},
                     importance=None,
                     confidence=None,
                     scope=None,
@@ -171,17 +199,19 @@ class LessonsConsolidator:
             for (_, observation_id), candidate, candidate_id in zip(
                 created, candidates, ids, strict=False
             ):
-                await self._revise(
+                await self._writer.revise(
                     scope, candidate_id, "create", 1, "explicit general statement", None,
                     candidate.text, candidate.attrs, [observation_id], now, conversation_id,
+                    author=AUTHOR, effort="low",
                 )
             for rule_id, retraction in retractions.items():
                 rule = rules[rule_id]
-                await self._revise(
-                    scope, _principle_id(rule), "retire", attrs[rule_id]["version"],
+                await self._writer.revise(
+                    scope, principle_id(rule), "retire", attrs[rule_id]["version"],
                     f'{self._owner.label} retracted it: "{retraction.quote}"', rule, rule.text,
                     attrs[rule_id],
                     [], now, conversation_id,
+                    author=AUTHOR, effort="low",
                 )
             await scope.apply(
                 [
@@ -199,7 +229,9 @@ class LessonsConsolidator:
                 "lessons",
                 conversation_id,
             )
-            n_changes = await self._promote(scope, conversation_id, now)
+            n_changes = await self._writer.promote(
+                scope, conversation_id, now, author=AUTHOR, effort="low"
+            )
             labelled = [
                 label
                 for label in result.thought_labels
@@ -225,79 +257,6 @@ class LessonsConsolidator:
             )
         )
         logger.info("Lessons capture over {}: {}", conversation_id, summary)
-
-    async def _promote(self, scope: PassScope, conversation_id: str, now: float) -> int:
-        active = await self._store.memories.by_kind(KINDS)
-        rules = {memory.id: memory for memory in active if memory.attrs["stage"] != "observation"}
-        observations = [memory for memory in active if memory.attrs["stage"] == "observation"]
-        changes = self._policy.changes(list(rules.values()), observations, now)
-        ops = [
-            MemoryOp(
-                op="update",
-                kind=rules[change.rule_id].kind,
-                target_id=change.rule_id,
-                text=None,
-                attrs={
-                    "stage": change.stage,
-                    "version": rules[change.rule_id].attrs["version"] + 1,
-                    "principle_id": _principle_id(rules[change.rule_id]),
-                },
-                importance=None,
-                confidence=change.confidence,
-                scope=None,
-            )
-            for change in changes
-        ]
-        await scope.apply(ops, "lessons", conversation_id)
-        for change, op in zip(changes, ops, strict=True):
-            rule = rules[change.rule_id]
-            await self._revise(
-                scope, _principle_id(rule), change.op, op.attrs["version"], change.reason, rule,
-                rule.text, {**rule.attrs, **op.attrs}, change.observation_ids, now,
-                conversation_id,
-            )
-        return len(changes)
-
-    async def _revise(
-        self,
-        scope: PassScope,
-        principle_id: str,
-        op: Literal["create", "promote", "demote", "retire"],
-        version: int,
-        reason: str,
-        before: Memory | None,
-        new_text: str | None,
-        new_attrs: dict[str, Any],
-        observation_ids: list[str],
-        now: float,
-        run_id: str,
-    ):
-        await scope.append_revision(
-            PrincipleRevision(
-                rev_id=new_id("R"),
-                principle_id=principle_id,
-                version=version,
-                op=op,
-                author=AUTHOR,
-                model=self._model,
-                effort="low",
-                reason=reason,
-                old_text=None if before is None else before.text,
-                new_text=new_text,
-                old_attrs=None if before is None else before.attrs,
-                new_attrs=new_attrs,
-                parent_ids=[],
-                observation_ids=observation_ids,
-                ts=now,
-                run_id=run_id,
-            )
-        )
-        logger.info("Rule {} revision {}: {} ({})", principle_id, version, op, reason)
-
-
-def _principle_id(rule: Memory) -> str:
-    return rule.attrs.get("principle_id", rule.id)
-
 
 def _scoped(draft: ObservationDraft) -> ObservationDraft:
     if draft.target is None:
@@ -330,7 +289,9 @@ def _from_notes(
     return [*noted.values(), *others]
 
 
-def _observation(draft: ObservationDraft, rules: dict[str, Memory]) -> MemoryOp:
+def _observation(
+    draft: ObservationDraft, rules: dict[str, Memory], conversation_id: str
+) -> MemoryOp:
     return MemoryOp(
         op="add",
         kind=draft.kind,
@@ -350,6 +311,7 @@ def _observation(draft: ObservationDraft, rules: dict[str, Memory]) -> MemoryOp:
             "thought_id": draft.thought_id,
             "target": draft.target,
             "relation": draft.relation if draft.matches_rule_id in rules else None,
+            "conversation_id": conversation_id,
         },
         importance=OBSERVATION_IMPORTANCE,
         confidence=None,

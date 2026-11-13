@@ -7,10 +7,10 @@ from jarvis.memory.database import Database
 class PauseLog:
     """The `pauses` table: each user pause with the fusion ticks that decided it."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def append(self, record: PauseRecord):
+    async def append(self, record: PauseRecord) -> None:
         """Stores `record`."""
         await self._database.run(
             lambda connection: connection.execute(
@@ -23,7 +23,7 @@ class PauseLog:
             )
         )
 
-    async def mark_resumed(self, pause_id: str):
+    async def mark_resumed(self, pause_id: str) -> None:
         """Sets the outcome of a committed pause to `committed_then_resumed`."""
         await self._database.run(
             lambda connection: connection.execute(

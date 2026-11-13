@@ -16,6 +16,14 @@ from jarvis.vision.face_observation import FaceObservation
 from jarvis.vision.pose_observation import PoseObservation
 
 N_FRAMES = 91
+
+
+async def until(condition, timeout: float = 2.0) -> None:
+    """Waits for `condition` to hold, checking every millisecond, and asserts before `timeout`."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not condition():
+        assert asyncio.get_running_loop().time() < deadline
+        await asyncio.sleep(0.001)
 BLENDSHAPES = {
     name: 0.2
     for name in (
@@ -123,6 +131,10 @@ class FakeAffectAnalyzer:
         FakeAffectAnalyzer.calls.append(face_box)
         return HAPPY
 
+    def close(self):
+        """Records the close in `CLOSED`."""
+        CLOSED.append("affect")
+
 
 def config(**fields) -> VisionConfig:
     base = dict(
@@ -179,6 +191,33 @@ async def test_runs_analyzers_at_configured_rates_and_publishes_states(tmp_path)
     assert grabbed[-1].rgb.shape == (432, 768, 3)
 
 
+class RaisingCamera(FakeCamera):
+    """Camera whose `read()` raises."""
+
+    def read(self):
+        """Raises `RuntimeError`."""
+        raise RuntimeError("read failed")
+
+
+async def test_a_raising_camera_ends_the_thread_with_a_log_and_releases(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(vision_service, "Camera", RaisingCamera)
+    service = VisionService(config(), tmp_path, EventBus(asyncio.get_running_loop()))
+    errors = []
+    sink = logger.add(errors.append, level="ERROR")
+    try:
+        await service.start()
+        thread = service._thread
+        await asyncio.to_thread(thread.join, 5.0)
+    finally:
+        logger.remove(sink)
+    assert not thread.is_alive()
+    assert any("Vision thread failed" in message for message in errors)
+    assert CLOSED == ["camera", "face", "pose", "affect"]
+    await service.stop()
+
+
 class BlockingCamera(FakeCamera):
     """Blocks every `read()` until `released` is set, then returns None."""
 
@@ -203,12 +242,14 @@ async def test_stop_returns_and_warns_when_the_camera_blocks(tmp_path, monkeypat
     sink = logger.add(warnings.append, level="WARNING")
     await asyncio.wait_for(service.stop(), 2.0)
     logger.remove(sink)
+    assert CLOSED == []
     thread = service._thread
     alive = thread.is_alive()
     BlockingCamera.released.set()
     await asyncio.to_thread(thread.join, 5.0)
     assert alive and thread.daemon
     assert len(warnings) == 1 and "Vision thread still running" in warnings[0]
+    assert CLOSED == ["camera", "face", "pose", "affect"]
 
 
 def vision_threads() -> list[threading.Thread]:
@@ -220,7 +261,7 @@ async def test_stop_twice_releases_the_camera_and_models_once(tmp_path):
     await service.start()
     await service.stop()
     await service.stop()
-    assert CLOSED == ["camera", "face", "pose"]
+    assert CLOSED == ["camera", "face", "pose", "affect"]
     assert vision_threads() == []
 
 
@@ -239,7 +280,7 @@ async def test_camera_open_failure_releases_the_models(tmp_path, monkeypatch):
         await service.start()
     await service.stop()
     await service.stop()
-    assert CLOSED == ["face", "pose"]
+    assert CLOSED == ["face", "pose", "affect"]
     assert vision_threads() == []
 
 
@@ -266,12 +307,45 @@ async def test_stop_during_camera_open_waits_for_the_load_and_releases_the_camer
     await asyncio.to_thread(SlowCamera.opening.wait, 5.0)
     start.cancel()
     stop = asyncio.create_task(service.stop())
-    await asyncio.sleep(0.05)
-    assert start.cancelled() and not stop.done()
+    await until(lambda: start.cancelled())
+    assert not stop.done()
     SlowCamera.released.set()
     await asyncio.wait_for(stop, 5.0)
-    assert CLOSED == ["camera", "face", "pose"]
+    assert CLOSED == ["camera", "face", "pose", "affect"]
     assert vision_threads() == []
+
+
+class FailingSlowCamera(FakeCamera):
+    """Camera whose `open()` blocks until `released` is set, then raises."""
+
+    opening = threading.Event()
+    released = threading.Event()
+
+    def open(self):
+        """Blocks until `released` is set, then raises `RuntimeError`."""
+        FailingSlowCamera.opening.set()
+        FailingSlowCamera.released.wait(5.0)
+        raise RuntimeError("Camera 0 did not open")
+
+
+async def test_a_cancelled_start_logs_the_load_error_at_stop(tmp_path, monkeypatch):
+    FailingSlowCamera.opening.clear()
+    FailingSlowCamera.released.clear()
+    monkeypatch.setattr(vision_service, "Camera", FailingSlowCamera)
+    service = VisionService(config(), tmp_path, EventBus(asyncio.get_running_loop()))
+    start = asyncio.create_task(service.start())
+    await asyncio.to_thread(FailingSlowCamera.opening.wait, 5.0)
+    start.cancel()
+    infos = []
+    sink = logger.add(infos.append, level="INFO")
+    try:
+        stop = asyncio.create_task(service.stop())
+        await until(lambda: start.cancelled())
+        FailingSlowCamera.released.set()
+        await asyncio.wait_for(stop, 5.0)
+    finally:
+        logger.remove(sink)
+    assert any("Vision load ended with Camera 0 did not open" in message for message in infos)
 
 
 async def test_disabled_service_starts_nothing(tmp_path):

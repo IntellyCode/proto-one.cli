@@ -1,6 +1,7 @@
 import math
 import time
 from collections.abc import Callable
+from typing import Any
 
 from rich.segment import Segment
 from rich.style import Style
@@ -17,9 +18,9 @@ from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
 from jarvis.ui.die_part import PARTS
 from jarvis.ui.die_stage import ENCLOSURE, LIT, Stages, stages, staging
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.status_line import HOLDING_STATES as HOLDING
 
 LISTENING = "user_speaking"
-HOLDING = frozenset({"user_paused", "user_thinking"})
 THINKING = frozenset({"answer_speaking", "interjecting"})
 LANE_COLORS = {"answer_speaking": STEEL, "interjecting": STEEL}
 RECALL_S = 3.0
@@ -70,18 +71,18 @@ class DiePlate(Widget, can_focus=True):
     class Selected(Message):
         """Posted when the selection moves to `function`."""
 
-        def __init__(self, function: str):
+        def __init__(self, function: str) -> None:
             super().__init__()
             self.function = function
 
     class Opened(Message):
         """Posted when the block of `function` is clicked or opened with Enter."""
 
-        def __init__(self, function: str):
+        def __init__(self, function: str) -> None:
             super().__init__()
             self.function = function
 
-    def __init__(self, state: BrainState, fps: int, **kwargs):
+    def __init__(self, state: BrainState, fps: int, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.state = state
         self.selected = "responder"
@@ -101,11 +102,11 @@ class DiePlate(Widget, can_focus=True):
             self._look = stages(self.state, {part.function for part in PARTS}, time.monotonic())
         return self._look
 
-    def on_mount(self):
+    def on_mount(self) -> None:
         """Creates the paused frame timer."""
         self._timer = self.set_interval(1 / self._fps, self._tick, pause=True)
 
-    def wake(self):
+    def wake(self) -> None:
         """Resumes the frame timer."""
         if self._timer is not None:
             self._timer.resume()
@@ -125,19 +126,19 @@ class DiePlate(Widget, can_focus=True):
             self._static = {}
         return self._geometry
 
-    def select(self, function: str):
+    def select(self, function: str) -> None:
         """Moves the selection to `function`."""
         self.selected = function
         self._static = {}
         self.refresh()
         self.post_message(self.Selected(function))
 
-    def open(self, function: str):
+    def open(self, function: str) -> None:
         """Selects `function` and posts `Opened`."""
         self.select(function)
         self.post_message(self.Opened(function))
 
-    def action_move(self, key: str):
+    def action_move(self, key: str) -> None:
         """Selects the nearest block in the direction of arrow `key`."""
         dx, dy = MOVES[key]
         col, row = self.geometry().anchor[self.selected]
@@ -152,11 +153,11 @@ class DiePlate(Widget, can_focus=True):
         if best is not None:
             self.select(best[1])
 
-    def action_open(self):
+    def action_open(self) -> None:
         """Opens the selected block."""
         self.open(self.selected)
 
-    def on_click(self, event: Click):
+    def on_click(self, event: Click) -> None:
         """Opens the block under the click."""
         geometry = self.geometry()
         if 0 <= event.y < geometry.rows and 0 <= event.x < geometry.cols:
@@ -176,7 +177,7 @@ class DiePlate(Widget, can_focus=True):
             return self._static[y]
         return self._strip(geometry, y)
 
-    def restyle(self):
+    def restyle(self) -> None:
         """Redraws the engraving for the current state and wakes the frame timer."""
         self._look = None
         self._static = {}
@@ -240,7 +241,7 @@ class DiePlate(Widget, can_focus=True):
                 segments.append(Segment(" ", BLANK))
         return Strip(Segment.simplify(segments), geometry.cols)
 
-    def _tick(self):
+    def _tick(self) -> None:
         if not self.size and self._timer is not None:
             self._timer.pause()
             return
@@ -282,7 +283,7 @@ class DiePlate(Widget, can_focus=True):
     def _draw(self, geometry: DieGeometry, now: float) -> dict[tuple[int, int], tuple[int, str]]:
         out: dict[tuple[int, int], tuple[int, str]] = {}
 
-        def put(sx: int, sy: int, color: str):
+        def put(sx: int, sy: int, color: str) -> None:
             key = (sy // 4, sx // 2)
             bits, old = out.get(key, (0, color))
             if PRIORITY[old] < PRIORITY[color]:
@@ -323,7 +324,7 @@ class DiePlate(Widget, can_focus=True):
 
 
 def _waveform(rect: tuple[float, float, float, float], interior: Interior, wave: list[float],
-              put: Put):
+              put: Put) -> None:
     x0, y0, x1, y1 = rect
     middle, half, n = (y0 + y1) / 2, (y1 - y0) / 2, len(wave)
     for sx, sy, x, y in interior:
@@ -332,37 +333,37 @@ def _waveform(rect: tuple[float, float, float, float], interior: Interior, wave:
             put(sx, sy, WARM)
 
 
-def _stipple(interior: Interior, phase: int, put: Put):
+def _stipple(interior: Interior, phase: int, put: Put) -> None:
     for sx, sy, _, _ in interior:
         if (sx * 7 + sy * 13 + phase) % 11 == 0:
             put(sx, sy, WARM)
 
 
-def _bands(interior: Interior, phase: int, color: str, put: Put):
+def _bands(interior: Interior, phase: int, color: str, put: Put) -> None:
     for sx, sy, _, _ in interior:
         if sy % 2 == 0 and (sx + phase) % 8 < VOICE_BAND:
             put(sx, sy, color)
 
 
-def _hatch(interior: Interior, phase: int, step: int, slope: int, put: Put):
+def _hatch(interior: Interior, phase: int, step: int, slope: int, put: Put) -> None:
     for sx, sy, _, _ in interior:
         if (sx + slope * sy + phase) % step == 0:
             put(sx, sy, BRASS)
 
 
-def _breath(interior: Interior, depth: float, put: Put):
+def _breath(interior: Interior, depth: float, put: Put) -> None:
     for sx, sy, _, _ in interior:
         if sy % 4 == 0 and (sx * 31 + sy * 7) % 10 < 3 + 5 * depth:
             put(sx, sy, BRASS)
 
 
-def _stars(interior: Interior, lit: float, put: Put):
+def _stars(interior: Interior, lit: float, put: Put) -> None:
     for sx, sy, _, _ in interior:
         if (sx * 7919 + sy * 104729) % 97 < lit:
             put(sx, sy, BRASS)
 
 
-def _leader_pulse(geometry: DieGeometry, function: str, progress: float, put: Put):
+def _leader_pulse(geometry: DieGeometry, function: str, progress: float, put: Put) -> None:
     cells = geometry.leaders[function]
     if not cells:
         return

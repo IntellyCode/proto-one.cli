@@ -3,6 +3,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Callable
 
 from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.text_delta import TextDelta
@@ -48,24 +49,33 @@ class RunTool:
 
 
 class FakeSdkSession:
-    """Stand-in for `SdkSession` that replays one scripted message list per `ask()` call.
+    """Stand-in for `SdkSession` that replays one scripted message list per query.
 
-    Each `ask()` records its prompt and yields the next script, one message per loop step. An
-    `interrupt()` ends the running `ask()` before its next message. A script that ends in `Hold`
-    streams empty deltas until the session is interrupted.
+    Each query records its prompt and takes the next script, one message per loop step. An
+    `ask()` streams its script on its own; a `send()` hands its script to one feed that serves
+    the queries in the order they were sent, and `receive()` yields what the feed produces. The
+    feed opens each query with a `PromptEcho` of its prompt, as the CLI echoes a query when it
+    takes it up; a scripted `PromptEcho` of the same prompt stands in for it. An `interrupt()`
+    ends the running query before its next message. A script that ends in `Hold` streams empty
+    deltas until the session is interrupted. A `Fail` script entry ends the feed and raises its
+    error from `receive()`.
     """
 
     def __init__(self, asks: list[list[SdkMessage | Hold | Fail | RunTool]]):
         self._asks = deque(asks)
+        self._scripts: asyncio.Queue = asyncio.Queue()
+        self._stream: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
+        self._feeder: asyncio.Task | None = None
+        self._error: Exception | None = None
         self.prompts: list[str] = []
         self.interrupts = 0
         self.closed = False
-        self._interrupted = False
+        self._interrupted = asyncio.Event()
 
     async def ask(self, prompt: str) -> AsyncIterator[SdkMessage]:
         """Records `prompt` and yields the next scripted message list."""
         self.prompts.append(prompt)
-        self._interrupted = False
+        self._interrupted.clear()
         for message in self._asks.popleft():
             if isinstance(message, Fail):
                 raise message.error
@@ -74,13 +84,14 @@ class FakeSdkSession:
                 yield ToolCall(name=message.name, input=message.input)
                 continue
             if isinstance(message, Hold):
-                while not self._interrupted:
-                    await asyncio.sleep(message.interval_s)
-                    if not self._interrupted:
+                while not self._interrupted.is_set():
+                    try:
+                        await asyncio.wait_for(self._interrupted.wait(), message.interval_s)
+                    except TimeoutError:
                         yield TextDelta(text="")
                 return
             await asyncio.sleep(0)
-            if self._interrupted:
+            if self._interrupted.is_set():
                 return
             yield message
 
@@ -95,11 +106,66 @@ class FakeSdkSession:
                     result = message
         return "".join(parts), result
 
+    async def send(self, prompt: str) -> None:
+        """Records `prompt` and queues it with its script behind the queries sent before it."""
+        self.prompts.append(prompt)
+        self._interrupted.clear()
+        self._scripts.put_nowait((prompt, self._asks.popleft()))
+        if self._feeder is None or self._feeder.done():
+            self._feeder = asyncio.create_task(self._feed())
+
+    async def receive(self) -> AsyncIterator[SdkMessage]:
+        """Yields the messages the feed produces, until the session closes or the feed fails."""
+        while True:
+            message = await self._stream.get()
+            if message is None:
+                if self._error is not None:
+                    raise self._error
+                return
+            yield message
+
+    async def abort(self) -> None:
+        """Interrupts the query in flight and leaves its aborted result to the reader."""
+        self.interrupts += 1
+        self._interrupted.set()
+
     async def interrupt(self) -> None:
         """Ends the running `ask()` before its next message."""
         self.interrupts += 1
-        self._interrupted = True
+        self._interrupted.set()
 
     async def close(self) -> None:
         """Marks the session closed."""
         self.closed = True
+        self._stream.put_nowait(None)
+
+    async def _feed(self) -> None:
+        while True:
+            try:
+                prompt, script = self._scripts.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            if not any(
+                isinstance(message, PromptEcho) and message.text == prompt for message in script
+            ):
+                await self._stream.put(PromptEcho(text=prompt))
+            for message in script:
+                if isinstance(message, Fail):
+                    self._error = message.error
+                    await self._stream.put(None)
+                    return
+                if isinstance(message, RunTool):
+                    await message.handler(message.input)
+                    await self._stream.put(ToolCall(name=message.name, input=message.input))
+                    continue
+                if isinstance(message, Hold):
+                    while not self._interrupted.is_set():
+                        try:
+                            await asyncio.wait_for(self._interrupted.wait(), message.interval_s)
+                        except TimeoutError:
+                            await self._stream.put(TextDelta(text=""))
+                    return
+                await asyncio.sleep(0)
+                if self._interrupted.is_set():
+                    return
+                await self._stream.put(message)

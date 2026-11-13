@@ -1,6 +1,7 @@
 import pytest
 from loguru import logger
 
+from jarvis.contracts import Person
 from jarvis.sdk import ClaudeGateway
 from jarvis.sleep import SleepAgent
 from jarvis.workers.escalation_result import EscalationResult
@@ -23,6 +24,19 @@ PAPER_LINES = [
     ("assistant", "The one that ties home bias to ambiguity about foreign returns."),
     ("user", "Could you please remember that Moreau is the main author?"),
     ("assistant", "I'll remember that."),
+]
+
+MAYA = Person(
+    person_id="PN-M", name="Maya", guest_number=1, created_ts=1.0, last_spoken_ts=None
+)
+
+MAYA_LINES = [
+    ("user", "Maya, did you sort out the trip to Lisbon?"),
+    ("user", "I booked the flights to Lisbon for March."),
+    ("user", "That was me, actually, Maya only booked the hotel."),
+    ("assistant", "I have both in mind now."),
+    ("user", "Good. And the conference badge?"),
+    ("assistant", "Maya collected it at the desk."),
 ]
 
 
@@ -63,3 +77,26 @@ async def test_live_pass_resolves_denis_example_into_a_fact_about_the_paper(stor
     logger.info("Live marker fact: {} {} (USD {:.4f})", fact.text, fact.attrs, report.cost_usd)
     assert "Moreau" in fact.text and "Overconcentration" in fact.text
     assert fact.attrs["source_note_ids"] == [marker.id]
+
+
+@pytest.mark.sdk
+async def test_live_pass_names_a_speaker_correction(store, bus, config):
+    await store.persons.add(MAYA)
+    turns = [
+        turn(
+            f"T-{i + 1}",
+            "C-MAYA",
+            3_000.0 + 10 * i,
+            text,
+            speaker=speaker,
+            person_id="PN-M" if i == 1 else None,
+        )
+        for i, (speaker, text) in enumerate(MAYA_LINES)
+    ]
+    await seed(store, turns)
+    gateway = ClaudeGateway(config.claude, config.budget, FakeRunSink(), bus)
+    report = await SleepAgent(gateway, store, bus, owner(), config, escalate).ingest("C-MAYA")
+    assert report.ingested
+    assert (await store.turns.get("T-2")).person_id == "owner"
+    facts = [memory.text for memory in await store.memories.by_kind(["fact"])]
+    assert not any("Maya" in text and "booked the flights" in text for text in facts)

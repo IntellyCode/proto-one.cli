@@ -36,6 +36,27 @@ def test_render_writes_paradigm_lines_with_and_without_ids():
     )
 
 
+def test_a_typed_turn_opens_with_the_typed_mark():
+    turns = [
+        turn("T-1", "C-1", 1.0, "hello", speaker="user", channel="text", person_id="owner")
+    ]
+    assert TranscriptRenderer(owner()).render(turns).endswith(
+        "[T-1] (typed at the keyboard) hello"
+    )
+
+
+def test_a_spoken_turn_carries_no_typed_mark():
+    turns = [
+        turn("T-1", "C-1", 1.0, "hello", speaker="user", channel="voice", person_id="owner")
+    ]
+    assert "typed" not in TranscriptRenderer(owner()).render(turns)
+
+
+def test_an_assistant_turn_on_the_text_channel_carries_no_typed_mark():
+    turns = [turn("T-1", "C-1", 1.0, "hello", speaker="assistant", channel="text")]
+    assert "typed" not in TranscriptRenderer(owner()).render(turns)
+
+
 def test_render_labels_each_person_by_name_or_guest_number():
     persons = [
         Person(person_id="P-L", name="Varga", guest_number=1, created_ts=1.0,

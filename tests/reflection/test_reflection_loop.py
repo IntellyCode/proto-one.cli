@@ -22,7 +22,15 @@ from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Fail
-from tests.reflection.fakes import FakeTasks, FakeThoughtStore, thought, worker_event
+from tests.reflection.fakes import (
+    FakeTasks,
+    FakeThoughtStore,
+    record,
+    thought,
+    worker_event,
+    worker_notice,
+)
+from tests.turns.fakes import drain
 
 RESULT = RunResult(
     session_id="s-1",
@@ -156,7 +164,7 @@ async def rig():
 
 
 async def settle():
-    await asyncio.sleep(0.05)
+    await drain()
 
 
 async def test_an_exchange_starts_a_pass_over_its_lines(rig: Rig):
@@ -166,6 +174,40 @@ async def test_an_exchange_starts_a_pass_over_its_lines(rig: Rig):
     assert message == "[Tasks]: none queued or running\n[Person: Denis]: Hello.\n[Said aloud]: Hi."
     assert rig.tools.begun == [("C-1", "")]
     assert rig.log.pending() == []
+
+
+async def test_extra_lines_ride_after_the_tally():
+    bus = EventBus(asyncio.get_running_loop())
+    session = FakeSession()
+    tools = FakeTools()
+    log = RoomLog()
+    routing = TaskRouting(FakeTasks(), log)
+
+    async def intentions(now: float) -> list[str]:
+        return ["[Tasks]: intention I-1 waits for: the grant"]
+
+    loop = ReflectionLoop(
+        bus,
+        session,
+        tools,
+        log,
+        routing,
+        ThoughtQueue(FakeThoughtStore(), bus),
+        lines=[intentions],
+    )
+    loop.start()
+    try:
+        bus.publish(
+            ExchangeRecorded(ts=1.0, conversation_id="C-1", turn_id="T-1", lines=["a"])
+        )
+        await settle()
+    finally:
+        await loop.close()
+    assert session.messages[0].splitlines() == [
+        "[Tasks]: none queued or running",
+        "[Tasks]: intention I-1 waits for: the grant",
+        "a",
+    ]
 
 
 async def test_the_latest_assistant_turn_is_the_pass_reference(rig: Rig):
@@ -240,6 +282,15 @@ async def test_a_task_result_after_the_conversation_ended_starts_no_pass(rig: Ri
     assert len(rig.session.messages) == 1
 
 
+async def test_a_worker_question_starts_a_pass(rig: Rig):
+    rig.tasks.records.append(record())
+    rig.bus.publish(worker_notice(kind="question", text="Which file?"))
+    await settle()
+    [message] = rig.session.messages
+    assert "[Worker question]: K-1 (Core 1) asks: Which file?" in message
+    assert rig.tools.begun == [("C-1", "")]
+
+
 async def test_restore_opens_the_conversation_for_a_task_result(rig: Rig):
     rig.loop.set_conversation("C-1")
     rig.bus.publish(worker_event())
@@ -288,7 +339,14 @@ async def test_a_failed_pass_notes_the_thoughts_it_passed_into_the_next_seed(
     gateway.script("reflect", [Fail(ConnectionTroubleError("down"))])
     gateway.script("reflect", [RESULT])
     session = ReflectionSession(
-        gateway, base_config.reflection, tools, prompt, tmp_path / "wiki", no_summary
+        gateway,
+        base_config.reflection,
+        tools,
+        prompt,
+        tmp_path / "wiki",
+        no_summary,
+        deny=[],
+        settings=tmp_path / "read.settings.json",
     )
     log = RoomLog()
     loop = ReflectionLoop(

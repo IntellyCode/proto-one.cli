@@ -22,7 +22,9 @@ def require(
     return rows
 
 
-def verify(connection: sqlite3.Connection, table: str, keys: tuple[str, ...], rows: list[dict]):
+def verify(
+    connection: sqlite3.Connection, table: str, keys: tuple[str, ...], rows: list[dict]
+) -> None:
     """Reads back each of `rows` from `table` by its `keys` columns and compares every column.
 
     Raises:

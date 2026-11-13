@@ -38,7 +38,7 @@ class DialogueReport(BaseModel):
         """Reads the event log written by `write`."""
         return cls.model_validate_json(path.read_text(encoding="utf-8"))
 
-    def write(self, path: Path):
+    def write(self, path: Path) -> None:
         """Writes the event log as one JSON document."""
         path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
 

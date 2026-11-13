@@ -2,11 +2,19 @@ from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
     SdkRunRecorded,
+    TraceShown,
     TurnStateChanged,
 )
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
-from jarvis.ui.work_view import agent_rows, pass_rows, recalled_rows, task_rows, tick_rows
+from jarvis.ui.work_view import (
+    agent_rows,
+    pass_rows,
+    recalled_rows,
+    task_rows,
+    tick_rows,
+    trace_rows,
+)
 from tests.contracts.samples import HEARTBEAT_RECORD, SDK_RUN_RECORD, TS
 from tests.ui.test_brain_reducer import turn, worker
 
@@ -70,6 +78,27 @@ def test_ticks_and_passes_list_the_latest_first():
         REDUCER.apply(state, event, 5.0)
     assert [text for _, text in pass_rows(state)] == ["sleep_agent · b", "sleep_agent · a"]
     assert tick_rows(state)[0][1].startswith("finding · PoliticalRiskWiki/index.md")
+
+
+def test_the_last_trace_appears_on_the_work_page():
+    state = BrainState()
+    REDUCER.apply(
+        state,
+        TraceShown(
+            ts=TS,
+            claim="Alex prefers the morning train",
+            lines=[
+                "fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov",
+                "gist M-4: Morning trains. | from the page Travel.md",
+            ],
+        ),
+        5.0,
+    )
+    assert trace_rows(state) == [
+        ("trace", "Alex prefers the morning train"),
+        ("", "fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"),
+        ("", "gist M-4: Morning trains. | from the page Travel.md"),
+    ]
 
 
 def test_recalled_ids_list_under_the_turn():

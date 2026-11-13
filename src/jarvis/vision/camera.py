@@ -15,7 +15,7 @@ class Camera:
     Frames stay in memory.
     """
 
-    def __init__(self, index: int):
+    def __init__(self, index: int) -> None:
         self._index = index
         self._capture: cv2.VideoCapture | None = None
 
@@ -65,5 +65,7 @@ class Camera:
         return working, rgb, ts
 
     def close(self) -> None:
-        """Releases the camera."""
-        self._capture.release()
+        """Releases the camera when it is open; a second call finds it released."""
+        if self._capture is not None:
+            self._capture.release()
+            self._capture = None

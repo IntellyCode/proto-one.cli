@@ -2,6 +2,7 @@ paths:
   data_dir: data
   models_dir: models
   config_dir: config
+  # wiki_dir: the root folder Jarvis reads anywhere in; wiki_sections: the parts read on their own (may be empty)
   wiki_dir: /Users/alex/Documents/ResearchWikis
   wiki_sections: [AmbiguityWiki, PoliticalRiskWiki]
   folder_description: two research wikis on economic ambiguity and political risk
@@ -19,6 +20,7 @@ claude:
   roles:
     responder: haiku
     reflect: opus
+    # The default model of a worker; the start of each task may name another.
     worker: opus
     escalation: opus
     sleep_agent: sonnet
@@ -38,6 +40,12 @@ audio:
   stt_engine: parakeet
   stt_chunk_s: 0.5
   stt_context: [256, 256]
+  # The longest audio a final pass transcribes in one window.
+  final_window_s: 30.0
+  # The audio a window boundary repeats on the next window.
+  final_overlap_s: 2.0
+  # The last words of a partial that the lexicon re-corrects as speech grows.
+  partial_tail_words: 50
   mute_tail_ms: 300
   voice_barge_in: false
   barge_in_min_ms: 500
@@ -54,6 +62,8 @@ listen:
   wake_back_s: 10.0
   preroll_s: 0.5
   muted_pause_s: 1.0
+  # The longest stretch of unbroken muted speech one transcription covers; see D-168.
+  muted_window_s: 120.0
 
 tts:
   engine: pocket
@@ -139,14 +149,20 @@ turns:
   jaw_open_quiet: 0.1
   backchannel_ms: 800
   backchannel_settle_ms: 500
+  # A loop stall longer than this writes every thread's stack to logs/stalls.log.
+  loop_stall_s: 5.0
 
 responder:
   effort: medium
+  # System 1 holds Read, Glob and Grep over its folder.
+  read_files: true
   connection_line:
     - "I'm having trouble reaching Claude, {owner}. I'll try again in a moment."
     - "The connection dropped, {owner}. Ask me again when it's back."
   thinking: adaptive
   warm_at_start: true
+  # An early reply is kept when its transcript reaches the end of the speech within this margin.
+  early_tolerance_ms: 120
   context_budget_tokens: 1730
   carry_verbatim: 128000
   handover_at: 500000
@@ -159,28 +175,45 @@ reflection:
   bar_window: 30
   max_cases: 6
   max_rules: 8
+  # A second thought stops the sentence being spoken at the next word; see D-160.
+  cut_in: true
   carry_verbatim: 128000
   handover_at: 500000
   force_at: 800000
   context_window: 1000000
 
+findings:
+  # The cosine at which a waiting finding rides with a turn, measured on the store; see D-167.
+  min_cosine: 0.68
+
 workers:
   max_concurrent: 2
+  # Runaway guard per worker session, at least ten times the measured 99th percentile; see D-110.
   max_budget_usd: {low: 5.0, medium: 10.0, high: 20.0}
-  tool_cap: {low: 15, medium: 30, high: 50}
   allow_web: true
   escalation_budget_usd: 2.0
+  # Credential paths closed to every session.
+  deny_read: ["~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/Library/Keychains/**", "**/.env",
+              "**/.env.*", "~/.netrc", "~/.config/gh/**", "~/.docker/config.json", "~/.zshrc",
+              "~/.bashrc", "~/.bash_profile", "~/.zprofile"]
+  # Folders whose project settings and CLAUDE.md files load; the repository is always trusted.
+  trusted_folders: []
+  # Seconds a worker session stays open after its last activity.
+  idle_close_s: 600
+  # Seconds of silence after which a running worker is reported quiet.
+  quiet_s: 300
 
 memory:
   embed_model: nomic-ai/nomic-embed-text-v1.5
-  embed_dim: 768
   recall_k: 8
   recall_budget_tokens: 900
   recall_guard_items: 450
   core_budget_tokens: 25000
   past_min_cosine: 0.68
-  retention_base_h: 24.0
-  strength_cap: 64.0
+  initial_stability_days: 14.0  # the stability of a new memory in days; a new fact stays in the core this long
+  stability_guard_days: 36500.0  # runaway guard on strength, FSRS's maximum interval
+  core_min_retrievability: 0.9  # a fact stays in the core while recalled at FSRS's target retention
+  archive_below_retrievability: 0.5  # a fact or episode archives once more likely forgotten than recalled
   gist_min_cosine: 0.70
   gists_per_turn: 2
   gist_budget_tokens: 450
@@ -268,7 +301,6 @@ character:
   enabled: true
   appraisal:
     max_per_conversation: 6
-    max_per_tick: 1
     expire_days: 120
     source_weight:
       denis_explicit: 1.0
@@ -304,7 +336,6 @@ character:
     max_new_traits_per_week: 1
     cooldown_days: {default: 14, character: 42}
     max_strength_step: 0.2
-    max_trait_words: 30
     max_active_traits: 24
   decay_half_life_days:
     character: 180
@@ -350,6 +381,18 @@ character:
 lessons:
   explicit_promote_days: 7
   capture_budget_usd: 0.50
+  nightly_budget_usd: 1.00  # session cap of the nightly pass, 11.9 times its measured query cost
+  weekly_budget_usd: 2.50  # session cap of the weekly pass, 11.1 times its measured query cost
+  inferred_window_days: 60  # evidence window of an inferred rule
+  inferred_min_support: 3  # supporting observations an inferred candidate needs to become a principle
+  inferred_min_sessions: 2  # conversations those observations come from
+  inferred_min_span_days: 3  # days between the first and the last of them
+  cluster_cosine: 0.80  # observations this close in meaning group together
+  cluster_window_days: 30  # two grouped observations lie at most this far apart
+  error_class_window_days: 60  # two mistakes of one error class group within this window
+  merge_cosine: 0.85  # rules this close in meaning are offered to the weekly pass as a merge
+  violation_window_days: 14  # window of the violation weight
+  violation_weight: 3.0  # violation weight that flags a rule for a concrete rewording
 
 heartbeat:
   enabled: true
@@ -360,7 +403,6 @@ heartbeat:
   after_conversation_min: 5
   proactive_cooldown_min: 90
   importance_to_speak: 7
-  tool_cap: 4
   max_budget_usd: 1.00
   reread_after_h: 72
   presence_window_min: 60
@@ -395,3 +437,6 @@ ui:
 
 time:
   timezone: null
+
+logging:
+  level: INFO  # INFO records events and decisions; DEBUG adds the words heard and spoken

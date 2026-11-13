@@ -16,12 +16,14 @@ def parse(text: str) -> tuple[dict[str, Any], str]:
         text: The whole page.
 
     Returns:
-        The front matter mapping, empty for a page without one, and the body after it.
+        The front matter mapping, empty for a page without one and empty for a block holding
+        no mapping, and the body after it.
     """
     match = _FRONT_MATTER.match(text)
     if match is None:
         return {}, text
-    return yaml.safe_load(match.group(1)) or {}, text[match.end() :]
+    loaded = yaml.safe_load(match.group(1))
+    return (loaded if isinstance(loaded, dict) else {}), text[match.end() :]
 
 
 def links(text: str) -> list[str]:

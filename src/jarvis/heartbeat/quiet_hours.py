@@ -8,7 +8,7 @@ class QuietHours:
     `end`, and equal times give an empty window.
     """
 
-    def __init__(self, start: str, end: str):
+    def __init__(self, start: str, end: str) -> None:
         self._start = time.fromisoformat(start)
         self._end = time.fromisoformat(end)
 

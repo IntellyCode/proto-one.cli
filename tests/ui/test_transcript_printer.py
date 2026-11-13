@@ -1,3 +1,6 @@
+import threading
+from collections.abc import Callable
+
 from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
@@ -18,6 +21,8 @@ from tests.contracts.samples import (
 )
 
 PRINTER = TranscriptPrinter()
+Row = list[tuple[str, str]]
+Rows = list[Row]
 JARVIS = CORRECTION.model_copy(
     update={"raw_span": "Jervis", "term": "Jarvis", "start": 4, "end": 10}
 )
@@ -169,3 +174,31 @@ def test_other_events_print_nothing():
 
 def test_spoken_clause_carries_the_assistant_prefix():
     assert PRINTER.spoken("Hello Denis.") == "Jarvis: Hello Denis."
+
+
+def _daemon_rows(call: Callable[[], Rows]) -> tuple[threading.Thread, list[Rows]]:
+    result: list[Rows] = []
+    thread = threading.Thread(target=lambda: result.append(call()), daemon=True)
+    thread.start()
+    thread.join(2)
+    return thread, result
+
+
+def test_partial_rows_ends_at_zero_width():
+    word = "abcdefghij"
+    thread, result = _daemon_rows(
+        lambda: PRINTER.partial_rows([("", word)], 0, rows=len(word))
+    )
+    assert not thread.is_alive()
+    (rows,) = result
+    assert "".join(piece for row in rows for _, piece in row) == word
+
+
+def test_partial_rows_ends_at_negative_width():
+    word = "abcdefghij"
+    thread, result = _daemon_rows(
+        lambda: PRINTER.partial_rows([("", word)], -3, rows=len(word))
+    )
+    assert not thread.is_alive()
+    (rows,) = result
+    assert "".join(piece for row in rows for _, piece in row) == word

@@ -17,3 +17,5 @@ config/local.yaml
 .ruff_cache/
 .pytest_cache/
 .mypy_cache/
+# Round plans for implementing sessions: working files, never committed
+docs/PLAN_*.md

@@ -14,12 +14,12 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.run_result import RunResult
+from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.wiki import WikiReader
 
 TOOLS = ["Read", "Glob", "Grep"]
 SENTINEL = "QUIET"
-RAW_CHARS = 500
 QUIET = HeartbeatOutcome(
     outcome="quiet",
     summary="",
@@ -34,10 +34,11 @@ QUIET = HeartbeatOutcome(
 
 
 class WikiReadTick:
-    """Reads one wiki page in a fresh Sonnet session confined to the wiki.
+    """Reads one wiki page in a fresh Sonnet session over the wiki.
 
     The session runs at effort low on `heartbeat_wiki.md` with the wiki root as `cwd`, `Read`,
-    `Glob` and `Grep` confined to it, and the tool cap and USD cap of `HeartbeatConfig`. Two
+    `Glob` and `Grep` over it, the credential deny rules of `WorkerPolicy`, and the USD cap of
+    `HeartbeatConfig`. Two
     queries make the tick. The first gives the page's title, stable
     topic and front matter, read by `WikiReader`, with Jarvis's concern list, and returns a
     `PredictionDraft` of what the page will say under that topic. The second asks Claude to read
@@ -45,9 +46,8 @@ class WikiReadTick:
     outcome `QUIET`.
 
     Each reply is the query's final text, falling back to all its assistant text, and a JSON
-    object inside prose or a code fence parses. Every failure, from the page read to a reply
-    that fails to parse, is logged, with the first `RAW_CHARS` characters of an unparsed reply
-    and the query's stop reason, and ends the tick as a failed read.
+    object inside prose or a code fence parses. Every failure is logged with the query's stop
+    reason, and the unparsed reply at DEBUG, and ends the tick as a failed read.
     """
 
     def __init__(
@@ -59,7 +59,8 @@ class WikiReadTick:
         concerns: Callable[[], Awaitable[str]],
         wiki_dir: Path,
         topics: WikiTopics,
-    ):
+        policy: WorkerPolicy,
+    ) -> None:
         self._gateway = gateway
         self._config = config
         self._reader = reader
@@ -67,6 +68,8 @@ class WikiReadTick:
         self._concerns = concerns
         self._wiki_dir = wiki_dir
         self._topics = topics
+        self._policy = policy
+        self._settings = policy.write("read", writes=False)
 
     async def run(self, page: Path, tick_id: str) -> tuple[WikiRead | None, float | None]:
         """Predicts, then reads `page`.
@@ -91,8 +94,10 @@ class WikiReadTick:
                 system_prompt=self._prompts.file("heartbeat_wiki"),
                 cwd=self._wiki_dir,
                 tools=TOOLS,
-                confine=[self._wiki_dir],
-                tool_cap=self._config.tool_cap,
+                read_roots=[self._wiki_dir],
+                deny=self._policy.deny(),
+                settings=self._settings,
+                loop_guard=True,
                 max_budget_usd=self._config.max_budget_usd,
             )
             try:
@@ -134,15 +139,15 @@ def _parsed[T: BaseModel](
         return JsonReply.parse(reply, model)
     except ValueError as error:
         logger.warning(
-            "Wiki read tick {} {} reply failed to parse (stop {}, error {}, turns {}): {} | {!r}",
+            "Wiki read tick {} {} reply failed to parse (stop {}, error {}, turns {}): {}",
             tick_id,
             step,
             result.stop_reason,
             result.is_error,
             result.num_turns,
-            str(error).splitlines()[0],
-            reply[:RAW_CHARS],
+            type(error).__name__,
         )
+        logger.debug("Wiki read tick {} {} unparsed reply: {!r}", tick_id, step, reply)
         return None
 
 
@@ -169,7 +174,7 @@ def _read_prompt(page: WikiPage, tick_id: str) -> str:
                 tag="Context",
                 label=None,
                 text=f"Step 2. Read {page.path} now, then reply with the read JSON object alone. "
-                f"The prediction_id of my prediction is {tick_id}.",
+                f"The id of this read is {tick_id}; the grade's prediction_id carries it.",
             )
         ]
     )

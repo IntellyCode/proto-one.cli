@@ -1,0 +1,215 @@
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
+
+from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+
+from jarvis.brain.owner_turn import OwnerTurn
+from jarvis.brain.task_admission import TaskAdmission
+from jarvis.brain.task_origin import TaskOrigin
+from jarvis.brain.task_schema import (
+    ANSWER_TASK_SCHEMA,
+    MESSAGE_TASK_SCHEMA,
+    RELAUNCH_TASK_SCHEMA,
+    START_TASK_SCHEMA,
+    TASK_ID_SCHEMA,
+)
+from jarvis.contracts import TaskPort, TaskRequest
+from jarvis.ids import new_id
+
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
+
+
+class TaskTools:
+    """The task tools both selves serve.
+
+    `start_task`, `task_result`, `message_task`, `cancel_task` and `relaunch_task` serve both
+    selves; System 1 also answers a task's question with `answer_task`.
+
+    `origin` returns where a request comes from. A `cwd` and `writes` pass `TaskAdmission`;
+    a request with `writes`, and a message or relaunch to a task that writes, needs the
+    requester's turn to be the owner's (`OwnerTurn`). `started_by` names the self that
+    serves these tools and selects the lines it reads.
+    """
+
+    def __init__(
+        self,
+        tasks: TaskPort,
+        admission: TaskAdmission,
+        owner: OwnerTurn,
+        origin: Callable[[], Awaitable[TaskOrigin]],
+        started_by: Literal["quick", "reflection"],
+        owner_label: str,
+        clock: Callable[[], float] = time.time,
+    ):
+        self._tasks = tasks
+        self._admission = admission
+        self._owner = owner
+        self._origin = origin
+        self._started_by = started_by
+        self._owner_label = owner_label
+        self._clock = clock
+
+    def tools(self) -> list[SdkMcpTool[Any]]:
+        """Returns the task tools, in the order they are served."""
+        start = (
+            "Starts a background task of yours that one of your cores carries out while you "
+            "keep talking: reading and research, code, or writing documents. Choose its model "
+            "and effort by the task's stakes and difficulty. The result comes back to you."
+            if self._started_by == "quick"
+            else "Starts a background task of your own; its result starts your next pass. `said` "
+            "holds the words of the person the task serves."
+        )
+        tools = [
+            tool("start_task", start, START_TASK_SCHEMA)(self._start_task),
+            tool(
+                "task_result",
+                "Returns the status and full result of a task, from this run or an earlier one. "
+                "A result held until the person asks is delivered by reading it here.",
+                TASK_ID_SCHEMA,
+                READ_ONLY,
+            )(self._task_result),
+            tool(
+                "message_task",
+                "Sends a message to one of your tasks, running or finished: a correction, a new "
+                "detail or a follow-up. A running task reads it at its next step; a finished one "
+                "reopens with all it did. Its reply comes back like a result.",
+                MESSAGE_TASK_SCHEMA,
+            )(self._message_task),
+            tool(
+                "cancel_task",
+                "Cancels a queued or running task.",
+                TASK_ID_SCHEMA,
+            )(self._cancel_task),
+            tool(
+                "relaunch_task",
+                "Starts a task again at a new effort or model, when it proves harder or easier "
+                "than you judged. It keeps its brief and its work so far; `note` tells it what "
+                "changed.",
+                RELAUNCH_TASK_SCHEMA,
+            )(self._relaunch_task),
+        ]
+        if self._started_by == "quick":
+            tools.append(
+                tool(
+                    "answer_task",
+                    "Answers the question one of your tasks put to you; the task continues with "
+                    "your answer. An answer to a task that writes files comes from "
+                    f"{self._owner_label}'s own words.",
+                    ANSWER_TASK_SCHEMA,
+                )(self._answer_task)
+            )
+        return tools
+
+    async def _start_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        origin = await self._origin()
+        try:
+            cwd, writes, line = self._admission.admit(
+                args.get("cwd"),
+                args.get("writes") or [],
+                await self._owner.holds(origin.requester_turn_id),
+            )
+        except ValueError as refusal:
+            return _text(str(refusal))
+        request = TaskRequest(
+            task_id=new_id("K"),
+            conversation_id=origin.conversation_id,
+            origin_turn_id=origin.origin_turn_id,
+            question=args["question"],
+            kind=args["kind"],
+            effort=args["effort"],
+            created_ts=self._clock(),
+            started_by=self._started_by,
+            said=args["said"],
+            done_when=args["done_when"],
+            cwd=cwd,
+            writes=writes,
+            deliver=args.get("deliver", "now"),
+            model=args.get("model"),
+        )
+        record = await self._tasks.submit(request)
+        if record.status == "failed":
+            return _text(f"Task {record.task_id} stopped before it started: {record.error}.")
+        if self._started_by == "quick":
+            model = f", {args['model']}" if args.get("model") else ""
+            started = (
+                f"You are now working on this in the background ({record.task_id}, {record.core}, "
+                f"effort {record.effort}{model}); the result comes back to you. The person heard "
+                "your announcement, so add only what is left of what they asked and finish."
+            )
+        else:
+            started = (
+                f"Task {record.task_id} is {record.status}; "
+                "its full result starts your next pass."
+            )
+        return _text(started if line is None else f"{started} {line}")
+
+    async def _task_result(self, args: dict[str, Any]) -> dict[str, Any]:
+        task_id = args["task_id"]
+        record = await self._tasks.get(task_id)
+        if record is None:
+            return _text(f"Task {task_id} is unknown.")
+        if record.held and self._started_by == "quick":
+            await self._tasks.release(task_id)
+        if record.status in ("queued", "running"):
+            return _text(f"Task {record.task_id} is {record.status}.")
+        parts = [f"Task {record.task_id} {record.status}: {record.question}"]
+        if record.evidence_note:
+            parts.append(record.evidence_note)
+        parts += [part for part in (record.speech, record.detail, record.error) if part]
+        if record.sources:
+            parts.append("Sources: " + ", ".join(record.sources))
+        return _text("\n".join(parts))
+
+    async def _message_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        task_id = args["task_id"]
+        record = await self._tasks.get(task_id)
+        if record is None:
+            return _text(f"Task {task_id} is unknown.")
+        if record.writes and not await self._owner_holds():
+            return _text(self._writing_refusal(task_id))
+        return _text(await self._tasks.message(task_id, args["text"]))
+
+    async def _cancel_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        task_id = args["task_id"]
+        if await self._tasks.cancel(task_id):
+            return _text(f"Task {task_id} is cancelled.")
+        return _text(f"Task {task_id} has ended.")
+
+    async def _relaunch_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        task_id = args["task_id"]
+        record = await self._tasks.get(task_id)
+        if record is None:
+            return _text(f"Task {task_id} is unknown.")
+        if record.writes and not await self._owner_holds():
+            return _text(self._writing_refusal(task_id))
+        return _text(
+            await self._tasks.relaunch(
+                task_id, args.get("effort"), args.get("model"), args.get("note")
+            )
+        )
+
+    async def _answer_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        task_id = args["task_id"]
+        record = await self._tasks.get(task_id)
+        if record is None:
+            return _text(f"Task {task_id} is unknown.")
+        if record.writes and not await self._owner_holds():
+            return _text(self._writing_refusal(task_id))
+        if await self._tasks.answer(task_id, args["answer"]):
+            return _text(f"Answered; {task_id} continues.")
+        return _text(f"{task_id} is asking nothing at the moment.")
+
+    async def _owner_holds(self) -> bool:
+        origin = await self._origin()
+        return await self._owner.holds(origin.requester_turn_id)
+
+    def _writing_refusal(self, task_id: str) -> str:
+        return (
+            f"Task {task_id} writes files, so changes to it come from {self._owner_label}'s own "
+            "words; ask him."
+        )
+
+
+def _text(text: str) -> dict[str, Any]:
+    return {"content": [{"type": "text", "text": text}]}

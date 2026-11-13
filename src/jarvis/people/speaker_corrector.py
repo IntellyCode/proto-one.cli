@@ -3,8 +3,10 @@ from collections.abc import Callable
 
 from loguru import logger
 
-from jarvis.contracts import TurnRecord
-from jarvis.memory.speaker_correction_store import SpeakerCorrection, SpeakerCorrectionStore
+from jarvis.contracts import SpeakerCorrection, TurnRecord
+from jarvis.memory.person_store import OWNER
+from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
+from jarvis.memory.turn_log import TurnLog
 from jarvis.people.enrolment import Enrolment
 from jarvis.people.roster import Roster
 
@@ -15,7 +17,8 @@ class SpeakerCorrector:
     `correct` names the stored person who spoke a voiced turn and records one
     `SpeakerCorrection` for each segment of the turn's utterance that carries an embedding and a
     label of someone else: the segment's span, embedding and score, the attributed person (None
-    for a temporary guest) and the corrected one. Time comes from `now`.
+    for a temporary guest) and the corrected one. Time comes from `now`. The stored turn moves
+    to the corrected person at once. The log line names the turn's earlier and new person.
     """
 
     def __init__(
@@ -23,11 +26,13 @@ class SpeakerCorrector:
         store: SpeakerCorrectionStore,
         roster: Roster,
         enrolment: Enrolment,
+        turns: TurnLog,
         now: Callable[[], float] = time.time,
-    ):
+    ) -> None:
         self._store = store
         self._roster = roster
         self._enrolment = enrolment
+        self._turns = turns
         self._now = now
 
     async def correct(self, said_by: str, turn: TurnRecord) -> int | None:
@@ -58,10 +63,13 @@ class SpeakerCorrector:
             and (vector := self._roster.vector(label.segment_id)) is not None
         ]
         await self._store.add(corrections)
+        if turn.person_id != person.person_id:
+            await self._turns.correct_persons({turn.turn_id: person.person_id})
         logger.info(
-            "Recorded {} speaker corrections of turn {} to {}",
+            "Recorded {} speaker corrections of turn {} from {} to {}",
             len(corrections),
             turn.turn_id,
+            turn.person_id or OWNER,
             person.person_id,
         )
         return len(corrections)

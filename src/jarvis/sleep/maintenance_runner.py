@@ -54,7 +54,7 @@ class MaintenanceRunner:
         now: Callable[[], float],
         weekly_at: str,
         ready: Callable[[], bool],
-    ):
+    ) -> None:
         self._config = config
         self._bus = bus
         self._kv = kv
@@ -72,7 +72,7 @@ class MaintenanceRunner:
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
 
-    async def run(self):
+    async def run(self) -> None:
         """Follows the bus and runs due tiers until cancelled."""
         subscription = self._bus.subscribe(
             ConversationEnded, WorkerEvent, HeartbeatTicked, TurnRecorded
@@ -138,7 +138,7 @@ class MaintenanceRunner:
         async with self._lock:
             await self._jobs.drain_end()
 
-    async def _tier(self, name: str, jobs: list[Callable[[], Awaitable[Any]]]):
+    async def _tier(self, name: str, jobs: list[Callable[[], Awaitable[Any]]]) -> None:
         logger.info("Maintenance {} tier starts", name)
         for job in jobs:
             qualname = getattr(job, "__qualname__", repr(job))
@@ -155,7 +155,7 @@ class MaintenanceRunner:
         weekly_at = datetime.combine(local.date() - timedelta(days=days_back), self._weekly_at)
         return weekly_at - timedelta(days=7) if weekly_at > local else weekly_at
 
-    async def _schedule(self):
+    async def _schedule(self) -> None:
         while True:
             self._wake.clear()
             delay = await self.step()
@@ -165,7 +165,7 @@ class MaintenanceRunner:
                 except TimeoutError:
                     pass
 
-    async def _follow(self, subscription: Subscription):
+    async def _follow(self, subscription: Subscription) -> None:
         async for event in subscription:
             match event:
                 case ConversationEnded():

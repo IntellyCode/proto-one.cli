@@ -59,3 +59,17 @@ def ctx(
 )
 def test_gate_table(source, priority, context, outcome):
     assert ProposalGate(CONFIG).evaluate(proposal(source, priority, NOW), context) == outcome
+
+
+def test_an_intention_follows_the_worker_rule():
+    gate = ProposalGate(CONFIG)
+    assert gate.evaluate(proposal("intention", 2, NOW), ctx(idle_for_s=1.0)) == "accepted"
+    assert gate.evaluate(proposal("intention", 2, NOW), ctx(idle_for_s=0.5)) == "deferred"
+
+
+def test_a_question_follows_the_worker_rule():
+    gate = ProposalGate(CONFIG)
+    assert gate.evaluate(proposal("question", 2, NOW), ctx(idle_for_s=1.0)) == "accepted"
+    assert (
+        gate.evaluate(proposal("question", 2, NOW), ctx(state="answer_speaking")) == "deferred"
+    )

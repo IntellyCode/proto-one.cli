@@ -32,8 +32,13 @@ SignalTag = Literal[
     "BackgroundThought",
     "Reflection",
     "Tasks",
+    "Worker question",
+    "Last time",
+    "Today",
+    "Briefing ready",
 ]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
+FindingSource = Literal["heartbeat", "thought"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
 SystemName = str
 PermissionMode = Literal["safe", "auto"]
@@ -83,10 +88,14 @@ ThoughtLevel = Literal["second", "background"]
 ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
 ThoughtOutcome = Literal["welcomed", "taken_up", "waved_off", "rejected", "unclear"]
 ThoughtTarget = Literal["content", "relevance", "timing", "wording", "fidelity", "unclear"]
-InjectionKind = Literal["task", "second_thought", "heartbeat"]
-TaskKind = Literal["answer", "research"]
+InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "question"]
+TaskKind = Literal["answer", "research", "code", "write"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
-ProposalSource = Literal["worker", "heartbeat"]
+WorkerModel = Literal["haiku", "sonnet", "opus"]
+TaskDelivery = Literal["now", "on_ask"]
+IntentionStatus = Literal["open", "done", "dropped"]
+WorkerNoticeKind = Literal["quiet", "question", "owner_session"]
+ProposalSource = Literal["worker", "heartbeat", "intention", "question"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
 Lane = Literal["bridge", "answer"]
 MemoryKind = Literal[
@@ -102,7 +111,7 @@ MemoryKind = Literal[
     "gist",
     "note",
 ]
-MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
+MemoryAuthor = Literal["sleep_agent", "lessons", "responder", "owner"]
 Visibility = Literal["private", "shared"]
 TraitFamily = Literal[
     "character",

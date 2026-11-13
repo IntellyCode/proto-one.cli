@@ -3,10 +3,12 @@ from jarvis.contracts import (
     ConversationStarted,
     HeartbeatTicked,
     MaintenanceFinished,
+    OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
     SdkRunRecorded,
+    TraceShown,
     TurnRecorded,
     TurnStateChanged,
     VadFrame,
@@ -97,6 +99,29 @@ def test_clause_starts_collect_per_utterance_until_playback_goes_idle():
     assert state.reply == [("Next.", 3.0, None)]
     REDUCER.apply(state, PlaybackChanged(ts=TS, playing=False, utterance_id=None), 4.0)
     assert state.reply == []
+
+
+def test_off_record_changed_sets_the_state():
+    state = BrainState()
+    REDUCER.apply(state, OffRecordChanged(ts=TS, on=True), 1.0)
+    assert state.off_record is True
+    REDUCER.apply(state, OffRecordChanged(ts=TS, on=False), 2.0)
+    assert state.off_record is False
+
+
+def test_trace_shown_sets_the_trace():
+    state = BrainState()
+    REDUCER.apply(
+        state,
+        TraceShown(
+            ts=TS,
+            claim="Alex prefers the morning train",
+            lines=["fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"],
+        ),
+        1.0,
+    )
+    assert state.trace_claim == "Alex prefers the morning train"
+    assert state.trace == ["fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"]
 
 
 def test_background_events_fill_their_functions():

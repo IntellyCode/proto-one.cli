@@ -8,10 +8,10 @@ from jarvis.memory.database import Database
 class RevisionLog:
     """The `principle_revisions` table: the versioned history of every principle."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database) -> None:
         self._database = database
 
-    async def append(self, revision: PrincipleRevision):
+    async def append(self, revision: PrincipleRevision) -> None:
         """Stores `revision`."""
         await self._database.run(
             lambda connection: connection.execute(

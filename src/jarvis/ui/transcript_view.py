@@ -1,3 +1,5 @@
+from typing import Any
+
 from rich.table import Table
 from rich.text import Text
 from textual.widgets import RichLog
@@ -23,13 +25,13 @@ class TranscriptView(RichLog):
     TranscriptView {{ background: {BG}; color: {INK}; scrollbar-size: 1 1; }}
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__(wrap=True, markup=False, highlight=False, min_width=1, **kwargs)
         self.printed: list[str] = []
         self._colors: dict[str, str] = {JARVIS: STEEL}
         self._width = 0
 
-    def add(self, line: str | Text, dim: bool = False):
+    def add(self, line: str | Text, dim: bool = False) -> None:
         """Appends `line`, which may span several terminal lines, to the pane and `printed`.
 
         A string draws in its speaker's colour, dim for a `dim` line; a `Text` keeps the styles
@@ -41,7 +43,7 @@ class TranscriptView(RichLog):
         self.printed.append(text.plain)
         self.write(text, width=self._render_width(), scroll_end=self.is_vertical_scroll_end)
 
-    def add_turn(self, label: str, words: str | Text):
+    def add_turn(self, label: str, words: str | Text) -> None:
         """Appends the turn of the speaker `label`; `words` may carry its own styles."""
         text = words if isinstance(words, Text) else Text(words, style=INK)
         grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
@@ -53,7 +55,7 @@ class TranscriptView(RichLog):
             grid, width=self._render_width(), expand=True, scroll_end=self.is_vertical_scroll_end
         )
 
-    def on_resize(self):
+    def on_resize(self) -> None:
         """Remembers the pane's content width while it has one."""
         self._width = self.scrollable_content_region.width or self._width
 

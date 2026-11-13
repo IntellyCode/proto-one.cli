@@ -19,14 +19,14 @@ class TranscriptRecorder:
     its monotonic seconds from `base`, a tab and the text.
     """
 
-    def __init__(self, base: float):
+    def __init__(self, base: float) -> None:
         self._base = base
         self._lock = threading.Lock()
         self._lines: list[TranscriptLine] = []
         self._pending = ""
         self._pending_stamp = TranscriptLine(t=0.0, ts=0.0, text="")
 
-    def feed(self, data: bytes, mono: float, wall: float):
+    def feed(self, data: bytes, mono: float, wall: float) -> None:
         """Adds the terminal bytes `data` read at `mono` on the monotonic clock."""
         text = ANSI.sub("", data.decode("utf-8", errors="replace"))
         text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -71,7 +71,7 @@ class TranscriptRecorder:
             line for line in self.lines if start <= line.t < end and SPEECH in line.text
         ]
 
-    def write(self, path: Path):
+    def write(self, path: Path) -> None:
         r"""Writes every line as `<seconds>\t<text>`, seconds measured from `base`."""
         with self._lock:
             lines = list(self._lines)

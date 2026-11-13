@@ -32,7 +32,7 @@ class TimelineReport:
         log: list[LogEvent],
         turns: list[StoredTurn],
         t0: float,
-    ):
+    ) -> None:
         merged = list(rows)
         for event in log:
             if event.ts >= t0:

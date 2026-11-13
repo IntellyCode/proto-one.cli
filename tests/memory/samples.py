@@ -54,12 +54,15 @@ PRAGMA user_version = 2;
 
 
 def version_1(path: Path):
-    """Builds a round-1 database at `path` with one row in every table."""
+    """Builds a database in the version-1 schema at `path` with one row in every table."""
     _build(path, ROUND_1_SCHEMA, ROUND_1_ROWS)
 
 
 def version_2(path: Path):
-    """Builds a round-2 database at `path` with a user and an assistant turn and three memories."""
+    """Builds a database in the version-2 schema at `path`.
+
+    It holds a user turn, an assistant turn and three memories.
+    """
     _build(path, ROUND_2_SCHEMA, ROUND_1_ROWS + ROUND_2_ROWS)
 
 

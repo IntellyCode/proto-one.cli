@@ -7,6 +7,8 @@ from pydantic import BaseModel, ValidationError
 
 from jarvis.config import JarvisConfig
 from jarvis.config.claude_config import ClaudeConfig
+from jarvis.config.listen_config import ListenConfig
+from jarvis.config.paths_config import PathsConfig
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 
@@ -84,6 +86,9 @@ EXPECTED = {
         "stt_engine": "parakeet",
         "stt_chunk_s": 0.5,
         "stt_context": (256, 256),
+        "partial_tail_words": 50,
+        "final_window_s": 30.0,
+        "final_overlap_s": 2.0,
         "mute_tail_ms": 300,
         "voice_barge_in": False,
         "barge_in_min_ms": 500,
@@ -100,6 +105,7 @@ EXPECTED = {
         "wake_back_s": 10.0,
         "preroll_s": 0.5,
         "muted_pause_s": 1.0,
+        "muted_window_s": 120.0,
     },
     "tts": {
         "engine": "pocket",
@@ -188,6 +194,7 @@ EXPECTED = {
         "jaw_open_quiet": 0.1,
         "backchannel_ms": 800,
         "backchannel_settle_ms": 500,
+        "loop_stall_s": 5.0,
     },
     "responder": {
         "effort": "medium",
@@ -197,11 +204,13 @@ EXPECTED = {
         ],
         "thinking": "adaptive",
         "warm_at_start": True,
+        "read_files": True,
         "context_budget_tokens": 1730,
         "carry_verbatim": 128000,
         "handover_at": 500000,
         "force_at": 800000,
         "context_window": 1000000,
+        "early_tolerance_ms": 120,
         "summary_budget_usd": 20.0,
     },
     "reflection": {
@@ -209,28 +218,50 @@ EXPECTED = {
         "bar_window": 30,
         "max_cases": 6,
         "max_rules": 8,
+        "cut_in": True,
         "carry_verbatim": 128000,
         "handover_at": 500000,
         "force_at": 800000,
         "context_window": 1000000,
     },
+    "findings": {
+        "min_cosine": 0.68,
+    },
     "workers": {
         "max_concurrent": 2,
         "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 20.0},
-        "tool_cap": {"low": 15, "medium": 30, "high": 50},
         "allow_web": True,
         "escalation_budget_usd": 2.0,
+        "deny_read": [
+            "~/.ssh/**",
+            "~/.aws/**",
+            "~/.gnupg/**",
+            "~/Library/Keychains/**",
+            "**/.env",
+            "**/.env.*",
+            "~/.netrc",
+            "~/.config/gh/**",
+            "~/.docker/config.json",
+            "~/.zshrc",
+            "~/.bashrc",
+            "~/.bash_profile",
+            "~/.zprofile",
+        ],
+        "trusted_folders": [],
+        "idle_close_s": 600.0,
+        "quiet_s": 300.0,
     },
     "memory": {
         "embed_model": "nomic-ai/nomic-embed-text-v1.5",
-        "embed_dim": 768,
         "recall_k": 8,
         "recall_budget_tokens": 900,
         "recall_guard_items": 450,
         "core_budget_tokens": 25000,
         "past_min_cosine": 0.68,
-        "retention_base_h": 24.0,
-        "strength_cap": 64.0,
+        "initial_stability_days": 14.0,
+        "stability_guard_days": 36500.0,
+        "core_min_retrievability": 0.9,
+        "archive_below_retrievability": 0.5,
         "gist_min_cosine": 0.70,
         "gists_per_turn": 2,
         "gist_budget_tokens": 450,
@@ -344,7 +375,6 @@ EXPECTED = {
         "enabled": True,
         "appraisal": {
             "max_per_conversation": 6,
-            "max_per_tick": 1,
             "expire_days": 120,
             "source_weight": {
                 "denis_explicit": 1.0,
@@ -387,7 +417,6 @@ EXPECTED = {
             "max_new_traits_per_week": 1,
             "cooldown_days": {"default": 14, "character": 42},
             "max_strength_step": 0.2,
-            "max_trait_words": 30,
             "max_active_traits": 24,
         },
         "decay_half_life_days": {
@@ -444,6 +473,18 @@ EXPECTED = {
     "lessons": {
         "explicit_promote_days": 7,
         "capture_budget_usd": 0.50,
+        "nightly_budget_usd": 1.00,
+        "weekly_budget_usd": 2.50,
+        "inferred_window_days": 60,
+        "inferred_min_support": 3,
+        "inferred_min_sessions": 2,
+        "inferred_min_span_days": 3,
+        "cluster_cosine": 0.80,
+        "cluster_window_days": 30,
+        "error_class_window_days": 60,
+        "merge_cosine": 0.85,
+        "violation_window_days": 14,
+        "violation_weight": 3.0,
     },
     "heartbeat": {
         "enabled": True,
@@ -454,7 +495,6 @@ EXPECTED = {
         "after_conversation_min": 5,
         "proactive_cooldown_min": 90,
         "importance_to_speak": 7,
-        "tool_cap": 4,
         "max_budget_usd": 1.00,
         "reread_after_h": 72,
         "presence_window_min": 60,
@@ -493,6 +533,7 @@ EXPECTED = {
         "color_system": "auto",
     },
     "time": {"timezone": None},
+    "logging": {"level": "INFO"},
 }
 
 
@@ -524,10 +565,13 @@ def test_load_resolves_every_path_against_the_working_directory(tmp_path, monkey
 
 def test_override_changes_one_nested_value(tmp_path):
     override = tmp_path / "override.yaml"
-    override.write_text("workers:\n  tool_cap:\n    high: 60\n")
+    override.write_text("workers:\n  max_budget_usd:\n    high: 42.0\n")
     config = JarvisConfig.load(DEFAULTS, override)
-    assert config.workers.tool_cap == {"low": 15, "medium": 30, "high": 60}
-    workers = {**EXPECTED["workers"], "tool_cap": {"low": 15, "medium": 30, "high": 60}}
+    assert config.workers.max_budget_usd == {"low": 5.0, "medium": 10.0, "high": 42.0}
+    workers = {
+        **EXPECTED["workers"],
+        "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 42.0},
+    }
     assert config.model_dump() == {**EXPECTED, "workers": workers}
 
 
@@ -555,6 +599,11 @@ def test_a_cap_at_or_below_zero_is_rejected(tmp_path, override):
     path.write_text(override)
     with pytest.raises(ValidationError):
         JarvisConfig.load(DEFAULTS, path)
+
+
+def test_a_muted_window_at_or_below_wake_back_is_refused():
+    with pytest.raises(ValidationError):
+        ListenConfig(**{**EXPECTED["listen"], "muted_window_s": 10.0, "wake_back_s": 10.0})
 
 
 def test_every_measured_session_stays_at_a_tenth_of_its_cap():
@@ -613,6 +662,19 @@ def test_an_override_missing_keys_loads_with_the_defaults(tmp_path):
 def test_a_claude_block_without_permissions_opens_safe():
     block = {key: value for key, value in EXPECTED["claude"].items() if key != "permissions"}
     assert ClaudeConfig.model_validate(block).permissions == "safe"
+
+
+def test_a_paths_block_without_sections_or_description_loads_empty(tmp_path):
+    paths = PathsConfig.model_validate(
+        {
+            "data_dir": tmp_path,
+            "models_dir": tmp_path,
+            "config_dir": tmp_path,
+            "wiki_dir": tmp_path,
+        }
+    )
+    assert paths.wiki_sections == []
+    assert paths.folder_description == ""
 
 
 def test_the_bridge_leaves_no_import_config_key_or_role():

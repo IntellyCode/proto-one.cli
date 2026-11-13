@@ -35,7 +35,7 @@ class WikiPicker:
         interest_page: Callable[[list[str]], Awaitable[str | None]],
         interest_share: float,
         seed: int,
-    ):
+    ) -> None:
         self._reader = reader
         self._log = log
         self._kv = kv
@@ -82,6 +82,6 @@ class WikiPicker:
         self._digests[Path(pick)] = digest
         return Path(pick)
 
-    async def remember(self, page: Path):
+    async def remember(self, page: Path) -> None:
         """Stores the digest `page` had when `next_page()` returned it."""
         await self._kv.set(DIGEST_KEY + page.as_posix(), self._digests.pop(page))
