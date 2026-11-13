@@ -8,6 +8,10 @@ that round's plan and its line under Adopted records the round.
 
 ### Conversation and voice
 
+0a. **Potential feature: a second thought cuts into the sentence being spoken.** Today a second
+   thought lets the sentence already playing finish, then System 1 voices the correction. As a
+   possible step, a serious second thought stops playback mid-sentence and System 1 corrects itself
+   at once, the way a person breaks off ("...at seven, no wait, at six"). Denis (2026-11-13).
 1. **Echo cancellation and voice barge-in.** WebRTC AEC3 through livekit.rtc (D-020), then voice
    barge-in by default, backchannel filtering and post-commit pause audio; macOS voice processing
    is the fallback. Decided by Denis's loopback test.
@@ -220,5 +224,5 @@ P3. **Logs and privacy.** The log file records at DEBUG today, words included; l
   per-person memory and aliases, addressee, speaker corrections, the owner learned by name),
   addressed or mentioned, memory tiers for the mind, auto-mode workers, narration tempo, the UI
   redesign with honest state, expressive delivery and the second voice engine as its measurement.
-- Round 6 (docs/PLAN_ROUND6.md): item 21a, task results go to System 1 (D-085, built 2026-11-12).
+- Round 6 (docs/PLAN_ROUND6.md at commit fbcd6af): item 21a, task results go to System 1 (D-085, built 2026-11-12).
 - Closed: the wiki CLAUDE.md digest in the worker prompt (worker prompts carry no CLAUDE.md text).

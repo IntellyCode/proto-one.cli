@@ -475,11 +475,11 @@ From `src/jarvis/sdk/claude_gateway.py`:
 
 ## 10. Where work stands
 
-Round 6 is built (`docs/PLAN_ROUND6.md`; D-084 to D-090): Jarvis is one mind with two speeds.
+Round 6 is built (`docs/PLAN_ROUND6.md` at commit fbcd6af; D-084 to D-090): Jarvis is one mind with two speeds.
 System 1 is Haiku at medium effort as mind and voice, speaking every sentence it writes; System 2
 is an Opus session that reads the room, reasons in silence and steers through `pass_thought`; task
 results reach System 1 as `[Task]` injections; every judgement of language lives in a model's
-prompt. Round 4 is built (`docs/PLAN.md`; D-078 to D-083): the voice
+prompt. Round 4 is built (`docs/PLAN.md` at commit fbcd6af; D-078 to D-083): the voice
 keeps the mind's meaning through a prompt rule, the muted path transcribes whole sentences,
 connection trouble surfaces within about 5 s, segments split by voice, typed input answers as
 text, Ctrl+R reloads with the conversation kept and running tasks show as cores. Round 3 is
