@@ -86,6 +86,9 @@ that round's plan and its line under Adopted records the round.
 13. **Curiosity agenda.** The heartbeat keeps open questions from its findings and conversations,
     pursues the most promising one across the wiki each tick, writes a note, and opens new
     questions; a daily journal holds its reflections.
+14. **Gists of an earlier root.** A gist keyed on the path of a page under an earlier root (for
+    example `SomeWiki/wiki/sources/…`) takes the home-relative path of the same page, so the
+    gist meets its page again.
 
 ### Interface and platform
 

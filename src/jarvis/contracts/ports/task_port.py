@@ -41,7 +41,16 @@ class TaskPort(Protocol):
         ...
 
     async def relaunch(
-        self, task_id: str, effort: Effort | None, model: WorkerModel | None, note: str | None
+        self,
+        task_id: str,
+        effort: Effort | None,
+        model: WorkerModel | None,
+        note: str | None,
+        writes: list[str] | None = None,
     ) -> str:
-        """Starts the task again at a new effort or model and returns the line the caller reads."""
+        """Starts the task again at a new effort or model, resuming its session.
+
+        Returns the line the caller reads. `writes`, when given, becomes the task's write
+        folders, and the returned line names them.
+        """
         ...

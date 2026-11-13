@@ -18,6 +18,7 @@ BLOCK_SYSTEMS = {
     "microphone": "ear",
     "embedder": "ear",
     "pocket_tts": "voice",
+    "qwen_tts": "voice",
     "mind": "responder",
     "reflection": "responder",
     "heartbeat": "pulse",

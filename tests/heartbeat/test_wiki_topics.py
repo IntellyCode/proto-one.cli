@@ -42,8 +42,8 @@ def wiki(tmp_path: Path) -> Path:
     return root
 
 
-def topics(wiki: Path, sections: list[str] | None = None) -> WikiTopics:
-    return WikiTopics(wiki, sections or ["Alpha"], FakeEmbedder(), 0.8)
+def topics(wiki: Path, wikis: list[str] | None = None) -> WikiTopics:
+    return WikiTopics(wiki, lambda: wikis or ["Alpha"], FakeEmbedder(), 0.8)
 
 
 async def test_a_declared_category_is_the_topic(wiki: Path):
@@ -59,8 +59,21 @@ async def test_a_new_category_is_its_own_topic(wiki: Path):
     assert await topics(wiki).topic_for(NEW) == "Brand New"
 
 
-async def test_a_page_outside_the_sections_has_no_topic(wiki: Path):
+async def test_a_page_outside_every_wiki_has_no_topic(wiki: Path):
     assert await topics(wiki).topic_for(OUTSIDE) is None
+
+
+async def test_a_wiki_at_depth_takes_its_own_categories(wiki: Path):
+    taxonomy = wiki / "Team/DeepWiki/wiki/categories.md"
+    taxonomy.parent.mkdir(parents=True)
+    taxonomy.write_text(TAXONOMY)
+    page = wiki / "Team/DeepWiki/wiki/sources/unlabelled.md"
+    page.parent.mkdir(parents=True)
+    page.write_text('---\ntitle: "Depth"\n---\n\n# Depth\n\n' + "measurement " * 40 + "\n")
+    topic = await topics(wiki, ["Team/DeepWiki"]).topic_for(
+        "Team/DeepWiki/wiki/sources/unlabelled.md"
+    )
+    assert topic == "Measurement"
 
 
 async def test_a_prediction_without_a_page_takes_the_nearest_category(wiki: Path):

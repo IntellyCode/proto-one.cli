@@ -30,7 +30,7 @@ from jarvis.workers.worker_questions import WorkerQuestions
 ACTIVE = ("queued", "running")
 IDLE_TICK_S = 30.0
 RELAUNCH_PROMPT = (
-    "Jarvis starts this task again at effort {effort} with model {model}. {note}Continue "
+    "Jarvis starts this task again at effort {effort} with model {model}. {writes}{note}Continue "
     "the task and finish with the whole answer in the output form."
 )
 
@@ -49,7 +49,8 @@ class WorkerPool:
     question open stays running until `answer` sends the task its answer, and the task keeps
     its core until the round that finishes it. A new round numbers itself from the ledger's
     record, and a restored task keeps its round. `relaunch` starts a task again at a new effort
-    or model, resuming its session, and `get` reads a record from this run or an earlier one.
+    or model, resuming its session, and with new write folders; `get` reads a record from this
+    run or an earlier one.
     `run_idle_close` closes worker sessions that have gone idle. Each round's quotes are
     checked against the task's folder, and the note and misses are stored with the result. A
     result with `deliver == "on_ask"` is stored held; `release` marks it delivered. `running()`
@@ -284,8 +285,14 @@ class WorkerPool:
         effort: Effort | None = None,
         model: WorkerModel | None = None,
         note: str | None = None,
+        writes: list[str] | None = None,
     ) -> str:
-        """Starts the task again at a new effort or model and returns the line the caller reads."""
+        """Starts the task again at a new effort or model, resuming its session.
+
+        Returns the line the caller reads. `writes`, when given, replaces the task's write
+        folders; the session then reopens with the write tools for them, and the relaunch
+        message names them.
+        """
         self._inbox.pop(task_id, None)
         record = self._ledger.get(task_id)
         if record is None:
@@ -295,9 +302,13 @@ class WorkerPool:
             self._ledger[task_id] = record
         effort = record.effort if effort is None else effort
         model = record.model if model is None else model
+        writes = record.writes if writes is None else writes
+        granted = writes != record.writes
         label = model or "the worker role's model"
         if record.status == "queued":
-            stored = record.model_copy(update={"effort": effort, "model": model})
+            stored = record.model_copy(
+                update={"effort": effort, "model": model, "writes": writes}
+            )
             await self._tasks.upsert(stored)
             self._ledger[task_id] = stored
             return f"Task {task_id} will run at effort {effort} with {label}."
@@ -310,16 +321,22 @@ class WorkerPool:
             self._relaunching.discard(task_id)
         await self._worker.close(task_id)
         self._worker.forget(task_id)
-        stored = record.model_copy(update={"effort": effort, "model": model})
+        stored = record.model_copy(
+            update={"effort": effort, "model": model, "writes": writes}
+        )
         await self._tasks.upsert(stored)
         self._ledger[task_id] = stored
         prompt = RELAUNCH_PROMPT.format(
-            effort=effort, model=label, note=f"{note} " if note else ""
+            effort=effort,
+            model=label,
+            writes=f"You may now change files inside {', '.join(writes)}. " if granted else "",
+            note=f"{note} " if note else "",
         )
         self._active[task_id] = asyncio.create_task(self._execute(task_id, prompt))
+        extra = f" and may change files inside {', '.join(writes)}" if granted else ""
         return (
-            f"Task {task_id} starts again at effort {effort} with {label}; its result comes "
-            "back like a result."
+            f"Task {task_id} starts again at effort {effort} with {label}{extra}; its result "
+            "comes back like a result."
         )
 
     async def run_idle_close(self):

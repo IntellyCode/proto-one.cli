@@ -11,6 +11,8 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
+from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.workers.session_lost_error import SessionLostError
 from jarvis.workers.worker_options import WorkerOptions
 from jarvis.workers.worker_session import WorkerSession
 from tests.fakes import FakeClaudeGateway
@@ -43,6 +45,24 @@ async def run_tool(data: dict) -> None:
     """Does nothing for the tool call."""
 
 
+class ResumeFails(FakeClaudeGateway):
+    """A gateway whose resume raises the CLI's missing-session error."""
+
+    async def open(self, role, effort, job_id, **option_kwargs):
+        """Raises the missing-session error on resume."""
+        if "resume" in option_kwargs:
+            raise RuntimeError("No conversation found with session ID: s-1")
+        return await super().open(role, effort, job_id, **option_kwargs)
+
+
+class OpenFails(FakeClaudeGateway):
+    """A gateway whose every open raises the CLI's missing-session error."""
+
+    async def open(self, role, effort, job_id, **option_kwargs):
+        """Raises the missing-session error."""
+        raise RuntimeError("No conversation found with session ID: s-1")
+
+
 async def test_the_first_open_asks_for_the_session_id_and_persists():
     gateway = FakeClaudeGateway()
     gateway.script("worker", answer_reply())
@@ -54,17 +74,23 @@ async def test_the_first_open_asks_for_the_session_id_and_persists():
     assert "resume" not in opened
 
 
-async def test_a_reopen_resumes_the_session():
+async def test_every_reopen_resumes_with_persistence_on():
     gateway = FakeClaudeGateway()
+    gateway.script("worker", answer_reply())
     gateway.script("worker", answer_reply())
     gateway.script("worker", answer_reply())
     session = WorkerSession(gateway, OPTIONS, "s-9", noop)
     await session.open()
     await session.close()
     await session.open()
-    assert gateway.opens[1]["resume"] == "s-9"
-    assert "persist" not in gateway.opens[1]
-    assert "session_id" not in gateway.opens[1]
+    await session.close()
+    await session.open()
+    assert [opened["persist"] for opened in gateway.opens] == [True, True, True]
+    assert gateway.opens[0]["session_id"] == "s-9"
+    assert "resume" not in gateway.opens[0]
+    for opened in gateway.opens[1:]:
+        assert opened["resume"] == "s-9"
+        assert "session_id" not in opened
 
 
 async def test_each_tool_call_becomes_a_step():
@@ -293,3 +319,30 @@ async def test_the_cut_clears_at_each_round():
     async with asyncio.timeout(1.0):
         text, _, _ = await session.run("second", [])
     assert (text, session.cut) == ("two", False)
+
+
+async def test_a_failed_resume_raises_session_lost_with_its_cause():
+    session = WorkerSession(ResumeFails(), OPTIONS, "s-1", noop)
+    session.started = True
+    with pytest.raises(SessionLostError) as caught:
+        await session.run("x", [])
+    assert isinstance(caught.value.__cause__, RuntimeError)
+    assert str(caught.value.__cause__) == "No conversation found with session ID: s-1"
+    assert session.busy is False
+
+
+async def test_a_failed_first_open_raises_its_own_error():
+    session = WorkerSession(OpenFails(), OPTIONS, "s-1", noop)
+    with pytest.raises(RuntimeError, match="No conversation found"):
+        await session.run("x", [])
+    assert session.busy is False
+
+
+async def test_a_usage_pause_at_resume_stays_a_usage_pause():
+    gateway = FakeClaudeGateway()
+    gateway.available = False
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+    session.started = True
+    with pytest.raises(UsagePausedError):
+        await session.run("x", [])
+

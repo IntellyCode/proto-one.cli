@@ -9,9 +9,13 @@ from jarvis.app.appraisal_queue import AppraisalQueue
 from jarvis.config import JarvisConfig
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
+from jarvis.heartbeat.curiosity import Curiosity
+from jarvis.heartbeat.document_picker import DocumentPicker
+from jarvis.heartbeat.folder_walk import FolderWalk
 from jarvis.heartbeat.wiki_picker import WikiPicker
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.lessons import LessonsConsolidator
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.sleep import SleepAgent
@@ -34,8 +38,8 @@ class MaintenanceBuilder:
 
     `build` starts the background character seed and sets the `MaintenanceRunner` over the jobs
     of every tier: the end tier's sleep ingest, lessons capture and character appraisal, and the
-    light, long, daily and weekly passes. `heartbeat` returns the heartbeat with its wiki picker
-    and read tick. Both read the parts of every earlier builder.
+    light, long, daily and weekly passes. `heartbeat` returns the heartbeat with its curiosity,
+    its wiki and document pickers and its read tick. Both read the parts of every earlier builder.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -126,12 +130,11 @@ class MaintenanceBuilder:
         memory = parts.memory
         topics = WikiTopics(
             paths.wiki_dir,
-            paths.wiki_sections,
+            parts.wikis.current,
             parts.embedder,
             config.character.accumulation["cluster_cosine"],
         )
-        return Heartbeat(
-            AdmissionPolicy(config.heartbeat),
+        curiosity = Curiosity(
             WikiPicker(
                 parts.reader,
                 memory.heartbeats,
@@ -142,6 +145,25 @@ class MaintenanceBuilder:
                 config.character.interest["pick_share_by_lp"],
                 int(time.time()),
             ),
+            DocumentPicker(
+                paths.wiki_dir,
+                parts.wikis.current,
+                FolderWalk(config.heartbeat.walk_depth),
+                memory.heartbeats,
+                memory.turns,
+                parts.embedder,
+                config.heartbeat.document_days,
+                leave_out=[paths.config_dir.parent, paths.data_dir, paths.models_dir],
+                deny=parts.policy.deny(),
+            ),
+            IntentionStore(memory.database),
+            lambda: parts.reading.paused,
+            config.heartbeat.document_share,
+            int(time.time()),
+        )
+        return Heartbeat(
+            AdmissionPolicy(config.heartbeat),
+            curiosity,
             WikiReadTick(
                 parts.gateway,
                 config.heartbeat,

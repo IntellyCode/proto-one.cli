@@ -117,3 +117,23 @@ def test_the_prompts_name_the_owners_direct_words():
     texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
     assert "writes to you directly" in texts["worker"]
     assert "wrote to a worker" in texts["reflect"]
+
+
+def test_the_prompts_name_the_night_tools_and_the_parts():
+    texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
+    responder = texts["responder"]
+    for name in ("direct_curiosity", "pause_reading", "shut_down", "earlier"):
+        assert name in responder
+    assert "## What reaches you" in responder
+    assert "write access" in responder
+    assert "### The parts of Jarvis" in texts["PARADIGM"]
+    assert "write access" in texts["worker"]
+    assert "## The parts that feed the quick self" in texts["reflect"]
+    assert "[Index]" not in texts["reflect"]
+
+
+def test_the_prompts_say_remember_saves_at_once():
+    texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
+    for name in ("responder", "PARADIGM", "reflect"):
+        assert "is a memory at once" in texts[name]
+        assert "up to date while you talk" not in texts[name]

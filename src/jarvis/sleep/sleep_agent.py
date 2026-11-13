@@ -36,6 +36,10 @@ from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 
 RELATED = 8
+MEMORY_VERBS = {
+    "add": "added", "update": "updated", "archive": "archived", "annotate": "annotated",
+    "touch": "touched",
+}
 RELATED_KINDS: list[MemoryKind] = ["gist", "fact", "episode", "stance"]
 
 
@@ -243,7 +247,16 @@ class SleepAgent:
             counts["turn.speaker"] = len(fixes)
         cost = sum(cost for cost in costs if cost is not None)
         duration = time.time() - started
-        summary = ", ".join(f"{n} {key}" for key, n in counts.items())
+        parts = [
+            f"{verb} {n} memor{'y' if n == 1 else 'ies'}"
+            for op, verb in MEMORY_VERBS.items()
+            if (n := sum(total for key, total in counts.items() if key.endswith(f".{op}")))
+        ]
+        if fixes:
+            parts.append(f"corrected {len(fixes)} speaker label{'s' if len(fixes) > 1 else ''}")
+        summary = (
+            "Remembered the conversation: " + ", ".join(parts) + "."
+            if parts else "Found nothing new to remember.")
         return await self._commit(
             conversation_id, turns[0].t_start, ops, resolved, fixes, findings, counts, cost,
             duration, summary)

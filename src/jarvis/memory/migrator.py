@@ -8,7 +8,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -213,6 +213,22 @@ COPY_INTENTIONS = (
     "status, created_ts, done_ts, turn_id FROM intentions"
 )
 
+INTENTIONS_V11 = """CREATE TABLE intentions_v11 (
+  intention_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'say' CHECK (kind IN ('say','check','night','curiosity')),
+  text TEXT NOT NULL,
+  trigger TEXT NOT NULL CHECK (trigger IN ('clock','cue','both','night','curiosity')),
+  due_ts REAL, cue TEXT,
+  status TEXT NOT NULL CHECK (status IN ('open','done','dropped')),
+  created_ts REAL NOT NULL, done_ts REAL, turn_id TEXT, task_id TEXT
+)"""
+
+COPY_INTENTIONS_V11 = (
+    "INSERT INTO intentions_v11 (rowid, intention_id, kind, text, trigger, due_ts, cue, status, "
+    "created_ts, done_ts, turn_id, task_id) SELECT rowid, intention_id, kind, text, trigger, "
+    "due_ts, cue, status, created_ts, done_ts, turn_id, task_id FROM intentions"
+)
+
 BRIEFINGS_TABLE_V9 = """CREATE TABLE IF NOT EXISTS briefings (
   day TEXT PRIMARY KEY, text TEXT NOT NULL, created_ts REAL NOT NULL,
   offered_ts REAL, read_ts REAL
@@ -240,7 +256,7 @@ LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-9 database to schema version 10 on the db thread.
+    """Migrates a version-1 to version-10 database to schema version 11 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -262,9 +278,10 @@ class Migrator:
     `intentions` with the `night` kind and trigger and the `task_id`, every row and rowid kept,
     and gains the `briefings` and `waiting_findings` tables and the `waiting_findings_open`
     index; a version-1 to version-9 database gains the version-10 `model` column on
-    `worker_tasks`; every table keeps its row count, and `user_version` becomes 10. A fresh
-    database starts at version 10 with its owner unnamed. The backups directory is created with
-    mode 0o700 and each snapshot file with mode 0o600.
+    `worker_tasks`; a version-1 to version-10 database rebuilds `intentions` with the
+    `curiosity` kind and trigger, every row and rowid kept; every table keeps its row count, and
+    `user_version` becomes 11. A fresh database starts at version 11 with its owner unnamed. The
+    backups directory is created with mode 0o700 and each snapshot file with mode 0o600.
     """
 
     def __init__(
@@ -280,10 +297,10 @@ class Migrator:
         self._config_dir = config_dir
 
     def run(self) -> None:
-        """Migrates a version-1 to version-9 database to schema version 10.
+        """Migrates a version-1 to version-10 database to schema version 11.
 
         A fresh or current database stays as it is. The schema changes, including the worker's
-        model on `worker_tasks`, and `PRAGMA user_version = 10` commit in one transaction.
+        model on `worker_tasks`, and `PRAGMA user_version = 11` commit in one transaction.
 
         Raises:
             MigrationError: A row count of the snapshot or of the migrated database differs from
@@ -357,12 +374,16 @@ class Migrator:
             if version < 9:
                 for table, column in ADDED_COLUMNS_V9:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
-                _rebuild_intentions(connection)
+                _rebuild_intentions(connection, INTENTIONS_V9, COPY_INTENTIONS, "intentions_v9")
                 connection.execute(BRIEFINGS_TABLE_V9)
                 connection.execute(WAITING_FINDINGS_TABLE_V9)
                 connection.execute(WAITING_FINDINGS_INDEX_V9)
             if version < 10:
                 connection.execute("ALTER TABLE worker_tasks ADD COLUMN model TEXT")
+            if version < 11:
+                _rebuild_intentions(
+                    connection, INTENTIONS_V11, COPY_INTENTIONS_V11, "intentions_v11"
+                )
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})
@@ -450,15 +471,17 @@ def _rebuild_worker_tasks(connection: sqlite3.Connection) -> None:
         raise MigrationError(violations[0][0], 0, len(violations))
 
 
-def _rebuild_intentions(connection: sqlite3.Connection) -> None:
-    connection.execute(INTENTIONS_V9)
-    connection.execute(COPY_INTENTIONS)
+def _rebuild_intentions(
+    connection: sqlite3.Connection, create: str, copy: str, table: str
+) -> None:
+    connection.execute(create)
+    connection.execute(copy)
     source = _count(connection, "intentions")
-    copied = _count(connection, "intentions_v9")
+    copied = _count(connection, table)
     if copied != source:
         raise MigrationError("intentions", source, copied)
     connection.execute("DROP TABLE intentions")
-    connection.execute("ALTER TABLE intentions_v9 RENAME TO intentions")
+    connection.execute(f"ALTER TABLE {table} RENAME TO intentions")
     connection.execute(INTENTIONS_INDEX_V8)
     violations = connection.execute("PRAGMA foreign_key_check").fetchall()
     if violations:

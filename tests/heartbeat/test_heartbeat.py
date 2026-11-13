@@ -11,10 +11,12 @@ from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import ConversationEnded, ConversationStarted, HeartbeatTicked
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
+from jarvis.heartbeat.curiosity import Curiosity
 from jarvis.heartbeat.heartbeat import POLL_S, PROPOSAL_TTL_S
 from jarvis.heartbeat.wiki_picker import WikiPicker
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
 from jarvis.memory.heartbeat_log import HeartbeatLog
@@ -57,6 +59,14 @@ ENDED = ConversationEnded(ts=0.0, conversation_id="C-1", started_ts=0.0, ended_t
 KNIGHT = "Risk is measurable; uncertainty in the strong sense is not."
 
 
+class NoDocuments:
+    """`DocumentPicker` stand-in that offers no document."""
+
+    async def next_document(self, subject: str | None, exclude: set[str]) -> Path | None:
+        """Returns None for every subject."""
+        return None
+
+
 def build(
     config: HeartbeatConfig,
     wiki: Path,
@@ -80,7 +90,14 @@ def build(
 
     heartbeat = Heartbeat(
         AdmissionPolicy(config),
-        WikiPicker(reader, log, kv, memories, config.reread_after_h, no_interest, 0.7, 0),
+        Curiosity(
+            WikiPicker(reader, log, kv, memories, config.reread_after_h, no_interest, 0.7, 0),
+            NoDocuments(),
+            IntentionStore(database),
+            lambda: False,
+            0.0,
+            0,
+        ),
         WikiReadTick(
             gateway,
             config,
@@ -88,7 +105,7 @@ def build(
             prompts,
             concerns,
             wiki,
-            WikiTopics(wiki, SECTIONS, FakeEmbedder(), 0.8),
+            WikiTopics(wiki, lambda: SECTIONS, FakeEmbedder(), 0.8),
             policy_for(wiki.parent),
         ),
         log,
@@ -417,3 +434,18 @@ async def test_disabled_heartbeat_returns_at_once(
     parts = build(disabled, wiki, reader, prompts, database, log, kv, memories, personality, 0.3)
     await asyncio.wait_for(parts.heartbeat.run(), 1.0)
     assert parts.gateway.opens == []
+
+
+async def test_parallel_reads_run_in_one_tick(
+    heartbeat_config, wiki, reader, prompts, database, log, kv, memories, personality
+):
+    parallel = heartbeat_config.model_copy(update={"parallel": 2})
+    parts = build(parallel, wiki, reader, prompts, database, log, kv, memories, personality, 0.3)
+    parts.gateway.script("heartbeat", *tick())
+    parts.gateway.script("heartbeat", *tick())
+    ticks = parts.bus.subscribe(HeartbeatTicked)
+    await parts.heartbeat.step(time.time())
+    [first, second] = await rows(parts.database, "heartbeat_log")
+    assert first["page"] != second["page"]
+    events = [await asyncio.wait_for(anext(ticks.__aiter__()), 1.0) for _ in range(2)]
+    assert len({event.record.tick_id for event in events}) == 2

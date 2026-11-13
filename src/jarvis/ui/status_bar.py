@@ -31,8 +31,8 @@ class StatusBar(Static):
     the reply runs without audio, `speaking` while audio plays, `typing` while a reply is
     written, `idle` otherwise and `closing` during shutdown. `working` follows the state while a
     worker task is queued or running. The right side carries the muted indicator, drawn in the
-    faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD` flag and the
-    `TROUBLE` flag. The
+    faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD` and
+    `READING PAUSED` flags and the `TROUBLE` flag. The
     glyph of `thinking` and `closing` spins. `show` redraws the bar from the `BrainState` it was
     built with and changes the widget only when the text changed.
     """
@@ -73,6 +73,8 @@ class StatusBar(Static):
             right.append("MUTED", style=f"bold {INK_DIM}")
         if state.off_record:
             right.append("   " * bool(right) + "OFF RECORD", style=f"bold {WARM}")
+        if state.reading_paused:
+            right.append("   " * bool(right) + "READING PAUSED", style=f"bold {INK_DIM}")
         if state.connection_trouble:
             right.append("   " * bool(right) + "TROUBLE", style=f"bold {WARM}")
         text.append(" " * max(2, self.content_size.width - len(text) - len(right)))

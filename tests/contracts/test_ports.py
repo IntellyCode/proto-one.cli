@@ -38,6 +38,7 @@ def test_task_port_has_get_release_and_relaunch():
         "effort",
         "model",
         "note",
+        "writes",
     ]
 
 

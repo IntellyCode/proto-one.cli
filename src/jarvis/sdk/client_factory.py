@@ -24,7 +24,9 @@ class ClientFactory:
     the env, a file-form system prompt, the model alias of the role from `ClaudeConfig.roles` or
     the `model` given, a 16 MiB `max_buffer_size`, and the flag `--no-session-persistence`.
     `persist=True` leaves the session on disk under its `session_id`; `resume` reopens the session
-    stored under that id.
+    stored under that id. A session without `persist` also carries
+    `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`; a persisted session writes its transcript, which `resume`
+    reads.
 
     With `ClaudeConfig.permissions == "auto"`, the `worker` role opens at `permission_mode="auto"`.
     A writing worker (`writes=True`) adds the four mutating built-ins to `tools` and clears
@@ -135,8 +137,9 @@ class ClientFactory:
         env = {
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
-            "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
         }
+        if not persist:
+            env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
         if role in LIVE_ROLES:
             timeout_ms = str(round(self._config.request_timeout_s * 1000))
             env["API_TIMEOUT_MS"] = timeout_ms

@@ -36,8 +36,9 @@ class BrainState(BaseModel):
     the waiting and loading phases, `playing` is whether audio reaches the device or a reply is
     written, `typing` whether that reply is written, and
     `speech_active` whether the voice activity detector sees speech. `off_record` is set while
-    the conversation stays off the record. `trace_claim` and `trace` hold the last trace shown on
-    the work page: the claim and its source lines.
+    the conversation stays off the record. `reading_paused` is set while the heartbeat's own
+    reading rests. `trace_claim` and `trace` hold the last trace shown on
+    the work page: the claim and its source lines, shown at `trace_ts`.
     """
 
     turn_state: TurnState = "idle"
@@ -75,5 +76,7 @@ class BrainState(BaseModel):
     typing: bool = False
     speech_active: bool = False
     off_record: bool = False
+    reading_paused: bool = False
     trace_claim: str | None = None
     trace: list[str] = []
+    trace_ts: float = 0.0

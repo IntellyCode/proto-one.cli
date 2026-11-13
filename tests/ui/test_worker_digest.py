@@ -1,5 +1,7 @@
+import pytest
+
 from jarvis.contracts import WorkerStream
-from jarvis.ui.worker_digest import DIGEST_CHARS, WorkerDigest
+from jarvis.ui.worker_digest import WorkerDigest
 from tests.contracts.samples import TS
 
 
@@ -11,19 +13,26 @@ def test_the_digest_is_empty_before_any_entry():
     assert WorkerDigest().text() == ""
 
 
-def test_the_digest_holds_the_latest_text_and_the_steps_since():
+def test_the_digest_holds_the_latest_text_and_the_steps_since_in_plain_words():
     digest = WorkerDigest()
     for item in [
         entry("prompt", "brief", 1),
         entry("text", "I read the grant notes first.", 2),
         entry("call", "Read /notes/grant.md", 3),
         entry("result", "Read: 1\tx", 4),
-        entry("call", "Grep budget in /notes", 5),
+        entry("call", "WebSearch grant deadlines", 5),
     ]:
         digest.add(item)
     assert digest.text() == (
-        "I read the grant notes first. · Read /notes/grant.md → Grep budget in /notes"
+        "I read the grant notes first. Now reading grant.md, then searching the web for "
+        "grant deadlines."
     )
+
+
+def test_steps_alone_make_a_capitalised_sentence():
+    digest = WorkerDigest()
+    digest.add(entry("call", "Read /notes/grant.md", 1))
+    assert digest.text() == "Reading grant.md."
 
 
 def test_a_new_text_clears_the_steps():
@@ -39,30 +48,33 @@ def test_a_new_text_clears_the_steps():
 
 def test_only_the_latest_three_steps_show():
     digest = WorkerDigest()
-    for seq in range(1, 6):
-        digest.add(entry("call", f"c{seq}", seq))
-    assert digest.text() == "c3 → c4 → c5"
+    for seq, name in enumerate(["a.md", "b.md", "c.md", "d.md", "e.md"], 1):
+        digest.add(entry("call", f"Read /x/{name}", seq))
+    assert digest.text() == "Reading c.md, then reading d.md, then reading e.md."
 
 
-def test_a_long_text_shows_its_end_from_a_word_start():
+@pytest.mark.parametrize(
+    ("step", "phrase"),
+    [
+        ("Bash git status --short", "Running a command."),
+        ("Grep budget in /notes", "Searching for budget."),
+        ("Grep foo\\|bar in .", "Searching the files."),
+        ("Glob **/*.md", "Listing files."),
+        ("WebFetch https://example.org/a/b?q=1", "Opening example.org."),
+        ("Edit /a/b/plan.md", "Editing plan.md."),
+        ('mcp__wiki__find_page {"query": "x"}', "Using find page."),
+    ],
+)
+def test_every_tool_step_becomes_a_plain_phrase_without_paths_or_json(step: str, phrase: str):
     digest = WorkerDigest()
-    digest.add(entry("text", " ".join(f"word{i}" for i in range(400)), 1))
-    text = digest.text()
-    assert text.startswith("…word")
-    assert text.endswith("word399")
-    assert len(text) <= DIGEST_CHARS + 1
+    digest.add(entry("call", step, 1))
+    assert digest.text() == phrase
 
 
-def test_a_long_text_without_spaces_shows_its_last_characters():
-    digest = WorkerDigest()
-    digest.add(entry("text", "x" * 1000, 1))
-    assert digest.text() == "…" + "x" * 280
-
-
-def test_a_waiting_question_is_the_paragraph_until_the_next_prompt():
+def test_a_waiting_question_is_the_sentence_until_the_next_prompt():
     digest = WorkerDigest()
     digest.add(entry("question", "Which year?", 1))
-    assert digest.text() == "Waits on an answer: Which year?"
+    assert digest.text() == "Waiting for an answer: Which year?"
     digest.add(entry("prompt", "[Jarvis] The answer to your question: 2024", 2))
-    digest.add(entry("call", "Read /a", 3))
-    assert digest.text() == "Read /a"
+    digest.add(entry("call", "Read /a/b.md", 3))
+    assert digest.text() == "Reading b.md."

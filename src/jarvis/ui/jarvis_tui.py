@@ -13,7 +13,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.events import Key
-from textual.widgets import Button, ContentSwitcher, Input, OptionList, Static, Tab, Tabs
+from textual.widgets import Button, ContentSwitcher, Input, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -28,6 +28,7 @@ from jarvis.contracts import (
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
+    ReadingPaused,
     SdkRunRecorded,
     SpeakerLabelled,
     SpeechStarted,
@@ -50,7 +51,6 @@ from jarvis.ui.die_plate import DiePlate
 from jarvis.ui.line_ui import PROMPT
 from jarvis.ui.live_text import ROWS, LiveText
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
-from jarvis.ui.plate_view import PlateView
 from jarvis.ui.status_bar import MARGIN, StatusBar
 from jarvis.ui.status_line import PENDING, loading
 from jarvis.ui.terminal_driver import TerminalDriver
@@ -89,6 +89,7 @@ EVENTS = (
     ListeningChanged,
     MaintenanceFinished,
     OffRecordChanged,
+    ReadingPaused,
     SdkRunRecorded,
     ProposalResolved,
     ConversationStarted,
@@ -138,7 +139,9 @@ class JarvisTui(App[None]):
     Keys: Esc moves focus between the input line and the current view; ← and → change view
     while the input line is focused and empty; Ctrl-T, Ctrl-B and Ctrl-W open the transcript,
     the brain and the work view. A printable key pressed in a view goes to the input line, and
-    opening a block returns focus there. On the work page the worker list takes the arrows;
+    opening a block returns focus there. On the work page the worker list takes the arrows,
+    Right expands the selected row and Left folds it, and a click on a row's status
+    column expands or folds it;
     Enter, a click or a double-click on a row opens the live worker view, where the input line
     sends to that worker, Esc or Back returns to the work page, and the arrows move the input
     cursor.
@@ -182,7 +185,6 @@ class JarvisTui(App[None]):
     Input:focus {{ border: none; }}
     #keys {{ height: auto; max-height: 2; color: {INK_FAINT}; padding: 0 {MARGIN};
         margin-bottom: 1; }}
-    #workers {{ height: auto; max-height: 60%; background: {BG}; }}
     """
     BINDINGS = [
         Binding("ctrl+t", "view('transcript')", show=False, priority=True),
@@ -253,9 +255,7 @@ class JarvisTui(App[None]):
             with Vertical(id="transcript"):
                 yield self.transcript
                 yield self.live
-            with Vertical(id="work"):
-                yield WorkerPicker(id="workers")
-                yield WorkView(id="work-page")
+            yield WorkView(id="work")
             yield self.worker
         yield Input(placeholder=PLACEHOLDER, disabled=loading(self.state.systems), id="input")
         yield Static(KEYS if self._mute is None else KEYS + MUTE_KEY, id="keys")
@@ -315,7 +315,8 @@ class JarvisTui(App[None]):
         await self.animator.wait_until_complete()
 
     def show_view(self, name: str) -> None:
-        """Opens the view `name`."""
+        """Opens the view `name`; the worker view closes."""
+        self.worker.task_id = None
         self.query_one(ContentSwitcher).current = name
         self.query_one(Tabs).active = f"tab-{name}"
         self.plate.wake()
@@ -334,7 +335,6 @@ class JarvisTui(App[None]):
 
     def close_worker(self) -> None:
         """Returns from the worker view to the work page with the worker list focused."""
-        self.worker.task_id = None
         self.show_view("work")
         self.query_one(WorkerPicker).focus()
 
@@ -384,7 +384,8 @@ class JarvisTui(App[None]):
     def on_tabs_tab_activated(self, event: Tabs.TabActivated) -> None:
         """Opens the view of a clicked tab."""
         name = event.tab.id.removeprefix("tab-")
-        if self.query_one(ContentSwitcher).current != name:
+        current = self.query_one(ContentSwitcher).current
+        if current != name and (current, name) != ("worker", "work"):
             self.show_view(name)
 
     def on_die_plate_opened(self, event: DiePlate.Opened) -> None:
@@ -406,10 +407,10 @@ class JarvisTui(App[None]):
         for captions in self.query(DieCaptions):
             captions.redraw()
 
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        """Opens the worker view of the selected row."""
-        if event.option.id is not None and self.worker.task_id != event.option.id:
-            self.open_worker(event.option.id)
+    def on_worker_picker_opened(self, event: WorkerPicker.Opened) -> None:
+        """Opens the worker view of the opened row."""
+        if self.worker.task_id != event.task_id:
+            self.open_worker(event.task_id)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Returns from the worker view when Back is pressed."""
@@ -509,11 +510,8 @@ class JarvisTui(App[None]):
         current = self.query_one(ContentSwitcher).current
         if current == "worker":
             self.worker.head(self.state.workers.get(self.worker.task_id))
-        elif current not in ("brain", "transcript", None):
-            page = "#work-page" if current == "work" else f"#{current}"
-            self.query_one(page, PlateView).show(self.state)
-            if current == "work":
-                self.query_one(WorkerPicker).show(self.state.workers, self._digests)
+        elif current == "work":
+            self.query_one(WorkView).show(self.state, self._digests)
 
     def _marked(self, record: TurnRecord) -> Text:
         marked = Text(style=INK)

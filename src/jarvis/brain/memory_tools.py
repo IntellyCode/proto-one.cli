@@ -58,7 +58,14 @@ OFF_RECORD_SCHEMA = {
         "on": {
             "type": "boolean",
             "description": "True to go off the record, false to go back on.",
-        }
+        },
+        "earlier": {
+            "type": "boolean",
+            "description": (
+                "True to take the person's turn before this one and your reply to it off the "
+                "record too, when they ask you to forget what they just said."
+            ),
+        },
     },
     "required": ["on"],
 }
@@ -158,7 +165,9 @@ class MemoryTools:
                 "off_record",
                 "Takes the conversation off the record when the owner asks, and back on when the "
                 "owner asks; the record resumes by itself when the conversation ends. Off the "
-                "record, the turns stay out of your memory, lessons and character.",
+                "record, the turns stay out of your memory, lessons and character. With "
+                "`earlier`, the person's turn before this one and your reply to it go off the "
+                "record too.",
                 OFF_RECORD_SCHEMA,
             )(self._off_record),
             tool(
@@ -237,11 +246,25 @@ class MemoryTools:
             return _text("Already off the record." if on else "Already on the record.")
         if on:
             await self._turns.set_off_record(turn_id)
+            if args.get("earlier"):
+                await self._earlier_off_record(turn_id)
+                return _text(
+                    "Off the record, with the turn before this one, until the owner asks to go "
+                    "back on or this conversation ends."
+                )
         return _text(
             "Off the record until the owner asks to go back on or this conversation ends."
             if on
             else "Back on the record."
         )
+
+    async def _earlier_off_record(self, turn_id: str | None) -> None:
+        turn = None if turn_id is None else await self._turns.get(turn_id)
+        if turn is None:
+            return
+        for record in await self._turns.recent(2, before_ts=turn.t_start):
+            if record.conversation_id == turn.conversation_id:
+                await self._turns.set_off_record(record.turn_id)
 
     async def _trace(self, args: dict[str, Any]) -> dict[str, Any]:
         turn = await self._turn()

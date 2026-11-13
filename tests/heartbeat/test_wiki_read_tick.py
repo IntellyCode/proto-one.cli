@@ -36,7 +36,7 @@ def build(
     wiki: Path,
     concern_list=concerns,
 ) -> WikiReadTick:
-    topics = WikiTopics(wiki, SECTIONS, FakeEmbedder(), 0.8)
+    topics = WikiTopics(wiki, lambda: SECTIONS, FakeEmbedder(), 0.8)
     policy = policy_for(wiki.parent)
     return WikiReadTick(gateway, config, reader, prompts, concern_list, wiki, topics, policy)
 

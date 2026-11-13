@@ -1,6 +1,7 @@
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import PlaybackCut, SpeechOutputPort, SpokenClause
@@ -14,6 +15,10 @@ TTS = TtsConfig(
     output_device=None,
     blocksize=480,
     frames_after_eos=2,
+    qwen_model=Path("models/qwen"),
+    qwen_reference=Path("reference.wav"),
+    qwen_reference_text="Reference words.",
+    qwen_streaming_interval_s=0.32,
 )
 
 

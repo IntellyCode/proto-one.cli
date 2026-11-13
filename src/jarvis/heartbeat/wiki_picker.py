@@ -20,9 +20,9 @@ class WikiPicker:
     as paths relative to the wiki root, last read
     more than `reread_after_h` hours ago, in three groups: never-read pages in path order; pages
     whose SHA-256 differs from the digest `remember()` stored after their last completed tick,
-    least recently read first; and pages whose gist review is due, earliest due first. A seeded
-    draw below `interest_share` first offers the candidates to `interest_page`; its page is the
-    pick, and when it returns None the first candidate is.
+    least recently read first; and pages whose gist review is due, earliest due first. Pages in
+    `exclude` are passed over. A seeded draw below `interest_share` first offers the candidates
+    to `interest_page`; its page is the pick, and when it returns None the first candidate is.
     """
 
     def __init__(
@@ -46,8 +46,11 @@ class WikiPicker:
         self._random = random.Random(seed)
         self._digests: dict[Path, str] = {}
 
-    async def next_page(self) -> Path | None:
+    async def next_page(self, exclude: frozenset[str] = frozenset()) -> Path | None:
         """Returns the next page to read, relative to the wiki root.
+
+        Args:
+            exclude: Pages to pass over, by their path relative to the wiki root.
 
         Returns:
             The page, or None when no page is unread, changed or due for review.
@@ -71,7 +74,9 @@ class WikiPicker:
             for gist in await self._memories.gists_due(now)
             if gist.attrs["page"] in digests and gist.attrs["page"] not in changed
         ]
-        candidates = list(dict.fromkeys([*unread, *changed, *due]))
+        candidates = [
+            page for page in dict.fromkeys([*unread, *changed, *due]) if page not in exclude
+        ]
         if not candidates:
             return None
         pick = None

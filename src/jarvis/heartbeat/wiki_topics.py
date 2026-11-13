@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 import numpy as np
@@ -27,15 +28,15 @@ class WikiTopics:
     cosine over the name and definition of each entry in `<wiki>/wiki/categories.md`. A wiki
     without that file clusters its concept and source pages at cosine `cosine`, naming each cluster
     by the title of its first page. A prediction whose source is a page takes the page's topic; one
-    whose source lies outside the wiki takes the category nearest its own topic, over the union of
+    whose source lies outside every wiki takes the category nearest its own topic, over the union of
     every wiki's categories.
     """
 
     def __init__(
-        self, wiki_dir: Path, sections: list[str], embedder: Embedder, cosine: float
+        self, wiki_dir: Path, wikis: Callable[[], list[str]], embedder: Embedder, cosine: float
     ) -> None:
         self._wiki_dir = wiki_dir
-        self._sections = sections
+        self._wikis = wikis
         self._embedder = embedder
         self._cosine = cosine
         self._categories: dict[str, list[tuple[str, str]]] = {}
@@ -51,7 +52,7 @@ class WikiTopics:
             path: The page path relative to the wiki root.
 
         Returns:
-            The topic, or None when `path` lies outside every wiki section.
+            The topic, or None when `path` lies outside every wiki.
         """
         known = self._topics.get(path)
         if known is not None:
@@ -94,7 +95,7 @@ class WikiTopics:
         declared = _declared(facts.front)
         if declared is not None:
             return declared
-        section = PurePosixPath(path).parts[0]
+        section = self._wiki_of(path)
         rows = self._section_categories(section)
         if rows:
             return await self._nearest(_text(facts), rows)
@@ -155,10 +156,15 @@ class WikiTopics:
                 pages.append(relative)
         return pages
 
+    def _wiki_of(self, path: str) -> str | None:
+        matches = [wiki for wiki in self._wikis() if wiki == "" or path.startswith(wiki + "/")]
+        if not matches:
+            return None
+        return max(matches, key=len)
+
     def _facts(self, path: str) -> WikiFacts | None:
-        parts = PurePosixPath(path).parts
-        section = parts[0] if parts else ""
-        if section not in self._sections:
+        section = self._wiki_of(path)
+        if section is None:
             return None
         real = Path(os.path.realpath(self._wiki_dir / path))
         root = Path(os.path.realpath(self._wiki_dir / section))
@@ -183,8 +189,8 @@ class WikiTopics:
 
     def _all_categories(self) -> list[tuple[str, str]]:
         rows: dict[str, str] = {}
-        for section in self._sections:
-            for name, body in self._section_categories(section):
+        for wiki in self._wikis():
+            for name, body in self._section_categories(wiki):
                 rows.setdefault(name, body)
         return list(rows.items())
 

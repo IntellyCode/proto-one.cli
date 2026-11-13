@@ -7,6 +7,7 @@ from jarvis.contracts import (
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
+    ReadingPaused,
     SdkRunRecorded,
     TraceShown,
     TurnRecorded,
@@ -109,6 +110,14 @@ def test_off_record_changed_sets_the_state():
     assert state.off_record is False
 
 
+def test_reading_paused_sets_the_reading_state():
+    state = BrainState()
+    REDUCER.apply(state, ReadingPaused(ts=TS, paused=True), 1.0)
+    assert state.reading_paused is True
+    REDUCER.apply(state, ReadingPaused(ts=TS, paused=False), 2.0)
+    assert state.reading_paused is False
+
+
 def test_trace_shown_sets_the_trace():
     state = BrainState()
     REDUCER.apply(
@@ -122,6 +131,7 @@ def test_trace_shown_sets_the_trace():
     )
     assert state.trace_claim == "Alex prefers the morning train"
     assert state.trace == ["fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"]
+    assert state.trace_ts == TS
 
 
 def test_background_events_fill_their_functions():

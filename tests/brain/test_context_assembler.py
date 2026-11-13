@@ -530,8 +530,7 @@ async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
         "## My body\nI think here, on this computer, at medium effort.",
         f"## Where I live\nMy folder is {config.paths.wiki_dir}. I read anything in it myself, "
         "and my background tasks write in it where I am asked to. It holds two research wikis on "
-        "economic ambiguity and political risk. The parts I read on my own are AmbiguityWiki, "
-        "PoliticalRiskWiki.",
+        "economic ambiguity and political risk.",
         f"[Core]: {principle}: Stop when the content is done.\n"
         f"[Core]: {fact} | fact | Denis works on ambiguity.\n\n",
         "[Index]: premium | 1 stance\n\n",

@@ -116,6 +116,8 @@ def _when(intention: Intention, time: TimeSense) -> str:
             return f"when {intention.cue}"
         case "night":
             return "tonight"
+        case "curiosity":
+            return "while I read on my own"
         case _:
             return f"at {time.local(intention.due_ts):%H:%M on %a} or when {intention.cue}"
 

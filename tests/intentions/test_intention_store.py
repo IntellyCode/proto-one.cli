@@ -53,6 +53,29 @@ async def test_night_returns_only_open_night_questions(database: Database):
     assert await store.night() == [first, second]
 
 
+async def test_curiosity_lists_open_curiosity_intentions_newest_first(database: Database):
+    store = IntentionStore(database)
+    older = intention(
+        "I-1", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_000.0
+    )
+    newer = intention(
+        "I-2", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_001.0
+    )
+    say = intention("I-3", due_ts=1_002.0)
+    dropped = intention(
+        "I-4",
+        kind="curiosity",
+        trigger="curiosity",
+        due_ts=None,
+        cue=None,
+        status="dropped",
+        created_ts=1_003.0,
+    )
+    for record in (older, say, dropped, newer):
+        await store.add(record)
+    assert await store.curiosity() == [newer, older]
+
+
 async def test_attach_task_closes_the_question_with_its_task(database: Database):
     store = IntentionStore(database)
     question = intention(

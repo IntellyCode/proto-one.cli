@@ -537,7 +537,7 @@ suffix (`_ms`, `_s`).
 | `name_hit.py` | `NameHit` | `token: str`, `start_ts`, `end_ts`, `sentence_start_ts`, `keep_start_ts`, `confidence: float` (lowest token confidence of the match) |
 | `turn_view.py` | `TurnView` | `state: TurnState`, `p_end: float \| None`, `hold_reason: HoldReason \| None`, `held_since_ts: float \| None` |
 | `gist_draft.py` | `GistDraft` | `text: str` (60 to 170 words, two paragraphs), `cues: list[str]` (3 to 8), `relation: Literal["defines", "extends", "applies", "challenges"] \| None`, `concept_slugs: list[str]` |
-| `wiki_page.py` | `WikiPage` | `path: str` (relative to the wiki root), `section: str`, `level: Literal["concept", "source", "other"]`, `title: str`, `authors: list[str]`, `year: int \| None`, `tags: list[str]`, `links: list[str]`, `sha256: str`, `text: str` (body without front matter) |
+| `wiki_page.py` | `WikiPage` | `path: str` (relative to the root folder), `section: str` (the wiki folder the file lies in, or `""` outside every wiki), `level: Literal["concept", "source", "other"]`, `title: str`, `authors: list[str]`, `year: int \| None`, `tags: list[str]`, `links: list[str]`, `sha256: str`, `text: str` (body without front matter) |
 | `lexicon_term.py` | `LexiconTerm` | `term_id`, `person_id: str = "owner"`, `term: str` (canonical spelling), `kind: Literal["name", "term", "phrase"]`, `source: Literal["seed", "wiki", "owner_typed", "correction", "cited"]`, `state: LexiconState`, `hits: int`, `created_ts`, `last_seen_ts` |
 | `lexicon_alias.py` | `LexiconAlias` | `alias_id`, `term_id`, `person_id: str = "owner"`, `alias: str`, `state: AliasState`, `confidence: float`, `evidence: list[dict]` (each `{turn_id, conversation_id, raw_span, signal, confidence}`), `n_conversations: int`, `hits: int`, `undone: int`, `created_ts`, `accepted_ts`, `retired_ts`, `retired_reason: str \| None` |
 | `appraisal_draft.py` | `AppraisalDraft` | the Claude-written fields of an `appraisals` row (personality_v2.md R3): `source_ref`, `episode`, `quote`, `novelty`, `prediction_id`, `prediction_outcome`, `concern_ids`, `conduciveness`, `agency`, `coping`, `norm_fit`, `norm_commit_id`, `feeling: Feeling`, `salience: int` (1..3), `elegance: int \| None` (-2..2), `elegance_reason`, `humour_type: HumourType \| None`, `bearing: list[dict]` (`{family, trait_id, direction, sign}`), `reason` |
@@ -713,13 +713,13 @@ the YAML defaults):
 
 | Section model | Key fields (defaults) |
 |---|---|
-| `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"`, `wiki_sections=["AmbiguityWiki", "PoliticalRiskWiki"]`, `folder_description="two research wikis on economic ambiguity and political risk"` (the "Where I live" section, 3.8.6) |
+| `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"`, `folder_description="two research wikis on economic ambiguity and political risk"` (the "Where I live" section, 3.8.6) |
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `guest_retention_days=30`, `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"`, `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
-| `TtsConfig` | `engine="pocket"`, `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause) |
+| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), and the Qwen keys `qwen_model` (the model folder), `qwen_reference` (the clip whose voice is cloned), `qwen_reference_text` (its words) and `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
 | `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
@@ -731,7 +731,7 @@ the YAML defaults):
 | `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50` |
 | `CharacterConfig` | `constitution_sections=["What I am", "Commitments", "Voice", "Boundaries", "How I grow"]`, `seed_section="Temperament"`, `seed_strength=0.8`, and the `character:` block of `research/notes/personality_v2.md` R6: `enabled`, `appraisal` (per-conversation cap, expiry 120 days, source weights, `denis_share_max` per taste family), `accumulation` (half-life 30 days, cluster cosine 0.80), `thresholds` per family (pressure, appraisals, sessions, span days), `humour_lands`, `interest`, `rate_limits` (2 revisions and 1 new trait per week, cooldowns 14 and 42 days, strength step 0.2, 24 active), `decay_half_life_days`, `stages`, `prompt` (300 session tokens and 8 items with family quotas, 80 turn tokens and 2 items at cosine 0.70, a 3-item refresh every 8 turns); plus `weekly_at="Sun 05:00"`, `probe_gates` from R12, and the session caps `appraise_budget_usd=0.50`, `duel_budget_usd=0.50`, `weekly_budget_usd=2.00`, `verify_budget_usd=0.50`, `probe_answer_budget_usd=0.50`, `probe_judge_budget_usd=1.00`, `portrait_budget_usd=1.00` |
 | `LessonsConfig` | `explicit_promote_days=7`, `capture_budget_usd=0.50`, `nightly_budget_usd=0.50`, `weekly_budget_usd=1.00`, `inferred_window_days=60`, `inferred_min_support=3`, `inferred_min_sessions=2`, `inferred_min_span_days=3`, `cluster_cosine=0.80`, `cluster_window_days=30`, `error_class_window_days=60`, `merge_cosine=0.85`, `violation_window_days=14`, `violation_weight=3.0` |
-| `HeartbeatConfig` | `enabled=True`, `quiet_start="22:00"`, `quiet_end="06:00"`, `present_interval_min=20`, `absent_interval_min=60`, `after_conversation_min=5`, `proactive_cooldown_min=90`, `importance_to_speak=7`, `max_budget_usd=1.00`, `reread_after_h=72`, `presence_window_min=60` |
+| `HeartbeatConfig` | `enabled=True`, `quiet_start="22:00"`, `quiet_end="06:00"`, `present_interval_min=20`, `absent_interval_min=60`, `after_conversation_min=5`, `proactive_cooldown_min=90`, `importance_to_speak=7`, `max_budget_usd=1.00`, `reread_after_h=72`, `presence_window_min=60`, `parallel=1` (reads per tick), `walk_depth=6` (folder levels below the root that the walk visits), `document_days=14` (a document changed inside this window counts as recent), `document_share=0.5` (share of undirected reads offered to documents first) |
 | `BudgetConfig` | `daily_usd: dict[Role, float]` = heartbeat 80, sleep_agent 50, sleep_light 40, lessons 5, verifier 10, personality 20, probe 2, worker 100, escalation 20; the responder is metered without a cap |
 | `UsageConfig` | `pause_line_until="You've hit the Claude usage limit, {owner}. I'll start again after {when}."`, `pause_line_unknown="Claude usage is spent, {owner}. I'll keep checking and start again when it returns."`, `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_grace_s=60.0`, `probe_timeout_s=120.0`, `probe_budget_usd=0.01` |
 | `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `fps=15` (1 to 15), `color_system="auto"` (`auto`, `truecolor` or `256`) |
@@ -879,6 +879,11 @@ class PocketTtsEngine:                 # pocket_tts_engine.py; runs on the tts t
     def load(self) -> None: ...
     def synthesize(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]: ...  # 24 kHz float32 chunks
 
+class QwenTtsEngine:                   # qwen_tts_engine.py; runs on the tts thread, tts.engine "qwen"
+    def __init__(self, config: TtsConfig): ...
+    def load(self) -> None: ...        # the model, the reference clip prepared once, one warm-up pass
+    def synthesize(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]: ...  # 24 kHz float32 chunks
+
 class AudioPlayer:                     # audio_player.py; sounddevice.OutputStream 24 kHz, blocksize 480
     def __init__(self, device: str | int | None, blocksize: int,
                  stream_factory: Callable[..., Any] = sounddevice.OutputStream): ...
@@ -900,9 +905,17 @@ class SpeechOutput:                    # speech_output.py; implements SpeechOutp
     async def close(self) -> None: ...
 ```
 
+`ENGINES` maps `pocket` and `qwen` to the two engine constructors, and `SYSTEMS` maps them to the
+startup system names `pocket_tts` and `qwen_tts`; `SpeechOutput` builds the engine `tts.engine`
+names, and the app registers `SYSTEMS[config.tts.engine]` as a startup step.
+
 `say()` consumes `SpokenClause`s, sends each clause to the tts thread on its lane, and returns when
 the last clause has played or `stop()` cut it. `first_audio_ts` is the time the first non-silent
-block reached the callback. Pocket TTS has no speed parameter; the pace lever is
+block reached the callback. `QwenTtsEngine.load` loads `tts.qwen_model`, prepares the clip
+`tts.qwen_reference` once (mono, at the model's rate) and speaks one warm-up text, so the
+reference's encode and the first call's compile run at start; `synthesize` streams one chunk per
+`tts.qwen_streaming_interval_s` seconds of audio and ends at the next chunk once `stop` is set.
+Pocket TTS has no speed parameter; the pace lever is
 `frames_after_eos`, the trailing silence after each clause (2 frames, 160 ms), and the speaking
 rate of the voice (`stuart_bell`, 2.23 words/s measured).
 
@@ -1386,8 +1399,8 @@ class TaskTools:                       # task_tools.py; the task tools both selv
                  clock: Callable[[], float] = time.time): ...
     def tools(self) -> list[SdkMcpTool[Any]]: ...
     # start_task, task_result, message_task, cancel_task and relaunch_task, and answer_task
-    # for quick; a request with `writes`, and a message or relaunch to a task that writes,
-    # need the owner's turn (D-173)
+    # for quick; a request with `writes`, a relaunch that widens `writes`, and a message or
+    # relaunch to a task that writes, need the owner's turn (D-173, D-243)
 
 class JarvisTools:                     # jarvis_tools.py; create_sdk_mcp_server("jarvis", ...)
     def __init__(self, tasks: TaskPort, context: ContextAssembler,
@@ -1502,11 +1515,13 @@ class Brain:                           # brain.py; composes the above
 `<data_dir>/run/responder` with `responder.md` under the common and mind parts of `PARADIGM.md`.
 
 System 1's memory tools. `MemoryTools` is served through `JarvisTools`'s `extra` hook, beside the
-tools of `places`, `intentions`, `night` and `findings`, and `tools` returns a fresh list per
+tools of `places`, `intentions`, `night`, `findings`, `CuriosityTools`' `direct_curiosity` and
+`pause_reading`, and `SelfTools`' `reload` and `shut_down`; `tools` returns a fresh list per
 consumer. `recall_about(person)` returns what memory holds about a person, one `<kind> <id>: <text>`
 line each, through `Retriever.about` and the privacy gate. `forget`, `restore_memory`,
 `correct_memory`, `unpin` and `off_record` check `OwnerTurn.holds` on the asking turn and return
-their result lines; `off_record` marks the asking turn off the record as it switches the span;
+their result lines; `off_record` marks the asking turn off the record as it switches the span, and
+with `earlier` it marks the person's turn before that one and Jarvis's reply to it too (D-244);
 `trace(claim)` asks `Provenance` for the sources of a belief, publishes
 `TraceShown` and returns the lines. `DayLines.lines` builds the first turn's `[Last time]`,
 `[Today]` and `[Briefing ready]` lines from the conversations, the episodes, the open intentions,
@@ -1692,8 +1707,8 @@ here, on this computer" at the responder's effort, hearing through Parakeet and 
 Pocket TTS voice `stuart_bell` on this computer, memories found by meaning with
 nomic-embed-text-v1.5, reading files itself while background tasks write and edit, and the
 camera's state. "## Where I live": "My folder is <paths.wiki_dir>. I read anything in it myself,
-and my background tasks write in it where I am asked to", then the folder description when set and
-the sections read on their own when set. Workers receive "## Where I live" too.
+and my background tasks write in it where I am asked to", then the folder description when set.
+Workers receive "## Where I live" too.
 
 `HearingNotes` keeps the latest `FinalTranscript`; a `Word` whose mean token confidence from
 `words_from_tokens` is below `audio.unsure_confidence` (0.5) is heard poorly, and `annotate` adds
@@ -1797,7 +1812,7 @@ class WorkerOptions(BaseModel):        # worker_options.py; one worker session's
     model: WorkerModel | None = None; loop_guard: bool = True
 
 class WorkerSession:                   # worker_session.py; one persisted session, run in rounds
-    async def open(self) -> None: ...                      # creates, or resumes after the first open
+    async def open(self) -> None: ...                      # creates, or resumes; a failed resume raises SessionLostError
     async def run(self, prompt: str) -> tuple[str, RunResult, list[RunResult]]: ...
     async def join(self, prompt: str) -> None: ...
     async def interrupt(self) -> None: ...
@@ -1874,7 +1889,8 @@ class WorkerPool:                      # worker_pool.py; implements TaskPort
     async def get(self, task_id: str) -> WorkerTaskRecord | None: ...
     async def release(self, task_id: str) -> None: ...
     async def relaunch(self, task_id: str, effort: Effort | None = None,
-                       model: WorkerModel | None = None, note: str | None = None) -> str: ...
+                       model: WorkerModel | None = None, note: str | None = None,
+                       writes: list[str] | None = None) -> str: ...
     async def steer(self, task_id: str, text: str, owner: str) -> str: ...  # owner's words; marks the running or next round the owner's: held result, by_owner events
     async def run_idle_close(self) -> None: ...
     async def escalate(self, request: EscalationRequest) -> EscalationResult: ...
@@ -1897,11 +1913,22 @@ A worker session runs at the task's model and effort with the `max_budget_usd` o
 from `WorkersConfig` ($5/$10/$20), the CLI's own default for turns, the task's settings file from
 `WorkerPolicy` and `RepeatBreakerHook` (D-110, D-111). Its folder is the task's `cwd` or the root
 folder; `Read`, `Glob` and `Grep` reach the root folder and the trusted folders, and a writing
-task's writes land in its write folders. The session persists under its `session_id`, stays open
-after the answer, closes once `workers.idle_close_s` passes with the session idle, and reopens with
-`resume` (D-118). The pool runs one round at a time; a message joins the running round, and the
-round ends when every query sent was taken up, so a query the CLI folds into the running turn ends
-the round at that turn's one result (D-170).
+task's writes land in its write folders. Every open of the session runs with persistence on, the
+first with its `session_id` and each reopen with `resume` (D-253); the session stays open after the
+answer and closes once `workers.idle_close_s` passes with the session idle (D-118). The session
+writes its transcript under `~/.claude/projects/`, and each later open reads it (D-240). A resume that fails raises `SessionLostError`; `TaskWorker` continues
+the task in a fresh session with the same options, whose first query carries the brief, the task's
+latest answer and the round's message (D-241). Every returned record carries the session's
+`session_id` and its working folder as `cwd`, and the pool stores both. The pool runs one round at
+a time; a message joins the running round, and the round ends when every query sent was taken up,
+so a query the CLI folds into the running turn ends the round at that turn's one result (D-170).
+
+Write access mid-task. A read-only worker that needs to change files asks through `think`, naming
+the folder and the reason. `relaunch_task` takes `writes`: for a task System 1 started from the
+owner's own turn, `TaskTools` passes the union of the task's write folders and the requested ones
+through `TaskAdmission`, stores them through `relaunch`, and the same session resumes with the
+write tools; the relaunch message names the folders. A task System 2 started or a guest turn keeps
+its read-only folders (D-243).
 
 Every query the session takes up, every text block, every tool call and every tool result goes to
 the feed as a `WorkerStream`, and every tool call also becomes a `StepLine`. `WorkerSupervisor`
@@ -2271,7 +2298,7 @@ pass with its markers; an exception or cancellation rolls back the whole pass.
 
 #### 3.12.1 Schema versions and migration
 
-`PRAGMA user_version` holds the schema version, 10 in round 7: version 3 adds the person
+`PRAGMA user_version` holds the schema version, 11 in round 7: version 3 adds the person
 columns and the `persons`, `person_names` and `voice_profiles` tables, version 4 the
 `speaker_corrections` table, version 5 the owner's name taken from the raw YAML of the config
 files, version 6 the `thoughts` table with its index and `worker_tasks.started_by`, version 7
@@ -2279,13 +2306,14 @@ rebuilds `turns` with `'repair'` in `end_of_turn_mode` and `('clip_bank','none')
 `bridge_source`, version 8 rebuilds `worker_tasks` with plan C's columns and the kinds `code`
 and `write` and adds the `places` and `intentions` tables, and version 9 adds `turns.off_record`,
 rebuilds `intentions` with the `night` kind, the `night` trigger and `task_id`, and adds the
-`briefings` and `waiting_findings` tables, and version 10 adds `worker_tasks.model`. `Database.open`
+`briefings` and `waiting_findings` tables, version 10 adds `worker_tasks.model`, and version 11
+rebuilds `intentions` with the `curiosity` kind and trigger. `Database.open`
 runs `Migrator` on the db thread before `schema.sql`. A migration of a version-1 to version-7
 database copies the database to `data/backups/` first, applies its steps in one transaction (every
 user turn becomes the owner's, every assistant turn answers the owner, every memory becomes the
 owner's with visibility `shared`), checks that every table keeps its row count and sets
-`user_version` 10. The backups directory is created 0o700 and each snapshot 0o600. A fresh
-database is created at version 10 without a snapshot. At version 0
+`user_version` 11. The backups directory is created 0o700 and each snapshot 0o600. A fresh
+database is created at version 11 without a snapshot. At version 0
 with a `memories` table present (a round-1 database), the migrator also:
 
 1. copies the database through `sqlite3.Connection.backup` to
@@ -2306,7 +2334,10 @@ The version-7 step creates `turns_v7`, copies every row with its `rowid`, maps
 creates `intentions_v9` with the `night` kind and trigger and `task_id`, copies every row with its
 `rowid`, compares the counts, drops `intentions`, renames `intentions_v9` to `intentions`,
 recreates `intentions_open`, and checks `PRAGMA foreign_key_check`; it then creates `briefings`
-and `waiting_findings` with the index `waiting_findings_open`.
+and `waiting_findings` with the index `waiting_findings_open`. The version-11 step rebuilds
+`intentions` from `INTENTIONS_V11` with the `curiosity` kind and trigger, copies every row with
+its `rowid`, compares the counts, recreates `intentions_open`, and checks
+`PRAGMA foreign_key_check`.
 
 Any count, key or index mismatch rolls the transaction back and raises `MigrationError` with the
 table and both counts; the database stays at its version and the snapshot stays in place. Then
@@ -2767,7 +2798,9 @@ worded 1 principle, and the weekly pass applied 2 decisions over 7 queries for $
 
 ### 3.15 Heartbeat (`jarvis.heartbeat`, exports `Heartbeat`)
 
-Responsibility: idle curiosity under hard caps. Thin slice: one tick type, `wiki_read`.
+Responsibility: idle curiosity. Wikis are found under the root, and each tick reads up to
+`heartbeat.parallel` wiki pages or documents, chosen by `Curiosity` and optionally directed by the
+owner's curiosity intention.
 
 ```python
 class QuietHours:                      # quiet_hours.py; pure
@@ -2778,9 +2811,25 @@ class AdmissionPolicy:                 # admission_policy.py; pure
     def decide(self, now: float, local: datetime, last_turn_ts: float | None,
                last_user_turn_ts: float | None, human: HumanState | None, budget_ok: bool,
                last_tick_ts: float | None, backoff: int, conversation_open: bool) -> Admission: ...
+class FolderWalk:                      # folder_walk.py; a bounded breadth-first walk of folder names
+    def __init__(self, depth: int, guard: int = WALK_GUARD): ...
+    def folders(self, start: Path) -> Iterator[tuple[str, list[str], list[str]]]: ...
+class WikiList:                        # wiki_list.py; the wiki folders under the root, kept in kv
+    def current(self) -> list[str]: ...
+    def find(self) -> list[str]: ...
+    async def refresh_if_due(self) -> None: ...
+    async def run(self) -> None: ...   # refreshes daily, checks every CHECK_S (3600 s)
 class WikiFacts: ...                   # wiki_facts.py; a page's front matter, title, tags and body
 class WikiPicker:                      # wiki_picker.py; lists and hashes pages through WikiReader
-    async def next_page(self) -> Path | None: ...   # never-read pages, then changed pages, then due gist reviews
+    async def next_page(self, exclude: frozenset[str] = frozenset()) -> Path | None: ...
+class DocumentPicker:                  # document_picker.py; a recent document under the root
+    async def next_document(self, subject: str | None, exclude: set[str]) -> Path | None: ...
+class Curiosity:                       # curiosity.py; the reads of one tick
+    async def next_reads(self, count: int) -> list[Path]: ...
+    async def remember(self, page: Path) -> None: ...
+class ReadingSwitch:                   # reading_switch.py; the paused state of the reading, for the run
+    paused: bool
+    def set(self, paused: bool, now: float) -> bool: ...
 class WikiTopics:                      # wiki_topics.py; the stable topic of a page or prediction
     async def topic_for(self, path: str) -> str | None: ...   # category, or nearest by embedding
     async def resolve(self, topic: str, source_ref: str) -> str: ...   # a prediction's stable topic
@@ -2794,15 +2843,25 @@ class WikiReadTick:                    # wiki_read_tick.py; Sonnet, effort low, 
                  concerns: Callable[[], Awaitable[str]], wiki_dir: Path, topics: WikiTopics): ...
     async def run(self, page: Path, tick_id: str) -> tuple[WikiRead | None, float | None]: ...  # read, cost
 class Heartbeat:                       # heartbeat.py
-    def __init__(self, policy: AdmissionPolicy, picker: WikiPicker, tick: WikiReadTick, log: HeartbeatLog,
-                 proposals: ProposalPort, faces: FaceSourcePort | None, gateway: ClaudeGateway,
-                 turns: TurnLog, personality: PersonalityStore, bus: EventBus, config: HeartbeatConfig,
-                 source_weight: float): ...
+    def __init__(self, policy: AdmissionPolicy, curiosity: Curiosity, tick: WikiReadTick,
+                 log: HeartbeatLog, proposals: ProposalPort, faces: FaceSourcePort | None,
+                 gateway: ClaudeGateway, turns: TurnLog, personality: PersonalityStore, bus: EventBus,
+                 config: HeartbeatConfig, source_weight: float): ...
     async def step(self, now: float) -> None: ...
     async def run(self) -> None: ...   # checks at least every POLL_S (60 s)
 # WikiPicker(reader, log, kv, memories, reread_after_h, interest_page: Callable[[list[str]], Awaitable[str | None]],
 #            interest_share: float, seed: int)
 ```
+
+Wikis. `WikiList` walks the root with a `FolderWalk` at `heartbeat.walk_depth` and calls a folder
+a wiki when its `wiki` subfolder holds `concepts` or `sources`; a wiki inside another belongs to
+the outer one. The walk lists folder names breadth first, skips names starting with "." and the
+names in `SKIPPED` (system and machine folders), follows each real path once, and ends at
+`WALK_GUARD` (50,000) folders. The list lives in kv under `heartbeat.wikis` with its time,
+refreshes once a day, and each new wiki is remembered as a place (D-245). A refresh that fails
+is logged, and the next check tries again (D-255). `WikiReader` and
+`WikiTopics` take `WikiList.current()` as their wiki list, and `WikiPicker` and `DocumentPicker`
+read through it at each call.
 
 Admission is code only, checked in this order: quiet hours (23:00 to 08:00 local), a conversation
 open, a turn within `after_conversation_min` (5), the interval, and the `heartbeat` daily budget;
@@ -2810,7 +2869,8 @@ the interval is 20 min while present and 60 min while absent, multiplied by a ba
 after each quiet outcome up to 4 and resets on `ConversationEnded`. Presence comes from the human state when a camera runs; with the camera off the
 owner is present while the latest user turn, spoken or typed, ended within `presence_window_min`
 (60) minutes (D-031). A tick runs with the root folder as `cwd`, `FolderPolicyHook` and
-`max_budget_usd` from `heartbeat.max_budget_usd` ($1). A tick is two queries in one session (personality_v2.md R5).
+`max_budget_usd` from `heartbeat.max_budget_usd` ($1). Each read is two queries in one session
+(personality_v2.md R5).
 Query 1 gives the page title and front matter, read by `WikiReader`, with the concern list
 (`concerns()`, supplied by `Character`) and returns a `PredictionDraft` of what the page will say.
 Query 2 asks Claude to read the page and returns one JSON reply: a gist, a finding only when there
@@ -2821,7 +2881,7 @@ row with its cost. Code verifies that the grade's quote occurs in the page (case
 whitespace-normalised) before storing the grade, then stores the prediction and appraisal through
 `PersonalityStore` (source `heartbeat_read`, weight `source_weight` times the salience factor
 0.5, 1.0 or 1.5). The gist adds about 250 output tokens per tick, the prediction and
-appraisal about 200 more. Each tick writes a `heartbeat_log` row with its gist draft and prediction
+appraisal about 200 more. Each read writes a `heartbeat_log` row with its gist draft and prediction
 and appraisal ids and publishes `HeartbeatTicked`. A finding with
 `worth_saying` and `importance >= 7` becomes a priority-1 `SpeechProposal` with `instruction`
 that expires after 10 minutes; a gist of a source page whose relation is `challenges` raises its
@@ -2835,6 +2895,25 @@ the digest stored after their last tick, then pages whose gist review is due
 asks `Character.interest_page(candidates)`, which returns a page on the active interest topic with
 the highest absolute learning progress, or None, in which case the plain order applies on the
 remaining 30 %.
+
+`Curiosity.next_reads(heartbeat.parallel)` chooses the tick's reads and `Heartbeat.step` runs their ticks
+together, each in its own session (D-249). It returns none while `ReadingSwitch.paused` holds;
+`pause_reading` sets that switch for the run, on the owner's own turn, and publishes
+`ReadingPaused` (D-247). While an open curiosity intention stands, the newest one's subject directs
+each read: a subject that is a folder inside the root reads inside that folder, and any other
+subject is a topic. Undirected, a seeded draw below `heartbeat.document_share` (0.5) offers the
+read to `DocumentPicker` first and to `WikiPicker` second, and a draw at or above it offers it the
+other way round. `DocumentPicker` lists the files ending in `.md`, `.txt`, `.rst`, `.tex` or
+`.pdf`, and the `README*` files, through a `FolderWalk` listing cached for an hour, passes over a
+file read since its last change, and picks among the files changed within
+`heartbeat.document_days` (14) days outside every wiki: the newest 300 rank by the cosine of their
+path with the owner's last 20 user turns, plus their freshness. A directed topic ranks the whole
+root by the cosine of the path with the topic. Every listing leaves out the Jarvis repository, the
+data folder, the model folder, every hidden folder directly inside the root by its real path with
+everything inside it, every file a credential deny pattern matches by its path or its real path,
+and every text document above 10 MB (D-254). A document read yields its finding, prediction,
+appraisal and shelf entry like a wiki page; its gist draft is dropped by the light pass, and
+document gists wait in the backlog.
 
 `WikiTopics` gives every page and prediction a stable topic. A page's topic is its front-matter
 `category`, or the first `categories` entry; a page without one takes the category of its wiki
@@ -2891,10 +2970,10 @@ class TranscriptPrinter:               # transcript_printer.py; formats TurnReco
 
 The brain view (`ui/jarvis_tui.py`) has three pages: Brain, Transcript and Work. A top bar holds
 the page tabs. Under it the `StatusBar`, docked on every page, shows two rows. Row 1 carries the
-state glyph and word, the time spent in it, the microphone level and, on the right, the `MUTED`
-and `TROUBLE` flags and the date. Row 2 carries what the state says: the heard words, the
-thinking progress, the clause being played, the systems that reported or the reason the
-microphone is closed. The state word comes from `phase()` (`ui/status_line.py`): LOADING until the
+state glyph and word, the time spent in it, the microphone level and, on the right, the `MUTED`,
+`OFF RECORD`, `READING PAUSED` and `TROUBLE` flags and the date. Row 2 carries what the state says:
+the heard words, the thinking progress, the clause being played, the systems that reported or the
+reason the microphone is closed. The state word comes from `phase()` (`ui/status_line.py`): LOADING until the
 mind reports, SPEAKING while `PlaybackChanged` reports audio at the device,
 THINKING from commit until the first samples and between lines of an open reply, MUTED, HEARING
 while a person speaks, HOLDING during pauses (the `user_thinking` hold included), LISTENING
@@ -2975,8 +3054,13 @@ class ReloadTrigger:                   # reload_trigger.py; the keyboard's reque
     def request(self) -> None: ...     # sets its own event and logs the request
     async def wait(self) -> None: ...  # returns when either request arrives; cancels the loser
     def clear(self) -> None: ...       # clears both, ready for the next request
-class SelfTools:                       # self_tools.py; the `reload` tool
-    def __init__(self, trigger: ReloadTrigger): ...
+class ShutdownTrigger:                 # shutdown_trigger.py; the `shut_down` request
+    def __init__(self, poll_s: float = 0.1): ...
+    def request(self) -> None: ...     # sets the request and logs it
+    async def run(self, idle: Callable[[], bool]) -> None: ...  # returns once requested and idle
+class SelfTools:                       # self_tools.py; the `reload` and `shut_down` tools
+    def __init__(self, trigger: ReloadTrigger, shutdown: ShutdownTrigger,
+                 owner: Callable[[], Awaitable[bool]]): ...
     @property
     def tools(self) -> list[SdkMcpTool[Any]]: ...
 class LoopWatch:                       # loop_watch.py; reports a stalled event loop from its watch thread
@@ -3020,9 +3104,14 @@ class JarvisApp:                       # jarvis_app.py; runs the builders in ord
 `AppLifecycle.wait`, and `AppLifecycle.close` in its `finally`. Each builder sets its components
 on the parts; a wiring lambda reads a later part from the parts at call time
 (`lambda request: parts.brain.context.for_task(request)`). `AppLifecycle` holds the run's flags
-(`failed`, `saved`, `reloading`), the terminal and reload-watch tasks and the saved tasks, and
-owns `WORKER_GRACE_S`, `MAINTENANCE_TIMEOUT_S` and `RELOAD_CODE`; `jarvis_app.py` re-exports
-`RELOAD_CODE` for `cli.py`.
+(`failed`, `saved`, `reloading`), the terminal, reload-watch and shutdown-watch tasks and the saved
+tasks, and owns `WORKER_GRACE_S`, `MAINTENANCE_TIMEOUT_S` and `RELOAD_CODE`; `jarvis_app.py`
+re-exports `RELOAD_CODE` for `cli.py`.
+
+`shut_down` closes Jarvis on the owner's own turn: `SelfTools` calls `ShutdownTrigger.request`,
+and `AppLifecycle` runs `ShutdownTrigger.run(idle)` over the controller's view, which returns once
+the request stands and the turn is `idle`; `wait` then returns 0 and the shutdown steps run
+(D-250).
 
 `check()` runs, in order: `ANTHROPIC_API_KEY` present in the environment (checked by name only),
 `check_writes`, the data directory unwritable, and the model files missing (the Parakeet directory
@@ -3088,8 +3177,8 @@ off_record=lambda: off_record.on)`; `Brain(..., extra=[...memory_tools.tools, *n
 *shelf.tools()], day=day_lines.lines, waiting=shelf.lines)`; and `Heartbeat(..., wait=shelf.keep)`.
 `LoopWatch(config.turns.loop_stall_s, data_dir / "logs" /
 "stalls.log")` starts with the components, its `run()` joins the app's tasks and its `stop` joins
-`Shutdown`. The run ends on Ctrl-D or Ctrl-C (exit code 0) or when a background task stops (exit
-code 1). Shutdown is described in 2.1: workers get `WORKER_GRACE_S`
+`Shutdown`. The run ends on Ctrl-D or Ctrl-C (exit code 0), when `shut_down` closes it (exit code
+0), or when a background task stops (exit code 1). Shutdown is described in 2.1: workers get `WORKER_GRACE_S`
 (5 s), the open conversation ends and the end tier drains for up to `MAINTENANCE_TIMEOUT_S`
 (120 s), every step wrapped so a failure is logged and the next step runs, and the terminal closes
 with one final line whatever happens.
@@ -3104,7 +3193,7 @@ the numbering through a reload (2.1).
 
 `README.md` serves Denis, other users and their agents: requirements, install, pointing Jarvis at a
 folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`,
-`paths.wiki_sections`, `paths.folder_description`) passed with `--config`, the commands as `--help`
+`paths.folder_description`) passed with `--config`, the commands as `--help`
 prints them, the brain view's mouse and keys, where data and logs live, troubleshooting by
 preflight message, and an exact command sequence and invariants for agents.
 
@@ -3273,19 +3362,23 @@ Latency: matcher 0.58 ms median at 13 entries `[measured]`, budget 5 ms at 200 e
 
 ```python
 class WikiReader:                      # wiki_reader.py
-    def __init__(self, wiki_dir: Path, sections: list[str]): ...
-    def pages(self) -> list[str]: ...              # sorted *.md under the sections, hidden directories skipped
-    def read(self, path: str) -> WikiPage: ...     # read-only open after a real-path containment check
-    def digest(self, path: str) -> str: ...        # SHA-256 of the text read as UTF-8
+    def __init__(self, wiki_dir: Path, wikis: Callable[[], list[str]]): ...
+    def pages(self) -> list[str]: ...              # sorted *.md under the wikis, hidden directories skipped
+    def read(self, path: str) -> WikiPage: ...     # read-only open after a real-path check against the root
+    def digest(self, path: str) -> str: ...        # SHA-256 of the file's bytes
 ```
 
 `front_matter.py` holds pure functions: `parse(text) -> tuple[dict, str]` (YAML front matter and
-body) and `links(text) -> list[str]` (`[[slug]]` targets). `read` resolves the path with
-`os.path.realpath`, requires it inside a section's real path, opens it with mode `"r"`, and fills
-`WikiPage` (`level` `concept` under `*/wiki/concepts/`, `source` under `*/wiki/sources/`, `other`
-elsewhere; `title` from the front matter, else its `concept`, else the file stem). It raises
-`ValueError("<path> lies outside the wiki sections")` for any other path. `WikiPicker`, the gist passes and `WikiHarvest` read the wiki only through it; the
-calls run on the default executor.
+body) and `links(text) -> list[str]` (`[[slug]]` targets). `wikis` returns the wiki folders under
+the root, and `pages()` reads it at each call. `read` resolves the path with `os.path.realpath`,
+requires it inside the root's real path, and fills `WikiPage`: `section` is the longest wiki
+folder that contains the file, or `""` outside every wiki; `level` is `concept` under
+`*/wiki/concepts/`, `source` under `*/wiki/sources/`, and `other` elsewhere; `title` comes from the
+front matter, else its `concept`, else the file stem. A text file opens with mode `"r"`; a PDF
+opens with `"rb"`, reads with empty text and takes the digest of its bytes. It raises
+`ValueError("<path> lies outside the folder")` for any other path. `WikiPicker`, the gist passes,
+the lexicon harvest and the heartbeat read the folder through it; the calls run on the default
+executor.
 
 ### 3.20 Character (`jarvis.character`, exports `Character`)
 
@@ -3870,6 +3963,7 @@ class IntentionStore:                  # intention_store.py; the intentions tabl
     async def open(self) -> list[Intention]: ...
     async def due(self, now: float) -> list[Intention]: ...          # clock and both, due at or before now
     async def night(self) -> list[Intention]: ...                    # open night questions, oldest first
+    async def curiosity(self) -> list[Intention]: ...                # open curiosity directions, newest first
     async def attach_task(self, intention_id: str, task_id: str, now: float) -> bool: ...
     async def due_between(self, start: float, end: float) -> list[Intention]: ...
     async def close(self, intention_id: str, status: IntentionStatus, now: float) -> bool: ...
@@ -3904,6 +3998,12 @@ open ones, `attach_task` closes one as `done` with the worker task that answers 
 words its time as `tonight`. `due` reads the `clock` and `both` intentions, so a night question
 waits for the night. `due_between` returns the open clock intentions due inside a span, by due
 time; the briefing reads the span of its day.
+
+A curiosity direction is an intention with `kind="curiosity"` and `trigger="curiosity"`; its text
+is the subject, a topic or the absolute path of a folder inside the root. `direct_curiosity` stores
+one through `IntentionStore.add`, `curiosity()` returns the open ones newest first, `due` leaves
+them out, and `drop_intention` ends one. `list_intentions` words its time as `while you read on
+your own`, and the first-turn lines word it as `while I read on my own` (D-248).
 
 ### 3.27 Night (`jarvis.night`, exports `Night`)
 
@@ -4030,7 +4130,7 @@ hundred or fewer.
 `research/voice_samples/`, `config/local.yaml`, `.env`, `.env.*`, `.claude/*.lock`,
 `.claude/settings.local.json` and build caches out of the repository.
 
-### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 10)
+### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 11)
 
 Round 6 adds the `thoughts` table with its index and the `started_by` column of `worker_tasks`.
 `thoughts` holds one row per thought System 2 passed through `pass_thought`: `thought_id` is `R`
@@ -4054,8 +4154,10 @@ the `night` kind, the `night` trigger and `task_id`, and the index `intentions_o
 `briefings` (`day` primary key, `text`, `created_ts`, `offered_ts`, `read_ts`) and
 `waiting_findings` (`finding_id`, `source` in `heartbeat` or `thought`, `source_ref`, `text`,
 `vector`, `created_ts`, `expires_ts`, `surfaced_ts`, `surfaced_conversation_id`) with the index
-`waiting_findings_open` on `(surfaced_ts, expires_ts)`. Version 10 adds `worker_tasks.model`.
-`memory/schema.sql` holds the DDL of every table.
+`waiting_findings_open` on `(surfaced_ts, expires_ts)`. Version 10 adds `worker_tasks.model`, and
+version 11 rebuilds `intentions` with the `curiosity` kind and trigger. `intentions.kind` holds
+`say`, `check`, `night` or `curiosity`, and `intentions.trigger` holds `clock`, `cue`, `both`,
+`night` or `curiosity` (D-248). `memory/schema.sql` holds the DDL of every table.
 
 ```text
 CREATE TABLE IF NOT EXISTS thoughts (
@@ -4303,11 +4405,19 @@ Identifiers are short prefixed ULIDs: `C-` conversation, `T-` turn, `P-` pause, 
 
 The folder at `paths.wiki_dir` is the root Jarvis reads anywhere in. Claude clients of the
 `responder`, `reflect`, `worker` and `heartbeat` roles reach it through the built-in `Read`, `Glob`
-and `Grep` tools, bounded by `FolderPolicyHook`, and Jarvis's own Python code reads page files
-through `WikiReader` (3.19), which lists, hashes and reads page files with a real-path containment
-check and mode `"r"`. The gist writer and verifier receive page text from `WikiReader` inside their
-prompts and run with no tools. Preflight refuses a missing folder and every symlinked or
-hard-linked write location (3.17). The file tools are bounded in four layers:
+and `Grep` tools, bounded by `FolderPolicyHook`, and Jarvis's own Python code reads files under
+the root through `WikiReader` (3.19), which lists, hashes and reads them with a real-path check
+against the root, a text file with mode `"r"` and a PDF with `"rb"`. The gist writer and verifier
+receive page text from `WikiReader` inside their prompts and run with no tools. Preflight refuses
+a missing folder and every symlinked or hard-linked write location (3.17).
+
+`FolderWalk` lists the folders under the root for `WikiList` and `DocumentPicker` (3.15): breadth
+first, to `heartbeat.walk_depth` levels below the root, skipping every name that starts with "." and
+the names in `SKIPPED` (`Library`, `Applications`, `System`, `Volumes`, `node_modules`,
+`__pycache__`, `site-packages`, `venv`, `Pictures`, `Music`, `Movies`), following a symlinked folder
+once per real path, passing over a folder that fails to list, and ending at `WALK_GUARD` (50,000)
+folders with a warning. The walk lists names; the picks read the files it names. The file tools are
+bounded in four layers:
 
 1. `FolderPolicyHook` (`PreToolUse`, matcher `Read|Glob|Grep|Write|Edit|NotebookEdit`) bounds every
    read to the read roots and every write to the task's write roots, and denies every target that

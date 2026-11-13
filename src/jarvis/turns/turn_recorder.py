@@ -21,6 +21,8 @@ from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.conversation_clock import ConversationClock
 
+CUT_MARK = "…"
+
 
 class TurnRecorder:
     """Writes the user and assistant turns.
@@ -171,9 +173,10 @@ class TurnRecorder:
         audio. A stopped result marks the turn interrupted, with mode `barge_in` when
         `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
         A result with a cut and `was_stopped` false is the reply's own cut: the turn keeps where
-        the cut fell and reads `was_interrupted` false.
+        the cut fell and reads `was_interrupted` false. Each spoken result that playback cut ends
+        in `CUT_MARK` inside the turn's text, so the text shows where speech stopped.
         """
-        text = " ".join(r.text_spoken for r in results if r.text_spoken)
+        text = " ".join(_marked(r) for r in results if r.text_spoken)
         if not text and not failed:
             return None
         stopped = failed or any(r.was_stopped for r in results)
@@ -229,3 +232,7 @@ class TurnRecorder:
             record.addressee_id,
         )
         self._bus.publish(TurnRecorded(ts=self._now(), record=record))
+
+
+def _marked(result: SpokenResult) -> str:
+    return f"{result.text_spoken}{CUT_MARK}" if result.cut is not None else result.text_spoken

@@ -246,9 +246,9 @@ class LessonsConsolidator:
                     label.thought_id, label.outcome, label.target
                 )
         summary = (
-            f"{len(drafts)} observations, {len(created)} candidates, "
-            f"{n_changes} stage changes, {len(retractions)} retired, "
-            f"{len(labelled)} thoughts labelled"
+            f"Took {len(drafts)} observations from the conversation, drafted {len(created)} "
+            f"candidate lessons, made {n_changes} stage changes, retired {len(retractions)} "
+            f"and labelled {len(labelled)} thoughts."
         )
         self._bus.publish(
             MaintenanceFinished(

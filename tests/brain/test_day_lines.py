@@ -148,6 +148,32 @@ async def test_open_intentions_and_held_tasks_are_threads(memory):
     ]
 
 
+async def test_an_open_curiosity_intention_reads_while_i_read(memory):
+    speaker = owner()
+    time = sense(memory, speaker)
+    await ended(memory, "C-old", NOW - 600)
+
+    async def intentions() -> list[Intention]:
+        return [
+            Intention(
+                intention_id="I-1",
+                kind="curiosity",
+                text="quantum error correction",
+                trigger="curiosity",
+                due_ts=None,
+                cue=None,
+                status="open",
+                created_ts=NOW - 300,
+            )
+        ]
+
+    lines = await day_lines(memory, speaker, time, intentions).lines("C-new", NOW)
+    assert texts(lines, "Last time") == [
+        f"the last conversation ended {time.moment(NOW - 600, NOW)}",
+        "open: quantum error correction (while I read on my own)",
+    ]
+
+
 async def test_pages_read_since_are_listed(memory):
     speaker = owner()
     time = sense(memory, speaker)

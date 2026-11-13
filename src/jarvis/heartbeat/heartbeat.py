@@ -22,8 +22,8 @@ from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.signal_line import SignalLine
 from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
+from jarvis.heartbeat.curiosity import Curiosity
 from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
-from jarvis.heartbeat.wiki_picker import WikiPicker
 from jarvis.heartbeat.wiki_read import WikiRead
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.ids import new_id
@@ -41,13 +41,14 @@ MODEL = "sonnet"
 
 
 class Heartbeat:
-    """Idle curiosity: wiki read ticks under code-only admission.
+    """Idle curiosity: read ticks under code-only admission.
 
     The schedule checks admission at least every `POLL_S` seconds of wall-clock time, so any
     stretch of missed ticks, after sleep or a pause, yields one tick. An attempt that ends before
     the model call, because admission rejects it or no page is due, leaves the cadence untouched.
     A quiet outcome doubles the interval up to `MAX_BACKOFF` times, and `ConversationEnded`
-    resets it.
+    resets it. Each tick runs up to `parallel` reads at once, each in its own session;
+    `Curiosity` chooses them.
 
     Each tick stores its prediction through `PersonalityStore`, then the grade when its quote
     occurs in the page text, and at most one appraisal with source `heartbeat_read` and weight
@@ -66,7 +67,7 @@ class Heartbeat:
     def __init__(
         self,
         policy: AdmissionPolicy,
-        picker: WikiPicker,
+        curiosity: Curiosity,
         tick: WikiReadTick,
         log: HeartbeatLog,
         proposals: ProposalPort,
@@ -80,7 +81,7 @@ class Heartbeat:
         wait: Callable[[str, str, str], Awaitable[Any]] | None = None,
     ) -> None:
         self._policy = policy
-        self._picker = picker
+        self._curiosity = curiosity
         self._tick = tick
         self._log = log
         self._proposals = proposals
@@ -136,12 +137,12 @@ class Heartbeat:
         if not admission.admit:
             logger.debug("Heartbeat held: {}", admission.reason)
             return admission.next_check_s
-        page = await self._picker.next_page()
-        if page is None:
-            logger.debug("Heartbeat held: no page is unread, changed or due")
+        pages = await self._curiosity.next_reads(self._config.parallel)
+        if not pages:
+            logger.debug("Heartbeat held: nothing is unread, changed, due or directed")
             return POLL_S
         self._last_tick_ts = now
-        await self._run_tick(page, now)
+        await asyncio.gather(*(self._run_tick(page, now) for page in pages))
         return admission.next_check_s
 
     async def _schedule(self) -> None:
@@ -190,7 +191,7 @@ class Heartbeat:
         prediction, quoted, appraisal = self._records(
             read.page, read.prediction, outcome, tick_id, now
         )
-        await self._picker.remember(page)
+        await self._curiosity.remember(page)
         if outcome.outcome == "quiet":
             self._backoff = min(self._backoff * 2, MAX_BACKOFF)
         if outcome.outcome == "finding" and _challenges(read.page, outcome):

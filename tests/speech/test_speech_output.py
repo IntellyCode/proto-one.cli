@@ -2,6 +2,7 @@ import asyncio
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -25,7 +26,16 @@ TTS = TtsConfig(
     output_device=None,
     blocksize=CHUNK,
     frames_after_eos=2,
+    qwen_model=Path("models/qwen"),
+    qwen_reference=Path("reference.wav"),
+    qwen_reference_text="Reference words.",
+    qwen_streaming_interval_s=0.32,
 )
+
+
+def fake_engine(config: TtsConfig) -> FakeEngine:
+    """Builds a `FakeEngine` from the voice and trailing frames of `config`."""
+    return FakeEngine(config.voice, config.frames_after_eos)
 
 Rig = tuple[SpeechOutput, FakeEngine, FakeStream]
 
@@ -36,8 +46,8 @@ async def speech(monkeypatch) -> AsyncIterator[Callable[[bool], Awaitable[Rig]]]
     streams: list[FakeStream] = []
     outputs: list[SpeechOutput] = []
 
-    def engine(voice: str, frames_after_eos: int | None) -> FakeEngine:
-        engines.append(FakeEngine(voice, frames_after_eos))
+    def engine(config: TtsConfig) -> FakeEngine:
+        engines.append(fake_engine(config))
         return engines[-1]
 
     def player(device: str | int | None, blocksize: int, bus, loop, factory) -> AudioPlayer:
@@ -127,6 +137,20 @@ async def test_say_plays_each_clause_on_its_lane(speech):
 async def test_engine_receives_voice_and_frames_after_eos(speech):
     _, engine, _ = await speech(False)
     assert (engine.voice, engine.frames_after_eos) == ("alba", 2)
+
+
+async def test_the_qwen_engine_is_built_from_the_config(base_config, monkeypatch):
+    built: list[TtsConfig] = []
+
+    def factory(config: TtsConfig) -> FakeEngine:
+        built.append(config)
+        return fake_engine(config)
+
+    monkeypatch.setitem(speech_output.ENGINES, "qwen", factory)
+    config = base_config.tts.model_copy(update={"engine": "qwen"})
+    output = SpeechOutput(config, RecordingBus())
+    assert built == [config]
+    await output.close()
 
 
 async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
@@ -248,7 +272,7 @@ async def test_close_twice_ends_the_tts_thread_and_closes_the_stream(speech):
 
 
 async def test_close_before_start_finishes(monkeypatch):
-    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": FakeEngine})
+    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": fake_engine})
     output = SpeechOutput(TTS, RecordingBus())
     await output.close()
     await output.close()
@@ -256,7 +280,7 @@ async def test_close_before_start_finishes(monkeypatch):
 
 
 async def test_stop_before_start_returns_none(monkeypatch):
-    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": FakeEngine})
+    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": fake_engine})
     output = SpeechOutput(TTS, RecordingBus())
     assert output.stop() is None
     await output.close()

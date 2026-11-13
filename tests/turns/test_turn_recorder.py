@@ -329,3 +329,38 @@ async def test_an_own_cut_keeps_where_it_fell_and_reads_uninterrupted():
     assert record.was_interrupted is False
     assert record.interrupted_clause_text == "One two"
     assert record.end_of_turn_mode is None
+    assert record.text == "One…"
+
+
+async def test_a_steered_reply_marks_the_cut_inside_its_text():
+    turns, log, _, time = recorder("text")
+    now = time.now()
+    cut = PlaybackCut(
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="The paper is from 2019.",
+        fraction_played=0.6,
+        spoken_prefix="The paper is from",
+    )
+    first = SpokenResult(
+        utterance_id="U-1",
+        text_spoken="The paper is from",
+        first_audio_ts=now,
+        finished_ts=now + 0.5,
+        was_stopped=False,
+        cut=cut,
+    )
+    second = spoken("Actually, it is from 2019.", now + 0.6, now + 1.5)
+    await turns.reply([first, second], now, None, None, **REPLY_FIELDS)
+    (record,) = log.records
+    assert record.text == "The paper is from… Actually, it is from 2019."
+
+
+async def test_an_uncut_reply_carries_no_mark():
+    turns, log, _, time = recorder("text")
+    now = time.now()
+    await turns.reply(
+        [spoken("The paper is from 2019.", now, now + 1.0)], now, None, None, **REPLY_FIELDS
+    )
+    (record,) = log.records
+    assert "…" not in record.text

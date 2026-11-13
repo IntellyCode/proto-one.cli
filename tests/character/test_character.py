@@ -33,6 +33,7 @@ def character(store, gateway, prompts, core, config, clock) -> Character:
         owner(),
         config,
         clock,
+        wikis=lambda: ["AmbiguityWiki"],
     )
 
 
@@ -203,7 +204,8 @@ async def test_a_disabled_character_makes_no_call(store, gateway, prompts, core,
         update={"character": config.character.model_copy(update={"enabled": False})}
     )
     character = Character(store, store.turns, store.memories, gateway, prompts, core,
-                          no_escalation, owner(), disabled, clock)
+                          no_escalation, owner(), disabled, clock,
+                          wikis=lambda: ["AmbiguityWiki"])
     await character.seed()
     await character.weekly()
     await character.appraise("C-1")

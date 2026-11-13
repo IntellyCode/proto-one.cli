@@ -32,7 +32,9 @@ async def test_two_real_pages_get_verified_gists(tmp_path: Path):
     bus = EventBus(asyncio.get_running_loop())
     gateway = ClaudeGateway(config.claude, config.budget, runs, bus)
     prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path / "run", owner())
-    reader = WikiReader(config.paths.wiki_dir, config.paths.wiki_sections)
+    reader = WikiReader(
+        config.paths.wiki_dir, lambda: ["AmbiguityWiki", "PoliticalRiskWiki"]
+    )
     writer = GistWriter(gateway, prompts, config.sleep.gist_budget_usd)
     verifier = GistVerifier(
         SentenceCheck(gateway, prompts, config.sleep.check_budget_usd), writer

@@ -3213,3 +3213,257 @@ Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numb
 **Reason:** Prompts carry `{owner}` and invented names only.
 
 **Status:** decided by the orchestrator
+
+## D-240 Worker transcripts persist
+
+**Date:** 2026-11-14
+
+**Decision:** How a persisted worker session keeps its transcript.
+
+**Chosen option:** `ClientFactory.options` builds the session environment with `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`. A session without `persist` also carries `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`; a persisted session writes its transcript under `~/.claude/projects/`, and `resume` reads it. M0 (`research/notes/r7_n1_session_probe.md`) ran two variants, each opening a
+Haiku session and resuming it: with the variable, the transcript list is empty and the resume reads
+`No conversation found with session ID`; with the variable unset, the transcript file appears and
+the resume answers `Apple.`
+
+**Alternatives considered:**
+1. `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` on every session, where a resume answers `No conversation found`.
+2. The fresh-session fallback as the sole answer to a closed session.
+
+**Reason:** The two runs differ in the variable alone, and the resume follows the transcript's presence.
+
+**Status:** decided by the orchestrator
+
+## D-241 A worker session that fails to reopen gives way to a fresh one
+
+**Date:** 2026-11-14
+
+**Decision:** How a task continues when its session has closed.
+
+**Chosen option:** `WorkerSession.open()` raises `SessionLostError` (its own module, carrying `session_id`) when a session that ran before fails to resume, with the CLI's failure as `__cause__`; a usage pause raises `UsagePausedError`. `TaskWorker.run` catches `SessionLostError`, builds a fresh `WorkerSession` with the same options and a new id, and sends `FRESH_PROMPT`: the brief, the task's latest speech and detail whole, and the round's message. Every returned record carries the session's `session_id` and its working folder as `cwd`, and the pool stores both.
+
+**Alternatives considered:**
+1. Retrying the resume.
+2. Matching `No conversation found` in code.
+
+**Reason:** The fallback keys on the open of a session that ran before, and the CLI's error wording varies.
+
+**Status:** decided by the orchestrator
+
+## D-242 The turn text of a cut utterance ends in "…"
+
+**Date:** 2026-11-14
+
+**Decision:** Where the transcript shows that speech was cut.
+
+**Chosen option:** `turns/turn_recorder.py` holds `CUT_MARK = "…"`, and `reply` joins each spoken result through `_marked`, which appends the mark when playback cut that result. A steered turn reads `The paper is from… Actually, it is from 2019.` The mark lives in `TurnRecord.text`, which the transcript, the line UI, history replay and memory read.
+
+**Alternatives considered:**
+1. A mark added at display time, where a steered record holds no cut position.
+
+**Reason:** The recorder writes the one text every reader shares.
+
+**Status:** decided by the orchestrator
+
+## D-243 Write access mid-task through `relaunch_task(writes)`
+
+**Date:** 2026-11-14
+
+**Decision:** How a read-only worker gains write access to a folder.
+
+**Chosen option:** `relaunch_task` takes `writes`, a list of absolute folders. System 1 grants access to a task it started from the owner's own turn: `TaskTools` checks `started_by == "quick"` and `OwnerTurn.holds(origin_turn_id)`, passes the union of the task's folders and the requested ones through `TaskAdmission.admit`, and calls `TaskPort.relaunch(..., writes)`. `WorkerPool.relaunch` stores the folders, formats `RELAUNCH_PROMPT` with `You may now change files inside <folders>.` when the grant widens them, and the same session resumes with the write tools. A task System 2 started or a guest's turn keeps its read-only folders. `THINK_DESCRIPTION` asks a worker that needs write access to name the folder and the reason; `deliver="on_ask"` keeps a result until the owner asks.
+
+**Alternatives considered:**
+1. Granting the folder inside the worker session.
+2. Replacing the task's write folders with the requested ones.
+
+**Reason:** System 1 judges what the owner's words for the task meant; code checks who started the task and where the folders lie.
+
+**Status:** decided by the orchestrator
+
+## D-244 `off_record(earlier)` takes the turn before
+
+**Date:** 2026-11-14
+
+**Decision:** How "forget what I just said" reaches the turn before the request.
+
+**Chosen option:** `off_record` takes an optional `earlier`. When the switch turns off the record, it marks the asking turn and, with `earlier`, the person's turn before it and Jarvis's reply to it, through `TurnLog.recent(2, before_ts=turn.t_start)` restricted to the same conversation. The reply line names the earlier turn, and `responder.md` tells System 1 to use it when someone asks to forget what they just said.
+
+**Alternatives considered:**
+1. Marking every earlier turn of the conversation.
+
+**Reason:** The request covers what was just said.
+
+**Status:** decided by the orchestrator
+
+## D-245 Wikis are found by a bounded walk of the root
+
+**Date:** 2026-11-14
+
+**Decision:** How Jarvis finds the wikis under its root folder.
+
+**Chosen option:** `PathsConfig` holds `paths.wiki_dir` as the root folder. `WikiList` finds a wiki as a folder whose `wiki` subfolder holds `concepts` or `sources`, at any depth to `heartbeat.walk_depth` (6), with a wiki inside another belonging to the outer one. `FolderWalk` lists folder names breadth first, skips names starting with "." and the names in `SKIPPED`, follows each real path once, passes over a folder that fails to list, and logs and ends at 50,000 folders. The list lives in kv under `heartbeat.wikis` with its time, refreshes daily, and each new wiki is remembered as a place. The readers call `WikiList.current()`.
+
+**Alternatives considered:**
+1. Configured sections in `paths`.
+2. Picking wikis back out of the `places` table by matching words.
+
+**Reason:** M1 (`research/notes/r7_n1_walk.md`) walked the home folder in 0.6 s, found both research wikis and two more, and stayed below the guard.
+
+**Status:** decided by the orchestrator
+
+## D-246 `WikiReader` reads any file under the root
+
+**Date:** 2026-11-14
+
+**Decision:** What a page's section means and which files the reader takes.
+
+**Chosen option:** `WikiReader(wiki_dir, wikis)` takes a callable and reads it at each call. `read()` and `digest()` take any file whose real path lies inside the root's real path; a page's `section` is the longest wiki folder that contains it, `""` outside every wiki. A PDF reads with empty text and the digest of its bytes; every text file opens with mode `"r"`. `WikiTopics` takes the same callable, and a page's topic comes from the wiki it lies in. `level` stays `concept`, `source` or `other` by the page's path.
+
+**Alternatives considered:**
+1. Reading page files only, with `ValueError` outside a wiki.
+
+**Reason:** Curiosity reads notes and papers under the root, and the wiki layout decides the level.
+
+**Status:** decided by the orchestrator
+
+## D-247 Curiosity reads documents and wiki pages on direction
+
+**Date:** 2026-11-14
+
+**Decision:** What the heartbeat reads in a quiet moment.
+
+**Chosen option:** `DocumentPicker` lists documents (`.md`, `.txt`, `.rst`, `.tex`, `.pdf`, `README*`) under the root through a cached `FolderWalk` listing, passes over a file read since its last change, and picks: undirected, the files changed within `heartbeat.document_days` (14) outside every wiki, ranked by the cosine of the path with the owner's last 20 user turns plus freshness; a folder subject reads inside that folder, wiki pages included; any other subject ranks the whole root by cosine with the topic. `Curiosity` holds the seeded draw at `heartbeat.document_share` (0.5) between documents and wiki pages, follows the newest open curiosity intention first, and returns none while `ReadingSwitch.paused` holds. `direct_curiosity(subject)` stores an open intention of kind `curiosity`; `drop_intention` ends it. `pause_reading(on)` sets the switch for the run, on the owner's own turn. A document read yields its finding, prediction, appraisal and shelf entry; its gist draft is dropped by the light pass, and document gists wait in the backlog (Q4).
+
+**Alternatives considered:**
+1. Picking documents by name patterns and recency alone.
+2. Persisting the pause across a restart.
+
+**Reason:** The owner's talk and the file's change decide what is worth reading now; the pause belongs to the run, so the UI's first frame states it.
+
+**Status:** decided by the orchestrator
+
+## D-248 Schema version 11: the `curiosity` intention
+
+**Date:** 2026-11-14
+
+**Decision:** Where a directed subject is stored.
+
+**Chosen option:** `SCHEMA_VERSION = 11`. `intentions.kind` holds `say`, `check`, `night` or `curiosity`, and `intentions.trigger` holds `clock`, `cue`, `both`, `night` or `curiosity`. The migrator rebuilds `intentions` from `INTENTIONS_V11` for a version-1 to version-10 database, keeping every row and rowid, and `IntentionStore.curiosity()` returns the open curiosity intentions, newest first.
+
+**Alternatives considered:**
+1. A separate `curiosity` table.
+2. A nullable subject column on the existing kinds.
+
+**Reason:** A direction reads back through `list_intentions` and ends with `drop_intention`, like every other thing Jarvis holds.
+
+**Status:** decided by the orchestrator
+
+## D-249 `heartbeat.parallel` reads per tick
+
+**Date:** 2026-11-14
+
+**Decision:** How many reads one heartbeat tick runs.
+
+**Chosen option:** `HeartbeatConfig.parallel` (`PositiveInt`, 1 in the shipped file). `Heartbeat.step` asks `Curiosity.next_reads(parallel)` for up to that many distinct pages and runs their ticks together with `asyncio.gather`, each read in its own session.
+
+**Alternatives considered:**
+1. One read per tick, with the interval carrying the pace.
+2. A fixed number of readers in the code.
+
+**Reason:** The owner tunes the pace from his own test; the value sits in config with the other schedule keys.
+
+**Status:** decided by the orchestrator
+
+## D-250 `shut_down()` closes Jarvis once the reply is spoken
+
+**Date:** 2026-11-14
+
+**Decision:** How System 1 closes Jarvis.
+
+**Chosen option:** `SelfTools` serves `shut_down` beside `reload`. On the owner's own turn it calls `ShutdownTrigger.request()`, which logs the request and sets its event; `AppLifecycle` runs `ShutdownTrigger.run(idle)`, which returns once the request is set and the controller's view is `idle`, checking every 0.1 s. The lifecycle then closes through its shutdown steps and the run exits 0. A turn from another voice returns the owner-only line.
+
+**Alternatives considered:**
+1. A shutdown that stops the app at once, cutting the reply.
+2. Shutting down from a worker task.
+
+**Reason:** The owner hears the goodbye, and the close follows the path Ctrl+D takes.
+
+**Status:** decided by the orchestrator
+
+## D-251 `tts.engine: qwen` speaks with Qwen3-TTS
+
+**Date:** 2026-11-14
+
+**Decision:** The second voice engine.
+
+**Chosen option:** `TtsConfig.engine` is `Literal["pocket", "qwen"]`, and `tts.qwen_model`, `qwen_reference`, `qwen_reference_text` and `qwen_streaming_interval_s` carry the model folder, the reference clip, its words and the audio seconds per streamed chunk. `QwenTtsEngine.load` loads the model, prepares the reference once (mono, at the model's rate) and speaks `WARM_TEXT` once, so the reference encode and the first call's compile run at start; `synthesize` streams 24 kHz float32 chunks and ends at the next chunk once `stop` is set. `speech_output.py` maps `ENGINES` to the two constructors and `SYSTEMS` to `pocket_tts` and `qwen_tts`, and the app registers `SYSTEMS[config.tts.engine]` at startup. `BodyFacts` names `Qwen3-TTS`.
+
+**Alternatives considered:**
+1. A separate `SpeechOutput` class for the second engine.
+
+**Reason:** The mechanical check (`research/notes/r7_n1_qwen_check.md`) loaded the 0.6B 8-bit model in 3.95 s, produced 1.20 s of audio at RMS 0.0267 with the voice `stuart_bell`, and delivered its first chunk at 0.374 s.
+
+**Status:** decided by the orchestrator
+
+## D-252 The heartbeat prompt reads any page or document, as far as the reading needs
+
+**Date:** 2026-11-14
+
+**Decision:** What `heartbeat_wiki.md` lets the reading model do.
+
+**Chosen option:** The prompt opens on one page or document from the owner's folder — a wiki page, a note, a README or a paper — reads it with `Read`, `Glob` and `Grep`, and opens a linked page when the link is essential to judging the page. The model chooses how many calls the reading takes.
+
+**Alternatives considered:**
+1. Keeping the caps as a cost guard.
+
+**Reason:** A model carries no count limits; the tick's dollar guard carries the cost.
+
+**Status:** decided by the orchestrator
+
+## D-253 Every worker open runs with persistence on
+
+**Date:** 2026-11-14
+
+**Decision:** How a worker session keeps its transcript across its opens.
+
+**Chosen option:** `WorkerSession.open()` passes `{"replay": True, "persist": True}` to the gateway on every open, with `session_id` on the first open and `resume=session_id` on each reopen. `ClientFactory.options` builds a persisted session's environment from that flag (D-240): the session writes its transcript under `~/.claude/projects/`, and `resume` reads it. Every round of the session sits on disk when the next open resumes it.
+
+**Alternatives considered:**
+1. `persist` on the first open, with each reopen reading the transcript the first open wrote.
+2. A fresh session on every reopen, with the earlier rounds carried in the prompt.
+
+**Reason:** The first open and every reopen build the same options, so each round's transcript is on disk for the next open.
+
+**Status:** decided by the orchestrator
+
+## D-254 Document curiosity reads the owner's documents
+
+**Date:** 2026-11-14
+
+**Decision:** Which files a document read may choose from.
+
+**Chosen option:** `DocumentPicker.__init__` takes keyword-only `leave_out: list[Path]` and `deny: list[str]`, and stores each leave-out folder by its real path. `_left_out()` returns those paths plus the real path of every hidden folder directly inside the root. `_list(start)` leaves out a folder whose real path lies inside one of them, skips a file a deny pattern matches by its path or its real path, and skips a text document above `DOCUMENT_GUARD` (10,000,000 bytes); a PDF reads at any size. `maintenance_builder.py` passes `paths.config_dir.parent`, `paths.data_dir` and `paths.models_dir` as `leave_out`, and `parts.policy.deny()` as `deny`.
+
+**Alternatives considered:**
+1. Skipping files by words in their names or contents.
+2. Keeping the deny patterns in the picker.
+
+**Reason:** A real path catches a hidden folder reached through a symlink with an ordinary name, and the deny patterns mark the same files the worker tools refuse.
+
+**Status:** decided by the orchestrator
+
+## D-255 A failing wiki refresh is logged and the next check tries again
+
+**Date:** 2026-11-14
+
+**Decision:** How `WikiList.run` treats a refresh that raises.
+
+**Chosen option:** `run()` calls `refresh_if_due()` inside `try/except Exception`, logs `"Wiki refresh under {} failed"` with its traceback through `logger.exception`, sleeps `CHECK_S` (3600 s), and checks again. Cancellation propagates and ends the loop.
+
+**Alternatives considered:**
+1. A loop that ends on a failed refresh, with the lifecycle restarting it.
+2. A failed refresh retried inside the same check.
+
+**Reason:** One bad refresh, such as a kv error, a failed embedding inside `remember` or a walk error, is logged, and the next check tries again.
+
+**Status:** decided by the orchestrator

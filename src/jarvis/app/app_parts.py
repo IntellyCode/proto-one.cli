@@ -7,6 +7,7 @@ from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_store import ReloadStore
 from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.shutdown import Shutdown
+from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.app.startup import Startup
 from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
@@ -18,6 +19,8 @@ from jarvis.cores import CoreNames
 from jarvis.findings import FindingShelf
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.quiet_hours import QuietHours
+from jarvis.heartbeat.reading_switch import ReadingSwitch
+from jarvis.heartbeat.wiki_list import WikiList
 from jarvis.intentions import Intentions
 from jarvis.lexicon import Lexicon
 from jarvis.memory import MemoryStore
@@ -73,6 +76,7 @@ class AppParts:
     speaker_embedder: SpeakerEmbedder | None
     gateway: ClaudeGateway
     policy: WorkerPolicy
+    wikis: WikiList
     reader: WikiReader
     lexicon: Lexicon
     people: People
@@ -83,6 +87,8 @@ class AppParts:
     places: PlaceBook
     intentions: Intentions
     trigger: ReloadTrigger
+    reading: ReadingSwitch
+    shutdown_trigger: ShutdownTrigger
     vision: VisionService | None
     listening: Listening | None
     shelf: FindingShelf

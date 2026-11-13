@@ -1,139 +1,57 @@
-from rich.console import Group, RenderableType
-from rich.table import Table
 from rich.text import Text
+from textual.app import ComposeResult
+from textual.containers import Vertical
+from textual.widgets import Static
 
 from jarvis.ui.brain_state import BrainState
-from jarvis.ui.palette import BRASS, INK, INK_DIM
-from jarvis.ui.plate_view import PlateView
-from jarvis.ui.status_line import phase
+from jarvis.ui.palette import BG, INK_DIM, WARM
+from jarvis.ui.pulse_panel import PulsePanel
+from jarvis.ui.worker_digest import WorkerDigest
+from jarvis.ui.worker_picker import WorkerPicker
 
-LABEL_WIDTH = 14
-SECTION_ROWS = 6
-COLUMNS = ["agent", "model", "now", "doing", "last run"]
-ROLE_NAMES = {
-    "sleep_agent": "sleep",
-    "sleep_light": "light sleep · lexicon",
-    "personality": "character",
-}
-LISTED = ("heartbeat", "sleep_agent", "sleep_light", "lessons", "personality", "verifier",
-          "escalation")
-LIVE = ("responder", "reflect", "worker")
+WORK_MARGIN = 8
+FOLD_HEIGHT = 26
 
 
-class WorkView(PlateView):
-    """The work page: what each agent is doing, in plain lines.
+class WorkView(Vertical):
+    """The work page: the pulse panel of the system's own parts above the worker list.
 
-    Six sections: the agents (a table of the mind, the reflection and every other role that runs,
-    each with its model, state, work and last run; the workers are the rows of the `WorkerPicker`
-    above the page), the latest task with its detail and sources, the heartbeat ticks, the
-    maintenance passes, the memory recalled for the last turn and the last trace. The lists show
-    their latest `SECTION_ROWS` rows, and the trace shows its claim and every line. A cell or line
-    longer than its column wraps onto further lines.
+    The page keeps a margin of `WORK_MARGIN` columns on both sides. The `PulsePanel` shows what
+    each part of the system is doing and when it last ran; under a heading that counts the
+    workers and the running ones, the `WorkerPicker` lists every worker task with a readable
+    sentence. While the page is shorter than `FOLD_HEIGHT` rows the pulse panel folds to one line
+    per card, which leaves the room to the worker list. `show` redraws both from the
+    `BrainState` and the workers' digests.
     """
 
-    def draw(self, state: BrainState) -> RenderableType:
-        """Returns the work page drawn from `state`."""
-        parts: list[RenderableType] = [
-            self.heading("Agents"),
-            self.table(COLUMNS, agent_rows(state), accent=2, color=BRASS),
-            Text(),
-        ]
-        for title, rows in (
-            ("Latest task", task_rows(state)),
-            ("Heartbeat", tick_rows(state)),
-            ("Maintenance", pass_rows(state)),
-            ("Recalled memory", recalled_rows(state)),
-            ("Trace", trace_rows(state)),
-        ):
-            parts += [self.heading(title), lines(rows or [("", "nothing yet")]), Text()]
-        return Group(*parts)
-
-
-def lines(rows: list[tuple[str, str]]) -> Table:
-    """Returns `rows` as a label column and a text column that wraps."""
-    grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
-    grid.add_column(width=LABEL_WIDTH, overflow="fold", style=BRASS)
-    grid.add_column(ratio=1, overflow="fold", style=INK)
-    for label, text in rows:
-        grid.add_row(Text(label, style=BRASS), Text(text, style=INK if label else INK_DIM))
-    return grid
-
-
-def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
-    """Returns the agent rows: mind, reflection, then every other role.
-
-    A role appears when it is in `LISTED`, ran this session or finished a pass.
+    DEFAULT_CSS = f"""
+    WorkView {{ height: 1fr; background: {BG}; padding: 1 {WORK_MARGIN} 0 {WORK_MARGIN}; }}
+    WorkView #workers-head {{ height: 1; color: {WARM}; text-style: bold; }}
     """
-    model: dict[str, str] = {}
-    last: dict[str, str] = {}
-    cost: dict[str, float] = {}
-    for run in state.runs:
-        model[run.role] = run.model
-        cost[run.role] = cost.get(run.role, 0.0) + (run.cost_usd or 0.0)
-        outcome = "error" if run.is_error else "done"
-        last[run.role] = f"{PlateView.clock(run.finished_ts)} · {outcome} · ${cost[run.role]:.3f}"
-    word = phase(state.turn_state, state.playing, state.systems)
-    mind = "speaking" if state.playing else "composing" if word == "THINKING" else "ready"
-    rows = [
-        ("mind", model.get("responder", "—"), mind, f"turn {state.turns}",
-         last.get("responder", "—")),
-        ("reflection", model.get("reflect", "—"), "ready", "—", last.get("reflect", "—")),
-    ]
-    passes = {event.role: event for event in state.passes}
-    for role in [*LISTED, *sorted((set(model) | set(passes)) - set(LISTED) - set(LIVE))]:
-        now, doing = "idle", "—"
-        if role in passes:
-            now, doing = f"pass {PlateView.clock(passes[role].ts)}", passes[role].summary
-        if role == "heartbeat" and state.beats:
-            beat = state.beats[-1]
-            now = f"tick {PlateView.clock(beat.ts)}"
-            doing = " ".join(filter(None, [beat.outcome, beat.page]))
-        rows.append((ROLE_NAMES.get(role, role), model.get(role, "—"), now, doing,
-                     last.get(role, "—")))
-    return rows
 
+    def __init__(self, id: str | None = None) -> None:
+        super().__init__(id=id)
+        self.pulse = PulsePanel(id="pulse")
+        self.picker = WorkerPicker(id="workers")
 
-def task_rows(state: BrainState) -> list[tuple[str, str]]:
-    """Returns the latest task's status line, error, speech, detail and sources."""
-    if not state.workers:
-        return []
-    latest = max(state.workers.values(), key=lambda event: event.ts)
-    rows = [(str(latest.core), f"{latest.status} · {latest.effort} · {latest.summary}")]
-    if latest.error:
-        rows.append(("", f"error: {latest.error}"))
-    if latest.speech:
-        rows.append(("", f"speech: {latest.speech}"))
-    if latest.detail:
-        rows.append(("", latest.detail))
-    rows += [("", f"source: {source}") for source in latest.sources]
-    return rows
+    def compose(self) -> ComposeResult:
+        """Yields the pulse panel, the workers heading and the worker list."""
+        yield self.pulse
+        yield Static("Workers", id="workers-head")
+        yield self.picker
 
+    def on_resize(self) -> None:
+        """Folds the pulse panel on a short page and unfolds it on a tall one."""
+        self.pulse.fold(0 < self.size.height < FOLD_HEIGHT)
 
-def tick_rows(state: BrainState) -> list[tuple[str, str]]:
-    """Returns the latest heartbeat ticks, the newest first."""
-    return [
-        (PlateView.clock(beat.ts),
-         " · ".join(filter(None, [beat.outcome, beat.page or "no page", beat.summary])))
-        for beat in reversed(state.beats[-SECTION_ROWS:])
-    ]
-
-
-def pass_rows(state: BrainState) -> list[tuple[str, str]]:
-    """Returns the latest maintenance passes, the newest first."""
-    return [
-        (PlateView.clock(event.ts), f"{event.role} · {event.summary}")
-        for event in reversed(state.passes[-SECTION_ROWS:])
-    ]
-
-
-def recalled_rows(state: BrainState) -> list[tuple[str, str]]:
-    """Returns one row per memory id injected into the last turn."""
-    return [(f"turn {state.turns}" if k == 0 else "", memory_id)
-            for k, memory_id in enumerate(state.recalled[:SECTION_ROWS])]
-
-
-def trace_rows(state: BrainState) -> list[tuple[str, str]]:
-    """Returns the last trace: its claim, then one row per source line."""
-    if state.trace_claim is None:
-        return []
-    return [("trace", state.trace_claim), *(("", line) for line in state.trace)]
+    def show(self, state: BrainState, digests: dict[str, WorkerDigest]) -> None:
+        """Redraws the pulse panel and the worker list."""
+        self.pulse.fold(0 < self.size.height < FOLD_HEIGHT)
+        self.pulse.show(state)
+        self.picker.show(state.workers, digests)
+        running = sum(event.status in ("queued", "running") for event in state.workers.values())
+        count = len(state.workers)
+        head = Text("Workers", style=f"bold {WARM}")
+        if count:
+            head.append(f"   {count} in all · {running} at work", style=INK_DIM)
+        self.query_one("#workers-head", Static).update(head)

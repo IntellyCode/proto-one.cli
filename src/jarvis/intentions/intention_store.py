@@ -34,6 +34,10 @@ class IntentionStore:
         """Returns the open night questions, oldest first."""
         return await self._select("status = 'open' AND trigger = 'night' ORDER BY created_ts")
 
+    async def curiosity(self) -> list[Intention]:
+        """Returns the open curiosity intentions, newest first."""
+        return await self._select("status = 'open' AND kind = 'curiosity' ORDER BY created_ts DESC")
+
     async def attach_task(self, intention_id: str, task_id: str, now: float) -> bool:
         """Closes the open night question as done with the task that answers it.
 

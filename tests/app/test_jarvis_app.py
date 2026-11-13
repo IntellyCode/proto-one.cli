@@ -556,7 +556,11 @@ async def test_a_load_failing_after_speech_output_closes_it(
             await super().close()
 
     monkeypatch.setattr(voice_builder, "SpeechOutput", RecordingSpeechOutput)
-    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": SlowEngine})
+    monkeypatch.setattr(
+        speech_output,
+        "ENGINES",
+        {"pocket": lambda config: SlowEngine(config.voice, config.frames_after_eos)},
+    )
     monkeypatch.setattr(
         speech_output,
         "AudioPlayer",
@@ -1080,6 +1084,7 @@ async def test_the_background_tasks_of_a_text_run(config: JarvisConfig, rig: Sim
         "roster",
         "terminal",
         "reload",
+        "shut_down",
         "memory",
         "loop_watch",
         "clock",
@@ -1087,6 +1092,7 @@ async def test_the_background_tasks_of_a_text_run(config: JarvisConfig, rig: Sim
         "signals",
         "workers_idle",
         "places",
+        "wikis",
         "intentions",
         "off_record",
         "night",

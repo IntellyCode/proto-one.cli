@@ -757,6 +757,7 @@ async def test_a_refused_escalation_stops_the_rest(store, gateway, bus, config, 
     assert len(requests) == 1
     [finished] = published
     assert (finished.summary, finished.cost_usd) == (
-        "1 groups, 0 candidates, 0 worded, 0 stage changes, 1 escalated",
+        "Grouped loose observations into 1 groups, drafted 0 candidate lessons, worded 0 "
+        "principles, made 0 stage changes and escalated 1.",
         0.01,
     )

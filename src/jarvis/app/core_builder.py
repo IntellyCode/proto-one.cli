@@ -11,6 +11,8 @@ from jarvis.app.startup import Startup
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.cores import CoreNames
+from jarvis.heartbeat.folder_walk import FolderWalk
+from jarvis.heartbeat.wiki_list import WikiList
 from jarvis.lexicon import Lexicon
 from jarvis.memory import MemoryStore
 from jarvis.memory.embedder import Embedder
@@ -23,6 +25,7 @@ from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.sleep.core_pass import CorePass
+from jarvis.speech.speech_output import SYSTEMS
 from jarvis.turns.off_record import OffRecord
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.wiki import WikiReader
@@ -36,9 +39,9 @@ class CoreBuilder:
     every system it declares, the reload store with the saved state it takes, and the empty
     holders of the background tasks. `open` reads those parts, runs the first startup round (the
     database and the speaker embedder), then sets the gateway with its usage gate, the worker
-    policy, the wiki reader, the lexicon, `People`, the speaker runs and the core names, restores
-    the people and the cores from the saved state, and registers the lexicon and the people for
-    the second round.
+    policy, the wiki list, the wiki reader, the lexicon, `People`, the speaker runs and the core
+    names, restores the people and the cores from the saved state, and registers the lexicon and
+    the people for the second round.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -77,7 +80,7 @@ class CoreBuilder:
             "speaker_embedder",
             "lexicon",
             "people",
-            *(("vad", "smart_turn", "parakeet", "pocket_tts") if self._voice else ()),
+            *(("vad", "smart_turn", "parakeet", SYSTEMS[config.tts.engine]) if self._voice else ()),
             "embedder",
             *(("vision",) if config.vision.enabled else ()),
             "mind",
@@ -139,7 +142,13 @@ class CoreBuilder:
         if parts.gateway.usage is not None:
             await parts.gateway.usage.load()
         parts.policy = WorkerPolicy(config.workers, paths, run_dir)
-        parts.reader = WikiReader(paths.wiki_dir, paths.wiki_sections)
+        parts.wikis = WikiList(
+            paths.wiki_dir,
+            FolderWalk(config.heartbeat.walk_depth),
+            memory.kv,
+            remember=lambda path, what: parts.places.remember(path, what),
+        )
+        parts.reader = WikiReader(paths.wiki_dir, parts.wikis.current)
         parts.lexicon = Lexicon(
             memory, parts.reader, parts.gateway, parts.prompts, parts.owner, config
         )

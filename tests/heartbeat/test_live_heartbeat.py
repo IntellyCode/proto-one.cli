@@ -36,13 +36,13 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
     tick = WikiReadTick(
         gateway,
         config.heartbeat,
-        WikiReader(paths.wiki_dir, paths.wiki_sections),
+        WikiReader(paths.wiki_dir, lambda: ["AmbiguityWiki", "PoliticalRiskWiki"]),
         PromptLibrary(PROMPTS, tmp_path / "run", owner()),
         concerns,
         paths.wiki_dir,
         WikiTopics(
             paths.wiki_dir,
-            paths.wiki_sections,
+            lambda: ["AmbiguityWiki", "PoliticalRiskWiki"],
             embedder,
             config.character.accumulation["cluster_cosine"],
         ),

@@ -499,7 +499,8 @@ async def test_a_barge_in_before_the_repair_plays_puts_the_thought_back():
     assert rig.resolved == [("R-1", None, None)]
     assert rig.resolved_at == [2]
     _, assistant = rig.log.records
-    assert rig.responder.heard_texts == [assistant.text]
+    assert assistant.text == "One…"
+    assert rig.responder.heard_texts == ["One"]
 
 
 async def test_nothing_steers_while_the_responder_is_still():

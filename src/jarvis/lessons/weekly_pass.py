@@ -257,8 +257,8 @@ class LessonsWeeklyPass:
                 role="lessons",
                 job_id=job_id,
                 summary=(
-                    f"{applied} decisions applied, {refused} refused, {dropped} dropped, "
-                    f"{escalated} escalated"
+                    f"Applied {applied} lesson decisions, refused {refused}, dropped "
+                    f"{dropped} and escalated {escalated}."
                 ),
                 cost_usd=cost,
             )

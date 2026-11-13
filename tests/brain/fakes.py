@@ -37,7 +37,10 @@ class FakeTasks:
         self.messages: list[tuple[str, str]] = []
         self.answers: list[tuple[str, str]] = []
         self.released: list[str] = []
-        self.relaunched: list[tuple[str, str | None, str | None, str | None]] = []
+        self.relaunched: list[
+            tuple[str, str | None, str | None, str | None]
+            | tuple[str, str | None, str | None, str | None, list[str]]
+        ] = []
         self.earlier: list[WorkerTaskRecord] = []
         self.question_open = True
         self.refuse = False
@@ -82,10 +85,18 @@ class FakeTasks:
         )
 
     async def relaunch(
-        self, task_id: str, effort: str | None, model: str | None, note: str | None
+        self,
+        task_id: str,
+        effort: str | None,
+        model: str | None,
+        note: str | None,
+        writes: list[str] | None = None,
     ) -> str:
         """Records the relaunch and returns the line the caller reads."""
-        self.relaunched.append((task_id, effort, model, note))
+        if writes is None:
+            self.relaunched.append((task_id, effort, model, note))
+        else:
+            self.relaunched.append((task_id, effort, model, note, writes))
         return (
             f"Task {task_id} starts again at effort {effort} with {model}; "
             "its result comes back like a result."

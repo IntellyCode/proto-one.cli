@@ -46,7 +46,6 @@ def config(
             "models_dir": models_dir,
             "config_dir": ROOT / "config",
             "wiki_dir": wiki_dir,
-            "wiki_sections": ["Wiki"],
         }
     )
     return config.model_copy(update={"paths": paths})
@@ -102,4 +101,4 @@ def prompts(config: JarvisConfig) -> PromptLibrary:
 
 @pytest.fixture
 def reader(config: JarvisConfig) -> WikiReader:
-    return WikiReader(config.paths.wiki_dir, config.paths.wiki_sections)
+    return WikiReader(config.paths.wiki_dir, lambda: ["Wiki"])

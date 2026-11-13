@@ -113,6 +113,24 @@ async def test_a_night_question_lists_as_tonight(database: Database):
     assert text_of(listed) == "I-1 | is the lease fair? | tonight"
 
 
+async def test_list_shows_a_curiosity_intention_while_reading(database: Database):
+    store = IntentionStore(database)
+    await store.add(
+        Intention(
+            intention_id="I-1",
+            kind="curiosity",
+            text="quantum error correction",
+            trigger="curiosity",
+            due_ts=None,
+            cue=None,
+            status="open",
+            created_ts=1.0,
+        )
+    )
+    listed = await by_name(make_tools(store), "list_intentions").handler({})
+    assert text_of(listed) == "I-1 | quantum error correction | while you read on your own"
+
+
 async def test_a_past_time_asks_for_one_to_come(database: Database):
     store = IntentionStore(database)
     tools = IntentionTools(

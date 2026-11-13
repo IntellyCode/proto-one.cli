@@ -1,4 +1,5 @@
 import asyncio
+import os
 from functools import partial
 from types import SimpleNamespace
 
@@ -10,6 +11,8 @@ from jarvis.app.mind_builder import MindBuilder
 from jarvis.app.worker_builder import WorkerBuilder
 from jarvis.character import Character
 from jarvis.config import JarvisConfig
+from jarvis.heartbeat.curiosity import Curiosity
+from jarvis.heartbeat.document_picker import DocumentPicker
 from tests.app.test_core_builder import opened
 
 
@@ -65,3 +68,26 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
     assert names(jobs.weekly) == ["_after", "LessonsConsolidator.weekly"]
     assert jobs.weekly[0].args[1].__qualname__ == "Character.weekly"
     assert runners[0].weekly_at == "Sun 05:00"
+
+
+async def test_the_heartbeat_reads_through_curiosity(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    parts = await opened(config, monkeypatch)
+    try:
+        WorkerBuilder(config).build(parts)
+        MindBuilder(config, False).build(parts)
+        parts.controller = SimpleNamespace()
+        heartbeat = MaintenanceBuilder(config).heartbeat(parts)
+    finally:
+        await parts.pool.close()
+        await parts.memory.close()
+    assert isinstance(heartbeat._curiosity, Curiosity)
+    assert isinstance(heartbeat._curiosity._documents, DocumentPicker)
+    assert (
+        os.path.realpath(config.paths.config_dir.parent)
+        in heartbeat._curiosity._documents._leave_out
+    )
+    assert heartbeat._curiosity._paused() is False
+    parts.reading.set(True, 0.0)
+    assert heartbeat._curiosity._paused() is True

@@ -37,7 +37,8 @@ class Character:
     daily tier, and `weekly` in the weekly tier: the character pass, its verify, the probes on the
     shadow and active versions, and on the first Sunday of a month the portrait. Every method
     returns at once while `character.enabled` is false. The passes read turns and memories through
-    `store`, whose `turns` and `memories` are the stores given as `turns` and `memories`.
+    `store`, whose `turns` and `memories` are the stores given as `turns` and `memories`. `wikis`
+    returns the wiki folders under the root.
     """
 
     def __init__(
@@ -52,6 +53,8 @@ class Character:
         owner: OwnerName,
         config: JarvisConfig,
         now: Callable[[], float],
+        *,
+        wikis: Callable[[], list[str]],
     ) -> None:
         rng = random.Random()
         self._store = store
@@ -61,7 +64,7 @@ class Character:
         self._now = now
         self._topics = WikiTopics(
             config.paths.wiki_dir,
-            config.paths.wiki_sections,
+            wikis,
             store.embedder,
             config.character.accumulation["cluster_cosine"],
         )

@@ -7,18 +7,23 @@ import numpy as np
 from jarvis.app.app_parts import AppParts
 from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.self_tools import SelfTools
+from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.audio.listening import Listening
 from jarvis.brain import Brain
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.day_lines import DayLines
 from jarvis.brain.memory_tools import MemoryTools
+from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.provenance import Provenance
 from jarvis.character import Character
 from jarvis.config import JarvisConfig
 from jarvis.findings import FindingShelf
 from jarvis.findings.finding_store import FindingStore
+from jarvis.heartbeat.curiosity_tools import CuriosityTools
 from jarvis.heartbeat.quiet_hours import QuietHours
+from jarvis.heartbeat.reading_switch import ReadingSwitch
 from jarvis.intentions import Intentions
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.night import Night
 from jarvis.places import PlaceBook
 from jarvis.places.place_store import PlaceStore
@@ -30,12 +35,12 @@ from jarvis.vision import VisionService
 class MindBuilder:
     """Builds the mind of a run: the brain, the reflection, the character and their tools.
 
-    It sets the place book, the intentions, the reload trigger, the camera when vision runs, the
-    voice-mode `Listening` gate, the finding shelf, the `Reflector`, the quiet hours, the night,
-    the brain with every tool of the mind, the restore of the brain and the reflection from the
-    saved state, and the `Character`. It reads the parts of `CoreBuilder` and `WorkerBuilder`; its
-    wiring lambdas read the brain, the turn controller, the terminal UI and the speech parts at
-    call time.
+    It sets the place book, the intentions, the reload trigger, the reading switch, the shutdown
+    trigger, the camera when vision runs, the voice-mode `Listening` gate, the finding shelf,
+    the `Reflector`, the quiet hours, the night, the brain with every tool of the mind, the
+    restore of the brain and the reflection from the saved state, and the `Character`. It reads
+    the parts of `CoreBuilder` and `WorkerBuilder`; its wiring lambdas read the brain, the turn
+    controller, the terminal UI and the speech parts at call time.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -72,7 +77,21 @@ class MindBuilder:
         parts.trigger = ReloadTrigger(
             lambda: parts.ui.wait_reload(), lambda: parts.ui.clear_reload()
         )
-        self_tools = SelfTools(parts.trigger)
+        parts.reading = ReadingSwitch(parts.bus)
+        parts.shutdown_trigger = ShutdownTrigger()
+        owner_turn = OwnerTurn(memory.turns, parts.runs)
+
+        async def owner() -> bool:
+            return await owner_turn.holds(parts.brain.responder.origin[1])
+
+        self_tools = SelfTools(parts.trigger, parts.shutdown_trigger, owner)
+        curiosity_tools = CuriosityTools(
+            IntentionStore(memory.database),
+            parts.reading,
+            paths.wiki_dir,
+            owner,
+            conversation=lambda: parts.brain.responder.origin,
+        )
         parts.vision = (
             VisionService(config.vision, paths.models_dir, parts.bus)
             if config.vision.enabled
@@ -188,6 +207,7 @@ class MindBuilder:
                 *parts.places.tools(),
                 *parts.intentions.tools(),
                 *self_tools.tools,
+                *curiosity_tools.tools,
                 *memory_tools.tools,
                 *parts.night.tools(),
                 *parts.shelf.tools(),
@@ -211,6 +231,7 @@ class MindBuilder:
             parts.owner,
             config,
             time.time,
+            wikis=parts.wikis.current,
         )
 
 

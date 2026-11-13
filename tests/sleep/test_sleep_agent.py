@@ -331,7 +331,10 @@ async def test_near_identical_facts_of_one_batch_are_stored_once(agent, gateway,
     assert report.counts == {"episode.add": 1, "fact.add": 1}
 
 
-async def test_fact_matching_one_from_another_conversation_updates_it(agent, gateway, store):
+async def test_fact_matching_one_from_another_conversation_updates_it(
+    agent, gateway, store, bus
+):
+    finished = bus.subscribe(MaintenanceFinished)
     [old_id] = await store.memories.apply(
         [add("fact", "Denis drinks green tea every morning", attrs={"subject": "habits"})],
         "sleep_agent",
@@ -350,6 +353,8 @@ async def test_fact_matching_one_from_another_conversation_updates_it(agent, gat
     [updated] = await store.memories.by_kind(["fact"])
     assert (updated.text, updated.supersedes_id) == (text, old_id)
     assert report.counts == {"episode.add": 1, "fact.update": 1}
+    event = await asyncio.wait_for(anext(finished.__aiter__()), 1.0)
+    assert event.summary == "Remembered the conversation: added 1 memory, updated 1 memory."
 
 
 async def test_two_different_facts_above_the_threshold_are_stored_apart(agent, gateway, store):

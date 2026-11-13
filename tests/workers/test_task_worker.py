@@ -10,7 +10,7 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import WorkerStream
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.worker_policy import WorkerPolicy
-from jarvis.workers.task_worker import REPAIR_PROMPT, TaskWorker
+from jarvis.workers.task_worker import REPAIR_PROMPT, THINK_DESCRIPTION, TaskWorker
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold, RunTool
 from tests.workers.samples import ANSWER, answer_reply, echoed, long_reply, reply, running
@@ -32,6 +32,19 @@ async def until(condition):
 
 async def run_tool(data: dict) -> None:
     """Does nothing for the tool call."""
+
+
+class ResumeFails(FakeClaudeGateway):
+    """A gateway whose resume records the open and raises the CLI's missing-session error."""
+
+    async def open(self, role, effort, job_id, **option_kwargs):
+        """Records the open and raises the missing-session error on resume."""
+        if "resume" in option_kwargs:
+            self.opens.append(
+                {"role": role, "effort": effort, "job_id": job_id, **option_kwargs}
+            )
+            raise RuntimeError("No conversation found with session ID: s-1")
+        return await super().open(role, effort, job_id, **option_kwargs)
 
 
 @pytest.mark.parametrize("effort", ["low", "medium", "high"])
@@ -399,3 +412,41 @@ async def test_a_worker_without_recall_serves_think_alone(
     worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
     await worker.run(running())
     assert [definition.name for definition in worker._tools(running())] == ["think"]
+
+
+async def test_a_session_that_fails_to_reopen_continues_in_a_fresh_one(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = ResumeFails()
+    gateway.script("worker", answer_reply())
+    record = running().model_copy(
+        update={"round": 2, "speech": "Two figures.", "detail": "From notes.md."}
+    )
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    result = await worker.run(record, "Use 2019.", [])
+    assert gateway.opens[0]["resume"] == "s-1"
+    fresh = gateway.opens[1]
+    assert fresh["persist"] is True
+    assert fresh["session_id"] != "s-1"
+    assert "resume" not in fresh
+    prompt = gateway.sessions[0].prompts[0]
+    assert prompt.startswith(BRIEF)
+    assert "This task ran before" in prompt
+    assert "Two figures." in prompt
+    assert "Jarvis's latest message to you: Use 2019." in prompt
+    assert result.session_id == fresh["session_id"]
+
+
+async def test_every_round_records_its_session_and_folder(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    record = await worker.run(running())
+    assert record.session_id == "s-1"
+    assert record.cwd == str(tmp_path)
+
+
+def test_the_think_tool_offers_write_access():
+    assert "write access" in THINK_DESCRIPTION

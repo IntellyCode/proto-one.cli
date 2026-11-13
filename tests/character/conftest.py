@@ -75,7 +75,7 @@ def config(base_config: JarvisConfig, tmp_path: Path, wiki: Path) -> JarvisConfi
 def topics(config: JarvisConfig) -> WikiTopics:
     return WikiTopics(
         config.paths.wiki_dir,
-        config.paths.wiki_sections,
+        lambda: ["AmbiguityWiki"],
         FakeEmbedder(),
         config.character.accumulation["cluster_cosine"],
     )

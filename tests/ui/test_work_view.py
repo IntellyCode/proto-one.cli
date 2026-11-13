@@ -1,107 +1,51 @@
-from jarvis.contracts import (
-    HeartbeatTicked,
-    MaintenanceFinished,
-    SdkRunRecorded,
-    TraceShown,
-    TurnStateChanged,
-)
-from jarvis.ui.brain_reducer import BrainReducer
-from jarvis.ui.brain_state import BrainState
-from jarvis.ui.work_view import (
-    agent_rows,
-    pass_rows,
-    recalled_rows,
-    task_rows,
-    tick_rows,
-    trace_rows,
-)
-from tests.contracts.samples import HEARTBEAT_RECORD, SDK_RUN_RECORD, TS
-from tests.ui.test_brain_reducer import turn, worker
-
-REDUCER = BrainReducer(show_partials=True)
+from jarvis.contracts import MaintenanceFinished
+from jarvis.ui.pulse_panel import PulsePanel
+from jarvis.ui.work_view import WorkView
+from jarvis.ui.worker_picker import WorkerPicker
+from tests.contracts.samples import TS
+from tests.ui.test_worker_picker import relayout, running, text_of, worker
 
 
-def test_agent_rows_list_the_mind_the_reflection_and_every_role():
-    state = BrainState()
-    run = SDK_RUN_RECORD.model_copy(update={"role": "responder", "model": "claude-haiku"})
-    for event in [
-        TurnStateChanged(ts=TS, old="user_thinking", new="answer_speaking"),
-        SdkRunRecorded(ts=TS, record=run),
-        worker("running").model_copy(update={"core": "Core 1"}),
-    ]:
-        REDUCER.apply(state, event, 5.0)
-    rows = agent_rows(state)
-    assert rows[0][:3] == ("mind", "claude-haiku", "composing")
-    assert rows[0][4].endswith("done · $0.420") and rows[1][:3] == ("reflection", "—", "ready")
-    roles = [row[0] for row in rows[2:]]
-    assert roles == ["heartbeat", "sleep", "light sleep · lexicon", "lessons", "character",
-                     "verifier", "escalation"]
-    assert "Core 1" not in roles
+async def test_the_page_shows_the_pulse_above_the_workers_with_a_count():
+    async with running() as (bus, app, pilot):
+        bus.publish(worker("K-1", TS, status="done"))
+        bus.publish(worker("K-2", TS + 1))
+        app.show_view("work")
+        await relayout(pilot)
+        page = app.query_one(WorkView)
+        head = text_of(page.query_one("#workers-head"))
+        assert "Workers" in head and "2 in all · 1 at work" in head
+        assert page.pulse.region.y < page.query_one(WorkerPicker).region.y
 
 
-def test_a_pass_and_a_tick_fill_their_roles():
-    state = BrainState()
-    first = MaintenanceFinished(ts=TS, role="lessons", job_id="C-1", summary="a", cost_usd=1.0)
-    for event in [first, HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD)]:
-        REDUCER.apply(state, event, 5.0)
-    by_role = {row[0]: row for row in agent_rows(state)}
-    assert by_role["lessons"][2].startswith("pass ") and by_role["lessons"][3] == "a"
-    assert by_role["heartbeat"][2].startswith("tick ")
-    assert by_role["heartbeat"][3] == "finding PoliticalRiskWiki/index.md"
+async def test_an_empty_page_says_where_workers_will_appear():
+    async with running() as (bus, app, pilot):
+        app.show_view("work")
+        await relayout(pilot)
+        empty = app.query_one("#workers-empty")
+        assert empty.display and "No workers yet" in text_of(empty)
+        bus.publish(worker("K-1"))
+        await relayout(pilot)
+        assert not empty.display
 
 
-def test_the_latest_task_lists_its_detail_and_sources():
-    state = BrainState()
-    done = worker("done").model_copy(
-        update={
-            "detail": "Long form.",
-            "sources": ["a.md", "b.md"],
-            "error": None,
-            "core": "Core 1",
-        }
-    )
-    REDUCER.apply(state, done, 5.0)
-    rows = task_rows(state)
-    assert rows[0][0] == "Core 1"
-    assert "K-" not in rows[0][0]
-    assert rows[0][1].startswith("done · ")
-    assert [text for label, text in rows if not label] == [
-        "Long form.", "source: a.md", "source: b.md"
-    ]
+async def test_a_short_page_folds_the_cards_and_leaves_the_workers_room():
+    async with running(size=(100, 24)) as (bus, app, pilot):
+        for k in range(5):
+            bus.publish(worker(f"K-{k}", TS + k))
+        bus.publish(MaintenanceFinished(ts=TS, role="verifier", job_id="J", summary="Checked.",
+                                        cost_usd=None))
+        app.show_view("work")
+        await relayout(pilot)
+        await relayout(pilot)
+        assert app.query_one(WorkView).pulse._folded
+        assert app.query_one(WorkerPicker).size.height >= 8
 
 
-def test_ticks_and_passes_list_the_latest_first():
-    state = BrainState()
-    first = MaintenanceFinished(ts=TS, role="sleep_agent", job_id="C-1", summary="a", cost_usd=1.0)
-    second = first.model_copy(update={"summary": "b"})
-    for event in [first, second, HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD)]:
-        REDUCER.apply(state, event, 5.0)
-    assert [text for _, text in pass_rows(state)] == ["sleep_agent · b", "sleep_agent · a"]
-    assert tick_rows(state)[0][1].startswith("finding · PoliticalRiskWiki/index.md")
-
-
-def test_the_last_trace_appears_on_the_work_page():
-    state = BrainState()
-    REDUCER.apply(
-        state,
-        TraceShown(
-            ts=TS,
-            claim="Alex prefers the morning train",
-            lines=[
-                "fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov",
-                "gist M-4: Morning trains. | from the page Travel.md",
-            ],
-        ),
-        5.0,
-    )
-    assert trace_rows(state) == [
-        ("trace", "Alex prefers the morning train"),
-        ("", "fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"),
-        ("", "gist M-4: Morning trains. | from the page Travel.md"),
-    ]
-
-
-def test_recalled_ids_list_under_the_turn():
-    state = BrainState()
-    REDUCER.apply(state, turn(speaker="user", injected_ids=["M-1", "M-2"]), 5.0)
-    assert recalled_rows(state) == [("turn 1", "M-1"), ("", "M-2")]
+async def test_a_tall_page_shows_the_full_cards():
+    async with running(size=(130, 42)) as (bus, app, pilot):
+        app.show_view("work")
+        await relayout(pilot)
+        panel = app.query_one(PulsePanel)
+        assert not panel._folded
+        assert "Ready for what you say next." in text_of(panel)

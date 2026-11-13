@@ -15,7 +15,9 @@ from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
+from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.workers.result_line import ResultLine
+from jarvis.workers.session_lost_error import SessionLostError
 from jarvis.workers.step_line import StepLine
 from jarvis.workers.worker_options import WorkerOptions
 
@@ -23,8 +25,9 @@ from jarvis.workers.worker_options import WorkerOptions
 class WorkerSession:
     """One task's persisted Claude session: opened, run in rounds, idle, closed, reopened.
 
-    `open()` connects with the task's `session_id`, or with `resume=session_id` once the
-    session has run before. `run(prompt, inbox)` sends a new round and returns the round's
+    `open()` connects with persistence on every time: with the task's `session_id` the first
+    time, and with `resume=session_id` once the session has run before, so every round is saved
+    to disk. `run(prompt, inbox)` sends a new round and returns the round's
     final text, its final result and every result it produced; a second call while a round
     runs raises `RuntimeError`. The round keeps `inbox`, and `flush()` sends each message
     waiting in it as its own query while the round is live; a message that arrives outside a
@@ -94,22 +97,32 @@ class WorkerSession:
         return self._options
 
     async def open(self) -> None:
-        """Connects the client; the first open creates the session, a later one resumes it."""
+        """Connects the client; the first open creates the session, a later one resumes it.
+
+        A resume that fails raises `SessionLostError`, with the failure as its cause; a usage
+        pause raises `UsagePausedError`.
+        """
         if self.opened:
             return
-        extra: dict[str, Any] = {"replay": True}
+        extra: dict[str, Any] = {"replay": True, "persist": True}
         if self.started:
             extra["resume"] = self.session_id
         else:
-            extra["persist"] = True
             extra["session_id"] = self.session_id
-        self._session = await self._gateway.open(
-            "worker",
-            self._options.effort,
-            self._options.job_id,
-            **self._options.model_dump(exclude={"effort", "job_id"}),
-            **extra,
-        )
+        try:
+            self._session = await self._gateway.open(
+                "worker",
+                self._options.effort,
+                self._options.job_id,
+                **self._options.model_dump(exclude={"effort", "job_id"}),
+                **extra,
+            )
+        except UsagePausedError:
+            raise
+        except Exception as error:
+            if not self.started:
+                raise
+            raise SessionLostError(self.session_id) from error
         self.opened = True
         self.started = True
 

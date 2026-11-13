@@ -29,7 +29,9 @@ class TaskTools:
     `origin` returns where a request comes from. A `cwd` and `writes` pass `TaskAdmission`;
     a request with `writes`, and a message or relaunch to a task that writes, needs the
     requester's turn to be the owner's (`OwnerTurn`). `started_by` names the self that
-    serves these tools and selects the lines it reads.
+    serves these tools and selects the lines it reads. A relaunch with `writes` widens a
+    task's write folders when the task was started by System 1 from the owner's own turn and
+    the folders pass `TaskAdmission`.
     """
 
     def __init__(
@@ -84,8 +86,9 @@ class TaskTools:
             tool(
                 "relaunch_task",
                 "Starts a task again at a new effort or model, when it proves harder or easier "
-                "than you judged. It keeps its brief and its work so far; `note` tells it what "
-                "changed.",
+                "than you judged, or with write access to the folders in `writes` when "
+                f"{self._owner_label}'s own words for the task meant changing files there. It "
+                "keeps its brief and its work so far; `note` tells it what changed.",
                 RELAUNCH_TASK_SCHEMA,
             )(self._relaunch_task),
         ]
@@ -183,9 +186,29 @@ class TaskTools:
             return _text(f"Task {task_id} is unknown.")
         if record.writes and not await self._owner_holds():
             return _text(self._writing_refusal(task_id))
+        requested = args.get("writes") or []
+        if not requested:
+            return _text(
+                await self._tasks.relaunch(
+                    task_id, args.get("effort"), args.get("model"), args.get("note")
+                )
+            )
+        if record.started_by != "quick" or not await self._owner.holds(record.origin_turn_id):
+            return _text(
+                f"Task {task_id} was started by someone other than {self._owner_label}, so it "
+                "stays read-only."
+            )
+        try:
+            _, writes, line = self._admission.admit(
+                record.cwd, sorted({*record.writes, *requested}), True
+            )
+        except ValueError as refusal:
+            return _text(str(refusal))
+        if line is not None:
+            return _text(line)
         return _text(
             await self._tasks.relaunch(
-                task_id, args.get("effort"), args.get("model"), args.get("note")
+                task_id, args.get("effort"), args.get("model"), args.get("note"), writes
             )
         )
 

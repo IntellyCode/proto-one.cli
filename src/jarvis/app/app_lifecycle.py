@@ -14,6 +14,7 @@ from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
 from jarvis.contracts import ConversationEnded, SpeakerLabelled, TaskRequest
 from jarvis.sleep.maintenance_jobs import attempt
+from jarvis.speech.speech_output import SYSTEMS
 from jarvis.vision.model_files import VisionModelFiles
 from jarvis.workers.worker_supervisor import WorkerSupervisor
 
@@ -26,15 +27,16 @@ class AppLifecycle:
     """Runs the built parts of one run: the start order, the wait, the reload and the shutdown.
 
     `start` starts the turn controller, the people, the roster follower, the listening gate in
-    voice mode, the terminal and the reload watch, registers the third startup round (Parakeet
-    and Pocket TTS in voice mode, the memory text embedder, the camera when vision runs, the
-    reflection and the mind, then the input, the microphone in voice mode and the heartbeat when
-    it runs), runs it, starts the loop watch and the background components, and resumes a saved
-    reload state. Starting the mind registers its shutdown steps: the end of the conversation
-    with its maintenance drain, the brain's sessions and the workers. `wait` returns the exit
-    code once the terminal, the reload watch or a background component ends. `close` shows the
-    closing state, runs every shutdown step with the cancel of the background components and
-    the seed registered last, and closes the terminal with its final line.
+    voice mode, the terminal, the reload watch and the shutdown watch, registers the third
+    startup round (Parakeet and the configured TTS engine in voice mode, the memory text
+    embedder, the camera when vision runs, the reflection and the mind, then the input, the
+    microphone in voice mode and the heartbeat when it runs), runs it, starts the loop watch and
+    the background components, and resumes a saved reload state. Starting the mind registers its
+    shutdown steps: the end of the conversation with its maintenance drain, the brain's sessions
+    and the workers. `wait` returns the exit code once the terminal, the reload watch, the
+    shutdown watch or a background component ends. `close` shows the closing state, runs every
+    shutdown step with the cancel of the background components and the seed registered last, and
+    closes the terminal with its final line.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool, parts: AppParts):
@@ -44,6 +46,7 @@ class AppLifecycle:
         self._failed = self._saved = self._reloading = False
         self._terminal: asyncio.Task[Any] | None = None
         self._reload_watch: asyncio.Task[Any] | None = None
+        self._shutdown_watch: asyncio.Task[Any] | None = None
         self._pending_tasks: list[TaskRequest] = []
         self._task_cores: dict[str, int] = {}
 
@@ -70,9 +73,15 @@ class AppLifecycle:
             ).run(),
             name="reload",
         )
+        self._shutdown_watch = asyncio.create_task(
+            parts.shutdown_trigger.run(
+                lambda: parts.controller.view.state == "idle"
+            ),
+            name="shut_down",
+        )
         if parts.speech_in is not None:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
-            parts.startup.register("pocket_tts", parts.tts.start, parts.tts.close)
+            parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)
         parts.startup.register("embedder", partial(asyncio.to_thread, parts.embedder.load))
         if parts.vision is not None:
             parts.startup.register("vision", self._start_vision, parts.vision.stop)
@@ -103,6 +112,7 @@ class AppLifecycle:
             ).run(),
             "workers_idle": parts.pool.run_idle_close(),
             "places": parts.places.follow(),
+            "wikis": parts.wikis.run(),
             "intentions": parts.intentions.run(),
             "off_record": parts.off_record.follow(),
             "night": parts.night.run(),
@@ -133,23 +143,31 @@ class AppLifecycle:
         logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
 
     async def wait(self) -> int:
-        """Waits until the terminal, the reload watch or a background component ends.
+        """Waits until the terminal, the reload watch, the shutdown watch or a background part ends.
 
         Returns:
-            The process exit code: 0 after the user quits, 1 after a background component
-            stopped, `RELOAD_CODE` after a reload.
+            The process exit code: 0 after the user quits or the mind shuts Jarvis down, 1
+            after a background component stopped, `RELOAD_CODE` after a reload.
         """
-        terminal, reload_watch = self._terminal, self._reload_watch
+        terminal, reload_watch, shutdown_watch = (
+            self._terminal,
+            self._reload_watch,
+            self._shutdown_watch,
+        )
         done, _ = await asyncio.wait(
-            [terminal, reload_watch, *self._parts.tasks], return_when=asyncio.FIRST_COMPLETED
+            [terminal, reload_watch, shutdown_watch, *self._parts.tasks],
+            return_when=asyncio.FIRST_COMPLETED,
         )
         self._reloading = reload_watch in done
-        stopped = [task for task in done if task not in (terminal, reload_watch)]
+        stopped = [
+            task for task in done if task not in (terminal, reload_watch, shutdown_watch)
+        ]
         for task in stopped:
             logger.opt(exception=task.exception()).error("{} stopped", task.get_name())
         terminal.cancel()
         reload_watch.cancel()
-        await asyncio.gather(terminal, reload_watch, return_exceptions=True)
+        shutdown_watch.cancel()
+        await asyncio.gather(terminal, reload_watch, shutdown_watch, return_exceptions=True)
         self._failed = bool(stopped)
         if self._reloading and not stopped:
             return RELOAD_CODE

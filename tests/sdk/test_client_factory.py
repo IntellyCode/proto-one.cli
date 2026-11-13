@@ -255,6 +255,27 @@ def test_a_persisted_worker_drops_the_persistence_flag():
     assert options.extra_args == {}
 
 
+def test_a_persisted_session_writes_its_transcript():
+    options = auto_worker(persist=True)
+    assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
+
+
+def test_a_persisted_resume_writes_its_transcript():
+    options = ClientFactory(CONFIG.claude).options(
+        "worker", "low", system_prompt=PROMPT, cwd=RUN, resume="s-1", persist=True
+    )
+    assert "no-session-persistence" not in options.extra_args
+    assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
+
+
+@pytest.mark.parametrize("role", ["responder", "reflect", "heartbeat", "worker"])
+def test_every_unpersisted_session_skips_its_transcript(role):
+    options = ClientFactory(CONFIG.claude).options(
+        role, "medium", system_prompt=PROMPT, cwd=RUN
+    )
+    assert options.env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] == "1"
+
+
 @pytest.mark.parametrize(
     "role", ["responder", "reflect", "heartbeat", "lessons", "escalation"]
 )

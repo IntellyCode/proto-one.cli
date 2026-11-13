@@ -1,5 +1,6 @@
 import hashlib
 import os
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 from jarvis.contracts.records.wiki_page import WikiPage
@@ -7,24 +8,27 @@ from jarvis.wiki import front_matter
 
 
 class WikiReader:
-    """Read-only access to the page files of the configured wiki sections.
+    """Read-only access to the pages under the root folder.
 
-    Every read resolves the page's real path, requires it inside a section's real path and opens
-    the file with mode `"r"`. The methods block on file I/O and run on the default executor.
+    `pages()` lists the Markdown pages of the wikis `wikis` returns at each call. `read()` and
+    `digest()` take any file whose real path lies inside the root's real path: a page's `section`
+    is the wiki folder it lies in, or "" outside every wiki; a PDF reads with empty text and the
+    digest of its bytes. Every text file opens with mode `"r"`, a PDF with `"rb"`. The methods
+    block on file I/O and run on the default executor.
     """
 
-    def __init__(self, wiki_dir: Path, sections: list[str]) -> None:
+    def __init__(self, wiki_dir: Path, wikis: Callable[[], list[str]]) -> None:
         self._wiki_dir = wiki_dir
-        self._sections = sections
+        self._wikis = wikis
 
     def pages(self) -> list[str]:
-        """Returns the paths, relative to the wiki root, of every `*.md` file under the sections.
+        """Returns the paths, relative to the root, of every `*.md` file under the wikis.
 
         Files inside hidden directories are skipped.
         """
         pages = []
-        for section in self._sections:
-            for path in sorted((self._wiki_dir / section).rglob("*.md")):
+        for wiki in self._wikis():
+            for path in sorted((self._wiki_dir / wiki).rglob("*.md")):
                 relative = path.relative_to(self._wiki_dir)
                 if not any(part.startswith(".") for part in relative.parts[:-1]):
                     pages.append(relative.as_posix())
@@ -34,16 +38,16 @@ class WikiReader:
         """Reads one page with its front matter, links and digest.
 
         Args:
-            path: The page path relative to the wiki root.
+            path: The page path relative to the root.
 
         Returns:
             The page; `level` is `concept` under `*/wiki/concepts/`, `source` under
             `*/wiki/sources/`, and `other` elsewhere.
 
         Raises:
-            ValueError: The path resolves outside every section.
+            ValueError: The path resolves outside the root.
         """
-        section, text = self._open(path)
+        section, text, digest = self._open(path)
         front, body = front_matter.parse(text)
         relative = PurePosixPath(path)
         if relative.match("*/wiki/concepts/*.md"):
@@ -61,26 +65,41 @@ class WikiReader:
             year=front.get("year"),
             tags=front.get("tags") or [],
             links=front_matter.links(text),
-            sha256=_sha256(text),
+            sha256=digest,
             text=body,
         )
 
     def digest(self, path: str) -> str:
-        """Returns the SHA-256 hex digest of the page file's bytes.
+        """Returns the SHA-256 hex digest of the file's bytes.
 
         Raises:
-            ValueError: The path resolves outside every section.
+            ValueError: The path resolves outside the root.
         """
-        return _sha256(self._open(path)[1])
+        return self._open(path)[2]
 
-    def _open(self, path: str) -> tuple[str, str]:
+    def _open(self, path: str) -> tuple[str, str, str]:
         real = os.path.realpath(self._wiki_dir / path)
-        for section in self._sections:
-            root = os.path.realpath(self._wiki_dir / section)
-            if os.path.commonpath([real, root]) == root:
-                with open(real, encoding="utf-8", newline="") as file:
-                    return section, file.read()
-        raise ValueError(f"{path} lies outside the wiki sections")
+        root = os.path.realpath(self._wiki_dir)
+        if os.path.commonpath([real, root]) != root:
+            raise ValueError(f"{path} lies outside the folder")
+        section = self._wiki_of(real)
+        if real.endswith(".pdf"):
+            with open(real, "rb") as file:
+                data = file.read()
+            return section, "", hashlib.sha256(data).hexdigest()
+        with open(real, encoding="utf-8", errors="replace", newline="") as file:
+            text = file.read()
+        return section, text, _sha256(text)
+
+    def _wiki_of(self, real: str) -> str:
+        section = ""
+        longest = 0
+        for wiki in self._wikis():
+            root = os.path.realpath(self._wiki_dir / wiki)
+            if os.path.commonpath([real, root]) == root and len(root) > longest:
+                section = wiki
+                longest = len(root)
+        return section
 
 
 def _sha256(text: str) -> str:

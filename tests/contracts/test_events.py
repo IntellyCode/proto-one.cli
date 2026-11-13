@@ -17,6 +17,7 @@ from jarvis.contracts import (
     PresenceRollup,
     PresenceTransition,
     ProposalResolved,
+    ReadingPaused,
     SdkRunRecorded,
     SpeakerLabelled,
     SpeechSegment,
@@ -180,6 +181,7 @@ EVENTS = [
     PlaybackChanged(ts=TS, playing=True, utterance_id="U-1"),
     PlaybackChanged(ts=TS, playing=False, utterance_id=None),
     OffRecordChanged(ts=TS, on=True),
+    ReadingPaused(ts=TS, paused=True),
     TraceShown(ts=TS, claim="Alex prefers the morning train", lines=["fact M-1: Alex"]),
     SystemStatusChanged(ts=TS, status=SYSTEM_STATUS),
     ExchangeRecorded(ts=TS, conversation_id="C-1", turn_id="T-2", lines=["[Said aloud]: Hi."]),
@@ -233,6 +235,10 @@ def test_proposal_resolved_accepts_gate_outcome():
 
 def test_off_record_changed_carries_the_state():
     assert OffRecordChanged(ts=TS, on=True).on is True
+
+
+def test_reading_paused_carries_the_state():
+    assert ReadingPaused(ts=TS, paused=True).paused is True
 
 
 def test_trace_shown_carries_the_claim_and_its_lines():

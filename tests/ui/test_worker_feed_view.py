@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import pytest
 from textual.pilot import Pilot
 from textual.widgets import ContentSwitcher, Input, RichLog
 
@@ -145,6 +146,34 @@ async def test_a_double_click_opens_the_view_once():
         lines = log_text(app)
         for text in ("Read /grant.md", "The grant is due Friday."):
             assert sum(text in line for line in lines) == 1
+
+
+@pytest.mark.parametrize(
+    "exit_", ["ctrl+t", "ctrl+b", "ctrl+w", "#tab-transcript", "escape", "#worker-back"]
+)
+async def test_a_worker_reopens_after_each_way_of_leaving_its_view(exit_: str):
+    async with running() as (bus, app, pilot, published, calls):
+        bus.publish(worker("K-1"))
+        app.show_view("work")
+        await relayout(pilot)
+        app.query_one(WorkerPicker).focus()
+        await pilot.press("enter")
+        await relayout(pilot)
+        assert app.worker.task_id == "K-1"
+        if exit_.startswith("#"):
+            await pilot.click(exit_)
+        else:
+            await pilot.press(exit_)
+        await relayout(pilot)
+        assert app.worker.task_id is None
+        if app.query_one(ContentSwitcher).current != "work":
+            await pilot.press("ctrl+w")
+            await relayout(pilot)
+        app.query_one(WorkerPicker).focus()
+        await pilot.press("enter")
+        await relayout(pilot)
+        assert app.query_one(ContentSwitcher).current == "worker"
+        assert app.worker.task_id == "K-1"
 
 
 async def test_escape_returns_to_the_work_pane():

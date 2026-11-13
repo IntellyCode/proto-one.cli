@@ -572,7 +572,7 @@ async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make):
     assert rig.controller.state == "idle"
     assert rig.states()[-2:] == ["answer_speaking", "idle"]
     _, assistant = rig.turns.records
-    assert assistant.text == "One two three four five"
+    assert assistant.text == "One two three four five…"
     assert assistant.was_interrupted
     assert assistant.interrupted_at_fraction == 0.5
     assert assistant.end_of_turn_mode == "barge_in"

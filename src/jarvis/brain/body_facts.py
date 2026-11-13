@@ -1,6 +1,6 @@
 from jarvis.config import JarvisConfig
 
-ENGINES = {"parakeet": "Parakeet", "pocket": "Pocket TTS"}
+ENGINES = {"parakeet": "Parakeet", "pocket": "Pocket TTS", "qwen": "Qwen3-TTS"}
 
 
 class BodyFacts:
@@ -8,7 +8,7 @@ class BodyFacts:
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
     text-to-speech engines, the voice, the embedding model, whether the camera is on, and the
-    folder's path, description and sections.
+    folder's path and description.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -42,8 +42,6 @@ class BodyFacts:
         ]
         if paths.folder_description:
             lines.append(f"It holds {paths.folder_description}.")
-        if paths.wiki_sections:
-            lines.append(f"The parts I read on my own are {', '.join(paths.wiki_sections)}.")
         return "## Where I live\n" + " ".join(lines)
 
 

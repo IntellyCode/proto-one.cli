@@ -78,6 +78,7 @@ def make_tools(
     turns: FakeTurns,
     root,
     speakers=None,
+    auto: bool = True,
 ) -> TaskTools:
     async def origin() -> TaskOrigin:
         return TaskOrigin(
@@ -86,7 +87,7 @@ def make_tools(
 
     return TaskTools(
         tasks,
-        TaskAdmission(root=root, trusted=[], auto=True),
+        TaskAdmission(root=root, trusted=[], auto=auto),
         OwnerTurn(turns, speakers),
         origin,
         started_by,
@@ -230,6 +231,61 @@ async def test_relaunch_passes_effort_model_and_note_to_the_port(
     assert reply == (
         "Task K-1 starts again at effort high with sonnet; its result comes back like a result."
     )
+
+
+async def test_a_grant_relaunches_with_the_widened_write_folders(
+    tasks, owner_turns, tmp_path
+):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(folder)]})
+    assert tasks.relaunched == [("K-1", None, None, None, [str(folder)])]
+
+
+async def test_a_task_from_the_reflection_stays_read_only(tasks, owner_turns, tmp_path):
+    tasks.records.append(record().model_copy(update={"started_by": "reflection"}))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    reply = await call(
+        tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]}
+    )
+    assert reply == "Task K-1 was started by someone other than Denis, so it stays read-only."
+    assert tasks.relaunched == []
+
+
+async def test_a_task_started_from_a_guest_turn_stays_read_only(
+    tasks, guest_turns, tmp_path
+):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
+    reply = await call(
+        tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]}
+    )
+    assert reply == "Task K-1 was started by someone other than Denis, so it stays read-only."
+    assert tasks.relaunched == []
+
+
+async def test_a_grant_outside_the_folder_returns_the_refusal(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    reply = await call(tools, "relaunch_task", {"task_id": "K-1", "writes": ["/etc"]})
+    assert reply.startswith("These folders lie outside your folder")
+    assert tasks.relaunched == []
+
+
+async def test_a_grant_in_safe_mode_returns_the_read_only_line(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, auto=False)
+    reply = await call(
+        tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]}
+    )
+    assert reply == "Writing tasks need claude.permissions auto; this one runs read-only."
+    assert tasks.relaunched == []
 
 
 @pytest.mark.parametrize("started_by", ["quick", "reflection"])

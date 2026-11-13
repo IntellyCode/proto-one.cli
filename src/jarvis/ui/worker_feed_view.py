@@ -1,3 +1,5 @@
+from collections import deque
+
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -36,6 +38,8 @@ class WorkerFeedView(Vertical):
         self._max_lines = max_lines
         self.task_id: str | None = None
         self._seq = 0
+        self._rows: deque[Text] = deque(maxlen=max_lines)
+        self._filled = False
 
     def compose(self) -> ComposeResult:
         """Yields the Back button and the header, then the log."""
@@ -47,24 +51,48 @@ class WorkerFeedView(Vertical):
         )
 
     def open(self, task_id: str, entries: list[WorkerStream]) -> None:
-        """Shows the task's kept `entries` and follows the task from here on."""
+        """Shows the task's kept `entries` and follows the task from here on.
+
+        The log fills once the view is on screen, at the full width of its content region.
+        """
         self.task_id = task_id
-        log = self.query_one(RichLog)
-        log.clear()
-        for entry in entries:
-            log.write(_line(entry))
+        self._rows.clear()
+        self._rows.extend(_line(entry) for entry in entries)
         self._seq = entries[-1].seq if entries else 0
+        self._filled = False
+        self.call_after_refresh(self._fill)
 
     def add(self, entry: WorkerStream) -> None:
         """Appends `entry` when it belongs to the open task and comes after the shown ones."""
         if entry.task_id != self.task_id or entry.seq <= self._seq:
             return
         self._seq = entry.seq
-        self.query_one(RichLog).write(_line(entry))
+        self._append(_line(entry))
 
     def note(self, text: str) -> None:
         """Appends a line from Jarvis about the owner's message."""
-        self.query_one(RichLog).write(_row("jarvis", text, INK_FAINT))
+        self._append(_row("jarvis", text, INK_FAINT))
+
+    def on_resize(self) -> None:
+        """Draws the log again at the new width."""
+        if self.task_id is not None:
+            self.call_after_refresh(self._fill)
+
+    def _append(self, row: Text) -> None:
+        self._rows.append(row)
+        if self._filled:
+            self._write(row)
+
+    def _fill(self) -> None:
+        log = self.query_one(RichLog)
+        log.clear()
+        for row in self._rows:
+            self._write(row)
+        self._filled = True
+
+    def _write(self, row: Text) -> None:
+        log = self.query_one(RichLog)
+        log.write(row, width=log.scrollable_content_region.width)
 
     def head(self, event: WorkerEvent | None) -> None:
         """Shows the task's core, model, effort and status from its latest event."""

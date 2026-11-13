@@ -329,8 +329,9 @@ class LessonsNightlyPass:
                 role="lessons",
                 job_id=job_id,
                 summary=(
-                    f"{len(groups)} groups, {len(created)} candidates, {len(worded)} worded, "
-                    f"{changes} stage changes, {escalated} escalated"
+                    f"Grouped loose observations into {len(groups)} groups, drafted "
+                    f"{len(created)} candidate lessons, worded {len(worded)} principles, made "
+                    f"{changes} stage changes and escalated {escalated}."
                 ),
                 cost_usd=cost.total,
             )

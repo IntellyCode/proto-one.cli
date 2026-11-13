@@ -13,6 +13,7 @@ from jarvis.contracts import IdentityBand, TaskRequest, WorkerStreamKind, Worker
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.workers.session_lost_error import SessionLostError
 from jarvis.workers.worker_answer import WorkerAnswer
 from jarvis.workers.worker_feed import WorkerFeed
 from jarvis.workers.worker_options import WorkerOptions
@@ -29,6 +30,11 @@ RESTART_PROMPT = (
     "Jarvis restarted while you worked. Continue the task where you left off and finish "
     "with the whole answer in the output form."
 )
+FRESH_PROMPT = (
+    "{brief}\n\n[Jarvis] This task ran before in a session that has closed, and it continues "
+    "here in a fresh one. {history}Continue the task and finish with the whole answer in the "
+    "output form."
+)
 THINK_SCHEMA = {
     "type": "object",
     "properties": {
@@ -42,8 +48,9 @@ THINK_SCHEMA = {
     "required": ["question"],
 }
 THINK_DESCRIPTION = (
-    "Puts a question to Jarvis, who set you this task, when a choice that changes the "
-    "result needs Jarvis's word. Jarvis's answer arrives as your next message."
+    "Puts a question to Jarvis, who set you this task, when a choice that changes the result "
+    "needs Jarvis's word, or when the work needs write access to a folder: then name the "
+    "folder's absolute path and the reason. Jarvis's answer arrives as your next message."
 )
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
@@ -65,7 +72,10 @@ class TaskWorker:
     With `recall`, the session also carries `recall_deep`, which searches every saved memory and
     past turn with the bands of the task's context and the task's question as the words of the
     request. `workspace` returns a replacement working folder for a task, which becomes its `cwd`
-    and its one write root.
+    and its one write root. A session that fails to reopen gives way to a fresh session with the
+    same options, whose first query carries the brief, the task's latest answer and the round's
+    message; the record then carries the fresh session's id. Every returned record carries the
+    session's id and its working folder as `cwd`.
     """
 
     def __init__(
@@ -149,7 +159,18 @@ class TaskWorker:
             query = f"[Jarvis] {prompt}"
         else:
             query = f"{context.prompt}\n\n[Jarvis] {prompt}"
-        text, _, results = await session.run(query, inbox)
+        try:
+            text, _, results = await session.run(query, inbox)
+        except SessionLostError as lost:
+            logger.warning(
+                "Task {} continues in a fresh session: {} ({})",
+                record.task_id,
+                lost,
+                lost.__cause__,
+            )
+            session = self._fresh(record, session)
+            query = FRESH_PROMPT.format(brief=context.prompt, history=_history(record, prompt))
+            text, _, results = await session.run(query, inbox)
         costs = [result.cost_usd for result in results]
         try:
             answer = _answer(text)
@@ -166,6 +187,8 @@ class TaskWorker:
                 "places": answer.places,
                 "cost_usd": sum(cost or 0.0 for cost in costs),
                 "injected_ids": context.injected_ids,
+                "session_id": session.session_id,
+                "cwd": str(session.options.cwd),
             }
         )
 
@@ -248,6 +271,18 @@ class TaskWorker:
         self._cores[record.task_id] = record.core
         return session
 
+    def _fresh(self, record: WorkerTaskRecord, lost: WorkerSession) -> WorkerSession:
+        session = WorkerSession(
+            self._gateway,
+            lost.options,
+            str(uuid.uuid4()),
+            on_stream=lambda kind, text, is_error: self._stream(
+                record.task_id, record.core, kind, text, is_error
+            ),
+        )
+        self._sessions[record.task_id] = session
+        return session
+
     def _stream(
         self, task_id: str, core: str | None, kind: WorkerStreamKind, text: str,
         is_error: bool,
@@ -321,3 +356,12 @@ class TaskWorker:
 
 def _answer(text: str) -> WorkerAnswer:
     return JsonReply.parse(text, WorkerAnswer)
+
+
+def _history(record: WorkerTaskRecord, prompt: str | None) -> str:
+    parts = []
+    if record.speech or record.detail:
+        parts.append(f"Your latest answer was:\n{record.speech or ''}\n{record.detail or ''}\n\n")
+    if prompt is not None and prompt != RESTART_PROMPT:
+        parts.append(f"Jarvis's latest message to you: {prompt}\n\n")
+    return "".join(parts)

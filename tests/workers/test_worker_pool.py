@@ -894,7 +894,7 @@ async def test_a_reloaded_request_with_a_session_resumes_with_the_restart_line(
             await asyncio.sleep(0)
     [opened] = gateway.opens
     assert opened["resume"] == "s-1"
-    assert "persist" not in opened
+    assert opened["persist"] is True
     [session] = gateway.sessions
     assert session.prompts == [f"[Jarvis] {RESTART_PROMPT}"]
 
@@ -1108,7 +1108,7 @@ async def test_relaunch_resumes_at_the_new_effort_and_model(
 ):
     gateway.script("worker", echoed(BRIEF, answer_reply(cost=0.1)))
     note = "The first answer was thin."
-    prompt = RELAUNCH_PROMPT.format(effort="high", model="sonnet", note=f"{note} ")
+    prompt = RELAUNCH_PROMPT.format(effort="high", model="sonnet", writes="", note=f"{note} ")
     gateway.script("worker", echoed(f"[Jarvis] {prompt}", answer_reply(cost=0.2)))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
@@ -1129,6 +1129,40 @@ async def test_relaunch_resumes_at_the_new_effort_and_model(
         "sonnet",
         session_id,
     )
+    assert gateway.sessions[1].prompts == [f"[Jarvis] {prompt}"]
+
+
+async def test_a_relaunch_with_writes_resumes_with_the_write_tools(
+    config, context, tasks: TaskStore, gateway, bus, escalations, policy, tmp_path: Path
+):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    gateway.script("worker", echoed(BRIEF, answer_reply(cost=0.1)))
+    prompt = RELAUNCH_PROMPT.format(
+        effort="high",
+        model="sonnet",
+        writes=f"You may now change files inside {folder}. ",
+        note="",
+    )
+    gateway.script("worker", echoed(f"[Jarvis] {prompt}", answer_reply(cost=0.2)))
+    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request())
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    assert await pool.relaunch("K-1", "high", "sonnet", None, [str(folder)]) == (
+        f"Task K-1 starts again at effort high with sonnet and may change files inside "
+        f"{folder}; its result comes back like a result."
+    )
+    events = await take(stream, 2)
+    assert [event.status for event in events] == ["running", "done"]
+    stored = await tasks.get("K-1")
+    assert stored.writes == [str(folder)]
+    opened = gateway.opens[1]
+    assert opened["writes"] is True
+    assert opened["write_roots"] == [folder]
+    assert opened["resume"] == stored.session_id
     assert gateway.sessions[1].prompts == [f"[Jarvis] {prompt}"]
 
 

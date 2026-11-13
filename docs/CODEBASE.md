@@ -257,9 +257,9 @@ Adding a component touches these places, each once:
 
 ## 5. Memory schema and ownership
 
-One SQLite file, `data/jarvis.db` (WAL, sqlite-vec, FTS5), schema version 10 in
+One SQLite file, `data/jarvis.db` (WAL, sqlite-vec, FTS5), schema version 11 in
 `memory/schema.sql`, which holds the `places` and `intentions` tables and the brief, session,
-round, evidence and held columns of `worker_tasks` (D-116), the version-9 additions of plan F (D-169: `turns.off_record`, the night intentions, `briefings` and `waiting_findings`) and the version-10 `worker_tasks.model` column, migrated by `memory/migrator.py` with
+round, evidence and held columns of `worker_tasks` (D-116), the version-9 additions of plan F (D-169: `turns.off_record`, the night intentions, `briefings` and `waiting_findings`), the version-10 `worker_tasks.model` column and the version-11 `curiosity` kind and trigger of `intentions` (D-248), migrated by `memory/migrator.py` with
 a verified snapshot (D-027). Every call
 runs on the `db` thread through `Database.run(fn)`; `Database.transaction()` and
 `MemoryStore.pass_scope(...)` make a pass one transaction.
@@ -274,7 +274,7 @@ runs on the `db` thread through `Database.run(fn)`; `Database.transaction()` and
 | `pauses` | `PauseLog` | through `PauseRecorder` |
 | `conversations` | `ConversationStore` | `ingested_ts` and `captured_ts` stamped inside `pass_scope`; `pending_ingest` and `pending_capture` are the one pending queue |
 | `worker_tasks` | `TaskStore` | `WorkerPool`: each task's brief (`said`, `done_when`, `cwd`, `writes`), `round`, `session_id`, `evidence` with its note and misses, `places`, `held`, `started_by` (`quick` or `reflection`) and `model` |
-| `intentions` | `IntentionStore` | what Jarvis holds to do later: kind `say`, `check` or `night`, trigger `clock`, `cue`, `both` or `night`, and `task_id` on a night question |
+| `intentions` | `IntentionStore` | what Jarvis holds to do later: kind `say`, `check`, `night` or `curiosity`, trigger `clock`, `cue`, `both`, `night` or `curiosity`, and `task_id` on a night question |
 | `briefings` | `BriefingStore` | one morning briefing per local day, with its offered and read stamps |
 | `waiting_findings` | `FindingStore` | a heartbeat finding or background thought with its vector, expiry and surfaced mark |
 | `thoughts` | `ThoughtStore` | `ThoughtQueue`: one row per thought System 2 passed, with its level, grounds, `as_of_turn_id`, fate (`queued`, `voiced`, `declined`, `absorbed`, `expired`) and the owner's reaction (`outcome`, `target`) |
@@ -365,13 +365,13 @@ section to the classes that read it:
 
 | Section | Read by |
 |---|---|
-| `paths` | `cli.py`, the builders of `app/` and `AppLifecycle`, `Preflight`, `ModelFetcher`, `MemoryStore`, `ContextAssembler`, `BodyFacts`, `Brain`, `TaskAdmission` (the root folder), `Lexicon`, the character, lessons and sleep passes for their run directories |
+| `paths` | `cli.py`, the builders of `app/` and `AppLifecycle`, `Preflight`, `ModelFetcher`, `MemoryStore`, `ContextAssembler`, `BodyFacts`, `Brain`, `TaskAdmission` (the root folder), `WikiList`, `FolderWalk`, `DocumentPicker`, `Lexicon`, the character, lessons and sleep passes for their run directories |
 | `owner` | OWNER NAME (placeholder, written when the owner-name package lands): the readers of the owner's name and the config key |
 | `people` | `Enrolment` (`owner_enrol_s`), `VoiceGallery` and `SpeakerBands` (`t_hi`, `t_lo`, `tie_margin`, and the per-person thresholds `IdentityPass` fits), `GuestRetention` (`guest_retention_days`) |
 | `claude` | `ClientFactory` (roles, `config_dir`, `permissions`), `TaskAdmission` (`permissions`), `Preflight`, `BodyFacts`, model names stored by passes |
 | `audio` | `SpeechInput`, `HalfDuplex`, `BargeInDetector`, `HearingNotes` (`unsure_confidence`), `BodyFacts` |
 | `listen` | `Listening`, `NameGate`, `SpeechInput` and `MutedNameSearch` (the wake path and the muted window) |
-| `tts` | `SpeechOutput`, `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
+| `tts` | `SpeechOutput` (`engine`, `voice`, the output stream, and the Qwen model, reference clip, its words and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
 | `vision` | `JarvisApp` (always off from the CLI), `VisionService`, `GazeClassifier`, `BodyFacts` |
 | `turns`, `turns.eot` | `TurnController` and its parts (`UtteranceTracker`, `PauseJudge`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `EndOfTurnPolicy`, `TurnCalibrator`, `PauseReplay`, `cli.py` (`--patient`), `LoopWatch` (`turns.loop_stall_s`) |
 | `responder` | `ResponderSession` (effort, `read_files`), `Responder` (handover thresholds, warm-up, connection line), `ContextAssembler` (budgets), `BodyFacts` (effort), `Brain` (summary cap) |
@@ -383,7 +383,7 @@ section to the classes that read it:
 | `character` | `Character` and its passes, `CharacterBlock`, `Personality`, `VoiceStyle` (through `Voice`), `ContextAssembler`, `MaintenanceBuilder` (weekly time, heartbeat weights), `MindBuilder` (the interest half-life of a waiting finding) |
 | `findings` | `MindBuilder` (`min_cosine`), `FindingShelf` |
 | `lessons` | `LessonsConsolidator`, `CapturePass`, `LessonsNightlyPass`, `LessonsWeeklyPass`, `RuleWriter`, `ObservationGroups`, `PromotionPolicy`, `SelfModel` |
-| `heartbeat` | `Heartbeat`, `AdmissionPolicy`, `WikiReadTick`, `WikiTopics`, `ProposalGate`, `ProposalQueue`, `TurnController` |
+| `heartbeat` | `Heartbeat` (`parallel`, and the budget and schedule keys), `AdmissionPolicy`, `WikiReadTick`, `WikiTopics`, `WikiList` (`walk_depth`), `FolderWalk`, `DocumentPicker` (`document_days`, `document_share`), `Curiosity`, `ProposalGate`, `ProposalQueue`, `TurnController` |
 | `logging` | `cli.py` (the file sink's level) |
 | `budget` | `ClaudeGateway` through `BudgetLedger` |
 | `usage` | `ClaudeGateway` (`probe`), `UsageGate` (the probe cadence and the two refusal lines) |

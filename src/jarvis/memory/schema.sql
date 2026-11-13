@@ -98,9 +98,9 @@ CREATE TABLE IF NOT EXISTS places (
 
 CREATE TABLE IF NOT EXISTS intentions (
   intention_id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL DEFAULT 'say' CHECK (kind IN ('say','check','night')),
+  kind TEXT NOT NULL DEFAULT 'say' CHECK (kind IN ('say','check','night','curiosity')),
   text TEXT NOT NULL,
-  trigger TEXT NOT NULL CHECK (trigger IN ('clock','cue','both','night')),
+  trigger TEXT NOT NULL CHECK (trigger IN ('clock','cue','both','night','curiosity')),
   due_ts REAL, cue TEXT,
   status TEXT NOT NULL CHECK (status IN ('open','done','dropped')),
   created_ts REAL NOT NULL, done_ts REAL, turn_id TEXT, task_id TEXT

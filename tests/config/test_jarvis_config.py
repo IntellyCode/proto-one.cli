@@ -7,8 +7,10 @@ from pydantic import BaseModel, ValidationError
 
 from jarvis.config import JarvisConfig
 from jarvis.config.claude_config import ClaudeConfig
+from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.config.tts_config import TtsConfig
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 
@@ -47,7 +49,6 @@ EXPECTED = {
             "/Users/alex/Documents/"
             "ResearchWikis"
         ),
-        "wiki_sections": ["AmbiguityWiki", "PoliticalRiskWiki"],
         "folder_description": "two research wikis on economic ambiguity and political risk",
     },
     "claude": {
@@ -105,6 +106,19 @@ EXPECTED = {
         "output_device": None,
         "blocksize": 480,
         "frames_after_eos": 2,
+        "qwen_model": (
+            Path.cwd()
+            / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
+            "/50f45ef0047cde7e84c2ef04326acb8ada2436a7"
+        ).resolve(),
+        "qwen_reference": (
+            Path.cwd() / "research/voice_samples/r7_qwen/reference_stuart_bell.wav"
+        ).resolve(),
+        "qwen_reference_text": (
+            "The north wind and the sun were disputing which was the stronger when a traveller "
+            "came along wrapped in a warm cloak."
+        ),
+        "qwen_streaming_interval_s": 0.32,
     },
     "people": {
         "t_hi": 0.45,
@@ -491,6 +505,10 @@ EXPECTED = {
         "max_budget_usd": 1.00,
         "reread_after_h": 72,
         "presence_window_min": 60,
+        "parallel": 1,
+        "walk_depth": 6,
+        "document_days": 14,
+        "document_share": 0.5,
     },
     "budget": {
         "daily_usd": {
@@ -572,9 +590,9 @@ def test_override_sets_the_wiki(tmp_path):
     wiki = tmp_path / "wiki"
     (wiki / "OpticsWiki").mkdir(parents=True)
     override = tmp_path / "local.yaml"
-    override.write_text(f"paths:\n  wiki_dir: {wiki}\n  wiki_sections: [OpticsWiki]\n")
+    override.write_text(f"paths:\n  wiki_dir: {wiki}\n")
     config = JarvisConfig.load(DEFAULTS, override)
-    paths = {**EXPECTED["paths"], "wiki_dir": wiki.resolve(), "wiki_sections": ["OpticsWiki"]}
+    paths = {**EXPECTED["paths"], "wiki_dir": wiki.resolve()}
     assert config.model_dump() == {**EXPECTED, "paths": paths}
 
 
@@ -657,7 +675,7 @@ def test_a_claude_block_without_permissions_opens_safe():
     assert ClaudeConfig.model_validate(block).permissions == "safe"
 
 
-def test_a_paths_block_without_sections_or_description_loads_empty(tmp_path):
+def test_a_paths_block_without_a_description_loads_empty(tmp_path):
     paths = PathsConfig.model_validate(
         {
             "data_dir": tmp_path,
@@ -666,8 +684,18 @@ def test_a_paths_block_without_sections_or_description_loads_empty(tmp_path):
             "wiki_dir": tmp_path,
         }
     )
-    assert paths.wiki_sections == []
     assert paths.folder_description == ""
+
+
+def test_the_tts_engine_takes_pocket_or_qwen():
+    assert TtsConfig.model_validate({**EXPECTED["tts"], "engine": "qwen"}).engine == "qwen"
+    with pytest.raises(ValidationError):
+        TtsConfig.model_validate({**EXPECTED["tts"], "engine": "espeak"})
+
+
+def test_a_document_share_outside_zero_to_one_is_refused():
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "document_share": 1.5})
 
 
 def test_the_bridge_leaves_no_import_config_key_or_role():

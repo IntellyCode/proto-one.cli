@@ -14,8 +14,13 @@ from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import Lane, PlaybackCut, SpokenClause, SpokenResult
 from jarvis.speech.audio_player import AudioPlayer
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
+from jarvis.speech.qwen_tts_engine import QwenTtsEngine
 
-ENGINES: dict[str, type[PocketTtsEngine]] = {"pocket": PocketTtsEngine}
+ENGINES: dict[str, Callable[[TtsConfig], PocketTtsEngine | QwenTtsEngine]] = {
+    "pocket": lambda config: PocketTtsEngine(config.voice, config.frames_after_eos),
+    "qwen": QwenTtsEngine,
+}
+SYSTEMS = {"pocket": "pocket_tts", "qwen": "qwen_tts"}
 POLL_S = 0.005
 EMPTY = np.zeros(0, np.float32)
 
@@ -24,10 +29,11 @@ class SpeechOutput:
     """Streamed clauses to speech on the bridge and answer lanes; implements `SpeechOutputPort`.
 
     `say()` hands each clause to the tts thread, which synthesises it with the engine named by
-    `tts.engine` in the voice `tts.voice` and feeds its chunks into the clause's lane of the
-    player. Every clause in flight shares one stop event; `stop()` sets it, empties both lanes
-    and starts a fresh event for later utterances. The player publishes `PlaybackChanged` on
-    `bus`; an utterance stays open to the player from `say()` until its last clause has played.
+    `tts.engine`, Pocket TTS or Qwen3-TTS, in the voice `tts.voice` and feeds its chunks into the
+    clause's lane of the player. Every clause in flight shares one stop event; `stop()` sets it,
+    empties both lanes and starts a fresh event for later utterances. The player publishes
+    `PlaybackChanged` on `bus`; an utterance stays open to the player from `say()` until its last
+    clause has played. `SYSTEMS` names the startup system of each engine.
     """
 
     def __init__(
@@ -39,7 +45,7 @@ class SpeechOutput:
         self._config = config
         self._bus = bus
         self._stream_factory = stream_factory
-        self._engine = ENGINES[config.engine](config.voice, config.frames_after_eos)
+        self._engine = ENGINES[config.engine](config)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
         self._lock = threading.Lock()
         self._stop_event = threading.Event()

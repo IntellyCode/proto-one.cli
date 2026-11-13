@@ -52,3 +52,17 @@ async def test_open_runs_the_first_round_and_sets_the_parts_built_on_memory(
         assert parts.gateway.usage is None
     finally:
         await parts.memory.close()
+
+
+async def test_the_reader_follows_the_wiki_list(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    parts = await opened(config, monkeypatch)
+    try:
+        page = config.paths.wiki_dir / "notes" / "wiki" / "concepts" / "attention.md"
+        page.parent.mkdir(parents=True)
+        page.write_text("# Attention\n")
+        parts.wikis._wikis = ["notes"]
+        assert parts.reader.pages() == ["notes/wiki/concepts/attention.md"]
+    finally:
+        await parts.memory.close()

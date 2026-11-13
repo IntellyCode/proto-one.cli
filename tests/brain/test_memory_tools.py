@@ -36,6 +36,21 @@ GUEST_TURN = turn(
     speaker="user", channel="voice", person_id="guest-1", utterance_id="U-1",
 )
 
+
+def _earlier_turns(first_conversation: str = "C-1") -> list[TurnRecord]:
+    """The three turns of the earlier-off-record tests, oldest first."""
+    return [
+        turn(
+            "T-1", first_conversation, 10.0, "my card is 4111",
+            speaker="user", channel="text", person_id=OWNER,
+        ),
+        turn("T-2", "C-1", 11.0, "I noted it.", speaker="assistant", channel="text"),
+        turn(
+            "T-3", "C-1", 12.0, "forget what I just said",
+            speaker="user", channel="text", person_id=OWNER,
+        ),
+    ]
+
 MEMORY = Memory(
     id="M-1",
     kind="fact",
@@ -117,6 +132,16 @@ class FakeTurns:
     async def get(self, turn_id: str) -> TurnRecord | None:
         """Returns the fixed record for `turn_id`, or None."""
         return self.records.get(turn_id)
+
+    async def recent(self, n: int, before_ts: float | None = None) -> list[TurnRecord]:
+        """Returns the last `n` fixed records that start before `before_ts`, oldest first."""
+        records = [
+            record
+            for record in self.records.values()
+            if before_ts is None or record.t_start < before_ts
+        ]
+        records.sort(key=lambda record: record.t_start)
+        return records[-n:]
 
     async def set_off_record(self, turn_id: str) -> bool:
         """Records the mark and returns whether a row changed."""
@@ -436,6 +461,30 @@ async def test_off_record_from_another_voice_changes_nothing(world: World):
     world.turn_id = "T-2"
     assert await world.call("off_record", {"on": True}) == OWNER_ONLY
     assert world.off_record.switches == []
+
+
+async def test_off_record_with_earlier_marks_the_turn_before_and_its_reply(world: World):
+    world.turns.records = {record.turn_id: record for record in _earlier_turns()}
+    world.turn_id = "T-3"
+    assert await world.call("off_record", {"on": True, "earlier": True}) == (
+        "Off the record, with the turn before this one, until the owner asks to go back on or "
+        "this conversation ends."
+    )
+    assert world.turns.off_record == ["T-3", "T-1", "T-2"]
+
+
+async def test_off_record_with_earlier_keeps_another_conversations_turns(world: World):
+    world.turns.records = {record.turn_id: record for record in _earlier_turns("C-0")}
+    world.turn_id = "T-3"
+    await world.call("off_record", {"on": True, "earlier": True})
+    assert world.turns.off_record == ["T-3", "T-2"]
+
+
+async def test_off_record_without_earlier_marks_the_asking_turn_alone(world: World):
+    world.turns.records = {record.turn_id: record for record in _earlier_turns()}
+    world.turn_id = "T-3"
+    await world.call("off_record", {"on": True})
+    assert world.turns.off_record == ["T-3"]
 
 
 async def test_trace_returns_the_lines_it_finds(world: World):

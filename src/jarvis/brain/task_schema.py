@@ -66,8 +66,8 @@ START_TASK_SCHEMA = {
             "type": "string",
             "enum": ["now", "on_ask"],
             "description": (
-                "now to bring the result back as soon as it is done; on_ask when the person asked "
-                "to hear it only when they ask."
+                "now to bring the result back as soon as it is done; on_ask when the person says "
+                "to tell them only when they ask, or to keep the result until they ask for it."
             ),
         },
     },
@@ -113,6 +113,14 @@ RELAUNCH_TASK_SCHEMA = {
             "description": "The task's new model, chosen by its stakes and difficulty.",
         },
         "note": {"type": "string", "description": "What changed, for the task to read."},
+        "writes": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "The absolute folders the task may change files in from now on, for a task the "
+                "owner started whose own words for it meant changing files there."
+            ),
+        },
     },
     "required": ["task_id"],
 }

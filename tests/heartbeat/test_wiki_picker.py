@@ -126,6 +126,12 @@ async def test_interest_none_falls_back_to_the_order(reader, log, kv, memories):
     assert len(offered) == 1
 
 
+async def test_excluded_pages_are_passed_over(reader, log, kv, memories):
+    assert await picker(reader, log, kv, memories).next_page(
+        frozenset({PAGES[0]})
+    ) == Path(PAGES[1])
+
+
 async def test_draw_above_the_share_skips_the_interest_page(reader, log, kv, memories):
     offered = []
 

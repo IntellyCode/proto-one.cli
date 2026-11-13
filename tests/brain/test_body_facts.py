@@ -9,7 +9,8 @@ from jarvis.config import JarvisConfig
 CONFIG_DIR = Path(__file__).parents[2] / "config"
 CONFIG = JarvisConfig.load(CONFIG_DIR / "jarvis.yaml")
 DEPLOYMENT = re.compile(
-    r"wiki|political risk|ambiguity|ellsberg|knight|AmbiguityWiki|PoliticalRiskWiki", re.I
+    r"AmbiguityWiki|PoliticalRiskWiki|ResearchWikis|political risk|ambiguity|ellsberg|knight",
+    re.I,
 )
 
 
@@ -25,19 +26,16 @@ def test_the_body_names_each_part_from_config():
 
 
 def test_home_names_the_folder_and_who_writes():
-    paths = CONFIG.paths.model_copy(
-        update={"folder_description": "a cookbook", "wiki_sections": ["Soups"]}
-    )
+    paths = CONFIG.paths.model_copy(update={"folder_description": "a cookbook"})
     home = BodyFacts(CONFIG.model_copy(update={"paths": paths})).home()
     assert home == (
         f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
-        "background tasks write in it where I am asked to. It holds a cookbook. The parts I read "
-        "on my own are Soups."
+        "background tasks write in it where I am asked to. It holds a cookbook."
     )
 
 
-def test_home_without_description_or_sections_names_only_the_folder():
-    paths = CONFIG.paths.model_copy(update={"folder_description": "", "wiki_sections": []})
+def test_home_without_a_description_names_only_the_folder():
+    paths = CONFIG.paths.model_copy(update={"folder_description": ""})
     home = BodyFacts(CONFIG.model_copy(update={"paths": paths})).home()
     assert home == (
         f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
@@ -48,6 +46,12 @@ def test_home_without_description_or_sections_names_only_the_folder():
 def test_body_says_tasks_write():
     body = BodyFacts(CONFIG).body()
     assert "I read files myself, and writing and editing are work my background tasks do." in body
+
+
+def test_the_qwen_engine_is_named_qwen3_tts():
+    tts = CONFIG.tts.model_copy(update={"engine": "qwen"})
+    body = BodyFacts(CONFIG.model_copy(update={"tts": tts})).body()
+    assert "Qwen3-TTS voice stuart_bell" in body
 
 
 @pytest.mark.parametrize("name", ["responder", "worker"])

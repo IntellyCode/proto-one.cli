@@ -1,19 +1,20 @@
 from collections import deque
+from pathlib import PurePosixPath
+from urllib.parse import urlparse
 
 from jarvis.contracts import WorkerStream
 
-DIGEST_CHARS = 280
 DIGEST_STEPS = 3
+FILE_VERBS = {"Read": "reading", "Edit": "editing", "Write": "writing"}
 
 
 class WorkerDigest:
-    """The short paragraph a worker row shows: what the worker is doing now.
+    """The readable sentence a worker row shows: what the worker is doing now.
 
-    `add` takes the task's stream entries in order. `text` returns the end of the worker's
-    latest text, up to `DIGEST_CHARS` characters from a word start, then the step lines of the
-    latest `DIGEST_STEPS` calls made since that text; while a question put through `think`
-    waits for the worker's next message, the paragraph is that question. Before any entry
-    the paragraph is empty.
+    `add` takes the task's stream entries in order. `text` returns the worker's latest text
+    followed by the latest `DIGEST_STEPS` calls made since that text, each as a phrase such as
+    `reading budget.md`; while a question put through `think` waits for the worker's next
+    message, the sentence is that question. Before any entry the sentence is empty.
     """
 
     def __init__(self) -> None:
@@ -28,22 +29,39 @@ class WorkerDigest:
                 self._text = entry.text
                 self._steps.clear()
             case "call":
-                self._steps.append(entry.text)
+                self._steps.append(_phrase(entry.text))
             case "question":
                 self._question = entry.text
             case "prompt":
                 self._question = None
 
     def text(self) -> str:
-        """Returns the paragraph."""
+        """Returns the sentence."""
         if self._question is not None:
-            return f"Waits on an answer: {self._question}"
-        return " · ".join(filter(None, [_tail(self._text), " → ".join(self._steps)]))
+            return f"Waiting for an answer: {' '.join(self._question.split())}"
+        text = " ".join(self._text.split())
+        if not self._steps:
+            return text
+        steps = ", then ".join(self._steps) + "."
+        return f"{text} Now {steps}" if text else steps[0].upper() + steps[1:]
 
 
-def _tail(text: str) -> str:
-    flat = " ".join(text.split())
-    if len(flat) <= DIGEST_CHARS:
-        return flat
-    cut = flat[-DIGEST_CHARS:]
-    return "…" + cut[cut.find(" ") + 1:]
+def _phrase(step: str) -> str:
+    """Returns the plain phrase for a worker's step line."""
+    tool, _, rest = step.partition(" ")
+    if tool in FILE_VERBS:
+        return f"{FILE_VERBS[tool]} {PurePosixPath(rest).name}"
+    match tool:
+        case "Bash":
+            return "running a command"
+        case "Grep":
+            pattern = rest.rsplit(" in ", 1)[0]
+            return f"searching for {pattern}" if pattern.replace(" ", "").isalnum() else (
+                "searching the files")
+        case "Glob":
+            return "listing files"
+        case "WebFetch":
+            return f"opening {urlparse(rest).netloc or rest}"
+        case "WebSearch":
+            return f"searching the web for {rest}"
+    return f"using {tool.rsplit('__', 1)[-1].replace('_', ' ')}"

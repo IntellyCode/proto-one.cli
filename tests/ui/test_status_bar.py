@@ -3,6 +3,7 @@ from textual.widgets import Input
 from jarvis.contracts import (
     OffRecordChanged,
     PlaybackChanged,
+    ReadingPaused,
     SpeechStarted,
     SpeechStopped,
     SystemStatus,
@@ -113,6 +114,16 @@ async def test_off_record_shows_on_the_right():
         bus.publish(OffRecordChanged(ts=TS, on=False))
         await settle(pilot)
         assert "OFF RECORD" not in bar(app)
+
+
+async def test_a_paused_reading_shows_its_mark():
+    async with running() as (bus, app, pilot, _):
+        bus.publish(ReadingPaused(ts=TS, paused=True))
+        await settle(pilot)
+        assert bar(app).endswith("READING PAUSED")
+        bus.publish(ReadingPaused(ts=TS, paused=False))
+        await settle(pilot)
+        assert "READING PAUSED" not in bar(app)
 
 
 async def test_the_owner_speaking_or_pausing_reads_listening_and_never_hearing():

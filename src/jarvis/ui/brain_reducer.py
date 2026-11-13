@@ -11,6 +11,7 @@ from jarvis.contracts import (
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
+    ReadingPaused,
     SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
@@ -42,7 +43,8 @@ class BrainReducer:
     `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
     `PlaybackChanged` sets `playing`, `SpeechStarted` and `SpeechStopped` set `speech_active` and
     a `SystemStatusChanged` replaces the system's status, an `OffRecordChanged` sets the
-    record state, and a `TraceShown` sets the last trace.
+    record state, a `ReadingPaused` sets the reading state, and a `TraceShown` sets the last
+    trace.
     """
 
     def __init__(self, show_partials: bool) -> None:
@@ -109,9 +111,12 @@ class BrainReducer:
                 state.turns = 0
             case OffRecordChanged():
                 state.off_record = event.on
+            case ReadingPaused():
+                state.reading_paused = event.paused
             case TraceShown():
                 state.trace_claim = event.claim
                 state.trace = list(event.lines)
+                state.trace_ts = event.ts
 
 
 def _turn(state: BrainState, record: TurnRecord, now: float) -> None:

@@ -63,7 +63,7 @@ def wiki(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def reader(wiki: Path) -> WikiReader:
-    return WikiReader(wiki, ["AmbiguityWiki"])
+    return WikiReader(wiki, lambda: ["AmbiguityWiki"])
 
 
 @pytest.fixture

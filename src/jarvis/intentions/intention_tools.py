@@ -139,6 +139,8 @@ class IntentionTools:
 
 
 def _when(intention: Intention, time_text: Callable[[float], str]) -> str:
+    if intention.trigger == "curiosity":
+        return "while you read on your own"
     if intention.trigger == "night":
         return "tonight"
     parts = []

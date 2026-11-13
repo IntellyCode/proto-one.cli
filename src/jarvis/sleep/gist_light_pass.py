@@ -158,7 +158,7 @@ class GistLightPass:
         try:
             page = await asyncio.to_thread(self._reader.read, path)
         except (FileNotFoundError, ValueError):
-            logger.info("Gist page {} is gone from the wiki sections", path)
+            logger.info("Gist page {} is gone from the folder", path)
             return None
         if page.level == "other":
             logger.info("Gist page {} lies outside the concept and source folders", path)
