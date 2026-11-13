@@ -1,0 +1,270 @@
+import asyncio
+import time
+from functools import partial
+from typing import Any
+
+from loguru import logger
+
+from jarvis.app.app_parts import AppParts
+from jarvis.app.maintenance_builder import MaintenanceBuilder
+from jarvis.app.reload_preflight import ReloadPreflight
+from jarvis.app.reload_state import ReloadState
+from jarvis.app.reload_watch import ReloadWatch
+from jarvis.character.turn_signal_detector import TurnSignalDetector
+from jarvis.config import JarvisConfig
+from jarvis.contracts import ConversationEnded, SpeakerLabelled, TaskRequest
+from jarvis.sleep.maintenance_jobs import attempt
+from jarvis.vision.model_files import VisionModelFiles
+from jarvis.workers.worker_supervisor import WorkerSupervisor
+
+WORKER_GRACE_S = 5.0
+MAINTENANCE_TIMEOUT_S = 120.0
+RELOAD_CODE = 3
+
+
+class AppLifecycle:
+    """Runs the built parts of one run: the start order, the wait, the reload and the shutdown.
+
+    `start` starts the turn controller, the people, the roster follower, the listening gate in
+    voice mode, the terminal and the reload watch, registers the third startup round (Parakeet
+    and Pocket TTS in voice mode, the memory text embedder, the camera when vision runs, the
+    reflection and the mind, then the input, the microphone in voice mode and the heartbeat when
+    it runs), runs it, starts the loop watch and the background components, and resumes a saved
+    reload state. Starting the mind registers its shutdown steps: the end of the conversation
+    with its maintenance drain, the brain's sessions and the workers. `wait` returns the exit
+    code once the terminal, the reload watch or a background component ends. `close` shows the
+    closing state, runs every shutdown step with the cancel of the background components and
+    the seed registered last, and closes the terminal with its final line.
+    """
+
+    def __init__(self, config: JarvisConfig, voice: bool, parts: AppParts):
+        self._config = config
+        self._voice = voice
+        self._parts = parts
+        self._failed = self._saved = self._reloading = False
+        self._terminal: asyncio.Task[Any] | None = None
+        self._reload_watch: asyncio.Task[Any] | None = None
+        self._pending_tasks: list[TaskRequest] = []
+        self._task_cores: dict[str, int] = {}
+
+    async def start(self):
+        """Starts the run's tasks, runs the third startup round and resumes a saved state."""
+        config = self._config
+        paths = config.paths
+        parts = self._parts
+        opened = asyncio.Event()
+        parts.tasks.append(asyncio.create_task(parts.controller.run(opened), name="controller"))
+        parts.tasks.append(asyncio.create_task(parts.people.run(), name="people"))
+        parts.tasks.append(asyncio.create_task(self._follow_roster(), name="roster"))
+        if parts.listening is not None:
+            parts.tasks.append(asyncio.create_task(parts.listening.run(), name="listening"))
+        self._terminal = asyncio.create_task(parts.ui.run(), name="terminal")
+        reload_check = ReloadPreflight(paths.config_dir.parent)
+        self._reload_watch = asyncio.create_task(
+            ReloadWatch(
+                parts.trigger.wait,
+                lambda: parts.controller.view.state == "idle",
+                reload_check.check,
+                parts.ui.show_system,
+                parts.trigger.clear,
+            ).run(),
+            name="reload",
+        )
+        if parts.speech_in is not None:
+            parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
+            parts.startup.register("pocket_tts", parts.tts.start, parts.tts.close)
+        parts.startup.register("embedder", partial(asyncio.to_thread, parts.embedder.load))
+        if parts.vision is not None:
+            parts.startup.register("vision", self._start_vision, parts.vision.stop)
+        parts.startup.register("reflection", parts.reflector.start, parts.reflector.close)
+        parts.startup.register("mind", self._start_mind)
+        parts.startup.register_open(
+            "input", opened.set, partial(parts.controller.barge_in, "key")
+        )
+        if parts.speech_in is not None:
+            parts.startup.register_open(
+                "microphone", parts.speech_in.open, partial(parts.speech_in.set_muted, True)
+            )
+        if config.heartbeat.enabled:
+            parts.heartbeat = MaintenanceBuilder(config).heartbeat(parts)
+            parts.startup.register_open("heartbeat", self._start_heartbeat)
+        await parts.startup.run()
+        if parts.resume is None:
+            await parts.places.survey_if_empty(parts.pool.submit)
+        parts.loop_watch.start()
+        parts.shutdown.register("loop_watch", parts.loop_watch.stop)
+        background = {
+            "memory": parts.memory.run(),
+            "loop_watch": parts.loop_watch.run(),
+            "clock": parts.clock.run(),
+            "maintenance": parts.runner.run(),
+            "signals": TurnSignalDetector(
+                parts.bus, parts.memory.turns, parts.memory.personality
+            ).run(),
+            "workers_idle": parts.pool.run_idle_close(),
+            "places": parts.places.follow(),
+            "intentions": parts.intentions.run(),
+            "off_record": parts.off_record.follow(),
+            "night": parts.night.run(),
+            "workers_watch": WorkerSupervisor(
+                parts.worker, parts.bus, config.workers.quiet_s
+            ).run(),
+        }
+        if parts.gateway.usage is not None:
+            background["usage"] = parts.gateway.usage.run(parts.gateway.probe)
+        parts.tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
+        resume = parts.resume
+        if resume is not None:
+            await asyncio.sleep(0)
+            if resume.conversation_id is not None:
+                parts.clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
+            if parts.listening is not None and resume.muted:
+                parts.listening.set_owner_muted(True)
+            parts.typed.on = resume.typed
+            for request in resume.tasks:
+                await parts.pool.submit(request)
+            if resume.conversation_id is not None:
+                parts.ui.show_history(await parts.memory.turns.conversation(resume.conversation_id))
+            logger.info(
+                "Resumed conversation {} with {} tasks",
+                resume.conversation_id,
+                len(resume.tasks),
+            )
+        logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
+
+    async def wait(self) -> int:
+        """Waits until the terminal, the reload watch or a background component ends.
+
+        Returns:
+            The process exit code: 0 after the user quits, 1 after a background component
+            stopped, `RELOAD_CODE` after a reload.
+        """
+        terminal, reload_watch = self._terminal, self._reload_watch
+        done, _ = await asyncio.wait(
+            [terminal, reload_watch, *self._parts.tasks], return_when=asyncio.FIRST_COMPLETED
+        )
+        self._reloading = reload_watch in done
+        stopped = [task for task in done if task not in (terminal, reload_watch)]
+        for task in stopped:
+            logger.opt(exception=task.exception()).error("{} stopped", task.get_name())
+        terminal.cancel()
+        reload_watch.cancel()
+        await asyncio.gather(terminal, reload_watch, return_exceptions=True)
+        self._failed = bool(stopped)
+        if self._reloading and not stopped:
+            return RELOAD_CODE
+        self._reloading = False
+        return 1 if stopped else 0
+
+    async def close(self):
+        """Runs the shutdown and closes the terminal with the run's final line."""
+        parts = self._parts
+        try:
+            if self._terminal is not None:
+                parts.ui.show_closing()
+            parts.shutdown.register("background", self._cancel_tasks)
+            await parts.shutdown.run()
+            logger.info("Jarvis stopped")
+        finally:
+            if self._terminal is not None:
+                line = "Jarvis stopped."
+                if self._saved:
+                    line = "Jarvis stopped; the conversation is saved."
+                if self._failed:
+                    logs = self._config.paths.data_dir / "logs" / "jarvis.log"
+                    line += f" Errors are logged in {logs}."
+                await parts.ui.close(
+                    "Reloading..." if self._reloading else line, fade=not self._reloading
+                )
+
+    async def _cancel_tasks(self):
+        parts = self._parts
+        if parts.seeding is not None:
+            parts.seeding.cancel()
+        for task in parts.tasks:
+            task.cancel()
+        cancelled = [t for t in (parts.seeding, *parts.tasks, *parts.dropping) if t is not None]
+        await asyncio.gather(*cancelled, return_exceptions=True)
+        parts.dropping.clear()
+
+    async def _follow_roster(self):
+        parts = self._parts
+        subscription = parts.bus.subscribe(SpeakerLabelled, ConversationEnded)
+        present: list[str] = []
+        try:
+            async for event in subscription:
+                roster = [] if isinstance(event, ConversationEnded) else parts.people.roster
+                ids = [person.person_id for person in roster]
+                if ids != present:
+                    present = ids
+                    await parts.lexicon.set_present(roster)
+        finally:
+            subscription.close()
+
+    async def _start_vision(self):
+        await asyncio.to_thread(VisionModelFiles(self._config.paths.models_dir).ensure)
+        await self._parts.vision.start()
+
+    def _save_reload_state(self):
+        parts = self._parts
+        parts.reload_store.save(
+            ReloadState(
+                saved_ts=time.time(),
+                conversation_id=parts.clock.conversation_id,
+                started_ts=parts.clock.started_ts,
+                last_ts=parts.clock.last_ts,
+                mind=parts.brain.snapshot(),
+                reflection=parts.reflector.snapshot(),
+                muted=parts.listening is not None and parts.listening.muted,
+                people=parts.people.snapshot(),
+                tasks=self._pending_tasks,
+                cores=self._task_cores,
+                typed=parts.typed.on,
+            )
+        )
+        logger.info("Reload state saved for {}", parts.clock.conversation_id)
+
+    async def _end_conversation(self):
+        parts = self._parts
+        if self._reloading:
+            self._save_reload_state()
+            return
+        if parts.clock.conversation_id is None:
+            return
+        ended = await attempt("Conversation end", parts.clock.end())
+        try:
+            await asyncio.wait_for(parts.runner.drain_end(), MAINTENANCE_TIMEOUT_S)
+            self._saved = ended
+        except TimeoutError:
+            logger.warning("Maintenance passes ran past {} s", MAINTENANCE_TIMEOUT_S)
+        except Exception:
+            logger.exception("Maintenance passes failed")
+        self._failed = self._failed or not self._saved
+
+    async def _close_workers(self):
+        pool = self._parts.pool
+        if self._reloading:
+            self._pending_tasks.extend(
+                TaskRequest.model_validate(
+                    record.model_dump(include=set(TaskRequest.model_fields))
+                )
+                for record in pool.running()
+            )
+            self._task_cores.update(self._parts.cores.snapshot())
+        else:
+            deadline = time.monotonic() + WORKER_GRACE_S
+            while pool.running() and time.monotonic() < deadline:
+                await asyncio.sleep(0.1)
+        await pool.close()
+
+    async def _start_mind(self):
+        parts = self._parts
+        parts.shutdown.register("maintenance", self._end_conversation)
+        parts.shutdown.register("mind", parts.brain.close)
+        parts.shutdown.register("workers", self._close_workers)
+        return await parts.brain.start()
+
+    def _start_heartbeat(self):
+        self._parts.tasks.append(
+            asyncio.create_task(self._parts.heartbeat.run(), name="heartbeat")
+        )

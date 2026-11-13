@@ -112,7 +112,7 @@ class ClientFactory:
             persist: Whether the session stays on disk after it closes.
             replay: Whether the CLI echoes each query when it takes it up.
             worker_mcp: The in-process MCP server of the worker tools; it takes the place of
-                `mcp` and allows `think` as `mcp__jarvis__think`.
+                `mcp`, and `mcp_tools` names its tools.
             loop_guard: Whether the third identical tool call is denied.
             max_budget_usd: The USD cap of the client.
             partial: Whether text streams as `StreamEvent` deltas.
@@ -131,7 +131,6 @@ class ClientFactory:
                 raise ValueError(f"{name} {path} is a relative path")
         if worker_mcp is not None:
             mcp = worker_mcp
-            mcp_tools = ["think"]
         auto = self._config.permissions == "auto" and role == WORKER_ROLE
         env = {
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",

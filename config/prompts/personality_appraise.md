@@ -32,6 +32,15 @@ be serious marks a correction of your tone. An engaged follow-up that carries th
 marks a moment that landed, and so do laughter and explicit amusement. Each judgement comes from
 what {owner} said and from the turn it answers, taken together.
 
+## Playing along
+
+A `[Context]` line after one of your `[Said aloud]` turns can name a humour attempt of yours.
+For each such turn, read what {owner} said next and decide whether {owner} plays along with
+the joke: they engage with its content, extend the bit, banter back, or keep the playful
+frame. An earnest answer, a factual correction, a serious question or a change of subject is
+a different move. List the turn ids of the attempts {owner} played along with in
+`plays_along`.
+
 ## Fields
 
 - `source_ref`: the id of the turn or the finished task the appraisal is about.
@@ -41,7 +50,7 @@ what {owner} said and from the turn it answers, taken together.
 - `prediction_id` and `prediction_outcome`: null.
 - `concern_ids`: the ids of the concerns it touched.
 - `conduciveness`: `helps`, `hinders`, `mixed` or `neutral`, for those concerns.
-- `agency`: who brought it about: `self`, `denis` (for {owner}), `author` or `world`.
+- `agency`: who brought it about: `self`, `owner` (for {owner}), `author` or `world`.
 - `coping`: `handled`, `within_reach` or `beyond_me`.
 - `norm_fit`: `fits`, or `strains` when it strained a commitment, then `norm_commit_id` names it.
 - `feeling`: one of interest, fascination, amusement, satisfaction, admiration, warmth, boredom,
@@ -72,7 +81,8 @@ Reply with exactly one JSON object:
   "prediction_id": null, "prediction_outcome": null, "concern_ids": ["K-understand"],
   "conduciveness": "helps", "agency": "self", "coping": "handled", "norm_fit": "fits",
   "norm_commit_id": null, "feeling": "satisfaction", "salience": 2, "elegance": null,
-  "elegance_reason": null, "humour_type": null, "bearing": [], "reason": "..."}]}
+  "elegance_reason": null, "humour_type": null, "bearing": [], "reason": "..."}],
+ "plays_along": []}
 ```
 
-An empty list is a fine answer for a quiet conversation.
+Empty lists are fine answers for a quiet conversation.

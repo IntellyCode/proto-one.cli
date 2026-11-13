@@ -11,16 +11,19 @@ from jarvis.contracts import (
     SpeechOutputPort,
     SpokenClause,
     SpokenResult,
+    ThoughtFate,
 )
 from jarvis.ids import new_id
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.turns.answer_queue import drop_answer_units
 from jarvis.turns.word_cut import WordCut
 
 END = object()
 CUT = object()
 BOUNDARY_POLL_S = 0.01
 ThoughtReply = Literal["spoke", "silent", "cut"]
+SegmentState = Literal["waiting", "speaking", "ending"]
 
 
 class SpokenReply:
@@ -35,7 +38,11 @@ class SpokenReply:
     that arrives while a cut waits unread joins that cut's segment, so both thoughts share the
     segment's outcome. After `speak`, `steered` maps each thought to `"spoke"` when its segment
     spoke words, `"silent"` when its segment ended with the reply `<|nothing|>`, and `"cut"` when
-    the reply stopped or closed before its segment spoke. `streaming` is true while the pump runs.
+    the reply stopped or closed before its segment spoke; `resolve` reports these as thought
+    fates. The segment of speech is `waiting` between utterances, `speaking` once `speak` starts
+    one, and `ending` once its cut is read from the queue or reached at a word; a steer in
+    progress and a cut that waits unread each hold across segments. `streaming` is true while
+    the pump runs.
     The pump records a usage pause in `paused`, a lost connection in `connection` and any other
     error in `failed`, and calls `on_unit` for each unit. `on_heard` receives the spoken text of
     each segment a steer cut, when the segment's `say` returns and in `close` for a cut segment
@@ -63,9 +70,8 @@ class SpokenReply:
         self._boundary: asyncio.Task[None] | None = None
         self._steering = False
         self._cut_pending = False
-        self._cut = False
+        self._segment: SegmentState = "waiting"
         self._own_stop = False
-        self._in_say = False
         self._current: list[str] = []
         self._next_thoughts: list[str] = []
         self._spoken_current: list[str] = []
@@ -104,20 +110,20 @@ class SpokenReply:
         while True:
             self._current = self._next_thoughts
             self._next_thoughts = []
-            self._cut = False
             self._own_stop = False
             self._spoken_current = []
-            self._in_say = True
+            self._segment = "speaking"
             result = await self._speech_out.say(self._clauses(), new_id("U"))
-            self._in_say = False
+            ended = self._segment == "ending"
+            self._segment = "waiting"
             self._cancel_boundary()
-            self._settle(result)
+            self._settle(result, ended)
             self.results.append(
                 result.model_copy(update={"was_stopped": False})
-                if result.was_stopped and (self._cut or self._own_stop)
+                if result.was_stopped and (ended or self._own_stop)
                 else result
             )
-            if not self._cut:
+            if not ended:
                 self._close_pending()
                 return self.results
 
@@ -138,7 +144,7 @@ class SpokenReply:
         if not taken:
             return False
         self._next_thoughts.append(thought_id)
-        self._drain()
+        drop_answer_units(self._queue)
         if not self._cut_pending:
             self._queue.put_nowait(CUT)
             self._cut_pending = True
@@ -160,14 +166,30 @@ class SpokenReply:
         await asyncio.gather(
             *(t for t in (self._pump, self._boundary) if t is not None), return_exceptions=True
         )
-        if self._in_say and self._cut:
+        if self._segment == "ending":
             self._on_heard(" ".join(self._spoken_current))
         self._close_pending()
 
-    def _settle(self, result: SpokenResult):
+    def resolve(
+        self, resolved: Callable[[str, ThoughtFate | None, str | None], None], turn_id: str | None
+    ):
+        """Reports the fate of every thought a steer delivered to `resolved`.
+
+        A thought is `voiced` with `turn_id` when its segment spoke, `declined` when its segment
+        ended with `<|nothing|>`, and None when the reply stopped before its segment spoke.
+        """
+        for thought_id, outcome in self.steered.items():
+            if outcome == "spoke":
+                resolved(thought_id, "voiced", turn_id)
+            elif outcome == "silent":
+                resolved(thought_id, "declined", None)
+            else:
+                resolved(thought_id, None, None)
+
+    def _settle(self, result: SpokenResult, ended: bool):
         if result.text_spoken:
             outcome: ThoughtReply = "spoke"
-        elif self._cut or result.was_stopped:
+        elif ended or result.was_stopped:
             outcome = "cut"
         else:
             outcome = "silent"
@@ -176,7 +198,7 @@ class SpokenReply:
             if outcome == "spoke":
                 self.repaired = True
         self._current = []
-        if self._cut or (result.was_stopped and self._cut_pending):
+        if ended or (result.was_stopped and self._cut_pending):
             self._on_heard(result.text_spoken)
 
     def _close_pending(self):
@@ -184,15 +206,6 @@ class SpokenReply:
             self.steered[thought_id] = "cut"
         self._current = []
         self._next_thoughts = []
-
-    def _drain(self):
-        kept = []
-        while not self._queue.empty():
-            item = self._queue.get_nowait()
-            if not isinstance(item, AnswerUnit):
-                kept.append(item)
-        for item in kept:
-            self._queue.put_nowait(item)
 
     async def _run(self, units: AsyncIterator[AnswerUnit]):
         try:
@@ -223,7 +236,8 @@ class SpokenReply:
             if item is END:
                 return
             if item is CUT:
-                self._cut = True
+                if self._segment == "speaking":
+                    self._segment = "ending"
                 self._cut_pending = False
                 return
             yield item
@@ -256,7 +270,8 @@ class SpokenReply:
         self._speech_out.stop()
         if self._cut_pending and not self._own_stop:
             self._cut_pending = False
-            self._cut = True
+            if self._segment == "speaking":
+                self._segment = "ending"
             if not self._queue.empty():
                 self._queue.get_nowait()
 

@@ -15,7 +15,7 @@ HEARD = "as Jervis, so my personal assistant"
 
 @pytest.fixture
 def matcher(config: JarvisConfig, ordinary: OrdinaryWords) -> LexiconMatcher:
-    return LexiconMatcher(config.lexicon, ordinary, config.words)
+    return LexiconMatcher(config.lexicon, ordinary)
 
 
 @pytest.fixture

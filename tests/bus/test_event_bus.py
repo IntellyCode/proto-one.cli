@@ -4,7 +4,14 @@ import threading
 from loguru import logger
 
 from jarvis.bus import EventBus
-from jarvis.contracts import Event, SpeechStarted, StopRequested, UserTextSubmitted
+from jarvis.contracts import (
+    Event,
+    PartialTranscript,
+    SpeechStarted,
+    StopRequested,
+    UserTextSubmitted,
+    VadFrame,
+)
 
 
 def text(i: int) -> UserTextSubmitted:
@@ -36,15 +43,30 @@ async def test_filters_by_isinstance():
     assert await take(everything, 2) == [started, stop]
 
 
+async def test_mixed_kinds_arrive_in_publish_order():
+    bus = EventBus(asyncio.get_running_loop())
+    subscription = bus.subscribe(VadFrame, SpeechStarted, PartialTranscript, UserTextSubmitted)
+    published = [
+        VadFrame(ts=1.0, prob=0.9, rms=0.02, muted=False),
+        SpeechStarted(ts=2.0, utterance_id="U-1", onset_ts=1.9),
+        PartialTranscript(ts=3.0, utterance_id="U-1", text="hello", words=[]),
+        text(4),
+        VadFrame(ts=5.0, prob=0.1, rms=0.01, muted=False),
+    ]
+    for event in published:
+        bus.publish(event)
+    assert await take(subscription, 5) == published
+
+
 async def test_overflow_drops_oldest_and_warns_once():
     bus = EventBus(asyncio.get_running_loop(), queue_size=256)
-    subscription = bus.subscribe(UserTextSubmitted, queue_size=2)
+    subscription = bus.subscribe(VadFrame, queue_size=2)
     warnings = []
     sink = logger.add(warnings.append, level="WARNING")
     for i in range(5):
-        bus.publish(text(i))
+        bus.publish(VadFrame(ts=float(i), prob=0.5, rms=0.01, muted=False))
     logger.remove(sink)
-    assert [e.text for e in await take(subscription, 2)] == ["3", "4"]
+    assert [e.ts for e in await take(subscription, 2)] == [3.0, 4.0]
     assert len(warnings) == 1
 
 

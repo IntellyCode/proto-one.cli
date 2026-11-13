@@ -155,7 +155,7 @@ class CommitSequence:
             logger.exception("Voice reply to {} failed", turn_id)
         finally:
             await reply.close()
-            self._resolve_steered(reply, record)
+            reply.resolve(self._resolved, None if record is None else record.turn_id)
             self._pause.answered()
             self._runner.finish(me)
 
@@ -176,7 +176,7 @@ class CommitSequence:
             logger.exception("Text reply failed")
         finally:
             await reply.close()
-            self._resolve_steered(reply, record)
+            reply.resolve(self._resolved, None if record is None else record.turn_id)
             self._runner.finish(me)
 
     def _reply(self, me: asyncio.Task[None] | None) -> SpokenReply:
@@ -296,16 +296,6 @@ class CommitSequence:
             addressee_id=addressee_id,
             channel=channel,
         )
-
-    def _resolve_steered(self, reply: SpokenReply, record: TurnRecord | None):
-        turn_id = None if record is None else record.turn_id
-        for thought_id, outcome in reply.steered.items():
-            if outcome == "spoke":
-                self._resolved(thought_id, "voiced", turn_id)
-            elif outcome == "silent":
-                self._resolved(thought_id, "declined", None)
-            else:
-                self._resolved(thought_id, None, None)
 
 
 async def _prepared(turn: TurnRecord) -> TurnRecord:

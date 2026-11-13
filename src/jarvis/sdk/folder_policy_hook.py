@@ -46,19 +46,10 @@ class FolderPolicyHook:
     `PurePosixPath.full_match`, against both the normalised path and its real path, so `**/`
     entries match at any depth.
 
-    A `Grep` call whose search directory can hold a deny pattern runs with those patterns
-    excluded: the hook allows it with `updatedInput`, setting `glob` to one exclusion part per
-    deny pattern under the search directory, and appending that exclusion after the model's
-    `glob` when the call carries one. A `**/` pattern enters as it stands, a pattern with a
-    fixed directory prefix enters as its path relative to the search directory, and a pattern
-    outside the search directory is left out.
-
-    A `Glob` or `Grep` whose search directory lies inside the fixed directory of a `/**` deny
-    pattern is denied as a protected credential path; the fixed directory is the pattern's part
-    before its first `*`, trimmed of a trailing `/`. A call passes through with an empty
-    decision when every target lies inside a root both as normalised and after
-    `os.path.realpath`; every other call is denied. Each root counts under its normalised
-    spelling and its real path.
+    The deny patterns apply to every target, the folder a `Glob` or `Grep` searches included. A
+    call passes through with an empty decision when every target clears the deny patterns and
+    lies inside a root both as normalised and after `os.path.realpath`; every other call is
+    denied. Each root counts under its normalised spelling and its real path.
     """
 
     def __init__(self, read_roots: list[Path], write_roots: list[Path], deny: list[str]):
@@ -80,14 +71,7 @@ class FolderPolicyHook:
             if ".." in segments or segments[0] == "~":
                 return self._deny_call(tool_name, pattern, "is outside the readable folders")
             walk_root = self._normalise(tool_input.get("path", ""), cwd)
-            search_dir = self._search_dir(pattern, walk_root, cwd)
-            targets.append(search_dir)
-        elif tool_name == "Grep":
-            search_dir = self._normalise(tool_input.get("path", ""), cwd)
-        else:
-            search_dir = None
-        if search_dir is not None and self._protected_dir(search_dir):
-            return self._deny_call(tool_name, search_dir, "is a protected credential path")
+            targets.append(self._search_dir(pattern, walk_root, cwd))
         for target in targets:
             if self._credential(target):
                 return self._deny_call(tool_name, target, "is a protected credential path")
@@ -101,8 +85,6 @@ class FolderPolicyHook:
         for target in targets:
             if not self._inside(target, roots):
                 return self._deny_call(tool_name, target, reason)
-        if tool_name == "Grep":
-            return self._grep(tool_input, cwd)
         return {}
 
     @staticmethod
@@ -129,47 +111,6 @@ class FolderPolicyHook:
             for spelling in (target, os.path.realpath(target))
             for pattern in self._deny
         )
-
-    def _grep(self, tool_input: dict, cwd: str) -> dict:
-        search_dir = self._normalise(tool_input.get("path", ""), cwd)
-        parts = self._exclusion_parts(search_dir)
-        if not parts:
-            return {}
-        exclusion = "!" + parts[0] if len(parts) == 1 else "!{" + ",".join(parts) + "}"
-        logger.debug("Grep in {} excludes {}", search_dir, exclusion)
-        glob = tool_input.get("glob")
-        updated = exclusion if glob is None else f"{glob} {exclusion}"
-        return {
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "allow",
-                "updatedInput": {**tool_input, "glob": updated},
-            }
-        }
-
-    def _protected_dir(self, search_dir: str) -> bool:
-        for pattern in self._deny:
-            fixed = self._fixed_dir(pattern)
-            if fixed and Path(search_dir).is_relative_to(fixed):
-                return True
-        return False
-
-    @staticmethod
-    def _fixed_dir(pattern: str) -> str:
-        if pattern.endswith("/**"):
-            return pattern.split("*", 1)[0].rstrip("/")
-        return ""
-
-    def _exclusion_parts(self, search_dir: str) -> list[str]:
-        parts = []
-        for pattern in self._deny:
-            if pattern.startswith("**/"):
-                parts.append(pattern)
-                continue
-            fixed = pattern.split("*", 1)[0]
-            if fixed and Path(fixed).is_relative_to(search_dir):
-                parts.append(os.path.relpath(pattern, search_dir))
-        return parts
 
     @staticmethod
     def _root_spellings(roots: list[Path]) -> set[Path]:

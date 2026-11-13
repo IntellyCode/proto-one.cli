@@ -1719,7 +1719,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Reason:** The principles reach System 2 the way they reach System 1, through the core and through recall, and the model decides which one a moment bears on.
 
-**Status:** decided by the orchestrator
+**Status:** replaced by D-221
 
 ## D-090 Language judgement belongs to the models
 
@@ -1882,8 +1882,8 @@ would measure it waits on the clock.
 2. Correcting every word of every partial: the loop cost grows with the length of the speech
    (`research/notes/r7_hearing_measure.md`, 14.13 ms at minute 10).
 
-**Reason:** Fifty words cover the span in which streaming Parakeet revises its words, and the
-correction stays a constant cost per partial.
+**Reason:** Fifty words is the stated default for the span in which streaming Parakeet revises
+its words, held until a measurement sets it, and the correction stays a constant cost per partial.
 
 **Status:** decided by the orchestrator
 
@@ -1977,13 +1977,13 @@ Round 2's parallel runs read 22.66 s with two plan C context-assembler failures,
 
 **Decision:** How every reader treats a turn whose person the store has dropped, and what the paths that remove a person delete.
 
-**Chosen option:** `GuestLetters` assigns `A` to `Z`, then `AA`, `AB` and on, in order of first appearance, and both `TranscriptRenderer` and `PersonLabels` use it, so an unknown id reads `[Guest A]` in the transcript and `Guest A` in a reply label, and the label maps back to that id. `LexiconCurator` reads an unknown speaker as `[Guest]`. The merge in `Enrolment._attach` moves the guest's turns to the named person through `TurnLog.reassign`. `Enrolment.forget` deletes the person's rows in `lexicon_aliases`, `lexicon_terms`, `lexicon_events` and `lexicon_revisions` through `LexiconStore.forget_person` and logs `Forgot person {} and {} lexicon rows`. A person's turns keep their ids and read as an unnamed guest; the person's memories stay stored, and the privacy gate admits a private memory only for a person whose names exist. The owner is never deleted. Pause audio clips and the prompt files under `data/run/` stay for plan D.
+**Chosen option:** `GuestLetters` assigns `A` to `Z`, then `AA`, `AB` and on, in order of first appearance, and both `TranscriptRenderer` and `PersonLabels` use it, so an unknown id reads `[Guest A]` in the transcript and `Guest A` in a reply label, and the label maps back to that id. `LexiconCurator` reads an unknown speaker as `[Guest]`. The merge in `Enrolment._attach` moves the guest's turns to the named person through `TurnLog.reassign`. `Enrolment.forget` deletes the person's rows in `lexicon_aliases`, `lexicon_terms`, `lexicon_events` and `lexicon_revisions` through `LexiconStore.forget_person` and logs `Forgot person {} and {} lexicon rows`. A person's turns keep their ids and read as an unnamed guest; the person's memories stay stored, and the privacy gate admits a private memory only for a person whose names exist. The owner stays stored through every removal path. Pause audio clips and the prompt files under `data/run/` stay for plan D.
 
 **Alternatives considered:**
 1. Setting a removed person's turns to `person_id NULL`: NULL is the owner, so the person's words would read as the owner's.
 2. Deleting the person's turns: the conversation's record loses what was said.
 
-**Reason:** The two conversations that failed named temporary guest ids that were never stored; every reader now reads such a turn as an unnamed guest and carries on, and every removal path leaves the data in that shape.
+**Reason:** A turn can name a temporary guest id absent from the person store; every reader reads such a turn as an unnamed guest and carries on, and every removal path leaves the data in that shape.
 
 **Status:** decided by the orchestrator
 
@@ -2059,11 +2059,11 @@ Round 2's parallel runs read 22.66 s with two plan C context-assembler failures,
 
 **Date:** 2026-11-13
 
-**Decision:** What bounds a session's reach, and how that boundary reaches the SDK session and the owner's `claude --resume`.
+**Decision:** What bounds a session's reach, and how that boundary reaches the SDK session.
 
 **Context:** The audit of the security judgement (sections 3 and 4) names the worker boundaries; questions 2 and 4 on the board settle Jarvis's own data, and M1 measures the rule form. The boundary holds identically under the SDK and under the CLI.
 
-**Chosen option:** `WorkerPolicy` writes `<run_dir>/policy/<name>.settings.json` with mode 0o600. The JSON holds `permissions.deny` with a `Read(...)` and an `Edit(...)` rule per deny pattern, the rules `Bash(osascript:*)` and `Bash(shortcuts:*)`, and the sandbox key when the sandbox is on. Rules use the `//abs` form (`Read(//Users/x/.ssh/**)`, `Read(**/.env)`); M1 records that the form denies in the SDK and in `claude --resume`. The deny list carries the credential patterns `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile` and `~/.zprofile`, and Jarvis's own data `<data_dir>/jarvis.db*`, `<data_dir>/backups/**` and `<config_dir>/local.yaml`; the logs stay readable. A worker whose task `writes` lists the Jarvis repository or its data folder runs with the three data patterns left out of its deny list. `FolderPolicyHook` enforces the same list for every role. `setting_sources=["project"]` and a folder's `CLAUDE.md` load only in a trusted folder; the Jarvis repository is always trusted, and `workers.trusted_folders` adds folders. In auto mode `WebSearch` and `WebFetch` stay in a worker's `tools` and leave `allowed_tools`, so each web call reaches the classifier.
+**Chosen option:** `WorkerPolicy` writes `<run_dir>/policy/<name>.settings.json` with mode 0o600. The JSON holds `permissions.deny` with a `Read(...)` and an `Edit(...)` rule per deny pattern, the rules `Bash(osascript:*)` and `Bash(shortcuts:*)`, and the sandbox key when the sandbox is on. Rules use the `//abs` form (`Read(//Users/x/.ssh/**)`, `Read(**/.env)`); M1 records that the form denies in the SDK. The deny list carries the credential patterns `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile` and `~/.zprofile`, and Jarvis's own data `<data_dir>/jarvis.db*`, `<data_dir>/backups/**` and `<config_dir>/local.yaml`; the logs stay readable. A worker whose task `writes` lists the Jarvis repository or its data folder runs with the three data patterns left out of its deny list. `FolderPolicyHook` enforces the same list for every role. `setting_sources=["project"]` and a folder's `CLAUDE.md` load only in a trusted folder; the Jarvis repository is always trusted, and `workers.trusted_folders` adds folders. In auto mode `WebSearch` and `WebFetch` stay in a worker's `tools` and leave `allowed_tools`, so each web call reaches the classifier.
 
 **Consequences:** Every session, read-only or writing, carries the same credential closure. A write lands inside the task's write roots. Auto mode reviews each web call.
 
@@ -2175,7 +2175,7 @@ Round 2's parallel runs read 22.66 s with two plan C context-assembler failures,
 
 **Context:** Backlog item 22b asks for the steps of a running task. Code measures time; System 2 judges the work.
 
-**Chosen option:** Every `ToolCall` becomes a `StepLine` and is kept in memory and published as `WorkerStep` on the bus. The line forms are `Read <file_path>`, `Edit <file_path>`, `Write <file_path>`, `Bash <command>`, `Grep <pattern> in <path or .>`, `Glob <pattern>`, `WebFetch <url>`, `WebSearch <query>`, and `"<name> " + json.dumps(input, sort_keys=True)` for every other tool; the whole input is kept. `WorkerSupervisor` compares each running session's latest activity with the clock every `tick_s` (30 s); past `workers.quiet_s` (300) it publishes one `WorkerNotice(kind="quiet")` with the minutes and the last step line, and arms again when a new step arrives. It skips a session marked stepped-in, a session with a waiting question and a session with no query in flight. `TaskRouting` turns a quiet or question notice into a `[Task]` line and starts a System 2 pass; the `[Tasks]` tally adds `| last step <age> ago: <line>`.
+**Chosen option:** Every `ToolCall` becomes a `StepLine` and is kept in memory and published as `WorkerStep` on the bus. The line forms are `Read <file_path>`, `Edit <file_path>`, `Write <file_path>`, `Bash <command>`, `Grep <pattern> in <path or .>`, `Glob <pattern>`, `WebFetch <url>`, `WebSearch <query>`, and `"<name> " + json.dumps(input, sort_keys=True)` for every other tool; the whole input is kept. `WorkerSupervisor` compares each running session's latest activity with the clock every `tick_s` (30 s); past `workers.quiet_s` (300) it publishes one `WorkerNotice(kind="quiet")` with the minutes and the last step line, and arms again when a new step arrives. It skips a session with a waiting question and a session with no query in flight. `TaskRouting` turns a quiet or question notice into a `[Task]` line and starts a System 2 pass; the `[Tasks]` tally adds `| last step <age> ago: <line>`.
 
 **Consequences:** System 2 reads what a worker is doing and hears when it stops advancing. One notice marks one quiet stretch.
 
@@ -2259,25 +2259,25 @@ Round 2's parallel runs read 22.66 s with two plan C context-assembler failures,
 
 **Context:** "Remind me at nine" and "tell me when we talk about the grant" had no home; `research/notes/r7_mind.md` 2.5 records it.
 
-**Chosen option:** `IntentionStore` holds `add`, `open`, `due` and `close`. `IntentionClock` reads the due clock intentions every 15 s, proposes each as one `intention` speech proposal whose line reads `a reminder you held is due: <text>`, and closes it as done once the delivery ledger holds its id (D-128); one whose `due_ts` lies before the clock's start adds `(it was due at <time>, while you were closed)`. Cue intentions reach System 2 as `[Tasks]: intention <id> waits for: <cue> | <text>` lines through the reflector's `lines` hook; System 2 judges the cue. System 1 holds and drops them with `hold_intention`, `list_intentions` and `drop_intention`, the time parsed by `TimeSense.parse`.
+**Chosen option:** `IntentionStore` holds `add`, `open`, `due` and `close`. `IntentionClock` reads the due clock intentions every 15 s, proposes each as one `intention` speech proposal whose line reads `a reminder you held is due: <text>`, and closes it as done once the delivery ledger holds its id (D-128); one whose `due_ts` lies before the clock's start adds `(it was due at <time>, before you last started)`. Cue intentions reach System 2 as `[Tasks]: intention <id> waits for: <cue> | <text>` lines through the reflector's `lines` hook; System 2 judges the cue. System 1 holds and drops them with `hold_intention`, `list_intentions` and `drop_intention`, the time parsed by `TimeSense.parse`.
 
 **Consequences:** A reminder is spoken once, from its time on, and an intention missed while Jarvis was closed fires at the next start with its original time stated.
 
 **Status:** decided by the orchestrator
 
-## D-126 The owner steps into a worker's session
+## D-126 The owner's way into a worker is the worker view
 
 **Date:** 2026-11-13
 
-**Decision:** A worker row in the work pane opens the worker's own Claude Code session in the terminal, and Jarvis resumes when the owner leaves.
+**Decision:** A worker row in the work pane opens the live worker view inside Jarvis (D-193). The view replaced the Claude Code step-in on the owner's decision of 2026-11-13.
 
-**Context:** The owner wants to talk to a worker directly. `research/notes/audit_workers_folders.md` A5 records the work pane as an unselectable page, and a probe settled Textual's suspend with this app's driver (`research/notes/r7_stepin_probe.md`, rule S1).
+**Context:** The owner wants to follow and steer a worker while Jarvis keeps listening and speaking; the work pane listed workers as one unselectable line each (`research/notes/audit_workers_folders.md` A5).
 
-**Chosen option:** `WorkerPicker` lists one option per worker task; Enter or a click calls `StepInRunner.open`, which releases the task's session, suspends the brain view, runs `claude --resume=<session_id>` in the worker's folder with `--permission-mode`, `--settings`, `--tools`, `--allowedTools`, `--strict-mcp-config`, `--add-dir` per write root and `--setting-sources project` for a trusted folder, with descriptor 2 on the view's terminal, and waits without a time limit. `CLAUDE_CONFIG_DIR` carries the session's config directory, `ENABLE_CLAUDEAI_MCP_SERVERS=false` holds, and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` holds for an untrusted folder. The session is reclaimed when the owner exits, on every path. The credential deny rules reach the child through `--settings`; the write roots through `--add-dir`; auto mode approves edits across the working folder, and the owner sits at the keyboard.
+**Chosen option:** The worker view (D-193) shows the worker's stream and sends the owner's words through `WorkerPool.steer` (D-196). Worker sessions persist for the features D-195 names.
 
-**Consequences:** The owner's messages wake neither System 1 nor System 2; System 2 reads `the owner worked in <core>'s session` at its next pass, and the worker's next round reopens its session with `resume`.
+**Consequences:** System 2 reads a `[Task]` line for each message the owner writes to a worker; the worker takes the words up at its next step.
 
-**Status:** decided by the orchestrator
+**Status:** decided by the owner
 
 ## D-127 The reload tool, and Jarvis's own files as an ordinary writing folder
 
@@ -2371,7 +2371,7 @@ Round 2's parallel runs read 22.66 s with two plan C context-assembler failures,
 
 **Context:** A core that admits facts by importance fills its token budget, and a fact or episode leaves the active set by supersession or an explicit archive decision alone. The owner asks Jarvis to keep a fact in mind at all times, and a note carrying `attrs.pinned` marks that request.
 
-**Chosen option:** `CorePass` ranks five groups in order: conduct rules, style rules, pinned memories, open threads and facts. A memory carrying `attrs.pinned` joins the pinned group and stays in the core whatever its retrievability. A fact without a pin joins when `scoring.retrievability((now - last_accessed_ts) / 86400, strength) >= core_min_retrievability` (0.9). `core_budget_tokens` (25000) remains the runaway guard on the core's size. `MarkerResolver` carries `pinned: True` into the `add`, `update` and unresolved `anticipation` ops of a pinned marker. `DailyPass` archives every active episode and fact without a pin and outside the core whose retrievability is below `archive_below_retrievability` (0.5); the archived memory stays reachable through `recall_deep`. Over a simulated year on the owner's recorded use, the rule holds 69 core facts in 11,619 characters at day 365 with no memory archived, against 532 core facts in 99,760 characters and 793 archived episodes for the doubling rule; at day 30 it holds 75 core facts in 12,670 characters, against 151 in 25,323. Retrievability falls to 0.5 at 90.35 stability lengths, so a new memory (14 days) that is never used archives after about 1,265 days, about 3.5 years. `MemoryIndex` keeps its lines, newest topic first, within `INDEX_GUARD_CHARS` (90,000 characters), ten times the 8,966 characters (179 lines) measured on the owner's store on 2026-11-13.
+**Chosen option:** `CorePass` ranks five groups in order: conduct rules, style rules, pinned memories, open threads and facts. A memory carrying `attrs.pinned` joins the pinned group and stays in the core whatever its retrievability. A fact without a pin joins when `scoring.retrievability((now - last_accessed_ts) / 86400, strength) >= core_min_retrievability` (0.9). `core_budget_tokens` (25000) remains the runaway guard on the core's size. `MarkerResolver` carries `pinned: True` into the `add`, `update` and unresolved `anticipation` ops of a pinned marker. `DailyPass` archives every active episode and fact without a pin and outside the core whose retrievability is below `archive_below_retrievability` (0.5); the archived memory stays reachable through `recall_deep`. Over a simulated year on the owner's recorded use, the rule holds 69 core facts in 11,619 characters at day 365 with no memory archived, against 532 core facts in 99,760 characters and 793 archived episodes for the doubling rule; at day 30 it holds 75 core facts in 12,670 characters, against 151 in 25,323. Retrievability falls to 0.5 at 90.35 stability lengths, so a new memory (14 days) that recall leaves untouched archives after about 1,265 days, about 3.5 years. `MemoryIndex` keeps its lines, newest topic first, within `INDEX_GUARD_CHARS` (90,000 characters), ten times the 8,966 characters (179 lines) measured on the owner's store on 2026-11-13.
 
 **Consequences:** The core follows use and recency, a pinned fact stays for good, and the archive keeps every memory reachable. The simulated tables stand in `research/notes/r7_memory_strength_measure.md`.
 
@@ -2421,7 +2421,7 @@ Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numb
 
 **Context:** System 1 writes a reply faster than the voice speaks it, so the steer path that waits for a generation to finish leaves a second thought unheard until the whole answer has played. The owner asked for the break a person makes: "...at seven, no wait, at six."
 
-**Chosen option:** `reflection.cut_in` (true) turns the path on. `SpeechOutputPort.current_clause_progress` returns the playing clause's text and the fraction of it played; `SpeechOutput` reads it from the player's progress map, and `TextSpeechOutput` returns None because a written clause appears whole. `ReplyRunner.playing` reports speech at the speaker. `ReplyRunner.cut_at_word` reads the playing clause, takes each word as an equal share of the clause, computes the next word boundary, polls every `WORD_POLL_S` (0.01 s) up to `WORD_POLLS` (200, a 2 s runaway guard), and returns `speech_out.stop()`, whose `PlaybackCut` carries the clause and the fraction played. `PlaybackCut.heard_words` returns the words of the cut clause that played, rounded as the player rounds. `TurnController._cut_into` stops at the word, delivers the thought with a `[Context]` line from `speech_cut` that quotes the sentence and the heard words, steers the reply while it generates, and otherwise interjects and sets the last `[Said aloud]` line to what played through `Responder.heard_last`. A written reply reports its clause as whole and stops at once.
+**Chosen option:** `reflection.cut_in` (true) turns the path on. `SpeechOutputPort.current_clause_progress` returns the playing clause's text and the fraction of it played; `SpeechOutput` reads it from the player's progress map, and `TextSpeechOutput` returns None because a written clause appears whole. `ReplyRunner.playing` reports speech at the speaker. `ReplyRunner.cut_at_word` reads the playing clause, takes each word as an equal share of the clause, computes the next word boundary, polls every `WORD_POLL_S` (0.01 s) up to `WORD_POLLS` (200, a 2 s runaway guard), and returns `speech_out.stop()`, whose `PlaybackCut` carries the clause and the fraction played. `PlaybackCut.heard_words` returns the words of the cut clause that played, rounded as the player rounds. `TurnController._cut_into` stops at the word, delivers the thought with a `[Context]` line from `speech_cut` that quotes the sentence and the heard words, steers the reply while it generates, and between replies interjects and sets the last `[Said aloud]` line to what played through `Responder.heard_last`. A written reply reports its clause as whole and stops at once.
 
 **Consequences:** Speech stops mid-sentence, and the turn record and System 1's `[Said aloud]` line hold the words the owner heard. A stalled player ends the wait after 2 s and stops the audio.
 
@@ -2493,7 +2493,7 @@ Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numb
 
 **Chosen option:** `sleep_on` stores an `Intention` with `kind="night"`, `trigger="night"`, no due time and the asking turn's id; `IntentionStore.night` returns the open ones and `attach_task` closes one as done with the task that answers it. `IntentionStore.due` fires clock and both intentions, so a night question waits for the night. `NightRunner.pursue` is the daily maintenance job: it starts one worker per open night question through `WorkerPool.submit` with `kind="research"`, `effort="medium"`, `writes=[]`, `deliver="on_ask"`, `cwd=None`, the question inside `NIGHT_QUESTION` and `done_when=NIGHT_DONE`, links the question to the task, and queues the night. `NightRunner.run` is a service loop that takes each queued night, waits until every task has ended or quiet hours have ended, and has `BriefingWriter` write the briefing. The wait polls every `POLL_S` (30 s) for at most `MAX_POLLS` (2880, one day of polls). The daily tier starts the work and returns; the service loop carries the wait.
 
-**Consequences:** Night questions run beside the conversation and their results wait for the owner. The daily tier keeps its schedule, and a task that never ends leaves the loop after its poll guard.
+**Consequences:** Night questions run beside the conversation and their results wait for the owner. The daily tier keeps its schedule, and a task still running after `MAX_POLLS` polls (24 hours at 30 s) leaves the loop.
 
 **Status:** decided by the orchestrator
 
@@ -2519,7 +2519,7 @@ Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numb
 
 **Context:** The heartbeat proposes a finding through the speak gate, and a background thought expires at conversation end. Both carry material worth saying at a later moment.
 
-**Chosen option:** `waiting_findings` stores `finding_id` (`W-`), `source` (`heartbeat` or `thought`), `source_ref`, the text whole, the vector as float32 bytes, `created_ts`, `expires_ts` and the surfaced mark. `FindingShelf.keep` embeds the text and sets the expiry from `character.decay_half_life_days.interest` (21 days). `Heartbeat` keeps a finding that is `worth_saying` and sits below `heartbeat.importance_to_speak`; `ThoughtQueue.expire` keeps an expired thought of level `background`. `FindingShelf.lines` reads the open findings, returns at once when the shelf is empty, otherwise embeds the turn's words once, keeps the findings whose cosine reaches `findings.min_cosine`, sorts them best first, keeps up to `RIDE_GUARD` (10, a runaway guard), marks them surfaced and returns `[BackgroundThought]` lines with the text whole. `waiting` returns every open finding and marks them surfaced; the `waiting_thoughts` tool serves them with their source and age. The measurement (`research/notes/r7_findings_threshold.md`) embedded 37 findings and the 249 stored user turns with words, giving 9,213 pairs: p50 0.5417, p90 0.6161, p95 0.6397 and p99 0.6815. With more than 10 findings and 100 turns, `findings.min_cosine = max(0.68, round(p99, 2))`, which the config sets at 0.68.
+**Chosen option:** `waiting_findings` stores `finding_id` (`W-`), `source` (`heartbeat` or `thought`), `source_ref`, the text whole, the vector as float32 bytes, `created_ts`, `expires_ts` and the surfaced mark. `FindingShelf.keep` embeds the text and sets the expiry from `character.decay_half_life_days.interest` (21 days). `Heartbeat` keeps a finding that is `worth_saying` and sits below `heartbeat.importance_to_speak`; `ThoughtQueue.expire` keeps an expired thought of level `background`. `FindingShelf.lines` reads the open findings, returns at once for an empty shelf, and for a shelf with findings embeds the turn's words once, keeps the findings whose cosine reaches `findings.min_cosine`, sorts them best first, keeps up to `RIDE_GUARD` (10, a runaway guard), marks them surfaced and returns `[BackgroundThought]` lines with the text whole. `waiting` returns every open finding and marks them surfaced; the `waiting_thoughts` tool serves them with their source and age. The measurement (`research/notes/r7_findings_threshold.md`) embedded 37 findings and the 249 stored user turns with words, giving 9,213 pairs: p50 0.5417, p90 0.6161, p95 0.6397 and p99 0.6815. With more than 10 findings and 100 turns, `findings.min_cosine = max(0.68, round(p99, 2))`, which the config sets at 0.68.
 
 **Consequences:** One finding in a hundred pairs or fewer rides, at the recall floor of 0.68 or above. A finding rides once and leaves the shelf, and an unridden finding expires after 21 days.
 
@@ -2619,7 +2619,7 @@ Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numb
 
 **Chosen option:** For a `Grep` call whose targets lie inside the roots, clear the credential check and carrying any `glob` of its own, `FolderPolicyHook` returns an allow decision with `updatedInput` whose glob is the exclusion alone or the model's glob followed by the exclusion: one exclusion part per deny pattern that can lie under the search directory, a `**/` pattern as it stands and a pattern with a fixed prefix as its path relative to the search directory, joined inside `!{...}` (a single part as `!<part>`). M9 measured that the CLI splits the string on whitespace into separate `--glob` flags, and ripgrep's last matching glob decides, so the exclusion closes every denied file whatever glob the model wrote and every search it writes still runs. A `Glob` or `Grep` whose search directory lies inside a denied directory (a pattern ending in `/**`, its fixed directory before the first `*`) is denied as `<dir> is a protected credential path`. `Glob` adds its search directory as a target and passes inside the roots; a `Glob` pattern with a `..` segment or a leading `~` segment is denied. `WorkerPolicy` gives the one trusted list through `trusted()`.
 
-**Consequences:** A `Grep` at `~` searches with the credential patterns excluded, and `Glob` lists names across the folder. `Read` stays closed to each credential path.
+**Consequences:** A `Grep` at `~` searches with the credential patterns excluded, and `Glob` lists names across the folder. `Read` stays closed to each credential path. D-223 replaces the Grep exclusion with the plain deny list.
 
 **Status:** decided by the orchestrator
 
@@ -2760,5 +2760,456 @@ Jarvis's speech engine stays Pocket TTS with `stuart_bell`; the measurement numb
 **Chosen option:** `Retriever.about` admits a shared memory, and a private memory whose subject is present at band `known` or `assumed`. `recall_about` serves the result lines of the asking turn's person.
 
 **Consequences:** A subject present at `assumed` reads their private memories through `recall_about`, and a `tentative` or `unknown` band leaves them out.
+
+**Status:** decided by the orchestrator
+
+## D-185 Tests check deterministic code; prompt and document wording leaves the suite except the `REVIEWED` and owner-placeholder guards
+
+**Date:** 2026-11-13
+
+**Decision:** What the suite asserts about prompts and documents.
+
+**Context:** Prompt and design files carry wording that changes with the owner's direction, and tests that pin their sentences fail on every reword.
+
+**Chosen option:** Tests assert on code. Prompt and document wording leaves the suite, with the rule guards kept: `tests/personality/test_prompt_phrasing.py` (the `REVIEWED` negation list), `tests/config/test_prompts.py` (the banned internal terms in every prompt), `tests/brain/test_body_facts.py` (the deployment-name guard), `tests/personality/test_prompt_library.py` (every prompt file loads, with its `{owner}` checks) and every `"{owner}"` assertion. A wording assertion that leaves names the test covering the same behaviour.
+
+**Consequences:** A prompt or document rewrite leaves the suite green, and each kept guard names the rule it protects.
+
+**Status:** decided by the orchestrator
+
+## D-186 prompt_toolkit's stdout proxy flushes at once in tests
+
+**Date:** 2026-11-13
+
+**Decision:** The pause prompt_toolkit's patched stdout takes between writes during the test suite.
+
+**Context:** `LineUI.run` wraps its loop in `patch_stdout()`; prompt_toolkit's `StdoutProxy` sleeps `sleep_between_writes` (0.2 s by default) after each write while an application runs, and leaving `patch_stdout()` joins that thread.
+
+**Chosen option:** The autouse fixture `immediate_stdout_flush` in `tests/conftest.py` patches `StdoutProxy.__init__` with `partialmethod(..., sleep_between_writes=0.0)`, so every other argument stays as its caller passes it.
+
+**Consequences:** Every `LineUI` test and every text-mode app test flushes at once, and the assertions are unchanged.
+
+**Status:** decided by the orchestrator
+
+## D-187 App test waits fail after 5 s, and at once when the app task has ended
+
+**Date:** 2026-11-13
+
+**Decision:** The timeout of the app tests' `until` helper and its behaviour when the app task has ended.
+
+**Context:** `until` in `tests/app/test_jarvis_app.py` sets the timeout of every app test wait, and every passing wait in the measured run ended within 1.3 s.
+
+**Chosen option:** `until` takes `timeout: float = 5.0` and fails at once when the app task has ended. `tests/app/test_preflight.py` imports the helper and follows the same timeout.
+
+**Consequences:** A failing app test costs at most 5 s per wait, and a closed app fails its test at once.
+
+**Status:** decided by the orchestrator
+
+## D-188 The log-mel parity reference is a stored array of two windows
+
+**Date:** 2026-11-13
+
+**Decision:** How the log-mel parity test holds the Whisper feature extractor's output.
+
+**Context:** The parity test holds `WhisperLogMel` against the output of `transformers`' `WhisperFeatureExtractor(chunk_length=8)` on a fixed audio signal.
+
+**Chosen option:** `tests/turns/whisper_reference.npy` holds 80 x 60 float32 values: the 40 frames around the voice onset at 3 s and the last 20 frames. The test compares the same window of `WhisperLogMel`'s output with `np.abs(window - np.load(REFERENCE)).max() < 1e-3`.
+
+**Consequences:** The parity check runs in milliseconds, the default run keeps `transformers` out, and the stored reference comes from the extractor itself.
+
+**Status:** decided by the orchestrator
+
+## D-189 Old-schema sample databases and the migrated template are built once per session
+
+**Date:** 2026-11-13
+
+**Decision:** Where the sample databases of the migration tests are built.
+
+**Context:** `tests/memory/samples.py` builds a version-1 or version-2 database by `executescript` in 36.8 ms and 45.0 ms, and `migrated_database` in `tests/conftest.py` is a session-built database copied per test.
+
+**Chosen option:** `tests/memory/conftest.py` holds the session fixtures `version_1_database` and `version_2_database`; every test copies its template with `shutil.copy`. The derived builders `version_1_with_links`, `version_3`, `version_4` and `version_5` take the template as their first parameter and copy it. `samples.version_1` and `samples.version_2` stay the builders.
+
+**Consequences:** Each sample is built once per session and copied in 0.3 ms per test, and a test opens its own copy while the template stays intact.
+
+**Status:** decided by the orchestrator
+
+## D-193 The live worker view
+
+**Date:** 2026-11-13
+
+**Decision:** The owner follows and steers a worker in a live worker view inside Jarvis.
+
+**Context:** The owner wants to follow and steer a worker while Jarvis keeps listening and speaking; the work pane listed workers as one unselectable line each (`research/notes/audit_workers_folders.md` A5, D-126).
+
+**Chosen option:** The work pane's `WorkerPicker` lists every worker with core, model, effort, status and its `WorkerDigest` paragraph (the end of the latest text, up to 280 characters from a word start, and the latest three step lines since; a waiting question as the paragraph); the agents table holds the mind, the reflection and the system roles. A click, a double-click or Enter opens `WorkerFeedView`, a page of the same screen: the app's input line sends to the worker there, Esc or Back returns. The view's log keeps the latest `workers.view_entries` lines.
+
+**Consequences:** One screen and one event loop, so listening, speech and every timer run on while the view is open.
+
+**Status:** decided by the owner
+
+## D-194 The worker stream and its ring
+
+**Date:** 2026-11-13
+
+**Decision:** One stream carries each worker's work to the view, and the ring that keeps it is display state.
+
+**Context:** The view shows every query, text block, tool call and tool result in order, from before it opened and as the worker works; the CLI streams a tool result as a user message after its call.
+
+**Chosen option:** `ToolCall.id` and `ToolOutcome` pair each tool result with its call; `WorkerSession` reports every taken query, text block, call and result to `TaskWorker`, whose `WorkerFeed` numbers each entry per task, keeps the latest `workers.view_entries` (500) and publishes `WorkerStream`; `ResultLine` shows a result as its first six lines, each folded at 240 characters, with the count of the rest. `WorkerStep` is retired into `WorkerStream(kind="call")`. The ring is display state; the worker's context is its session. The owner's words from the view reach `WorkerPool.message`, the port `message_task` calls; they are the owner's own, which satisfies the owner rule for writing tasks.
+
+**Consequences:** The view opens on a task mid-work and shows its kept entries, then each later entry once; the worker's context stays in its session.
+
+**Status:** decided by the orchestrator
+
+## D-195 Worker sessions persist where features reopen them
+
+**Date:** 2026-11-13
+
+**Decision:** Worker sessions keep `persist=True` where a feature reopens them, and every other role runs with `--no-session-persistence`.
+
+**Context:** Four features read a worker session from disk: an idle reopen, a message to an earlier task, a reload restore and a relaunch.
+
+**Chosen option:** The four features: (a) a session closed by `close_idle` after `workers.idle_close_s` reopens with `resume` on the next message (`worker_session.py:96-104`, `task_worker.py:197-213`); (b) a message to a task from an earlier run reads its `session_id` from the store (`worker_pool.py:153-163`, `task_store.py:87`); (c) a task restored after a reload resumes with `RESTART_PROMPT` (`worker_pool.py:399-421`, `task_worker.py:145-147`); (d) `relaunch_task` resumes the session at a new model and effort (`worker_pool.py:261-299`, `task_worker.py:246`). Every other role runs with `--no-session-persistence`.
+
+**Consequences:** A worker's earlier work stays in its context across an idle close, a message from an earlier run, a reload and a relaunch.
+
+**Status:** decided by the orchestrator
+
+## D-196 The owner's messages to a worker
+
+**Date:** 2026-11-13
+
+**Decision:** The owner's words from the worker view reach the worker through the pool's `steer`, and System 2 reads one `[Task]` line for each.
+
+**Context:** The owner steers a worker without stopping it; the worker takes the words up at its next step, and a writing task takes them as the owner's own.
+
+**Chosen option:** `WorkerPool.steer` publishes `WorkerNotice(kind="owner_message")`, marks the running or next round of a running or finished task as the owner's, and sends `<owner> writes to you directly: <text>` through `message`, or as the answer to the task's open question through `WorkerQuestions.answer`. The owner round's end is stored held and published with `by_owner`, its questions carry `by_owner`, and the mark clears when the round ends. A queued task's first round stays Jarvis's. `TaskRouting` logs the owner's message as a `[Task]` line and starts no pass. Each round starts with `held` set to false (`WorkerPool._execute`, the `running` change), so a result held from an earlier round leaves the held list when the task runs again.
+
+**Consequences:** The owner round's result reaches System 1 as a held result it mentions when the owner asks. The owner's work with a worker wakes no self: its questions show in the worker view for the owner to answer, and its result on a System 2 task starts no pass. Every other round of the task comes back as Jarvis's results do. The worker keeps running.
+
+**Status:** decided by the orchestrator
+
+## D-200 One reply state on each side of the responder port
+
+**Date:** 2026-11-13
+
+**Decision:** How one System 1 reply is held, in the brain and in the turns, with the port between them as it stands (plan H question 1).
+
+**Context:** `turns/` reaches System 1 through `ResponderPort` (`contracts/ports/responder_port.py`), and `CommitSequence`, `Interjection`, `ReplyRunner` and the turn tests drive it through `FakeResponder`. A generation spans the early reply, the five per-reply fields of `Responder` and the speech of `SpokenReply`.
+
+**Chosen option:** In `brain/`, one `Reply` (`brain/reply.py`) per generation holds its exchange, conversation, state (`early`, `live`, `withdrawn`), heard words, audio end, queue, hold, speech, thoughts, task, `generating`, `steers` and `cut`; `adopt` moves `early` to `live` and resolves the hold true, `withdraw` moves `early` to `withdrawn` and resolves it false, `drop_units` drains the queue, and `deferred` (`state != "live"`) keeps the said lines of an early or withdrawn reply out of the conversation's lines. `Responder` holds `_early` (the unadopted early reply), `_draining` (the adopted early reply `mind` drains) and `_running` (the reply whose query streams), and a deque of `SaidLine` records (`brain/said_line.py`): each `[Said aloud]` line a cut query wrote, with its exchange, index, position and text; `heard` sets the oldest through `set_heard` and releases its exchange, `heard_last` sets the latest. `generating` is true while a reply runs whose `generating` holds and `self._early is None`, today's value in every case, a live reply streaming while a newer early reply waits for the lock included. In `turns/`, `SpokenReply` holds its segment as one named state (`waiting`, `speaking`, `ending`) beside `_steering` and `_cut_pending`, and one `resolve(resolved, turn_id)` reports the fates of its steered thoughts for `CommitSequence` and `Interjection`. Both halves drain with `drop_answer_units` (`turns/answer_queue.py`). `ResponderPort` and `FakeResponder` stay as they are.
+
+**Consequences:** A change to early replies, steering or the heard text touches `Reply`, `SaidLine` or `Responder`; a change to the speech of a steered reply touches `SpokenReply`. A merge of the two halves behind one port is open to a later round, with the turn tests moving with the port.
+
+**Status:** decided by the orchestrator
+
+## D-201 Builders and a lifecycle compose the application
+
+**Date:** 2026-11-13
+
+**Decision:** Where the components of a run are built and where their start, reload and shutdown order lives.
+
+**Context:** One `JarvisApp.run` built and ran every component, with lambdas over names bound later and a private import of `sleep/maintenance_jobs.py`.
+
+**Chosen option:** `JarvisApp.run` builds one `AppParts` (`app/app_parts.py`; one attribute per component, set by its builder, a read before its builder ran raising `AttributeError`) and calls, in order, `CoreBuilder.build`, then inside a `try` `CoreBuilder.open`, `WorkerBuilder.build`, `MindBuilder.build`, `VoiceBuilder.build`, `VoiceBuilder.controller`, `MaintenanceBuilder.build`, `AppLifecycle.start` and `AppLifecycle.wait`, with `AppLifecycle.close` in its `finally`. Each builder holds the construction of its concern in today's order; every wiring lambda reads a later part from the parts at call time. `AppLifecycle` (`app/app_lifecycle.py`) owns start, wait and close, the run's flags, the reload state and `WORKER_GRACE_S`, `MAINTENANCE_TIMEOUT_S` and `RELOAD_CODE`; `jarvis_app.py` re-exports `RELOAD_CODE` for `cli.py`. `maintenance_jobs.attempt` is public, read by `MaintenanceBuilder`, `AppLifecycle` and `MaintenanceRunner`. `jarvis_app.py` holds 129 lines.
+
+**Consequences:** Adding a component touches the one builder of its concern, and the startup rounds, the declare order and the shutdown order keep the registration order. `tests/app` holds one test file per builder, `test_app_parts.py`, and three characterization tests of the close order, the background tasks and the voice startup rounds.
+
+**Status:** decided by the orchestrator
+
+## D-202 `OneShot`, `OpusEscalation` and `PassCost`
+
+**Date:** 2026-11-13
+
+**Decision:** How a one-shot maintenance pass asks Claude, escalates to Opus and sums its cost.
+
+**Context:** Eleven `ask_once` sites in `sleep/`, `character/` and `lessons/` repeated the call with its prompt file, folder, budget and effort followed by the parse; the two lessons passes each held one Opus escalation body and one cost sum.
+
+**Chosen option:** `OneShot(gateway, role, system_prompt: Callable[[], Path], cwd, max_budget_usd, effort)` (`sdk/one_shot.py`) calls `system_prompt` at each `ask` and `text`, so the prompt file renders at each ask, and runs one `ClaudeGateway.ask_once`; `ask` parses the reply with `JsonReply.parse`, which raises `ValueError` for a reply holding no valid object. A site with a fixed role, prompt and folder builds one in its constructor (`DailyPass`, `AppraisePass`, `PortraitPass`, `TasteDuel`, `ProbeSuite`'s judge, `CapturePass`, `LessonsNightlyPass`, `LessonsWeeklyPass`); `GistWriter` and `SentenceCheck` take role, effort and prompt per call, render once per call and build a `OneShot` at the call. Every `ask_once` site of `sleep/`, `character/` and `lessons/` asks through it except `probe_suite._answer`, which keeps `gateway.open` for its multi-ask session. Each site keeps its own `except` and log line. `OpusEscalation(escalate, label, period)` (`lessons/opus_escalation.py`) sends one flagged item to Opus for the nightly pass (`nightly`, `night`) and the weekly pass (`weekly`, `week`), with each log line word for word as before; a `RuntimeError` refusal stops the pass's remaining escalations, any other failure leaves the item for the next period, and with `escalate` None every item waits. `PassCost` (`lessons/pass_cost.py`) sums a pass's costs: the total is None until a cost arrives, and an added None leaves it as it is.
+
+**Consequences:** The call shape, the parse and the escalation path each exist once; a new one-shot pass builds one `OneShot`. `ClaudeGateway.ask_once` stays the gateway's one-turn session, which `OneShot` calls.
+
+**Status:** decided by the orchestrator
+
+## D-203 `RuleAttrs` and the weekly decision writer
+
+**Date:** 2026-11-13
+
+**Decision:** How the lessons passes read and write rule attributes, and where the weekly pass writes its decisions.
+
+**Context:** Rule attributes were read by key at about 117 sites across seven files of `lessons/`, and `LessonsWeeklyPass._write` held one 285-line branch per decision op.
+
+**Chosen option:** `RuleAttrs` (`lessons/rule_attrs.py`) is a pydantic model with one typed field per stored key, in the order `_candidate_attrs` writes them, plus `worded_version`, `principle_id`, `relation`, `conversation_id` and `forgotten`, and `extra="allow"` for any other key; `of(memory)` reads `memory.attrs`, `about_text` and `scope_text` give the subject and the scope. A stored rule reads through `RuleAttrs`: a key the rule lacks reads as the field's default, a stored `principle_id` of null resolves to the rule's id, and a value of the wrong type raises `ValidationError`, which fails that pass. The 91 lessons memories of the database on 2026-11-13 round-trip through `RuleAttrs.stored()` byte for byte. `stored()` keeps the stored key order through a recorded order of the given keys (a wrap validator records it, since pydantic dumps in field order) and appends the fields assigned later in field order. Reads stay by key on note memories in `lessons_consolidator.py` and on reads whose default is a field of the memory (`quote` in the nightly and weekly passes, `first_seen_ts` and `last_support_ts` in `rule_decision_writer.py`). `RuleDecisionWriter` (`lessons/rule_decision_writer.py`) writes each weekly decision op in its own method: `reword` (for `reword` and `add_example`), `merge`, `split` and `retire`, dispatched by `write`.
+
+**Consequences:** A new rule attribute is one field of `RuleAttrs`, and a change to one kind of weekly decision touches one method. A key missing from a malformed stored rule reads as the field's default.
+
+**Status:** decided by the orchestrator
+
+## D-204 Control events stay; telemetry drops its oldest
+
+**Date:** 2026-11-13
+
+**Decision:** What a full bus subscription drops.
+
+**Context:** One subscription of the turn controller carries `VadFrame` at about 31 per second beside a typed line, a task result, a thought and a speech start, on the bus default bound of 256.
+
+**Chosen option:** `Event` carries `lossy: ClassVar[bool] = False`; `VadFrame`, `PartialTranscript`, `HumanState` and `WorkerStream` set it true. `Subscription` holds one ordered deque with a count of held lossy events. At the bound, a new event replaces the oldest held lossy event, a lossy event meeting a store of control events drops, and a control event meeting a store of control events is held past the bound; the drop warns once per minute with `Subscription to {} is full; dropping oldest events`, the held control event once per minute with `Subscription to {} holds {} events past its bound of {}`. Iteration yields in arrival order. The tests' non-blocking reads go through the helper `tests/fakes/held_events.py` `take_held`, which `tests/bus/test_subscription.py` checks against the class.
+
+**Consequences:** A typed line, a task result, a thought or a speech start reaches its subscriber however busy the loop is, and the publish order of every subscription holds.
+
+**Status:** decided by the owner
+
+## D-205 One embedding per text: the embedder's memo
+
+**Date:** 2026-11-13
+
+**Decision:** How often one text runs the embedding model.
+
+**Context:** One user turn embedded its text as a query in `Retriever.recall`, `Retriever.gists`, `RelevanceFloor.matching` and `CharacterBlock.for_turn`, and as a document in `TurnLog.append`; nomic-embed-text gives a query and a document of one text two different vectors.
+
+**Chosen option:** `Embedder` holds a memo of the latest `MEMO_SIZE` (512) prefixed texts (`search_query: ...` or `search_document: ...`) on the event loop's thread, least recent first out, with read-only vectors (`setflags(write=False)`). `query` returns the stored vector when present; `documents` embeds its missing texts in one batch and returns the rows in the order of its texts. `CharacterBlock` reads trait vectors through `Embedder.documents`.
+
+**Consequences:** A text embedded twice within the latest 512 texts runs the model once, and the trait vectors share the one memo. A vector `query` returns is read-only, and `documents` returns a fresh stacked array; every caller reads its vectors as given.
+
+**Status:** decided by the orchestrator
+
+## D-206 The conversation read once
+
+**Date:** 2026-11-13
+
+**Decision:** How often a turn reads its conversation's turns from SQLite.
+
+**Context:** `ContextAssembler.for_turn`, `correct_speaker`, the conversation clock and the reflection tools each selected the conversation's turns.
+
+**Chosen option:** `TurnLog` holds the latest conversation read or written while no pass transaction is open (`Database.in_transaction`), serves a copy of it, and `append` inserts the turn at `bisect_right` on `t_start`. `conversation` is served from memory; `on_record` keeps its select, since kept turns also leave out the sources of forgotten memories, so `TurnSignalDetector` reads the database once per user turn. The cache holds each turn as its row reads back. `reassign`, `correct_persons` and `set_off_record` clear the cache after their write; `MemoryStore.pass_scope` clears it on exit, on commit and on rollback, through `TurnLog.forget_cached()`.
+
+**Consequences:** A turn reads its conversation from SQLite once, and a read inside a pass transaction goes to the database.
+
+**Status:** decided by the orchestrator
+
+## D-207 Each `[Said aloud]` line built once
+
+**Date:** 2026-11-13
+
+**Decision:** How `ContextAssembler.for_turn` builds the `[Said aloud]` lines of the earlier assistant turns (plan H question 3).
+
+**Context:** Every turn's context carries one `[Said aloud]` line for every earlier assistant turn, while System 1's session already holds those replies.
+
+**Chosen option:** `ContextAssembler` holds the lines of the current conversation keyed by assistant turn id; `_said_aloud(conversation_id, earlier)` resets them when the conversation changes, builds the line of each turn it lacks once, and returns the lines in the order of `earlier`. The prompt text is identical.
+
+**Consequences:** Building the turn context costs the same on turn 5 and turn 500; the bytes sent grow with the conversation. Sending only the lines the session lacks is the owner's open choice, recorded in `docs/BACKLOG.md`.
+
+**Status:** decided by the orchestrator
+
+## D-208 The owner's words while System 1 thinks
+
+**Date:** 2026-11-13
+
+**Decision:** What happens to speech that starts while Jarvis holds the turn and nothing plays (the orchestrator's answer 4 to plan H).
+
+**Context:** The backchannel guard decided by a list of acknowledgement words; System 1 judges words in any language.
+
+**Chosen option:** `BackchannelGuard(config)` keeps the timing and the latest partial text. Speech that starts while Jarvis holds the turn and nothing plays is `complete` once it stopped within `turns.backchannel_ms` (800) and `backchannel_settle_ms` (500) passed, and `speech` once it runs `backchannel_ms`. While the responder generates, complete words steer the reply through `ReplyRunner.steer` as an `Injection(kind="owner_words")` holding the owner's `[Person]` line (`signals/thought_lines.py` `owner_words`), and are written as the owner's user turn through `TurnRecorder.heard_user`, whose id the injection carries; the utterance is dropped. `responder.md` states that words the owner says while System 1 thinks arrive as the owner's speech line and that System 1 judges whether they change its reply. System 1 judges them in any language. A sound whose transcript is empty leaves the turn with Jarvis. The guard keeps the corrected text of the latest partial transcript. The steer runs as a task outside the controller's lock, as a second thought's does; once System 1 takes it, the utterance is dropped and the words are written as the owner's turn under the lock. When `steer` returns false, complete words take the barge-in or utterance path, and speech past `backchannel_ms` takes the barge-in path. The key barge-in and the playback barge-in stay.
+
+**Consequences:** In the owner's hands-on test, a short "stop" while System 1 thinks reaches System 1 as words, and System 1 decides; "mhm" leaves the reply as it is when System 1 judges so. The words are attributed to the owner.
+
+**Status:** decided by the owner
+
+## D-209 The appraisal judges playing along
+
+**Date:** 2026-11-13
+
+**Decision:** Which model judges whether the owner plays along with a joke.
+
+**Context:** A Haiku query picked its candidates by the `engaged_followup` signal, which `TurnSignalDetector` computed from word counts and an embedding cosine.
+
+**Chosen option:** The Sonnet appraisal judges playing along in the same query that appraises the conversation, so its prompt shows an attempt the owner played along with as unlabelled or `neutral`; the attempt becomes `landed` when the batch names it. `personality_appraise.md` holds a "Playing along" section, and `AppraisalBatch` carries `plays_along: list[str]`; `AppraisePass` labels `landed` each listed assistant turn of the conversation whose attempt is unlabelled or `neutral` and has a later user turn, once each, and logs `Plays along in {}: {} attempts`. The Haiku plays-along query, its prompt `personality_plays_along.md` and `PlaysAlongBatch` left. `TurnSignalDetector(bus, turns, personality)` keeps `interruption` and the humour labels and embeds nothing. Stored `engaged_followup` signals stay readable: the `TurnSignal` record's literal, the schema's check and `SIGNAL_SOURCE["engaged_followup"]` in `appraise_pass.py` keep them.
+
+**Consequences:** One appraisal query per conversation, under role `personality`; the judgement of playing along reads the whole conversation.
+
+**Status:** decided by the owner
+
+## D-210 The summary check reads the SDK's error flag
+
+**Date:** 2026-11-13
+
+**Decision:** When a handover summary is unusable.
+
+**Context:** `ConversationSummarizer` matched a JSON error payload in the reply's text with a regular expression.
+
+**Chosen option:** `ConversationSummarizer.summarize` raises `ValueError` ("The reply is an error or empty.") when `RunResult.is_error` holds or the text is empty, and keeps any other text as the summary.
+
+**Consequences:** The SDK's flag decides an error, and a clean result's text is the summary whatever it says.
+
+**Status:** decided by the owner
+
+## D-211 The lexicon without fillers; the `words` config gone
+
+**Date:** 2026-11-13
+
+**Decision:** Which rules the lexicon matcher and the alias guard keep, and where word lists live in the configuration.
+
+**Context:** The filler list of `words.filler` broke matcher windows and refused aliases, and `words.acknowledgment` fed the backchannel guard (D-208).
+
+**Chosen option:** The filler rules leave the matcher and the alias guard: `LexiconMatcher(config, ordinary)` and `AliasGuard(config, ordinary)` work from spelling, sound and the ordinary-word list. The `words` config block, `config/words_config.py` and `WordsConfig` are gone.
+
+**Consequences:** "uh Jervis" passes the remaining alias rules and can become an alias; "um" is refused as shorter than 3 letters. A `words` block left in an override file is ignored by pydantic.
+
+**Status:** decided by the owner
+
+## D-212 The app tests patch the builder modules
+
+**Date:** 2026-11-13
+
+**Decision:** Which module the app tests patch once the builders construct the components (plan H question 2).
+
+**Context:** `tests/app/test_jarvis_app.py` and `tests/app/test_listening_wiring.py` patched names on `jarvis.app.jarvis_app`.
+
+**Chosen option:** Each `monkeypatch.setattr` names the module that constructs the class: `core_builder` (`EventBus`, `Embedder`, `ClaudeGateway`), `mind_builder` (`Brain`, `VisionService`, and `mind_builder.PlaceBook` for `survey_if_empty`), `voice_builder` (`TerminalUI`, `SpeechInput`, `SpeechOutput`, `SmartTurnModel`, `TurnController`), `maintenance_builder` (`MaintenanceRunner`) and `app_lifecycle` (`WORKER_GRACE_S`, `VisionModelFiles`, `ReloadPreflight`). Every assertion stays word for word. A test that checks one builder alone sits in that builder's test file (`test_worker_builder.py`, `test_maintenance_builder.py`).
+
+**Consequences:** The app tests pin the behaviour of the whole run through `JarvisApp.run` with today's assertions, and a patch target follows the class to its builder.
+
+**Status:** decided by the orchestrator
+
+## D-220 One builder of the shared layers
+
+**Date:** 2026-11-13
+
+**Decision:** How the sessions receive what they share.
+
+**Context:** System 1's session prompt, System 2's learned part and every worker's system prompt carry the enclave, the learned core and the memory map.
+
+**Chosen option:** `CoreLayers` (`brain/core_layers.py`) returns the enclave (the constitution sections of `core.md`) and the learned parts (`[Core]`, `[Index]`) per audience; `ContextAssembler` builds System 1's session prompt, System 2's learned part and every worker's system prompt from it.
+
+**Consequences:** The three selves read the same layers; the split between principles and facts lives in `CoreLayers.learned`.
+
+**Status:** decided by the owner
+
+## D-221 System 2 holds the principles and judges the facts
+
+**Date:** 2026-11-13
+
+**Decision:** What System 2's prompt carries and how it meets what Jarvis believes.
+
+**Context:** D-089 gave System 2 every core memory and the index.
+
+**Chosen option:** System 2's prompt carries the enclave, the learned principles (core memories of kind `preference` and `lesson`) as `[Core]`, and its calibration parts. It meets a learned fact (a core memory of kind `fact` or `anticipation`) when System 1 says it or acts on it in the room, in the `[Said aloud]` and `[Action]` lines, and meets other memories in the `[Memory]` lines that come up for a turn; `recall_deep` checks any fact. The learned facts and the index stay with System 1 and the workers (owner's decision, 2026-11-13).
+
+**Consequences:** System 2 meets a wrong fact at the moment it matters, when the quick self says it or acts on it, weighs it by evidence and passes a correction with that evidence. The split rides on the memory's kind; the schema stays at its version.
+
+**Status:** decided by the owner
+
+## D-222 Workers carry the enclave, the core, the index and `recall_deep`
+
+**Date:** 2026-11-13
+
+**Decision:** What a worker's system prompt, brief and session carry.
+
+**Context:** A worker is Jarvis's hands, and its prompt holds its role text and its task's check list.
+
+**Chosen option:** A worker's system prompt holds the enclave, `worker.md`, the kind's check list, "## Where I live", the whole learned core, the index, the wiki-answer principles outside the core and the time; its brief's recall leaves out the core; its session serves `recall_deep` with the bands of the turn that started the task (`TaskContext.present`) and the task's question as the words of the request. The voice section with `taste_writing` traits leaves the worker prompt.
+
+**Consequences:** What Jarvis has learned reaches its hands; a worker started from the owner's turn recalls his private memories, as its brief does (D-176).
+
+**Status:** decided by the orchestrator
+
+## D-223 The folder policy keeps the plain deny list
+
+**Date:** 2026-11-13
+
+**Decision:** How `FolderPolicyHook` treats a `Grep` call.
+
+**Context:** M1 (`research/notes/r7_hands_measure.md`) shows `Grep` returning the lines of a denied file inside the searched folder.
+
+**Chosen option:** `FolderPolicyHook` denies every target matching a deny pattern and bounds every target to the roots; `Grep` runs as the model wrote it.
+
+**Consequences:** The enclave's credentials sentence (D-224) and the denied `Read` carry the closure of credential contents; question 2 of `docs/PLAN_R7_X_CORE.md` records the risk.
+
+**Status:** decided by the orchestrator
+
+## D-224 The enclave closes credentials
+
+**Date:** 2026-11-13
+
+**Decision:** Where the credentials boundary is stated.
+
+**Context:** `core.md` holds the enclave in the owner's voice, and its Boundaries section lists what Jarvis reads.
+
+**Chosen option:** `core.md` Boundaries holds "Credentials, keys and shell configuration stay closed to me and to every task I start."
+
+**Consequences:** System 1, System 2 and every worker read it in their constitution.
+
+**Status:** decided by the orchestrator
+
+## D-230 Test copies of the database open with an in-memory journal
+
+**Date:** 2026-11-13
+
+**Decision:** The journal mode of the database each test copies from the migrated template.
+
+**Context:** Six alternating runs of `uv run pytest -q -p no:cacheprovider tests/memory tests/sleep tests/lessons tests/people` gave a mean of 18.03 s for the runs without the pragma and 15.38 s for the runs with it, 14.7 % lower.
+
+**Chosen option:** `PRAGMAS` in `tests/db_template.py` carries `PRAGMA journal_mode = MEMORY;`, so each connection opened through `preopened` holds its journal in memory. `tests/memory/test_database.py::test_open_sets_wal_foreign_keys_and_sqlite_vec` opens its own database with the production pragmas.
+
+**Consequences:** The four measured directories run 14.7 % faster, and one test pins the production pragmas on a database opened the production way.
+
+**Status:** decided by the orchestrator
+
+## D-231 The suite runs on two workers
+
+**Date:** 2026-11-13
+
+**Decision:** Whether `pytest-xdist` workers join `addopts` in `pyproject.toml`.
+
+**Context:** The quiet serial suite of 3257 tests took 54.33 s at load average 1.66. Three `-n 2` runs in a quiet window were green at 33.65 s, 33.50 s and 33.90 s. The numbers are in `research/notes/r7_tests_g.md`.
+
+**Chosen option:** `addopts` holds the three marker deselections (`models`, `sdk` and `perf`) and `-n 2`, so `uv run pytest -q` runs on two workers. A targeted run of a few files adds `-n 0` and runs in one process.
+
+**Consequences:** A full run takes about 34 s on a quiet machine and counts as one heavy process under the three-process rule.
+
+**Status:** decided by the orchestrator; `-n 2` set on the owner's word
+
+## D-232 App-level tests pin the app's wiring; component behaviour lives in component tests
+
+**Date:** 2026-11-13
+
+**Decision:** What the tests that start `JarvisApp.run` pin, and where the behaviour of each component is tested.
+
+**Context:** `JarvisApp.run` (`src/jarvis/app/jarvis_app.py:107`) builds one `AppParts` through `CoreBuilder`, `WorkerBuilder`, `MindBuilder`, `VoiceBuilder` and `MaintenanceBuilder`, then runs `AppLifecycle.start`, `wait` and `close`. The app-level tests patch the builder modules (D-212).
+
+**Chosen option:** `tests/app/test_jarvis_app.py`, `tests/app/test_listening_wiring.py` and `tests/app/test_preflight.py::test_every_path_a_fake_run_creates_is_a_write_location` start the whole app and pin its wiring: the builder that constructs each component, the three startup rounds and the close order, the lexicon shared by speech input and the brain, the maintenance tiers the runner gets, the reload file the next start resumes, and the write locations a run creates. Each builder and the lifecycle carry their own tests (`tests/app/test_core_builder.py`, `test_worker_builder.py`, `test_mind_builder.py`, `test_voice_builder.py`, `test_maintenance_builder.py`, `test_app_lifecycle.py`, `test_app_parts.py`), and each component's behaviour is tested beside the component.
+
+**Consequences:** A wiring change is checked through one run of the whole app, and a component's behaviour through the component's own tests.
+
+**Status:** decided by the orchestrator
+
+## D-233 Every test has a time limit
+
+**Date:** 2026-11-13
+
+**Decision:** How a hanging test ends.
+
+**Chosen option:** `pytest-timeout` 2.4.0 with `timeout = 60` in `[tool.pytest.ini_options]`; `tests/conftest.py` gives tests marked `models`, `sdk` or `perf` 600 s through `pytest_collection_modifyitems`; a test past its limit fails with its stack and the run continues.
+
+**Alternatives considered:**
+1. An autouse fixture wrapping each async test in `asyncio.wait_for`, which covers async tests only.
+2. A limit per test, which gives each new test its own.
+
+**Reason:** The longest wait a test carries is 30 s (`tests/app/test_jarvis_app.py`), and 60 s bounds every run.
+
+**Status:** decided by the orchestrator
+
+## D-234 The appraisal prompts name the owner's agency `owner`
+
+**Date:** 2026-11-13
+
+**Decision:** How the prompts name the owner's agency.
+
+**Chosen option:** `personality_appraise.md` and `heartbeat_wiki.md` offer `owner`; `AppraisalDraft` holds it as `denis`, the value `memory/schema.sql` stores in `appraisals.agency`.
+
+**Alternatives considered:**
+1. A migration renaming the stored value (backlog item 28).
+
+**Reason:** Prompts carry `{owner}` and invented names only.
 
 **Status:** decided by the orchestrator

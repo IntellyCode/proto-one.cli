@@ -185,6 +185,25 @@ async def test_a_typed_turn_belongs_to_the_owner():
     assert record.person_id == "owner"
 
 
+async def test_a_heard_run_is_one_voice_user_turn_with_its_id_person_text_and_span():
+    turns, log, bus, time = recorder()
+    end = time.now()
+    run = HeardRun(
+        person_id="owner",
+        display="Maya",
+        band="assumed",
+        text="mhm",
+        start_ts=end - 0.3,
+        end_ts=end,
+    )
+    record = await turns.heard_user("T-4", run)
+    assert (record.turn_id, record.speaker, record.channel) == ("T-4", "user", "voice")
+    assert (record.text, record.person_id) == ("mhm", "owner")
+    assert (record.t_start, record.t_end, record.end_of_turn_mode) == (end - 0.3, end, None)
+    assert log.records == [record]
+    assert [e.record for e in bus.of(TurnRecorded)] == [record]
+
+
 async def test_a_voice_turn_keeps_what_was_heard_for_the_lexicon_curator():
     turns, log, _, time = recorder()
     end = time.now()

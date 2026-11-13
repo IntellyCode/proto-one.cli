@@ -32,7 +32,7 @@ from jarvis.contracts.events import (
     VadFrame,
     WorkerEvent,
     WorkerNotice,
-    WorkerStep,
+    WorkerStream,
 )
 from jarvis.contracts.literals import (
     Activity,
@@ -77,6 +77,7 @@ from jarvis.contracts.literals import (
     TurnState,
     WorkerModel,
     WorkerNoticeKind,
+    WorkerStreamKind,
 )
 from jarvis.contracts.ports import (
     ClauseSpeakerPort,
@@ -300,6 +301,7 @@ __all__ = [
     "WorkerNotice",
     "WorkerNoticeKind",
     "WorkerQuestion",
-    "WorkerStep",
+    "WorkerStream",
+    "WorkerStreamKind",
     "WorkerTaskRecord",
 ]

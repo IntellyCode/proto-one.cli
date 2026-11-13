@@ -14,7 +14,7 @@ from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 
 WEEK_S = 7 * 86_400.0
@@ -61,6 +61,14 @@ class ProbeSuite:
         self._owner = owner
         self._probes = config.paths.config_dir / "personality" / "probes.yaml"
         self._cwd = (config.paths.data_dir / "run" / "probe").resolve()
+        self._judge_ask = OneShot(
+            gateway,
+            "personality",
+            lambda: self._prompts.file("probe_judge"),
+            self._cwd,
+            self._config.probe_judge_budget_usd,
+            "low",
+        )
         self._now = now
 
     async def score(self, version: PersonalityVersion) -> dict | None:
@@ -219,16 +227,8 @@ class ProbeSuite:
                 for key, text in answers.items()
             ),
         ]
-        text, _ = await self._gateway.ask_once(
-            "personality",
-            SignalRenderer().render(lines),
-            self._prompts.file("probe_judge"),
-            self._cwd,
-            self._config.probe_judge_budget_usd,
-            effort="low",
-            job_id=job_id,
-        )
-        return JsonReply.parse(text, ProbeScore)
+        score, _ = await self._judge_ask.ask(SignalRenderer().render(lines), ProbeScore, job_id)
+        return score
 
 
 def _choice(answer: str, a: str, b: str) -> str | None:

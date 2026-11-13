@@ -4,8 +4,8 @@ import os
 import platform
 import sys
 import termios
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import ExitStack, asynccontextmanager, contextmanager
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -39,7 +39,7 @@ class TerminalUI:
     UI runs with descriptor 2 on `native_log` too, returned to the terminal when its run ends
     on any path, and renders its status line from `sources`. `write` shows one clause of
     Jarvis's speech in the active UI. `mute`, set in voice mode, is the brain view's microphone
-    mute.
+    mute. `message_worker`, set in the app, carries the owner's words from the worker view.
     """
 
     def __init__(
@@ -49,7 +49,7 @@ class TerminalUI:
         sources: UiSources,
         native_log: Path,
         mute: Callable[[bool], Awaitable[None]] | None = None,
-        open_worker: Callable[[str], None] | None = None,
+        message_worker: Callable[[str, str], Awaitable[str]] | None = None,
     ) -> None:
         self._native_log = native_log
         self._stack = ExitStack()
@@ -60,7 +60,7 @@ class TerminalUI:
         self._view: JarvisTui | LineUI
         if config.mode == "plate" and sys.stdout.isatty():
             self._view = JarvisTui(
-                bus, config, sources, _color_system(config.color_system), mute, open_worker
+                bus, config, sources, _color_system(config.color_system), mute, message_worker
             )
         else:
             status = StatusLine()
@@ -101,15 +101,6 @@ class TerminalUI:
         finally:
             quit_requested.cancel()
 
-    @asynccontextmanager
-    async def suspended(self) -> AsyncIterator[int | None]:
-        """Suspends the brain view and yields its terminal descriptor; the line UI yields None."""
-        if isinstance(self._view, JarvisTui):
-            with self._view.suspend():
-                yield self._view.terminal.fileno()
-        else:
-            yield None
-
     async def wait_reload(self) -> None:
         """Returns when the user presses Ctrl-R in the brain view; the line UI never returns."""
         if isinstance(self._view, JarvisTui):
@@ -132,11 +123,6 @@ class TerminalUI:
             self._view.show_system(text)
         else:
             print(text)
-
-    def show_work(self) -> None:
-        """Opens the brain view's work page; the line UI shows nothing."""
-        if isinstance(self._view, JarvisTui):
-            self._view.show_view("work")
 
     def show_closing(self) -> None:
         """Shows the brain view's closing state."""

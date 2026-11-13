@@ -31,7 +31,7 @@ from jarvis.contracts.events.user_text_submitted import UserTextSubmitted
 from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.worker_event import WorkerEvent
 from jarvis.contracts.events.worker_notice import WorkerNotice
-from jarvis.contracts.events.worker_step import WorkerStep
+from jarvis.contracts.events.worker_stream import WorkerStream
 
 __all__ = [
     "ClauseStarted",
@@ -67,5 +67,5 @@ __all__ = [
     "VadFrame",
     "WorkerEvent",
     "WorkerNotice",
-    "WorkerStep",
+    "WorkerStream",
 ]

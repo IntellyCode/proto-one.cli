@@ -6,6 +6,7 @@ from typing import Any
 
 from loguru import logger
 
+from jarvis.contracts import WorkerStreamKind
 from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.prompt_echo import PromptEcho
@@ -13,6 +14,8 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
+from jarvis.workers.result_line import ResultLine
 from jarvis.workers.step_line import StepLine
 from jarvis.workers.worker_options import WorkerOptions
 
@@ -28,12 +31,12 @@ class WorkerSession:
     round waits in the inbox and the next round sends it. The reader counts each `PromptEcho`
     the CLI streams as one query taken up, so a query the CLI folds into the running turn ends
     the round at that turn's one result, and a query it runs as its own turn ends the round at
-    that turn's result. Each tool call becomes a step line through `on_step`, and every
-    message stamps `last_activity`. `interrupt()` cuts the round in flight, and `cut` reports
-    it after `run` returns. `close()` disconnects and leaves the session on disk. `busy` is
-    true while a round runs or a question waits; `wait_free` waits until neither is true.
-    `options` returns the options the session opened with, and `allowed` the built-in tools it
-    allows in its permission `mode`.
+    that turn's result. Each query taken up, each text block, each tool call as its step line
+    and each tool result in its compact form (`ResultLine`) goes to `on_stream` with its kind,
+    and every message stamps `last_activity`. `interrupt()` cuts the round in flight, and `cut`
+    reports it after `run` returns. `close()` disconnects and leaves the session on disk. `busy`
+    is true while a round runs or a question waits. `options` returns the options the session
+    opened with.
     """
 
     def __init__(
@@ -41,14 +44,13 @@ class WorkerSession:
         gateway: ClaudeGateway,
         options: WorkerOptions,
         session_id: str,
-        on_step: Callable[[str], None],
+        on_stream: Callable[[WorkerStreamKind, str, bool], None],
         clock: Callable[[], float] = time.time,
-        mode: str = "dontAsk",
     ):
         self._gateway = gateway
         self._options = options
         self.session_id = session_id
-        self._on_step = on_step
+        self._on_stream = on_stream
         self._clock = clock
         self._session: SdkSession | None = None
         self._reader: asyncio.Task[None] | None = None
@@ -59,16 +61,13 @@ class WorkerSession:
         self._parts: list[str] = []
         self._sent = 0
         self._taken = 0
+        self._calls: dict[str, str] = {}
         self._cut = False
         self._running = 0
         self._questions = 0
-        self._idle = asyncio.Event()
-        self._idle.set()
-        self.mode = mode
         self.last_activity = clock()
         self.opened = False
         self.started = False
-        self.stepped_in = False
 
     @property
     def busy(self) -> bool:
@@ -88,31 +87,11 @@ class WorkerSession:
     @questions.setter
     def questions(self, value: int):
         self._questions = value
-        self._sync_idle()
 
     @property
     def options(self) -> WorkerOptions:
         """Returns the options the session opened with."""
         return self._options
-
-    @property
-    def allowed(self) -> list[str]:
-        """Returns the built-in tools the session allows, in its permission mode."""
-        tools = list(self._options.tools)
-        if self.mode == "auto":
-            return [name for name in tools if name in ("Read", "Glob", "Grep")]
-        return tools
-
-    async def wait_free(self) -> None:
-        """Waits until no round runs and no question waits."""
-        while self.busy:
-            await self._idle.wait()
-
-    def _sync_idle(self):
-        if self.busy:
-            self._idle.clear()
-        else:
-            self._idle.set()
 
     async def open(self) -> None:
         """Connects the client; the first open creates the session, a later one resumes it."""
@@ -151,7 +130,6 @@ class WorkerSession:
         self._parts = []
         self._cut = False
         self._running += 1
-        self._sync_idle()
         try:
             await self.open()
             if self._reader is None:
@@ -165,7 +143,6 @@ class WorkerSession:
             self._round = None
             self._inbox = []
             self._running -= 1
-            self._sync_idle()
 
     async def flush(self) -> None:
         """Sends every message waiting in the round's inbox when the round is live."""
@@ -200,9 +177,19 @@ class WorkerSession:
                 match message:
                     case PromptEcho():
                         self._taken += 1
+                        self._on_stream("prompt", message.text, False)
                     case ToolCall():
-                        self._on_step(StepLine.of(message))
-                    case AssistantText() | TextDelta():
+                        self._calls[message.id] = message.name
+                        self._on_stream("call", StepLine.of(message), False)
+                    case ToolOutcome():
+                        name = self._calls.pop(message.tool_use_id, "tool")
+                        self._on_stream(
+                            "result", ResultLine.of(name, message), message.is_error
+                        )
+                    case AssistantText():
+                        self._text(message)
+                        self._on_stream("text", message.text, False)
+                    case TextDelta():
                         self._text(message)
                     case RunResult():
                         self._resolve(message)

@@ -1,13 +1,13 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from textual.pilot import Pilot
-from textual.widgets import Input
+from textual.widgets import ContentSwitcher, Input
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
-from jarvis.contracts import MaintenanceFinished, TurnView, WorkerEvent, WorkerStep
+from jarvis.contracts import MaintenanceFinished, TurnView, WorkerEvent, WorkerStream
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 from jarvis.ui.worker_picker import WorkerPicker
@@ -34,7 +34,9 @@ async def settle(pilot: Pilot) -> None:
 
 @asynccontextmanager
 async def running(
-    open_worker: Callable[[str], None] | None = None,
+    message_worker: Callable[[str, str], Awaitable[str]] | None = None,
+    feed: Callable[[str], list[WorkerStream]] | None = None,
+    size: tuple[int, int] = SIZE,
 ) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot]]:
     bus = EventBus(asyncio.get_running_loop())
     sources = UiSources(
@@ -45,9 +47,11 @@ async def running(
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: {},
+        feed=feed or (lambda task_id: []),
+        feed_size=500,
     )
-    app = JarvisTui(bus, CONFIG, sources, "truecolor", open_worker=open_worker)
-    async with app.run_test(size=SIZE) as pilot:
+    app = JarvisTui(bus, CONFIG, sources, "truecolor", message_worker=message_worker)
+    async with app.run_test(size=size) as pilot:
         app._poll()
         await settle(pilot)
         yield bus, app, pilot
@@ -71,91 +75,64 @@ async def test_show_keeps_the_highlighted_task():
         await settle(pilot)
         picker = app.query_one(WorkerPicker)
         picker.highlighted = 1
-        bus.publish(WorkerStep(ts=TS + 2, task_id="K-1", core="worker", line="reading the grant"))
+        bus.publish(WorkerStream(ts=TS + 2, task_id="K-1", core="worker", seq=1, kind="call",
+                                 text="reading the grant"))
         await settle(pilot)
         assert picker.highlighted_option.id == "K-2"
         assert "reading the grant" in str(picker.get_option("K-1").prompt)
 
 
-async def test_enter_posts_the_selected_task():
-    opened: list[str] = []
-
-    def open_worker(task_id: str) -> None:
-        opened.append(task_id)
-
-    async with running(open_worker) as (bus, app, pilot):
-        bus.publish(worker("K-1", TS))
-        bus.publish(worker("K-2", TS + 1))
+async def test_every_worker_is_listed_beyond_six():
+    async with running() as (bus, app, pilot):
+        for k in range(1, 10):
+            bus.publish(worker(f"K-{k}", TS + k))
         app.show_view("work")
         await settle(pilot)
-        app.query_one(WorkerPicker).focus()
-        await pilot.press("down", "enter")
-        await settle(pilot)
-        assert opened == ["K-1"]
+        picker = app.query_one(WorkerPicker)
+        assert [option.id for option in picker.options] == [f"K-{k}" for k in range(1, 10)]
 
 
-async def test_keys_and_timers_run_while_a_worker_opens():
-    gate = asyncio.Event()
-    pending: list[asyncio.Task[None]] = []
-
-    def open_worker(task_id: str) -> None:
-        pending.append(asyncio.create_task(gate.wait()))
-
-    try:
-        async with running(open_worker) as (bus, app, pilot):
-            bus.publish(worker("K-1", TS))
-            app.show_view("work")
-            await settle(pilot)
-            app.query_one(WorkerPicker).focus()
-            await pilot.press("down", "enter")
-            await settle(pilot)
-            fired = asyncio.Event()
-            app.set_timer(0.05, fired.set)
-            await asyncio.wait_for(fired.wait(), 5)
-            app.query_one(Input).focus()
-            await asyncio.wait_for(pilot.press("h", "i"), 5)
-            await settle(pilot)
-            assert app.query_one(Input).value == "hi"
-            await asyncio.wait_for(pilot.press("ctrl+d"), 5)
-            await settle(pilot)
-            assert app.quit_requested.is_set()
-            assert len(pending) == 1
-            assert not pending[0].done()
-    finally:
-        gate.set()
-        await asyncio.gather(*pending)
-
-
-async def test_ctrl_left_opens_the_highlighted_worker_on_the_work_page():
-    opened: list[str] = []
-
-    def open_worker(task_id: str) -> None:
-        opened.append(task_id)
-
-    async with running(open_worker) as (bus, app, pilot):
-        bus.publish(worker("K-1", TS))
-        bus.publish(worker("K-2", TS + 1))
+async def test_a_row_shows_core_model_effort_status_and_the_digest():
+    async with running() as (bus, app, pilot):
+        event = worker("K-1").model_copy(update={"core": "Core 2", "model": "sonnet"})
+        bus.publish(event)
+        bus.publish(WorkerStream(ts=TS, task_id="K-1", core="Core 2", seq=1, kind="text",
+                                 text="Reading the budget."))
+        bus.publish(WorkerStream(ts=TS, task_id="K-1", core="Core 2", seq=2, kind="call",
+                                 text="Read /b.md"))
         app.show_view("work")
         await settle(pilot)
-        app.query_one(WorkerPicker).highlighted = 1
-        app.query_one(Input).focus()
-        await pilot.press("ctrl+left")
+        option = app.query_one(WorkerPicker).get_option("K-1")
+        assert option.prompt.plain == (
+            "Core 2 · sonnet high · running\nReading the budget. · Read /b.md"
+        )
+
+
+async def test_the_list_scrolls_when_focused():
+    async with running(size=(130, 30)) as (bus, app, pilot):
+        for k in range(12):
+            bus.publish(worker(f"K-{k}", TS + k))
+        app.show_view("work")
         await settle(pilot)
-        assert opened == ["K-2"]
-
-
-async def test_ctrl_left_moves_the_cursor_off_the_work_page():
-    opened: list[str] = []
-
-    def open_worker(task_id: str) -> None:
-        opened.append(task_id)
-
-    async with running(open_worker) as (bus, app, pilot):
-        app.show_view("transcript")
-        app.query_one(Input).focus()
-        await pilot.press(*"hello world")
-        await pilot.press("end")
-        await pilot.press("ctrl+left")
+        picker = app.query_one(WorkerPicker)
+        picker.focus()
+        for _ in range(12):
+            await pilot.press("down")
         await settle(pilot)
-        assert opened == []
-        assert 0 < app.query_one(Input).cursor_position < 11
+        assert picker.highlighted == 11
+        assert picker.scroll_offset.y > 0
+
+
+async def test_ctrl_left_moves_the_cursor_on_every_page():
+    async with running() as (bus, app, pilot):
+        for view in ("transcript", "work"):
+            app.show_view(view)
+            field = app.query_one(Input)
+            field.clear()
+            field.focus()
+            await pilot.press(*"hello world")
+            await pilot.press("end")
+            await pilot.press("ctrl+left")
+            await settle(pilot)
+            assert app.query_one(ContentSwitcher).current == view
+            assert 0 < field.cursor_position < 11

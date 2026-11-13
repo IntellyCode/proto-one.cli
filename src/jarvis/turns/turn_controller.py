@@ -9,7 +9,6 @@ from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.turns_config import TurnsConfig
-from jarvis.config.words_config import WordsConfig
 from jarvis.contracts import (
     Event,
     FaceSourcePort,
@@ -37,11 +36,12 @@ from jarvis.contracts import (
     WorkerEvent,
     WorkerNotice,
 )
+from jarvis.ids import new_id
 from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.signals.thought_lines import second_thought, speech_cut
+from jarvis.signals.thought_lines import owner_words, second_thought, speech_cut
 from jarvis.turns.backchannel_guard import BackchannelGuard
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
@@ -76,23 +76,26 @@ class TurnController:
     responder generates, and the interjection runs it when nothing streams. With `cut_in`, a
     second thought that arrives while the reply's speech plays stops it at the next word and
     carries the words that played into the injection. Each tick routes the waiting thoughts
-    again. The reply that carried a thought reports its fate, and the controller publishes it as
-    `ThoughtResolved` or puts the thought back. Worker events
+    again. The reply that carried a thought reports its fate, and the controller publishes the
+    fate of each thought it delivered as `ThoughtResolved` or puts the thought back. Worker events
     of System 1's tasks become proposals; a result or failure the owner asked to hear later
-    stays with the pool until it is read. A worker's question becomes a proposal for System 1.
+    stays with the pool until it is read. A worker's question becomes a proposal for System 1,
+    and the questions and results of a round the owner started stay with the owner.
     The pause recorder's resume window is the policy's. A
     speech start
     while nothing plays in a speaking state,
-    as while the mind thinks, waits for the backchannel guard: a backchannel leaves the turn with
-    Jarvis and drops its utterance, and any other speech is a voice barge-in from its onset, or
-    the start of an utterance once the reply has ended. Playback that begins before the verdict
-    drops the speech. Time comes from `now` and waits from `sleep`.
+    as while the mind thinks, waits for the backchannel guard. Speech the guard finds complete
+    joins the turn: while the responder generates, its words steer the reply as the owner's line
+    and are written as the owner's user turn, and a wordless sound leaves the turn with Jarvis;
+    both drop the utterance. Speech that runs past `backchannel_ms`, and complete words that the
+    reply takes no steer for, are a voice barge-in from the onset, or the start of an utterance
+    once the reply has ended. Playback that begins before the verdict drops the speech. Time
+    comes from `now` and waits from `sleep`.
     """
 
     def __init__(
         self,
         config: TurnsConfig,
-        words: WordsConfig,
         audio_config: AudioConfig,
         heartbeat_config: HeartbeatConfig,
         bus: EventBus,
@@ -121,7 +124,8 @@ class TurnController:
         self._bus = bus
         self._speech_in = speech_in
         self._speech_out = speech_out
-        self._guard = BackchannelGuard(config, words)
+        self._guard = BackchannelGuard(config)
+        self._runs = runs
         self._extractor = features
         self._now = now
         self._sleep = sleep
@@ -268,10 +272,10 @@ class TurnController:
             case StopRequested():
                 await self._interruption.barge_in("key", now)
             case WorkerEvent(status="done" | "failed", started_by="quick"):
-                if event.deliver == "on_ask":
+                if event.deliver == "on_ask" or event.by_owner:
                     return
                 await self._propose(self._queue.from_worker(event, now), now)
-            case WorkerNotice(kind="question"):
+            case WorkerNotice(kind="question", by_owner=False):
                 await self._propose(self._queue.from_question(event, now), now)
             case ThoughtPassed(thought=Thought(level="second") as thought):
                 self._seconds.append(thought.thought_id)
@@ -304,12 +308,19 @@ class TurnController:
         verdict = self._guard.verdict(now)
         if verdict is None:
             return
-        onset_ts, offset_ts = self._guard.onset_ts, self._guard.offset_ts
+        onset_ts, offset_ts, heard = self._guard.onset_ts, self._guard.offset_ts, self._guard.heard
         self._guard.clear()
-        if verdict == "backchannel":
-            logger.info("Backchannel in {} left the turn with Jarvis", self._machine.state)
-            self._speech_in.abandon()
-            return
+        if verdict == "complete":
+            if not heard.strip():
+                logger.info("Wordless sound in {} left the turn with Jarvis", self._machine.state)
+                self._speech_in.abandon()
+                return
+            if self._responder.generating:
+                self._spawn(self._steer_words(heard, onset_ts, offset_ts))
+                return
+        await self._take_turn(onset_ts, offset_ts, now)
+
+    async def _take_turn(self, onset_ts: float, offset_ts: float | None, now: float):
         if self._machine.state in SPEAKING:
             await self._interruption.barge_in("voice", now, onset_ts)
         else:
@@ -317,9 +328,36 @@ class TurnController:
         if offset_ts is not None:
             self._utterance.stopped(offset_ts)
 
+    async def _steer_words(self, text: str, onset_ts: float, offset_ts: float):
+        """Steers the generating reply with the owner's `text`, said from `onset_ts` to `offset_ts`.
+
+        Runs as a task: it awaits the steer outside the controller's lock and takes the lock
+        after the steer returns. A reply that takes the steer drops the utterance and writes
+        `text` as the owner's user turn, whose id the injection carries. A refused or failed
+        steer makes the speech a voice barge-in from `onset_ts`, or the start of an utterance
+        once the reply has ended.
+        """
+        run = self._runs.owner_heard(text, onset_ts).runs[0]
+        run = run.model_copy(update={"end_ts": offset_ts})
+        turn_id = new_id("T")
+        line = SignalRenderer().render([owner_words(run.display, run.text)])
+        injection = Injection(kind="owner_words", lines=[line], source_ref=turn_id)
+        try:
+            steered = await self._runner.steer(injection)
+        except Exception:
+            logger.exception("The owner's words failed to steer")
+            steered = False
+        async with self._lock:
+            if not steered:
+                await self._take_turn(onset_ts, offset_ts, self._now())
+                return
+            logger.info("The owner's words in {} steered the reply", self._machine.state)
+            self._speech_in.abandon()
+            await self._recorder.heard_user(turn_id, run)
+
     def _on_partial(self, event: PartialTranscript, now: float):
         if self._guard.pending:
-            self._guard.hear(event.raw_text)
+            self._guard.hear(event.text)
         state = self._machine.state
         if state in SPEAKING:
             self._duplex.hear(event.raw_text.split())
@@ -412,7 +450,7 @@ class TurnController:
         """Delivers `thought` with a cut of the playing speech at the next word.
 
         While System 1 generates, the steer carries the cut's point and the reply stops its
-        own speech at that word; otherwise the speech stops at the word and the
+        own speech at that word. Between replies the speech stops at the word and the
         interjection carries where it stopped.
         """
         try:
@@ -451,10 +489,11 @@ class TurnController:
 
     def _resolve(self, thought_id: str, fate: ThoughtFate | None, turn_id: str | None):
         thought = self._delivered.pop(thought_id, None)
+        if thought is None:
+            return
         if fate is None:
             logger.info("Thought {} returns to the queue", thought_id)
-            if thought is not None:
-                self._thoughts.put_back([thought])
+            self._thoughts.put_back([thought])
             return
         logger.info("Thought {} {}", thought_id, fate)
         self._bus.publish(

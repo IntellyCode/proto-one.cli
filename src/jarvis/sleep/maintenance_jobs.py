@@ -33,14 +33,14 @@ class MaintenanceJobs:
         for pending, job in self.end:
             for record in await pending():
                 name = f"{job.__qualname__} over {record.conversation_id}"
-                await _attempt(name, job(record.conversation_id))
+                await attempt(name, job(record.conversation_id))
 
     async def retire_guests(self) -> None:
         """Deletes the guests silent since the retention horizon."""
         await self.retention.run(time.time())
 
 
-async def _attempt(name: str, step: Awaitable[Any]) -> bool:
+async def attempt(name: str, step: Awaitable[Any]) -> bool:
     """Awaits `step`, logging a failure under `name` and returning whether it completed."""
     try:
         await step

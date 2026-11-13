@@ -36,6 +36,8 @@ def sources() -> UiSources:
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: {},
+        feed=lambda task_id: [],
+        feed_size=500,
     )
 
 
@@ -64,15 +66,6 @@ async def test_a_terminal_gets_the_brain_view_in_plate_mode_and_lines_on_request
     assert isinstance(TerminalUI(bus, PLATE, sources(), LOG)._view, JarvisTui)
     lines = PLATE.model_copy(update={"mode": "lines"})
     assert isinstance(TerminalUI(bus, lines, sources(), LOG)._view, LineUI)
-
-
-async def test_show_work_opens_the_work_page(monkeypatch):
-    tty(monkeypatch, True)
-    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), LOG)
-    calls: list[str] = []
-    monkeypatch.setattr(ui._view, "show_view", calls.append)
-    ui.show_work()
-    assert calls == ["work"]
 
 
 async def test_native_writes_land_in_the_log_while_frames_reach_the_terminal(tmp_path, capfd):

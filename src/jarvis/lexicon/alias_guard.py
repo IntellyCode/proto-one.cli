@@ -1,7 +1,6 @@
 from rapidfuzz.distance import Levenshtein
 
 from jarvis.config.lexicon_config import LexiconConfig
-from jarvis.config.words_config import WordsConfig
 from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.lexicon.phonetic_key import PhoneticKey
@@ -10,17 +9,16 @@ from jarvis.lexicon.phonetic_key import PhoneticKey
 class AliasGuard:
     """The rules a misheard span must pass to become an alias of a canonical term.
 
-    A span is refused when it is a filler, holds more than `alias_max_words` words or fewer than
+    A span is refused when it holds more than `alias_max_words` words or fewer than
     `alias_min_letters` letters, is a single ordinary word, lies farther than
     `alias_max_distance` in normalised Levenshtein from its term, spells another active or known
     term, or is a run of words the owner typed. A misheard ordinary word therefore maps to its
     term only inside a phrase alias that carries its context, such as "night uncertainty".
     """
 
-    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig) -> None:
+    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords) -> None:
         self._config = config
         self._ordinary = ordinary
-        self._fillers = set(words.filler)
         self.load([])
 
     def load(self, terms: list[LexiconTerm]) -> None:
@@ -42,8 +40,6 @@ class AliasGuard:
         config = self._config
         words = alias.split()
         key = PhoneticKey.spelling(alias)
-        if any(PhoneticKey.spelling(word) in self._fillers for word in words):
-            return "a filler"
         if len(words) > config.alias_max_words:
             return f"longer than {config.alias_max_words} words"
         if len(key) < config.alias_min_letters:

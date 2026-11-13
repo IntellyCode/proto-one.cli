@@ -47,6 +47,8 @@ def sources() -> UiSources:
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: {},
+        feed=lambda task_id: [],
+        feed_size=500,
     )
 
 

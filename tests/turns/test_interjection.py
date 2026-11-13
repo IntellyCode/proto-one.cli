@@ -204,6 +204,22 @@ async def test_a_repair_whose_turn_write_raises_still_reports_its_fate():
     assert rig.resolved == [("R-1", "voiced", None)]
 
 
+async def test_a_repair_resolves_its_steered_thoughts_before_its_own():
+    rig = Rig()
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["It was 2020."]
+    injection = Injection(kind="second_thought", lines=["[Second thought]: x"], source_ref="R-1")
+    steer = Injection(kind="second_thought", lines=["[Second thought]: y"], source_ref="R-2")
+    rig.machine.enter("interjecting", rig.time.now())
+    rig.runner.start(rig.interjection.repair("R-1", injection, rig.time.now()))
+    await rig.time.advance(0.05)
+    assert await rig.runner.steer(steer) is True
+    await rig.time.advance(1.0)
+    assert rig.speech_out.said == [("answer", "Told."), ("answer", "It was 2020.")]
+    (turn,) = rig.log.records
+    assert rig.resolved == [("R-2", "voiced", turn.turn_id), ("R-1", "voiced", turn.turn_id)]
+
+
 async def test_a_barge_in_before_the_repair_speaks_returns_the_thought():
     rig = Rig()
     rig.responder.delay_s = 0.5

@@ -123,7 +123,7 @@ async def test_an_unheard_reminder_stays_open_and_is_proposed_again(database: Da
         await stop(task)
 
 
-async def test_one_missed_while_closed_states_its_time(database: Database):
+async def test_one_due_before_the_start_states_its_time(database: Database):
     store = IntentionStore(database)
     await store.add(intention("I-1", due_ts=START - 3_600.0))
     clock = VirtualClock()
@@ -136,7 +136,7 @@ async def test_one_missed_while_closed_states_its_time(database: Database):
         await clock.advance(0)
         assert proposals.made[0].injection.lines == [
             "[Task]: a reminder you held is due: ask about the draft "
-            f"(it was due at {START - 3_600.0:.0f}, while you were closed)"
+            f"(it was due at {START - 3_600.0:.0f}, before you last started)"
         ]
     finally:
         await stop(task)

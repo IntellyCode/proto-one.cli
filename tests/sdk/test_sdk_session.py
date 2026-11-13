@@ -19,7 +19,6 @@ from claude_agent_sdk import (
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
-from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
@@ -27,6 +26,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
@@ -243,7 +243,7 @@ async def test_partial_stream_yields_deltas_tool_calls_and_result():
         ThinkingDelta(text="I'm weighing the kink.\n\n"),
         TextDelta(text="Hello "),
         ToolStarted(name="Read"),
-        ToolCall(name="Read", input={"file_path": "/wiki/a.md"}),
+        ToolCall(name="Read", input={"file_path": "/wiki/a.md"}, id="t-1"),
         TextDelta(text="there."),
         RUN_RESULT,
     ]
@@ -302,11 +302,49 @@ async def test_a_string_user_message_becomes_a_prompt_echo():
     assert messages == [PromptEcho(text="Also say DONE-TWO."), RUN_RESULT]
 
 
-async def test_a_tool_result_user_message_yields_nothing():
-    tool_result = UserMessage(content=[ToolResultBlock(tool_use_id="t-1", content="line 1")])
-    client = StubClient(False, [tool_result, TEXT, RESULT])
+async def test_a_tool_result_becomes_a_tool_outcome():
+    tool_result = UserMessage(
+        content=[ToolResultBlock(tool_use_id="t1", content="1\tline 1", is_error=None)]
+    )
+    client = StubClient(False, [tool_result, RESULT])
     messages = [message async for message in session(client).ask("hi")]
-    assert messages == [AssistantText(text="Hello there."), RUN_RESULT]
+    assert messages == [
+        ToolOutcome(tool_use_id="t1", text="1\tline 1", is_error=False),
+        RUN_RESULT,
+    ]
+
+
+async def test_list_content_of_a_tool_result_joins_its_text_parts():
+    content = [
+        {"type": "text", "text": "alpha"},
+        {"type": "image"},
+        {"type": "text", "text": "beta"},
+    ]
+    tool_result = UserMessage(
+        content=[ToolResultBlock(tool_use_id="t1", content=content, is_error=True)]
+    )
+    client = StubClient(False, [tool_result, RESULT])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages[0] == ToolOutcome(
+        tool_use_id="t1", text="alpha\n[image]\nbeta", is_error=True
+    )
+
+
+async def test_a_tool_result_with_no_content_reads_empty():
+    tool_result = UserMessage(content=[ToolResultBlock(tool_use_id="t1", content=None)])
+    client = StubClient(False, [tool_result, RESULT])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages[0] == ToolOutcome(tool_use_id="t1", text="", is_error=False)
+
+
+async def test_a_tool_call_carries_its_id():
+    call = AssistantMessage(
+        content=[ToolUseBlock(id="t9", name="Read", input={"file_path": "/n/a.md"})],
+        model="claude-haiku-5-5",
+    )
+    client = StubClient(False, [call, RESULT])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages[0] == ToolCall(name="Read", input={"file_path": "/n/a.md"}, id="t9")
 
 
 async def test_result_is_recorded_and_published():

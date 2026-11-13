@@ -107,6 +107,11 @@ D1. **A DeepSeek tool (plugin, off by default).** Jarvis runs on Claude only; De
    establishes which CLI features behave the same (tools, web search, caching). Denis
    (2026-11-13).
 
+Q1. **Qwen3-TTS as a selectable engine (next round).** A `tts.engine: qwen` engine (0.6B Base
+   8-bit cloning `stuart_bell`, reference encoded once at start) beside Pocket, switched in
+   `config/local.yaml` and reloaded with Ctrl+R, for the owner's side-by-side listening test.
+   Measured first audio 0.37 s against Pocket's 0.055 s (research/notes/r7_tts_measure.md).
+
 ### Agency
 
 23. **Initiative and joining talk.** Jarvis takes part when the room talks among itself, and once
@@ -167,6 +172,12 @@ D1. **A DeepSeek tool (plugin, off by default).** Jarvis runs on Claude only; De
     measured by `uv run python -I <scratchpad>/f2emb/time_query.py`
     (research/notes/r7_findings_threshold.md). The turn's recall already computes an embedding,
     and `FindingShelf.lines` takes that vector.
+31. System 1's turn context sends only the `[Said aloud]` lines its session lacks (plan H
+    question 3).
+32. A steer taken before a reply's first utterance reports its thought `cut` while the steered
+    answer is spoken; the thought returns to the queue and can be spoken again (plan H, step 1b;
+    `tests/turns/test_spoken_reply.py` `test_a_steer_before_speak_cuts_at_the_first_read` pins
+    today's behaviour).
 
 ## Adopted
 

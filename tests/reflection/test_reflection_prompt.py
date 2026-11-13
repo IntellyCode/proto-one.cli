@@ -8,8 +8,8 @@ PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
 
 
 async def blocks() -> list[str]:
-    """Returns two session-prompt parts."""
-    return ["[Core]: a rule", "[Index]: a topic"]
+    """Returns the learned part."""
+    return ["[Core]: a principle"]
 
 
 class StubCalibration:
@@ -36,8 +36,7 @@ async def test_the_file_holds_constitution_paradigm_role_and_blocks_in_order(tmp
         text.index("### Lines"),
         text.index("You are Jarvis's reflection"),
         text.index("## What you do"),
-        text.index("[Core]: a rule"),
-        text.index("[Index]: a topic"),
+        text.index("[Core]: a principle"),
         text.index("## What Denis told you about your judgement"),
         text.index("## Your calibration"),
     ]
@@ -50,3 +49,10 @@ async def test_a_continued_session_carries_the_summary_and_the_lines(tmp_path: P
     text = path.read_text()
     assert text.endswith("Most recently, word for word:\n[Person: Denis]: Hi.\n")
     assert "Earlier, in summary:\nThey met." in text
+
+
+async def test_the_file_carries_no_index_line(tmp_path: Path):
+    path = await make(tmp_path).write("reflect-3", None, [])
+    text = path.read_text()
+    assert "[Core]: a principle" in text
+    assert "[Index]:" not in text

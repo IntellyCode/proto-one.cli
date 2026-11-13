@@ -13,7 +13,7 @@ from jarvis.ids import new_id
 from jarvis.memory.embedder import Embedder
 from jarvis.memory.turn_log import TurnLog
 
-RIDE_GUARD = 10    # a runaway guard on lines per turn; one or none is the normal case
+RIDE_GUARD = 10
 
 
 class FindingShelf:
@@ -23,8 +23,9 @@ class FindingShelf:
     `expire_s` after now. A finding from a withheld turn stays off the shelf.
     `lines(text, conversation_id)` returns, as `[Background thought]`
     lines, the open findings whose cosine with the turn's words reaches `min_cosine`, best
-    first, and marks them surfaced. `waiting(conversation_id)` returns every open finding and
-    marks them surfaced.
+    first, and marks them surfaced. `lines` returns at most `RIDE_GUARD` (10) findings per turn,
+    a runaway guard; one or none is the usual count. `waiting(conversation_id)` returns every
+    open finding and marks them surfaced.
     """
 
     def __init__(

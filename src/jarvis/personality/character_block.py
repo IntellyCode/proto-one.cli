@@ -29,7 +29,8 @@ class CharacterBlock:
 
     The traits in play are those at stage `seed` or `active`. Each renders as one line with its id,
     `- <id>: <text>`, a seed as `- <id> (seed): <text>`. Budgets count 4 characters per token.
-    Trait vectors are embedded once per trait text.
+    Trait vectors come from `Embedder.documents`, which returns a stored vector for a text it
+    embedded recently.
     """
 
     def __init__(
@@ -51,7 +52,6 @@ class CharacterBlock:
         self._refresh_every = prompt["refresh_every_turns"]
         self._refresh_items = prompt["refresh_items"]
         self._owner = owner
-        self._vectors: dict[str, np.ndarray] = {}
 
     async def for_session(self) -> SelfModelBlock:
         """Returns the lines of "## Who I am now", closed by the line that puts principles first.
@@ -115,18 +115,8 @@ class CharacterBlock:
             text="\n".join(lines), ids=block.ids + [trait.trait_id for trait in refresh]
         )
 
-    async def for_task(self, n: int) -> SelfModelBlock:
-        """Returns the lines of the `n` strongest `taste_writing` traits, for a worker's voice."""
-        traits = await self._store.traits(STAGES)
-        writing = [trait for trait in traits if trait.family == "taste_writing"]
-        return _block(_strongest(writing)[:n], self._session_chars)
-
-    async def _documents(self, texts: list[str]) -> list[np.ndarray]:
-        missing = list(dict.fromkeys(text for text in texts if text not in self._vectors))
-        if missing:
-            vectors = await self._embedder.documents(missing)
-            self._vectors.update(zip(missing, vectors, strict=True))
-        return [self._vectors[text] for text in texts]
+    async def _documents(self, texts: list[str]) -> np.ndarray:
+        return await self._embedder.documents(texts)
 
 
 def _strongest(traits: list[Trait]) -> list[Trait]:

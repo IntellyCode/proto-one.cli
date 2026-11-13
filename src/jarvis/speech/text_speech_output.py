@@ -37,7 +37,7 @@ class TextSpeechOutput:
     async def say(
         self, clauses: AsyncIterator[SpokenClause], utterance_id: str
     ) -> SpokenResult:
-        """Writes the clauses as they arrive.
+        """Shows each clause as it arrives and writes the reply as one entry when it ends.
 
         Returns once the stream ends or `stop()` has cut the reply. After a stop the remaining
         clauses are consumed and discarded in the background.

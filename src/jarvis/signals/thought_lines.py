@@ -13,6 +13,11 @@ def background_thought(thoughts: list[Thought]) -> SignalLine:
     return SignalLine(tag="BackgroundThought", label=None, text=text)
 
 
+def owner_words(label: str, text: str) -> SignalLine:
+    """Returns `text` said by the owner, labelled `label`, as the owner's `[Person]` line."""
+    return SignalLine(tag="Person", label=label, text=text)
+
+
 def speech_cut(clause_text: str | None, heard_words: str) -> SignalLine:
     """The line that tells System 1 where its speech stopped at a second thought.
 

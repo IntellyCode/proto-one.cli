@@ -146,12 +146,12 @@ class PlaceBook:
     async def _refusal(self, path: str) -> str | None:
         target = Path(path)
         if not target.is_absolute():
-            return f"{path} is not an absolute path."
+            return f"{path} is a relative path; give the full path from /."
         resolved = target.resolve()
         if not any(resolved.is_relative_to(folder.resolve()) for folder in self._folders):
             return f"{path} lies outside your folder."
         if not await asyncio.to_thread(target.exists):
-            return f"{path} does not exist."
+            return f"{path} is missing from the disk."
         return None
 
     async def _remember(self, path: str, what: str) -> None:

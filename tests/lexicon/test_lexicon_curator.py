@@ -30,7 +30,7 @@ FIXED = "as Jarvis, so my personal assistant"
 
 @pytest.fixture
 def matcher(config: JarvisConfig, ordinary: OrdinaryWords) -> LexiconMatcher:
-    return LexiconMatcher(config.lexicon, ordinary, config.words)
+    return LexiconMatcher(config.lexicon, ordinary)
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def curator(
     matcher: LexiconMatcher,
     ordinary: OrdinaryWords,
 ) -> LexiconCurator:
-    guard = AliasGuard(config.lexicon, ordinary, config.words)
+    guard = AliasGuard(config.lexicon, ordinary)
     return LexiconCurator(store, gateway, prompts, owner(), config, matcher, guard, ordinary)
 
 

@@ -2,6 +2,7 @@ import numpy as np
 
 from jarvis.config.lessons_config import LessonsConfig
 from jarvis.contracts import Memory
+from jarvis.lessons.rule_attrs import RuleAttrs
 
 DAY_S = 86_400.0
 
@@ -32,6 +33,7 @@ class ObservationGroups:
             vectors: One unit vector per observation, in the same order.
         """
         parent = list(range(len(observations)))
+        attrs = [RuleAttrs.of(observation) for observation in observations]
 
         def find(index: int) -> int:
             while parent[index] != index:
@@ -42,7 +44,12 @@ class ObservationGroups:
         for left in range(len(observations)):
             for right in range(left + 1, len(observations)):
                 if self._linked(
-                    observations[left], observations[right], vectors[left], vectors[right]
+                    observations[left],
+                    observations[right],
+                    attrs[left],
+                    attrs[right],
+                    vectors[left],
+                    vectors[right],
                 ):
                     parent[find(right)] = find(left)
         members: dict[int, list[Memory]] = {}
@@ -56,20 +63,26 @@ class ObservationGroups:
         return sorted(found, key=lambda group: group[0].created_ts)
 
     def _linked(
-        self, left: Memory, right: Memory, left_vector: np.ndarray, right_vector: np.ndarray
+        self,
+        left: Memory,
+        right: Memory,
+        left_attrs: RuleAttrs,
+        right_attrs: RuleAttrs,
+        left_vector: np.ndarray,
+        right_vector: np.ndarray,
     ) -> bool:
         gap = abs(left.created_ts - right.created_ts)
         if (
             left.kind == right.kind
-            and left.attrs.get("polarity") == right.attrs.get("polarity")
+            and left_attrs.polarity == right_attrs.polarity
             and gap <= self._window
             and float(left_vector @ right_vector) >= self._cosine
         ):
             return True
-        error_class = left.attrs.get("error_class")
+        error_class = left_attrs.error_class
         return (
             left.kind == "lesson"
             and error_class not in (None, "other")
-            and error_class == right.attrs.get("error_class")
+            and error_class == right_attrs.error_class
             and gap <= self._error_window
         )

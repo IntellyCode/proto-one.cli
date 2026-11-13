@@ -102,3 +102,18 @@ def test_the_prompts_name_the_round_two_tools():
     for role in ("responder", "reflect"):
         assert "`answer_task`" in texts[role]
         assert "`relaunch_task`" in texts[role]
+
+
+def test_the_prompts_name_the_memory_layers():
+    texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
+    for name in ("recall_deep", "[Core]", "[Index]"):
+        assert name in texts["worker"]
+    for name in ("recall_deep", "## Your own judgement", "[Said aloud]", "[Action]"):
+        assert name in texts["reflect"]
+    assert "[Index]" not in texts["reflect"]
+
+
+def test_the_prompts_name_the_owners_direct_words():
+    texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
+    assert "writes to you directly" in texts["worker"]
+    assert "wrote to a worker" in texts["reflect"]

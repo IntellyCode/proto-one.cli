@@ -50,14 +50,6 @@ EXPECTED = {
         "wiki_sections": ["AmbiguityWiki", "PoliticalRiskWiki"],
         "folder_description": "two research wikis on economic ambiguity and political risk",
     },
-    "words": {
-        "filler": ["um", "uh", "uhh", "uhm", "umm", "er", "erm", "hm", "hmm", "mm", "ah", "eh"],
-        "acknowledgment": [
-            "mm", "mhm", "mmhm", "hm", "hmm", "uh", "huh", "ah", "aha", "oh", "yeah", "yes",
-            "yep", "right", "ok", "okay", "sure", "alright", "i", "see", "got", "it", "go", "on",
-            "cool", "nice",
-        ],
-    },
     "claude": {
         "config_dir": None,
         "permissions": "safe",
@@ -248,8 +240,9 @@ EXPECTED = {
             "~/.zprofile",
         ],
         "trusted_folders": [],
-        "idle_close_s": 600.0,
+        "idle_close_s": 300.0,
         "quiet_s": 300.0,
+        "view_entries": 500,
     },
     "memory": {
         "embed_model": "nomic-ai/nomic-embed-text-v1.5",

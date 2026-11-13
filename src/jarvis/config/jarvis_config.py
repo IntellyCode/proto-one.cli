@@ -26,7 +26,6 @@ from jarvis.config.turns_config import TurnsConfig
 from jarvis.config.ui_config import UiConfig
 from jarvis.config.usage_config import UsageConfig
 from jarvis.config.vision_config import VisionConfig
-from jarvis.config.words_config import WordsConfig
 from jarvis.config.workers_config import WorkersConfig
 
 
@@ -34,7 +33,6 @@ class JarvisConfig(BaseModel):
     """The complete Jarvis configuration, one section per component."""
 
     paths: PathsConfig
-    words: WordsConfig
     claude: ClaudeConfig
     audio: AudioConfig
     listen: ListenConfig

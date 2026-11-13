@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import ClassVar, Literal
 
 from jarvis.contracts.events.event import Event
 from jarvis.contracts.literals import Activity, Gaze
@@ -7,6 +7,8 @@ from jarvis.contracts.records.expression import Expression
 
 class HumanState(Event):
     """The aggregated picture of the person in front of the camera."""
+
+    lossy: ClassVar[bool] = True
 
     present: bool
     n_people: int

@@ -34,7 +34,7 @@ def ordinary(tmp_path_factory: pytest.TempPathFactory) -> OrdinaryWords:
 @pytest.fixture
 def lexicon(config: JarvisConfig, ordinary: OrdinaryWords) -> LexiconMatcher:
     terms, aliases = LexiconSeed(config.lexicon.seed).load()
-    matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
+    matcher = LexiconMatcher(config.lexicon, ordinary)
     matcher.load(terms, aliases)
     return matcher
 

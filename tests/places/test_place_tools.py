@@ -54,7 +54,7 @@ async def test_remember_place_says_when_the_path_is_missing(database: Database, 
     missing = tmp_path / "missing"
     places = book(database, tmp_path)
     result = await handler(places, "remember_place")({"path": str(missing), "what": "x"})
-    assert text(result) == f"{missing} does not exist."
+    assert text(result) == f"{missing} is missing from the disk."
 
 
 async def test_remember_place_says_when_the_path_is_outside(database: Database, tmp_path: Path):
@@ -67,7 +67,7 @@ async def test_remember_place_says_when_the_path_is_outside(database: Database, 
 async def test_remember_place_says_when_the_path_is_relative(database: Database, tmp_path: Path):
     places = book(database, tmp_path)
     result = await handler(places, "remember_place")({"path": "papers", "what": "x"})
-    assert text(result) == "papers is not an absolute path."
+    assert text(result) == "papers is a relative path; give the full path from /."
 
 
 async def test_find_place_says_when_nothing_matches(database: Database, tmp_path: Path):

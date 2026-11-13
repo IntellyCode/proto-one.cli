@@ -17,7 +17,7 @@ from jarvis.ids import new_id
 from jarvis.memory import MemoryStore, scoring
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 
 PAIRS = 8
@@ -59,8 +59,14 @@ class TasteDuel:
         self._concerns = concerns
         self._weight = config.character.appraisal["source_weight"]["taste_duel"]
         self._model = config.claude.roles["personality"]
-        self._max_budget_usd = config.character.duel_budget_usd
-        self._cwd = (config.paths.data_dir / "run" / "personality").resolve()
+        self._ask = OneShot(
+            gateway,
+            "personality",
+            lambda: self._prompts.file("personality_duel"),
+            (config.paths.data_dir / "run" / "personality").resolve(),
+            config.character.duel_budget_usd,
+            "low",
+        )
         self._rng = rng
         self._now = now
 
@@ -121,8 +127,7 @@ class TasteDuel:
             if appraise
             else "Leave `appraisals` empty."
         )
-        text, _ = await self._gateway.ask_once(
-            "personality",
+        batch, _ = await self._ask.ask(
             SignalRenderer().render(
                 [
                     SignalLine(
@@ -135,13 +140,9 @@ class TasteDuel:
                     SignalLine(tag="Context", label=None, text=instruction),
                 ]
             ),
-            self._prompts.file("personality_duel"),
-            self._cwd,
-            self._max_budget_usd,
-            effort="low",
-            job_id=job_id,
+            DuelBatch,
+            job_id,
         )
-        batch = JsonReply.parse(text, DuelBatch)
         by_label = {label: memory_id for memory_id, label in labels.items()}
         batch = batch.model_copy(
             update={

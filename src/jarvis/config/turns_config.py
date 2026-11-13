@@ -8,9 +8,9 @@ class TurnsConfig(BaseModel):
 
     `commit_fast_ms`, `commit_late_ms`, `hold_expire_ms`, `p_audio_threshold`
     and `jaw_open_quiet` parameterise the fusion-rule baseline that pause replay scores. Speech
-    that stops within `backchannel_ms` of its onset and whose words, heard until
-    `backchannel_settle_ms` after its stop, all belong to `words.acknowledgment` is a backchannel.
-    `loop_stall_s` is the length of an event-loop stall that the loop watch reports.
+    that starts while Jarvis holds the turn and stops within `backchannel_ms` of its onset is
+    complete once `backchannel_settle_ms` have passed since its stop. `loop_stall_s` is the
+    length of an event-loop stall that the loop watch reports.
     """
 
     silence_enter_ms: int

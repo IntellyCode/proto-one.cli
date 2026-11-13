@@ -1,10 +1,17 @@
 import json
 import time
+from datetime import datetime
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from jarvis.contracts import MemoryOp
+from jarvis.lessons import nightly_pass
 from jarvis.lessons.nightly_pass import LessonsNightlyPass
 from jarvis.lessons.promotion_policy import PromotionPolicy
 from jarvis.lessons.rule_writer import RuleWriter
+from jarvis.memory import memory_repository
 from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.run_result import RunResult
 from jarvis.workers.escalation_result import EscalationResult
@@ -19,6 +26,60 @@ CANDIDATE = {
     "rule_reason": "he reads the figure first",
     "reason": "one standing wish",
 }
+NOW = 1_762_809_240.0
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> float:
+    monkeypatch.setattr(nightly_pass, "time", SimpleNamespace(time=lambda: NOW))
+    monkeypatch.setattr(memory_repository, "time", SimpleNamespace(time=lambda: NOW))
+    return NOW
+
+
+def named(value: Any, names: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return names.get(value, value)
+    if isinstance(value, list):
+        return [named(item, names) for item in value]
+    if isinstance(value, dict):
+        return {key: named(item, names) for key, item in value.items()}
+    return value
+
+
+async def stored_rows(store) -> dict[str, list[dict[str, Any]]]:
+    """Returns every memory row and revision row in write order, ids named `M<n>` by row."""
+
+    def read(connection):
+        memories = connection.execute(
+            "SELECT id, kind, text, status, attrs FROM memories ORDER BY rowid"
+        ).fetchall()
+        revisions = connection.execute(
+            "SELECT principle_id, version, op, author, effort, reason, old_text, new_text, "
+            "old_attrs, new_attrs, parent_ids, observation_ids, ts "
+            "FROM principle_revisions ORDER BY rowid"
+        ).fetchall()
+        return memories, revisions
+
+    memories, revisions = await store.database.run(read)
+    names = {row["id"]: f"M{index}" for index, row in enumerate(memories, start=1)}
+    loaded = ("attrs", "old_attrs", "new_attrs", "parent_ids", "observation_ids")
+    return named(
+        {
+            "memories": [
+                {key: json.loads(row[key]) if key in loaded else row[key] for key in row.keys()}
+                for row in memories
+            ],
+            "revisions": [
+                {
+                    key: json.loads(row[key]) if key in loaded and row[key] is not None
+                    else row[key]
+                    for key in row.keys()
+                }
+                for row in revisions
+            ],
+        },
+        names,
+    )
 
 
 def observation(text: str, conversation_id: str = "C-1", kind: str = "preference") -> MemoryOp:
@@ -414,3 +475,288 @@ async def test_a_forgotten_rule_keeps_its_observations_covered(store, gateway, b
     assert covered_id not in group_prompt
     assert left_id in group_prompt
     assert also_id in group_prompt
+
+
+async def a_group_and_a_principle(store) -> tuple[list[str], str, str]:
+    observation_ids = await two_observations(store)
+    [evidence_id] = await store.memories.apply(
+        [observation("Name the page path.", kind="lesson")], "lessons", "S-1"
+    )
+    [principle_id] = await store.memories.apply(
+        [
+            rule(
+                "Name the page path.",
+                kind="lesson",
+                explicit_support=1,
+                inferred_support=0,
+                observation_ids=[evidence_id],
+                version=1,
+                polarity="dislike",
+                explicit=True,
+                first_seen_ts=0.0,
+                last_support_ts=0.0,
+                times_applied=0,
+                times_violated=0,
+                last_violated_ts=None,
+                helpful=0,
+                harmful=0,
+                contradictions_open=0,
+            )
+        ],
+        "lessons",
+        "S-2",
+    )
+    return observation_ids, evidence_id, principle_id
+
+
+async def test_nightly_pass_asks_with_todays_options(
+    store, gateway, bus, config, clock, tmp_path
+):
+    [first, second], evidence_id, principle_id = await a_group_and_a_principle(store)
+    gateway.script("lessons", reply({"candidates": [], "principles": [], "escalate": []}))
+    await nightly(config, gateway, store, bus).run()
+    assert gateway.opens[0] == {
+        "role": "lessons",
+        "effort": "medium",
+        "job_id": f"lessons-nightly-{datetime.now().date().isoformat()}",
+        "system_prompt": tmp_path / "run" / "prompts" / "lessons_nightly.md",
+        "cwd": tmp_path / "run" / "lessons",
+        "max_budget_usd": 1.0,
+    }
+    assert gateway.sessions[0].prompts == [
+        "Groups:\n[G-1]\n"
+        f'{first} | preference | dislike | about style | scope voice | 2025-11-10 | '
+        '"Lead with the figure."\n'
+        f'{second} | preference | dislike | about style | scope voice | 2025-11-10 | '
+        '"Lead with the figure."\n\n'
+        "Principles to word:\n"
+        f'[{principle_id}] lesson | about style | scope global | "Name the page path."\n'
+        f'{evidence_id} | lesson | dislike | about style | scope voice | 2025-11-10 | '
+        '"Name the page path."'
+    ]
+
+
+def observed(text: str, kind: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "text": text,
+        "status": "active",
+        "attrs": {
+            "stage": "observation",
+            "explicit": False,
+            "about": "style",
+            "scope_tags": ["voice"],
+            "version": 1,
+            "quote": text,
+            "turn_id": "T-1",
+            "polarity": "dislike",
+            "relation": None,
+            "error_class": None,
+            "what_went_wrong": None,
+            "conversation_id": "C-1",
+            "source": "owner",
+        },
+    }
+
+
+PRINCIPLE_ATTRS = {
+    "stage": "principle",
+    "about": "style",
+    "scope_tags": ["global"],
+    "explicit": True,
+    "explicit_support": 1,
+    "inferred_support": 0,
+    "observation_ids": ["M3"],
+    "version": 1,
+    "polarity": "dislike",
+    "first_seen_ts": 0.0,
+    "last_support_ts": 0.0,
+    "times_applied": 0,
+    "times_violated": 0,
+    "last_violated_ts": None,
+    "helpful": 0,
+    "harmful": 0,
+    "contradictions_open": 0,
+    "source": "owner",
+}
+WORDED_ATTRS = {
+    **PRINCIPLE_ATTRS,
+    "version": 2,
+    "worded_version": 2,
+    "rule_reason": "he opens the page next",
+    "principle_id": "M4",
+}
+CANDIDATE_ATTRS = {
+    "stage": "candidate",
+    "explicit": False,
+    "about": "style",
+    "scope_tags": ["voice"],
+    "version": 1,
+    "quote": "Lead with the figure.",
+    "turn_id": "T-1",
+    "polarity": "dislike",
+    "what_went_wrong": None,
+    "error_class": None,
+    "rule_reason": "he reads the figure first",
+    "examples": [],
+    "observation_ids": ["M1", "M2"],
+    "explicit_support": 0,
+    "inferred_support": 2,
+    "n_sessions": 1,
+    "first_seen_ts": 1762809240.0,
+    "last_support_ts": 1762809240.0,
+    "times_applied": 0,
+    "times_violated": 0,
+    "last_violated_ts": None,
+    "helpful": 0,
+    "harmful": 0,
+    "contradictions_open": 0,
+    "retired_reason": None,
+}
+NIGHTLY_ROWS = {
+    "memories": [
+        {"id": "M1", **observed("Lead with the figure.", "preference")},
+        {"id": "M2", **observed("Lead with the figure.", "preference")},
+        {"id": "M3", **observed("Name the page path.", "lesson")},
+        {
+            "id": "M4",
+            "kind": "lesson",
+            "text": "Name the page path.",
+            "status": "archived",
+            "attrs": PRINCIPLE_ATTRS,
+        },
+        {
+            "id": "M5",
+            "kind": "preference",
+            "text": "Lead with the figure, then explain it.",
+            "status": "active",
+            "attrs": {**CANDIDATE_ATTRS, "source": "owner"},
+        },
+        {
+            "id": "M6",
+            "kind": "lesson",
+            "text": "Name the page path before quoting it.",
+            "status": "active",
+            "attrs": WORDED_ATTRS,
+        },
+    ],
+    "revisions": [
+        {
+            "principle_id": "M5",
+            "version": 1,
+            "op": "create",
+            "author": "consolidator:nightly",
+            "effort": "medium",
+            "reason": "one standing wish",
+            "old_text": None,
+            "new_text": "Lead with the figure, then explain it.",
+            "old_attrs": None,
+            "new_attrs": CANDIDATE_ATTRS,
+            "parent_ids": [],
+            "observation_ids": ["M1", "M2"],
+            "ts": 1762809240.0,
+        },
+        {
+            "principle_id": "M4",
+            "version": 2,
+            "op": "reword",
+            "author": "consolidator:nightly",
+            "effort": "medium",
+            "reason": "he opens the page next",
+            "old_text": "Name the page path.",
+            "new_text": "Name the page path before quoting it.",
+            "old_attrs": PRINCIPLE_ATTRS,
+            "new_attrs": WORDED_ATTRS,
+            "parent_ids": [],
+            "observation_ids": ["M3"],
+            "ts": 1762809240.0,
+        },
+    ],
+}
+
+
+async def test_a_candidate_and_a_wording_write_todays_rows(store, gateway, bus, config, clock):
+    _, _, principle_id = await a_group_and_a_principle(store)
+    gateway.script(
+        "lessons",
+        reply(
+            {
+                "candidates": [CANDIDATE],
+                "principles": [
+                    {
+                        "rule_id": principle_id,
+                        "text": "Name the page path before quoting it.",
+                        "rule_reason": "he opens the page next",
+                    }
+                ],
+                "escalate": [],
+            }
+        ),
+    )
+    gateway.script("verifier", reply(verdicts(1)))
+    gateway.script("verifier", reply(verdicts(1)))
+    await nightly(config, gateway, store, bus).run()
+    rows = await stored_rows(store)
+    assert rows == NIGHTLY_ROWS
+    assert json.dumps(rows) == json.dumps(NIGHTLY_ROWS)
+
+
+async def test_an_escalation_cost_adds_to_the_reply_cost(
+    store, gateway, bus, config, monkeypatch
+):
+    await two_observations(store)
+    published = []
+    monkeypatch.setattr(bus, "publish", published.append)
+
+    async def escalate(request):
+        return EscalationResult(
+            escalation_id=request.escalation_id, answer=json.dumps(CANDIDATE), cost_usd=0.02
+        )
+
+    gateway.script(
+        "lessons",
+        reply(
+            {
+                "candidates": [],
+                "principles": [],
+                "escalate": [{"item": "G-1", "question": "Is it one rule?", "reason": "unclear"}],
+            },
+            cost_usd=0.01,
+        ),
+    )
+    gateway.script("verifier", reply(verdicts(1)))
+    await nightly(config, gateway, store, bus, escalate).run()
+    [finished] = published
+    assert finished.cost_usd == 0.03
+
+
+async def test_a_refused_escalation_stops_the_rest(store, gateway, bus, config, monkeypatch):
+    _, _, principle_id = await a_group_and_a_principle(store)
+    published = []
+    monkeypatch.setattr(bus, "publish", published.append)
+    requests = []
+
+    async def escalate(request):
+        requests.append(request)
+        raise RuntimeError("the daily Opus cap is spent")
+
+    gateway.script(
+        "lessons",
+        reply(
+            {
+                "candidates": [],
+                "principles": [],
+                "escalate": [
+                    {"item": "G-1", "question": "Is it one rule?", "reason": "unclear"},
+                    {"item": principle_id, "question": "How to word it?", "reason": "subtle"},
+                ],
+            }
+        ),
+    )
+    await nightly(config, gateway, store, bus, escalate).run()
+    assert len(requests) == 1
+    [finished] = published
+    assert (finished.summary, finished.cost_usd) == (
+        "1 groups, 0 candidates, 0 worded, 0 stage changes, 1 escalated",
+        0.01,
+    )

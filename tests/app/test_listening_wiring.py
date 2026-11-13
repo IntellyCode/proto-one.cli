@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
-from jarvis.app import jarvis_app
+from jarvis.app import core_builder, mind_builder, voice_builder
 from jarvis.app.jarvis_app import JarvisApp
 from jarvis.brain import Brain
 from jarvis.bus import EventBus
@@ -118,10 +119,10 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             super().__init__(*args, **kwargs)
             rig.brains.append(self)
 
-    monkeypatch.setattr(jarvis_app, "EventBus", RecordingBus)
-    monkeypatch.setattr(jarvis_app, "Brain", RecordingBrain)
-    monkeypatch.setattr(jarvis_app, "ClaudeGateway", lambda *args: rig.gateway)
-    monkeypatch.setattr(jarvis_app, "Embedder", lambda *args: AppEmbedder())
+    monkeypatch.setattr(core_builder, "EventBus", RecordingBus)
+    monkeypatch.setattr(mind_builder, "Brain", RecordingBrain)
+    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args: rig.gateway)
+    monkeypatch.setattr(core_builder, "Embedder", lambda *args: AppEmbedder())
     return rig
 
 
@@ -137,16 +138,24 @@ def recording_devices(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     async def idle(self):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(jarvis_app, "SpeechInput", speech_input)
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(voice_builder, "SpeechInput", speech_input)
+    monkeypatch.setattr(
+        voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
+    )
+    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     monkeypatch.setattr(TurnSignalDetector, "run", idle)
     return stopped
 
 
-async def until(condition, timeout: float = 5.0):
+async def until(
+    condition: Callable[[], bool],
+    timeout: float = 5.0,
+    *,
+    app: asyncio.Task | None = None,
+):
     deadline = time.monotonic() + timeout
     while not condition():
+        assert app is None or not app.done(), "the Jarvis app ended before the condition was met"
         assert time.monotonic() < deadline, "condition unmet before the timeout"
         await asyncio.sleep(0.01)
 
@@ -159,8 +168,8 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "voice", False).run())
-        await until(lambda: rig.brains and rig.gateway.opens)
-        await until(lambda: "mute" in rig.brains[0].tools.names)
+        await until(lambda: rig.brains and rig.gateway.opens, app=run)
+        await until(lambda: "mute" in rig.brains[0].tools.names, app=run)
         tools = rig.brains[0].tools
         assert "mute" in tools.names
         mute = next(definition for definition in tools.tools if definition.name == "mute")
@@ -172,7 +181,7 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
         events = rig.buses[0].events
         record = turn("T-9", "C-1", time.time(), "Of course.", speaker="assistant")
         rig.buses[0].publish(TurnRecorded(ts=time.time(), record=record))
-        await until(lambda: any(isinstance(e, ListeningChanged) for e in events))
+        await until(lambda: any(isinstance(e, ListeningChanged) for e in events), app=run)
         changes = [e for e in events if isinstance(e, ListeningChanged)]
         assert (changes[-1].muted, changes[-1].reason) == (True, "said_for_else")
         assert rig.speech_inputs[0].user_muted == [True]
@@ -188,7 +197,7 @@ async def test_text_mode_builds_no_gate_and_no_mute_tool(
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text", False).run())
-        await until(lambda: rig.brains and rig.gateway.opens)
+        await until(lambda: rig.brains and rig.gateway.opens, app=run)
         assert "mute" not in rig.brains[0].tools.names
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0

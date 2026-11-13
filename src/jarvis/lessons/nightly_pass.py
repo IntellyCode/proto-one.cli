@@ -12,15 +12,18 @@ from jarvis.contracts import MaintenanceFinished, Memory, MemoryKind, MemoryOp
 from jarvis.lessons.candidate_draft import CandidateDraft
 from jarvis.lessons.nightly_reply import NightlyReply
 from jarvis.lessons.observation_groups import ObservationGroups
+from jarvis.lessons.opus_escalation import OpusEscalation
+from jarvis.lessons.pass_cost import PassCost
 from jarvis.lessons.principle_text import PrincipleText
 from jarvis.lessons.promotion_policy import session_key
-from jarvis.lessons.rule_escalation import RuleEscalation
+from jarvis.lessons.rule_attrs import RuleAttrs
 from jarvis.lessons.rule_writer import RuleWriter, principle_id
 from jarvis.memory import MemoryStore
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
@@ -79,13 +82,20 @@ class LessonsNightlyPass:
         self._owner = owner
         self._config = config
         self._writer = writer
-        self._escalate = escalate
+        self._opus = OpusEscalation(escalate, "nightly", "night")
         self._groups = ObservationGroups(config.lessons)
-        self._prompts = PromptLibrary(
+        prompts = PromptLibrary(
             config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
         )
-        self._checker = SentenceCheck(gateway, self._prompts, config.sleep.check_budget_usd)
-        self._cwd = (config.paths.data_dir / "run" / "lessons").resolve()
+        self._checker = SentenceCheck(gateway, prompts, config.sleep.check_budget_usd)
+        self._nightly = OneShot(
+            gateway,
+            "lessons",
+            lambda: prompts.file("lessons_nightly"),
+            (config.paths.data_dir / "run" / "lessons").resolve(),
+            config.lessons.nightly_budget_usd,
+            "medium",
+        )
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
 
     async def run(self) -> None:
@@ -97,24 +107,21 @@ class LessonsNightlyPass:
         job_id = f"lessons-nightly-{datetime.now(self._zone).date().isoformat()}"
         memories = await self._store.memories.by_kind(KINDS)
         rules = [
-            memory for memory in memories if memory.attrs["stage"] != "observation"
+            memory for memory in memories if RuleAttrs.of(memory).stage != "observation"
         ]
         observations = [
-            memory for memory in memories if memory.attrs["stage"] == "observation"
+            memory for memory in memories if RuleAttrs.of(memory).stage == "observation"
         ]
         retired = [
             memory
             for memory in await self._store.memories.by_kind(KINDS, status="archived")
-            if memory.attrs["stage"] != "observation"
-            and (
-                memory.attrs.get("retired_reason") is not None
-                or memory.attrs.get("forgotten") is not None
-            )
+            if (archived := RuleAttrs.of(memory)).stage != "observation"
+            and (archived.retired_reason is not None or archived.forgotten is not None)
         ]
         covered = {
             observation_id
             for rule in [*rules, *retired]
-            for observation_id in rule.attrs["observation_ids"]
+            for observation_id in RuleAttrs.of(rule).observation_ids
         }
         window_start = now - self._config.lessons.inferred_window_days * DAY_S
         loose = [
@@ -134,15 +141,15 @@ class LessonsNightlyPass:
         principles = [
             rule
             for rule in rules
-            if rule.attrs["stage"] == "principle"
-            and rule.attrs.get("worded_version") != rule.attrs["version"]
+            if (rule_attrs := RuleAttrs.of(rule)).stage == "principle"
+            and rule_attrs.worded_version != rule_attrs.version
         ]
         principles_by_id = {rule.id: rule for rule in principles}
         by_id = {observation.id: observation for observation in observations}
         candidates: dict[str, CandidateDraft] = {}
         wordings: dict[str, PrincipleText] = {}
         escalated = 0
-        cost: float | None = None
+        cost = PassCost()
         if groups or principles:
             group_blocks = {
                 group_id: _group_block(group_id, group, self._zone)
@@ -158,16 +165,8 @@ class LessonsNightlyPass:
                 + "\n\nPrinciples to word:\n"
                 + ("\n\n".join(principle_blocks.values()) or "none")
             )
-            text, result = await self._gateway.ask_once(
-                "lessons",
-                message,
-                self._prompts.file("lessons_nightly"),
-                self._cwd,
-                self._config.lessons.nightly_budget_usd,
-                effort="medium",
-                job_id=job_id,
-            )
-            cost = result.cost_usd
+            text, result = await self._nightly.text(message, job_id)
+            cost.add(result.cost_usd)
             try:
                 reply = JsonReply.parse(text, NightlyReply)
             except ValueError as error:
@@ -195,10 +194,10 @@ class LessonsNightlyPass:
                     logger.warning("Lessons nightly escalates an unknown item {}", item.item)
                     continue
                 escalated += 1
-                answer, answer_cost, stop = await self._ask_opus(
+                answer, answer_cost, stop = await self._opus.ask(
                     item, block, format_line, job_id
                 )
-                cost = _added(cost, answer_cost)
+                cost.add(answer_cost)
                 if stop:
                     break
                 if answer is None:
@@ -225,29 +224,29 @@ class LessonsNightlyPass:
                 created.append((draft, evidence, _candidate_attrs(draft, evidence)))
             else:
                 logger.info("Lessons nightly drops unsupported {}", group_id)
-        worded: list[tuple[Memory, PrincipleText, dict[str, Any]]] = []
+        worded: list[tuple[Memory, PrincipleText, RuleAttrs]] = []
         for rule_id, wording in wordings.items():
             rule = principles_by_id[rule_id]
             evidence = [
                 by_id[observation_id]
-                for observation_id in rule.attrs["observation_ids"]
+                for observation_id in RuleAttrs.of(rule).observation_ids
                 if observation_id in by_id
-                and by_id[observation_id].attrs.get("relation") in (None, "supports")
+                and RuleAttrs.of(by_id[observation_id]).relation in (None, "supports")
             ]
             if not await self._supported(wording.text, evidence, verification_rule, job_id):
                 logger.info("Lessons nightly drops unsupported {}", rule_id)
                 continue
-            version = rule.attrs["version"] + 1
+            version = RuleAttrs.of(rule).version + 1
             worded.append(
                 (
                     rule,
                     wording,
-                    {
-                        "version": version,
-                        "worded_version": version,
-                        "rule_reason": wording.rule_reason,
-                        "principle_id": principle_id(rule),
-                    },
+                    RuleAttrs(
+                        version=version,
+                        worded_version=version,
+                        rule_reason=wording.rule_reason,
+                        principle_id=principle_id(rule),
+                    ),
                 )
             )
         async with self._store.pass_scope(None, None) as scope:
@@ -271,7 +270,7 @@ class LessonsNightlyPass:
                     kind=rule.kind,
                     target_id=rule.id,
                     text=wording.text,
-                    attrs=attrs,
+                    attrs=attrs.stored(),
                     importance=None,
                     confidence=None,
                     scope=None,
@@ -302,12 +301,12 @@ class LessonsNightlyPass:
                     scope,
                     principle_id(rule),
                     "reword",
-                    attrs["version"],
+                    attrs.version,
                     wording.rule_reason,
                     rule,
                     wording.text,
-                    {**rule.attrs, **attrs},
-                    rule.attrs["observation_ids"],
+                    {**rule.attrs, **attrs.stored()},
+                    RuleAttrs.of(rule).observation_ids,
                     now,
                     job_id,
                     author=AUTHOR,
@@ -333,49 +332,9 @@ class LessonsNightlyPass:
                     f"{len(groups)} groups, {len(created)} candidates, {len(worded)} worded, "
                     f"{changes} stage changes, {escalated} escalated"
                 ),
-                cost_usd=cost,
+                cost_usd=cost.total,
             )
         )
-
-    async def _ask_opus(
-        self, item: RuleEscalation, block: str, format_line: str, job_id: str
-    ) -> tuple[str | None, float | None, bool]:
-        """Sends one flagged item to Opus and returns its answer, cost and whether to stop.
-
-        A refusal at the daily cap stops the remaining escalations of the pass; a failed call
-        leaves the item for the next night.
-        """
-        if self._escalate is None:
-            logger.info("Lessons item {} waits: no escalation path", item.item)
-            return None, None, False
-        request = EscalationRequest(
-            origin_role="lessons",
-            origin_job_id=job_id,
-            question=item.question,
-            evidence=f"{block}\n\n{format_line}",
-            effort="high",
-        )
-        logger.info("Lessons nightly escalates {} to Opus", request.escalation_id)
-        logger.debug(
-            "Lessons nightly escalates {} to Opus: {} ({})",
-            request.escalation_id,
-            item.question,
-            item.reason,
-        )
-        try:
-            answer = await self._escalate(request)
-        except RuntimeError as error:
-            logger.warning("Escalation {} refused: {}", request.escalation_id, error)
-            return None, None, True
-        except Exception as error:
-            logger.opt(exception=error).warning(
-                "Escalation {} failed; {} waits for the next night: {}",
-                request.escalation_id,
-                item.item,
-                error,
-            )
-            return None, None, False
-        return answer.answer, answer.cost_usd, False
 
     async def _supported(
         self, text: str, evidence: list[Memory], rule: str, job_id: str
@@ -395,87 +354,73 @@ def _group_block(group_id: str, group: list[Memory], zone: ZoneInfo | None) -> s
 
 
 def _principle_block(rule: Memory, by_id: dict[str, Memory], zone: ZoneInfo | None) -> str:
+    attrs = RuleAttrs.of(rule)
     support = [
         by_id[observation_id]
-        for observation_id in rule.attrs["observation_ids"]
+        for observation_id in attrs.observation_ids
         if observation_id in by_id
-        and by_id[observation_id].attrs.get("relation") in (None, "supports")
+        and RuleAttrs.of(by_id[observation_id]).relation in (None, "supports")
     ]
     block = (
-        f'[{rule.id}] {rule.kind} | about {_about(rule.attrs)} | '
-        f'scope {_scope(rule.attrs)} | "{rule.text}"'
+        f'[{rule.id}] {rule.kind} | about {attrs.about_text} | '
+        f'scope {attrs.scope_text} | "{rule.text}"'
     )
     lines = [_observation_line(observation, zone) for observation in support]
     return "\n".join([block, *lines]) if lines else block
 
 
 def _observation_line(observation: Memory, zone: ZoneInfo | None) -> str:
-    attrs = observation.attrs
+    attrs = RuleAttrs.of(observation)
     date = datetime.fromtimestamp(observation.created_ts, zone).date().isoformat()
     line = (
-        f'{observation.id} | {observation.kind} | {attrs.get("polarity")} | '
-        f'about {_about(attrs)} | scope {_scope(attrs)} | {date} | '
-        f'"{attrs.get("quote", observation.text)}"'
+        f'{observation.id} | {observation.kind} | {attrs.polarity} | '
+        f'about {attrs.about_text} | scope {attrs.scope_text} | {date} | '
+        f'"{observation.attrs.get("quote", observation.text)}"'
     )
-    wrong = attrs.get("what_went_wrong")
+    wrong = attrs.what_went_wrong
     if observation.kind == "lesson" and wrong:
         line += f"\nwhat went wrong: {wrong}"
     return line
 
 
-def _about(attrs: dict[str, Any]) -> str:
-    return attrs.get("about") or "content"
-
-
-def _scope(attrs: dict[str, Any]) -> str:
-    return ", ".join(attrs.get("scope_tags") or []) or "global"
-
-
 def _turns(evidence: list[Memory]) -> list[str]:
     return list(
         dict.fromkeys(
-            attrs for observation in evidence if (attrs := observation.attrs.get("turn_id"))
+            turn_id
+            for observation in evidence
+            if (turn_id := RuleAttrs.of(observation).turn_id)
         )
     )
 
 
 def _candidate_attrs(draft: CandidateDraft, evidence: list[Memory]) -> dict[str, Any]:
     first = evidence[0]
-    attrs = first.attrs
-    return {
-        "stage": "candidate",
-        "explicit": False,
-        "about": attrs.get("about"),
-        "scope_tags": list(attrs.get("scope_tags") or []),
-        "version": 1,
-        "quote": attrs.get("quote", first.text),
-        "turn_id": attrs.get("turn_id"),
-        "polarity": attrs.get("polarity"),
-        "what_went_wrong": attrs.get("what_went_wrong"),
-        "error_class": attrs.get("error_class"),
-        "rule_reason": draft.rule_reason,
-        "examples": [],
-        "observation_ids": [observation.id for observation in evidence],
-        "explicit_support": sum(
-            1 for observation in evidence if observation.attrs.get("explicit")
-        ),
-        "inferred_support": sum(
-            1 for observation in evidence if not observation.attrs.get("explicit")
-        ),
-        "n_sessions": len({session_key(observation) for observation in evidence}),
-        "first_seen_ts": min(observation.created_ts for observation in evidence),
-        "last_support_ts": max(observation.created_ts for observation in evidence),
-        "times_applied": 0,
-        "times_violated": 0,
-        "last_violated_ts": None,
-        "helpful": 0,
-        "harmful": 0,
-        "contradictions_open": 0,
-        "retired_reason": None,
-    }
-
-
-def _added(cost: float | None, other: float | None) -> float | None:
-    if other is None:
-        return cost
-    return other if cost is None else cost + other
+    attrs = RuleAttrs.of(first)
+    observed = [RuleAttrs.of(observation) for observation in evidence]
+    return RuleAttrs(
+        stage="candidate",
+        explicit=False,
+        about=attrs.about,
+        scope_tags=list(attrs.scope_tags or []),
+        version=1,
+        quote=first.attrs.get("quote", first.text),
+        turn_id=attrs.turn_id,
+        polarity=attrs.polarity,
+        what_went_wrong=attrs.what_went_wrong,
+        error_class=attrs.error_class,
+        rule_reason=draft.rule_reason,
+        examples=[],
+        observation_ids=[observation.id for observation in evidence],
+        explicit_support=sum(1 for observation in observed if observation.explicit),
+        inferred_support=sum(1 for observation in observed if not observation.explicit),
+        n_sessions=len({session_key(observation) for observation in evidence}),
+        first_seen_ts=min(observation.created_ts for observation in evidence),
+        last_support_ts=max(observation.created_ts for observation in evidence),
+        times_applied=0,
+        times_violated=0,
+        last_violated_ts=None,
+        helpful=0,
+        harmful=0,
+        contradictions_open=0,
+        retired_reason=None,
+    ).stored()

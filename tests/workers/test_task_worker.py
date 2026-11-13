@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import WorkerStep
+from jarvis.contracts import WorkerStream
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.workers.task_worker import REPAIR_PROMPT, TaskWorker
 from tests.fakes import FakeClaudeGateway
@@ -60,6 +61,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
         "trusted": False,
         "settings": policy.write("K-1", writes=False),
         "deny": policy.deny(),
+        "mcp_tools": ["think"],
         "loop_guard": True,
         "max_budget_usd": max_budget_usd,
         "model": None,
@@ -256,10 +258,144 @@ async def test_each_step_is_published_and_kept(config, context, tmp_path, policy
         "worker",
         echoed(BRIEF, [RunTool("Read", run_tool, {"file_path": "/notes/a.md"}), *answer_reply()]),
     )
-    steps = aiter(bus.subscribe(WorkerStep))
+    stream = aiter(bus.subscribe(WorkerStream))
     worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
     await worker.run(running().model_copy(update={"core": "Core 1"}))
-    event = await asyncio.wait_for(anext(steps), 1.0)
-    assert (event.task_id, event.core, event.line) == ("K-1", "Core 1", "Read /notes/a.md")
+    async with asyncio.timeout(1.0):
+        event = await anext(stream)
+        while event.kind != "call":
+            event = await anext(stream)
+    assert (event.task_id, event.core, event.text) == ("K-1", "Core 1", "Read /notes/a.md")
     [(ts, line)] = worker.steps["K-1"]
     assert line == "Read /notes/a.md" and ts == event.ts
+
+
+async def test_each_stream_entry_reaches_the_feed_and_the_bus(
+    config, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        echoed(
+            BRIEF,
+            [
+                RunTool("Read", run_tool, {"file_path": "/n/a.md"}),
+                ToolOutcome(tool_use_id="", text="1\tline", is_error=False),
+                *answer_reply(),
+            ],
+        ),
+    )
+    stream = aiter(bus.subscribe(WorkerStream))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.run(running())
+    entries = worker.feed.entries("K-1")
+    assert [entry.kind for entry in entries] == ["prompt", "call", "result", "text"]
+    assert [entry.seq for entry in entries] == [1, 2, 3, 4]
+    async with asyncio.timeout(1.0):
+        events = [await anext(stream) for _ in range(4)]
+    assert [(event.kind, event.text) for event in events] == [
+        (entry.kind, entry.text) for entry in entries
+    ]
+
+
+async def test_a_think_question_joins_the_stream(config, context, tmp_path, policy, bus):
+    gateway = FakeClaudeGateway()
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    [think] = [
+        definition for definition in worker._tools(running()) if definition.name == "think"
+    ]
+    gateway.script(
+        "worker",
+        echoed(
+            BRIEF,
+            [
+                RunTool("mcp__jarvis__think", think.handler, {"question": "Which year?"}),
+                *answer_reply(),
+            ],
+        ),
+    )
+    await worker.run(running())
+    entries = worker.feed.entries("K-1")
+    kinds = [entry.kind for entry in entries]
+    question = kinds.index("question")
+    call = kinds.index("call")
+    assert question < call
+    assert entries[question].text == "Which year?"
+    assert entries[call].text.startswith("mcp__jarvis__think")
+
+
+async def test_last_step_reads_the_latest_call(config, context, tmp_path, policy, bus):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        echoed(
+            BRIEF,
+            [
+                RunTool("Read", run_tool, {"file_path": "/notes/a.md"}),
+                RunTool("Grep", run_tool, {"pattern": "budget", "path": "/notes"}),
+                *answer_reply(),
+            ],
+        ),
+    )
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.run(running())
+    assert worker.last_step("K-1")[1] == "Grep budget in /notes"
+
+
+async def test_a_worker_with_recall_carries_think_and_recall_deep(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def recall(query, since, until, present, turn_text):
+        return "[Memory]: M-1 | fact | 0 s ago | confidence 0.70 | Two urns."
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, recall=recall
+    )
+    await worker.run(running())
+    assert gateway.opens[0]["mcp_tools"] == ["think", "recall_deep"]
+
+
+async def test_recall_deep_searches_with_the_bands_of_the_task_turn(
+    config: JarvisConfig, tmp_path, policy, bus
+):
+    prompt = tmp_path / "worker.md"
+    prompt.write_text("Worker prompt.")
+    text = "[Memory]: M-1 | fact | 0 s ago | confidence 0.70 | Two urns."
+    calls: list[tuple] = []
+
+    async def context(request):
+        return SimpleNamespace(
+            system_prompt_path=prompt,
+            prompt=BRIEF,
+            injected_ids=[],
+            present={"owner": "known"},
+        )
+
+    async def recall(query, since, until, present, turn_text):
+        calls.append((query, since, until, present, turn_text))
+        return text
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, recall=recall
+    )
+    await worker.run(running())
+    [search] = [
+        definition for definition in worker._tools(running()) if definition.name == "recall_deep"
+    ]
+    result = await search.handler({"query": "urns", "since": "2026-11-01"})
+    assert calls == [("urns", "2026-11-01", None, {"owner": "known"}, running().question)]
+    assert result == {"content": [{"type": "text", "text": text}]}
+
+
+async def test_a_worker_without_recall_serves_think_alone(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.run(running())
+    assert [definition.name for definition in worker._tools(running())] == ["think"]

@@ -1,5 +1,6 @@
 import asyncio
 import threading
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ from loguru import logger
 EMBED_MODEL = "nomic-ai/nomic-embed-text-v1.5"
 EMBED_REVISION = "e9b6763023c676ca8431644204f50c2b100d9aab"
 EMBED_SNAPSHOT = Path("models--nomic-ai--nomic-embed-text-v1.5") / "snapshots" / EMBED_REVISION
+MEMO_SIZE = 512
 
 
 class Embedder:
@@ -15,7 +17,9 @@ class Embedder:
 
     Queries carry the `search_query: ` prefix and documents the `search_document: ` prefix that
     nomic-embed-text expects. The model builds once on the first load under a lock, and inference
-    runs on a worker thread.
+    runs on a worker thread. A text embedded within the latest `MEMO_SIZE` texts returns its stored
+    vector. The memo keys on the prefixed text, lives on the event loop's thread, and holds
+    read-only vectors.
     """
 
     def __init__(self, model_name: str, cache_dir: Path | None) -> None:
@@ -23,6 +27,7 @@ class Embedder:
         self._cache_dir = None if cache_dir is None else str(cache_dir)
         self._model = None
         self._lock = threading.Lock()
+        self._memo: OrderedDict[str, np.ndarray] = OrderedDict()
 
     def load(self) -> None:
         """Builds the fastembed model on first use.
@@ -49,9 +54,8 @@ class Embedder:
                     self._model = TextEmbedding(self._model_name, cache_dir=self._cache_dir)
 
     async def query(self, text: str) -> np.ndarray:
-        """Returns the embedding of a search query, shape `(dim,)`."""
-        vectors = await asyncio.to_thread(self._embed, [f"search_query: {text}"])
-        return vectors[0]
+        """Returns the read-only embedding of a search query, shape `(dim,)`."""
+        return (await self._vectors([f"search_query: {text}"]))[0]
 
     async def documents(self, texts: list[str]) -> np.ndarray:
         """Returns the embeddings of stored texts, shape `(len(texts), dim)`.
@@ -60,7 +64,21 @@ class Embedder:
         """
         if not texts:
             return np.empty((0, 0), dtype=np.float32)
-        return await asyncio.to_thread(self._embed, [f"search_document: {text}" for text in texts])
+        return np.stack(await self._vectors([f"search_document: {text}" for text in texts]))
+
+    async def _vectors(self, keys: list[str]) -> list[np.ndarray]:
+        found = {key: self._memo[key] for key in keys if key in self._memo}
+        missing = [key for key in dict.fromkeys(keys) if key not in found]
+        if missing:
+            vectors = await asyncio.to_thread(self._embed, missing)
+            vectors.setflags(write=False)
+            found.update(zip(missing, vectors, strict=True))
+        for key in dict.fromkeys(keys):
+            self._memo[key] = found[key]
+            self._memo.move_to_end(key)
+        while len(self._memo) > MEMO_SIZE:
+            self._memo.popitem(last=False)
+        return [found[key] for key in keys]
 
     def _embed(self, texts: list[str]) -> np.ndarray:
         self.load()

@@ -1,19 +1,20 @@
-import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
+from claude_agent_sdk import SdkMcpTool, ToolAnnotations, create_sdk_mcp_server, tool
 from loguru import logger
 
+from jarvis.brain.recall_schema import RECALL_DEEP_DESCRIPTION, RECALL_DEEP_SCHEMA
 from jarvis.bus import EventBus
 from jarvis.config.workers_config import WorkersConfig
-from jarvis.contracts import TaskRequest, WorkerStep, WorkerTaskRecord
+from jarvis.contracts import IdentityBand, TaskRequest, WorkerStreamKind, WorkerTaskRecord
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.workers.worker_answer import WorkerAnswer
+from jarvis.workers.worker_feed import WorkerFeed
 from jarvis.workers.worker_options import WorkerOptions
 from jarvis.workers.worker_questions import WorkerQuestions
 from jarvis.workers.worker_session import WorkerSession
@@ -44,6 +45,7 @@ THINK_DESCRIPTION = (
     "Puts a question to Jarvis, who set you this task, when a choice that changes the "
     "result needs Jarvis's word. Jarvis's answer arrives as your next message."
 )
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class TaskWorker:
@@ -56,12 +58,14 @@ class TaskWorker:
     `WebSearch` and `WebFetch` join them when `allow_web` is set. The reply validates against
     `WorkerAnswer`; a reply that fails validation gets one repair query in the same session,
     and a second failure raises. `flush` sends the task's waiting messages into its live round.
-    Every tool call of a session is kept in `steps` and published as a `WorkerStep` on the bus.
-    The session carries the `think` tool, which records the task's
+    The session's stream goes to `feed`, the ring the worker view reads, and every tool call is
+    also kept in `steps`. The session carries the `think` tool, which records the task's
     question in `questions` and returns its line at once; the answer arrives as the task's next
-    message through the port `bind` gives. `workspace` returns a replacement working folder for
-    a task, which becomes its `cwd` and its one write root. `mode` is the permission mode of the
-    worker role, recorded on each session for the owner's `claude --resume`.
+    message through the port `bind` gives. Each question put through `think` joins the stream.
+    With `recall`, the session also carries `recall_deep`, which searches every saved memory and
+    past turn with the bands of the task's context and the task's question as the words of the
+    request. `workspace` returns a replacement working folder for a task, which becomes its `cwd`
+    and its one write root.
     """
 
     def __init__(
@@ -74,7 +78,10 @@ class TaskWorker:
         bus: EventBus,
         *,
         workspace: Callable[[WorkerTaskRecord], Awaitable[Path | None]] | None = None,
-        mode: str = "dontAsk",
+        recall: Callable[
+            [str, str | None, str | None, dict[str, IdentityBand], str], Awaitable[str]
+        ]
+        | None = None,
     ):
         self._gateway = gateway
         self._context = context
@@ -82,10 +89,11 @@ class TaskWorker:
         self._wiki_dir = wiki_dir
         self._policy = policy
         self._bus = bus
+        self.feed = WorkerFeed(bus, config.view_entries)
         self._trusted = policy.trusted()
         self._workspace = workspace
-        self._mode = mode
-        self._tools = READ_TOOLS + WEB_TOOLS if config.allow_web else READ_TOOLS
+        self._recall = recall
+        self._builtin_tools = READ_TOOLS + WEB_TOOLS if config.allow_web else READ_TOOLS
         self._sessions: dict[str, WorkerSession] = {}
         self._contexts: dict[str, TaskContext] = {}
         self._cores: dict[str, str | None] = {}
@@ -231,18 +239,22 @@ class TaskWorker:
             self._gateway,
             self._options(record, system_prompt, workspace),
             record.session_id or str(uuid.uuid4()),
-            on_step=lambda line: self._step(record.task_id, record.core, line),
-            mode=self._mode,
+            on_stream=lambda kind, text, is_error: self._stream(
+                record.task_id, record.core, kind, text, is_error
+            ),
         )
         session.started = record.round > 1
         self._sessions[record.task_id] = session
         self._cores[record.task_id] = record.core
         return session
 
-    def _step(self, task_id: str, core: str | None, line: str):
-        ts = time.time()
-        self.steps.setdefault(task_id, []).append((ts, line))
-        self._bus.publish(WorkerStep(ts=ts, task_id=task_id, core=core, line=line))
+    def _stream(
+        self, task_id: str, core: str | None, kind: WorkerStreamKind, text: str,
+        is_error: bool,
+    ):
+        entry = self.feed.add(task_id, core, kind, text, is_error)
+        if kind == "call":
+            self.steps.setdefault(task_id, []).append((entry.ts, text))
 
     def _options(
         self, record: WorkerTaskRecord, system_prompt: Path, workspace: Path | None = None
@@ -258,12 +270,13 @@ class TaskWorker:
             for folder in record.writes
             for root in self._policy.jarvis_roots()
         )
+        tools = self._tools(record)
         return WorkerOptions(
             effort=record.effort,
             job_id=record.task_id,
             system_prompt=system_prompt,
             cwd=cwd,
-            tools=self._tools,
+            tools=self._builtin_tools,
             read_roots=[self._wiki_dir, *self._trusted],
             write_roots=write_roots,
             writes=writes,
@@ -271,22 +284,39 @@ class TaskWorker:
             settings=self._policy.write(record.task_id, writes=writes, jarvis=jarvis),
             deny=self._policy.deny(jarvis=jarvis),
             max_budget_usd=self._config.max_budget_usd[record.effort],
-            worker_mcp=self._ask_server(record),
+            worker_mcp=create_sdk_mcp_server("jarvis", tools=tools),
+            mcp_tools=[definition.name for definition in tools],
             model=record.model,
             loop_guard=True,
         )
 
-    def _ask_server(self, record: WorkerTaskRecord) -> McpSdkServerConfig:
-        """Returns the task's in-process `jarvis` server carrying `think`."""
+    def _tools(self, record: WorkerTaskRecord) -> list[SdkMcpTool[Any]]:
+        """Returns the task's tools: `think`, and `recall_deep` when the worker has `recall`."""
 
         async def ask(args: dict[str, Any]) -> dict[str, Any]:
+            self.feed.add(record.task_id, record.core, "question", args["question"])
             answer = await self.questions.ask(record.task_id, record.core, args["question"])
             return {"content": [{"type": "text", "text": answer}]}
 
-        return create_sdk_mcp_server(
-            "jarvis",
-            tools=[tool("think", THINK_DESCRIPTION, THINK_SCHEMA)(ask)],
-        )
+        async def search(args: dict[str, Any]) -> dict[str, Any]:
+            context = self._contexts[record.task_id]
+            text = await self._recall(
+                args["query"],
+                args.get("since"),
+                args.get("until"),
+                context.present,
+                record.question,
+            )
+            return {"content": [{"type": "text", "text": text}]}
+
+        tools = [tool("think", THINK_DESCRIPTION, THINK_SCHEMA)(ask)]
+        if self._recall is not None:
+            tools.append(
+                tool("recall_deep", RECALL_DEEP_DESCRIPTION, RECALL_DEEP_SCHEMA, READ_ONLY)(
+                    search
+                )
+            )
+        return tools
 
 
 def _answer(text: str) -> WorkerAnswer:

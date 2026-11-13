@@ -45,9 +45,9 @@ class Lexicon:
         self._store = store
         self._owner = owner
         ordinary = OrdinaryWords(config.paths.models_dir)
-        self.matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
-        self.name_matcher = LexiconMatcher(config.lexicon, ordinary, config.words)
-        self._guard = AliasGuard(config.lexicon, ordinary, config.words)
+        self.matcher = LexiconMatcher(config.lexicon, ordinary)
+        self.name_matcher = LexiconMatcher(config.lexicon, ordinary)
+        self._guard = AliasGuard(config.lexicon, ordinary)
         self._seed = LexiconSeed(config.lexicon.seed)
         self._harvest = WikiHarvest(reader, store)
         self._ledger = AliasLedger(store)

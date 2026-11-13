@@ -2,6 +2,7 @@ from datetime import datetime
 
 from jarvis.config.lessons_config import LessonsConfig
 from jarvis.contracts import Memory
+from jarvis.lessons.rule_attrs import RuleAttrs
 from jarvis.lessons.stage_change import StageChange
 
 DAY_S = 86_400.0
@@ -52,10 +53,10 @@ class PromotionPolicy:
         by_id = {observation.id: observation for observation in observations}
         changes = []
         for rule in rules:
-            attrs = rule.attrs
-            evidence = [by_id[i] for i in attrs["observation_ids"] if i in by_id]
+            attrs = RuleAttrs.of(rule)
+            evidence = [by_id[i] for i in attrs.observation_ids if i in by_id]
             evidence_ids = [observation.id for observation in evidence]
-            if attrs["stage"] == "candidate" and attrs["explicit"]:
+            if attrs.stage == "candidate" and attrs.explicit:
                 reason = self._promotion_reason(attrs, evidence, now)
                 if reason is not None:
                     changes.append(
@@ -68,7 +69,7 @@ class PromotionPolicy:
                             observation_ids=evidence_ids,
                         )
                     )
-            elif attrs["stage"] == "candidate":
+            elif attrs.stage == "candidate":
                 inferred = self._inferred_reason(attrs, evidence, now)
                 if inferred is not None:
                     reason, confidence = inferred
@@ -95,8 +96,8 @@ class PromotionPolicy:
                                 observation_ids=evidence_ids,
                             )
                         )
-            elif attrs["stage"] == "principle" and (
-                attrs["harmful"] >= attrs["helpful"] + HARMFUL_MARGIN
+            elif attrs.stage == "principle" and (
+                attrs.harmful >= attrs.helpful + HARMFUL_MARGIN
             ):
                 changes.append(
                     StageChange(
@@ -104,40 +105,41 @@ class PromotionPolicy:
                         op="demote",
                         stage="candidate",
                         confidence=rule.confidence,
-                        reason=f"harmful {attrs['harmful']} >= helpful {attrs['helpful']} + 3",
+                        reason=f"harmful {attrs.harmful} >= helpful {attrs.helpful} + 3",
                         observation_ids=evidence_ids,
                     )
                 )
         return changes
 
     def _promotion_reason(
-        self, attrs: dict, evidence: list[Memory], now: float
+        self, attrs: RuleAttrs, evidence: list[Memory], now: float
     ) -> str | None:
-        relations = [observation.attrs["relation"] for observation in evidence]
+        observed = [RuleAttrs.of(observation) for observation in evidence]
+        relations = [observation.relation for observation in observed]
         statements = sum(
-            observation.attrs["explicit"] and observation.attrs["relation"] in (None, "supports")
-            for observation in evidence
+            observation.explicit and observation.relation in (None, "supports")
+            for observation in observed
         )
         if statements >= 2:
             return "second explicit statement"
-        if "contradicts" in relations or now - attrs["first_seen_ts"] < self._promote_days * DAY_S:
+        if "contradicts" in relations or now - attrs.first_seen_ts < self._promote_days * DAY_S:
             return None
         if len(evidence) >= 2:
             return f"{self._promote_days} days without contradiction, with further support"
-        if attrs["times_applied"] >= 1:
+        if attrs.times_applied >= 1:
             return f"{self._promote_days} days without contradiction, applied without correction"
         return None
 
     def _inferred_reason(
-        self, attrs: dict, evidence: list[Memory], now: float
+        self, attrs: RuleAttrs, evidence: list[Memory], now: float
     ) -> tuple[str, float] | None:
-        if attrs.get("contradictions_open", 0) != 0:
+        if attrs.contradictions_open != 0:
             return None
         window_start = now - self._inferred_window * DAY_S
         supports = [
             observation
             for observation in evidence
-            if observation.attrs.get("relation") in (None, "supports")
+            if RuleAttrs.of(observation).relation in (None, "supports")
             and observation.created_ts >= window_start
         ]
         if len(supports) < self._min_support:
@@ -150,7 +152,7 @@ class PromotionPolicy:
             return None
         confidence = (
             INFERRED_PRINCIPLE_EXPLICIT_CONFIDENCE
-            if any(observation.attrs.get("explicit") for observation in supports)
+            if any(RuleAttrs.of(observation).explicit for observation in supports)
             else INFERRED_PRINCIPLE_CONFIDENCE
         )
         reason = (
@@ -159,8 +161,8 @@ class PromotionPolicy:
         )
         return reason, confidence
 
-    def _expiry_reason(self, attrs: dict, now: float) -> str | None:
-        last_support_ts = attrs.get("last_support_ts")
+    def _expiry_reason(self, attrs: RuleAttrs, now: float) -> str | None:
+        last_support_ts = attrs.last_support_ts
         if last_support_ts is None:
             return None
         silent_days = (now - last_support_ts) / DAY_S
@@ -171,7 +173,7 @@ class PromotionPolicy:
 
 def session_key(observation: Memory) -> str:
     """Returns the conversation an observation belongs to, or its local date when it has none."""
-    conversation_id = observation.attrs.get("conversation_id")
+    conversation_id = RuleAttrs.of(observation).conversation_id
     if conversation_id is not None:
         return conversation_id
     return datetime.fromtimestamp(observation.created_ts).date().isoformat()

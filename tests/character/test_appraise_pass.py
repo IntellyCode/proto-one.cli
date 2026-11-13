@@ -120,6 +120,41 @@ async def test_an_appraised_conversation_is_skipped(appraiser, store, gateway):
     assert len(gateway.opens) == 1
 
 
+async def test_the_appraisal_prompt_and_options_are_todays(
+    appraiser, store, gateway, config, prompts, core
+):
+    await seed_turns(store, PLAY_ALONG_TURNS)
+    await store.personality.append_signals(
+        [TurnSignal(turn_id="T-3", signal="praise", confidence=1.0, detector="text_cues",
+                    ts=1_021.0)]
+    )
+    await store.personality.upsert_traits([trait("TR-1", "taste_ideas", "I like one idea.", 1.0)])
+    gateway.script("personality", reply({"appraisals": []}))
+    await appraiser.run("C-1")
+    run = config.paths.data_dir / "run"
+    [opened] = gateway.opens
+    assert opened == {
+        "role": "personality",
+        "effort": "low",
+        "job_id": "C-1",
+        "system_prompt": run / "prompts" / "personality_appraise.md",
+        "cwd": run / "personality",
+        "max_budget_usd": 0.5,
+    }
+    assert opened["system_prompt"].read_text() == prompts.text("personality_appraise")
+    concerns = await ConcernList(core, store.personality, owner()).render()
+    assert gateway.sessions[0].prompts == [
+        f"[Context]: My concerns:\n{concerns}\n"
+        "[Context]: My trait [TR-1], taste_ideas (active, strength 0.50): I like one idea.\n"
+        "[Person: Denis]: [T-1] Tell me about Knightian uncertainty.\n"
+        "[Said aloud]: [T-2] It is the uncertainty you cannot put a number on, unlike a coin.\n"
+        "[Context]: Turn T-2: humour attempt understatement (unlabelled).\n"
+        "[Person: Denis]: [T-3] So it is the uncertainty you cannot put a number on, but for a "
+        "prior?\n"
+        "[Context]: Turn T-3: signals praise."
+    ]
+
+
 PLAY_ALONG_TURNS = [
     turn("T-1", "C-1", 1_000.0, "Tell me about Knightian uncertainty.", speaker="user"),
     turn("T-2", "C-1", 1_010.0,
@@ -130,65 +165,23 @@ PLAY_ALONG_TURNS = [
 ]
 
 
-async def seed_engaged_attempt(store):
+async def test_plays_along_ids_from_the_appraisal_land(appraiser, store, gateway):
     await seed_turns(store, PLAY_ALONG_TURNS)
     await store.personality.label_attempts("T-2", "neutral")
-    await store.personality.append_signals(
-        [TurnSignal(turn_id="T-3", signal="engaged_followup", confidence=0.72,
-                    detector="embedding", ts=1_021.0)]
-    )
-
-
-async def test_plays_along_labels_an_engaged_attempt_landed(
-    appraiser, store, gateway, config
-):
-    await seed_engaged_attempt(store)
-    gateway.script("verifier", reply({"plays_along": ["T-2"]}))
-    gateway.script("personality", reply({"appraisals": []}))
+    gateway.script("personality", reply({"appraisals": [], "plays_along": ["T-2", "T-9"]}))
     assert await appraiser.run("C-1") == []
     [attempt] = await store.personality.attempts(["T-2"])
     assert attempt.outcome == "landed"
-    labelled, appraised = gateway.opens
-    assert (labelled["role"], labelled["effort"]) == ("verifier", "low")
-    assert labelled["max_budget_usd"] == config.character.appraise_budget_usd
-    assert appraised["role"] == "personality"
-    prompt = gateway.sessions[0].prompts[0]
-    assert "[Said aloud]: [T-2] It is the uncertainty" in prompt
-    assert "[Person: Denis]: So it is the uncertainty" in prompt
+    assert await store.personality.attempts(["T-9"]) == []
 
 
-async def test_a_serious_answer_leaves_an_engaged_attempt_neutral(appraiser, store, gateway):
-    await seed_engaged_attempt(store)
-    gateway.script("verifier", reply({"plays_along": []}))
-    gateway.script("personality", reply({"appraisals": []}))
-    await appraiser.run("C-1")
-    [attempt] = await store.personality.attempts(["T-2"])
-    assert attempt.outcome == "neutral"
-
-
-async def test_an_attempt_without_an_engaged_followup_gets_no_label_query(
-    appraiser, store, gateway
-):
+async def test_one_query_per_appraisal(appraiser, store, gateway):
     await seed_turns(store, PLAY_ALONG_TURNS)
     gateway.script("personality", reply({"appraisals": []}))
     await appraiser.run("C-1")
-    [opened] = gateway.opens
-    assert opened["role"] == "personality"
+    assert [opened["role"] for opened in gateway.opens] == ["personality"]
     [attempt] = await store.personality.attempts(["T-2"])
     assert attempt.outcome is None
-
-
-async def test_a_spent_verifier_budget_leaves_an_engaged_attempt_neutral(
-    appraiser, store, gateway
-):
-    await seed_engaged_attempt(store)
-    gateway.denied = {"verifier"}
-    gateway.script("personality", reply({"appraisals": []}))
-    await appraiser.run("C-1")
-    [opened] = gateway.opens
-    assert opened["role"] == "personality"
-    [attempt] = await store.personality.attempts(["T-2"])
-    assert attempt.outcome == "neutral"
 
 
 async def test_off_record_turns_are_not_appraised(appraiser, store, gateway):
@@ -208,3 +201,31 @@ async def test_off_record_turns_are_not_appraised(appraiser, store, gateway):
     prompt = gateway.sessions[0].prompts[0]
     assert "safe code is 4417" not in prompt
     assert "[T-2] What is the weakest link?" in prompt
+
+
+async def test_a_named_attempt_with_a_label_keeps_it(appraiser, store, gateway):
+    await seed_turns(store, PLAY_ALONG_TURNS)
+    await store.personality.label_attempts("T-2", "missed")
+    gateway.script("personality", reply({"appraisals": [], "plays_along": ["T-2"]}))
+    await appraiser.run("C-1")
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome == "missed"
+
+
+async def test_a_named_attempt_without_a_later_user_turn_stays_unlabelled(
+    appraiser, store, gateway
+):
+    await seed_turns(store, PLAY_ALONG_TURNS[:2])
+    gateway.script("personality", reply({"appraisals": [], "plays_along": ["T-2"]}))
+    await appraiser.run("C-1")
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome is None
+
+
+async def test_an_unnamed_neutral_attempt_stays_neutral(appraiser, store, gateway):
+    await seed_turns(store, PLAY_ALONG_TURNS)
+    await store.personality.label_attempts("T-2", "neutral")
+    gateway.script("personality", reply({"appraisals": [], "plays_along": []}))
+    await appraiser.run("C-1")
+    [attempt] = await store.personality.attempts(["T-2"])
+    assert attempt.outcome == "neutral"

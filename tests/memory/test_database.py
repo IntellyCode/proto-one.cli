@@ -203,3 +203,14 @@ async def test_close_twice_stops_the_db_thread(tmp_path: Path):
     await database.close()
     await database.close()
     assert db_threads(database) == []
+
+
+async def test_in_transaction_holds_while_a_transaction_block_is_open(database: Database):
+    assert database.in_transaction is False
+    async with database.transaction():
+        assert database.in_transaction is True
+    assert database.in_transaction is False
+    with pytest.raises(RuntimeError):
+        async with database.transaction():
+            raise RuntimeError("roll back")
+    assert database.in_transaction is False

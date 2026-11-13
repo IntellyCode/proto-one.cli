@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -8,11 +9,13 @@ from loguru import logger
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.workers.worker_options import WorkerOptions
 from jarvis.workers.worker_session import WorkerSession
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Fail, RunTool
-from tests.workers.samples import answer_reply, echoed, reply
+from tests.workers.samples import ANSWER, answer_reply, echoed, reply
 
 OPTIONS = WorkerOptions(
     effort="low",
@@ -28,11 +31,12 @@ OPTIONS = WorkerOptions(
     deny=[],
     max_budget_usd=1.0,
     worker_mcp=create_sdk_mcp_server("jarvis"),
+    mcp_tools=["think"],
 )
 
 
-def noop(line: str) -> None:
-    """Does nothing with the step line."""
+def noop(kind: str, text: str, is_error: bool) -> None:
+    """Does nothing with the stream entry."""
 
 
 async def run_tool(data: dict) -> None:
@@ -73,10 +77,88 @@ async def test_each_tool_call_becomes_a_step():
             *answer_reply(),
         ],
     )
-    steps: list[str] = []
-    session = WorkerSession(gateway, OPTIONS, "s-1", steps.append)
+    entries: list[tuple[str, str, bool]] = []
+    session = WorkerSession(
+        gateway,
+        OPTIONS,
+        "s-1",
+        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+    )
     await session.run("Read the note.", [])
-    assert steps == ["Read /notes/a.md"]
+    assert [text for kind, text, _ in entries if kind == "call"] == ["Read /notes/a.md"]
+
+
+async def test_the_stream_reports_prompts_text_calls_and_results():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            PromptEcho(text="brief"),
+            ToolCall(name="Read", input={"file_path": "/n/a.md"}, id="t1"),
+            ToolOutcome(tool_use_id="t1", text="1\tline", is_error=False),
+            *answer_reply(),
+        ],
+    )
+    entries: list[tuple[str, str, bool]] = []
+    session = WorkerSession(
+        gateway,
+        OPTIONS,
+        "s-1",
+        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+    )
+    async with asyncio.timeout(1.0):
+        text, _, _ = await session.run("brief", [])
+    answer = json.dumps(ANSWER)
+    assert entries == [
+        ("prompt", "brief", False),
+        ("call", "Read /n/a.md", False),
+        ("result", "Read: 1\tline", False),
+        ("text", answer, False),
+    ]
+    assert text == answer
+
+
+async def test_a_failed_tool_result_is_marked_an_error():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            PromptEcho(text="brief"),
+            ToolCall(name="Bash", input={"command": "false"}, id="t2"),
+            ToolOutcome(tool_use_id="t2", text="boom", is_error=True),
+            *answer_reply(),
+        ],
+    )
+    entries: list[tuple[str, str, bool]] = []
+    session = WorkerSession(
+        gateway,
+        OPTIONS,
+        "s-1",
+        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+    )
+    await session.run("brief", [])
+    assert ("result", "Bash: boom", True) in entries
+
+
+async def test_a_result_without_its_call_names_the_tool_generically():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            PromptEcho(text="brief"),
+            ToolOutcome(tool_use_id="missing", text="loose", is_error=False),
+            *answer_reply(),
+        ],
+    )
+    entries: list[tuple[str, str, bool]] = []
+    session = WorkerSession(
+        gateway,
+        OPTIONS,
+        "s-1",
+        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+    )
+    await session.run("brief", [])
+    assert ("result", "tool: loose", False) in entries
 
 
 async def test_every_message_stamps_last_activity():

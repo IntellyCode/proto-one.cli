@@ -2,6 +2,7 @@ import math
 import re
 import time
 
+from jarvis.brain import context_assembler
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -11,6 +12,7 @@ from jarvis.contracts import (
     Injection,
     RecalledItem,
     SignalLine,
+    SignalTag,
     TaskRequest,
     Thought,
     TurnRecord,
@@ -627,6 +629,24 @@ async def test_an_untold_result_reaches_the_turn_whole(config, memory, tasks):
     assert f"still to tell Denis: {line}" in (await answer(context, near, set())).text
 
 
+async def test_an_untold_line_offered_twice_shows_once(config, memory, tasks):
+    injection = Injection(
+        kind="task", lines=["Tell Alex the Ellsberg page was revised."], source_ref="K-1"
+    )
+    first = SPEECH_PROPOSAL.model_copy(
+        update={"proposal_id": "Q-1", "injection": injection, "expires_ts": 0}
+    )
+    second = SPEECH_PROPOSAL.model_copy(
+        update={"proposal_id": "Q-2", "injection": injection, "expires_ts": 0}
+    )
+    await memory.proposals.record(first, "expired")
+    await memory.proposals.record(second, "expired")
+    context = assembler(config, memory, tasks, floor=0.0)
+    near = turn("T-2", "C-1", time.time(), "Was the Ellsberg page revised?", speaker="user")
+    text = (await answer(context, near, set())).text
+    assert text.count("still to tell") == 1
+
+
 async def test_session_prompt_names_the_owner_before_and_after_the_name_is_known(
     config, memory, tasks
 ):
@@ -681,7 +701,7 @@ async def test_the_turn_says_the_name_woke_jarvis_while_the_gate_reports_it(
     ]
 
 
-async def test_task_context_carries_contract_voice_principles_time_and_conversation(
+async def test_task_context_carries_the_enclave_core_index_principles_and_time(
     config, memory, tasks
 ):
     now = time.time()
@@ -689,10 +709,21 @@ async def test_task_context_carries_contract_voice_principles_time_and_conversat
     for i in range(8):
         await memory.turns.append(turn(f"T-{i}", "C-1", now - 800 + i, f"Turn number {i}."))
     [principle] = await memory.memories.apply(
-        [rule("Open the page before quoting it.", scope_tags=("wiki_fact",))], "lessons", "S-1"
+        [rule("Stop when the content is done.")], "lessons", "S-1"
+    )
+    [core_fact] = await memory.memories.apply(
+        [memory_op("fact", "Maya works on ambiguity.", subject="Maya's work")],
+        "sleep_agent",
+        "S-2",
+    )
+    await CorePass(memory.memories, config.memory).run()
+    [wiki_rule] = await memory.memories.apply(
+        [rule("Open the page before quoting it.", scope_tags=("wiki_fact",))], "lessons", "S-3"
     )
     [fact] = await memory.memories.apply(
-        [memory_op("fact", "The Ellsberg page lists two urns.")], "sleep_agent", "S-2"
+        [memory_op("fact", "The Ellsberg page lists two urns.", subject="Ellsberg")],
+        "sleep_agent",
+        "S-4",
     )
     await memory.personality.upsert_traits(
         [
@@ -712,24 +743,31 @@ async def test_task_context_carries_contract_voice_principles_time_and_conversat
         created_ts=now,
         started_by="quick",
     )
-    task = await assembler(config, memory, tasks).for_task(request)
+    context = assembler(config, memory, tasks)
+    task = await context.for_task(request)
     system = task.system_prompt_path.read_text()
+    core = context._personality.core
     assert task.system_prompt_path == config.paths.data_dir / "run" / "worker" / "K-7.md"
+    assert system.startswith(core.sections(CONSTITUTION) + "\n\n")
     order = [
         "Answer as JSON.",
-        "## Voice\nShort sentences",
-        "no praise of the question.\n- TR-w1: I like plain verbs.\n- TR-w2: I cut hedges.\n\n",
-        f"- {principle}:",
+        "## Where I live",
+        f"[Core]: {principle}: Stop when the content is done.\n"
+        f"[Core]: {core_fact} | fact | Maya works on ambiguity.",
+        "[Index]: Ellsberg | 1 fact",
+        f"- {wiki_rule}:",
         "## Time\nNow: ",
     ]
     positions = [system.index(part) for part in order]
     assert positions == sorted(positions)
-    assert "TR-w3" not in system and "TR-c" not in system
+    assert "TR-w1" not in system and "TR-c" not in system
+    assert f"[Memory]: {core_fact}" not in task.prompt
     assert task.prompt.startswith("[Intent]: How many urns does the Ellsberg page list?\n\n")
     assert "\n\n[Said aloud]: Turn number 2.\n[Said aloud]: Turn number 3." in task.prompt
     assert "Turn number 1." not in task.prompt
     assert f"[Context]: {RECALL_HEADER}\n[Memory]: {fact} | fact | " in task.prompt
-    assert task.injected_ids == [principle, "TR-w1", "TR-w2", fact]
+    assert task.injected_ids == [principle, core_fact, wiki_rule, fact]
+    assert task.present == {}
 
 
 async def test_the_task_prompt_puts_said_first_then_question_then_done_when(
@@ -815,7 +853,7 @@ async def test_places_lines_join_the_brief(config, memory, tasks):
 async def test_recall_deep_renders_items_and_reports_none(config, memory, tasks):
     context = assembler(config, memory, tasks)
     assert await context.recall_deep("Ellsberg", None, None) == (
-        "No saved memories or past turns match."
+        "The search of saved memories and past turns came back empty."
     )
     [fact] = await memory.memories.apply(
         [memory_op("fact", "Ellsberg used two urns.")], "sleep_agent", "S-1"
@@ -823,7 +861,7 @@ async def test_recall_deep_renders_items_and_reports_none(config, memory, tasks)
     block = await context.recall_deep("Ellsberg urns", "2026-01-01", None)
     assert block.startswith(f"[Memory]: {fact} | fact | 0 s ago | confidence 0.70 | ")
     assert await context.recall_deep("Ellsberg urns", None, "2026-01-01") == (
-        "No saved memories or past turns match."
+        "The search of saved memories and past turns came back empty."
     )
 
 
@@ -1207,3 +1245,167 @@ async def test_a_task_from_a_typed_turn_recalls_with_the_owner_known(config, mem
     )
     await context.for_task(request)
     assert recorder.presents == [{"owner": "known"}]
+
+
+async def test_reflection_blocks_carry_the_learned_principles_alone(config, memory, tasks):
+    [principle] = await memory.memories.apply(
+        [rule("Stop when the content is done.")], "lessons", "S-1"
+    )
+    await memory.memories.apply(
+        [memory_op("fact", "Maya works on ambiguity.", subject="Maya's work")],
+        "sleep_agent",
+        "S-2",
+    )
+    await CorePass(memory.memories, config.memory).run()
+    blocks = await assembler(config, memory, tasks).reflection_blocks()
+    assert blocks == [f"[Core]: {principle}: Stop when the content is done."]
+
+
+async def test_a_task_context_records_the_bands_of_its_turn(config, memory, tasks):
+    now = time.time()
+    await memory.conversations.open("C-1", now - 60)
+    await memory.turns.append(turn("T-1", "C-1", now - 30, "How many urns?", speaker="user"))
+    context = assembler(config, memory, tasks, present=lambda: {"G-1": "assumed"})
+    request = TaskRequest(
+        task_id="K-1",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        question="How many urns does the Ellsberg page list?",
+        kind="answer",
+        effort="low",
+        created_ts=now,
+        started_by="quick",
+    )
+    task = await context.for_task(request)
+    assert task.present == {"G-1": "assumed"}
+    await memory.turns.append(
+        turn("T-2", "C-1", now - 20, "And the page?", speaker="user", channel="text")
+    )
+    typed = request.model_copy(update={"task_id": "K-2", "origin_turn_id": "T-2"})
+    task = await context.for_task(typed)
+    assert task.present == {"owner": "known"}
+
+
+class DeepRecorder:
+    """Retriever stand-in recording each deep recall's bands and words."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, IdentityBand] | None, str]] = []
+
+    async def recall_deep(
+        self,
+        query: str,
+        since: float | None,
+        until: float | None,
+        k: int = 20,
+        *,
+        present: dict[str, IdentityBand] | None = None,
+        turn_text: str = "",
+    ) -> list[RecalledItem]:
+        """Records the call and returns no item."""
+        self.calls.append((query, present, turn_text))
+        return []
+
+
+async def test_recall_deep_hands_the_bands_and_the_words_to_the_retriever(
+    config, memory, tasks
+):
+    recorder = DeepRecorder()
+    context = assembler(config, memory, tasks, retriever=recorder)
+    assert await context.recall_deep("urns", None, None) == (
+        "The search of saved memories and past turns came back empty."
+    )
+    assert await context.recall_deep(
+        "urns", None, None, present={"owner": "known"}, turn_text="the urn page"
+    ) == "The search of saved memories and past turns came back empty."
+    assert recorder.calls == [
+        ("urns", None, ""),
+        ("urns", {"owner": "known"}, "the urn page"),
+    ]
+
+
+async def spoken(
+    memory: MemoryStore, conversation_id: str, now: float, *lines: tuple[str, str, str | None]
+) -> TurnRecord:
+    """Stores one assistant turn per `(turn id, text, bridge text)` and returns a user turn."""
+    await memory.conversations.open(conversation_id, now - 600)
+    for index, (turn_id, text, bridge_text) in enumerate(lines):
+        await memory.turns.append(
+            turn(
+                turn_id,
+                conversation_id,
+                now - 60 + index,
+                text,
+                speaker="assistant",
+                bridge_text=bridge_text,
+                was_interrupted=False,
+            )
+        )
+    current = turn(f"{conversation_id}-u", conversation_id, now - 5, "And then?", speaker="user")
+    await memory.turns.append(current)
+    return current
+
+
+async def test_said_aloud_lines_follow_each_earlier_assistant_turn_with_its_bridge_text(
+    config, memory, tasks
+):
+    now = time.time()
+    current = await spoken(
+        memory,
+        "C-1",
+        now,
+        ("T-a1", "The urn holds more.", "Right, two urns."),
+        ("T-a2", "The second urn is ambiguous.", None),
+    )
+    block = await answer(assembler(config, memory, tasks), current, set())
+    assert block.text.startswith(
+        f"{SAID}Right, two urns. The urn holds more.\n{SAID}The second urn is ambiguous.\n"
+    )
+    assert tags(block.text).count("Said aloud") == 2
+
+
+async def test_said_aloud_lines_of_another_conversation_start_fresh(config, memory, tasks):
+    now = time.time()
+    context = assembler(config, memory, tasks)
+    first = await spoken(memory, "C-1", now - 1_000, ("T-a1", "The urn holds more.", None))
+    assert (await answer(context, first, set())).text.startswith(f"{SAID}The urn holds more.\n")
+    second = await spoken(memory, "C-2", now, ("T-b1", "The train leaves at nine.", "Hm,"))
+    block = await answer(context, second, set())
+    assert block.text.startswith(f"{SAID}Hm, The train leaves at nine.\n")
+    assert "The urn holds more." not in block.text
+    assert tags(block.text).count("Said aloud") == 1
+
+
+async def test_each_said_aloud_line_is_built_once_per_conversation(
+    config, memory, tasks, monkeypatch
+):
+    built: list[str] = []
+    line = context_assembler._line
+
+    def counted(tag: SignalTag, text: str) -> SignalLine:
+        if tag == "Said aloud":
+            built.append(text)
+        return line(tag, text)
+
+    monkeypatch.setattr(context_assembler, "_line", counted)
+    now = time.time()
+    context = assembler(config, memory, tasks)
+    first = await spoken(
+        memory, "C-1", now - 100, ("T-a1", "One.", None), ("T-a2", "Two.", "Hm,")
+    )
+    await answer(context, first, set())
+    await memory.turns.append(
+        turn(
+            "T-a3",
+            "C-1",
+            now - 50,
+            "Three.",
+            speaker="assistant",
+            bridge_text=None,
+            was_interrupted=False,
+        )
+    )
+    later = turn("T-u2", "C-1", now - 2, "And then?", speaker="user")
+    block = await answer(context, later, set())
+    assert block.text.startswith(f"{SAID}One.\n{SAID}Hm, Two.\n{SAID}Three.\n")
+    assert built == ["One.", "Hm, Two.", "Three."]

@@ -119,7 +119,6 @@ class Rig:
         )
         self.controller = TurnController(
             turns,
-            DEFAULTS.words,
             DEFAULTS.audio.model_copy(update={"voice_barge_in": voice_barge_in}),
             DEFAULTS.heartbeat,
             self.bus,
@@ -775,9 +774,73 @@ async def test_a_backchannel_while_the_mind_thinks_leaves_the_reply_running(make
     assert rig.controller.state == "answer_speaking"
     assert rig.responder.interrupts == 0
     assert rig.speech_in.abandons == 1
+    assert [i.kind for i in rig.responder.steered_with] == ["owner_words"]
     await rig.time.advance(6.0)
     assert rig.speech_out.said == [("answer", REPLY)]
     assert not rig.turns.records[-1].was_interrupted
+
+
+def stop_speech(rig: Rig) -> float:
+    """Publishes a speech stop now and returns its time."""
+    now = rig.time.now()
+    rig.publish(SpeechStopped(ts=now, utterance_id="U-2", offset_ts=now))
+    return now
+
+
+def user_texts(rig: Rig) -> list[str]:
+    return [record.text for record in rig.turns.records if record.speaker == "user"]
+
+
+async def test_mhm_while_the_mind_generates_steers_the_reply_as_the_owner_line(make):
+    rig = await thinking_rig(make)
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = ["And the plan stays as it was."]
+    rig.start_speech()
+    rig.partial("mhm", rig.time.now() + 0.2)
+    await rig.time.advance(0.2)
+    stop_speech(rig)
+    await rig.time.advance(0.7)
+    (injection,) = rig.responder.steered_with
+    assert injection.kind == "owner_words"
+    (line,) = injection.lines
+    assert line.startswith("[Person: ") and "mhm" in line
+    assert rig.controller.state == "answer_speaking"
+    assert rig.responder.interrupts == 0
+    assert rig.speech_in.abandons == 1
+    user = rig.turns.records[-1]
+    assert (user.speaker, user.channel, user.text) == ("user", "voice", "mhm")
+    assert (user.turn_id, user.person_id) == (injection.source_ref, "owner")
+    await rig.time.advance(6.0)
+    assert rig.speech_out.said[-1] == ("answer", "And the plan stays as it was.")
+    assert user_texts(rig) == [QUESTION, "mhm"]
+    assert rig.of(ThoughtResolved) == []
+
+
+async def test_a_wordless_short_sound_steers_nothing_and_writes_no_turn(make):
+    rig = await thinking_rig(make)
+    rig.start_speech()
+    await rig.time.advance(0.2)
+    stop_speech(rig)
+    await rig.time.advance(0.7)
+    assert rig.responder.steered_with == []
+    assert rig.speech_in.abandons == 1
+    assert user_texts(rig) == [QUESTION]
+
+
+async def test_a_short_word_while_nothing_generates_barges_in_and_opens_its_pause(make):
+    rig = await thinking_rig(make)
+    onset = rig.time.now()
+    rig.start_speech()
+    rig.partial("wait", onset + 0.2)
+    await rig.time.advance(0.3)
+    rig.responder.generating = False
+    stop_speech(rig)
+    await rig.time.advance(0.7)
+    assert rig.responder.steered_with == []
+    assert rig.responder.interrupts == 1
+    assert rig.speech_in.abandons == 0
+    assert rig.controller._utterance._start_ts == onset
+    assert rig.controller.state in ("user_paused", "user_thinking")
 
 
 async def test_a_wordless_short_sound_while_the_mind_thinks_is_a_backchannel(make):
@@ -791,16 +854,23 @@ async def test_a_wordless_short_sound_while_the_mind_thinks_is_a_backchannel(mak
     assert rig.responder.interrupts == 0
 
 
-async def test_a_word_outside_the_backchannels_barges_in_from_the_onset(make):
+async def test_a_short_word_while_the_mind_thinks_waits_for_its_verdict_and_steers(make):
     rig = await thinking_rig(make)
     onset = rig.time.now()
     rig.start_speech()
     rig.partial("wait", onset + 0.2)
     await rig.time.advance(0.15)
-    assert rig.controller.state == "user_speaking"
-    assert rig.responder.interrupts == 1
+    assert rig.controller.state == "answer_speaking"
+    assert rig.responder.interrupts == 0
     assert rig.speech_in.abandons == 0
-    assert rig.controller._utterance._start_ts == onset
+    await rig.time.advance(0.15)
+    stop_speech(rig)
+    await rig.time.advance(0.7)
+    (injection,) = rig.responder.steered_with
+    assert injection.kind == "owner_words" and "wait" in injection.lines[0]
+    assert rig.controller.state == "answer_speaking"
+    assert rig.responder.interrupts == 0
+    assert rig.speech_in.abandons == 1
 
 
 async def test_speech_running_past_backchannel_ms_barges_in(make):
@@ -814,22 +884,25 @@ async def test_speech_running_past_backchannel_ms_barges_in(make):
     assert rig.responder.interrupts == 1
 
 
-async def test_speech_stopped_before_its_verdict_opens_its_pause_after_the_barge_in(make):
+async def test_stop_while_the_mind_generates_steers_the_reply_without_a_barge_in(make):
     rig = await thinking_rig(make)
+    rig.responder.wait_for_steer = True
+    rig.responder.steered = []
     rig.start_speech()
     await rig.time.advance(0.3)
-    stop = rig.time.now()
-    rig.publish(SpeechStopped(ts=stop, utterance_id="U-2", offset_ts=stop))
+    stop = stop_speech(rig)
     await rig.time.advance(0.1)
     assert rig.controller.state == "answer_speaking"
     rig.partial("stop", stop)
-    await rig.time.advance(0.1)
-    assert rig.responder.interrupts == 1
-    await rig.time.advance(0.2)
-    assert rig.controller.state in ("user_paused", "user_thinking")
+    await rig.time.advance(0.5)
+    (injection,) = rig.responder.steered_with
+    assert injection.kind == "owner_words" and "stop" in injection.lines[0]
+    assert rig.responder.interrupts == 0
+    assert rig.speech_in.abandons == 1
+    assert user_texts(rig) == [QUESTION, "stop"]
 
 
-async def test_the_guard_and_duplex_read_the_raw_words_of_a_partial(make):
+async def test_the_duplex_reads_the_raw_words_and_the_guard_the_corrected_text(make):
     rig = await thinking_rig(make)
     rig.start_speech()
     await settle()
@@ -847,7 +920,7 @@ async def test_the_guard_and_duplex_read_the_raw_words_of_a_partial(make):
     )
     await settle()
     assert rig.controller._duplex._partial_words == raw.split()
-    assert rig.controller._guard._heard == raw.lower().split()
+    assert rig.controller._guard.heard == corrected
 
 
 async def test_a_commit_hands_the_corrected_text_to_the_mind(make):
@@ -1187,3 +1260,81 @@ async def test_a_failed_worker_of_now_is_proposed(make):
     (injected,) = rig.responder.injected
     assert injected.lines == ['[Task]: failed "Find the plan": timeout']
     assert rig.speech_out.said == [("answer", "The research failed.")]
+
+
+async def test_an_owner_round_result_stays_with_the_owner(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(worker_event(rig.time.now()).model_copy(update={"by_owner": True}))
+    await rig.time.advance(3.0)
+    assert rig.of(ProposalResolved) == []
+    assert rig.responder.injected == []
+    assert rig.speech_out.said == []
+
+
+async def test_an_owner_round_question_stays_in_the_worker_view(make):
+    rig = await make()
+    rig.responder.inject_reply = "It is in the notes."
+    await rig.time.advance(1.0)
+    notice = WorkerNotice(
+        ts=rig.time.now(),
+        task_id="K-1",
+        core="Core 1",
+        kind="question",
+        text="Which file?",
+        question_id="Q-8",
+    )
+    rig.publish(notice.model_copy(update={"by_owner": True}))
+    await rig.time.advance(3.0)
+    assert rig.of(ProposalResolved) == []
+    assert rig.responder.injected == []
+    rig.publish(notice.model_copy(update={"by_owner": False}))
+    await rig.time.advance(1.0)
+    (injected,) = rig.responder.injected
+    assert (injected.kind, injected.source_ref) == ("question", "K-1")
+
+
+async def owner_words_waiting_for_the_steer(make) -> Rig:
+    """Returns a thinking rig whose owner's "wait" waits on the responder's steer gate."""
+    rig = await thinking_rig(make)
+    rig.responder.wait_for_steer = True
+    rig.responder.steer_gate = asyncio.Event()
+    rig.start_speech()
+    await rig.time.advance(0.3)
+    stop = stop_speech(rig)
+    rig.partial("wait", stop)
+    await rig.time.advance(0.6)
+    assert len(rig.responder.steered_with) == 1
+    assert not rig.responder.steer_gate.is_set()
+    return rig
+
+
+async def test_a_key_barge_in_proceeds_while_the_owner_words_wait_for_the_steer(make):
+    rig = await owner_words_waiting_for_the_steer(make)
+    await asyncio.wait_for(rig.controller.barge_in("key"), 1.0)
+    assert rig.responder.interrupts == 1
+
+
+async def test_a_stop_request_proceeds_while_the_owner_words_wait_for_the_steer(make):
+    rig = await owner_words_waiting_for_the_steer(make)
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await settle()
+    assert rig.responder.interrupts == 1
+
+
+async def test_ticks_run_while_the_owner_words_wait_for_the_steer(make):
+    rig = await owner_words_waiting_for_the_steer(make)
+    rig.start_speech()
+    await rig.time.advance(0.3)
+    stop = stop_speech(rig)
+    rig.partial("stop", stop)
+    await rig.time.advance(0.6)
+    assert len(rig.responder.steered_with) == 2
+
+
+async def test_the_owner_words_land_once_the_steer_is_taken(make):
+    rig = await owner_words_waiting_for_the_steer(make)
+    rig.responder.steer_gate.set()
+    await settle()
+    assert rig.speech_in.abandons == 1
+    assert user_texts(rig)[-1] == "wait"

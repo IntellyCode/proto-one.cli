@@ -2,7 +2,7 @@ from jarvis.contracts import GistDraft, Memory, SignalLine, WikiPage
 from jarvis.contracts.literals import Effort, Role
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 
 
@@ -142,16 +142,15 @@ class GistWriter:
         self, role: Role, effort: Effort, prompt: str, message: str, job_id: str
     ) -> GistDraft:
         system_prompt = self._prompts.file(prompt)
-        text, _ = await self._gateway.ask_once(
+        draft, _ = await OneShot(
+            self._gateway,
             role,
-            message,
-            system_prompt,
+            lambda: system_prompt,
             system_prompt.parents[1] / role,
             self._max_budget_usd,
-            effort=effort,
-            job_id=job_id,
-        )
-        return JsonReply.parse(text, GistDraft)
+            effort,
+        ).ask(message, GistDraft, job_id)
+        return draft
 
 
 def _render(lines: list[SignalLine], page: WikiPage) -> str:

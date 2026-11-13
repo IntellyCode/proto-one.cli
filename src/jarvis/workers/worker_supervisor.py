@@ -40,7 +40,7 @@ class WorkerSupervisor:
 
     def _watch(self, now: float):
         for task_id, session in self._worker.sessions().items():
-            if not session.busy or session.questions > 0 or session.stepped_in:
+            if not session.busy or session.questions > 0:
                 continue
             quiet = now - session.last_activity
             if quiet < self._quiet_s or self._noticed.get(task_id) == session.last_activity:

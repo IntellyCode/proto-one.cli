@@ -1,8 +1,13 @@
+import asyncio
 import sqlite3
 import time
+from pathlib import Path
 
 import pytest
 
+from jarvis.bus import EventBus
+from jarvis.config import JarvisConfig
+from jarvis.memory import MemoryStore
 from jarvis.memory.database import Database
 from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.lost_write_error import LostWriteError
@@ -16,6 +21,18 @@ from tests.memory.samples import add, corrupt, count, turn
 @pytest.fixture
 def log(database: Database, embedder: FakeEmbedder, conversations) -> TurnLog:
     return TurnLog(database, embedder)
+
+
+@pytest.fixture
+async def store(config: JarvisConfig, tmp_path: Path):
+    config = config.model_copy(
+        update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
+    )
+    store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())
+    await store.open()
+    await store.conversations.open("C-1", 1_000.0)
+    yield store
+    await store.close()
 
 
 async def test_append_round_trips_and_indexes(log: TurnLog, database: Database):
@@ -304,3 +321,115 @@ async def test_set_off_record_marks_the_turn_once(log: TurnLog):
     assert await log.set_off_record("T-1") is True
     assert await log.set_off_record("T-1") is False
     assert (await log.get("T-1")).off_record is True
+
+
+async def test_conversation_returns_the_turns_in_start_order_after_appends(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one"))
+    await log.append(turn("T-2", "C-1", 1_002.0, "two"))
+    await log.append(turn("T-3", "C-1", 1_001.0, "three"))
+    assert [t.turn_id for t in await log.conversation("C-1")] == ["T-1", "T-3", "T-2"]
+    await log.append(turn("T-4", "C-1", 1_001.0, "four"))
+    assert [t.turn_id for t in await log.conversation("C-1")] == ["T-1", "T-3", "T-4", "T-2"]
+
+
+async def test_correct_persons_shows_in_the_next_read(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-A"))
+    assert [t.person_id for t in await log.conversation("C-1")] == ["PN-A"]
+    await log.correct_persons({"T-1": "PN-L"})
+    assert [t.person_id for t in await log.conversation("C-1")] == ["PN-L"]
+
+
+async def test_reassign_shows_in_the_next_read(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-OLD"))
+    assert [t.person_id for t in await log.conversation("C-1")] == ["PN-OLD"]
+    await log.reassign("PN-OLD", "PN-NEW")
+    assert [t.person_id for t in await log.conversation("C-1")] == ["PN-NEW"]
+
+
+async def test_set_off_record_shows_in_the_next_read(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "between us"))
+    assert [t.off_record for t in await log.conversation("C-1")] == [False]
+    await log.set_off_record("T-1")
+    assert [t.off_record for t in await log.conversation("C-1")] == [True]
+
+
+async def test_a_rolled_back_pass_leaves_the_persons_unchanged(store: MemoryStore):
+    await store.turns.append(
+        turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-A")
+    )
+    assert [t.person_id for t in await store.turns.conversation("C-1")] == ["PN-A"]
+    with pytest.raises(RuntimeError):
+        async with store.pass_scope("C-1", None) as scope:
+            await scope.correct_speakers({"T-1": "PN-L"})
+            assert [t.person_id for t in await store.turns.conversation("C-1")] == ["PN-L"]
+            raise RuntimeError("pass failed")
+    assert [t.person_id for t in await store.turns.conversation("C-1")] == ["PN-A"]
+
+
+def counted(database: Database, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls = [0]
+    run = database.run
+
+    async def counting(fn):
+        calls[0] += 1
+        return await run(fn)
+
+    monkeypatch.setattr(database, "run", counting)
+    return calls
+
+
+async def test_a_second_read_queries_the_database_once(
+    log: TurnLog, database: Database, monkeypatch: pytest.MonkeyPatch
+):
+    await log.append(turn("T-1", "C-1", 1_000.0, "one"))
+    calls = counted(database, monkeypatch)
+    first = await log.conversation("C-1")
+    second = await log.conversation("C-1")
+    assert (first, second, calls[0]) == (second, first, 1)
+    second.clear()
+    assert [t.turn_id for t in await log.conversation("C-1")] == ["T-1"]
+
+
+async def test_a_read_inside_a_pass_goes_to_the_database(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+):
+    await store.turns.append(turn("T-1", "C-1", 1_000.0, "one"))
+    await store.turns.conversation("C-1")
+    calls = counted(store.database, monkeypatch)
+    async with store.pass_scope("C-1", None):
+        await store.turns.conversation("C-1")
+        await store.turns.conversation("C-1")
+        assert calls[0] == 2
+
+
+async def test_a_cached_read_equals_a_fresh_read_on_every_field(
+    log: TurnLog, database: Database, embedder: FakeEmbedder
+):
+    await LexiconStore(database).upsert_term(LEXICON_TERM)
+    cid = TURN_RECORD_V2.conversation_id
+    await log.append(turn("T-0", cid, TURN_RECORD_V2.t_start - 10.0, "first", speaker="user"))
+    await log.conversation(cid)
+    await log.append(
+        TURN_RECORD_V2.model_copy(
+            update={
+                "interrupted_clause_index": 1,
+                "interrupted_clause_text": "cut",
+                "humour_clause_indices": [0],
+                "corrections": [
+                    correction.model_copy(update={"start": 1, "end": 4})
+                    for correction in TURN_RECORD_V2.corrections
+                ],
+            }
+        )
+    )
+    assert await log.conversation(cid) == await TurnLog(database, embedder).conversation(cid)
+
+
+async def test_a_rolled_back_append_leaves_the_cache(store: MemoryStore):
+    await store.turns.append(turn("T-1", "C-1", 1_000.0, "one"))
+    await store.turns.conversation("C-1")
+    with pytest.raises(RuntimeError):
+        async with store.pass_scope("C-1", None):
+            await store.turns.append(turn("T-2", "C-1", 1_001.0, "two"))
+            raise RuntimeError("pass failed")
+    assert [t.turn_id for t in await store.turns.conversation("C-1")] == ["T-1"]

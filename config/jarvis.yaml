@@ -7,11 +7,6 @@ paths:
   wiki_sections: [AmbiguityWiki, PoliticalRiskWiki]
   folder_description: two research wikis on economic ambiguity and political risk
 
-words:
-  filler: [um, uh, uhh, uhm, umm, er, erm, hm, hmm, mm, ah, eh]
-  acknowledgment: [mm, mhm, mmhm, hm, hmm, uh, huh, ah, aha, oh, yeah, "yes", yep, right, ok,
-                   okay, sure, alright, i, see, got, it, go, "on", cool, nice]
-
 claude:
   config_dir: null
   permissions: safe
@@ -199,9 +194,11 @@ workers:
   # Folders whose project settings and CLAUDE.md files load; the repository is always trusted.
   trusted_folders: []
   # Seconds a worker session stays open after its last activity.
-  idle_close_s: 600
+  idle_close_s: 300
   # Seconds of silence after which a running worker is reported quiet.
   quiet_s: 300
+  # Entries of each worker's stream that the worker view keeps; display state only.
+  view_entries: 500
 
 memory:
   embed_model: nomic-ai/nomic-embed-text-v1.5

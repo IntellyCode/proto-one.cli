@@ -36,6 +36,24 @@ async def test_the_portrait_asks_one_sonnet_query_and_closes_it(store, gateway, 
     assert await store.kv.get("character.portrait_month") == month
 
 
+async def test_portrait_pass_asks_with_todays_options(store, gateway, prompts, config):
+    now, month = first_sunday(config)
+    gateway.script("personality", reply({"sentences": SENTENCES}))
+    await PortraitPass(store, gateway, prompts, owner(), config, lambda: now).run()
+    run = config.paths.data_dir / "run"
+    assert gateway.opens[0] == {
+        "role": "personality",
+        "effort": "medium",
+        "job_id": "portrait-2026-11",
+        "system_prompt": run / "prompts" / "personality_portrait.md",
+        "cwd": run / "personality",
+        "max_budget_usd": 1.0,
+    }
+    assert gateway.sessions[0].prompts == [
+        "[Context]: This month's trait revisions and declines, then my most salient appraisals."
+    ]
+
+
 async def test_a_five_sentence_draft_reaches_the_injection_whole(store, gateway, prompts, config):
     now, _ = first_sunday(config)
     sentences = ["One.", "Two.", "Three.", "Four.", "Five."]

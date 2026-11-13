@@ -15,6 +15,7 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     TextBlock,
+    ToolResultBlock,
     ToolUseBlock,
     UserMessage,
 )
@@ -33,6 +34,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
@@ -63,7 +65,8 @@ def connection_trouble(error: BaseException) -> bool:
 class SdkSession:
     """One connected `ClaudeSDKClient`, translated into `SdkMessage`s and metered.
 
-    A single message reader serves both `ask()` and `interrupt()`, guarded by a lock. The reader
+    Each tool result arrives as a `ToolOutcome`. A single message reader serves both `ask()` and
+    `interrupt()`, guarded by a lock. The reader
     keeps its pending read of the client's message stream as session state and awaits it through
     `asyncio.shield`, so a cancelled `ask()` or `interrupt()` leaves the read running and the next
     reader takes its message. An `ask()` that starts while an earlier query is still in flight
@@ -264,7 +267,7 @@ class SdkSession:
             case AssistantMessage(content=blocks):
                 for block in blocks:
                     if isinstance(block, ToolUseBlock):
-                        yield ToolCall(name=block.name, input=block.input)
+                        yield ToolCall(name=block.name, input=block.input, id=block.id)
                     elif isinstance(block, TextBlock) and not partial:
                         yield AssistantText(text=block.text)
             case RateLimitEvent(rate_limit_info=info) if info.status == "rejected":
@@ -274,6 +277,14 @@ class SdkSession:
                 )
             case UserMessage(content=str() as text):
                 yield PromptEcho(text=text)
+            case UserMessage(content=list() as blocks):
+                for block in blocks:
+                    if isinstance(block, ToolResultBlock):
+                        yield ToolOutcome(
+                            tool_use_id=block.tool_use_id,
+                            text=_result_text(block.content),
+                            is_error=bool(block.is_error),
+                        )
             case ResultMessage():
                 yield RunResult(
                     session_id=message.session_id,
@@ -354,6 +365,17 @@ def _limit_payload(data: dict[str, Any] | None) -> str | None:
         if any(prose in folded for prose in LIMIT_PROSE):
             return " ".join(text.split())
     return None
+
+
+def _result_text(content: str | list[dict[str, Any]] | None) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    return "\n".join(
+        part["text"] if part.get("type") == "text" else f"[{part.get('type', 'part')}]"
+        for part in content
+    )
 
 
 def _context_tokens(usage: dict[str, Any] | None) -> int | None:

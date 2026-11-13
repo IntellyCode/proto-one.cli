@@ -7,7 +7,6 @@ import pytest
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.lexicon_config import LexiconConfig
-from jarvis.config.words_config import WordsConfig
 from jarvis.lexicon.ordinary_words import VOCABULARY, OrdinaryWords
 from jarvis.memory import MemoryStore
 from jarvis.personality.prompt_library import PromptLibrary
@@ -56,11 +55,6 @@ def config(
 @pytest.fixture
 def lexicon_config(config: JarvisConfig) -> LexiconConfig:
     return config.lexicon
-
-
-@pytest.fixture
-def words(config: JarvisConfig) -> WordsConfig:
-    return config.words
 
 
 @pytest.fixture(scope="session")

@@ -162,3 +162,35 @@ async def test_off_record_turns_reach_no_observation(gateway, store, config):
     [prompt] = gateway.sessions[0].prompts
     assert "safe code is 4417" not in prompt
     assert "[Person: Denis]: [T-2] Keep it short." in prompt
+
+
+async def test_capture_pass_asks_with_todays_options(gateway, store, config, tmp_path):
+    [rule_id] = await store.memories.apply(
+        [rule_op("End the answer when its content is done.")], "lessons", "S-0"
+    )
+    await seed(
+        store,
+        [
+            turn("T-1", "C-1", 1_000.0, "Two urns.", speaker="assistant", injected_ids=[rule_id]),
+            turn("T-2", "C-1", 1_010.0, "Keep it short.", speaker="user"),
+        ],
+    )
+    gateway.script("lessons", reply(capture()))
+    await CapturePass(gateway, store, owner(), config).run("C-1", [])
+    assert gateway.opens[0] == {
+        "role": "lessons",
+        "effort": "low",
+        "job_id": "C-1",
+        "system_prompt": tmp_path / "run" / "prompts" / "lessons_capture.md",
+        "cwd": tmp_path / "run" / "lessons",
+        "max_budget_usd": 0.5,
+    }
+    assert gateway.sessions[0].prompts == [
+        f"Active rules:\n[{rule_id}] candidate preference, about style, scope voice: "
+        "End the answer when its content is done.\n\n"
+        "Thoughts System 2 passed:\nnone\n\n"
+        "Notes Denis asked Jarvis to keep:\nnone\n\n"
+        "Transcript:\n[Said aloud]: [T-1] Two urns.\n"
+        f"    rules in context: {rule_id}\n"
+        "[Person: Denis]: [T-2] Keep it short."
+    ]

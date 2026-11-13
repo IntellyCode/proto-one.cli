@@ -102,3 +102,20 @@ async def test_a_waiting_question_marks_the_session_busy():
     assert session.busy
     await questions.answer("K-1", "The 2019 edition.")
     assert not session.busy
+
+
+async def test_a_question_carries_the_owner_mark():
+    bus = EventBus(asyncio.get_running_loop())
+    notices = aiter(bus.subscribe(WorkerNotice))
+    questions = WorkerQuestions(
+        lambda task_id: FakeSession(),
+        bus,
+        None,
+        owner=lambda task_id: task_id == "K-1",
+    )
+    await questions.ask("K-1", "Core 1", "Which year?")
+    first = await asyncio.wait_for(anext(notices), 1.0)
+    assert first.by_owner is True
+    await questions.ask("K-2", "Core 2", "Which year?")
+    second = await asyncio.wait_for(anext(notices), 1.0)
+    assert second.by_owner is False

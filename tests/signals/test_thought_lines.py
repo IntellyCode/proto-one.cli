@@ -1,6 +1,11 @@
 from jarvis.contracts import Thought
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.signals.thought_lines import background_thought, second_thought, speech_cut
+from jarvis.signals.thought_lines import (
+    background_thought,
+    owner_words,
+    second_thought,
+    speech_cut,
+)
 
 
 def _thought(level: str, text: str, grounds: str | None = None) -> Thought:
@@ -31,6 +36,10 @@ def test_two_background_thoughts_join_oldest_first_into_one_line():
     assert SignalRenderer().render([background_thought(thoughts)]) == (
         "[Background thought]: Maya sounded tired. She mentioned a deadline."
     )
+
+
+def test_the_owner_words_render_as_the_owner_person_line():
+    assert SignalRenderer().render([owner_words("Maya", "hold on")]) == "[Person: Maya]: hold on"
 
 
 def test_speech_cut_names_the_sentence_and_the_heard_words():

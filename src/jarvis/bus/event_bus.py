@@ -10,7 +10,8 @@ class EventBus:
     """In-process typed event bus on one asyncio loop.
 
     Each subscription receives, in publish order, every event that is an instance of one of its
-    subscribed types.
+    subscribed types. A full subscription drops its oldest lossy event (telemetry) and holds every
+    control event.
     """
 
     def __init__(self, loop: asyncio.AbstractEventLoop, queue_size: int = 256) -> None:

@@ -28,6 +28,8 @@ def sources(trouble: list[bool]) -> UiSources:
         connection_trouble=lambda: trouble[0],
         playing=lambda: False,
         systems=lambda: {},
+        feed=lambda task_id: [],
+        feed_size=500,
     )
 
 

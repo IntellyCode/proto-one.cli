@@ -1,3 +1,4 @@
+import bisect
 import json
 import sqlite3
 
@@ -61,21 +62,35 @@ class TurnLog:
     `on_record`, `since` and `answered_since` return kept turns only: spoken on the record and
     outside the source turns of forgotten memories. `withheld` names the stored turns among a
     list that memory leaves out. `set_off_record` marks a turn spoken off the record.
+
+    The latest conversation read or written is served from memory while no pass transaction is
+    open; `on_record` reads the database.
     """
 
     def __init__(self, database: Database, embedder: Embedder) -> None:
         self._database = database
         self._embedder = embedder
+        self._cached: tuple[str, list[TurnRecord]] | None = None
 
     async def append(self, record: TurnRecord) -> None:
         """Stores `record` with its indexes, corrections and humour attempts in one transaction.
+
+        The conversation held in memory gains the turn as its row reads back.
 
         Raises:
             LostWriteError: The stored turn, its embedding, a correction or a humour attempt
                 differs from its row on read-back.
         """
         vector = (await self._embedder.documents([record.text]))[0]
-        await self._database.run(lambda connection: _insert(connection, record, vector))
+        stored = await self._database.run(lambda connection: _insert(connection, record, vector))
+        if self._cached is not None and self._cached[0] == record.conversation_id:
+            turns = self._cached[1]
+            at = bisect.bisect_right(turns, record.t_start, key=lambda turn: turn.t_start)
+            turns.insert(at, stored)
+
+    def forget_cached(self) -> None:
+        """Drops the conversation held in memory; the next read selects it from the database."""
+        self._cached = None
 
     async def get(self, turn_id: str) -> TurnRecord | None:
         """Returns the turn with `turn_id`, or None when it is absent."""
@@ -84,10 +99,19 @@ class TurnLog:
 
     async def conversation(self, conversation_id: str) -> list[TurnRecord]:
         """Returns the turns of one conversation in start order."""
-        return await self._select(
+        if (
+            self._cached is not None
+            and self._cached[0] == conversation_id
+            and not self._database.in_transaction
+        ):
+            return list(self._cached[1])
+        turns = await self._select(
             "conversation_id = :conversation_id ORDER BY t_start",
             {"conversation_id": conversation_id},
         )
+        if not self._database.in_transaction:
+            self._cached = (conversation_id, list(turns))
+        return turns
 
     async def on_record(self, conversation_id: str) -> list[TurnRecord]:
         """Returns the conversation's kept turns in time order.
@@ -132,7 +156,9 @@ class TurnLog:
 
     async def reassign(self, old_id: str, new_id: str) -> int:
         """Moves every turn of `old_id` to `new_id` and returns the number of turns moved."""
-        return await self._database.run(lambda connection: _reassign(connection, old_id, new_id))
+        moved = await self._database.run(lambda connection: _reassign(connection, old_id, new_id))
+        self.forget_cached()
+        return moved
 
     async def correct_persons(self, persons: dict[str, str]) -> int:
         """Sets the person of each user turn in `persons` (turn id to person id).
@@ -143,7 +169,11 @@ class TurnLog:
         Raises:
             LostWriteError: A changed turn holds another person on read-back.
         """
-        return await self._database.run(lambda connection: _correct_persons(connection, persons))
+        changed = await self._database.run(
+            lambda connection: _correct_persons(connection, persons)
+        )
+        self.forget_cached()
+        return changed
 
     async def answered_since(self, ts: float) -> list[TurnRecord]:
         """Returns the kept assistant turns created after `ts`.
@@ -174,19 +204,21 @@ class TurnLog:
 
     async def set_off_record(self, turn_id: str) -> bool:
         """Marks the turn as spoken off the record; returns whether a row changed."""
-        return await self._database.run(
+        changed = await self._database.run(
             lambda connection: connection.execute(
                 "UPDATE turns SET off_record = 1 WHERE turn_id = :turn_id AND off_record = 0",
                 {"turn_id": turn_id},
             ).rowcount
             > 0
         )
+        self.forget_cached()
+        return changed
 
     async def _select(self, where: str, parameters: dict) -> list[TurnRecord]:
         return await self._database.run(lambda connection: _turns(connection, where, parameters))
 
 
-def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarray) -> None:
+def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarray) -> TurnRecord:
     turn = {
         **record.model_dump(include=set(TURN_COLUMNS)),
         "injected_ids": json.dumps(record.injected_ids),
@@ -229,6 +261,7 @@ def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarr
         "INSERT INTO humour_attempts (turn_id, type, ts) VALUES (:turn_id, :type, :ts)", attempts
     )
     verify(connection, "humour_attempts", ("turn_id", "type"), attempts)
+    return _turns(connection, "turn_id = :turn_id", {"turn_id": record.turn_id})[0]
 
 
 def _reassign(connection: sqlite3.Connection, old_id: str, new_id: str) -> int:

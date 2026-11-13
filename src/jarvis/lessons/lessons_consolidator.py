@@ -15,6 +15,7 @@ from jarvis.lessons.capture_pass import CapturePass
 from jarvis.lessons.nightly_pass import LessonsNightlyPass
 from jarvis.lessons.observation_draft import ObservationDraft
 from jarvis.lessons.promotion_policy import PromotionPolicy
+from jarvis.lessons.rule_attrs import RuleAttrs
 from jarvis.lessons.rule_writer import RuleWriter, principle_id
 from jarvis.lessons.weekly_pass import LessonsWeeklyPass
 from jarvis.memory import MemoryStore
@@ -117,14 +118,14 @@ class LessonsConsolidator:
         rules = {
             memory.id: memory
             for memory in await memories.by_kind(KINDS)
-            if memory.attrs["stage"] != "observation"
+            if RuleAttrs.of(memory).stage != "observation"
         }
         thoughts = {
             thought.thought_id: thought
             for thought in await self._store.thoughts.for_conversation(conversation_id)
         }
         drafts = [
-            _scoped(draft)
+            _reflection_scoped(draft)
             for draft in _from_notes(result.observations, notes)
             if speakers.get(draft.turn_id) == "user"
         ]
@@ -135,7 +136,7 @@ class LessonsConsolidator:
                 conversation_id,
             )
 
-            attrs = {rule_id: dict(rule.attrs) for rule_id, rule in rules.items()}
+            attrs = {rule_id: RuleAttrs.of(rule) for rule_id, rule in rules.items()}
             changed: dict[str, None] = {}
             supported: dict[str, None] = {}
             created = []
@@ -143,30 +144,32 @@ class LessonsConsolidator:
                 rule_id = draft.matches_rule_id
                 if rule_id in rules:
                     rule_attrs = attrs[rule_id]
-                    rule_attrs["observation_ids"] = [*rule_attrs["observation_ids"], observation_id]
+                    rule_attrs.observation_ids = [*rule_attrs.observation_ids, observation_id]
                     if draft.relation == "contradicts":
-                        rule_attrs["contradictions_open"] += 1
-                        rule_attrs["harmful"] += 1
+                        rule_attrs.contradictions_open += 1
+                        rule_attrs.harmful += 1
                     else:
-                        support = "explicit_support" if draft.explicit else "inferred_support"
-                        rule_attrs[support] += 1
-                        rule_attrs["last_support_ts"] = now
+                        if draft.explicit:
+                            rule_attrs.explicit_support += 1
+                        else:
+                            rule_attrs.inferred_support += 1
+                        rule_attrs.last_support_ts = now
                         supported[rule_id] = None
                     changed[rule_id] = None
                 elif draft.explicit and draft.general_rule_text:
                     created.append((draft, observation_id))
             for rule_id in supported:
-                attrs[rule_id]["n_sessions"] += 1
+                attrs[rule_id].n_sessions += 1
             for label in result.labels:
                 if label.rule_id in rules and speakers.get(label.turn_id) == "assistant":
                     rule_attrs = attrs[label.rule_id]
                     if label.label == "applied":
-                        rule_attrs["times_applied"] += 1
-                        rule_attrs["helpful"] += 1
+                        rule_attrs.times_applied += 1
+                        rule_attrs.helpful += 1
                         changed[label.rule_id] = None
                     elif label.label == "violated":
-                        rule_attrs["times_violated"] += 1
-                        rule_attrs["last_violated_ts"] = now
+                        rule_attrs.times_violated += 1
+                        rule_attrs.last_violated_ts = now
                         changed[label.rule_id] = None
             retractions = {
                 retraction.rule_id: retraction
@@ -174,8 +177,8 @@ class LessonsConsolidator:
                 if retraction.rule_id in rules
             }
             for rule_id in retractions:
-                attrs[rule_id]["retired_reason"] = "user_retracted"
-                attrs[rule_id]["version"] += 1
+                attrs[rule_id].retired_reason = "user_retracted"
+                attrs[rule_id].version += 1
                 changed[rule_id] = None
 
             candidates = [
@@ -187,7 +190,7 @@ class LessonsConsolidator:
                     kind=rules[rule_id].kind,
                     target_id=rule_id,
                     text=None,
-                    attrs={**attrs[rule_id], "principle_id": principle_id(rules[rule_id])},
+                    attrs={**attrs[rule_id].stored(), "principle_id": principle_id(rules[rule_id])},
                     importance=None,
                     confidence=None,
                     scope=None,
@@ -207,9 +210,9 @@ class LessonsConsolidator:
             for rule_id, retraction in retractions.items():
                 rule = rules[rule_id]
                 await self._writer.revise(
-                    scope, principle_id(rule), "retire", attrs[rule_id]["version"],
+                    scope, principle_id(rule), "retire", attrs[rule_id].version,
                     f'{self._owner.label} retracted it: "{retraction.quote}"', rule, rule.text,
-                    attrs[rule_id],
+                    attrs[rule_id].stored(),
                     [], now, conversation_id,
                     author=AUTHOR, effort="low",
                 )
@@ -258,7 +261,7 @@ class LessonsConsolidator:
         )
         logger.info("Lessons capture over {}: {}", conversation_id, summary)
 
-def _scoped(draft: ObservationDraft) -> ObservationDraft:
+def _reflection_scoped(draft: ObservationDraft) -> ObservationDraft:
     if draft.target is None:
         return draft
     return draft.model_copy(update={"scope_tags": ["reflection"]})
@@ -297,22 +300,22 @@ def _observation(
         kind=draft.kind,
         target_id=None,
         text=draft.quote,
-        attrs={
-            "stage": "observation",
-            "explicit": draft.explicit,
-            "about": draft.about,
-            "scope_tags": draft.scope_tags,
-            "version": 1,
-            "quote": draft.quote,
-            "turn_id": draft.turn_id,
-            "polarity": draft.polarity,
-            "what_went_wrong": draft.what_went_wrong,
-            "error_class": draft.error_class,
-            "thought_id": draft.thought_id,
-            "target": draft.target,
-            "relation": draft.relation if draft.matches_rule_id in rules else None,
-            "conversation_id": conversation_id,
-        },
+        attrs=RuleAttrs(
+            stage="observation",
+            explicit=draft.explicit,
+            about=draft.about,
+            scope_tags=draft.scope_tags,
+            version=1,
+            quote=draft.quote,
+            turn_id=draft.turn_id,
+            polarity=draft.polarity,
+            what_went_wrong=draft.what_went_wrong,
+            error_class=draft.error_class,
+            thought_id=draft.thought_id,
+            target=draft.target,
+            relation=draft.relation if draft.matches_rule_id in rules else None,
+            conversation_id=conversation_id,
+        ).stored(),
         importance=OBSERVATION_IMPORTANCE,
         confidence=None,
         source_turn_ids=[draft.turn_id],
@@ -326,33 +329,33 @@ def _candidate(draft: ObservationDraft, observation_id: str, now: float) -> Memo
         kind=draft.kind,
         target_id=None,
         text=draft.general_rule_text,
-        attrs={
-            "stage": "candidate",
-            "explicit": True,
-            "about": draft.about,
-            "scope_tags": draft.scope_tags,
-            "version": 1,
-            "quote": draft.quote,
-            "turn_id": draft.turn_id,
-            "polarity": draft.polarity,
-            "what_went_wrong": draft.what_went_wrong,
-            "error_class": draft.error_class,
-            "rule_reason": None,
-            "examples": [],
-            "observation_ids": [observation_id],
-            "explicit_support": 1,
-            "inferred_support": 0,
-            "n_sessions": 1,
-            "first_seen_ts": now,
-            "last_support_ts": now,
-            "times_applied": 0,
-            "times_violated": 0,
-            "last_violated_ts": None,
-            "helpful": 0,
-            "harmful": 0,
-            "contradictions_open": 0,
-            "retired_reason": None,
-        },
+        attrs=RuleAttrs(
+            stage="candidate",
+            explicit=True,
+            about=draft.about,
+            scope_tags=draft.scope_tags,
+            version=1,
+            quote=draft.quote,
+            turn_id=draft.turn_id,
+            polarity=draft.polarity,
+            what_went_wrong=draft.what_went_wrong,
+            error_class=draft.error_class,
+            rule_reason=None,
+            examples=[],
+            observation_ids=[observation_id],
+            explicit_support=1,
+            inferred_support=0,
+            n_sessions=1,
+            first_seen_ts=now,
+            last_support_ts=now,
+            times_applied=0,
+            times_violated=0,
+            last_violated_ts=None,
+            helpful=0,
+            harmful=0,
+            contradictions_open=0,
+            retired_reason=None,
+        ).stored(),
         importance=RULE_IMPORTANCE,
         confidence=CANDIDATE_CONFIDENCE,
         source_turn_ids=[draft.turn_id],

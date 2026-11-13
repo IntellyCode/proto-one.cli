@@ -20,7 +20,8 @@ class WorkerQuestions:
     `WorkerNotice(kind="question")` and returns `THINK_RESULT` at once. `answer` resolves the
     task's oldest open question, sends its answer to the task through the port, lowers the
     question count and returns whether a question was open. `open` lists the task's open
-    questions, oldest first, and `cancel` clears them.
+    questions, oldest first, and `cancel` clears them. `owner` tells whether the task's
+    running round is the owner's; a question raised in that round carries `by_owner`.
     """
 
     def __init__(
@@ -28,11 +29,13 @@ class WorkerQuestions:
         sessions: Callable[[str], WorkerSession | None],
         bus: EventBus,
         message: Callable[[str, str], Awaitable[str]] | None = None,
+        owner: Callable[[str], bool] | None = None,
         clock: Callable[[], float] = time.time,
     ):
         self._sessions = sessions
         self._bus = bus
         self._message = message
+        self._owner = owner
         self._clock = clock
         self._open: dict[str, list[WorkerQuestion]] = {}
 
@@ -57,6 +60,7 @@ class WorkerQuestions:
                 kind="question",
                 text=text,
                 question_id=question.question_id,
+                by_owner=self._owner(task_id) if self._owner is not None else False,
             )
         )
         return THINK_RESULT

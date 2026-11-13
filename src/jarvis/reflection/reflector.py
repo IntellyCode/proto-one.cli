@@ -52,7 +52,8 @@ class Reflector:
         tasks: The task port, shared with System 1.
         prompts: The prompt library, which renders `reflect.md`.
         constitution: Returns the constitution sections of `core.md`.
-        blocks: Returns the `[Core]` and `[Index]` parts of the session prompt, in order.
+        blocks: Returns the `[Core]` lines of the learned principles, the learned part of the
+            session prompt.
         summarise: Folds earlier lines into the handover summary.
         recall: Searches every saved memory and past turn.
         turns: The turn log, which names the user turn a started task serves.

@@ -5,15 +5,14 @@ import pytest
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.contracts import TurnRecorded
 from tests.character.samples import seed_turns, turn
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.sleep.samples import until
 
 
 def detector(store, bus) -> TurnSignalDetector:
-    return TurnSignalDetector(bus, store.turns, store.personality, FakeEmbedder())
+    return TurnSignalDetector(bus, store.turns, store.personality)
 
 
-async def test_interrupted_assistant_turn_and_engaged_followup(store, bus):
+async def test_an_interrupted_assistant_turn_gets_interruption_and_its_reply_none(store, bus):
     answer = "One assumption about the second order prior explains the premium and the curves."
     turns = [
         turn("T-1", "C-1", 1_000.0, answer, speaker="assistant", was_interrupted=True,
@@ -27,13 +26,10 @@ async def test_interrupted_assistant_turn_and_engaged_followup(store, bus):
         await signals.detect(record)
     [interruption] = await store.personality.signals(["T-1"])
     assert interruption.signal == "interruption"
-    [engaged] = await store.personality.signals(["T-2"])
-    assert engaged.signal == "engaged_followup"
-    assert engaged.detector == "embedding"
-    assert engaged.confidence >= 0.6
+    assert await store.personality.signals(["T-2"]) == []
 
 
-async def test_playing_along_is_engaged_and_stays_neutral(store, bus):
+async def test_playing_along_stores_no_signal_and_stays_neutral(store, bus):
     turns = [
         turn("T-1", "C-1", 1_000.0,
              "One assumption about the second order prior explains the premium and the curves.",
@@ -46,8 +42,7 @@ async def test_playing_along_is_engaged_and_stays_neutral(store, bus):
     signals = detector(store, bus)
     for record in turns:
         await signals.detect(record)
-    [engaged] = await store.personality.signals(["T-2"])
-    assert engaged.signal == "engaged_followup"
+    assert await store.personality.signals(["T-2"]) == []
     [attempt] = await store.personality.attempts(["T-1"])
     assert attempt.outcome == "neutral"
 
@@ -65,9 +60,7 @@ async def test_a_question_after_a_joke_stays_neutral(store, bus):
     signals = detector(store, bus)
     for record in turns:
         await signals.detect(record)
-    assert "engaged_followup" in {
-        signal.signal for signal in await store.personality.signals(["T-2"])
-    }
+    assert await store.personality.signals(["T-2"]) == []
     [attempt] = await store.personality.attempts(["T-1"])
     assert attempt.outcome == "neutral"
 

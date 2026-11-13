@@ -17,7 +17,7 @@ class RepeatBreakerHook:
         self._seen: Counter[tuple[str, str]] = Counter()
 
     async def __call__(self, input_data: dict, tool_use_id: str | None, context: Any) -> dict:
-        """Returns a deny decision on the `repeat_limit`-th identical call, `{}` otherwise."""
+        """Returns a deny decision from the `repeat_limit`-th identical call on, `{}` before it."""
         key = (input_data["tool_name"], json.dumps(input_data["tool_input"], sort_keys=True))
         self._seen[key] += 1
         if self._seen[key] < self._repeat_limit:

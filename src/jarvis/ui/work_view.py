@@ -23,12 +23,12 @@ LIVE = ("responder", "reflect", "worker")
 class WorkView(PlateView):
     """The work page: what each agent is doing, in plain lines.
 
-    Six sections: the agents (a table of the mind, the reflection, each worker task and every other
-    role that runs, each with its model, state, work and last run), the latest task with its
-    detail and sources, the heartbeat ticks, the maintenance passes, the memory recalled for
-    the last turn and the last trace. The lists show their latest `SECTION_ROWS` rows, and the
-    trace shows its claim and every line. A cell or line longer than its column wraps onto
-    further lines.
+    Six sections: the agents (a table of the mind, the reflection and every other role that runs,
+    each with its model, state, work and last run; the workers are the rows of the `WorkerPicker`
+    above the page), the latest task with its detail and sources, the heartbeat ticks, the
+    maintenance passes, the memory recalled for the last turn and the last trace. The lists show
+    their latest `SECTION_ROWS` rows, and the trace shows its claim and every line. A cell or line
+    longer than its column wraps onto further lines.
     """
 
     def draw(self, state: BrainState) -> RenderableType:
@@ -60,7 +60,7 @@ def lines(rows: list[tuple[str, str]]) -> Table:
 
 
 def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
-    """Returns the agent rows: mind, reflection, each worker task, then every other role.
+    """Returns the agent rows: mind, reflection, then every other role.
 
     A role appears when it is in `LISTED`, ran this session or finished a pass.
     """
@@ -79,9 +79,6 @@ def agent_rows(state: BrainState) -> list[tuple[str, str, str, str, str]]:
          last.get("responder", "—")),
         ("reflection", model.get("reflect", "—"), "ready", "—", last.get("reflect", "—")),
     ]
-    for worker in sorted(state.workers.values(), key=lambda event: event.ts)[-SECTION_ROWS:]:
-        rows.append((str(worker.core), f"{model.get('worker', '—')} {worker.effort}",
-                     worker.status, worker.summary, last.get("worker", "—")))
     passes = {event.role: event for event in state.passes}
     for role in [*LISTED, *sorted((set(model) | set(passes)) - set(LISTED) - set(LIVE))]:
         now, doing = "idle", "—"

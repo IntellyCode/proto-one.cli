@@ -9,10 +9,10 @@ class ReflectionPrompt:
     """Writes the system-prompt file of a reflection session.
 
     The file holds, in order: the constitution, `reflect.md` with the common and reflection parts
-    of the paradigm, the `blocks` (the `[Core]` and `[Index]` lines), the parts of `Calibration`
-    (the owner's principles for System 2 and the calibration block), and, for a session that
-    continues a conversation, "## This conversation so far" with the summary and the carried lines
-    word for word. Files go to `<run_dir>/reflect/`.
+    of the paradigm, the `blocks` (the `[Core]` lines of the learned principles), the parts of
+    `Calibration` (the owner's principles for System 2 and the calibration block), and, for a
+    session that continues a conversation, "## This conversation so far" with the summary and the
+    carried lines word for word. Files go to `<run_dir>/reflect/`.
     """
 
     def __init__(

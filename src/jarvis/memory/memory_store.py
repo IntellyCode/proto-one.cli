@@ -96,23 +96,26 @@ class MemoryStore:
         Yields:
             The scope that carries the pass's writes.
         """
-        async with self.database.transaction():
-            yield PassScope(
-                self.memories,
-                self.revisions,
-                self.heartbeats,
-                self.tasks,
-                self.kv,
-                self.lexicon,
-                self.personality,
-                self.turns,
-            )
-            if marker == "ingested":
-                await self.conversations.mark_ingested(conversation_id)
-            if marker == "captured":
-                await self.conversations.mark_captured(conversation_id)
-            for key, value in (kv or {}).items():
-                await self.kv.set(key, value)
+        try:
+            async with self.database.transaction():
+                yield PassScope(
+                    self.memories,
+                    self.revisions,
+                    self.heartbeats,
+                    self.tasks,
+                    self.kv,
+                    self.lexicon,
+                    self.personality,
+                    self.turns,
+                )
+                if marker == "ingested":
+                    await self.conversations.mark_ingested(conversation_id)
+                if marker == "captured":
+                    await self.conversations.mark_captured(conversation_id)
+                for key, value in (kv or {}).items():
+                    await self.kv.set(key, value)
+        finally:
+            self.turns.forget_cached()
 
     async def run(self) -> None:
         """Persists presence transitions, presence rollups and proposal resolutions."""

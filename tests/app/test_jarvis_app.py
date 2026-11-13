@@ -12,7 +12,14 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
-from jarvis.app import jarvis_app
+from jarvis.app import (
+    app_lifecycle,
+    core_builder,
+    jarvis_app,
+    maintenance_builder,
+    mind_builder,
+    voice_builder,
+)
 from jarvis.app.jarvis_app import JarvisApp
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_store import ReloadStore
@@ -42,6 +49,7 @@ from jarvis.turns import proposal_gate
 from jarvis.ui import TerminalUI, terminal_ui
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.workers import WorkerPool
+from jarvis.workers.task_worker import TaskWorker
 from tests.app.test_reload_store import state as saved_state
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
@@ -102,11 +110,11 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def no_survey(self, submit):
         """Keeps the startup survey out of a run whose Claude gateway answers from a script."""
 
-    monkeypatch.setattr(jarvis_app, "EventBus", RecordingBus)
-    monkeypatch.setattr(jarvis_app, "Brain", RecordingBrain)
-    monkeypatch.setattr(jarvis_app, "ClaudeGateway", lambda *args: rig.gateway)
-    monkeypatch.setattr(jarvis_app, "Embedder", lambda *args: AppEmbedder())
-    monkeypatch.setattr(jarvis_app.PlaceBook, "survey_if_empty", no_survey)
+    monkeypatch.setattr(core_builder, "EventBus", RecordingBus)
+    monkeypatch.setattr(mind_builder, "Brain", RecordingBrain)
+    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args: rig.gateway)
+    monkeypatch.setattr(core_builder, "Embedder", lambda *args: AppEmbedder())
+    monkeypatch.setattr(mind_builder.PlaceBook, "survey_if_empty", no_survey)
     return rig
 
 
@@ -192,7 +200,7 @@ async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_l
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
 ):
-    monkeypatch.setattr(jarvis_app, "WORKER_GRACE_S", 0.02)
+    monkeypatch.setattr(app_lifecycle, "WORKER_GRACE_S", 0.02)
     monkeypatch.setattr(terminal_ui.sys.stdout, "isatty", lambda: True)
     headless = partialmethod(JarvisTui.run_async, headless=True, size=(130, 42))
     monkeypatch.setattr(JarvisTui, "run_async", headless)
@@ -203,7 +211,7 @@ async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_l
             super().__init__(*args)
             uis.append(self)
 
-    monkeypatch.setattr(jarvis_app, "TerminalUI", RecordingUI)
+    monkeypatch.setattr(voice_builder, "TerminalUI", RecordingUI)
     rig.gateway.script("responder", [TextDelta(text="It shows the pattern. "), Hold()])
     rig.gateway.script("worker", [Hold()])
     rig.gateway.script("sleep_agent", json_reply(extraction()))
@@ -364,12 +372,18 @@ async def test_shutdown_stops_every_component_when_earlier_steps_raise(
         await close_database(self)
         stopped.append("database")
 
-    monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped))
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped))
-    monkeypatch.setattr(jarvis_app, "VisionService", lambda *args: FakeDevice("vision", stopped))
-    monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
-    monkeypatch.setattr(jarvis_app, "TurnController", FailingController)
+    monkeypatch.setattr(
+        voice_builder, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped)
+    )
+    monkeypatch.setattr(
+        voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
+    )
+    monkeypatch.setattr(mind_builder, "VisionService", lambda *args: FakeDevice("vision", stopped))
+    monkeypatch.setattr(
+        app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
+    )
+    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(voice_builder, "TurnController", FailingController)
     monkeypatch.setattr(WorkerPool, "close", fail)
     monkeypatch.setattr(Brain, "close", fail)
     monkeypatch.setattr(MemoryStore, "close", record_database)
@@ -417,11 +431,19 @@ async def test_startup_failure_shuts_down_every_started_component(
         await close_database(self)
         stopped.append("database")
 
-    monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped))
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped))
-    monkeypatch.setattr(jarvis_app, "VisionService", lambda *args: FailingCamera("vision", stopped))
-    monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(
+        voice_builder, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped)
+    )
+    monkeypatch.setattr(
+        voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
+    )
+    monkeypatch.setattr(
+        mind_builder, "VisionService", lambda *args: FailingCamera("vision", stopped)
+    )
+    monkeypatch.setattr(
+        app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
+    )
+    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     monkeypatch.setattr(Brain, "close", record_brain)
     monkeypatch.setattr(MemoryStore, "close", record_database)
     vision = config.vision.model_copy(update={"enabled": True})
@@ -476,10 +498,10 @@ async def test_a_failing_microphone_open_cancels_controller_and_seed(
         seeding_tasks.append(asyncio.current_task())
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: MicUnavailable("speech_in", []))
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", []))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
-    monkeypatch.setattr(jarvis_app, "TurnController", WaitingController)
+    monkeypatch.setattr(voice_builder, "SpeechInput", lambda *args: MicUnavailable("speech_in", []))
+    monkeypatch.setattr(voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", []))
+    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(voice_builder, "TurnController", WaitingController)
     monkeypatch.setattr(Character, "seed", seed_until_cancelled)
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
@@ -533,7 +555,7 @@ async def test_a_load_failing_after_speech_output_closes_it(
             order.append("close")
             await super().close()
 
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", RecordingSpeechOutput)
+    monkeypatch.setattr(voice_builder, "SpeechOutput", RecordingSpeechOutput)
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": SlowEngine})
     monkeypatch.setattr(
         speech_output,
@@ -542,12 +564,16 @@ async def test_a_load_failing_after_speech_output_closes_it(
             device, blocksize, bus, loop, recording_factory(streams)
         ),
     )
-    monkeypatch.setattr(jarvis_app, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped))
     monkeypatch.setattr(
-        jarvis_app, "VisionService", lambda *args: ReleasingCamera("vision", stopped)
+        voice_builder, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped)
     )
-    monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(
+        mind_builder, "VisionService", lambda *args: ReleasingCamera("vision", stopped)
+    )
+    monkeypatch.setattr(
+        app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
+    )
+    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     vision = config.vision.model_copy(update={"enabled": True})
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
@@ -576,11 +602,15 @@ async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch,
         rig.cameras.append(args)
         return FakeDevice("vision", stopped)
 
-    monkeypatch.setattr(jarvis_app, "SpeechInput", speech_input)
-    monkeypatch.setattr(jarvis_app, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped))
-    monkeypatch.setattr(jarvis_app, "VisionService", camera)
-    monkeypatch.setattr(jarvis_app, "VisionModelFiles", lambda *args: FakeDevice("files", stopped))
-    monkeypatch.setattr(jarvis_app, "SmartTurnModel", lambda *args: object())
+    monkeypatch.setattr(voice_builder, "SpeechInput", speech_input)
+    monkeypatch.setattr(
+        voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
+    )
+    monkeypatch.setattr(mind_builder, "VisionService", camera)
+    monkeypatch.setattr(
+        app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
+    )
+    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
@@ -669,7 +699,6 @@ async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_f
     assert ready[5:] == ["mind", "input"]
     assert systems(events, "closed") == [
         "background",
-        "step_in",
         "loop_watch",
         "input",
         "workers",
@@ -703,7 +732,7 @@ def runners(monkeypatch: pytest.MonkeyPatch) -> list[SimpleNamespace]:
         async def drain_end(self):
             """Does nothing."""
 
-    monkeypatch.setattr(jarvis_app, "MaintenanceRunner", RecordingRunner)
+    monkeypatch.setattr(maintenance_builder, "MaintenanceRunner", RecordingRunner)
     return runners
 
 
@@ -800,7 +829,7 @@ def reloads(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         await reloads.requests.get()
 
     monkeypatch.setattr(TerminalUI, "wait_reload", wait_reload)
-    monkeypatch.setattr(jarvis_app, "ReloadPreflight", lambda path: SimpleNamespace(check=check))
+    monkeypatch.setattr(app_lifecycle, "ReloadPreflight", lambda path: SimpleNamespace(check=check))
     return reloads
 
 
@@ -884,7 +913,7 @@ async def test_a_reload_saves_the_running_tasks_without_the_worker_grace(
     async def close(self):
         return None
 
-    monkeypatch.setattr(jarvis_app, "WORKER_GRACE_S", 60.0)
+    monkeypatch.setattr(app_lifecycle, "WORKER_GRACE_S", 60.0)
     monkeypatch.setattr(WorkerPool, "running", lambda self: [record])
     monkeypatch.setattr(WorkerPool, "close", close)
     script_reload_roles(rig)
@@ -965,3 +994,124 @@ async def test_the_plan_f_tools_reach_the_brain(config: JarvisConfig, rig: Simpl
         } <= tool_names
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
+
+
+async def test_the_worker_recall_reaches_the_brain_with_the_task_bands(
+    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    workers: list[TaskWorker] = []
+    build = TaskWorker.__init__
+
+    def recording(self, *args, **kwargs):
+        build(self, *args, **kwargs)
+        workers.append(self)
+
+    monkeypatch.setattr(TaskWorker, "__init__", recording)
+    rig.gateway.script("responder", [])
+    output = PlainTextOutput(io.StringIO())
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: rig.brains and workers and rig.gateway.opens, app=run)
+        calls = []
+
+        async def recall_deep(query, start, end, *, present=None, turn_text=""):
+            calls.append((query, start, end, present, turn_text))
+            return "[Memory]: M-1 | fact | 0 s ago | confidence 0.70 | Two urns."
+
+        monkeypatch.setattr(rig.brains[0].context, "recall_deep", recall_deep)
+        text = await workers[0]._recall(
+            "urns", "2026-11-01", None, {"owner": "known"}, "How many urns?"
+        )
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    assert text == "[Memory]: M-1 | fact | 0 s ago | confidence 0.70 | Two urns."
+    assert calls == [("urns", "2026-11-01", None, {"owner": "known"}, "How many urns?")]
+
+
+async def test_the_close_order_of_a_text_run(config: JarvisConfig, rig: SimpleNamespace):
+    rig.gateway.script("responder", [])
+    output = PlainTextOutput(io.StringIO())
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(lambda: rig.brains and rig.gateway.opens, app=run)
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    closing = [
+        (event.status.system, event.status.status)
+        for event in of_type(rig.buses[0].events, SystemStatusChanged)
+        if event.status.status in ("closing", "closed")
+    ]
+    assert closing == [
+        (system, phase)
+        for system in (
+            "background",
+            "loop_watch",
+            "input",
+            "workers",
+            "mind",
+            "maintenance",
+            "reflection",
+            "database",
+        )
+        for phase in ("closing", "closed")
+    ]
+
+
+async def test_the_background_tasks_of_a_text_run(config: JarvisConfig, rig: SimpleNamespace):
+    rig.gateway.script("responder", [])
+    output = PlainTextOutput(io.StringIO())
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
+        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        await until(
+            lambda: any(task.get_name() == "workers_watch" for task in asyncio.all_tasks()),
+            app=run,
+        )
+        await drain()
+        named = {
+            task.get_name()
+            for task in asyncio.all_tasks()
+            if not task.get_name().startswith("Task-")
+        }
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    assert named == {
+        "controller",
+        "people",
+        "roster",
+        "terminal",
+        "reload",
+        "memory",
+        "loop_watch",
+        "clock",
+        "maintenance",
+        "signals",
+        "workers_idle",
+        "places",
+        "intentions",
+        "off_record",
+        "night",
+        "workers_watch",
+    }
+
+
+async def test_the_startup_rounds_of_a_voice_run(
+    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    vision = config.vision.model_copy(update={"enabled": True})
+    await run_voice_app(config.model_copy(update={"vision": vision}), rig, monkeypatch, True)
+    assert systems(rig.buses[0].events, "loading") == [
+        "database",
+        "speaker_embedder",
+        "lexicon",
+        "people",
+        "vad",
+        "smart_turn",
+        "parakeet",
+        "pocket_tts",
+        "embedder",
+        "vision",
+        "reflection",
+        "mind",
+        "input",
+        "microphone",
+    ]

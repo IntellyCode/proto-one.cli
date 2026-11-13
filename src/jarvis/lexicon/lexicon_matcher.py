@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from rapidfuzz.distance import Levenshtein
 
 from jarvis.config.lexicon_config import LexiconConfig
-from jarvis.config.words_config import WordsConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
@@ -24,23 +23,22 @@ type Candidate = tuple[float, int, int, LexiconTerm | None, LexiconAlias | None]
 class LexiconMatcher:
     """Corrects transcripts towards the lexicon's canonical terms.
 
-    `correct_words` reads windows of 1 to `max_window` words that stay inside one clause and
-    hold no filler, and `correct` applies it to a final transcript. A window whose spelling key
-    equals an active or known term, or a blocked alias,
-    protects its words; one equal to an active alias maps to its term at cost 0; any other window
-    is scored against the active terms of its bucket (first sound symbol and key length) as
-    `w_spell * spelling distance + w_sound * sound distance`, both normalised Levenshtein. A fuzzy
-    match needs both keys of at least `min_chars` letters, a length difference of at most
-    max(2, 34 %), the same first sound symbol, a spelling distance of at most `max_spelling`, a
-    runner-up at least `margin` costlier, and a cost of at most `threshold`, or `common_threshold`
-    when every word of the window is ordinary. Matches apply cheapest first, longer windows first
-    at equal cost, without overlap; each replaced window keeps its trailing punctuation.
+    `correct_words` reads windows of 1 to `max_window` words that stay inside one clause, and
+    `correct` applies it to a final transcript. A window whose spelling key equals an active or
+    known term, or a blocked alias, protects its words; one equal to an active alias maps to its
+    term at cost 0; any other window is scored against the active terms of its bucket (first sound
+    symbol and key length) as `w_spell * spelling distance + w_sound * sound distance`, both
+    normalised Levenshtein. A fuzzy match needs both keys of at least `min_chars` letters, a length
+    difference of at most max(2, 34 %), the same first sound symbol, a spelling distance of at most
+    `max_spelling`, a runner-up at least `margin` costlier, and a cost of at most `threshold`, or
+    `common_threshold` when every word of the window is ordinary. Matches apply cheapest first,
+    longer windows first at equal cost, without overlap; each replaced window keeps its trailing
+    punctuation.
     """
 
-    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig) -> None:
+    def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords) -> None:
         self._config = config
         self._ordinary = ordinary
-        self._fillers = set(words.filler)
         self.load([], [])
 
     def load(self, terms: list[LexiconTerm], aliases: list[LexiconAlias]) -> None:
@@ -157,10 +155,7 @@ class LexiconMatcher:
                 span = texts[start : start + size]
                 if len(span) < size or any(CLAUSE_END.search(text) for text in span[:-1]):
                     break
-                keys = [PhoneticKey.spelling(text) for text in span]
-                if any(key in self._fillers for key in keys):
-                    break
-                if key := "".join(keys):
+                if key := "".join(PhoneticKey.spelling(text) for text in span):
                     yield start, size, key
 
     def _match(self, span: list[str], start: int, size: int, key: str) -> Candidate | None:

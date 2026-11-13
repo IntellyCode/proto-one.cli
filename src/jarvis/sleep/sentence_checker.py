@@ -5,7 +5,7 @@ from loguru import logger
 from jarvis.contracts import SignalLine
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.sleep.sentence_verdict import SentenceVerdict
 from jarvis.sleep.sentence_verdicts import SentenceVerdicts
@@ -17,7 +17,7 @@ class SentenceCheck:
     """Judges numbered items against context under a rule, in one Haiku query.
 
     The query runs under role `verifier` at effort low, with no tools and a cap of
-    `max_budget_usd`, through `ClaudeGateway.ask_once`, on the rendered prompt named by
+    `max_budget_usd`, through `OneShot`, on the rendered prompt named by
     `rule_prompt`. Its working directory is `verifier/` inside the run directory of `prompts`.
 
     Args:
@@ -60,18 +60,15 @@ class SentenceCheck:
         if not items:
             return []
         system_prompt = self._prompts.file(rule_prompt)
-        text, _ = await self._gateway.ask_once(
+        reply, _ = await OneShot(
+            self._gateway,
             "verifier",
-            _prompt(items, context, rule),
-            system_prompt,
+            lambda: system_prompt,
             system_prompt.parents[1] / "verifier",
             self._max_budget_usd,
-            effort="low",
-            job_id=job_id,
-        )
-        verdicts = {
-            verdict.index: verdict for verdict in JsonReply.parse(text, SentenceVerdicts).verdicts
-        }
+            "low",
+        ).ask(_prompt(items, context, rule), SentenceVerdicts, job_id)
+        verdicts = {verdict.index: verdict for verdict in reply.verdicts}
         missing = [index for index in range(len(items)) if index not in verdicts]
         if missing:
             logger.warning("Sentence check {} gave no verdict for items {}", job_id, missing)

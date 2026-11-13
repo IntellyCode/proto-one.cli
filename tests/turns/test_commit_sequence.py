@@ -1,5 +1,6 @@
+import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -7,9 +8,12 @@ from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
+    AnswerUnit,
     FinalTranscript,
     Injection,
     PartialTranscript,
+    SpokenClause,
+    SpokenResult,
     TurnStateChanged,
     TypedMode,
 )
@@ -53,13 +57,16 @@ class Rig:
         self,
         voice: FakeVoice | None = None,
         speech: Callable[[VirtualClock], FakeSpeechOutput] | None = None,
+        responder: Callable[[VirtualClock], FakeResponder] | None = None,
     ):
         self.time = VirtualClock()
         self.bus = RecordingBus()
         self.log = FakeTurnLog()
         self.speech_in = FakeSpeechInput()
         self.speech_out = speech(self.time) if speech is not None else FakeSpeechOutput(self.time)
-        self.responder = FakeResponder(self.time, REPLY)
+        self.responder = (
+            responder(self.time) if responder is not None else FakeResponder(self.time, REPLY)
+        )
         self.typed = TypedMode()
         if voice is not None:
             self.responder.voice = voice
@@ -516,6 +523,78 @@ async def test_a_steer_the_responder_refuses_leaves_the_speech_as_it_is():
     await rig.time.advance(3.0)
     _, assistant = rig.log.records
     assert (assistant.text, assistant.end_of_turn_mode) == (REPLY, None)
+
+
+class SteeredResponder(FakeResponder):
+    """Responder that yields each answer of `answers` at the next steer.
+
+    It holds after its reply and after each answer until the next steer, ends at the steer
+    after the last answer, and reads as generating from its first unit on.
+    """
+
+    def __init__(self, clock: VirtualClock, reply: str, answers: list[str]):
+        super().__init__(clock, reply)
+        self.answers = answers
+
+    async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:
+        self.generating = True
+        self._steer = asyncio.Event()
+        yield AnswerUnit(text=reply)
+        for answer in self.answers:
+            await self._steer.wait()
+            self._steer = asyncio.Event()
+            yield AnswerUnit(text=answer)
+        await self._steer.wait()
+
+
+class HookedSpeechOutput(FakeSpeechOutput):
+    """Speech output that runs a hook after an utterance plays.
+
+    `after[n]` runs once the `n`-th utterance has played, before `say` returns its result.
+    """
+
+    def __init__(self, clock: VirtualClock):
+        super().__init__(clock)
+        self.after: dict[int, Callable[[], Awaitable[object]]] = {}
+        self._says = 0
+
+    async def say(
+        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
+    ) -> SpokenResult:
+        """Plays the utterance, then runs its hook."""
+        result = await super().say(clauses, utterance_id)
+        self._says += 1
+        if self._says in self.after:
+            await self.after[self._says]()
+        return result
+
+
+async def test_the_steered_fates_map_to_voiced_declined_and_returned():
+    rig = Rig(
+        speech=HookedSpeechOutput,
+        responder=lambda clock: SteeredResponder(clock, REPLY, ["Actually, it is 2019."]),
+    )
+    first = SECOND
+    second = Injection(kind="second_thought", lines=["[SecondThought]: x"], source_ref="R-2")
+    third = Injection(kind="second_thought", lines=["[SecondThought]: y"], source_ref="R-3")
+    rig.speech_out.after[3] = lambda: rig.runner.steer(third)
+    await rig.committed()
+    await rig.time.advance(0.15)
+    assert await rig.runner.steer(first) is True
+    await rig.time.advance(0.3)
+    assert rig.speech_out.current_clause_text() == "Actually, it is 2019."
+    assert await rig.runner.steer(second) is True
+    await rig.time.advance(3.0)
+    assert rig.responder.steered_with == [first, second, third]
+    assert rig.speech_out.said == [("answer", REPLY), ("answer", "Actually, it is 2019.")]
+    _, assistant = rig.log.records
+    assert rig.resolved == [
+        ("R-1", "voiced", assistant.turn_id),
+        ("R-2", "declined", None),
+        ("R-3", None, None),
+    ]
+    assert rig.resolved_at == [2, 2, 2]
+    assert rig.machine.state == "idle"
 
 
 async def test_an_empty_final_commits_the_last_partial():

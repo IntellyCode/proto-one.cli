@@ -37,6 +37,25 @@ async def test_options_match_the_verifier_role(checker, gateway, tmp_path, confi
     assert config.claude.roles["verifier"] == "haiku"
 
 
+async def test_sentence_checker_asks_with_todays_options(checker, gateway, tmp_path):
+    gateway.script("verifier", reply({"verdicts": [{"index": 0, "supported": True,
+                                                    "evidence": "Knight"}]}))
+    await checker.check(["Knight wrote in 1921."], "Page text.", "Be strict.", "J-2",
+                        rule_prompt="personality_verify")
+    assert gateway.opens[0] == {
+        "role": "verifier",
+        "effort": "low",
+        "job_id": "J-2",
+        "system_prompt": tmp_path / "prompts" / "personality_verify.md",
+        "cwd": tmp_path / "verifier",
+        "max_budget_usd": 0.5,
+    }
+    assert gateway.sessions[0].prompts == [
+        "[Context]: Rule: Be strict.\n[Context]: Evidence:\nPage text.\n"
+        "[Memory]: [0] Knight wrote in 1921."
+    ]
+
+
 async def test_prompt_numbers_items_after_rule_and_context(checker, gateway):
     gateway.script("verifier", reply({"verdicts": [
         {"index": 1, "supported": False, "evidence": "three urns"},

@@ -75,6 +75,28 @@ async def test_day_summary_cites_the_session_episodes(daily, store, gateway, con
     assert len(gateway.opens) == 1
 
 
+async def test_daily_pass_asks_with_todays_options(daily, store, gateway, tmp_path):
+    [first] = await written_yesterday(store, episode("Denis asked about Knight."))
+    gateway.script("sleep_agent", reply(summary()))
+    await daily.run()
+    assert gateway.opens[0] == {
+        "role": "sleep_agent",
+        "effort": "medium",
+        "job_id": "daily",
+        "system_prompt": tmp_path / "run" / "prompts" / "sleep_daily.md",
+        "cwd": tmp_path / "run" / "sleep",
+        "max_budget_usd": 1.0,
+    }
+    assert gateway.sessions[0].prompts == [
+        f"Day: {yesterday().isoformat()}\n\n"
+        "Session episodes of the day, one per conversation:\n"
+        f"[{first}] Denis asked about Knight.\n\n"
+        "Memories written that day:\n"
+        f"[{first}] episode | importance 4 | Denis asked about Knight.\n\n"
+        "Reflection: not due (summed importance 4, threshold 60)"
+    ]
+
+
 async def test_the_day_rollup_cites_its_episode_memories(daily, store, gateway):
     first, second = await written_yesterday(
         store, episode("Denis asked about Knight."), episode("Denis asked about Ellsberg.")

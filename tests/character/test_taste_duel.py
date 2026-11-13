@@ -71,6 +71,31 @@ async def test_a_pair_chosen_differently_in_the_two_orders_has_no_winner(
     assert "Leave `appraisals` empty." in gateway.sessions[0].prompts[0]
 
 
+async def test_taste_duel_asks_with_todays_options(store, gateway, prompts, core, config, clock):
+    items = await add_items(store, TEXTS[:2])
+    taste = duel(store, gateway, prompts, core, config, clock, 1)
+    gateway.script("personality", reply({"choices": {}}))
+    await taste.choose([(items[0], items[1])], "D-1", appraise=False)
+    run = config.paths.data_dir / "run"
+    assert gateway.opens[0] == {
+        "role": "personality",
+        "effort": "low",
+        "job_id": "D-1",
+        "system_prompt": run / "prompts" / "personality_duel.md",
+        "cwd": run / "personality",
+        "max_budget_usd": 0.5,
+    }
+    concerns = await ConcernList(core, store.personality, owner()).render()
+    assert gateway.sessions[0].prompts == [
+        f"[Context]: My concerns:\n{concerns}\n"
+        f"[Context]: Item [I1]: {items[0].text}\n"
+        f"[Context]: Item [I2]: {items[1].text}\n"
+        "[Context]: Comparison c1: A is I2, B is I1\n"
+        "[Context]: Comparison c2: A is I1, B is I2\n"
+        "[Context]: Leave `appraisals` empty."
+    ]
+
+
 async def test_flagged_items_and_stances_citing_one_stay_out_of_the_duel(
     store, gateway, prompts, core, config, clock
 ):

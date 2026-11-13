@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from jarvis.contracts import (
     ConversationEnded,
     ConversationStarted,
+    Event,
     ExchangeRecorded,
     FinalTranscript,
     HeartbeatTicked,
@@ -32,7 +33,7 @@ from jarvis.contracts import (
     VadFrame,
     WorkerEvent,
     WorkerNotice,
-    WorkerStep,
+    WorkerStream,
 )
 from tests.contracts.samples import (
     CORRECTION,
@@ -116,9 +117,52 @@ EVENTS = [
         cost_usd=None,
         error="timeout",
     ),
-    WorkerStep(ts=TS, task_id="K-1", core="Core 1", line="reading notes/a.md"),
+    WorkerStream(ts=TS, task_id="K-1", core="Core 1", seq=1, kind="call", text="Read notes/a.md"),
+    WorkerEvent(
+        ts=TS,
+        task_id="K-2",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status="done",
+        effort="medium",
+        summary="Read the notes.",
+        speech="Read them.",
+        detail=None,
+        sources=[],
+        priority=3,
+        cost_usd=None,
+        error=None,
+        model="sonnet",
+    ),
     WorkerNotice(
         ts=TS, task_id="K-1", core="Core 1", kind="question", text="Which draft?", question_id="Q-1"
+    ),
+    WorkerEvent(
+        ts=TS,
+        task_id="K-3",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status="done",
+        effort="medium",
+        summary="Held for the owner.",
+        speech="Held for you.",
+        detail=None,
+        sources=[],
+        priority=3,
+        cost_usd=None,
+        error=None,
+        by_owner=True,
+    ),
+    WorkerNotice(
+        ts=TS,
+        task_id="K-1",
+        core="Core 1",
+        kind="question",
+        text="Which year?",
+        question_id="Q-2",
+        by_owner=True,
     ),
     ProposalResolved(ts=TS, proposal_id="Q-1", source_ref="K-1", outcome="delivered"),
     ConversationStarted(ts=TS, conversation_id="C-1"),
@@ -147,6 +191,23 @@ EVENTS = [
 @pytest.mark.parametrize("event", EVENTS, ids=lambda e: type(e).__name__)
 def test_event_round_trips_through_json(event):
     assert type(event).model_validate_json(event.model_dump_json()) == event
+
+
+def test_lossy_marks_exactly_the_telemetry():
+    import jarvis.contracts.events as events
+
+    classes = {
+        value
+        for value in vars(events).values()
+        if isinstance(value, type) and issubclass(value, Event)
+    }
+    assert {cls for cls in classes if cls.lossy} == {
+        VadFrame,
+        PartialTranscript,
+        HumanState,
+        WorkerStream,
+    }
+    assert "lossy" not in VadFrame.model_fields
 
 
 @pytest.mark.parametrize("event", EVENTS, ids=lambda e: type(e).__name__)
@@ -227,6 +288,28 @@ def test_worker_event_takes_the_plan_c_defaults():
 def test_worker_notice_carries_no_question_by_default():
     event = WorkerNotice(ts=TS, task_id="K-1", core="Core 1", kind="quiet", text="Working.")
     assert event.question_id is None
+
+
+def test_worker_events_and_notices_default_by_owner_false():
+    event = WorkerEvent(
+        ts=TS,
+        task_id="K-1",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        kind="answer",
+        status="failed",
+        effort="low",
+        summary="Lookup failed.",
+        speech=None,
+        detail=None,
+        sources=[],
+        priority=2,
+        cost_usd=None,
+        error="timeout",
+    )
+    notice = WorkerNotice(ts=TS, task_id="K-1", core="Core 1", kind="quiet", text="Working.")
+    assert event.by_owner is False
+    assert notice.by_owner is False
 
 
 def test_final_transcript_requires_raw_text_tokens_and_corrections():

@@ -18,6 +18,16 @@ def test_an_ended_task_of_system_two_enters_the_log_in_full():
     assert "Sources: Methods/Smith2019.md" in line
 
 
+def test_an_owner_round_result_of_a_system_2_task_logs_without_a_pass():
+    routing, log, _ = make()
+    event = worker_event(started_by="reflection", status="done").model_copy(
+        update={"by_owner": True}
+    )
+    assert not routing.consume(event)
+    [line] = log.pending()
+    assert "K-1" in line
+
+
 def test_the_task_line_carries_the_evidence_note_and_the_missing_quotes():
     routing, log, _ = make()
     event = worker_event().model_copy(
@@ -102,11 +112,19 @@ def test_a_question_notice_enters_as_a_worker_question_line():
     assert line == "[Worker question]: K-1 (Core 1) asks: Which file?"
 
 
-def test_an_owner_session_notice_enters_without_starting_a_pass():
+def test_an_owner_round_question_reaches_no_pass_and_no_line():
     routing, log, _ = make()
-    assert not routing.notice(worker_notice(kind="owner_session"))
+    assert not routing.notice(worker_notice(kind="question", by_owner=True))
+    assert log.pending() == []
+
+
+def test_an_owner_message_notice_enters_without_starting_a_pass():
+    routing, log, _ = make()
+    assert not routing.notice(
+        worker_notice(kind="owner_message", text="Maya wrote to Core 1: go on")
+    )
     [line] = log.pending()
-    assert line == "[Task]: the owner worked in Core 1's session (K-1)"
+    assert line == "[Task]: Maya wrote to Core 1: go on"
 
 
 def test_the_tally_shows_the_last_step():

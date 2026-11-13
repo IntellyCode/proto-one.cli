@@ -44,6 +44,7 @@ dev = [
     "ruff",
     "mypy",
     "pytest-xdist==3.8.0",
+    "pytest-timeout==2.4.0",
 ]
 
 [build-system]
@@ -73,4 +74,5 @@ markers = [
     "sdk: makes a live Claude call",
     "perf: timing budget sensitive to machine load",
 ]
-addopts = "-m 'not models and not sdk and not perf'"
+addopts = "-m 'not models and not sdk and not perf' -n 2"
+timeout = 60

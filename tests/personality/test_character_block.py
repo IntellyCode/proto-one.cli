@@ -83,7 +83,9 @@ async def test_session_block_is_empty_without_traits(block):
     assert (session.text, session.ids) == ("", [])
 
 
-async def test_turn_block_takes_two_close_traits_outside_the_session(store, block, embedder):
+async def test_turn_block_takes_two_close_traits_and_hands_their_texts_to_documents_each_turn(
+    store, block, embedder
+):
     text = "Ellsberg urns and absurdly small numbers"
     await store.upsert_traits(
         [
@@ -98,7 +100,9 @@ async def test_turn_block_takes_two_close_traits_outside_the_session(store, bloc
     assert turn.ids == ["TR-f", "TR-e"]
     assert turn.text == f"- TR-f: {text}\n- TR-e: {text}"
     await block.for_turn(text, {"TR-s"}, 4)
-    assert sorted(embedder.documented) == sorted([text, "Sovereign spreads hold me."])
+    assert sorted(embedder.documented) == sorted(
+        2 * [text, text, text, "Sovereign spreads hold me."]
+    )
 
 
 async def test_turn_block_adds_three_session_traits_every_eighth_turn(store, block):
@@ -112,14 +116,29 @@ async def test_turn_block_adds_three_session_traits_every_eighth_turn(store, blo
     assert refresh.text.splitlines()[0] == "- TR-0: Trait 0."
 
 
-async def test_task_block_holds_the_strongest_writing_traits(store, block):
+async def test_for_turn_returns_todays_lines_for_the_samples(store, block):
     await store.upsert_traits(
         [
-            trait("TR-w1", "taste_writing", "Plain verbs.", 0.5),
-            trait("TR-w2", "taste_writing", "Short paragraphs.", 0.7),
-            trait("TR-w3", "taste_writing", "No hedges.", 0.6),
-            trait("TR-c", "character", "Calm.", 0.9),
+            trait("TR-s1", "character", "Calm when the tea runs cold.", 0.9),
+            trait("TR-s2", "character", "Patient with hard questions.", 0.8),
+            trait("TR-a", "interest", "Green tea in the morning holds me.", 0.6),
+            trait("TR-b", "habit", "I brew green tea every morning.", 0.7),
+            trait("TR-c", "taste_ideas", "Green tea in the morning pleases me.", 0.5, stage="seed"),
+            trait("TR-d", "interest", "Sovereign spreads hold me.", 0.95),
         ]
     )
-    writing = await block.for_task(2)
-    assert writing.ids == ["TR-w2", "TR-w3"]
+    text = "Green tea in the morning"
+    turn = await block.for_turn(text, {"TR-s1", "TR-s2"}, 3)
+    refresh = await block.for_turn(text, {"TR-s1", "TR-s2"}, 8)
+    assert (turn.text, turn.ids) == (
+        "- TR-a: Green tea in the morning holds me.\n"
+        "- TR-c (seed): Green tea in the morning pleases me.",
+        ["TR-a", "TR-c"],
+    )
+    assert (refresh.text, refresh.ids) == (
+        "- TR-a: Green tea in the morning holds me.\n"
+        "- TR-c (seed): Green tea in the morning pleases me.\n"
+        "- TR-s1: Calm when the tea runs cold.\n"
+        "- TR-s2: Patient with hard questions.",
+        ["TR-a", "TR-c", "TR-s1", "TR-s2"],
+    )

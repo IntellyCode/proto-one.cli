@@ -132,13 +132,7 @@ class Interjection:
         me: asyncio.Task[None] | None,
     ):
         turn_id = None if record is None else record.turn_id
-        for steered_id, outcome in reply.steered.items():
-            if outcome == "spoke":
-                self._resolved(steered_id, "voiced", turn_id)
-            elif outcome == "silent":
-                self._resolved(steered_id, "declined", None)
-            else:
-                self._resolved(steered_id, None, None)
+        reply.resolve(self._resolved, turn_id)
         if thought_id is None:
             return
         if reply.said:

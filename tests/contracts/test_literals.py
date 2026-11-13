@@ -10,6 +10,7 @@ from jarvis.contracts import (
     ThoughtOutcome,
     ThoughtTarget,
     WorkerNoticeKind,
+    WorkerStreamKind,
 )
 
 
@@ -33,14 +34,19 @@ def test_plan_c_literals_are_exported():
         "heartbeat",
         "intention",
         "question",
+        "owner_words",
     )
     assert get_args(ProposalSource) == ("worker", "heartbeat", "intention", "question")
     assert get_args(TaskDelivery) == ("now", "on_ask")
     assert get_args(IntentionStatus) == ("open", "done", "dropped")
-    assert get_args(WorkerNoticeKind) == ("quiet", "question", "owner_session")
+    assert get_args(WorkerNoticeKind) == ("quiet", "question", "owner_message")
     assert get_args(SignalTag)[-4:] == (
         "Worker question",
         "Last time",
         "Today",
         "Briefing ready",
     )
+
+
+def test_worker_stream_kinds_are_prompt_text_call_result_question():
+    assert get_args(WorkerStreamKind) == ("prompt", "text", "call", "result", "question")

@@ -34,6 +34,35 @@ async def test_write_sends_the_page_and_its_concept_gists_to_sonnet_low(
     assert gateway.sessions[0].closed
 
 
+async def test_gist_writer_asks_with_todays_options(
+    writer: GistWriter, gateway, reader, tmp_path
+):
+    gateway.script("sleep_agent", reply(payload("Knight wrote in 1921.")))
+    await writer.rewrite(draft(), reader.read(KNIGHT), ["It separates risk."], "sleep_agent")
+    assert gateway.opens[0] == {
+        "role": "sleep_agent",
+        "effort": "low",
+        "job_id": "AmbiguityWiki/wiki/sources/Knight (1921), Risk Uncertainty and Profit.md",
+        "system_prompt": tmp_path / "run" / "prompts" / "gist_write.md",
+        "cwd": tmp_path / "run" / "sleep_agent",
+        "max_budget_usd": 1.0,
+    }
+    assert gateway.sessions[0].prompts == [
+        "[Context]: A check against the page found this sentence of my gist unsupported: It "
+        "separates risk.\n"
+        '[Memory]: My gist: {"text":"Knight wrote the book in 1921. It separates risk from '
+        'uncertainty.","cues":["risk","uncertainty","Knight"],"relation":"defines",'
+        '"concept_slugs":["ambiguity"]}\n'
+        "[Context]: Rewrite the gist so that every sentence states something the page says, "
+        "keeping every supported sentence.\n"
+        "[Context]: Page: AmbiguityWiki/wiki/sources/Knight (1921), Risk Uncertainty and "
+        "Profit.md\nTitle: Risk, Uncertainty and Profit\nAuthors: Knight, F.\nYear: 1921\n"
+        "Level: work\nLinks: ambiguity, risk\n\nPage text:\n# Knight\n\nKnight separated "
+        "measurable risk from unmeasurable uncertainty. It bears on [[ambiguity]] and "
+        "[[risk]].\n"
+    ]
+
+
 async def test_rewrite_names_the_failing_sentences(writer: GistWriter, gateway, reader):
     gateway.script("sleep_agent", reply(payload("Knight wrote in 1921.")))
     page = reader.read(KNIGHT)

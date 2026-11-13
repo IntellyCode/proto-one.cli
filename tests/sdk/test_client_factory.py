@@ -147,10 +147,16 @@ def test_loop_guard_adds_the_repeat_breaker():
 def test_a_worker_mcp_server_is_registered_and_allowed():
     server = create_sdk_mcp_server("jarvis")
     options = ClientFactory(CONFIG.claude).options(
-        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, worker_mcp=server
+        "worker",
+        "medium",
+        system_prompt=PROMPT,
+        cwd=WIKI,
+        worker_mcp=server,
+        mcp_tools=["think", "recall_deep"],
     )
     assert options.mcp_servers == {"jarvis": server}
     assert "mcp__jarvis__think" in options.allowed_tools
+    assert "mcp__jarvis__recall_deep" in options.allowed_tools
 
 
 def test_no_loop_guard_no_breaker():

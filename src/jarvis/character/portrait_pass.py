@@ -13,7 +13,7 @@ from jarvis.memory import MemoryStore
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 
 MONTH_S = 31 * 86_400.0
@@ -45,8 +45,14 @@ class PortraitPass:
         self._prompts = prompts
         self._owner = owner
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
-        self._cwd = (config.paths.data_dir / "run" / "personality").resolve()
-        self._max_budget_usd = config.character.portrait_budget_usd
+        self._ask = OneShot(
+            gateway,
+            "personality",
+            lambda: self._prompts.file("personality_portrait"),
+            (config.paths.data_dir / "run" / "personality").resolve(),
+            config.character.portrait_budget_usd,
+            "medium",
+        )
         self._now = now
 
     async def run(self) -> SpeechProposal | None:
@@ -92,8 +98,7 @@ class PortraitPass:
             )
             for a in salient
         ]
-        text, _ = await self._gateway.ask_once(
-            "personality",
+        draft, _ = await self._ask.ask(
             SignalRenderer().render(
                 [
                     SignalLine(
@@ -106,13 +111,9 @@ class PortraitPass:
                     *appraisal_lines,
                 ]
             ),
-            self._prompts.file("personality_portrait"),
-            self._cwd,
-            self._max_budget_usd,
-            effort="medium",
-            job_id=f"portrait-{month}",
+            PortraitDraft,
+            f"portrait-{month}",
         )
-        draft = JsonReply.parse(text, PortraitDraft)
         proposal = SpeechProposal(
             proposal_id=new_id("Q"),
             source="heartbeat",

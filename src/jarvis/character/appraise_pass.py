@@ -5,7 +5,6 @@ from loguru import logger
 
 from jarvis.character.appraisal_batch import AppraisalBatch
 from jarvis.character.concern_list import ConcernList
-from jarvis.character.plays_along_batch import PlaysAlongBatch
 from jarvis.character.trait_export import LIVE_STAGES
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -26,7 +25,7 @@ from jarvis.memory import MemoryStore
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 
 SIGNAL_SOURCE = {
@@ -44,12 +43,12 @@ FAMILIES = frozenset(get_args(TraitFamily))
 class AppraisePass:
     """Appraises one ended conversation in one Sonnet query at effort low, role `personality`.
 
-    A Haiku query under role `verifier` first labels the owner playing along: for every humour
-    attempt still unlabelled or neutral whose next user turn carries `engaged_followup`, it names
-    the attempts the owner plays along with, and those become `landed`. The main query then reads
-    the concern list, the live traits, the transcript with turn ids and each turn's signals,
-    humour attempts and injected traits, the lessons observations of the conversation by id and
-    its finished worker tasks, and returns an `AppraisalBatch`. Code keeps a draft only when its
+    The query reads the concern list, the live traits, the transcript with turn ids and each
+    turn's signals, humour attempts and injected traits, the lessons observations of the
+    conversation by id and its finished worker tasks, and returns an `AppraisalBatch`. Its
+    `plays_along` names the humour turns the owner played along with; each named assistant turn
+    of the conversation with an attempt still unlabelled or neutral and a later user turn becomes
+    `landed`, in order, once each. Code keeps a draft only when its
     `source_ref` is a turn of the conversation or one of its finished tasks and its quote, when
     set, appears in that turn or task; it then keeps at most
     `appraisal.max_per_conversation`. An appraisal of a turn carries as `signal_ids` the owner
@@ -80,7 +79,14 @@ class AppraisePass:
         self._config = config.character
         self._model = config.claude.roles["personality"]
         self._owner = owner
-        self._cwd = (config.paths.data_dir / "run" / "personality").resolve()
+        self._ask = OneShot(
+            gateway,
+            "personality",
+            lambda: self._prompts.file("personality_appraise"),
+            (config.paths.data_dir / "run" / "personality").resolve(),
+            self._config.appraise_budget_usd,
+            "low",
+        )
         self._now = now
 
     async def run(self, conversation_id: str) -> list[Appraisal]:
@@ -104,7 +110,6 @@ class AppraisePass:
         turn_ids = [turn.turn_id for turn in turns]
         signals = await personality.signals(turn_ids)
         attempts = await personality.attempts(turn_ids)
-        played = await self._plays_along(turns, signals, attempts)
         traits = await personality.traits(list(LIVE_STAGES))
         tasks = [
             task
@@ -119,8 +124,7 @@ class AppraisePass:
             if memory.attrs.get("stage") == "observation" and memory.attrs["turn_id"] in turn_ids
         ]
         concerns = await self._concerns.concerns()
-        text, result = await self._gateway.ask_once(
-            "personality",
+        batch, result = await self._ask.ask(
             self._prompt(
                 await self._concerns.render(),
                 traits,
@@ -130,13 +134,11 @@ class AppraisePass:
                 observations,
                 tasks,
             ),
-            self._prompts.file("personality_appraise"),
-            self._cwd,
-            self._config.appraise_budget_usd,
-            effort="low",
-            job_id=conversation_id,
+            AppraisalBatch,
+            conversation_id,
         )
-        batch = JsonReply.parse(text, AppraisalBatch)
+        played = _played(batch.plays_along, turns, attempts)
+        logger.info("Plays along in {}: {} attempts", conversation_id, len(played))
         live = {trait.trait_id: trait.family for trait in traits}
         appraisals = []
         for draft in batch.appraisals:
@@ -153,73 +155,6 @@ class AppraisePass:
             result.cost_usd,
         )
         return appraisals
-
-    async def _plays_along(
-        self, turns: list[TurnRecord], signals: list[TurnSignal], attempts: list[HumourAttempt]
-    ) -> list[str]:
-        """Returns the humour turns the owner plays along with, labelled by one Haiku query.
-
-        A candidate is an assistant turn with a humour attempt whose outcome is unlabelled or
-        `neutral`, whose next user turn carries `engaged_followup`. No candidate, or a spent
-        `verifier` budget, returns an empty list with no query. The turn ids of the candidates the
-        label names are marked `landed` on the attempts it returns.
-        """
-        engaged = {signal.turn_id for signal in signals if signal.signal == "engaged_followup"}
-        outcomes = {attempt.turn_id: attempt.outcome for attempt in attempts}
-        candidates: list[tuple[TurnRecord, TurnRecord]] = []
-        for turn in turns:
-            if turn.speaker != "assistant" or turn.turn_id not in outcomes:
-                continue
-            if outcomes[turn.turn_id] not in (None, "neutral"):
-                continue
-            after = [t for t in turns if t.speaker == "user" and t.t_start > turn.t_start]
-            if after and after[0].turn_id in engaged:
-                candidates.append((turn, after[0]))
-        if not candidates:
-            return []
-        conversation_id = turns[0].conversation_id
-        if not await self._gateway.allows("verifier"):
-            logger.info("Verifier budget spent; {} keeps its engaged attempts neutral",
-                        conversation_id)
-            return []
-        text, _ = await self._gateway.ask_once(
-            "verifier",
-            self._plays_along_prompt(candidates),
-            self._prompts.file("personality_plays_along"),
-            self._cwd,
-            self._config.appraise_budget_usd,
-            effort="low",
-            job_id=conversation_id,
-        )
-        try:
-            batch = JsonReply.parse(text, PlaysAlongBatch)
-        except ValueError:
-            logger.warning("Plays-along label of {} has no usable reply", conversation_id)
-            return []
-        allowed = {turn.turn_id for turn, _ in candidates}
-        played = list(dict.fromkeys(turn_id for turn_id in batch.plays_along
-                                    if turn_id in allowed))
-        for attempt in attempts:
-            if attempt.turn_id in played:
-                attempt.outcome = "landed"
-        logger.info("Plays along in {}: {} of {} engaged attempts", conversation_id,
-                    len(played), len(candidates))
-        return played
-
-    def _plays_along_prompt(self, candidates: list[tuple[TurnRecord, TurnRecord]]) -> str:
-        lines = [
-            SignalLine(
-                tag="Context",
-                label=None,
-                text="Each humorous turn of mine is followed by what the owner said next.",
-            )
-        ]
-        for turn, after in candidates:
-            lines.append(
-                SignalLine(tag="Said aloud", label=None, text=f"[{turn.turn_id}] {turn.text}")
-            )
-            lines.append(SignalLine(tag="Person", label=self._owner.label, text=after.text))
-        return SignalRenderer().render(lines)
 
     @staticmethod
     def validated(
@@ -402,6 +337,30 @@ class AppraisePass:
             for task in tasks
         ]
         return SignalRenderer().render(lines)
+
+
+def _played(
+    named: list[str], turns: list[TurnRecord], attempts: list[HumourAttempt]
+) -> list[str]:
+    """Returns the ids of `named` that the appraisal labels `landed`.
+
+    An id qualifies when it is an assistant turn of `turns` with a humour attempt whose outcome is
+    unlabelled or `neutral` and a later user turn; each qualifying id appears once, in order.
+    """
+    by_id = {turn.turn_id: turn for turn in turns}
+    outcomes = {attempt.turn_id: attempt.outcome for attempt in attempts}
+    played = []
+    for turn_id in dict.fromkeys(named):
+        turn = by_id.get(turn_id)
+        if (
+            turn is not None
+            and turn.speaker == "assistant"
+            and turn_id in outcomes
+            and outcomes[turn_id] in (None, "neutral")
+            and any(t.speaker == "user" and t.t_start > turn.t_start for t in turns)
+        ):
+            played.append(turn_id)
+    return played
 
 
 def _normal(text: str) -> str:

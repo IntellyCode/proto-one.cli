@@ -7,7 +7,7 @@ class LexiconConfig(BaseModel):
     """Lexicon seed file, matching thresholds and weights, and curation rules.
 
     A relative `seed` resolves against the process working directory. `curate_budget_usd` caps
-    one curation session in USD. The filler words come from `words.filler`.
+    one curation session in USD.
     """
 
     enabled: bool

@@ -112,7 +112,7 @@ Up to one appraisal, when the page moved you; null in every other case:
   "prediction_outcome": null,
   "concern_ids": ["K-understand"],
   "conduciveness": "helps | hinders | mixed | neutral",
-  "agency": "self | denis | author | world",
+  "agency": "self | owner | author | world",
   "coping": "handled | within_reach | beyond_me",
   "norm_fit": "fits | strains",
   "norm_commit_id": null,

@@ -21,7 +21,7 @@ class TaskRouting:
     `consume` takes a `WorkerEvent`; an ended task that System 2 started or subscribed to enters
     the room log as one `[Task]` line with its full result, and `consume` returns True. `notice`
     takes a `WorkerNotice`; a quiet or question notice enters the room log and returns True, and
-    an owner-session notice enters and returns False. `subscribe` adds a task to the subscribed
+    an owner-message notice enters and returns False. `subscribe` adds a task to the subscribed
     ones. `tally` renders the `[Tasks]` lines of the queued and running tasks, a snapshot of the
     moment with the latest step of each running task when `last_step` is given, and `listing` one
     line per task of the run. `clear` drops the subscriptions; `subscribed` lists them and
@@ -57,7 +57,10 @@ class TaskRouting:
         self._subscribed.clear()
 
     def consume(self, event: WorkerEvent) -> bool:
-        """Logs the result of an ended task of System 2 and returns whether a pass should start."""
+        """Logs the result of an ended task of System 2 and returns whether a pass should start.
+
+        The end of a round the owner started is logged and starts none.
+        """
         if event.status not in ENDED:
             return False
         if event.started_by != "reflection" and event.task_id not in self._subscribed:
@@ -73,21 +76,25 @@ class TaskRouting:
             parts.append("Quotes the files lack:\n" + "\n".join(event.evidence_misses))
         text = "\n".join(part for part in parts if part)
         self._log.append([RENDERER.render([SignalLine(tag="Task", label=None, text=text)])])
-        return True
+        return not event.by_owner
 
     def notice(self, event: WorkerNotice) -> bool:
-        """Logs a worker notice and returns whether a pass should start."""
+        """Logs a worker notice and returns whether a pass should start.
+
+        A question raised in a round the owner started stays in the worker view.
+        """
         match event.kind:
             case "quiet":
                 self._log.append([_line("Task", event.text)])
                 return True
             case "question":
+                if event.by_owner:
+                    return False
                 text = f"{event.task_id} ({event.core}) asks: {event.text}"
                 self._log.append([_line("Worker question", text)])
                 return True
-            case "owner_session":
-                text = f"the owner worked in {event.core}'s session ({event.task_id})"
-                self._log.append([_line("Task", text)])
+            case "owner_message":
+                self._log.append([_line("Task", event.text)])
                 return False
 
     def conversation(self, task_id: str) -> str:

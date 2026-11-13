@@ -19,9 +19,9 @@ class IntentionClock:
     `run` reads its clock as the run's start, then every `tick_s` reads the due intentions.
     A due intention whose id `delivered` returns closes as done. One whose proposal is still
     live waits. Every other one becomes one `intention` speech proposal, live for 30 minutes;
-    one due before the run's start says its original time and that Jarvis was closed, and one
-    proposed again after an unheard proposal says its original time. An intention that fails
-    to fire is logged and the others go on.
+    one due before the run's start says its original time and that it came before Jarvis last
+    started, and one proposed again after an unheard proposal says its original time. An
+    intention that fails to fire is logged and the others go on.
     """
 
     def __init__(
@@ -74,7 +74,7 @@ class IntentionClock:
         text = f"a reminder you held is due: {intention.text}"
         due_at = self._time_text(intention.due_ts)
         if intention.due_ts < self._started_ts:
-            text += f" (it was due at {due_at}, while you were closed)"
+            text += f" (it was due at {due_at}, before you last started)"
         elif intention.intention_id in self._live:
             text += f" (it was due at {due_at})"
         line = SignalRenderer().render([SignalLine(tag="Task", label=None, text=text)])

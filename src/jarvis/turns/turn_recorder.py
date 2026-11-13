@@ -10,6 +10,7 @@ from jarvis.contracts import (
     EndOfTurnMode,
     FinalTranscript,
     Heard,
+    HeardRun,
     PresenceRollup,
     SpokenResult,
     TurnRecord,
@@ -120,6 +121,31 @@ class TurnRecorder:
             **self._affect(),
             created_ts=now,
             person_id=OWNER,
+            off_record=self._off_record(),
+        )
+        await self._append(record)
+        return record
+
+    async def heard_user(self, turn_id: str, run: HeardRun) -> TurnRecord:
+        """Writes and returns user turn `turn_id` of `run`'s person, text and span, by voice."""
+        record = TurnRecord(
+            turn_id=turn_id,
+            conversation_id=await self._clock.touch(self._now()),
+            speaker="user",
+            channel="voice",
+            t_start=run.start_ts,
+            t_end=run.end_ts,
+            text=run.text,
+            interrupted_at_fraction=None,
+            latency_to_first_audio_ms=None,
+            stt_mean_confidence=None,
+            end_of_turn_mode=None,
+            bridge_source=None,
+            bridge_text=None,
+            task_id=None,
+            **self._affect(),
+            created_ts=self._now(),
+            person_id=run.person_id,
             off_record=self._off_record(),
         )
         await self._append(record)

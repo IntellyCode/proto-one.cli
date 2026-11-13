@@ -30,6 +30,7 @@ from jarvis.ui.jarvis_tui import FUNCTION_VIEWS, VIEWS, JarvisTui
 from jarvis.ui.transcript_printer import TranscriptPrinter
 from jarvis.ui.ui_sources import UiSources
 from tests.contracts.samples import HEARTBEAT_RECORD, TS, TURN_RECORD
+from tests.fakes.held_events import take_held
 from tests.ui.test_brain_reducer import partial, worker
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
@@ -77,6 +78,8 @@ async def running(
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: systems or {},
+        feed=lambda task_id: [],
+        feed_size=500,
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
     async with app.run_test(size=SIZE) as pilot:
@@ -90,10 +93,7 @@ def current(app: JarvisTui) -> str | None:
 
 
 def drained(subscription: Subscription) -> list:
-    events = []
-    while not subscription._queue.empty():
-        events.append(subscription._queue.get_nowait())
-    return events
+    return take_held(subscription)
 
 
 async def test_clicking_each_block_opens_its_view_and_ctrl_b_returns():
@@ -406,6 +406,8 @@ async def test_the_key_line_fits_one_row_at_120_columns():
     sources = UiSources(
         turn=lambda: IDLE, human=lambda: None, running=lambda: [], clause=lambda: None,
         connection_trouble=lambda: False, playing=lambda: False, systems=lambda: {},
+        feed=lambda task_id: [],
+        feed_size=500,
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
     async with app.run_test(size=(120, 40)) as pilot:
@@ -418,6 +420,8 @@ async def test_unmounting_before_mount_returns_and_repeats():
     sources = UiSources(
         turn=lambda: IDLE, human=lambda: None, running=lambda: [], clause=lambda: None,
         connection_trouble=lambda: False, playing=lambda: False, systems=lambda: {},
+        feed=lambda task_id: [],
+        feed_size=500,
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor")
     assert app.on_unmount() is None

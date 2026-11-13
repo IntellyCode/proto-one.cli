@@ -3,7 +3,105 @@ import numpy as np
 import pytest
 
 from jarvis.config import JarvisConfig
-from jarvis.memory.embedder import EMBED_REVISION, Embedder
+from jarvis.memory.embedder import EMBED_REVISION, MEMO_SIZE, Embedder
+
+
+class CountingModel:
+    """Stands in for `Embedder._embed`: records each batch, one fixed unit vector per text."""
+
+    def __init__(self):
+        self.batches: list[list[str]] = []
+
+    def __call__(self, texts: list[str]) -> np.ndarray:
+        """Records `texts` and returns their vectors."""
+        self.batches.append(list(texts))
+        vectors = np.zeros((len(texts), 4), dtype=np.float32)
+        for row, text in enumerate(texts):
+            vectors[row, len(text) % 4] = 1.0
+        return vectors
+
+
+@pytest.fixture
+def model() -> CountingModel:
+    return CountingModel()
+
+
+@pytest.fixture
+def embedder(monkeypatch, model: CountingModel) -> Embedder:
+    embedder = Embedder("unused", None)
+    monkeypatch.setattr(embedder, "_embed", model)
+    return embedder
+
+
+async def test_documents_return_one_row_per_text_in_order(embedder, model):
+    vectors = await embedder.documents(["a", "bb", "ccc"])
+    assert vectors.shape == (3, 4)
+    assert vectors.dtype == np.float32
+    assert vectors.tolist() == [
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0, 0.0],
+    ]
+    assert vectors.tolist() == model(
+        ["search_document: a", "search_document: bb", "search_document: ccc"]
+    ).tolist()
+
+
+async def test_query_sends_the_search_query_prefix(embedder, model):
+    vector = await embedder.query("tea")
+    assert model.batches == [["search_query: tea"]]
+    assert vector.shape == (4,)
+    assert vector.dtype == np.float32
+    assert vector.tolist() == [0.0, 1.0, 0.0, 0.0]
+
+
+async def test_documents_send_the_search_document_prefix(embedder, model):
+    await embedder.documents(["tea", "train"])
+    assert model.batches == [["search_document: tea", "search_document: train"]]
+
+
+async def test_a_text_embedded_twice_runs_the_model_once(embedder, model):
+    first = await embedder.query("tea")
+    second = await embedder.query("tea")
+    await embedder.documents(["train"])
+    await embedder.documents(["train"])
+    assert model.batches == [["search_query: tea"], ["search_document: train"]]
+    assert second is first
+
+
+async def test_a_query_and_a_document_of_one_text_are_two_entries(embedder, model):
+    await embedder.query("tea")
+    await embedder.documents(["tea"])
+    assert model.batches == [["search_query: tea"], ["search_document: tea"]]
+
+
+async def test_documents_embed_only_the_missing_texts_in_one_batch(embedder, model):
+    await embedder.documents(["a", "bb"])
+    vectors = await embedder.documents(["ccc", "a", "dddd", "ccc", "bb"])
+    assert model.batches == [
+        ["search_document: a", "search_document: bb"],
+        ["search_document: ccc", "search_document: dddd"],
+    ]
+    expected = model([f"search_document: {text}" for text in ["ccc", "a", "dddd", "ccc", "bb"]])
+    assert vectors.tolist() == expected.tolist()
+
+
+async def test_the_memo_forgets_the_least_recent_beyond_its_size(embedder, model):
+    texts = [f"t{index}" for index in range(MEMO_SIZE)]
+    await embedder.documents(texts)
+    await embedder.documents(["t0"])
+    await embedder.documents(["new"])
+    await embedder.documents(["t0", "t1"])
+    assert model.batches[1:] == [["search_document: new"], ["search_document: t1"]]
+
+
+async def test_a_stored_vector_is_read_only(embedder):
+    vector = await embedder.query("tea")
+    with pytest.raises(ValueError):
+        vector[0] = 2.0
+    documents = await embedder.documents(["tea"])
+    documents[0, 0] = 2.0
+    assert (await embedder.documents(["tea"]))[0, 0] != 2.0
 
 
 async def test_no_documents_give_an_empty_array_without_the_model():

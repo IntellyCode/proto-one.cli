@@ -84,8 +84,11 @@ def worker_notice(
     kind: WorkerNoticeKind = "quiet",
     text: str = "",
     core: str | None = "Core 1",
+    by_owner: bool = False,
 ) -> WorkerNotice:
-    return WorkerNotice(ts=NOW, task_id=task_id, core=core, kind=kind, text=text)
+    return WorkerNotice(
+        ts=NOW, task_id=task_id, core=core, kind=kind, text=text, by_owner=by_owner
+    )
 
 
 class FakeTurns:

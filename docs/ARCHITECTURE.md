@@ -234,7 +234,7 @@ Jarvis is one OS process. Each Claude SDK client is a child process running the 
 | Default executor | `asyncio.to_thread` | Smart Turn ONNX (4 intra-op threads), CAM++ speaker embeddings (sherpa-onnx, one thread per call), fastembed embeddings, librosa pYIN in `ProsodyMeter`, FLAC writes of pause audio, wiki page reads, the scikit-learn fit of `TurnCalibrator` | awaited calls |
 | Claude CLI children | OS processes | one per `ClaudeSDKClient` | SDK stdio transport |
 
-Startup order (`app/jarvis_app.py`, `app/startup.py`): `Startup` runs registered load steps,
+Startup order (the builders of `app/`, `app/app_lifecycle.py`, `app/startup.py`): `Startup` runs registered load steps,
 publishes `SystemStatusChanged(system, phase, detail, took_s)` for each (`waiting`, `loading`,
 `ready`, `usage_paused`, `failed`, then `closing` and `closed` at shutdown) and hands each
 system's close step to `Shutdown`. Round 1: the database opens with the migration and orphaned
@@ -278,8 +278,11 @@ the conversation's stored turns. An unreadable file starts Jarvis as usual.
 Producers on the loop call `publish(event)`; producers on other threads call
 `publish_threadsafe(event)`, which schedules `publish` on the loop. A consumer calls
 `subscribe(*event_types)` and iterates the returned `Subscription`, an async iterator over a bounded
-`asyncio.Queue` (default 256). A full queue drops its oldest event and logs one warning per minute per
-subscription. Delivery order per subscription equals publish order.
+store of events (default 256). An event class with `lossy` true is telemetry (`VadFrame`,
+`PartialTranscript`, `HumanState`, `WorkerStream`); every other event is a control event. At the
+bound, a new event replaces the oldest held lossy event, a lossy event meeting a store of control
+events drops, and a control event meeting a store of control events is held past the bound; each
+case logs one warning per minute per subscription. Delivery order per subscription equals publish order.
 
 The bus carries perception, lifecycle, worker results, UI input and bookkeeping. The hot audio path
 uses direct awaited calls inside `TurnController` (`flush()`, `say()`, `stop()`, `respond()`), so a
@@ -340,10 +343,14 @@ then passes residual audio whose residual-to-echo ratio clears `aec_gate_db`. Ba
   plus at least 2 partial-transcript words absent from the clause being played.
 
 Speech that starts while Jarvis holds the floor and nothing plays (between two spoken utterances,
-say) goes to `BackchannelGuard` (`turns/backchannel_guard.py`): an utterance shorter than
-`turns.backchannel_ms` (800) made only of `words.acknowledgment` ("mm", "yeah", "right", ...)
-is dropped after `backchannel_settle_ms` (500) and the turn stays with Jarvis; any other speech is
-a voice barge-in.
+say, or while System 1 thinks) goes to `BackchannelGuard` (`turns/backchannel_guard.py`), which
+keeps its timing and its latest partial text. Speech that stops within `turns.backchannel_ms`
+(800) is complete once `backchannel_settle_ms` (500) have passed since the stop. Complete words,
+while the responder generates, steer the reply as an `owner_words` injection holding the owner's
+`[Person]` line, and are written as the owner's user turn; System 1 judges them in any language.
+A complete sound without words leaves the turn with Jarvis. Speech that runs past
+`backchannel_ms`, and complete words the reply takes no steer for, are a voice barge-in, or the
+start of an utterance once the reply has ended.
 
 On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.barge_in`
 (`turns/interruption.py`), with a 100 ms target:
@@ -483,7 +490,7 @@ Role = Literal["responder", "reflect", "worker", "escalation", "sleep_agent", "s
                "lessons", "heartbeat", "verifier", "personality", "probe"]
 ThoughtLevel = Literal["second", "background"]
 ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
-InjectionKind = Literal["task", "second_thought", "heartbeat"]
+InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "question", "owner_words"]
 TaskKind = Literal["answer", "research"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 ProposalSource = Literal["worker", "heartbeat"]
@@ -549,7 +556,7 @@ suffix (`_ms`, `_s`).
 | `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `kind: TaskKind`, `effort: Effort`, `started_by: Literal["quick", "reflection"]`, `created_ts` |
 | `worker_task_record.py` | `WorkerTaskRecord` | `TaskRequest` fields plus `status: TaskStatus`, `started_ts`, `finished_ts`, `speech`, `detail`, `sources: list[str]`, `cost_usd`, `error: str \| None`, `injected_ids: list[str]`, `gisted_ts: float \| None = None`, `core: str \| None = None` (the display name) |
 | `thought.py` | `Thought` | `thought_id` (`R-...`), `conversation_id`, `level: ThoughtLevel`, `text: str`, `grounds: str \| None` (set on a `second` thought), `as_of_turn_id: str`, `fate: ThoughtFate`, `created_ts` |
-| `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id or heartbeat tick id) |
+| `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`, `intention`, `question`, `owner_words`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id, heartbeat tick id, or for `owner_words` the id of the owner's user turn the words are written as) |
 | `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `injection: Injection`, `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
 | `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause); `heard_words` returns the words of the cut clause that played, each word an equal share |
@@ -593,7 +600,7 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `heartbeat_ticked.py` | `HeartbeatTicked` | `record: HeartbeatRecord` | Heartbeat -> JarvisTui, LineUI, MaintenanceRunner |
 | `sdk_run_recorded.py` | `SdkRunRecorded` | `record: SdkRunRecord` | SdkSession -> JarvisTui |
 | `speech_segment.py` | `SpeechSegment` | `utterance_id`, `segment_id`, `start_ts`, `end_ts`, `samples: np.ndarray` (16 kHz float32) | SpeechInput, MutedNameSearch -> SpeakerLabeller |
-| `speaker_labelled.py` | `SpeakerLabelled` | `utterance_id`, `label: SpeakerLabel` | SpeakerLabeller -> JarvisTui, JarvisApp (the lexicon's roster reload) |
+| `speaker_labelled.py` | `SpeakerLabelled` | `utterance_id`, `label: SpeakerLabel` | SpeakerLabeller -> JarvisTui, AppLifecycle (the lexicon's roster reload) |
 | `playback_changed.py` | `PlaybackChanged` | `playing: bool`, `utterance_id: str \| None` | AudioPlayer, TextSpeechOutput -> JarvisTui |
 | `system_status_changed.py` | `SystemStatusChanged` | `status: SystemStatus` | Startup, Shutdown -> JarvisTui |
 
@@ -687,6 +694,7 @@ class EventBus:
     def subscribe(self, *types: type[Event], queue_size: int | None = None) -> Subscription: ...
 
 class Subscription:                                          # subscription.py
+    def put(self, event: Event) -> None: ...                 # lossy events drop first at the bound
     def __aiter__(self) -> AsyncIterator[Event]: ...
     def close(self) -> None: ...
 ```
@@ -707,21 +715,20 @@ the YAML defaults):
 |---|---|
 | `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"`, `wiki_sections=["AmbiguityWiki", "PoliticalRiskWiki"]`, `folder_description="two research wikis on economic ambiguity and political risk"` (the "Where I live" section, 3.8.6) |
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
-| `WordsConfig` | `filler` (um, uh, uhh, uhm, umm, er, erm, hm, hmm, mm, ah, eh; read by the lexicon), `acknowledgment` (mm, mhm, yeah, right, okay, ...; read by the backchannel guard) |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `guest_retention_days=30`, `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"`, `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
 | `TtsConfig` | `engine="pocket"`, `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
-| `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500`, with `words.acknowledgment` (mm, mhm, yeah, right, okay, ...) driving `BackchannelGuard` |
+| `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
 | `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
 | `ReflectionConfig` | `effort="medium"`, `bar_window=30`, `max_cases=6`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order) |
 | `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `allow_web=True`, `escalation_budget_usd=2.0`, `deny_read` (the credential patterns of D-111), `trusted_folders=[]`, `idle_close_s=600`, `quiet_s=300` |
 | `MemoryConfig` | `embed_model="nomic-ai/nomic-embed-text-v1.5"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
 | `SleepConfig` | `light_every_min=5`, `light_after_worker_s=60`, `long_every_min=90`, `long_stale_h=2`, `daily_at="03:30"`, `ingest_budget_usd=0.50`, `daily_budget_usd=1.00`, `gist_budget_usd=1.00`, `check_budget_usd=0.50`, `audit_gists=10`, `reflection_threshold=60` |
-| `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50`; the filler words come from `words.filler` |
+| `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50` |
 | `CharacterConfig` | `constitution_sections=["What I am", "Commitments", "Voice", "Boundaries", "How I grow"]`, `seed_section="Temperament"`, `seed_strength=0.8`, and the `character:` block of `research/notes/personality_v2.md` R6: `enabled`, `appraisal` (per-conversation cap, expiry 120 days, source weights, `denis_share_max` per taste family), `accumulation` (half-life 30 days, cluster cosine 0.80), `thresholds` per family (pressure, appraisals, sessions, span days), `humour_lands`, `interest`, `rate_limits` (2 revisions and 1 new trait per week, cooldowns 14 and 42 days, strength step 0.2, 24 active), `decay_half_life_days`, `stages`, `prompt` (300 session tokens and 8 items with family quotas, 80 turn tokens and 2 items at cosine 0.70, a 3-item refresh every 8 turns); plus `weekly_at="Sun 05:00"`, `probe_gates` from R12, and the session caps `appraise_budget_usd=0.50`, `duel_budget_usd=0.50`, `weekly_budget_usd=2.00`, `verify_budget_usd=0.50`, `probe_answer_budget_usd=0.50`, `probe_judge_budget_usd=1.00`, `portrait_budget_usd=1.00` |
 | `LessonsConfig` | `explicit_promote_days=7`, `capture_budget_usd=0.50`, `nightly_budget_usd=0.50`, `weekly_budget_usd=1.00`, `inferred_window_days=60`, `inferred_min_support=3`, `inferred_min_sessions=2`, `inferred_min_span_days=3`, `cluster_cosine=0.80`, `cluster_window_days=30`, `error_class_window_days=60`, `merge_cosine=0.85`, `violation_window_days=14`, `violation_weight=3.0` |
 | `HeartbeatConfig` | `enabled=True`, `quiet_start="22:00"`, `quiet_end="06:00"`, `present_interval_min=20`, `absent_interval_min=60`, `after_conversation_min=5`, `proactive_cooldown_min=90`, `importance_to_speak=7`, `max_budget_usd=1.00`, `reread_after_h=72`, `presence_window_min=60` |
@@ -1034,7 +1041,7 @@ class FusionRule: ...                  # fusion_rule.py; round-1 rule, kept as t
 
 class BargeInDetector:                 # barge_in_detector.py; pure, voice barge-in mode only
     def update(self, vad_prob: float, ts: float, partial_words: list[str], clause_text: str | None) -> bool: ...
-    # words(text) is the turn guards' one tokenizer, also read by BackchannelGuard
+    # words(text) is its tokenizer
 
 class ProposalGate:                    # proposal_gate.py; pure rules over GateContext
     def __init__(self, config: HeartbeatConfig): ...
@@ -1213,7 +1220,14 @@ commit as the fallback for the final transcript. `voice()` (`turns/commit_sequen
 A steer from System 2 reaches `SpokenReply.steer` (3.24): the units that wait are dropped, the
 clause that plays finishes, the audio stops at the clause boundary, and the steered reply speaks
 as the next utterance of the same reply. The reply runs to its end, and the assistant turn records
-`end_of_turn_mode="repair"` when a steered utterance spoke.
+`end_of_turn_mode="repair"` when a steered utterance spoke. `SpokenReply` holds its segment of
+speech as one named state (`waiting` between utterances, `speaking` once `speak` starts one,
+`ending` once its cut is read); a steer in progress and a cut that waits unread each hold across
+segments. The units that wait leave through `drop_answer_units` (`turns/answer_queue.py`), the
+one drain both halves of the reply share. `SpokenReply.resolve(resolved, turn_id)` reports the
+fate of every thought a steer delivered (`voiced` with the turn id when its segment spoke,
+`declined` when it ended with `<|nothing|>`, None when the reply stopped first), for the commit
+sequence and the interjection alike.
 
 The cut-in. With `reflection.cut_in`, a second thought that arrives while `ReplyRunner.playing()`
 reports speech takes the cut path before the steer path. `ReplyRunner.word_cut()` builds a
@@ -1309,9 +1323,15 @@ class ContextAssembler:                # context_assembler.py
                              carried: list[str]) -> SessionPrompt: ...  # 5.1
     async def for_task(self, request: TaskRequest) -> TaskContext: ...  # 5.3
     async def recall_deep(self, query: str, since: str | None, until: str | None) -> str: ...
-    async def reflection_blocks(self) -> list[str]: ...                # the [Core] and [Index] lines
+    async def reflection_blocks(self) -> list[str]: ...                # the [Core] lines of the learned principles
     def speakers(self, turn: TurnRecord, heard: Heard | None, present: list[str]) -> list[str]: ...
     def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]: ...
+
+class CoreLayers:                      # core_layers.py; the layers every session prompt shares
+    def __init__(self, personality: Personality, memories: MemoryRepository,
+                 sections: list[str]): ...
+    def enclave(self) -> str: ...                                      # the constitution, byte for byte
+    async def learned(self, audience: Audience) -> tuple[list[str], list[str]]: ...
 
 class RelevanceFloor:                  # relevance_floor.py; past items enter a turn by relevance only
     def __init__(self, embedder: Embedder, memories: MemoryRepository, min_cosine: float): ...
@@ -1397,8 +1417,20 @@ class Exchange:                        # exchange.py; the lines of one reply
     def bind(self, conversation_id: str, source_ref: str) -> None: ...
     def end(self) -> None: ...                             # publishes ExchangeRecorded
 
-class EarlyReply:                      # early_reply.py; the reply started at a pause
-    # words, conversation_id, exchange, queue, hold, speech, streaming, adopted, withdrawn, task
+class Reply:                           # reply.py; one generation of System 1
+    def __init__(self, exchange: Exchange, conversation_id: str | None, state: ReplyState,
+                 words: str = "", audio_end_ts: float = 0.0): ...
+    def adopt(self) -> None: ...                           # early -> live; hold resolves true
+    def withdraw(self) -> None: ...                        # early -> withdrawn; hold resolves false
+    def drop_units(self) -> None: ...                      # drop_answer_units(queue)
+    @property
+    def deferred(self) -> bool: ...                        # state != "live": said lines stay out
+    # state in early, live, withdrawn; exchange, words, audio_end_ts, started_ts, queue, hold,
+    # speech, thoughts, streaming, task, generating, steers, cut
+
+class SaidLine:                        # said_line.py; one [Said aloud] line of a query
+    def __init__(self, exchange: Exchange, index: int | None, at: int | None, line: str | None): ...
+    def set_heard(self, text: str, lines: list[str]) -> None: ...  # replaces the line, or removes it
 
 class ResponderSession:                # responder_session.py; one SdkSession, auto-compaction off
     async def open(self, prompt: SessionPrompt) -> None: ...
@@ -1481,7 +1513,7 @@ their result lines; `off_record` marks the asking turn off the record as it swit
 the held tasks and the gists read since; `ContextAssembler.for_turn` adds them once per
 conversation and adds `FindingShelf.lines`'s `[Background thought]` lines to every turn.
 
-`look(n)` exists when `JarvisApp` supplies a frames provider, which happens only in the camera stage.
+`look(n)` exists when `MindBuilder` supplies a frames provider, which happens only in the camera stage.
 It takes `n` from 1 to 8 and returns the most recent camera frames of `VisionService.recent_frames`,
 oldest first, as one text block that gives each frame's age in seconds followed by one JPEG image
 content block per frame (D-015).
@@ -1526,8 +1558,9 @@ Queries run one at a time under an `asyncio.Lock`.
    lines: the `[Context]` lines of who spoke and who is present with their identity bands, then
    one speech line per speaker's run (`[Person: {owner}]: ...`, `[Guest 1]: ...`), the `[Memory]`,
    `[Task]`, `[Second thought]` and `[Background thought]` lines. The conversation's earlier
-   exchanges enter as speech and `[Said aloud]` lines, the full spoken record in spoken order.
-   Lines exchanged while a handover ran open the prompt as catch-up lines.
+   exchanges enter as speech and `[Said aloud]` lines, the full spoken record in spoken order;
+   `ContextAssembler` builds each assistant turn's `[Said aloud]` line once per conversation,
+   keyed by turn id, and reuses it on every later turn (D-207). Lines exchanged while a handover ran open the prompt as catch-up lines.
 2. System 1 answers in one of three ways: an action with its sentence first and a tool call that
    carries it (`remember`, `mute` when the speech belongs elsewhere, `introduce` when a person
    names a voice, `correct_speaker` when a person corrects an attribution, and the rest); an
@@ -1545,7 +1578,20 @@ heartbeat observation or a second thought. Its answer streams as `AnswerUnit`s o
 and speaks as the turn's own words. `steer(injection)` interrupts the running reply, drains it to
 its aborted result and sends the injection as the next query; the reply to it streams on the
 running `mind()` or `inject()` iterator, and the interrupted query's remaining sentences are
-dropped (3.24). `generating` is true while System 1 writes a reply the person hears.
+dropped (3.24). `generating` is true while System 1 writes a reply the person hears: a query of
+the running `Reply` streams and no unadopted early reply waits (`self._early is None`).
+
+Each generation is one `Reply` (`brain/reply.py`): a turn's reply and an injection's reply start
+`live`, a reply started at the pause starts `early` and moves to `live` at adoption or to
+`withdrawn`. The reply holds its exchange, its event queue, its hold, the steers that cut it and
+its `generating` and `cut` marks; its `deferred` property keeps the said lines of an early or
+withdrawn reply out of the conversation's lines. `Responder` holds three pointers to replies:
+`_early` (the unadopted early reply), `_draining` (the adopted early reply `mind` drains, whose
+waiting sentences a steer drops through `drop_units`) and `_running` (the reply whose query
+streams). Each `[Said aloud]` line a cut query wrote is one `SaidLine` (`brain/said_line.py`)
+with its exchange, its index in the exchange's said lines and its position in the
+conversation's lines; `heard(text)` sets the oldest one waiting through `set_heard` and releases
+its exchange, and `heard_last(text)` sets the latest line.
 
 Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and context
 lines the turn carried, one `[Action]` line per tool call with its result, and the
@@ -1567,7 +1613,7 @@ spoken shape too: short sentences of plain words, one idea each, and a short fir
 
 At the pause onset `UtteranceTracker` calls `Responder.anticipate(heard, audio_end_ts)` with the
 speaker runs of the latest partial and the end of the audio that partial covers. `anticipate`
-withdraws an earlier early reply, starts one `EarlyReply` from those words with `audio_end_ts`,
+withdraws an earlier early reply, starts one `Reply` in state `early` from those words with `audio_end_ts`,
 and starts its query under the session lock; the reply's tool calls hold until the commit
 decides, so a discarded reply reaches no tool and no history. `withdraw()` (a `SpeechStarted` in
 a paused state) marks the reply unheard and interrupts a query already streaming; the next query
@@ -1618,8 +1664,8 @@ conversation so far"; its lines exchanged meanwhile open the new session's first
 (800,000) starts a forced handover that keeps the
 previous summary and carries the recent lines without summarising the older ones. A handover
 whose source session was replaced or closed closes the session it opened.
-`ConversationSummarizer` raises `ValueError` for an error result, an empty reply or an error
-payload; a failed handover, an unusable summary among its causes, is logged, keeps the live
+`ConversationSummarizer` raises `ValueError` when the run reports an error (`RunResult.is_error`)
+or the reply is empty, and keeps any other text as the summary; a failed handover, an unusable summary among its causes, is logged, keeps the live
 session, and runs again after a doubling backoff for two further attempts. A normal handover runs
 once per session; a forced one runs again on a later reply at or above `force_at`. A session
 opened after a usage pause or a connection failure carries the summary and the most recent lines.
@@ -1681,7 +1727,6 @@ class CoreCharacter:                   # core_character.py; config/personality/c
 class CharacterBlock:                  # character_block.py; the evolving character layer as prompt lines
     async def for_session(self) -> SelfModelBlock: ...                       # "## Who I am now"
     async def for_turn(self, text: str, exclude: set[str], turn_index: int) -> SelfModelBlock: ...
-    async def for_task(self, n: int) -> SelfModelBlock: ...                  # n taste_writing lines for workers
 
 class TimeSense:                       # time_sense.py
     async def block(self, now: float, conversation: ConversationRecord | None) -> str: ...
@@ -1757,18 +1802,26 @@ class WorkerSession:                   # worker_session.py; one persisted sessio
     async def join(self, prompt: str) -> None: ...
     async def interrupt(self) -> None: ...
     async def close(self) -> None: ...                     # leaves the session on disk
-    async def wait_free(self) -> None: ...
-    # busy, cut, questions, options, allowed, last_activity, opened, started, stepped_in
+    # busy, cut, questions, options, on_stream, last_activity, opened, started
 
 class StepLine:                        # step_line.py; the one line of one tool call
     @staticmethod
     def of(call: ToolCall) -> str: ...
 
+class ResultLine:                      # result_line.py; a tool result in compact form
+    @staticmethod
+    def of(name: str, outcome: ToolOutcome) -> str: ...
+
+class WorkerFeed:                      # worker_feed.py; the stream of every worker task, kept for the view
+    def __init__(self, bus: EventBus, size: int, clock: Callable[[], float] = time.time): ...
+    def add(self, task_id: str, core: str | None, kind: WorkerStreamKind, text: str,
+            is_error: bool = False) -> WorkerStream: ...
+    def entries(self, task_id: str) -> list[WorkerStream]: ...
+
 class TaskWorker:                      # task_worker.py; rounds in a persisted session
     def __init__(self, gateway: ClaudeGateway, context: Callable[[TaskRequest], Awaitable[TaskContext]],
                  config: WorkersConfig, wiki_dir: Path, policy: WorkerPolicy, bus: EventBus,
-                 *, workspace: Callable[[WorkerTaskRecord], Awaitable[Path | None]] | None = None,
-                 mode: str = "dontAsk"): ...
+                 *, workspace: Callable[[WorkerTaskRecord], Awaitable[Path | None]] | None = None): ...
     def bind(self, questions: WorkerQuestions): ...
     async def run(self, record: WorkerTaskRecord, prompt: str | None = None) -> WorkerTaskRecord: ...
     async def join(self, task_id: str, text: str): ...
@@ -1794,10 +1847,6 @@ class WorkerSupervisor:                # worker_supervisor.py; one quiet notice 
 class EvidenceCheck:                   # evidence_check.py; quotes against their files
     async def check(self, evidence: list[Evidence], cwd: Path) -> tuple[str | None, list[str]]: ...
 
-class StepIn(BaseModel):               # step_in.py; what the owner's `claude --resume` needs
-    task_id: str; session_id: str; cwd: Path; settings: Path; core: str | None
-    tools: list[str]; allowed: list[str]; add_dirs: list[Path]; trusted: bool; mode: str
-
 class EscalationRequest(BaseModel):    # escalation_request.py
     escalation_id: str; origin_role: Role; origin_job_id: str; question: str; evidence: str; effort: Effort
 
@@ -1814,7 +1863,8 @@ class WorkerPool:                      # worker_pool.py; implements TaskPort
                  *, clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  root: Path | None = None,
-                 finish: Callable[[WorkerTaskRecord], Awaitable[WorkerTaskRecord]] | None = None): ...
+                 finish: Callable[[WorkerTaskRecord], Awaitable[WorkerTaskRecord]] | None = None,
+                 default_model: str | None = None): ...
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord: ...
     def running(self) -> list[WorkerTaskRecord]: ...
     def all(self) -> list[WorkerTaskRecord]: ...
@@ -1825,8 +1875,7 @@ class WorkerPool:                      # worker_pool.py; implements TaskPort
     async def release(self, task_id: str) -> None: ...
     async def relaunch(self, task_id: str, effort: Effort | None = None,
                        model: WorkerModel | None = None, note: str | None = None) -> str: ...
-    async def release_session(self, task_id: str) -> StepIn: ...
-    async def reclaim_session(self, task_id: str) -> None: ...
+    async def steer(self, task_id: str, text: str, owner: str) -> str: ...  # owner's words; marks the running or next round the owner's: held result, by_owner events
     async def run_idle_close(self) -> None: ...
     async def escalate(self, request: EscalationRequest) -> EscalationResult: ...
     async def close(self) -> None: ...
@@ -1854,10 +1903,12 @@ after the answer, closes once `workers.idle_close_s` passes with the session idl
 round ends when every query sent was taken up, so a query the CLI folds into the running turn ends
 the round at that turn's one result (D-170).
 
-Every tool call becomes a `StepLine` and a `WorkerStep` event. `WorkerSupervisor` publishes one
-`WorkerNotice(kind="quiet")` for a running session past `workers.quiet_s`; a worker's `think`
-call records a question in `WorkerQuestions`, publishes `WorkerNotice(kind="question")` and
-returns `THINK_RESULT`, and the answer arrives as the session's next message (D-119, D-172). A
+Every query the session takes up, every text block, every tool call and every tool result goes to
+the feed as a `WorkerStream`, and every tool call also becomes a `StepLine`. `WorkerSupervisor`
+publishes one `WorkerNotice(kind="quiet")` for a running session past `workers.quiet_s`; a
+worker's `think` call records a question in `WorkerQuestions`, publishes
+`WorkerNotice(kind="question")` and returns `THINK_RESULT`, and the answer arrives as the session's
+next message (D-119, D-172). A
 round that ends with a question open stays `running`, keeps its core and reaches System 1 as a
 task waiting on an answer, and the answer starts the next round (D-172). Each round's quotes go
 through `EvidenceCheck`, and a result with `deliver="on_ask"` stays held until `release` (D-121,
@@ -1866,7 +1917,7 @@ D-122).
 Task ownership. A task started by System 1 reaches System 1 as a proposal when it ends; System 2
 reads it through its `tasks` and `task_result` tools, may subscribe to it, and reaches it with
 `message_task`, `relaunch_task` and `cancel_task` (D-085). A quiet worker, a worker's question and
-the owner's session reach System 2's next pass through `TaskRouting.notice`; System 1 answers a
+the owner's message reach System 2's next pass through `TaskRouting.notice`; System 1 answers a
 worker's question with `answer_task` and asks the owner when only he knows (D-119, D-172). A task
 started by System 2 starts the next pass of System 2 and reaches System 1's proposal queue as
 nothing. System 1 sees its own tasks in the `[Task]` lines, and each task's `started_by` column
@@ -1924,8 +1975,8 @@ class FolderPolicyHook:                # folder_policy_hook.py; PreToolUse on th
     async def __call__(self, input_data: dict, tool_use_id: str | None, context: Any) -> dict: ...
     # normalises every file_path and path key as the bundled CLI does, bounds each read target to
     # a read root and each write target to a write root lexically and after realpath, denies a
-    # target that matches a pattern in `deny`, and adds a ripgrep exclusion glob to a Grep call
-    # that carries none, so the deny patterns stay out of its results (D-174)
+    # target that matches a pattern in `deny`, and passes every call that clears both checks as
+    # written (D-223)
 
 class RepeatBreakerHook:               # repeat_breaker_hook.py; PreToolUse on every tool
     def __init__(self, repeat_limit: int = 3): ...
@@ -1972,6 +2023,12 @@ class ClaudeGateway:                   # claude_gateway.py
                        **option_kwargs) -> tuple[str, RunResult]: ...
     async def allows(self, *roles: Role) -> bool: ...
     async def spent_today(self) -> float: ...
+
+class OneShot:                         # one_shot.py; one question in a fresh session, its reply parsed
+    def __init__(self, gateway: ClaudeGateway, role: Role, system_prompt: Callable[[], Path],
+                 cwd: Path, max_budget_usd: float | None, effort: Effort): ...
+    async def ask[T: BaseModel](self, prompt: str, reply: type[T], job_id: str) -> tuple[T, RunResult]: ...
+    async def text(self, prompt: str, job_id: str) -> tuple[str, RunResult]: ...
 ```
 
 With `claude.permissions` `safe` (the default) every option set includes `setting_sources=[]`, `permission_mode="dontAsk"`,
@@ -2005,8 +2062,13 @@ and the `ResultMessage` to `RunResult` with its `context_tokens`; it records an 
 through the `RunSink` and publishes `SdkRunRecorded`. A `ResultMessage` reports the session's
 running total, and each run's cost is the rise of that total since the previous run.
 `ClaudeGateway.ask_once` creates the working directory, opens a one-turn session, asks and closes
-it in a `finally` on success, exception, cancellation and `UsagePausedError`; every one-shot pass
-calls it. `BudgetLedger.allows(*roles)` compares each role's spend today with `budget.daily_usd`; a
+it in a `finally` on success, exception, cancellation and `UsagePausedError`. Every one-shot pass
+of `sleep/`, `character/` and `lessons/` asks through `OneShot`, which calls `system_prompt` at
+each `ask` and `text` (the prompt file renders at the call) and runs one `ask_once`; `ask` parses
+the reply with `JsonReply.parse`, which raises `ValueError` for a reply that holds no valid
+object. A site with a fixed role, prompt and folder builds one `OneShot` in its constructor;
+`GistWriter` and `SentenceCheck` take role, effort and prompt per call and build one at the call.
+`ProbeSuite._answer` opens its multi-ask session through `ClaudeGateway.open`. `BudgetLedger.allows(*roles)` compares each role's spend today with `budget.daily_usd`; a
 role without a key is allowed. `BudgetLedger.spent_today()` totals every role's spend over `SdkRunLog`'s day, the calendar day in
 `time.timezone`; the budget ledger guards the caps and the UI shows no spend.
 
@@ -2041,6 +2103,8 @@ class Migrator:                        # migrator.py; runs on the db thread insi
 class Embedder:                        # embedder.py; fastembed TextEmbedding(nomic-embed-text-v1.5), 768-d, normalised
     async def query(self, text: str) -> np.ndarray: ...             # "search_query: " prefix
     async def documents(self, texts: list[str]) -> np.ndarray: ...  # "search_document: " prefix
+    # a memo of the latest MEMO_SIZE (512) prefixed texts returns their stored read-only vectors;
+    # documents embeds only its missing texts, in one batch
 
 class TurnLog:                         # turn_log.py; also indexes each turn in turn_vec and turn_fts
     async def append(self, record: TurnRecord) -> None: ...      # corrections go to lexicon_events in the same transaction
@@ -2055,6 +2119,9 @@ class TurnLog:                         # turn_log.py; also indexes each turn in 
     async def answered_since(self, ts: float) -> list[TurnRecord]: ...  # kept assistant turns after ts that carry injected ids
     async def withheld(self, turn_ids: list[str]) -> set[str]: ...  # the stored turns of the list that memory leaves out
     async def set_off_record(self, turn_id: str) -> bool: ...  # marks the turn off the record; whether a row changed
+    def forget_cached(self) -> None: ...  # drops the conversation held in memory
+    # `conversation` serves the latest conversation read or written from memory while no pass
+    # transaction is open (D-206); `append` inserts the turn as its row reads back
 
 class PauseLog:                        # pause_log.py
     async def append(self, record: PauseRecord) -> None: ...
@@ -2248,7 +2315,7 @@ left as it is.
 The character layer's tables (3.20.2) are created by `schema.sql` with `IF NOT EXISTS`, empty
 until the personality passes write them. The `links` table of round 2 is dropped (D-059).
 
-Recovery: `JarvisApp.run` calls `ConversationStore.close_orphans(now)` after opening the database. Each
+Recovery: `CoreBuilder.open` calls `ConversationStore.close_orphans(now)` after opening the database. Each
 conversation without `ended_ts` ends at the `t_end` of its last turn, or at `now` when it has no
 turns, and takes its turn count from `turns`. `pending_ingest()` and `pending_capture()` return the
 ended conversations with turns whose `ingested_ts` or `captured_ts` is null, oldest first. This is
@@ -2357,7 +2424,7 @@ class MaintenanceRunner:               # maintenance_runner.py; the one maintena
 `MaintenanceJobs` (`end`: a list of `(pending query, job)` pairs; `light`, `long`, `daily`,
 `weekly`: lists of awaitable callables) are models in `sleep/`, one per file. `MaintenanceJobs`
 also carries `drain_end()`, the one end drain: it runs each end job over the conversations its
-paired query returns, and `_attempt` beside it logs a raising job and continues with the next.
+paired query returns, and the module function `attempt` beside it logs a raising job and continues with the next.
 The long and daily tiers list `drain_end` as their first job, and shutdown calls
 `MaintenanceRunner.drain_end()`, which takes the runner's lock around it.
 
@@ -2449,7 +2516,7 @@ whole.
 `MaintenanceRunner` runs one job at a time, in priority order: end jobs, light, long, daily,
 weekly (D-024). Every cap below is a config key (D-040).
 
-| Tier | Due | Jobs (wired by `JarvisApp`) | Role, model and cap |
+| Tier | Due | Jobs (wired by `MaintenanceBuilder`) | Role, model and cap |
 |---|---|---|---|
 | End | at the first step and after each `ConversationEnded`, over every conversation its pending query returns | `SleepAgent.ingest` over `pending_ingest`, `LessonsConsolidator.capture` over `pending_capture`, then `Character.appraise` over the conversations of this run whose ingest and capture both finished (`AppraisalQueue`) | `sleep_agent` Sonnet medium, `sleep.ingest_budget_usd`; `verifier` Haiku low checks; `lessons` Sonnet low, `lessons.capture_budget_usd`; `personality` Sonnet low, `character.appraise_budget_usd` |
 | Light | `light_every_min` (5) after the previous light run while work waits; `light_after_worker_s` (60) after a `WorkerEvent(done)` with sources. Work waits from the start, after a `HeartbeatTicked` with a gist draft, after such a worker event, and after a voice user turn | `GistLightPass.run`, `Lexicon.curate` | `sleep_light` Sonnet low, `sleep.gist_budget_usd` and `lexicon.curate_budget_usd`; `verifier` Haiku low checks |
@@ -2598,6 +2665,22 @@ class RuleEscalation(BaseModel): ...   # rule_escalation.py; item, question, rea
 class NightlyReply(BaseModel): ...     # nightly_reply.py; candidates, principles, escalate
 class RuleDecision(BaseModel): ...     # rule_decision.py; op, rule_ids, texts, examples, retired_reason, observation_ids, reason
 class WeeklyReply(BaseModel): ...      # weekly_reply.py; decisions, escalate
+class RuleAttrs(BaseModel):            # rule_attrs.py; the attributes of one rule or observation, extra keys kept
+    @classmethod
+    def of(cls, memory: Memory) -> RuleAttrs: ...
+    def stored(self) -> dict[str, Any]: ...            # every given key in given order, then later fields
+    about_text: str; scope_text: str                   # properties: `content` and `global` when absent
+class OpusEscalation:                  # opus_escalation.py; one flagged item to Opus
+    def __init__(self, escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]] | None,
+                 label: str, period: str): ...
+    async def ask(self, item: RuleEscalation, block: str, format_line: str,
+                  job_id: str) -> tuple[str | None, float | None, bool]: ...  # answer, cost, stop
+class PassCost:                        # pass_cost.py; the summed cost of one pass, None until a cost arrives
+    def add(self, cost: float | None) -> None: ...
+    total: float | None
+class RuleDecisionWriter:              # rule_decision_writer.py; the weekly pass's writes, one method per op
+    async def write(self, scope, decision, rules_by_id, now, job_id) -> None: ...
+    # reword (also add_example), merge, split, retire
 class LessonsNightlyPass:              # nightly_pass.py; Sonnet medium, lessons.nightly_budget_usd
     async def run(self) -> None: ...
 class LessonsWeeklyPass:               # weekly_pass.py; Sonnet medium, lessons.weekly_budget_usd
@@ -2632,7 +2715,12 @@ marker-derived observation yields no second one.
 
 The sleep agent and the consolidator read the same conversation; `MaintenanceRunner` runs them one
 after the other as end jobs. The nightly and weekly passes run on Sonnet with single-item Opus
-escalation (D-024, D-135).
+escalation (D-024, D-135). The capture, nightly and weekly passes each ask through one `OneShot`
+built in their constructor; the nightly and weekly passes take its `text` and parse at the site.
+Both send their escalations through one `OpusEscalation` (labels `nightly` and `weekly`, periods
+`night` and `week`; a `RuntimeError` refusal stops the pass's remaining escalations) and sum the
+reply and escalation costs in one `PassCost`. Every pass reads and writes rule attributes through
+`RuleAttrs` (D-203).
 
 Nightly. `LessonsNightlyPass.run` takes the loose observations created within
 `inferred_window_days` (60) that no active rule and no retired rule lists in `observation_ids`,
@@ -2667,7 +2755,9 @@ cites an explicit observation of its evidence. Every new text and example passes
 and the writes and the new violation counts commit in one `pass_scope`. A merge adds the merged
 rule, archives each parent after an update with `retired_reason="superseded"`, and records the
 parents in the revisions; a split keeps the rule with its first text and adds the scoped rules with
-`split_from`. Author `consolidator:weekly`, effort medium. A decision naming a rule an earlier
+`split_from`. `RuleDecisionWriter` writes each accepted decision through the method of its op
+(`reword` for `reword` and `add_example`, `merge`, `split`, `retire`). Author
+`consolidator:weekly`, effort medium. A decision naming a rule an earlier
 accepted decision names is refused, an escalated rule takes the escalation's answer alone, and
 every written row carries `worded_version` equal to its `version`.
 
@@ -2768,6 +2858,7 @@ class UiSources(BaseModel):            # ui_sources.py; callables the views poll
     clause: Callable[[], str | None]; connection_trouble: Callable[[], bool]
     playing: Callable[[], bool]          # whether audio reaches the device
     systems: Callable[[], dict[str, SystemStatus]]  # seeds a terminal that attaches after startup began
+    feed: Callable[[str], list[WorkerStream]]  # the kept stream entries of a worker task
 class TerminalUI:                      # terminal_ui.py
     def __init__(self, bus: EventBus, config: UiConfig, sources: UiSources, native_log: Path): ...
     def write(self, text: str) -> None: ...            # one clause of Jarvis's speech (text mode)
@@ -2785,7 +2876,7 @@ class PlateView(Static): ...           # plate_view.py; draws the die plate with
 class StatusBar(Static): ...           # status_bar.py; two rows docked on every page
 class SystemsList(Static): ...         # systems_list.py; the startup and shutdown list, the systems strip under the plate
 class WorkView(Static): ...            # work_view.py; what each agent is doing
-class WorkerPicker(OptionList): ...    # worker_picker.py; one option per worker task, Enter opens it
+class WorkerPicker(OptionList): ...    # worker_picker.py; every worker task with its digest, Enter, a click or a double-click opens the live view
 class TranscriptView(RichLog): ...     # transcript_view.py; the whole session's transcript with speaker labels
 class TerminalDriver: ...              # terminal_driver.py; Textual driver writing frames to a chosen stream
 class LineUI: ...                      # line_ui.py; prompt_toolkit PromptSession.prompt_async under patch_stdout
@@ -2824,16 +2915,19 @@ performance cores hatch from commit to the end of the answer, the GPU per runnin
 cache per recall, the PLL beats on a heartbeat tick, and the PMU breathes while Jarvis closes; the
 timer pauses when nothing animates. The Transcript page shows speaker labels (`SpeakerLabelled`
 names each utterance's speaker) and a voice reply's clauses dim on their own line before the
-reply. The Work page shows four sections: the agents (the mind and each worker task
-with its current step and, for the latest task, its detail and sources), the heartbeat ticks, the
+reply. The Work page shows four sections: the agents (the mind, the reflection and every other
+role, each with its model, state, work and last run), the heartbeat ticks, the
 maintenance passes and the memory recalled for the last turn. Mouse: a tab, a block or a caption
 opens its page. Keys: Enter sends the input line, an empty line stops speech; Esc moves focus
 between the input line and the current page; ← and → change page while the input line is focused
 and empty; arrows and Enter move between and open blocks on the focused die; Ctrl-T, Ctrl-B and
 Ctrl-W open Transcript, Brain and Work; M toggles the microphone gate; Ctrl-D or Ctrl-C quit.
-The Work page carries the `WorkerPicker` above the page: one option per worker task with its
-core, status, latest step and summary, arrows and the mouse selecting, and Enter or a click
-opening the worker's own `claude --resume` session (3.17); system passes hold no option. A
+On the worker view, Esc or Back returns to the Work page.
+The Work page carries the `WorkerPicker` above the page: every worker with its core, model,
+effort, status and its `WorkerDigest` paragraph, arrows and the mouse selecting, while system
+passes hold no option. Enter, a click or a double-click opens `WorkerFeedView`, a page of the
+same screen whose log follows the task's stream; the app's input line sends to the worker there,
+and Esc or Back returns. A
 printable key pressed in a page goes to the input line. One bus subscription of 1,024 events
 feeds the reducer; a poll every 0.25 s reads the clause and the responder's connection trouble.
 Measured: loop delay p99 4.5 to 6.2 ms under load `[measured]` (research/ui_mockups/built/).
@@ -2885,19 +2979,50 @@ class SelfTools:                       # self_tools.py; the `reload` tool
     def __init__(self, trigger: ReloadTrigger): ...
     @property
     def tools(self) -> list[SdkMcpTool[Any]]: ...
-class StepInRunner:                    # step_in.py; the owner's `claude --resume` of a worker's session
-    def __init__(self, pool: WorkerPool, ui: TerminalUI, config_dir: Path | None,
-                 claude: str = "claude"): ...
-    async def open(self, task_id: str) -> None: ...
 class LoopWatch:                       # loop_watch.py; reports a stalled event loop from its watch thread
     async def run(self) -> None: ...   # stores the clock in `_beat` every `stall_s / 4` seconds; stops the thread when it ends
     def start(self) -> None: ...       # sets the beat to now and starts the `loop-watch` daemon thread
     def stop(self) -> None: ...        # sets the stop event and joins the thread
-class JarvisApp:                       # jarvis_app.py; builds and wires every component
+class AppParts:                        # app_parts.py; the components of one run, set in build order
+    # one attribute per component; a read before its builder ran raises AttributeError
+class CoreBuilder:                     # core_builder.py; the bus, memory, startup, shutdown, gateway
+    def __init__(self, config: JarvisConfig, voice: bool): ...
+    def build(self, parts: AppParts) -> None: ...
+    async def open(self, parts: AppParts) -> None: ...   # round one, then the gateway, lexicon, people
+class WorkerBuilder:                   # worker_builder.py; the task worker and the worker pool
+    def __init__(self, config: JarvisConfig): ...
+    def build(self, parts: AppParts) -> None: ...
+class MindBuilder:                     # mind_builder.py; the brain, the reflection, the character, their tools
+    def __init__(self, config: JarvisConfig, voice: bool): ...
+    def build(self, parts: AppParts) -> None: ...
+class VoiceBuilder:                    # voice_builder.py; speech in and out, the terminal UI, the turns
+    def __init__(self, config: JarvisConfig, voice: bool, input_stream, output_stream): ...
+    def build(self, parts: AppParts) -> None: ...
+    async def controller(self, parts: AppParts) -> None: ...  # round two, then the turn controller
+class MaintenanceBuilder:              # maintenance_builder.py; the tiers, their runner, the heartbeat
+    def __init__(self, config: JarvisConfig): ...
+    def build(self, parts: AppParts) -> None: ...
+    def heartbeat(self, parts: AppParts) -> Heartbeat: ...
+class AppLifecycle:                    # app_lifecycle.py; start order, wait, reload and shutdown
+    def __init__(self, config: JarvisConfig, voice: bool, parts: AppParts): ...
+    async def start(self) -> None: ...
+    async def wait(self) -> int: ...
+    async def close(self) -> None: ...
+class JarvisApp:                       # jarvis_app.py; runs the builders in order, then the lifecycle
     def __init__(self, config: JarvisConfig, mode: Literal["voice", "text"], heartbeat: bool, *,
                  vision: bool = False): ...
     async def run(self) -> int: ...
 ```
+
+`JarvisApp.run` builds one `AppParts`, calls `CoreBuilder.build`, then inside a `try`
+`CoreBuilder.open`, `WorkerBuilder.build`, `MindBuilder.build`, `VoiceBuilder.build`,
+`VoiceBuilder.controller`, `MaintenanceBuilder.build`, `AppLifecycle.start` and
+`AppLifecycle.wait`, and `AppLifecycle.close` in its `finally`. Each builder sets its components
+on the parts; a wiring lambda reads a later part from the parts at call time
+(`lambda request: parts.brain.context.for_task(request)`). `AppLifecycle` holds the run's flags
+(`failed`, `saved`, `reloading`), the terminal and reload-watch tasks and the saved tasks, and
+owns `WORKER_GRACE_S`, `MAINTENANCE_TIMEOUT_S` and `RELOAD_CODE`; `jarvis_app.py` re-exports
+`RELOAD_CODE` for `cli.py`.
 
 `check()` runs, in order: `ANTHROPIC_API_KEY` present in the environment (checked by name only),
 `check_writes`, the data directory unwritable, and the model files missing (the Parakeet directory
@@ -2939,7 +3064,7 @@ runs the close steps, the last registered first, and publishes `closing`, then `
 duration of each step through `StatusPublisher`; `StatusPublisher.systems` holds the latest
 status of each system.
 
-Wiring (`app/jarvis_app.py`): `JarvisApp` builds `PromptLibrary(config_dir / "prompts", data_dir /
+Wiring (the builders of `app/`): `CoreBuilder` builds `PromptLibrary(config_dir / "prompts", data_dir /
 "run", ...)` and passes every path-passed prompt as `prompts.file(name)`. OWNER NAME (placeholder,
 written when the owner-name package lands): how the app passes the owner's name to its
 components. It builds `People` (the speaker embedder, the stores, the lexicon's roster reload)
@@ -2969,7 +3094,7 @@ code 1). Shutdown is described in 2.1: workers get `WORKER_GRACE_S`
 (120 s), every step wrapped so a failure is logged and the next step runs, and the terminal closes
 with one final line whatever happens.
 
-Cores. `JarvisApp` builds one `CoreNames` (`cores/core_names.py`) and passes it to `WorkerPool`.
+Cores. `CoreBuilder` builds one `CoreNames` (`cores/core_names.py`) and `WorkerBuilder` passes it to `WorkerPool`.
 A task takes the lowest free number as "Core N" when it starts and returns it when it ends; the
 name rides on `WorkerEvent.core` and `WorkerTaskRecord.core`, and the brain view, the transcript's
 task lines and the Work page show it. Task ids (`K-...`) stay in the mind's context, the sleep
@@ -3034,7 +3159,7 @@ person), `kind`, `source` and `state`. `lexicon_aliases` carries the `person_id`
 whose speech produced the alias (the owner for a turn without a person). `Lexicon.matcher`
 corrects each final transcript from a snapshot of the shared terms plus the aliases of the owner
 and of the people present, and reloads after every write and after `set_present`, which
-`JarvisApp` calls on every roster change; `Lexicon.name_matcher` holds the shared terms plus the
+`AppLifecycle` calls on every roster change; `Lexicon.name_matcher` holds the shared terms plus the
 aliases of every person and serves the muted name search, which runs before a speaker label
 exists. A guest's alias corrects only while the guest is present. Term states: `active` entries are fuzzy targets (at most `max_active`, 200); `known` entries match
 exactly only, which protects their spelling (for example the wiki author "Mukherjee") and keeps the
@@ -3054,8 +3179,8 @@ no corrections (3.7.5), `lexicon_events` stays empty in voice use.
 #### 3.18.2 Matching
 
 `LexiconMatcher.correct` runs once per final transcript, on the loop in `SpeechInput.flush`. It
-reads windows of 1 to `max_window` (3) words that stay inside one clause (no `, . ; : ? !` inside)
-and hold no filler token. The key of a window is its letters, lower-cased and joined ("Gil Boa"
+reads windows of 1 to `max_window` (3) words that stay inside one clause (no `, . ; : ? !` inside).
+The key of a window is its letters, lower-cased and joined ("Gil Boa"
 meets "Gilboa"). Per window, in order:
 
 1. a key equal to a canonical or known term protects the window;
@@ -3125,7 +3250,7 @@ reach the lexicon through the curator's reading of the conversation.
 #### 3.18.5 Guards
 
 `AliasGuard` refuses an alias that is a single ordinary word (Parakeet's whole-word pieces or the
-system dictionary, in any case, so "nation" and "Latvia" stay as heard), a filler, shorter than
+system dictionary, in any case, so "nation" and "Latvia" stay as heard), shorter than
 `alias_min_letters` (3) letters or longer than `alias_max_words` (3) words, farther than
 `alias_max_distance` (0.65) in normalised Levenshtein from its term, equal to another canonical or
 known term, or equal to a span of up to `alias_max_words` consecutive words the owner typed
@@ -3173,7 +3298,7 @@ Code owns when and how much; Claude owns what.
 
 ```python
 class TurnSignalDetector:              # turn_signal_detector.py; code, subscribes to TurnRecorded
-    async def run(self) -> None: ...   # interruption, engaged_followup from turn fields and embeddings; the humour-attempt outcome
+    async def run(self) -> None: ...   # interruption from turn fields; the humour-attempt outcome
 class ConcernList:                     # concern_list.py; code: K-commit-1..7, K-understand (+ K-interest-<id>), K-owner, K-craft
     async def render(self) -> str: ...
 class AppraisePass: ...                # appraise_pass.py; end tier, Sonnet low, <= 6 appraisals, character.appraise_budget_usd
@@ -3238,7 +3363,7 @@ schema version 2 with `IF NOT EXISTS` and the DDL of personality_v2.md R3 and R4
 - `turn_signals`: code-detected signals per turn with detector and confidence.
 - `humour_attempts` (`turn_id`, `type`, `outcome` in `landed`, `missed`, `neutral` or NULL, `ts`):
   the responder's tagged humour, labelled from the next user turn's signals, with `landed` for an
-  engaged follow-up the appraisal's Haiku label names as playing along.
+  attempt the Sonnet appraisal names in `plays_along`.
 - `traits`: one row per trait (`trait_id` stable across revisions, `family`, `text`, `example`,
   `strength`, `stage` in `seed`, `candidate`, `active`, `fading`, `retired`; `origin` in
   `seed_core`, `evolved`, `denis_edit`; `version`, `scope_tags`, `appraisal_ids`, `counter_ids`,
@@ -3268,7 +3393,7 @@ Code enforces these, with the values of `CharacterConfig` (personality_v2.md R6)
   `denis_share_max` (30 %) in `taste_ideas` and `taste_writing`, and counts them in full for
   `humour_lands`, `habit`, `relationship` and `interest`. An appraisal's weight is the largest of
   its owner signals' source weights times their confidence (`denis_explicit` 1.0 for praise,
-  frustration and laughter, `denis_inferred` 0.5 for engaged follow-ups, interruptions and repair
+  frustration and laughter, `denis_inferred` 0.5 for stored engaged follow-ups, interruptions and repair
   requests) times the salience factor 0.5, 1.0 or 1.5; an assistant turn with no owner signal
   counts at 0.2. Praise of agreement therefore moves no trait towards agreement.
 - **Epistemic lock.** Traits hold dispositions, tastes, humour, habits and regard.
@@ -3324,7 +3449,7 @@ calls. Caps are the config keys of D-040.
 | Pass | When | Model | Writes | Cap |
 |---|---|---|---|---|
 | signals | each `TurnRecorded` | code | `turn_signals`; humour attempt labels from the next user turn | none |
-| appraise | end tier, after ingest and capture of the conversation | Haiku low labels engaged humour attempts the owner plays along with; Sonnet low, one query: transcript with turn ids and signals, the concern list, active traits, the conversation's humour attempts, the lessons observations by id, finished worker tasks | at most 6 `appraisals`; the played-along labels | `character.appraise_budget_usd` ($0.50) |
+| appraise | end tier, after ingest and capture of the conversation | Sonnet low, one query: transcript with turn ids and signals, the concern list, active traits, the conversation's humour attempts, the lessons observations by id, finished worker tasks | at most 6 `appraisals`; `plays_along`, the turn ids of the attempts the owner played along with | `character.appraise_budget_usd` ($0.50) |
 | heartbeat predict and appraise | inside each tick (3.15) | Sonnet, heartbeat role | `predictions`, at most 1 appraisal | inside `heartbeat.max_budget_usd` |
 | duel | daily | Sonnet low: 8 pairs of items read or discussed in the last 14 days, each in both orders | `taste_duel` appraisals; Bradley-Terry scores per item and feature tag in `kv` | `character.duel_budget_usd` ($0.50) |
 | accumulate | daily, after the duel | code | pressure, sessions, learning progress, humour Beta counts, decay, stages, the due list | none |
@@ -3360,11 +3485,12 @@ tags from each answer sentence, and `Voice` reports the tags of the spoken claus
 `last_humour_types`; the controller writes them on the assistant `TurnRecord`, and `TurnLog`
 stores them in `humour_attempts`.
 
-`TurnSignalDetector` reads each recorded turn from its fields and embeddings. An interrupted
-assistant turn gets `interruption`. A user turn of `ENGAGED_MIN_WORDS` (6) or more words that
-embeds at cosine `ENGAGED_MIN_COSINE` (0.6) or more to the assistant turn before it gets
-`engaged_followup` at that cosine; the appraisal pass reads the conversation's turns and judges
-whether the owner played along, which labels the attempt `landed`. Missed is an interruption
+`TurnSignalDetector` reads each recorded turn from its fields and embeds nothing. An interrupted
+assistant turn gets `interruption`. The Sonnet appraisal judges playing along in the query that
+appraises the conversation: for each humour attempt with a next turn of the owner, it lists the
+turn ids the owner played along with in `plays_along`, and each listed assistant turn whose
+attempt is unlabelled or `neutral` and has a later user turn is labelled `landed`. Stored
+`engaged_followup` signals stay readable. Missed is an interruption
 inside the joke clause: `interrupted_at_fraction` below 1 means playback stopped within the clause
 carrying the attempt, and a cut at a clause boundary leaves the attempt `neutral`. Everything else
 is `neutral`. Laughter, praise, frustration, challenge, repair and disengagement are model
@@ -3375,11 +3501,12 @@ judgements in the appraisal pass, which reads the conversation's turns.
 The session prompt carries the constitution, then `responder.md`, then "## Who I am now" (3.9), then
 "## My body" and "## Where I live", then the lessons self-model, so the constitution reads first
 and the owner's principles outrank a trait on the same behaviour. Each turn context carries a
-`[character]` section after `[principles]` (3.9, 5.2). Worker prompts gain at most 2
-`taste_writing` trait lines beside the "Voice" section (`CharacterBlock.for_task`).
+`[character]` section after `[principles]` (3.9, 5.2). A worker prompt opens with the enclave,
+which carries the "Voice" section of `core.md`.
 
 `CharacterBlock.for_turn` gives System 1 the `character.prompt` traits closest to the turn, after
-the "Voice" section of `core.md`. Its session prompt carries the strongest `voice` traits with
+the "Voice" section of `core.md`; it reads the trait vectors through `Embedder.documents`, whose
+memo returns a text embedded within the latest 512 texts from memory. Its session prompt carries the strongest `voice` traits with
 "## Who I am now", so Jarvis's recurring expressions come from its evolving character.
 
 ### 3.21 Signals and the prompt paradigm (`jarvis.signals`, exports `Signals`)
@@ -3395,8 +3522,8 @@ name. Signal lines carry what the parts of Jarvis tell each other:
 | `[Context]` | time, people present, speaker changes, identity bands, channel (spoken or typed), perception | `ContextAssembler` |
 | `[Said aloud]` | what System 1 spoke, in order, interrupted lines marked | `ContextAssembler`, `Responder` |
 | `[Style]` | the speaking style and taste lines | `CharacterBlock` |
-| `[Core]` | tier 1, the always-in memories | `SessionPrompt`, `ReflectionPrompt` |
-| `[Index]` | tier 3, the table of contents of memory | `SessionPrompt`, `ReflectionPrompt` |
+| `[Core]` | tier 1, the always-in memories | `SessionPrompt`, the worker prompt, `ReflectionPrompt` (the principles alone) |
+| `[Index]` | tier 3, the table of contents of memory | `SessionPrompt`, the worker prompt |
 | `[Memory]` | tier 2 recalls and gists for this turn | `ContextAssembler` |
 | `[Task]` | tasks running, finished, delivered and untold | `ContextAssembler`, `TaskRouting` |
 | `[Hearing]` | words heard with low confidence | `HearingNotes` |
@@ -3582,7 +3709,7 @@ class TaskRouting:                     # task_routing.py; task ownership, subscr
     def __init__(self, tasks: TaskPort, log: RoomLog,
                  last_step: Callable[[str], tuple[float, str] | None] | None = None): ...
     def consume(self, event: WorkerEvent) -> bool: ...   # an ended task of System 2 enters the log
-    def notice(self, event: WorkerNotice) -> bool: ...   # a quiet, question or owner-session line
+    def notice(self, event: WorkerNotice) -> bool: ...   # a quiet, question or owner-message line; an owner round's question or result starts no pass
     def subscribe(self, task_id: str) -> None: ...
     def tally(self, now: float) -> list[str]: ...        # the [Tasks] lines, with each last step
     def listing(self, now: float) -> str: ...
@@ -3640,7 +3767,7 @@ conversation's messages and noted lines as its history; `RollingHandover` rolls 
 conversation's session and history at `ConversationEnded`.
 
 The prompt (`ReflectionPrompt`) holds the constitution, `reflect.md` under the common and
-reflection parts of `PARADIGM.md`, the `[Core]` and `[Index]` lines from
+reflection parts of `PARADIGM.md`, the `[Core]` lines of the learned principles from
 `ContextAssembler.reflection_blocks`, and the parts of `Calibration`: the active `reflection`
 principles and candidates the owner's reactions taught, the bar line over the last
 `reflection.bar_window` second thoughts (welcomed or taken up, waved off, rejected, declined, no
@@ -3760,11 +3887,12 @@ class Intentions:                      # intentions.py
     async def run(self) -> None: ...
 ```
 
-The clock fires on its first pass and then every `tick_s`: each due clock intention becomes one
-`SpeechProposal` (`source="intention"`, priority 2, `Injection(kind="intention")`) whose line reads
-`[Task]: a reminder you held is due: <text>`, with `(it was due at <time>, while you were closed)`
-on one due before the run's start, a proposal lives 30 minutes, an unheard one is proposed again
-with its due time, and the intention closes as `done` once `delivered` returns its id (D-128).
+The clock fires on its first pass and then every `tick_s`. Each due clock intention becomes one
+`SpeechProposal` (`source="intention"`, priority 2, `Injection(kind="intention")`) whose line
+reads `[Task]: a reminder you held is due: <text>`. A reminder due before the run's start adds
+`(it was due at <time>, before you last started)`. A proposal lives 30 minutes; an unheard one is
+proposed again with its due time added, and the intention closes as `done` once `delivered`
+returns its id (D-128).
 `lines` gives System 2 one `[Tasks]: intention <id> waits for: <cue> | <text>` line per open
 intention with a cue; the reflector's `lines` hook carries them, and System 2 judges the cue.
 `hold_intention` parses `at` through `TimeSense.parse`, sets the trigger (`clock`, `cue`,
@@ -4190,16 +4318,11 @@ hard-linked write location (3.17). The file tools are bounded in four layers:
    `..` segment or a leading `~` segment is denied; every other pattern adds its search directory as
    a target, which for an absolute pattern is the part up to the last `/` before the first `*`, `?`,
    `[` or `{` (the `dirname` of a pattern of literal characters) and for a relative pattern the
-   literal part up to its last `/` joined to the normalised `path`. Each target lies inside a read
-   root both as normalised and after `os.path.realpath`; the hook returns
-   `permissionDecision="deny"` for any other call. Each root counts under its normalised spelling
-   and its real path. A `Grep` whose search directory can hold a deny pattern runs with those
-   patterns excluded: the hook allows it with `updatedInput`, adding one exclusion part per deny
-   pattern under the search directory, a `**/` pattern as it stands and a pattern with a fixed
-   prefix as its path relative to the search directory, joined inside `!{...}`. A `Grep` carrying
-   its own `glob` passes unchanged when no probe name matches it, and is denied when one does
-   (D-174). `Glob` lists names across the folder and adds its search directory as a read target.
-   The hook matcher uses `on_failure="block"`.
+   literal part up to its last `/` joined to the normalised `path`. The deny patterns apply to
+   every target, the folder a `Glob` or `Grep` searches included. A call passes through with an
+   empty decision when every target clears the deny patterns and lies inside a root both as
+   normalised and after `os.path.realpath`; every other call is denied. Each root counts under its
+   normalised spelling and its real path. The hook matcher uses `on_failure="block"`.
 2. `WorkerPolicy` writes one settings file per session with `permissions.deny`, holding a `Read(...)`
    and an `Edit(...)` rule per deny pattern, the rules `Bash(osascript:*)` and `Bash(shortcuts:*)`,
    and the sandbox key when the sandbox is on. The read-only roles share one settings file of this
@@ -4220,8 +4343,8 @@ The `escalation` role runs with no tools and no folder access.
 | Role | Client and lifetime | Model | Effort | Built-in tools | MCP tools | cwd | Hooks | Limits | Prompt |
 |---|---|---|---|---|---|---|---|---|---|
 | responder (System 1, mind and voice) | `ClaudeSDKClient`, one per conversation, the next opened in the background at conversation end and at each handover | haiku | `responder.effort` (medium) | `Read`, `Glob`, `Grep` with `responder.read_files` | `start_task`, `task_status`, `cancel_task`, `message_task`, `task_result`, `answer_task`, `relaunch_task`, `recall_deep`, `remember`, `mute`, `lexicon_correct`, `introduce`, `correct_speaker`, `forget_person`; `look` in the camera stage | `data/run/responder` | `FolderPolicyHook`; `UserPromptSubmit` returns the `TurnContext`; the request timeout and retry of D-079 | thinking adaptive, partial messages on, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns | file: `SessionPrompt` |
-| reflect (System 2, the silent self) | `ClaudeSDKClient`, one per conversation, replaced at a `RollingHandover`; opened on the first pass | opus | `reflection.effort` (medium) | `Read`, `Glob`, `Grep` over the root folder | `pass_thought`, `start_task`, `tasks`, `task_result`, `message_task`, `cancel_task`, `relaunch_task`, `subscribe`, `recall_deep` | root folder | `FolderPolicyHook` | thinking adaptive, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns; handover at 500,000 tokens | file: rendered `reflect.md` with the `[Core]`, `[Index]` and calibration blocks |
-| worker | `ClaudeSDKClient`, one per task, persisted under its `session_id` and reopened with `resume` | the task's model, `claude.roles.worker` (opus) as the default | per task: low, medium, high | `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`; with `claude.permissions: auto` also the mutating built-ins | `think` | the task's folder or the root | `FolderPolicyHook`, `RepeatBreakerHook`, the `WorkerPolicy` settings file | `workers.max_budget_usd` $5/$10/$20 | file: `TaskContext.system_prompt_path` |
+| reflect (System 2, the silent self) | `ClaudeSDKClient`, one per conversation, replaced at a `RollingHandover`; opened on the first pass | opus | `reflection.effort` (medium) | `Read`, `Glob`, `Grep` over the root folder | `pass_thought`, `start_task`, `tasks`, `task_result`, `message_task`, `cancel_task`, `relaunch_task`, `subscribe`, `recall_deep` | root folder | `FolderPolicyHook` | thinking adaptive, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns; handover at 500,000 tokens | file: rendered `reflect.md` with the `[Core]` lines of the learned principles and the calibration blocks |
+| worker | `ClaudeSDKClient`, one per task, persisted under its `session_id` and reopened with `resume` | the task's model, `claude.roles.worker` (opus) as the default | per task: low, medium, high | `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`; with `claude.permissions: auto` also the mutating built-ins | `think`, `recall_deep` | the task's folder or the root | `FolderPolicyHook`, `RepeatBreakerHook`, the `WorkerPolicy` settings file | `workers.max_budget_usd` $5/$10/$20 | file: `TaskContext.system_prompt_path` |
 | escalation | `ClaudeSDKClient`, one per item | opus | from the request (high by default) | none | none | `data/run/escalation` | none | `workers.escalation_budget_usd` ($2) | file: `config/prompts/escalation.md` |
 | sleep_agent | `ClaudeSDKClient`, one per pass or job; ingest has two queries | sonnet | medium (ingest, daily, gist revisions), low (gist rewrites, the handover summary) | none | none | `data/run/sleep`, `data/run/sleep_agent` (gists, handover summary) | none | the CLI's default turns per query; `sleep.ingest_budget_usd` $0.50, `sleep.daily_budget_usd` $1, `sleep.gist_budget_usd` $1, `responder.summary_budget_usd` $20 | file: rendered `sleep_ingest.md`, `sleep_ops.md`, `gist_revise.md`, `sleep_daily.md`, `handover_summary.md` |
 | sleep_light | `ClaudeSDKClient`, one per light job | sonnet | low | none | none | `data/run/sleep_light` (gists), `data/run/lexicon` (curation) | none | the CLI's default turns; `sleep.gist_budget_usd` $1 (gists), `lexicon.curate_budget_usd` $0.50 | file: rendered `gist_write.md`, `lexicon_curate.md` |
@@ -4284,8 +4407,8 @@ this order:
 ```
 
 Reading the thought queue through `ThoughtPort.take` hands those thoughts to the turn and resolves
-them as `absorbed`. `ContextAssembler.reflection_blocks` returns the `[Core]` and `[Index]` lines
-that `ReflectionPrompt` writes for System 2.
+them as `absorbed`. `ContextAssembler.reflection_blocks` returns the `[Core]` lines of the learned
+principles that `ReflectionPrompt` writes for System 2.
 
 `ContextAssembler.speakers` adds the `[Context]` lines of who spoke the turn: `Channel: spoken.`
 or `typed.`, a line stating the owner's name is unknown while it is (OWNER NAME placeholder),
@@ -4299,11 +4422,17 @@ memories already in the session (in its prompt or an earlier turn) stay out (3.2
 
 ### 5.3 Worker system prompt (`TaskContext`)
 
-`config/prompts/worker.md` (the JSON output contract for `WorkerAnswer`, the citation rules: open a
-page with `Read` before stating any number, date or name from it, name the page in `detail`; the
-spoken-voice rules for `speech`), "## Where I live" (3.8.6), the `Voice` section of `core.md` with at most 2 `taste_writing` trait lines, `SelfModel.for_scope(["wiki_fact",
-"wiki_summary"])` lines, and the time block. The user prompt carries the question, the last 6 turns of
-the conversation, and `Retriever.recall(question)` results.
+The system prompt holds the enclave, `config/prompts/worker.md` (the JSON output contract for
+`WorkerAnswer`, the citation rules: open a page with `Read` before stating any number, date or name
+from it, name the page in `detail`; the spoken-voice rules for `speech`), `worker_<kind>.md` (the
+check list of the task's kind), "## Where I live" (3.8.6), the learned core and the memory map of
+`CoreLayers` (one `[Core]` line per core memory in rank order, one `[Index]` line per topic),
+`SelfModel.for_scope(["wiki_fact", "wiki_summary"])` lines outside the core, and the time block.
+The user prompt carries the `[Intent]` lines (the owner's words as the task's first line), the
+folder and write scope as `[Context]`, the places returned for the question, the last 6 turns of
+the conversation, and the memories recalled for it outside the core and the scoped principles as
+`[Memory]` lines; the context records the bands of the turn that started the task, which its
+recall and the worker's `recall_deep` read.
 
 ---
 
@@ -4459,7 +4588,7 @@ their RSS is `[unmeasured]`.
 | Size and first-token time of the core tier at 25000 tokens on `data/jarvis.db` (E7) | `memory.core_budget_tokens` |
 | Largest per-turn tier-2 count on the logged turns | `memory.recall_guard_items` |
 | Clause-level silences in 20 real turns, and a steer cutting a playing utterance at the clause boundary (E10) | the steer cut rule of `SpokenReply` |
-| Cover of the committed words by the reply started at the pause on live turns | the cover rule of `brain/early_reply.py` |
+| Cover of the committed words by the reply started at the pause on live turns | the cover rule of `Responder._adopts` (`brain/responder.py`) |
 
 Round-3 risks. A reply started at the pause plays on a room that was talking among itself when
 System 1 then answers `<|nothing|>`; both read the same `[Context]` lines, and E12 counts these

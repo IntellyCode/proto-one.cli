@@ -9,7 +9,9 @@ class WorkerEvent(Event):
     """A status change of a background task; `summary` is one line, `core` the display name.
 
     `round`, `deliver`, `evidence_note`, `evidence_misses` and `places` carry the task record's
-    fields of the same names.
+    fields of the same names. `model` is the model alias the task's worker runs with. `by_owner`
+    marks the end of a round the owner started from the worker view; System 1 holds its result,
+    and no self wakes for it.
     """
 
     task_id: str
@@ -26,9 +28,11 @@ class WorkerEvent(Event):
     cost_usd: float | None
     error: str | None
     core: str | None = None
+    model: str | None = None
     started_by: Literal["quick", "reflection"] = "quick"
     round: int = 1
     deliver: TaskDelivery = "now"
     evidence_note: str | None = None
     evidence_misses: list[str] = []
     places: list[PlaceNote] = []
+    by_owner: bool = False

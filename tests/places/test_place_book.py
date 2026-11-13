@@ -134,7 +134,9 @@ async def test_remember_refuses_a_path_outside_the_root(database: Database, tmp_
 
 async def test_remember_refuses_a_relative_path(database: Database, tmp_path: Path):
     places = book(database, FixedEmbedder(), tmp_path)
-    assert await places.remember("papers", "x") == "papers is not an absolute path."
+    assert await places.remember("papers", "x") == (
+        "papers is a relative path; give the full path from /."
+    )
 
 
 async def test_follow_stores_the_places_of_a_done_event(database: Database, tmp_path: Path):

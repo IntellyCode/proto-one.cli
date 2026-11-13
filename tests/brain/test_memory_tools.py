@@ -294,7 +294,7 @@ async def test_recall_about_says_when_the_name_is_unknown(world: World):
     assert await world.call("recall_about", {"person": "Zoe"}) == "You know nobody called Zoe."
 
 
-async def test_recall_about_says_when_it_cannot_tell_who_is_asking(world: World):
+async def test_recall_about_asks_who_is_speaking_for_an_unidentified_speaker(world: World):
     world.turn_id = None
     assert await world.call("recall_about", {"person": "me"}) == (
         "Ask who is speaking: this turn has an unidentified speaker."

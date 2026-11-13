@@ -5,10 +5,16 @@ import pytest
 from prompt_toolkit.patch_stdout import StdoutProxy
 
 from jarvis.config import JarvisConfig
-from jarvis.turns.prosody_meter import ProsodyMeter
 from tests.db_template import build
 
 ROOT = Path(__file__).parents[1]
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Gives each test marked `models`, `sdk` or `perf` a 600 s time limit."""
+    for item in items:
+        if any(item.get_closest_marker(name) for name in ("models", "sdk", "perf")):
+            item.add_marker(pytest.mark.timeout(600))
 
 
 @pytest.fixture(scope="session")
@@ -21,12 +27,6 @@ def base_config() -> JarvisConfig:
 def migrated_database(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A database the production open migrates once, for tests to copy."""
     return build(tmp_path_factory.mktemp("migrated") / "jarvis.db")
-
-
-@pytest.fixture(scope="session", autouse=True)
-def warm_prosody():
-    """Compiles the pitch kernels once for the session."""
-    ProsodyMeter().warm()
 
 
 @pytest.fixture(autouse=True)

@@ -18,6 +18,7 @@ GATEWAY_KEYWORDS = {
     "deny",
     "max_budget_usd",
     "worker_mcp",
+    "mcp_tools",
     "model",
     "loop_guard",
 }
@@ -38,6 +39,7 @@ def test_the_options_dump_as_gateway_keywords():
         deny=["**/.env"],
         max_budget_usd=2.0,
         worker_mcp=create_sdk_mcp_server("jarvis"),
+        mcp_tools=["think", "recall_deep"],
         model="sonnet",
         loop_guard=False,
     )

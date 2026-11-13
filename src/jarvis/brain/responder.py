@@ -11,11 +11,12 @@ from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
-from jarvis.brain.early_reply import EarlyReply, words
 from jarvis.brain.exchange import Exchange
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
+from jarvis.brain.reply import Reply, words
 from jarvis.brain.responder_session import ResponderSession
+from jarvis.brain.said_line import SaidLine
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.bus import EventBus
@@ -91,7 +92,8 @@ class Responder:
     the next query opening with a `[Context]` line that it stayed unheard. `inject()` sends
     signal lines that carry no speech: a finished task, a heartbeat or a second thought. A second
     thought's exchange carries its `[Context]` lines, so System 2 reads where a cut stopped the
-    speech.
+    speech. Each generation, the reply started at the pause included, is one `Reply`, and each
+    `[Said aloud]` line a cut or `heard_last()` corrects is one `SaidLine`.
     `steer()` interrupts the running reply, drains it to its aborted result and
     sends its injection as the next query; the reply to it streams on the running `mind()` or
     `inject()` iterator, and the interrupted query's remaining sentences are dropped. `heard()`
@@ -166,18 +168,14 @@ class Responder:
         self._read_roots = read_roots
         self._deny = deny
         self._settings = settings
-        self._early: EarlyReply | None = None
-        self._adopted: EarlyReply | None = None
-        self._deferred: set[Exchange] = set()
+        self._early: Reply | None = None
+        self._draining: Reply | None = None
+        self._running: Reply | None = None
         self._stopping: set[asyncio.Task[None]] = set()
-        self._steers: list[Injection] = []
-        self._heard: deque[tuple[Exchange, int | None, int | None, str | None]] = deque()
-        self._last_said: tuple[Exchange, int, int | None, str] | None = None
-        self._current: Exchange | None = None
-        self._generating = False
+        self._unheard: deque[SaidLine] = deque()
+        self._last_said: SaidLine | None = None
         self._trouble = False
         self._line_index = 0
-        self._cut = False
         self._bus = bus
         self._cwd = cwd
         self._owner = owner
@@ -210,7 +208,8 @@ class Responder:
     @property
     def generating(self) -> bool:
         """Returns whether System 1 writes a reply the person has heard or will hear."""
-        return self._generating and self._early is None
+        running = self._running
+        return running is not None and running.generating and self._early is None
 
     @property
     def connection_trouble(self) -> bool:
@@ -319,10 +318,10 @@ class Responder:
 
     def record_action(self, name: str, args: dict[str, Any], result: str):
         """Adds the tool call `name` with `args` and its `result` to the running exchange."""
-        if self._current is None:
+        if self._running is None:
             return
         call = f"{name}({json.dumps(args, ensure_ascii=False)}) -> {' '.join(result.split())}"
-        self._current.actions.append(
+        self._running.exchange.actions.append(
             RENDERER.render([SignalLine(tag="Action", label=None, text=call)])
         )
 
@@ -333,13 +332,12 @@ class Responder:
         its tool calls wait for `mind()` to adopt it.
         """
         self.withdraw()
-        early = EarlyReply(
-            words(heard), self._origin[0], Exchange(self._bus, always=True), audio_end_ts
+        early = Reply(
+            Exchange(self._bus, always=True), self._origin[0], "early", words(heard), audio_end_ts
         )
         early.task = asyncio.create_task(self._early_run(early, heard))
         logger.info("Early reply started, covers audio to {:.2f}", audio_end_ts)
         self._tools.hold = early.hold
-        self._deferred.add(early.exchange)
         self._early = early
 
     def withdraw(self):
@@ -347,14 +345,12 @@ class Responder:
         early, self._early = self._early, None
         if early is None:
             return
-        early.withdrawn = True
+        early.withdraw()
         if early.thoughts:
             self._put_back(early.thoughts)
             early.thoughts = []
         if early.streaming:
             self._catch_up.append(UNHEARD)
-        if not early.hold.done():
-            early.hold.set_result(False)
         if self._tools.hold is early.hold:
             self._tools.hold = None
         stop = asyncio.create_task(self._stop_early(early))
@@ -374,7 +370,7 @@ class Responder:
                 yield unit
             return
         early, self._early = self._early, None
-        self._adopted = early
+        self._draining = early
         self._origin = (turn.conversation_id, turn.turn_id)
         self._absorb(early.thoughts)
         early.thoughts = []
@@ -383,15 +379,14 @@ class Responder:
         early.exchange.bind(turn.conversation_id, turn.turn_id)
         if self._tools.hold is early.hold:
             self._tools.hold = None
-        if not early.hold.done():
-            early.hold.set_result(True)
+        early.adopt()
         try:
             while (item := await early.queue.get()) is not END:
                 if isinstance(item, BaseException):
                     raise item
                 yield item
         finally:
-            self._adopted = None
+            self._draining = None
             early.exchange.end()
 
     async def inject(
@@ -435,9 +430,10 @@ class Responder:
             self._handover.lines.extend(injection.lines)
             spoken = False
             thoughts, absorbed = context.thoughts, False
+            reply = Reply(exchange, conversation_id, "live")
             try:
                 stream = self._stream(
-                    session, "\n".join(injection.lines), context, injection.source_ref, exchange
+                    session, "\n".join(injection.lines), context, injection.source_ref, reply
                 )
                 async for unit in stream:
                     if not absorbed:
@@ -477,10 +473,12 @@ class Responder:
         Returns:
             Whether a running reply took the injection; false when System 1 has nothing running.
         """
-        if not self.generating:
+        running = self._running
+        if running is None or not self.generating:
             return False
-        self._steers.append(injection)
-        self._drop_queued()
+        running.steers.append(injection)
+        if self._draining is not None:
+            self._draining.drop_units()
         session = self._handover.session
         if session is not None:
             await session.interrupt()
@@ -488,20 +486,11 @@ class Responder:
 
     def heard(self, text: str):
         """Sets the `[Said aloud]` text of the query the latest steer cut to `text`."""
-        if not self._heard:
+        if not self._unheard:
             return
-        exchange, index, at, old = self._heard.popleft()
-        line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=text)])
-        lines = self._handover.lines
-        if index is not None and text.strip():
-            exchange.said[index] = line
-            if at is not None and at < len(lines) and lines[at] == old:
-                lines[at] = line
-        elif index is not None:
-            del exchange.said[index]
-            if at is not None and at < len(lines) and lines[at] == old:
-                del lines[at]
-        exchange.release()
+        said = self._unheard.popleft()
+        said.set_heard(text, self._handover.lines)
+        said.exchange.release()
 
     def heard_last(self, text: str):
         """Sets the `[Said aloud]` text of the latest finished query to the words that played.
@@ -510,33 +499,24 @@ class Responder:
         """
         if self._last_said is None:
             return
-        exchange, index, at, old = self._last_said
-        lines = self._handover.lines
-        if text.strip():
-            line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=text)])
-            exchange.said[index] = line
-            if at is not None and at < len(lines) and lines[at] == old:
-                lines[at] = line
-        else:
-            del exchange.said[index]
-            if at is not None and at < len(lines) and lines[at] == old:
-                del lines[at]
+        self._last_said.set_heard(text, self._handover.lines)
         self._last_said = None
 
     async def interrupt(self):
         """Interrupts the running reply of System 1, dropping pending steers, and drains it."""
-        self._cut = True
-        self._steers.clear()
+        if self._running is not None:
+            self._running.cut = True
+            self._running.steers.clear()
         session = self._handover.session
         if session is not None:
             await session.interrupt()
 
-    async def _early_run(self, early: EarlyReply, heard: Heard):
+    async def _early_run(self, early: Reply, heard: Heard):
         """Runs the early reply under the lock, queueing its events and then the end marker."""
         session: ResponderSession | None = None
         try:
             async with self._lock:
-                if early.withdrawn:
+                if early.state == "withdrawn":
                     return
                 session = await self._connected()
                 turn = TurnRecord.model_construct(channel="voice", text=early.words)
@@ -551,7 +531,7 @@ class Responder:
                     self._held(),
                 )
                 early.thoughts = context.thoughts
-                if early.withdrawn:
+                if early.state == "withdrawn":
                     self._put_back(early.thoughts)
                     early.thoughts = []
                     return
@@ -561,7 +541,7 @@ class Responder:
                 self._injected = list(dict.fromkeys(self._prompt_ids() + context.injected_ids))
                 early.streaming = True
                 text = "\n".join([*lines, *early.speech])
-                stream = self._stream(session, text, context, "early", early.exchange)
+                stream = self._stream(session, text, context, "early", early)
                 first = True
                 async for item in stream:
                     if first and isinstance(item, AnswerUnit):
@@ -572,25 +552,25 @@ class Responder:
                         )
                     early.queue.put_nowait(item)
         except (UsagePausedError, ConnectionTroubleError) as error:
-            if not early.withdrawn:
+            if early.state != "withdrawn":
                 logger.warning("Early reply failed (role responder): {}", error)
                 early.queue.put_nowait(error)
                 if session is not None:
                     await self._drop(session)
         except Exception as error:
-            if not early.withdrawn:
+            if early.state != "withdrawn":
                 logger.exception("Early reply failed")
                 early.queue.put_nowait(error)
         finally:
-            self._deferred.discard(early.exchange)
             early.queue.put_nowait(END)
 
-    async def _stop_early(self, early: EarlyReply):
+    async def _stop_early(self, early: Reply):
         """Interrupts the withdrawn reply's query and waits for its run to end."""
         if early.task is None:
             return
         if early.streaming and not early.task.done():
-            self._cut = True
+            if self._running is not None:
+                self._running.cut = True
             session = self._handover.session
             if session is not None:
                 await session.interrupt()
@@ -620,7 +600,8 @@ class Responder:
             exchange = Exchange(self._bus, always=True)
             exchange.context = [*lines, *speech, *_shown(context.text)]
             exchange.bind(turn.conversation_id, turn.turn_id)
-            stream = self._stream(session, text, context, turn.turn_id, exchange)
+            reply = Reply(exchange, turn.conversation_id, "live")
+            stream = self._stream(session, text, context, turn.turn_id, reply)
             thoughts, absorbed, spoken = context.thoughts, False, False
             try:
                 async for item in stream:
@@ -654,27 +635,28 @@ class Responder:
         text: str,
         context: TurnContext,
         ref: str,
-        exchange: Exchange,
+        reply: Reply,
         record: bool = True,
     ) -> AsyncIterator[AnswerUnit]:
-        """Streams the query `text`, then the query of each steer that cut it.
+        """Streams the query `text` of `reply`, then the query of each steer that cut it.
 
-        With `record` true the run adds its `[Said aloud]` lines to `exchange`, holds a cut
-        query's line until `heard()` fills it, and ends the exchange; a run with `record` false
-        leaves those to its consumer.
+        With `record` true the run adds its `[Said aloud]` lines to the reply's exchange, holds
+        a cut query's line until `heard()` fills it, and ends the exchange; a run with `record`
+        false leaves those to its consumer.
         """
-        self._generating = True
-        self._current = exchange
+        exchange = reply.exchange
+        self._running = reply
+        reply.generating = True
         try:
             while True:
                 said, lines_before = len(exchange.said), len(self._handover.lines)
-                async for unit in self._query(session, text, context, ref, exchange, record):
+                async for unit in self._query(session, text, context, ref, reply, record):
                     yield unit
-                if not self._steers:
+                if not reply.steers:
                     break
                 if record:
-                    self._hold(exchange, said, lines_before)
-                steered, self._steers = self._steers, []
+                    self._hold(reply, said, lines_before)
+                steered, reply.steers = reply.steers, []
                 lines = [line for injection in steered for line in injection.lines]
                 self._handover.lines.extend(lines)
                 self._injected = list(
@@ -691,9 +673,10 @@ class Responder:
                 )
                 text, context = "\n".join(lines), EMPTY
         finally:
-            self._generating = False
-            self._current = None
-            self._steers.clear()
+            reply.generating = False
+            reply.steers.clear()
+            if self._running is reply:
+                self._running = None
             if record:
                 exchange.end()
 
@@ -703,7 +686,7 @@ class Responder:
         text: str,
         context: TurnContext,
         ref: str,
-        exchange: Exchange,
+        reply: Reply,
         record: bool,
     ) -> AsyncIterator[AnswerUnit]:
         if self._catch_up:
@@ -712,7 +695,7 @@ class Responder:
             )
             self._catch_up = []
         chunks: list[str] = []
-        self._cut = False
+        reply.cut = False
         before = session.result
         try:
             async for unit in session.stream(text, context):
@@ -720,13 +703,13 @@ class Responder:
                 yield unit
         finally:
             if record:
-                self._said(chunks, exchange)
-        reply = "".join(chunks)
+                self._said(chunks, reply)
+        answer = "".join(chunks)
         result = session.result
         if (
-            not reply.strip()
-            and not self._cut
-            and not self._steers
+            not answer.strip()
+            and not reply.cut
+            and not reply.steers
             and (result is before or result.is_error)
         ):
             raise ConnectionTroubleError(
@@ -736,31 +719,32 @@ class Responder:
             self._trouble = False
             self._handover.watch(session.result.context_tokens)
 
-    def _said(self, chunks: list[str], exchange: Exchange):
+    def _said(self, chunks: list[str], reply: Reply):
         said = "".join(chunk for chunk in chunks if NOTHING not in chunk)
         if said and said.strip():
+            exchange = reply.exchange
             line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said)])
             at = None
-            if exchange not in self._deferred:
+            if not reply.deferred:
                 at = len(self._handover.lines)
                 self._handover.lines.append(line)
             exchange.said.append(line)
-            self._last_said = (exchange, len(exchange.said) - 1, at, line)
+            self._last_said = SaidLine(exchange, len(exchange.said) - 1, at, line)
 
-    def _flush_early(self, early: EarlyReply):
+    def _flush_early(self, early: Reply):
         """Adds the early reply's recorded `[Said aloud]` lines to the handover lines."""
-        self._deferred.discard(early.exchange)
         self._handover.lines.extend(early.exchange.said)
 
-    def _hold(self, exchange: Exchange, said: int, lines: int):
+    def _hold(self, reply: Reply, said: int, lines: int):
         """Holds a cut query's `[Said aloud]` line open until its heard text arrives."""
+        exchange = reply.exchange
         exchange.hold()
         if len(exchange.said) > said:
             index = len(exchange.said) - 1
             at = len(self._handover.lines) - 1 if len(self._handover.lines) > lines else None
-            self._heard.append((exchange, index, at, exchange.said[index]))
+            self._unheard.append(SaidLine(exchange, index, at, exchange.said[index]))
         else:
-            self._heard.append((exchange, None, None, None))
+            self._unheard.append(SaidLine(exchange, None, None, None))
 
     def _absorb(self, thoughts: list[Thought]):
         """Publishes `absorbed` for each of `thoughts`."""
@@ -779,13 +763,10 @@ class Responder:
         if early is None:
             logger.info("Early reply absent")
             return False
-        if early.adopted:
-            return True
         tolerance_s = self._config.early_tolerance_ms / 1000.0
         covered = speech_end_ts is not None and early.audio_end_ts >= speech_end_ts - tolerance_s
         if early.conversation_id in (None, conversation_id) and covered:
             logger.info("Early reply adopted")
-            early.adopted = True
             return True
         logger.info(
             "Early reply dropped: covers {:.2f}, speech ended {:.2f}",
@@ -794,18 +775,6 @@ class Responder:
         )
         self.withdraw()
         return False
-
-    def _drop_queued(self):
-        early = self._adopted
-        if early is None:
-            return
-        kept = []
-        while not early.queue.empty():
-            item = early.queue.get_nowait()
-            if not isinstance(item, AnswerUnit):
-                kept.append(item)
-        for item in kept:
-            early.queue.put_nowait(item)
 
     def _prompt_ids(self) -> list[str]:
         return [] if self._prompt is None else self._prompt.injected_ids

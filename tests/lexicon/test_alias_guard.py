@@ -1,7 +1,6 @@
 import pytest
 
 from jarvis.config.lexicon_config import LexiconConfig
-from jarvis.config.words_config import WordsConfig
 from jarvis.lexicon.alias_guard import AliasGuard
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from tests.lexicon.samples import term
@@ -12,10 +11,8 @@ MUKERJI = term("Mukerji")
 
 
 @pytest.fixture
-def guard(
-    lexicon_config: LexiconConfig, ordinary: OrdinaryWords, words: WordsConfig
-) -> AliasGuard:
-    guard = AliasGuard(lexicon_config, ordinary, words)
+def guard(lexicon_config: LexiconConfig, ordinary: OrdinaryWords) -> AliasGuard:
+    guard = AliasGuard(lexicon_config, ordinary)
     guard.load([JARVIS, KNIGHTIAN, MUKERJI, term("Mukherjee", "known"), term("Gilbo", "retired")])
     return guard
 
@@ -30,9 +27,9 @@ def test_refuses_a_single_ordinary_word(guard: AliasGuard):
     assert guard.refuses("Nation", KNIGHTIAN, set()) == "an ordinary word"
 
 
-def test_refuses_a_filler(guard: AliasGuard):
-    assert guard.refuses("um", JARVIS, set()) == "a filler"
-    assert guard.refuses("uh Jervis", JARVIS, set()) == "a filler"
+def test_a_former_filler_meets_the_other_rules(guard: AliasGuard):
+    assert guard.refuses("um", JARVIS, set()) == "shorter than 3 letters"
+    assert guard.refuses("uh Jervis", JARVIS, set()) is None
 
 
 def test_refuses_a_span_under_three_letters(guard: AliasGuard):

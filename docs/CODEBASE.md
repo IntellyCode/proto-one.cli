@@ -16,13 +16,13 @@ exports the one class that composes the rest.
 
 | Package | Exports | Role |
 |---|---|---|
-| `app/` | `JarvisApp` | builds and wires every component; `Startup` (registered load steps, readiness per system, input opens on mind and voice `ready`), `Shutdown` (registered close steps in reverse order), `StatusPublisher` (each system's phase and the latest status of every system); `Preflight` (startup guard and the write list), `ModelFetcher` (pinned Hugging Face revisions and SHA-256 checks on direct downloads), `AppraisalQueue`; the Ctrl+R reload: `ReloadState` (the record handed to the next process), `ReloadStore` (`data/run/reload.json`, written atomically, taken once), `ReloadPreflight` (`uv sync` when `pyproject.toml` changed, then `import jarvis.cli` in an isolated interpreter), `ReloadWatch` (waits for idle, runs the check, ends on a pass, shows `Reload cancelled: <error>` on a failure), `ReloadTrigger` (races the keyboard's reload request with System 1's `reload` tool), `SelfTools` (the `reload` tool), `StepInRunner` (opens and reclaims a worker's session for the owner), `LoopWatch` (a daemon thread that appends every thread's stack to `data/logs/stalls.log` when the event loop stands still past `turns.loop_stall_s`, one dump per stall, and logs the resume) |
+| `app/` | `JarvisApp` | builds and wires every component: `JarvisApp.run` calls the builders in order on one `AppParts` (the components of one run, set in build order; the wiring lambdas read them at call time): `CoreBuilder` (the bus, memory, startup and shutdown, then round one and the gateway, lexicon and people), `WorkerBuilder` (the task worker and the pool), `MindBuilder` (the brain, the reflection, the character and their tools), `VoiceBuilder` (speech in and out, the terminal UI, then round two and the turn controller), `MaintenanceBuilder` (the maintenance tiers, their runner and the heartbeat), and `AppLifecycle` owns start, wait, reload and close (`RELOAD_CODE`, re-exported by `jarvis_app.py`); `Startup` (registered load steps, readiness per system, input opens on mind and voice `ready`), `Shutdown` (registered close steps in reverse order), `StatusPublisher` (each system's phase and the latest status of every system); `Preflight` (startup guard and the write list), `ModelFetcher` (pinned Hugging Face revisions and SHA-256 checks on direct downloads), `AppraisalQueue`; the Ctrl+R reload: `ReloadState` (the record handed to the next process), `ReloadStore` (`data/run/reload.json`, written atomically, taken once), `ReloadPreflight` (`uv sync` when `pyproject.toml` changed, then `import jarvis.cli` in an isolated interpreter), `ReloadWatch` (waits for idle, runs the check, ends on a pass, shows `Reload cancelled: <error>` on a failure), `ReloadTrigger` (races the keyboard's reload request with System 1's `reload` tool), `SelfTools` (the `reload` tool), `LoopWatch` (a daemon thread that appends every thread's stack to `data/logs/stalls.log` when the event loop stands still past `turns.loop_stall_s`, one dump per stall, and logs the resume) |
 | `audio/` | `SpeechInput` | `load` (Parakeet, VAD) and `open` (microphone); utterances, `SpeechSegment` at each VAD stop edge, Parakeet partials and finals (a partial carries the end of the audio it covers), the lexicon matcher on finals and the tail correction over `AudioConfig.partial_tail_words` words, the comma wake (`NameGate`, `MutedNameSearch`, `Listening`) |
-| `brain/` | `Brain` | System 1: the `Responder` with its rolling handover, the `EarlyReply` started at the pause and adopted at the commit, `Exchange` and its `ExchangeRecorded`, the `Sentences` splitter, context assembly in paradigm lines, the relevance floor, body facts, the task brief with its recalled places, `TaskAdmission` (the folder and write scope of a requested task), `OwnerTurn` (whether a turn is the owner's own), `TaskOrigin` (where a task request comes from), `TaskTools` (the task tools both selves serve), `DayLines` (`[Last time]`, `[Today]` and `[Briefing ready]` on a conversation's first turn), `Provenance` (the sources behind a belief), `MemoryTools` (`recall_about`, `forget`, `restore_memory`, `correct_memory`, `unpin`, `off_record`, `trace`), the `jarvis` tools (`introduce`, `correct_speaker`, `forget_person` among them) |
+| `brain/` | `Brain` | System 1: the `Responder` with its rolling handover, `Reply` (one generation: `early` when started at the pause, `live` once adopted or from the start, `withdrawn`), `SaidLine` (one `[Said aloud]` line a cut query wrote, set to what was heard), `Exchange` and its `ExchangeRecorded`, the `Sentences` splitter, context assembly in paradigm lines, `CoreLayers` (the enclave, the learned core and the memory map every session shares), the relevance floor, body facts, the task brief with its recalled places, `TaskAdmission` (the folder and write scope of a requested task), `OwnerTurn` (whether a turn is the owner's own), `TaskOrigin` (where a task request comes from), `TaskTools` (the task tools both selves serve), `DayLines` (`[Last time]`, `[Today]` and `[Briefing ready]` on a conversation's first turn), `Provenance` (the sources behind a belief), `MemoryTools` (`recall_about`, `forget`, `restore_memory`, `correct_memory`, `unpin`, `off_record`, `trace`), the `jarvis` tools (`introduce`, `correct_speaker`, `forget_person` among them) |
 | `voice/` | `Voice` | one `ReplyReader` over System 1's `AnswerUnit`s: one `SpokenClause` per sentence, the humour tags of the spoken clauses, and the time to the first clause |
 | `reflection/` | `Reflector` | System 2: `RoomLog` (the conversation's lines with a cursor), `ThoughtQueue` (the `ThoughtPort` System 1 reads), `TaskRouting` (task ownership, subscriptions, worker notices and the last step of each running task), `ReflectionTools` (`pass_thought`, `start_task`, `tasks`, `task_result`, `message_task`, `cancel_task`, `relaunch_task`, `subscribe`, `recall_deep`), `Calibration` (the owner's rules and the bar), `ReflectionPrompt`, `ReflectionSession` (one Opus session per conversation), `ReflectionLoop` |
-| `cores/` | `CoreNames` | the display names "Core 1", "Core 2", ... of running tasks: `assign(task_id)` takes the lowest free number, `free(task_id)` returns it, `snapshot` and `restore` carry the numbering through a reload; `app/jarvis_app.py` builds one and passes it to `WorkerPool`, whose events and records carry the name in `core`; the UI shows it and the mind sees task ids |
-| `bus/` | `EventBus` | in-process typed events with bounded subscriptions |
+| `cores/` | `CoreNames` | the display names "Core 1", "Core 2", ... of running tasks: `assign(task_id)` takes the lowest free number, `free(task_id)` returns it, `snapshot` and `restore` carry the numbering through a reload; `app/core_builder.py` builds one and `app/worker_builder.py` passes it to `WorkerPool`, whose events and records carry the name in `core`; the UI shows it and the mind sees task ids |
+| `bus/` | `EventBus` | in-process typed events with bounded subscriptions: at the bound a `Subscription` drops its oldest lossy event (telemetry: `VadFrame`, `PartialTranscript`, `HumanState`, `WorkerStream`) and holds every control event |
 | `character/` | `Character` | the evolving character layer: appraisals, duels, accumulation by stable wiki topic, the weekly character pass split into `CandidatePrompts`, `CandidateDecider`, `DecisionGate` and `TraitReviser` with `DUEL_FAMILIES` in `consistency_check.py`, probes, seeding, trait export |
 | `cli.py` | `main` | the `jarvis` command and its subcommands |
 | `config/` | `JarvisConfig` | one pydantic model per section of `config/jarvis.yaml` (`LoggingConfig` sets the log level) |
@@ -31,22 +31,22 @@ exports the one class that composes the rest.
 | `heartbeat/` | `Heartbeat` | Jarvis's own reading between conversations: admission, page choice, the stable wiki topic of a page (`WikiFacts` holds a page's front matter, title, tags and body), the wiki-read tick; a `worth_saying` finding below the speak bar goes to the finding shelf |
 | `ids.py` | `new_id` | prefixed ULIDs (`T-` turn, `M-` memory, `K-` task, ...) |
 | `intentions/` | `Intentions` | what Jarvis holds to do later: `IntentionStore` (the `intentions` table), `IntentionClock` (due clock intentions proposed as `intention` speech proposals and closed as done once delivered, a missed one stating its original time), `IntentionTools` (`hold_intention`, `list_intentions`, `drop_intention`); `lines` gives System 2 the open cue intentions of a pass |
-| `lessons/` | `LessonsConsolidator` | preferences and lessons from the owner's corrections, with promotion: the `CapturePass`, the `RuleWriter` that holds `revise` and `promote`, the `ObservationGroups` that group close observations, `LessonsNightlyPass` (recurring observations into inferred candidates, principles into their general wording) and `LessonsWeeklyPass` (reword, add example, merge, split, retire), with the reply models `CandidateDraft`, `PrincipleText`, `RuleEscalation`, `NightlyReply`, `RuleDecision` and `WeeklyReply` |
+| `lessons/` | `LessonsConsolidator` | preferences and lessons from the owner's corrections, with promotion: the `CapturePass`, the `RuleWriter` that holds `revise` and `promote`, the `ObservationGroups` that group close observations, `LessonsNightlyPass` (recurring observations into inferred candidates, principles into their general wording) and `LessonsWeeklyPass` (reword, add example, merge, split, retire), with the reply models `CandidateDraft`, `PrincipleText`, `RuleEscalation`, `NightlyReply`, `RuleDecision` and `WeeklyReply`; `OpusEscalation` (one flagged item to Opus, shared by the nightly and weekly passes), `PassCost` (a pass's summed cost), `RuleAttrs` (a rule's or observation's attributes as a typed record that stores its keys in their given order), `RuleDecisionWriter` (the weekly pass's writes, one method per decision op) |
 | `lexicon/` | `Lexicon` | shared terms and per-person aliases: matcher (shared terms plus the aliases of the people present), guard, seed, wiki harvest, the curator that learns from context (`HeardTurn`, `CurationState`, `AliasLifecycle`, `CurationQuery`, `CurationApplier`), and `word_sources` (the dictionary and vocabulary key sets, read once per process) |
-| `memory/` | `MemoryStore` | the SQLite database, every store (`PersonStore`, `VoiceProfileStore`, `SpeakerCorrectionStore` included), `MemoryIndex`, the embedder, the retriever (`SearchHit`; `about` for a person behind the privacy gate, and the forgotten-memory and off-record filters), `kept_turns` (the one SQL condition on a kept turn), `GuestLetters` (the guest letters of a rendered transcript), `ScanHit`, read-back, the migrator; `MemoryRepository` holds `forget`, `restore`, `correct`, `set_pin`, `about`, `created_since` and `episode_of`, and `TurnLog` reads kept turns through `on_record`, `since` and `answered_since`, names the turns memory leaves out through `withheld`, and marks a turn spoken off the record through `set_off_record` |
+| `memory/` | `MemoryStore` | the SQLite database, every store (`PersonStore`, `VoiceProfileStore`, `SpeakerCorrectionStore` included), `MemoryIndex`, the embedder, the retriever (`SearchHit`; `about` for a person behind the privacy gate, and the forgotten-memory and off-record filters), `kept_turns` (the one SQL condition on a kept turn), the embedder's memo of the latest 512 prefixed texts, the conversation `TurnLog.conversation` serves from memory while no pass transaction is open, `GuestLetters` (the guest letters of a rendered transcript), `ScanHit`, read-back, the migrator; `MemoryRepository` holds `forget`, `restore`, `correct`, `set_pin`, `about`, `created_since` and `episode_of`, and `TurnLog` reads kept turns through `on_record`, `since` and `answered_since`, names the turns memory leaves out through `withheld`, and marks a turn spoken off the record through `set_off_record` |
 | `night/` | `Night` | night questions and the morning briefing: `BriefingStore` (the `briefings` table), `NightRunner` (one read-only research worker per night question, held until asked; a service loop waits for them or for the end of quiet hours), `BriefingWriter` (the day's facts in order), `NightTools` (`sleep_on`, `briefing`), `Night` (`pursue`, `run`, `ready`, `tools`) |
 | `people/` | `People` | who is speaking and who is present: `SpeakerEmbedder` (CAM++), `VoiceGallery` (per-person floors and the recognised person), `TrackAssigner` (recognised runs, the merge veto, per-person assignment), `Roster`, `Enrolment`, `GuestRetention`, `SpeakerBands` (global and per-person thresholds), `SpeakerCorrector` (records a correction and moves the stored turn), `SpeakerLabeller`, `SegmentSplitter` (cuts a segment into runs of one voice and embeds each; a `Run` in `run.py` holds its span in seconds and its embedding), `OwnerName` |
 | `places/` | `PlaceBook` | where things are: `PlaceStore` (the `places` table), `PlaceBook` (`find` by words and meaning with a disk check, `brief` for a worker's `[Context]` lines, `follow` over finished worker answers, `survey_if_empty` for a folder's first start), `PlaceTools` (`remember_place`, `find_place`) |
 | `personality/` | `Personality` | the constitution (`core.md`), the character block, the self-model, time sense, the prompt library (`PARADIGM.md` parts) |
-| `sdk/` | `ClaudeGateway` | every Claude session: options (`safe` or `auto` for workers), `ClientFactory` (read and write roots, deny patterns, the settings file, the task's model, persisted and resumed sessions, the query echo, the worker MCP server, the loop guard), `FolderPolicyHook` (reads, writes and credential paths bounded; a Grep's credential exclusion), `RepeatBreakerHook` (a run of identical calls ends), `WorkerPolicy` (the settings file with the deny rules, the trusted folders and the sandbox key), `PromptEcho` (the CLI took up one query), metering, budgets |
+| `sdk/` | `ClaudeGateway` | every Claude session: options (`safe` or `auto` for workers), `ClientFactory` (read and write roots, deny patterns, the settings file, the task's model, persisted and resumed sessions, the query echo, the worker MCP server, the loop guard), `FolderPolicyHook` (reads, writes and credential paths bounded), `RepeatBreakerHook` (a run of identical calls ends), `WorkerPolicy` (the settings file with the deny rules, the trusted folders and the sandbox key), `PromptEcho` (the CLI took up one query), `OneShot` (one question in a fresh session, the prompt file rendered at each ask, its reply parsed into a model; every one-shot pass asks through it), metering, tool results as `ToolOutcome`, budgets |
 | `signals/` | `Signals` | the paradigm's line format: `SignalRenderer`, `SignalParser`, `ReplyReader` |
 | `sleep/` | `SleepAgent` | the memory passes (ingest with marker resolution, person labels and the memory-ops query through `IngestPrompts`, `MemoryOpBuilder`, `ContestSelector`, `DecisionApplier` and `FaithfulnessCheck`; `ContestedDraft`; `SpeakerFixDraft` for a corrected speaker and `TurnSpeakerFix` for a moved turn; gists, daily, `UsePass` (counts the uses of the turns answered aloud), `CorePass`, `IdentityPass`) and `MaintenanceRunner` |
 | `speech/` | `SpeechOutput` | Pocket TTS, the two-lane player with its `PlaybackChanged` edges, `WindowedPass` (transcribes long audio in consecutive windows joined on the utterance clock), the text-mode stand-in `TextSpeechOutput` (the live area shows each clause as it arrives; the writer receives the whole reply as one entry), `SpeechRouter` (implements `SpeechOutputPort`; `say` is the one show-or-speak switch, handing each reply to `TextSpeechOutput` while `TypedMode.on` and to Pocket TTS on a spoken turn) |
-| `turns/` | `TurnController` | System 1's turn layer: turn states, end of turn (word-free), `SpeakerRuns` (its vectorized nearest-label pass), the commit sequence that adopts the early reply by audio coverage, passes the VAD stop time to `Responder.mind` and falls back to the last partial's words when the final pass is empty, `SpokenReply` with its steer cut, `WordCut` (the word boundary of the playing clause and the wait for it), the cut-in for a second thought while speech plays with the steer taken first while System 1 generates, barge-in, backchannels, the proposal gate with its `[Task]` injection, thought routing to the cut-in, `steer` or the interjection, `OffRecord` (the conversation's off-the-record state, published as `OffRecordChanged`), pause records, calibration; a typed answer records its assistant turn on the text channel |
-| `ui/` | `TerminalUI` | the Textual brain view (the `soc_die` plate, `StatusBar` and `SystemsList`, the Brain, Transcript and Work pages; `WorkerPicker` lists the workers and Enter opens one) and the prompt_toolkit line UI; `suspended` gives the terminal to the owner's `claude --resume` |
-| `vision/` | `VisionService` | the camera code of a later stage; built only by `JarvisApp(..., vision=True)`, which the CLI leaves off (D-017); `VisionModelFiles` downloads its three files and checks each against its SHA-256 |
+| `turns/` | `TurnController` | System 1's turn layer: turn states, end of turn (word-free), `SpeakerRuns` (its vectorized nearest-label pass), the commit sequence that adopts the early reply by audio coverage, passes the VAD stop time to `Responder.mind` and falls back to the last partial's words when the final pass is empty, `SpokenReply` with its steer cut, its segment state and `resolve` (the fates of its steered thoughts), `drop_answer_units` (`answer_queue.py`, the drain both halves of the reply share), `WordCut` (the word boundary of the playing clause and the wait for it), the cut-in for a second thought while speech plays with the steer taken first while System 1 generates, barge-in, the backchannel guard's timing with the owner's complete words steering a generating reply as an `owner_words` injection, the proposal gate with its `[Task]` injection, thought routing to the cut-in, `steer` or the interjection, `OffRecord` (the conversation's off-the-record state, published as `OffRecordChanged`), pause records, calibration; a typed answer records its assistant turn on the text channel |
+| `ui/` | `TerminalUI` | the Textual brain view (the `soc_die` plate, `StatusBar` and `SystemsList`, the Brain, Transcript and Work pages; `WorkerPicker` lists every worker with its `WorkerDigest` paragraph, and Enter, a click or a double-click opens `WorkerFeedView`, the live worker view) and the prompt_toolkit line UI |
+| `vision/` | `VisionService` | the camera code of a later stage; built only by `JarvisApp(..., vision=True)` through `MindBuilder`, which the CLI leaves off (D-017); `VisionModelFiles` downloads its three files and checks each against its SHA-256 |
 | `wiki/` | `WikiReader` | the one confined reader of wiki pages and their front matter |
-| `workers/` | `WorkerPool` | outward-facing tasks and single-item escalations: `WorkerPool` (task lifecycle, one round at a time, messages, answers, relaunch, held results, the session released to the owner's `claude --resume`), `TaskWorker` (rounds, steps, workspace, the `think` tool), `WorkerSession` (the persisted session, its rounds and `PromptEcho` count), `WorkerOptions` (one session's gateway keywords), `StepLine` (one line per tool call), `WorkerSupervisor` (quiet stretches), `WorkerQuestions` (a worker's questions, answered through the pool's message port), `EvidenceCheck` (quotes against their files), `StepIn` (what the owner's resume needs), `EscalationRunner` |
+| `workers/` | `WorkerPool` | outward-facing tasks and single-item escalations: `WorkerPool` (task lifecycle, one round at a time, messages, answers, relaunch, held results, `steer` for the owner's words), `TaskWorker` (rounds, steps, workspace, the `think` tool), `WorkerSession` (the persisted session, its rounds and `PromptEcho` count), `WorkerOptions` (one session's gateway keywords), `StepLine` (one line per tool call), `WorkerSupervisor` (quiet stretches), `WorkerQuestions` (a worker's questions, answered through the pool's message port), `EvidenceCheck` (quotes against their files), `WorkerFeed` (the stream ring the worker view reads), `ResultLine` (a tool result in compact form), `EscalationRunner` |
 
 Configuration and prompts live outside `src/`: `config/jarvis.yaml` (every default),
 `config/local.yaml` (the owner's override, gitignored, passed with `--config`),
@@ -155,21 +155,26 @@ silent. Every reply returns the controller to `idle`.
 
 Barge-in: an empty Enter publishes `StopRequested`; `turns/interruption.py` cuts the reply
 (`ReplyRunner.cut`: stop playback, interrupt the mind). Speech while Jarvis holds
-the floor and nothing plays goes to `turns/backchannel_guard.py` first; it and `BargeInDetector`
-read words through `turns/barge_in_detector.py:words`.
+the floor and nothing plays goes to `turns/backchannel_guard.py` first, which times it: stopped
+within `turns.backchannel_ms`, it is complete after `backchannel_settle_ms`, and its words steer a
+generating reply as an `owner_words` injection (the owner's `[Person]` line, written as the
+owner's user turn); a wordless sound leaves the turn with Jarvis; longer speech is a barge-in.
+`BargeInDetector` reads words through `turns/barge_in_detector.py:words`.
 
 ## 3. The event bus
 
 `bus/event_bus.py`: `publish(event)` on the loop, `publish_threadsafe(event)` from other threads,
-`subscribe(*types, queue_size=None)` returning an async-iterable `Subscription` (bounded queue,
-default 256, oldest dropped with one warning per minute). Matching is by `isinstance`. Every event
-is a frozen pydantic model in `contracts/events/`, one per file, deriving from `Event` (`ts`).
+`subscribe(*types, queue_size=None)` returning an async-iterable `Subscription` (bounded store,
+default 256; at the bound the oldest lossy event drops and a control event is held past the
+bound, each with one warning per minute). An event class sets `lossy: ClassVar[bool] = True` when it is telemetry (`VadFrame`,
+`PartialTranscript`, `HumanState`, `WorkerStream`). Matching is by `isinstance`. Every event
+is a frozen pydantic model in `contracts/events/`, one per file, deriving from `Event` (`ts`, and the class attribute `lossy`).
 
 | Event | Publisher | Subscribers |
 |---|---|---|
 | `VadFrame`, `SpeechStarted`, `SpeechStopped`, `PartialTranscript` | `SpeechInput` | `TurnController`; the UIs for partials and VAD |
 | `SpeechSegment` | `SpeechInput` (at each VAD stop edge), `MutedNameSearch` (the segment carrying a wake) | `SpeakerLabeller` |
-| `SpeakerLabelled` | `SpeakerLabeller` | `JarvisTui`, `TranscriptPrinter`, `JarvisApp` (the lexicon's roster reload) |
+| `SpeakerLabelled` | `SpeakerLabeller` | `JarvisTui`, `TranscriptPrinter`, `AppLifecycle` (the lexicon's roster reload) |
 | `PlaybackChanged` | `AudioPlayer`, `TextSpeechOutput` | `JarvisTui` (the SPEAKING state) |
 | `SystemStatusChanged` | `Startup`, `Shutdown` | `JarvisTui` (the systems list and strip, the status bar) |
 | `FinalTranscript` | `SpeechInput.flush` | `HearingNotes` |
@@ -223,8 +228,10 @@ Adding a component touches these places, each once:
    `contracts/events/`, re-exported from `contracts/__init__.py`.
 3. Settings: a section model in `config/<name>_config.py` with required fields, a field on
    `JarvisConfig`, and its values in `config/jarvis.yaml`, the one source of defaults.
-4. Claude calls: one-shot passes through `ClaudeGateway.ask_once(role, prompt, system_prompt, cwd,
-   max_budget_usd, effort=..., job_id=..., ...)`; long-lived sessions through
+4. Claude calls: one-shot passes through `OneShot(gateway, role, system_prompt, cwd,
+   max_budget_usd, effort)` (`sdk/one_shot.py`; `system_prompt` returns the prompt file rendered
+   at each ask; `ask` parses the reply into a model, `text` returns it), which runs
+   `ClaudeGateway.ask_once`; long-lived sessions through
    `ClaudeGateway.open(role, effort, job_id, ...)`. A `Role` is added to `contracts/literals.py`,
    to `claude.roles` and `budget.daily_usd` in the YAML, and its working directory to `RUN_DIRS`
    in `app/preflight.py`; every cap a config key sized at ten times or
@@ -234,11 +241,13 @@ Adding a component touches these places, each once:
 5. Writes: through a store in `memory/` that reads back what it wrote (`memory/read_back.py`), a
    new write location in `Preflight.write_locations`, and a maintenance pass as a job in
    `MaintenanceJobs` that does its Claude calls first and commits through `MemoryStore.pass_scope`.
-6. Wiring: in `app/jarvis_app.py`, with a load step registered under the system's name
+6. Wiring: in the one builder of its concern under `app/` (`CoreBuilder`, `WorkerBuilder`,
+   `MindBuilder`, `VoiceBuilder`, `MaintenanceBuilder`), the component set on `AppParts`, with a
+   load step registered under the system's name
    (`Startup.register(system, step, close)`, or `register_open` for a step that waits for the mind
    and the voice) and a close step registered with `Shutdown.register`; the registration publishes
    the system's `SystemStatusChanged` phases, which the UI lists. A step that fails is wrapped by
-   `_attempt` (`sleep/maintenance_jobs.py`, beside `MaintenanceJobs.drain_end`).
+   `attempt` (`sleep/maintenance_jobs.py`, beside `MaintenanceJobs.drain_end`).
 7. The UI learns of it through bus events only.
 8. Prompts: a prompt file opens with the header `---`, `paradigm: voice` or `paradigm: mind`,
    `---` to receive the matching part of `config/prompts/PARADIGM.md`; every rule is a positive
@@ -356,24 +365,23 @@ section to the classes that read it:
 
 | Section | Read by |
 |---|---|
-| `paths` | `cli.py`, `JarvisApp`, `Preflight`, `ModelFetcher`, `MemoryStore`, `ContextAssembler`, `BodyFacts`, `Brain`, `TaskAdmission` (the root folder), `Lexicon`, the character, lessons and sleep passes for their run directories |
+| `paths` | `cli.py`, the builders of `app/` and `AppLifecycle`, `Preflight`, `ModelFetcher`, `MemoryStore`, `ContextAssembler`, `BodyFacts`, `Brain`, `TaskAdmission` (the root folder), `Lexicon`, the character, lessons and sleep passes for their run directories |
 | `owner` | OWNER NAME (placeholder, written when the owner-name package lands): the readers of the owner's name and the config key |
-| `words` | `LexiconMatcher` and `AliasGuard` (`filler`), `BackchannelGuard` (`acknowledgment`) |
 | `people` | `Enrolment` (`owner_enrol_s`), `VoiceGallery` and `SpeakerBands` (`t_hi`, `t_lo`, `tie_margin`, and the per-person thresholds `IdentityPass` fits), `GuestRetention` (`guest_retention_days`) |
 | `claude` | `ClientFactory` (roles, `config_dir`, `permissions`), `TaskAdmission` (`permissions`), `Preflight`, `BodyFacts`, model names stored by passes |
 | `audio` | `SpeechInput`, `HalfDuplex`, `BargeInDetector`, `HearingNotes` (`unsure_confidence`), `BodyFacts` |
 | `listen` | `Listening`, `NameGate`, `SpeechInput` and `MutedNameSearch` (the wake path and the muted window) |
 | `tts` | `SpeechOutput`, `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
 | `vision` | `JarvisApp` (always off from the CLI), `VisionService`, `GazeClassifier`, `BodyFacts` |
-| `turns`, `turns.eot` | `TurnController` and its parts (`UtteranceTracker`, `PauseJudge`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `EndOfTurnPolicy`, `TurnCalibrator`, `PauseReplay`, `cli.py` (`--patient`), `LoopWatch` (`turns.loop_stall_s`); the backchannel words come from `words` |
+| `turns`, `turns.eot` | `TurnController` and its parts (`UtteranceTracker`, `PauseJudge`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `EndOfTurnPolicy`, `TurnCalibrator`, `PauseReplay`, `cli.py` (`--patient`), `LoopWatch` (`turns.loop_stall_s`) |
 | `responder` | `ResponderSession` (effort, `read_files`), `Responder` (handover thresholds, warm-up, connection line), `ContextAssembler` (budgets), `BodyFacts` (effort), `Brain` (summary cap) |
-| `reflection` | `ReflectionSession` (effort, handover thresholds), `Calibration` (`bar_window`, `max_cases`), `ReflectionPrompt`, `TurnController` (`cut_in`), `JarvisApp` (`cut_in`) |
-| `workers` | `WorkerPool`, `TaskWorker` (`allow_web`), `WorkerPolicy` (`deny_read`, `trusted_folders`), `WorkerSession` (`idle_close_s`), `WorkerSupervisor` (`quiet_s`), `TaskAdmission` (`trusted_folders`), `JarvisApp` (escalation cap) |
+| `reflection` | `ReflectionSession` (effort, handover thresholds), `Calibration` (`bar_window`, `max_cases`), `ReflectionPrompt`, `TurnController` (`cut_in`), `VoiceBuilder` (`cut_in`) |
+| `workers` | `WorkerPool`, `TaskWorker` (`allow_web`), `WorkerPolicy` (`deny_read`, `trusted_folders`), `WorkerSession` (`idle_close_s`), `WorkerSupervisor` (`quiet_s`), `TaskAdmission` (`trusted_folders`), `WorkerBuilder` (escalation cap) |
 | `memory` | `Retriever`, `MemoryRepository` (`initial_stability_days`, `stability_guard_days`), `MemoryStore`, `UsePass`, the gist passes, `DailyPass` (`archive_below_retrievability`), `CorePass` (`core_budget_tokens`, `core_min_retrievability`), `ContextAssembler` (recall sizes, `recall_guard_items`, relevance floor), `BodyFacts` |
-| `sleep` | `MaintenanceRunner`, `SleepAgent`, `DailyPass`, `JarvisApp` (gist and check caps) |
-| `lexicon` | `Lexicon`, `LexiconMatcher`, `AliasGuard`, `LexiconCurator`, `ContextAssembler` (terms line); the filler words come from `words` |
-| `character` | `Character` and its passes, `CharacterBlock`, `Personality`, `VoiceStyle` (through `Voice`), `ContextAssembler`, `JarvisApp` (weekly time, heartbeat weights, the interest half-life of a waiting finding) |
-| `findings` | `JarvisApp` (`min_cosine`), `FindingShelf` |
+| `sleep` | `MaintenanceRunner`, `SleepAgent`, `DailyPass`, `MaintenanceBuilder` (gist and check caps) |
+| `lexicon` | `Lexicon`, `LexiconMatcher`, `AliasGuard`, `LexiconCurator`, `ContextAssembler` (terms line) |
+| `character` | `Character` and its passes, `CharacterBlock`, `Personality`, `VoiceStyle` (through `Voice`), `ContextAssembler`, `MaintenanceBuilder` (weekly time, heartbeat weights), `MindBuilder` (the interest half-life of a waiting finding) |
+| `findings` | `MindBuilder` (`min_cosine`), `FindingShelf` |
 | `lessons` | `LessonsConsolidator`, `CapturePass`, `LessonsNightlyPass`, `LessonsWeeklyPass`, `RuleWriter`, `ObservationGroups`, `PromotionPolicy`, `SelfModel` |
 | `heartbeat` | `Heartbeat`, `AdmissionPolicy`, `WikiReadTick`, `WikiTopics`, `ProposalGate`, `ProposalQueue`, `TurnController` |
 | `logging` | `cli.py` (the file sink's level) |
@@ -387,21 +395,37 @@ section to the classes that read it:
 - `tests/` mirrors `src/jarvis/`: `tests/<package>/test_<file>.py` tests
   `src/jarvis/<package>/<file>.py`. Test names are sentences of behaviour
   (`test_where_i_live_carries_the_folder_from_config`).
-- `pytest-asyncio` runs in auto mode; async tests and fixtures need no decorator.
+- `pytest-asyncio` runs in auto mode; async tests and fixtures need no decorator. A real wait in
+  a test becomes a condition (`until`), a drain of the event loop (`drain`) or an advance of the
+  virtual clock.
 - Fakes: `tests/fakes/` holds `FakeClaudeGateway` (scripted sessions per role, records every
   `open`), `FakeSdkSession` (replays one message list per `ask`, honours `interrupt`),
   `FakeRunSink` and `FakeEmbedder`. Each package keeps its own `conftest.py`, `fakes.py` and
   `samples.py` (`tests/brain/fakes.py`, `tests/turns/fakes.py`, `tests/contracts/samples.py`, ...).
-  Tests use synthetic audio and images only.
+  Tests use synthetic audio and images only. `drain()` in `tests/turns/fakes.py` yields to the
+  loop until no callback is ready, at most 200 times, and runs one `settle()` when the default
+  executor holds work; import it as `from tests.turns.fakes import drain`. An absence check
+  drains the loop first and then reads `subscription._queue.empty()` on the subscription that
+  `aiter(bus.subscribe(...))` wraps.
 - Markers (`pyproject.toml`): `models` needs downloaded weights (Parakeet, VAD, Smart Turn,
   Pocket TTS, the embedder, the CAM++ speaker model in `tests/people/test_speaker_embedder.py`),
   `sdk` makes a live Claude call (the `test_live_*.py` files, among them
   `tests/turns/test_live_speaker_runs.py`), `perf` is sensitive to machine load (the brain
   view's loop-delay test). `uv run pytest -q` deselects `models`, `sdk` and `perf`; `-m sdk`,
   `-m models` and `-m perf` run them.
+- The suite runs on two `pytest-xdist` workers (`-n 2` in `addopts`): three runs of 3257 tests
+  took 33.65 s, 33.50 s and 33.90 s, against 54.33 s in one process (D-231). A targeted run adds
+  `-n 0` and runs in one process. Every test has a 60 s limit from `pytest-timeout` 2.4.0 (`timeout`
+  in `pyproject.toml`); tests marked `models`, `sdk` or `perf` have 600 s (D-233).
 - `tests/personality/test_prompt_phrasing.py` scans every file of `config/prompts/` for negated
   rule phrasing and lists each reviewed exception; a new negation fails it.
-- `tests/memory/round_2_schema.sql` is the round-2 schema the migration tests start from.
+- `tests/memory/round_2_schema.sql` is the round-2 schema the migration tests start from. The
+  version-1 and version-2 sample databases and the migrated template are built once per session
+  (`version_1_database` and `version_2_database` in `tests/memory/conftest.py`, `migrated_database`
+  in `tests/conftest.py`), and each test copies its template. Test copies open with
+  `PRAGMA journal_mode = MEMORY` (`tests/db_template.py`), and
+  `tests/memory/test_database.py::test_open_sets_wal_foreign_keys_and_sqlite_vec` opens its own
+  database with the production pragmas.
 - Configuration tests load the real `config/jarvis.yaml`; `tests/config/test_jarvis_config.py`
   holds the measured basis of every cap.
 - The done gate is `uv run ruff check src tests` clean and `uv run pytest -q` green.
@@ -543,7 +567,7 @@ output that reaches the speaker whole (D-067), the comma wake (D-068), the word-
 for workers (D-075), the three pages with the status bar (D-076) and the unchanged Pocket TTS
 voice (D-077). The owner's name is learned by `people/owner_name.py` (OWNER NAME placeholder,
 written when the owner-name package lands). The wave-4 wiring adds `CorePass` and `IdentityPass`
-to the daily list of `app/jarvis_app.py`. The last section of `research/PROGRESS.md`, "Where we
+to the daily list of `app/maintenance_builder.py`. The last section of `research/PROGRESS.md`, "Where we
 left off", states the current step (Denis's hands-on test, a local commit on his yes) and the known
 residuals. `docs/BACKLOG.md` lists every idea waiting for a later round; item 33 lists the code
 that exists to carry round-2 data forward.

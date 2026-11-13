@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from jarvis.contracts.events.event import Event
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.token import Token
@@ -11,6 +13,8 @@ class PartialTranscript(Event):
     span the lexicon replaced. `audio_end_ts` is the time of the last audio sample the transcript
     covers.
     """
+
+    lossy: ClassVar[bool] = True
 
     utterance_id: str
     text: str

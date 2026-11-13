@@ -3,6 +3,7 @@ from loguru import logger
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Memory, Person, TurnRecord, WorkerTaskRecord
 from jarvis.lessons.capture_result import CaptureResult
+from jarvis.lessons.rule_attrs import RuleAttrs
 from jarvis.memory import MemoryStore
 from jarvis.memory.person_store import OWNER
 from jarvis.memory.stored_thought import StoredThought
@@ -10,7 +11,7 @@ from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.sdk.run_result import RunResult
 
 
@@ -32,15 +33,20 @@ class CapturePass:
     def __init__(
         self, gateway: ClaudeGateway, store: MemoryStore, owner: OwnerName, config: JarvisConfig
     ) -> None:
-        self._gateway = gateway
         self._store = store
-        self._prompts = PromptLibrary(
+        prompts = PromptLibrary(
             config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
         )
         self._owner = owner
         self._transcripts = TranscriptRenderer(owner)
-        self._cwd = (config.paths.data_dir / "run" / "lessons").resolve()
-        self._max_budget_usd = config.lessons.capture_budget_usd
+        self._capture = OneShot(
+            gateway,
+            "lessons",
+            lambda: prompts.file("lessons_capture"),
+            (config.paths.data_dir / "run" / "lessons").resolve(),
+            config.lessons.capture_budget_usd,
+            "low",
+        )
 
     async def run(
         self, conversation_id: str, notes: list[Memory]
@@ -71,20 +77,15 @@ class CapturePass:
         rules = [
             memory
             for memory in await self._store.memories.by_kind(["preference", "lesson"])
-            if memory.attrs["stage"] != "observation"
+            if RuleAttrs.of(memory).stage != "observation"
         ]
         persons = await self._store.persons.persons()
         thoughts = await self._store.thoughts.for_conversation(conversation_id)
-        text, result = await self._gateway.ask_once(
-            "lessons",
+        return await self._capture.ask(
             self._prompt(turns, tasks, rules, thoughts, notes, persons),
-            self._prompts.file("lessons_capture"),
-            self._cwd,
-            self._max_budget_usd,
-            effort="low",
-            job_id=conversation_id,
+            CaptureResult,
+            conversation_id,
         )
-        return JsonReply.parse(text, CaptureResult), result
 
     def _prompt(
         self,
@@ -95,11 +96,7 @@ class CapturePass:
         notes: list[Memory],
         persons: list[Person],
     ) -> str:
-        rule_lines = [
-            f"[{rule.id}] {rule.attrs['stage']} {rule.kind}, about {rule.attrs['about']}, "
-            f"scope {', '.join(rule.attrs['scope_tags']) or 'global'}: {rule.text}"
-            for rule in rules
-        ]
+        rule_lines = [_rule_line(rule) for rule in rules]
         rule_ids = {rule.id for rule in rules}
         thought_ids = {thought.thought_id for thought in thoughts}
         transcript = []
@@ -124,6 +121,14 @@ class CapturePass:
             f"Notes {self._owner.label} asked Jarvis to keep:\n{self._transcripts.notes(notes)}"
             "\n\nTranscript:\n" + "\n".join(transcript)
         )
+
+
+def _rule_line(rule: Memory) -> str:
+    attrs = RuleAttrs.of(rule)
+    return (
+        f"[{rule.id}] {attrs.stage} {rule.kind}, about {attrs.about}, "
+        f"scope {', '.join(attrs.scope_tags) or 'global'}: {rule.text}"
+    )
 
 
 def _thought_line(thought: StoredThought) -> str:

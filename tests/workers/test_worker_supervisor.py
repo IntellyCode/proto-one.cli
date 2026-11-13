@@ -15,7 +15,6 @@ class FakeSession:
         self.last_activity = last_activity
         self.busy = True
         self.questions = 0
-        self.stepped_in = False
 
 
 class FakeWorker:

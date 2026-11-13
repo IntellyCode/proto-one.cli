@@ -19,8 +19,9 @@ class LoopWatch:
     appends a header with the wall-clock time and the stall length to `dump_path`, dumps every
     thread's stack through `faulthandler` and logs the stall at ERROR. The first beat after a
     stall logs the resume at INFO and arms the watch for the next stall; each stall appends one
-    dump. `start` sets the beat to the current time, and the thread stops when `run` ends. Time
-    comes from `now`, which defaults to `time.monotonic`.
+    dump. `start` clears the stop event and sets the beat to the current time, so a stopped
+    watch starts again; the thread stops when `run` ends. Time comes from `now`, which defaults
+    to `time.monotonic`.
     """
 
     def __init__(
@@ -51,7 +52,8 @@ class LoopWatch:
             self.stop()
 
     def start(self):
-        """Sets the beat to now and starts the daemon thread that watches it."""
+        """Clears the stop event, sets the beat to now and starts the watching daemon thread."""
+        self._stop.clear()
         self._beat = self._now()
         self._dumped = False
         self._thread = threading.Thread(target=self._watch, name="loop-watch", daemon=True)

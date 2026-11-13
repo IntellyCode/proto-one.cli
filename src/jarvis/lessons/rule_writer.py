@@ -5,6 +5,7 @@ from loguru import logger
 from jarvis.contracts import Effort, Memory, MemoryKind, MemoryOp, PrincipleRevision
 from jarvis.ids import new_id
 from jarvis.lessons.promotion_policy import PromotionPolicy
+from jarvis.lessons.rule_attrs import RuleAttrs
 from jarvis.memory import MemoryStore
 from jarvis.memory.pass_scope import PassScope
 
@@ -111,17 +112,21 @@ class RuleWriter:
         """
         active = await self._store.memories.by_kind(KINDS)
         rules = {
-            memory.id: memory for memory in active if memory.attrs["stage"] != "observation"
+            memory.id: memory
+            for memory in active
+            if RuleAttrs.of(memory).stage != "observation"
         }
-        observations = [memory for memory in active if memory.attrs["stage"] == "observation"]
+        observations = [
+            memory for memory in active if RuleAttrs.of(memory).stage == "observation"
+        ]
         changes = self._policy.changes(list(rules.values()), observations, now)
         attrs = [
-            {
-                "stage": change.stage,
-                "version": rules[change.rule_id].attrs["version"] + 1,
-                "principle_id": principle_id(rules[change.rule_id]),
+            RuleAttrs(
+                stage=change.stage,
+                version=RuleAttrs.of(rules[change.rule_id]).version + 1,
+                principle_id=principle_id(rules[change.rule_id]),
                 **({"retired_reason": EXPIRED} if change.op == "retire" else {}),
-            }
+            ).stored()
             for change in changes
         ]
         ops = [
@@ -182,4 +187,5 @@ class RuleWriter:
 
 def principle_id(rule: Memory) -> str:
     """Returns the stable id of `rule`: the id of its first row."""
-    return rule.attrs.get("principle_id", rule.id)
+    stable_id = RuleAttrs.of(rule).principle_id
+    return rule.id if stable_id is None else stable_id

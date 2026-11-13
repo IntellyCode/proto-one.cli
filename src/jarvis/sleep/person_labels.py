@@ -21,8 +21,8 @@ class PersonLabels:
     `Guest B` and on, as the transcript letters them. A reply label is a speaker label of the
     transcript, compared without case, and becomes that person's id. A label outside the
     transcript's speakers becomes None and is logged. `visibility` is `private` when the reply
-    says so and `shared` otherwise; a private memory with no valid subject concerns its speaker.
-    A person a speaker correction names by stored name becomes a label too.
+    says so and `shared` for every other reply; a private memory with no valid subject concerns
+    its speaker. A person a speaker correction names by stored name becomes a label too.
 
     Args:
         owner: The owner's name.

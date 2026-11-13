@@ -13,7 +13,7 @@ from tests.lexicon.samples import alias, term
 
 @pytest.fixture
 def guard(config: JarvisConfig, ordinary: OrdinaryWords) -> AliasGuard:
-    return AliasGuard(config.lexicon, ordinary, config.words)
+    return AliasGuard(config.lexicon, ordinary)
 
 
 @pytest.fixture

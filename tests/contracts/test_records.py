@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from jarvis.contracts import (
+    AppraisalDraft,
     Briefing,
     Evidence,
     HandoverState,
@@ -22,6 +23,7 @@ from jarvis.contracts import (
     WaitingFinding,
     WorkerTaskRecord,
 )
+from tests.character.samples import draft
 from tests.contracts.samples import (
     EVIDENCE,
     HEARTBEAT_RECORD_V2,
@@ -265,3 +267,11 @@ def test_waiting_finding_is_unsurfaced_by_default():
 def test_a_task_request_refuses_an_unknown_delivery():
     with pytest.raises(ValidationError):
         TaskRequest.model_validate(TASK_REQUEST.model_dump() | {"deliver": "later"})
+
+
+def test_an_appraisal_draft_holds_the_owner_agency_as_the_stored_value():
+    complete = draft("T-1")
+    owner = AppraisalDraft.model_validate({**complete, "agency": "owner"})
+    assert owner.agency == "denis"
+    author = AppraisalDraft.model_validate({**complete, "agency": "author"})
+    assert author.agency == "author"

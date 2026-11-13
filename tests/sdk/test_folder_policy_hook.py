@@ -294,105 +294,39 @@ async def test_a_pathless_glob_at_the_home_folder_passes(monkeypatch, tmp_path):
     assert await call(hook, "Glob", home, pattern="**/*.pdf") == {}
 
 
-async def test_a_grep_without_a_glob_excludes_the_credential_patterns(monkeypatch, tmp_path):
+async def test_a_grep_with_its_own_glob_passes_as_written(monkeypatch, tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
-    output = await call(hook, "Grep", home, pattern="OSPREY")
-    assert output["hookSpecificOutput"]["permissionDecision"] == "allow"
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == "!{**/.env,.ssh/**}"
+    assert await call(hook, "Grep", home, pattern="x", glob="*.py") == {}
 
 
-CREDENTIAL_DENY = ["**/.env", "**/.env.*", "~/.ssh/**"]
-
-
-async def test_a_brace_glob_runs_with_the_exclusion_after_it(monkeypatch, tmp_path):
+async def test_a_grep_without_a_glob_passes_as_written(monkeypatch, tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    output = await call(hook, "Grep", home, pattern="x", glob="{.env,a.txt}")
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == (
-        "{.env,a.txt} !{**/.env,**/.env.*,.ssh/**}"
-    )
-
-
-async def test_a_negated_glob_runs_with_the_exclusion_after_it(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    output = await call(hook, "Grep", home, pattern="x", glob="!*.py")
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == (
-        "!*.py !{**/.env,**/.env.*,.ssh/**}"
-    )
-
-
-async def test_a_recursive_glob_runs_with_the_exclusion_after_it(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    output = await call(hook, "Grep", home, pattern="x", glob="**/.ssh/*")
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == (
-        "**/.ssh/* !{**/.env,**/.env.*,.ssh/**}"
-    )
-
-
-async def test_a_narrow_glob_runs_with_the_exclusion_after_it(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    output = await call(hook, "Grep", home, pattern="x", glob="*.py")
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == (
-        "*.py !{**/.env,**/.env.*,.ssh/**}"
-    )
-
-
-async def test_a_type_filter_runs_with_the_exclusion(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    output = await call(hook, "Grep", home, pattern="x", type="py")
-    assert output["hookSpecificOutput"]["permissionDecision"] == "allow"
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == (
-        "!{**/.env,**/.env.*,.ssh/**}"
-    )
-
-
-async def test_a_grep_inside_a_protected_folder_is_denied(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    (home / ".ssh").mkdir(parents=True)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    assert await decide(hook, "Grep", home, pattern="x", path=str(home / ".ssh")) == "deny"
-    assert await reason(hook, "Grep", home, pattern="x", path=str(home / ".ssh")) == (
-        f"{home / '.ssh'} is a protected credential path"
-    )
-
-
-async def test_a_glob_inside_a_protected_folder_is_denied(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    (home / ".ssh").mkdir(parents=True)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], CREDENTIAL_DENY)
-    tool_input = {"pattern": "*", "path": str(home / ".ssh")}
-    assert await decide(hook, "Glob", home, **tool_input) == "deny"
-    assert await reason(hook, "Glob", home, **tool_input) == (
-        f"{home / '.ssh'} is a protected credential path"
-    )
-
-
-async def test_a_grep_in_a_folder_far_from_fixed_patterns_excludes_only_the_anywhere_patterns(
-    monkeypatch, tmp_path
-):
-    home = tmp_path / "home"
-    projects = home / "Projects"
-    projects.mkdir(parents=True)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
-    output = await call(hook, "Grep", home, pattern="x", path=str(projects))
-    assert output["hookSpecificOutput"]["updatedInput"]["glob"] == "!**/.env"
+    assert await call(hook, "Grep", home, pattern="x") == {}
+
+
+async def test_a_grep_aimed_at_a_credential_file_is_denied(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    (home / "p").mkdir()
+    (home / "p" / ".env").write_text("TOKEN=OSPREY")
+    hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
+    assert await decide(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == "deny"
+    assert await reason(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == (
+        f"{home / 'p' / '.env'} is a protected credential path"
+    )
+
+
+async def test_a_grep_inside_a_credential_folder_passes_the_hook(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    (home / ".ssh").mkdir()
+    hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
+    assert await call(hook, "Grep", home, pattern="x", path=str(home / ".ssh")) == {}

@@ -10,7 +10,7 @@ from jarvis.contracts import Memory, MemoryKind, MemoryOp
 from jarvis.memory import MemoryStore, scoring
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.one_shot import OneShot
 from jarvis.sleep.day_summary_draft import DaySummaryDraft
 from jarvis.sleep.gist_long_pass import GistLongPass
 
@@ -57,10 +57,17 @@ class DailyPass:
     ) -> None:
         self._gateway = gateway
         self._store = store
-        self._prompts = prompts
         self._gists = gists
         self._config = config
         self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        self._summary = OneShot(
+            gateway,
+            "sleep_agent",
+            lambda: prompts.file("sleep_daily"),
+            config.paths.data_dir / "run" / "sleep",
+            config.sleep.daily_budget_usd,
+            "medium",
+        )
 
     async def run(self) -> None:
         """Runs the daily pass for yesterday."""
@@ -123,7 +130,11 @@ class DailyPass:
         due = importance > self._config.sleep.reflection_threshold
         if not episodes and not due:
             return []
-        draft = await self._ask(_prompt(day, episodes, memories, importance, due, self._config))
+        draft, _ = await self._summary.ask(
+            _prompt(day, episodes, memories, importance, due, self._config),
+            DaySummaryDraft,
+            "daily",
+        )
         ops = []
         if episodes and draft.text:
             ops.append(
@@ -161,19 +172,6 @@ class DailyPass:
                 )
             )
         return ops
-
-    async def _ask(self, message: str) -> DaySummaryDraft:
-        system_prompt = self._prompts.file("sleep_daily")
-        text, _ = await self._gateway.ask_once(
-            "sleep_agent",
-            message,
-            system_prompt,
-            system_prompt.parents[1] / "sleep",
-            self._config.sleep.daily_budget_usd,
-            effort="medium",
-            job_id="daily",
-        )
-        return JsonReply.parse(text, DaySummaryDraft)
 
     def _decayed(self, memories: list[Memory], now: float) -> list[MemoryOp]:
         below = self._config.memory.archive_below_retrievability

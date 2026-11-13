@@ -1,10 +1,7 @@
-import re
-
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 
 ROLE = "sleep_agent"
-ERROR_PAYLOAD = re.compile(r'^\{\s*"(error|type)"\s*:', re.IGNORECASE)
 
 
 class ConversationSummarizer:
@@ -37,7 +34,7 @@ class ConversationSummarizer:
             The new summary.
 
         Raises:
-            ValueError: The reply is an error, empty, or an error payload.
+            ValueError: The reply is an error or empty.
         """
         system_prompt = self._prompts.file("handover_summary")
         message = "\n\n".join(
@@ -56,6 +53,6 @@ class ConversationSummarizer:
             job_id=job_id,
         )
         text = text.strip()
-        if result.is_error or not text or ERROR_PAYLOAD.match(text):
+        if result.is_error or not text:
             raise ValueError(f"Handover summary is unusable: {text[:200]!r}")
         return text

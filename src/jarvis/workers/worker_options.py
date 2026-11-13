@@ -7,7 +7,10 @@ from jarvis.contracts.literals import Effort, WorkerModel
 
 
 class WorkerOptions(BaseModel):
-    """The options one worker session opens with, as `ClaudeGateway.open` takes them."""
+    """The options one worker session opens with, as `ClaudeGateway.open` takes them.
+
+    `mcp_tools` names the tools `worker_mcp` serves.
+    """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -24,5 +27,6 @@ class WorkerOptions(BaseModel):
     deny: list[str]
     max_budget_usd: float
     worker_mcp: McpSdkServerConfig
+    mcp_tools: list[str]
     model: WorkerModel | None = None
     loop_guard: bool = True

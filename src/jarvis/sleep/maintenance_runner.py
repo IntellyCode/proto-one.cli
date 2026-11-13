@@ -12,7 +12,7 @@ from jarvis.bus.subscription import Subscription
 from jarvis.config.sleep_config import SleepConfig
 from jarvis.contracts import ConversationEnded, HeartbeatTicked, TurnRecorded, WorkerEvent
 from jarvis.memory.kv_store import KvStore
-from jarvis.sleep.maintenance_jobs import MaintenanceJobs, _attempt
+from jarvis.sleep.maintenance_jobs import MaintenanceJobs, attempt
 
 LONG_KEY = "maintenance.last_long_ts"
 DAILY_KEY = "maintenance.last_daily_date"
@@ -142,7 +142,7 @@ class MaintenanceRunner:
         logger.info("Maintenance {} tier starts", name)
         for job in jobs:
             qualname = getattr(job, "__qualname__", repr(job))
-            await _attempt(f"Maintenance {name} job {qualname}", job())
+            await attempt(f"Maintenance {name} job {qualname}", job())
 
     async def _long_at(self) -> float:
         last = await self._kv.get(LONG_KEY)

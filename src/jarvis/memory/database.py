@@ -49,6 +49,11 @@ class Database:
         )
         logger.info("Opened database {}", path)
 
+    @property
+    def in_transaction(self) -> bool:
+        """Whether a `transaction()` block is open."""
+        return self._owner_task is not None
+
     async def run[T](self, fn: Callable[[sqlite3.Connection], T]) -> T:
         """Runs `fn` on the db thread inside one transaction and returns its result.
 

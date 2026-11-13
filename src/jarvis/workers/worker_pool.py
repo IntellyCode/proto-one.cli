@@ -24,10 +24,8 @@ from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 from jarvis.workers.escalation_runner import EscalationRunner
 from jarvis.workers.evidence_check import EvidenceCheck
-from jarvis.workers.step_in import StepIn
 from jarvis.workers.task_worker import RESTART_PROMPT, TaskWorker
 from jarvis.workers.worker_questions import WorkerQuestions
-from jarvis.workers.worker_session import WorkerSession
 
 ACTIVE = ("queued", "running")
 IDLE_TICK_S = 30.0
@@ -44,7 +42,8 @@ class WorkerPool:
     beyond the limit wait queued in submission order. Every status change of a task is stored
     in `worker_tasks` and published as a `WorkerEvent`, with priority 3 for a finished answer
     and 2 for every other status; the event and the record carry `started_by`, the self the
-    result belongs to. `message` sends a message into the task's live round, puts it in the
+    result belongs to, and each event names the task's model, or `default_model` when the task
+    names none. `message` sends a message into the task's live round, puts it in the
     inbox a queued task's first round sends, and starts a new round of a finished one; a
     message that waits while a round ends starts the next round. A round that ends with a
     question open stays running until `answer` sends the task its answer, and the task keeps
@@ -57,11 +56,12 @@ class WorkerPool:
     holds the queued and running records of both selves and `all()` the latest record of every
     accepted task, ended ones included. An accepted task takes a core name from `cores` that
     its record and events carry, and a task that ends returns the number. Escalations are
-    stored in `worker_tasks` with kind `research` and the origin in `detail`. `release_session`
-    waits out the task's work and hands its session to the owner's `claude --resume`;
-    `reclaim_session` takes it back and tells System 2. A message that arrives during a
-    step-in waits for the reclaim. `finish` runs on each record after the evidence check and
-    before the `done` change.
+    stored in `worker_tasks` with kind `research` and the origin in `detail`. `finish` runs on
+    each record after the evidence check and before the `done` change. `steer` sends the
+    owner's words from the worker view through `message`, or as the answer to the task's open
+    question, tells System 2, and marks the task's running or next round as the owner's: that
+    round's end is stored held and published with `by_owner`, its questions carry `by_owner`,
+    and the mark clears when the round ends.
     """
 
     def __init__(
@@ -78,6 +78,7 @@ class WorkerPool:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         root: Path | None = None,
         finish: Callable[[WorkerTaskRecord], Awaitable[WorkerTaskRecord]] | None = None,
+        default_model: str | None = None,
     ):
         self._cores = cores
         self._worker = worker
@@ -89,7 +90,7 @@ class WorkerPool:
         self._sleep = sleep
         self._root = root
         self._finish = finish
-        self._stepped: dict[str, str] = {}
+        self._default_model = default_model
         self._evidence = EvidenceCheck()
         self._slots = asyncio.Semaphore(config.max_concurrent)
         self._records: dict[str, WorkerTaskRecord] = {}
@@ -98,8 +99,17 @@ class WorkerPool:
         self._inbox: dict[str, list[str]] = {}
         self._restored: set[str] = set()
         self._relaunching: set[str] = set()
+        self._owner_rounds: set[str] = set()
         if worker is not None:
-            worker.bind(WorkerQuestions(worker.session, bus, self.message, clock=clock))
+            worker.bind(
+                WorkerQuestions(
+                    worker.session,
+                    bus,
+                    self.message,
+                    owner=lambda task_id: task_id in self._owner_rounds,
+                    clock=clock,
+                )
+            )
 
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord:
         """Queues `request` and returns its task record.
@@ -163,10 +173,6 @@ class WorkerPool:
                 update={"session_id": record.session_id or await self._tasks.session(task_id)}
             )
             self._ledger[task_id] = record
-        session = self._worker.session(task_id)
-        if session is not None and session.stepped_in:
-            self._stepped[task_id] = text
-            return f"Sent to {task_id}; it reads it when the owner leaves its session."
         if record.status in ("cancelled", "failed"):
             return f"Task {task_id} has {record.status}; relaunch it or start a new task."
         if record.status == "queued":
@@ -181,6 +187,35 @@ class WorkerPool:
             )
         self._active[task_id] = asyncio.create_task(self._execute(task_id, text))
         return f"Sent to {task_id}; its reply comes back like a result."
+
+    async def steer(self, task_id: str, text: str, owner: str) -> str:
+        """Sends the owner's own words to the task and returns the line the caller reads.
+
+        For a known task, publishes `WorkerNotice(kind="owner_message")`. A running or
+        finished task's running or next round becomes the owner's round. When the task has an open
+        question, the words answer it; at every other time they go through `message`, headed
+        so the worker reads them as `owner`'s.
+        """
+        words = f"{owner} writes to you directly: {text}"
+        record = self._ledger.get(task_id) or await self._tasks.get(task_id)
+        if record is None:
+            return await self.message(task_id, words)
+        core = record.core or task_id
+        self._bus.publish(
+            WorkerNotice(
+                ts=self._clock(),
+                task_id=task_id,
+                core=record.core,
+                kind="owner_message",
+                text=f"{owner} wrote to {core}: {text}",
+            )
+        )
+        if record.status in ("running", "done"):
+            self._owner_rounds.add(task_id)
+        if self._worker.questions.open(task_id):
+            await self._worker.questions.answer(task_id, words)
+            return f"Answered; {core} continues."
+        return await self.message(task_id, words)
 
     async def answer(self, task_id: str, answer: str) -> bool:
         """Answers the task's oldest open question; returns whether one was open."""
@@ -286,66 +321,6 @@ class WorkerPool:
             f"Task {task_id} starts again at effort {effort} with {label}; its result comes "
             "back like a result."
         )
-
-    def session(self, task_id: str) -> WorkerSession | None:
-        """Returns the task's session, or None when the task has none."""
-        return self._worker.session(task_id)
-
-    async def release_session(self, task_id: str) -> StepIn:
-        """Releases the task's session to the owner's `claude --resume` and returns its details.
-
-        Waits until no query runs and no question waits, closes the client and marks the
-        session stepped in.
-
-        Raises:
-            KeyError: When the task has no session id or no session.
-        """
-        record = self._ledger.get(task_id)
-        session = self._worker.session(task_id)
-        if record is None or record.session_id is None or session is None:
-            raise KeyError(task_id)
-        await session.wait_free()
-        await session.close()
-        session.stepped_in = True
-        options = session.options
-        return StepIn(
-            task_id=task_id,
-            session_id=session.session_id,
-            cwd=options.cwd,
-            settings=options.settings,
-            core=record.core,
-            tools=list(options.tools),
-            allowed=session.allowed,
-            add_dirs=list(options.write_roots),
-            trusted=options.trusted,
-            mode=session.mode,
-        )
-
-    async def reclaim_session(self, task_id: str):
-        """Takes the task's session back after the owner's turns and queues what arrived.
-
-        Clears the stepped-in mark, publishes the owner-session notice and sends a message that
-        waited during the step-in. The session stays closed; the next round reopens it with
-        `resume`.
-        """
-        session = self._worker.session(task_id)
-        if session is None:
-            return
-        session.stepped_in = False
-        record = self._ledger.get(task_id)
-        core = record.core if record is not None else self._worker.core(task_id)
-        self._bus.publish(
-            WorkerNotice(
-                ts=time.time(),
-                task_id=task_id,
-                core=core,
-                kind="owner_session",
-                text=f"the owner worked in {core}'s session",
-            )
-        )
-        queued = self._stepped.pop(task_id, None)
-        if queued is not None:
-            await self.message(task_id, queued)
 
     async def run_idle_close(self):
         """Closes the idle worker sessions on a fixed tick, forever."""
@@ -461,6 +436,7 @@ class WorkerPool:
                     core=core,
                     started_ts=record.started_ts or time.time(),
                     finished_ts=None,
+                    held=False,
                 )
                 if prompt is None and restored:
                     prompt = RESTART_PROMPT
@@ -473,32 +449,53 @@ class WorkerPool:
                     logger.info("Task {} waits on an answer", task_id)
                     await self._change(record, status="running")
                 else:
-                    await self._change(record, status="done", finished_ts=time.time())
+                    owner = task_id in self._owner_rounds
+                    update = {"status": "done", "finished_ts": time.time()}
+                    if owner:
+                        update["held"] = True
+                    await self._change(record, by_owner=owner, **update)
                     self._cores.free(task_id)
         except asyncio.CancelledError:
             if task_id not in self._relaunching:
-                await self._change(record, status="cancelled", finished_ts=time.time())
+                await self._change(
+                    record,
+                    by_owner=task_id in self._owner_rounds,
+                    status="cancelled",
+                    finished_ts=time.time(),
+                )
                 self._cores.free(task_id)
             raise
         except UsagePausedError:
             logger.info("Task {} failed: usage paused", task_id)
             await self._change(
-                record, status="failed", finished_ts=time.time(), error="usage paused"
+                record,
+                by_owner=task_id in self._owner_rounds,
+                status="failed",
+                finished_ts=time.time(),
+                error="usage paused",
             )
             self._cores.free(task_id)
         except Exception as error:
             logger.exception("Task {} failed", task_id)
             await self._change(
-                record, status="failed", finished_ts=time.time(), error=_line(error)
+                record,
+                by_owner=task_id in self._owner_rounds,
+                status="failed",
+                finished_ts=time.time(),
+                error=_line(error),
             )
             self._cores.free(task_id)
         finally:
             if self._active.get(task_id) is asyncio.current_task():
                 del self._active[task_id]
+                owner = task_id in self._owner_rounds
+                self._owner_rounds.discard(task_id)
                 record = self._ledger.get(task_id)
                 inbox = self._inbox.get(task_id)
                 if record is not None and record.status in ("done", "running") and inbox:
                     text = inbox.pop(0)
+                    if owner:
+                        self._owner_rounds.add(task_id)
                     self._active[task_id] = asyncio.create_task(self._execute(task_id, text))
                 elif record is not None and record.status in ("cancelled", "failed"):
                     for _ in self._inbox.pop(task_id, []):
@@ -520,7 +517,14 @@ class WorkerPool:
             return record
         return await self._finish(record)
 
-    async def _change(self, record: WorkerTaskRecord, **update) -> WorkerTaskRecord:
+    async def _change(
+        self, record: WorkerTaskRecord, by_owner: bool = False, **update
+    ) -> WorkerTaskRecord:
+        """Stores `record` with `update`, keeps it in the ledger and publishes its `WorkerEvent`.
+
+        A `done` record of an `on_ask` task is stored held. `by_owner` marks the event of an
+        owner round's end.
+        """
         record = record.model_copy(update=update)
         if record.status == "done" and record.deliver == "on_ask" and "held" not in update:
             record = record.model_copy(update={"held": True})
@@ -548,12 +552,14 @@ class WorkerPool:
                 cost_usd=record.cost_usd,
                 error=record.error,
                 core=record.core,
+                model=record.model or self._default_model,
                 started_by=record.started_by,
                 round=record.round,
                 deliver=record.deliver,
                 evidence_note=record.evidence_note,
                 evidence_misses=record.evidence_misses,
                 places=record.places,
+                by_owner=by_owner,
             )
         )
         return record
