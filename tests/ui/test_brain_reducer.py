@@ -32,7 +32,7 @@ def worker(status: str) -> WorkerEvent:
     record = WORKER_TASK_RECORD
     return WorkerEvent(
         ts=TS, task_id=record.task_id, conversation_id=record.conversation_id,
-        origin_turn_id=record.origin_turn_id, kind=record.kind, status=status,
+        origin_turn_id=record.origin_turn_id, status=status,
         effort=record.effort, summary=f"{record.task_id} {status}", speech=None, detail=None,
         sources=[], priority=3, cost_usd=None, error=None,
     )

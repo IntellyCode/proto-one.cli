@@ -3,6 +3,7 @@ import pytest
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.task_admission import TaskAdmission
 from jarvis.brain.task_origin import TaskOrigin
+from jarvis.brain.task_schema import START_TASK_SCHEMA
 from jarvis.brain.task_tools import TaskTools
 from jarvis.contracts import Heard, HeardRun, WorkerTaskRecord
 from tests.brain.fakes import FakeTasks
@@ -55,7 +56,6 @@ def record(
         conversation_id="C-1",
         origin_turn_id="T-1",
         question="Edit the budget.",
-        kind="write",
         effort="low",
         created_ts=NOW - 30.0,
         started_by="quick",
@@ -121,7 +121,6 @@ BRIEF = {
     "said": "Write up the urn notes, please.",
     "question": "Write the urn notes into notes/urns.md.",
     "done_when": "the three figures with the page each comes from",
-    "kind": "write",
     "effort": "medium",
     "model": "sonnet",
 }
@@ -143,7 +142,7 @@ async def test_start_task_carries_the_brief_fields_and_the_model(
         BRIEF["question"],
         BRIEF["done_when"],
     )
-    assert (made.kind, made.effort, made.model) == ("write", "medium", "sonnet")
+    assert (made.effort, made.model) == ("medium", "sonnet")
     assert (made.cwd, made.writes) == (str(folder), [str(folder)])
     assert (made.conversation_id, made.origin_turn_id) == ("C-1", "T-1")
     assert made.started_by == started_by
@@ -153,6 +152,18 @@ async def test_start_task_carries_the_brief_fields_and_the_model(
         assert reply == (
             f"Task {made.task_id} is queued; its full result starts your next pass."
         )
+
+
+def test_start_task_requires_the_model_and_names_no_kind():
+    assert "model" in START_TASK_SCHEMA["required"]
+    assert "kind" not in START_TASK_SCHEMA["properties"]
+
+
+def test_the_model_guide_names_the_three_models():
+    description = START_TASK_SCHEMA["properties"]["model"]["description"]
+    assert "haiku for quick and simple work" in description
+    assert "sonnet for moderate work" in description
+    assert "opus for hard work where speed matters less" in description
 
 
 @pytest.mark.parametrize("started_by", ["quick", "reflection"])
@@ -337,7 +348,7 @@ async def test_the_failed_start_line_reads_stopped_before_it_started(
             "question": "q",
             "done_when": "the answer",
             "effort": "high",
-            "kind": "research",
+            "model": "sonnet",
         },
     )
     [made] = tasks.records

@@ -1,6 +1,6 @@
 from jarvis.contracts import Evidence, PlaceNote, WorkerTaskRecord
 from jarvis.memory.database import Database
-from jarvis.memory.task_store import TaskStore
+from jarvis.memory.task_store import TASK_KIND, TaskStore
 from tests.contracts.samples import WORKER_TASK_RECORD, WORKER_TASK_RECORD_V2
 
 
@@ -29,6 +29,54 @@ def task(
             **fields,
         }
     )
+
+
+async def test_a_new_task_stores_the_fixed_kind(database: Database):
+    store = TaskStore(database)
+    await store.upsert(WORKER_TASK_RECORD)
+    kind = await database.run(
+        lambda connection: connection.execute(
+            "SELECT kind FROM worker_tasks WHERE task_id = ?", (WORKER_TASK_RECORD.task_id,)
+        ).fetchone()["kind"]
+    )
+    assert kind == TASK_KIND
+
+
+async def test_an_upsert_keeps_a_stored_kind(database: Database):
+    await database.run(
+        lambda connection: connection.execute(
+            "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts) "
+            "VALUES ('K-9', 'code', 'Change the parser.', 'low', 'running', 1.0)"
+        )
+    )
+    store = TaskStore(database)
+    await store.upsert(
+        WORKER_TASK_RECORD.model_copy(update={"task_id": "K-9", "status": "done"})
+    )
+    row = await database.run(
+        lambda connection: connection.execute(
+            "SELECT kind, status FROM worker_tasks WHERE task_id = 'K-9'"
+        ).fetchone()
+    )
+    assert (row["kind"], row["status"]) == ("code", "done")
+
+
+async def test_an_upsert_keeps_the_rowid(database: Database):
+    store = TaskStore(database)
+    await store.upsert(WORKER_TASK_RECORD)
+    await store.upsert(task("K-2", "C-2", 2_000.0, None))
+    rowid = await database.run(
+        lambda connection: connection.execute(
+            "SELECT rowid FROM worker_tasks WHERE task_id = ?", (WORKER_TASK_RECORD.task_id,)
+        ).fetchone()[0]
+    )
+    await store.upsert(WORKER_TASK_RECORD.model_copy(update={"status": "failed"}))
+    stored_rowid = await database.run(
+        lambda connection: connection.execute(
+            "SELECT rowid FROM worker_tasks WHERE task_id = ?", (WORKER_TASK_RECORD.task_id,)
+        ).fetchone()[0]
+    )
+    assert stored_rowid == rowid
 
 
 async def test_for_conversation_and_finished_since(database: Database):

@@ -41,7 +41,7 @@ def test_the_task_line_carries_the_evidence_note_and_the_missing_quotes():
     assert routing.consume(event)
     [line] = log.pending()
     assert line == (
-        "[Task]: K-1 done (answer, effort low): Smith wrote the paper.\n"
+        "[Task]: K-1 done (effort low, model sonnet): Smith wrote the paper.\n"
         "Smith wrote it.\nSmith, 2019, in full.\n"
         "Sources: Methods/Smith2019.md\n"
         "2 of 3 quotes found in their files\n"
@@ -81,7 +81,7 @@ def test_tally_lists_each_open_task():
     routing.subscribe("K-1")
     first, second = routing.tally(NOW)
     assert first == (
-        "[Tasks]: K-1 | Who wrote the Smith paper? | answer, effort low | running for 20 s | "
+        "[Tasks]: K-1 | Who wrote the Smith paper? | effort low, model sonnet | running for 20 s | "
         "started by the quick self | subscribed"
     )
     assert second.endswith("queued for 30 s | started by you")

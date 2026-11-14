@@ -372,6 +372,43 @@ async def test_last_step_reads_the_latest_call(config, context, tmp_path, policy
     assert worker.last_step("K-1")[1] == "Grep budget in /notes"
 
 
+async def test_two_tasks_with_different_questions_carry_the_same_tools(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def recall(query, since, until, present, turn_text):
+        return "[Memory]: M-1 | fact | 0 s ago | confidence 0.70 | Two urns."
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        recall=recall,
+        search=Search(),
+    )
+    await worker.run(
+        running("K-1").model_copy(update={"question": "Change the parser to read the new format."})
+    )
+    await worker.run(
+        running("K-2", session_id="s-2").model_copy(
+            update={"question": "Write the urn notes into notes/urns.md."}
+        )
+    )
+    first, second = gateway.opens
+    assert first["tools"] == second["tools"]
+    assert first["mcp_tools"] == second["mcp_tools"] == [
+        "think",
+        "recall_deep",
+        "find_files",
+        "list_folder",
+    ]
+
+
 async def test_a_worker_with_recall_carries_think_and_recall_deep(
     config: JarvisConfig, context, tmp_path, policy, bus
 ):

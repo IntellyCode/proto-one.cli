@@ -35,7 +35,6 @@ def worker_event(**fields) -> WorkerEvent:
         task_id=record.task_id,
         conversation_id=record.conversation_id,
         origin_turn_id=record.origin_turn_id,
-        kind=record.kind,
         status="done",
         effort=record.effort,
         summary=f"done: {record.question}",

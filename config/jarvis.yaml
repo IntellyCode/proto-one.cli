@@ -4,7 +4,6 @@ paths:
   config_dir: config
   # wiki_dir: the root folder Jarvis reads anywhere in; the heartbeat finds the wikis inside it
   wiki_dir: /Users/alex/Documents/ResearchWikis
-  folder_description: two research wikis on economic ambiguity and political risk
 
 access:
   # The folders and files Jarvis never reads on this Mac, by path pattern; every session's file
@@ -74,11 +73,13 @@ tts:
   frames_after_eos: 2
   pocket_volume_db: +12
   qwen_volume_db: 0
-  # Qwen3-TTS, used when engine is qwen: the model folder, the clip whose voice it clones and
-  # the clip's words, and the audio seconds per streamed chunk.
+  # The folder of voices: <name>.wav (the clip), <name>.txt (its exact words), <name>.md (the
+  # description that made it).
+  voices_dir: config/voices
+  # Qwen3-TTS, used when engine is qwen: the model folder, the voice it clones from voices_dir,
+  # and the audio seconds per streamed chunk.
   qwen_model: models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7
-  qwen_reference: research/voice_samples/r7_qwen/reference_stuart_bell.wav
-  qwen_reference_text: "The north wind and the sun were disputing which was the stronger when a traveller came along wrapped in a warm cloak."
+  qwen_voice: jarvis
   qwen_streaming_interval_s: 0.32
 
 people:
@@ -462,3 +463,5 @@ time:
 
 logging:
   level: INFO  # INFO records events and decisions; DEBUG adds the words heard and spoken
+  # Characters of each tool result of System 1 and System 2 kept in the debug log.
+  tool_result_chars: 2000

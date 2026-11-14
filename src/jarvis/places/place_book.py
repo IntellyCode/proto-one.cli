@@ -120,7 +120,6 @@ class PlaceBook:
             conversation_id=None,
             origin_turn_id=None,
             question=SURVEY_QUESTION,
-            kind="research",
             effort="low",
             created_ts=self._clock(),
             started_by="reflection",

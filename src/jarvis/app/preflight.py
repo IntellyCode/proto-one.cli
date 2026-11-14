@@ -6,6 +6,7 @@ from huggingface_hub import constants
 
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
+from jarvis.config.tts_config import TtsConfig
 from jarvis.turns.smart_turn_model import MODEL_FILE
 
 RUN_DIRS = (
@@ -33,7 +34,9 @@ class Preflight:
     missing, a symlink under the data or models directory resolving outside both, a
     hard-linked file there, the data directory unwritable, the Parakeet directory missing
     under `models_dir` (the lexicon reads its vocabulary in both modes), and in voice mode the
-    Smart Turn file missing there.
+    Smart Turn file missing there, the Qwen model folder missing when the engine is Qwen, and
+    the voice of the engine in use: the Qwen voice's clip or words missing from `tts.voices_dir`,
+    or a Pocket voice name outside Pocket TTS's own voice set.
 
     `write_locations` lists every place Jarvis writes or runs a Claude session, the Claude
     CLI's own directory and settings file and the Hugging Face and Pocket TTS caches
@@ -61,7 +64,38 @@ class Preflight:
         for path in weights:
             if not path.exists():
                 errors.append(f"{path} is missing; run `jarvis fetch-models`")
+        if mode == "voice" and config.tts.engine == "qwen" and not config.tts.qwen_model.exists():
+            errors.append(f"{config.tts.qwen_model} is missing; run `jarvis fetch-models qwen`")
+        if mode == "voice":
+            errors.extend(self.check_voice(config.tts))
         return errors
+
+    def check_voice(self, tts: TtsConfig) -> list[str]:
+        """Returns one line when the engine's voice is missing, empty when it is present.
+
+        The Qwen engine's voice is the clip and the words of `tts.qwen_voice` in
+        `tts.voices_dir`; Pocket's voice is a name of Pocket TTS's own voice set.
+        """
+        if tts.engine == "qwen":
+            clip = tts.voices_dir / f"{tts.qwen_voice}.wav"
+            words = tts.voices_dir / f"{tts.qwen_voice}.txt"
+            if clip.is_file() and words.is_file():
+                return []
+            names = ", ".join(sorted(path.stem for path in tts.voices_dir.glob("*.wav")))
+            return [
+                f"the Qwen voice {tts.qwen_voice!r} is missing: Jarvis looked for "
+                f"{clip.name} and {words.name} in {tts.voices_dir}, which holds the voices "
+                f"{names or 'none yet'}"
+            ]
+        from pocket_tts.utils.utils import _ORIGINS_OF_PREDEFINED_VOICES
+
+        if tts.voice in _ORIGINS_OF_PREDEFINED_VOICES:
+            return []
+        names = ", ".join(sorted(_ORIGINS_OF_PREDEFINED_VOICES))
+        return [
+            f"the Pocket voice {tts.voice!r} is missing from Pocket TTS's own voice set, where "
+            f"Jarvis looked; its voices are {names}"
+        ]
 
     def check_writes(self, config: JarvisConfig) -> list[str]:
         """Returns one line per link under the data and models directories that leaves them.

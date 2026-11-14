@@ -37,7 +37,7 @@ KEPT = [
 
 def worker(task_id: str = "K-1", ts: float = TS) -> WorkerEvent:
     return WorkerEvent(
-        ts=ts, task_id=task_id, conversation_id=None, origin_turn_id=None, kind="research",
+        ts=ts, task_id=task_id, conversation_id=None, origin_turn_id=None,
         status="running", effort="high", summary=f"{task_id} is reading", speech=None,
         detail=None, sources=[], priority=3, cost_usd=None, error=None, core="Core 1",
     )

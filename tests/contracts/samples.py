@@ -168,7 +168,6 @@ TASK_REQUEST = TaskRequest(
     conversation_id="C-1",
     origin_turn_id="T-1",
     question="What does the wiki say about ambiguity aversion?",
-    kind="research",
     effort="high",
     created_ts=TS,
     started_by="quick",

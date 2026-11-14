@@ -121,7 +121,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(core_builder, "EventBus", RecordingBus)
     monkeypatch.setattr(mind_builder, "Brain", RecordingBrain)
-    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args: rig.gateway)
+    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args, **kwargs: rig.gateway)
     monkeypatch.setattr(core_builder, "Embedder", lambda *args: AppEmbedder())
     return rig
 

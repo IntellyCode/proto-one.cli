@@ -19,6 +19,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
+from loguru import logger
 
 from jarvis.bus.event_bus import EventBus
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
@@ -76,7 +77,9 @@ class SdkSession:
     `ConnectionTroubleError`; `interrupt()` returns when it ends. Every
     `ResultMessage` it reads becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
     the bus. A `ResultMessage` reports the session's running total; the cost of each run, in the
-    record and in its `RunResult`, is the rise of that total since the previous run.
+    record and in its `RunResult`, is the rise of that total since the previous run. With
+    `log_chars` set, each tool result goes to the debug log with its tool's name, its first
+    `log_chars` characters.
 
     `send()` puts a query on the live client and leaves every query in flight running;
     `receive()` yields the whole stream, one `RunResult` per query sent, in send order; and
@@ -100,6 +103,7 @@ class SdkSession:
         bus: EventBus,
         *,
         gate: UsageGate | None = None,
+        log_chars: int | None = None,
     ):
         self._client = client
         self._role = role
@@ -107,6 +111,8 @@ class SdkSession:
         self._sink = sink
         self._bus = bus
         self._gate = gate
+        self._log_chars = log_chars
+        self._tool_names: dict[str, str] = {}
         self._messages = client.receive_messages()
         self._pending: asyncio.Future[Message | None] | None = None
         self._ended = False
@@ -267,6 +273,8 @@ class SdkSession:
             case AssistantMessage(content=blocks):
                 for block in blocks:
                     if isinstance(block, ToolUseBlock):
+                        if self._log_chars is not None:
+                            self._tool_names[block.id] = block.name
                         yield ToolCall(name=block.name, input=block.input, id=block.id)
                     elif isinstance(block, TextBlock) and not partial:
                         yield AssistantText(text=block.text)
@@ -280,9 +288,18 @@ class SdkSession:
             case UserMessage(content=list() as blocks):
                 for block in blocks:
                     if isinstance(block, ToolResultBlock):
+                        text = _result_text(block.content)
+                        if self._log_chars is not None:
+                            logger.debug(
+                                "{} tool {} returned{}: {}",
+                                self._role,
+                                self._tool_names.pop(block.tool_use_id, block.tool_use_id),
+                                " an error" if block.is_error else "",
+                                text[: self._log_chars],
+                            )
                         yield ToolOutcome(
                             tool_use_id=block.tool_use_id,
-                            text=_result_text(block.content),
+                            text=text,
                             is_error=bool(block.is_error),
                         )
             case ResultMessage():

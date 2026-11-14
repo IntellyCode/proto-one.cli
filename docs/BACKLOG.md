@@ -146,11 +146,11 @@ Q1. **Qwen3-TTS as a selectable engine (next round).** A `tts.engine: qwen` engi
     prompt, so the worker starts with it. Jarvis creates and refines types from its task history
     and the owner's corrections, the way memory forms; the owner can seed one from his own skills.
     Until then every worker carries every tool and System 1 chooses model and effort. Comes with
-    the vision and pop-up work (items 26-28). Denis (2026-11-14).
-30. **Config cleanup.** `paths.folder_description` leaves (body_facts.py:43-44 states it to the
-    mind; Jarvis learns what its root holds by reading it); `meeting.enabled` leaves the local
-    files of branches without meetings code; `config/local.yaml` loads by itself when present,
-    with `--config` as an extra override (owner's decision pending). Denis (2026-11-14).
+    the vision and pop-up work (items 26-28). Denis (2026-11-14). The four kind sheets of round 7,
+    kept in research/notes/r7_worker_kind_sheets.md, are the seed text of the first types.
+30. **Config cleanup.** `meeting.enabled` stays only in the local files of branches that carry meetings code;
+    `config/local.yaml` loads by itself when present, with `--config` as an extra override (owner's
+    decision pending). Denis (2026-11-14).
 
 ### Maintenance
 
@@ -242,4 +242,6 @@ Q1. **Qwen3-TTS as a selectable engine (next round).** A `tts.engine: qwen` engi
   item 15, where we left off and the working day (D-163); item 16, "why do you believe that?"
   (D-164); item 17, the morning briefing (D-166); item 18, sleep on it (D-165); item 19, findings
   that wait for their moment (D-167).
+- Round 7 (docs/PLAN_R7_WV.md): item 30, `paths.folder_description` leaves; the mind learns what
+  its root holds by reading it.
 - Closed: the wiki CLAUDE.md digest in the worker prompt (worker prompts carry no CLAUDE.md text).

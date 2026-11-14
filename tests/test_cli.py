@@ -96,7 +96,7 @@ def test_fetch_models_fetches_all_or_the_named_models(rig, tmp_path: Path):
     assert main(["--data-dir", str(tmp_path), "fetch-models"]) == 0
     assert main(["--data-dir", str(tmp_path), "fetch-models", "parakeet", "embedder"]) == 0
     assert rig.fetched == [cli.MODEL_NAMES, ["parakeet", "embedder"]]
-    assert len(cli.MODEL_NAMES) == 5
+    assert "qwen" in cli.MODEL_NAMES
     assert rig.apps == []
 
 

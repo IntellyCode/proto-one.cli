@@ -529,8 +529,7 @@ async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
         "## Who I am now\n- TR-1 (seed): I am curious about mechanisms.\nTraits describe me; ",
         "## My body\nI think here, on this computer, at medium effort.",
         f"## Where I live\nMy folder is {config.paths.wiki_dir}. I read anything in it myself, "
-        "and my background tasks write in it where I am asked to. It holds two research wikis on "
-        "economic ambiguity and political risk.",
+        "and my background tasks write in it where I am asked to.",
         f"[Core]: {principle}: Stop when the content is done.\n"
         f"[Core]: {fact} | fact | Denis works on ambiguity.\n\n",
         "[Index]: premium | 1 stance\n\n",
@@ -737,7 +736,6 @@ async def test_task_context_carries_the_enclave_core_index_principles_and_time(
         conversation_id="C-1",
         origin_turn_id="T-7",
         question="How many urns does the Ellsberg page list?",
-        kind="answer",
         effort="low",
         created_ts=now,
         started_by="quick",
@@ -779,7 +777,6 @@ async def test_the_task_prompt_puts_said_first_then_question_then_done_when(
         question="How many urns does the Ellsberg page list?",
         said="Look into the Ellsberg page and tell me about the urns.",
         done_when="the number of urns with the line it comes from",
-        kind="answer",
         effort="low",
         created_ts=time.time(),
         started_by="quick",
@@ -791,24 +788,29 @@ async def test_the_task_prompt_puts_said_first_then_question_then_done_when(
     assert said < question < done_when
 
 
-async def test_the_system_prompt_appends_the_kind_check_list(config, memory, tasks):
+async def test_the_worker_system_prompt_holds_one_worker_sheet(config, memory, tasks):
+    marker = "# The one worker sheet."
+    sheet = config.paths.config_dir / "prompts" / "worker.md"
+    sheet.write_text(f"Answer as JSON.\n{marker}\n")
     request = TaskRequest(
         task_id="K-9",
         conversation_id=None,
         origin_turn_id="T-1",
         question="Add a test for the urn count.",
-        kind="code",
         effort="medium",
         created_ts=time.time(),
         started_by="quick",
     )
     task = await assembler(config, memory, tasks).for_task(request)
     system = task.system_prompt_path.read_text()
-    assert (
-        system.index("Answer as JSON.")
-        < system.index("## How you change code")
-        < system.index("## Where I live")
-    )
+    assert system.count(marker) == 1
+    for heading in (
+        "## How you check an answer",
+        "## How you change code",
+        "## How you check research",
+        "## How you write a document",
+    ):
+        assert heading not in system
 
 
 async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):
@@ -817,7 +819,6 @@ async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):
         conversation_id=None,
         origin_turn_id="T-1",
         question="What does the page say about urns?",
-        kind="research",
         effort="low",
         created_ts=time.time(),
         started_by="quick",
@@ -837,7 +838,6 @@ async def test_places_lines_join_the_brief(config, memory, tasks):
         conversation_id=None,
         origin_turn_id="T-1",
         question="What does the urn note say?",
-        kind="answer",
         effort="low",
         created_ts=time.time(),
         started_by="quick",
@@ -1006,7 +1006,7 @@ async def test_recall_receives_the_live_bands(config, memory, tasks):
 
 
 BANNED = re.compile(
-    r"\b(narrator|mouth|haiku|opus|sonnet|bridge|floor line|opener|voice model)\b",
+    r"\b(narrator|mouth|bridge|floor line|opener|voice model)\b",
     re.IGNORECASE,
 )
 SAID = "[Said aloud]: "
@@ -1237,7 +1237,6 @@ async def test_a_task_from_a_typed_turn_recalls_with_the_owner_known(config, mem
         conversation_id="C-1",
         origin_turn_id="T-1",
         question="How many urns does the Ellsberg page list?",
-        kind="answer",
         effort="low",
         created_ts=now,
         started_by="quick",
@@ -1270,7 +1269,6 @@ async def test_a_task_context_records_the_bands_of_its_turn(config, memory, task
         conversation_id="C-1",
         origin_turn_id="T-1",
         question="How many urns does the Ellsberg page list?",
-        kind="answer",
         effort="low",
         created_ts=now,
         started_by="quick",

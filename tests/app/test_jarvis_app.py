@@ -112,7 +112,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(core_builder, "EventBus", RecordingBus)
     monkeypatch.setattr(mind_builder, "Brain", RecordingBrain)
-    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args: rig.gateway)
+    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args, **kwargs: rig.gateway)
     monkeypatch.setattr(core_builder, "Embedder", lambda *args: AppEmbedder())
     monkeypatch.setattr(mind_builder.PlaceBook, "survey_if_empty", no_survey)
     return rig
@@ -162,7 +162,7 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
                 "question": "What is ambiguity aversion?",
                 "done_when": "the definition",
                 "effort": "low",
-                "kind": "answer",
+                "model": "sonnet",
             }
         )
         assert "effort low" in result["content"][0]["text"]
@@ -236,7 +236,7 @@ async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_l
             "question": "What is ambiguity aversion?",
             "done_when": "the definition",
             "effort": "low",
-            "kind": "answer",
+            "model": "sonnet",
         }
     )
     events = rig.buses[0].events

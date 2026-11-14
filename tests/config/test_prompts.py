@@ -11,7 +11,7 @@ ROOT = Path(__file__).parents[2]
 PROMPTS = ROOT / "config" / "prompts"
 CORE = ROOT / "config" / "personality" / "core.md"
 BANNED = re.compile(
-    r"\b(narrator|mouth|haiku|opus|sonnet|bridge|floor line|opener|voice model)\b",
+    r"\b(narrator|mouth|bridge|floor line|opener|voice model)\b",
     re.IGNORECASE,
 )
 

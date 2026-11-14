@@ -138,6 +138,7 @@ class CoreBuilder:
             parts.owner,
             parts.prompts.file("sentence_check"),
             run_dir / "probe",
+            tool_log_chars=config.logging.tool_result_chars,
         )
         if parts.gateway.usage is not None:
             await parts.gateway.usage.load()

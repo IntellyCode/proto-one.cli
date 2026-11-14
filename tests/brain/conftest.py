@@ -29,10 +29,6 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     for name in (
         "responder.md",
         "PARADIGM.md",
-        "worker_answer.md",
-        "worker_research.md",
-        "worker_code.md",
-        "worker_write.md",
     ):
         shutil.copy(REPO_CONFIG / "prompts" / name, config_dir / "prompts")
     (config_dir / "prompts" / "worker.md").write_text("Answer as JSON.\n")

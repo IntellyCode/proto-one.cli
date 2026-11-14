@@ -492,7 +492,6 @@ async def test_escalation_is_stored_and_metered_as_escalation(
     assert result.answer == "Yes, twice this week."
     assert [(o["role"], o["job_id"]) for o in gateway.opens] == [("escalation", ESCALATION_ID)]
     stored = await tasks.get(ESCALATION_ID)
-    assert stored.kind == "research"
     assert stored.status == "done"
     assert stored.cost_usd == 0.5
     assert stored.detail == "Escalated by lessons job J-7.\n\nYes, twice this week."

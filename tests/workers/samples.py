@@ -21,7 +21,6 @@ def request(task_id: str = "K-1", effort: str = "low") -> TaskRequest:
         conversation_id="C-1",
         origin_turn_id="T-1",
         question="What does the wiki say about ambiguity aversion?",
-        kind="answer",
         effort=effort,
         created_ts=1_000.0,
         started_by="quick",

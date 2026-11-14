@@ -5,6 +5,50 @@ import time
 from jarvis.contracts import WorkerTaskRecord
 from jarvis.memory.database import Database
 
+TASK_KIND = "answer"
+
+TASK_COLUMNS = (
+    "task_id",
+    "conversation_id",
+    "origin_turn_id",
+    "question",
+    "effort",
+    "status",
+    "created_ts",
+    "started_ts",
+    "finished_ts",
+    "speech",
+    "detail",
+    "sources",
+    "cost_usd",
+    "error",
+    "injected_ids",
+    "gisted_ts",
+    "started_by",
+    "said",
+    "done_when",
+    "cwd",
+    "writes",
+    "deliver",
+    "session_id",
+    "round",
+    "model",
+    "evidence",
+    "evidence_note",
+    "evidence_misses",
+    "places",
+    "held",
+)
+
+_UPDATED_COLUMNS = ", ".join(
+    f"{column} = excluded.{column}" for column in TASK_COLUMNS if column != "task_id"
+)
+_UPSERT_SQL = (
+    f"INSERT INTO worker_tasks ({', '.join(TASK_COLUMNS)}, kind) "
+    f"VALUES ({', '.join(f':{column}' for column in TASK_COLUMNS)}, :kind) "
+    f"ON CONFLICT(task_id) DO UPDATE SET {_UPDATED_COLUMNS}"
+)
+
 
 class TaskStore:
     """The `worker_tasks` table: every background task and its latest status."""
@@ -13,21 +57,16 @@ class TaskStore:
         self._database = database
 
     async def upsert(self, record: WorkerTaskRecord) -> None:
-        """Stores `record`, replacing the stored task with the same id."""
+        """Stores `record`, updating the stored task with the same id in place.
+
+        A stored task's `kind` stays as it was.
+        """
         await self._database.run(
             lambda connection: connection.execute(
-                "INSERT OR REPLACE INTO worker_tasks (task_id, conversation_id, origin_turn_id, "
-                "kind, question, effort, status, created_ts, started_ts, finished_ts, speech, "
-                "detail, sources, cost_usd, error, injected_ids, gisted_ts, started_by, said, "
-                "done_when, cwd, writes, deliver, session_id, round, model, evidence, "
-                "evidence_note, evidence_misses, places, held) VALUES "
-                "(:task_id, :conversation_id, :origin_turn_id, :kind, :question, :effort, "
-                ":status, :created_ts, :started_ts, :finished_ts, :speech, :detail, :sources, "
-                ":cost_usd, :error, :injected_ids, :gisted_ts, :started_by, :said, :done_when, "
-                ":cwd, :writes, :deliver, :session_id, :round, :model, :evidence, :evidence_note, "
-                ":evidence_misses, :places, :held)",
+                _UPSERT_SQL,
                 {
                     **record.model_dump(),
+                    "kind": TASK_KIND,
                     "sources": json.dumps(record.sources),
                     "injected_ids": json.dumps(record.injected_ids),
                     "writes": json.dumps(record.writes),

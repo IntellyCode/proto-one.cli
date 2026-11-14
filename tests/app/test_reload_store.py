@@ -29,7 +29,6 @@ def state(saved_ts: float = 100.0) -> ReloadState:
                 conversation_id="C-1",
                 origin_turn_id="T-1",
                 question="What is ambiguity aversion?",
-                kind="answer",
                 effort="low",
                 created_ts=50.0,
                 started_by="quick",

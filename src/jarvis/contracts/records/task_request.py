@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from jarvis.contracts.literals import Effort, TaskDelivery, TaskKind, WorkerModel
+from jarvis.contracts.literals import Effort, TaskDelivery, WorkerModel
 
 
 class TaskRequest(BaseModel):
@@ -24,7 +24,6 @@ class TaskRequest(BaseModel):
     conversation_id: str | None
     origin_turn_id: str | None
     question: str
-    kind: TaskKind
     effort: Effort
     created_ts: float
     started_by: Literal["quick", "reflection"]

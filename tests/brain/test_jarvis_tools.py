@@ -252,7 +252,7 @@ async def test_task_status_lists_only_the_tasks_system_one_started(
             "question": "q",
             "done_when": "the answer",
             "effort": "low",
-            "kind": "answer",
+            "model": "sonnet",
         }
     )
     other = tasks.records[0].model_copy(update={"task_id": "K-2", "started_by": "reflection"})
@@ -347,7 +347,7 @@ async def test_task_status_lists_running_tasks(tools: JarvisTools):
             "question": "q",
             "done_when": "the answer",
             "effort": "low",
-            "kind": "answer",
+            "model": "sonnet",
         }
     )
     assert " | queued | " in text_of(await status.handler({}))

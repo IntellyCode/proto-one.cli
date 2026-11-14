@@ -352,7 +352,6 @@ def worker_done() -> WorkerEvent:
         task_id="K-1",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="answer",
         status="done",
         effort="low",
         summary="done",

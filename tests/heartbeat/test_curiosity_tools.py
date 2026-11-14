@@ -63,6 +63,12 @@ def text_of(result: dict[str, Any]) -> str:
     return result["content"][0]["text"]
 
 
+def test_every_curiosity_tool_names_the_heartbeat(database: Database, tmp_path: Path):
+    tools, _, _, _ = make_tools(database, tmp_path)
+    for name in ("direct_curiosity", "pause_reading", "curiosity_state"):
+        assert "the heartbeat" in by_name(tools, name).description
+
+
 async def test_direct_curiosity_stores_an_open_curiosity_intention(
     database: Database, tmp_path: Path
 ):

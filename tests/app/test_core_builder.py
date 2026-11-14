@@ -22,7 +22,7 @@ async def opened(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch) -> AppPa
     vocabulary.write_text(json.dumps({"joint": {"vocabulary": PIECES}}))
     gateway = FakeClaudeGateway()
     gateway.denied = {"personality", "probe", "sleep_light"}
-    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args: gateway)
+    monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args, **kwargs: gateway)
     monkeypatch.setattr(core_builder, "Embedder", lambda *args: FakeEmbedder())
     parts = AppParts()
     core = CoreBuilder(config, False)

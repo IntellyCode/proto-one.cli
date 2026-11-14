@@ -21,14 +21,6 @@ START_TASK_SCHEMA = {
                 "figures with the page each comes from' or 'the tests pass'."
             ),
         },
-        "kind": {
-            "type": "string",
-            "enum": ["answer", "research", "code", "write"],
-            "description": (
-                "answer for a question with one answer, research for an open inquiry, code for "
-                "changing or running code, write for writing or editing documents."
-            ),
-        },
         "effort": {
             "type": "string",
             "enum": ["low", "medium", "high"],
@@ -41,11 +33,8 @@ START_TASK_SCHEMA = {
             "type": "string",
             "enum": ["haiku", "sonnet", "opus"],
             "description": (
-                "The worker's model, chosen by the task's stakes and difficulty: haiku for fast "
-                "execution with little reasoning, a fixed template or a short horizon; sonnet for "
-                "ordinary work that needs some thought and the context, where a slower reply is "
-                "fine; opus for deep reasoning and understanding, where a mistake is costly or "
-                "hard to reverse. Leave it out for the default worker model."
+                "The worker's model: haiku for quick and simple work, sonnet for moderate work, "
+                "opus for hard work where speed matters less."
             ),
         },
         "cwd": {
@@ -71,7 +60,7 @@ START_TASK_SCHEMA = {
             ),
         },
     },
-    "required": ["said", "question", "done_when", "kind", "effort"],
+    "required": ["said", "question", "done_when", "effort", "model"],
 }
 
 MESSAGE_TASK_SCHEMA = {
@@ -110,7 +99,10 @@ RELAUNCH_TASK_SCHEMA = {
         "model": {
             "type": "string",
             "enum": ["haiku", "sonnet", "opus"],
-            "description": "The task's new model, chosen by its stakes and difficulty.",
+            "description": (
+                "The task's new model: haiku for quick and simple work, sonnet for moderate "
+                "work, opus for hard work where speed matters less."
+            ),
         },
         "note": {"type": "string", "description": "What changed, for the task to read."},
         "writes": {

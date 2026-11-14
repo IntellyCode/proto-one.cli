@@ -67,7 +67,6 @@ class NightRunner:
                     conversation_id=None,
                     origin_turn_id=intention.turn_id,
                     question=NIGHT_QUESTION.format(question=intention.text),
-                    kind="research",
                     effort="medium",
                     created_ts=now,
                     started_by="quick",

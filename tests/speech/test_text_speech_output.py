@@ -18,8 +18,8 @@ TTS = TtsConfig(
     pocket_volume_db=0.0,
     qwen_volume_db=0.0,
     qwen_model=Path("models/qwen"),
-    qwen_reference=Path("reference.wav"),
-    qwen_reference_text="Reference words.",
+    voices_dir=Path("config/voices"),
+    qwen_voice="jarvis",
     qwen_streaming_interval_s=0.32,
 )
 

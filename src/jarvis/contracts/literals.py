@@ -91,7 +91,6 @@ ThoughtTarget = Literal["content", "relevance", "timing", "wording", "fidelity",
 InjectionKind = Literal[
     "task", "second_thought", "heartbeat", "intention", "question", "owner_words"
 ]
-TaskKind = Literal["answer", "research", "code", "write"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 WorkerModel = Literal["haiku", "sonnet", "opus"]
 TaskDelivery = Literal["now", "on_ask"]

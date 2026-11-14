@@ -264,7 +264,6 @@ def worker_event(ts: float, status="done", priority=3) -> WorkerEvent:
         task_id="K-1",
         conversation_id=None,
         origin_turn_id=None,
-        kind="answer",
         status=status,
         effort="low",
         summary="Find the plan",

@@ -59,7 +59,6 @@ def event(status: str, places: list[PlaceNote]) -> WorkerEvent:
         task_id="K-1",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="research",
         status=status,
         effort="low",
         summary="done",

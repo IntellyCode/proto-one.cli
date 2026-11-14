@@ -72,24 +72,25 @@ class CuriosityTools:
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "direct_curiosity",
-                "Turns part of your own reading in quiet moments toward an idea: you start with "
-                "the material nearest it, read around it through what that material leads to, and "
-                "keep the rest of your reading free. The idea fades over the days and closes once "
-                "its material runs dry; drop_intention closes it at once. After the call, say in "
-                "a few words what you will read around.",
+                "Turns part of your own reading in quiet moments, the heartbeat, toward an idea: "
+                "you start with the material nearest it, read around it through what that material "
+                "leads to, and keep the rest of your reading free. The idea fades over the days "
+                "and closes once its material runs dry; drop_intention closes it at once. After "
+                "the call, say in a few words what you will read around.",
                 DIRECT_CURIOSITY_SCHEMA,
             )(self._direct),
             tool(
                 "pause_reading",
-                "Pauses your own reading in quiet moments when the owner asks, and starts it "
-                "again when the owner asks; a restart of Jarvis starts it again too.",
+                "Pauses your own reading in quiet moments, the heartbeat, when the owner asks, and "
+                "starts it again when the owner asks; a restart of Jarvis starts it again too.",
                 PAUSE_READING_SCHEMA,
             )(self._pause),
             tool(
                 "curiosity_state",
-                "Tells how your own reading is steered: each idea that stands, how strong it "
-                "still is and what you read for it, and the ideas that closed in the last two "
-                "weeks with the reason. Call it when someone asks what you are reading about.",
+                "Tells how your own reading in quiet moments, the heartbeat, is steered: each idea "
+                "that stands, how strong it still is and what you read for it, and the ideas that "
+                "closed in the last two weeks with the reason. Call it when someone asks what you "
+                "are reading about.",
                 CURIOSITY_STATE_SCHEMA,
                 READ_ONLY,
             )(self._state),

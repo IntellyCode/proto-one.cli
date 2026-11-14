@@ -25,19 +25,9 @@ def test_the_body_names_each_part_from_config():
     assert body.endswith("The camera is off.")
 
 
-def test_home_names_the_folder_and_who_writes():
-    paths = CONFIG.paths.model_copy(update={"folder_description": "a cookbook"})
-    home = BodyFacts(CONFIG.model_copy(update={"paths": paths})).home()
-    assert home == (
-        f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
-        "background tasks write in it where I am asked to. It holds a cookbook."
-    )
-
-
-def test_home_without_a_description_names_only_the_folder():
-    paths = CONFIG.paths.model_copy(update={"folder_description": ""})
-    home = BodyFacts(CONFIG.model_copy(update={"paths": paths})).home()
-    assert home == (
+def test_where_i_live_names_the_folder():
+    paths = CONFIG.paths
+    assert BodyFacts(CONFIG).home() == (
         f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
         "background tasks write in it where I am asked to."
     )

@@ -15,6 +15,7 @@ from jarvis.app.jarvis_app import JarvisApp
 from jarvis.app.preflight import RUN_DIRS, Preflight
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
+from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.memory import MemoryStore
@@ -205,6 +206,94 @@ def test_reports_an_unwritable_data_dir(config: JarvisConfig, tmp_path: Path):
     assert errors == [f"data directory {locked / 'data'} is unwritable"]
 
 
+def qwen_tts(config: JarvisConfig, voices: Path, name: str) -> TtsConfig:
+    return config.tts.model_copy(
+        update={"engine": "qwen", "voices_dir": voices, "qwen_voice": name}
+    )
+
+
+def test_a_present_qwen_voice_passes(config: JarvisConfig, tmp_path: Path):
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    (voices / "maya.wav").write_bytes(b"w")
+    (voices / "maya.txt").write_text("Hello there.\n")
+    assert Preflight().check_voice(qwen_tts(config, voices, "maya")) == []
+
+
+def test_a_missing_qwen_clip_names_the_voice_the_folder_and_the_names(
+    config: JarvisConfig, tmp_path: Path
+):
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    (voices / "alex.wav").write_bytes(b"w")
+    (voices / "alex.txt").write_text("Hello there.\n")
+    errors = Preflight().check_voice(qwen_tts(config, voices, "maya"))
+    assert len(errors) == 1
+    assert "'maya'" in errors[0]
+    assert "maya.wav" in errors[0]
+    assert str(voices) in errors[0]
+    assert "alex" in errors[0]
+
+
+def test_missing_qwen_words_stop_too(config: JarvisConfig, tmp_path: Path):
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    (voices / "maya.wav").write_bytes(b"w")
+    assert len(Preflight().check_voice(qwen_tts(config, voices, "maya"))) == 1
+
+
+def test_an_empty_voice_folder_says_none_yet(config: JarvisConfig, tmp_path: Path):
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    errors = Preflight().check_voice(qwen_tts(config, voices, "maya"))
+    assert "none yet" in errors[0]
+
+
+def test_a_known_pocket_voice_passes(config: JarvisConfig):
+    tts = config.tts.model_copy(update={"engine": "pocket", "voice": "stuart_bell"})
+    assert Preflight().check_voice(tts) == []
+
+
+def test_an_unknown_pocket_voice_names_the_voices_it_knows(config: JarvisConfig):
+    tts = config.tts.model_copy(update={"engine": "pocket", "voice": "maya"})
+    errors = Preflight().check_voice(tts)
+    assert len(errors) == 1
+    assert "'maya'" in errors[0]
+    assert "stuart_bell" in errors[0]
+
+
+def test_pocket_knows_stuart_bell():
+    from pocket_tts.utils.utils import _ORIGINS_OF_PREDEFINED_VOICES
+
+    assert "stuart_bell" in _ORIGINS_OF_PREDEFINED_VOICES
+
+
+def test_text_mode_checks_no_voice(config: JarvisConfig, tmp_path: Path):
+    tts = qwen_tts(config, tmp_path / "voices", "maya")
+    errors = Preflight().check(config.model_copy(update={"tts": tts}), "text")
+    assert [error for error in errors if "maya" in error] == []
+
+
+def test_a_missing_qwen_model_names_the_command_that_fetches_it(
+    config: JarvisConfig, tmp_path: Path
+):
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    (voices / "maya.wav").write_bytes(b"w")
+    (voices / "maya.txt").write_text("Hello there.\n")
+    snapshot = tmp_path / "qwen-snapshot"
+    tts = config.tts.model_copy(
+        update={
+            "engine": "qwen",
+            "voices_dir": voices,
+            "qwen_voice": "maya",
+            "qwen_model": snapshot,
+        }
+    )
+    errors = Preflight().check(with_models(config).model_copy(update={"tts": tts}), "voice")
+    assert errors == [f"{snapshot} is missing; run `jarvis fetch-models qwen`"]
+
+
 async def test_every_path_a_fake_run_creates_is_a_write_location(
     config: JarvisConfig,
     rig: SimpleNamespace,
@@ -238,7 +327,7 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
                 "question": "Who is Knight?",
                 "done_when": "the name",
                 "effort": "low",
-                "kind": "answer",
+                "model": "sonnet",
             }
         )
         await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 3)

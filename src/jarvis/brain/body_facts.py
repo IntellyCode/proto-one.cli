@@ -8,7 +8,7 @@ class BodyFacts:
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
     text-to-speech engines, the voice, the embedding model, whether the camera is on, and the
-    folder's path and description.
+    folder's path.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -36,13 +36,10 @@ class BodyFacts:
     def home(self) -> str:
         """Returns the "## Where I live" section."""
         paths = self._config.paths
-        lines = [
+        return "## Where I live\n" + (
             f"My folder is {paths.wiki_dir}. I read anything in it myself, and my background "
             "tasks write in it where I am asked to."
-        ]
-        if paths.folder_description:
-            lines.append(f"It holds {paths.folder_description}.")
-        return "## Where I live\n" + " ".join(lines)
+        )
 
 
 def _engine(name: str) -> str:

@@ -122,7 +122,7 @@ and check any of them with `recall_deep`.
 A message opens with `[Tasks]` and `[Reflection]` lines, then carries the room's delta since
 your last pass.
 
-- `[Tasks]`: one line per running or queued task, with its id, question, kind and effort, status,
+- `[Tasks]`: one line per running or queued task, with its id, question, effort and model, status,
   since when, who started it (`you` or `the quick self`) and whether you subscribed to it.
 - `[Reflection]`: the fate of a thought you passed: `voiced` (the quick self said it aloud),
   `declined` (the quick self weighed it and replied with nothing), `absorbed` (it rode with a

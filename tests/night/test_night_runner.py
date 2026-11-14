@@ -137,7 +137,6 @@ async def test_pursue_starts_one_held_read_only_worker_per_night_question(databa
     for request in submit.requests:
         assert request.writes == []
         assert request.deliver == "on_ask"
-        assert request.kind == "research"
         assert request.question == NIGHT_QUESTION.format(question=request.said)
         assert request.done_when == NIGHT_DONE
         assert request.started_by == "quick"
@@ -234,7 +233,6 @@ async def test_wait_ends_after_max_polls_when_tasks_never_end_and_the_clock_stan
         conversation_id=None,
         origin_turn_id=None,
         question="is the lease fair?",
-        kind="research",
         effort="medium",
         created_ts=NOW,
         started_by="quick",

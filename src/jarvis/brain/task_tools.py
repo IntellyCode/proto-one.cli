@@ -119,7 +119,6 @@ class TaskTools:
             conversation_id=origin.conversation_id,
             origin_turn_id=origin.origin_turn_id,
             question=args["question"],
-            kind=args["kind"],
             effort=args["effort"],
             created_ts=self._clock(),
             started_by=self._started_by,
@@ -128,17 +127,17 @@ class TaskTools:
             cwd=cwd,
             writes=writes,
             deliver=args.get("deliver", "now"),
-            model=args.get("model"),
+            model=args["model"],
         )
         record = await self._tasks.submit(request)
         if record.status == "failed":
             return _text(f"Task {record.task_id} stopped before it started: {record.error}.")
         if self._started_by == "quick":
-            model = f", {args['model']}" if args.get("model") else ""
             started = (
                 f"You are now working on this in the background ({record.task_id}, {record.core}, "
-                f"effort {record.effort}{model}); the result comes back to you. The person heard "
-                "your announcement, so add only what is left of what they asked and finish."
+                f"effort {record.effort}, {args['model']}); the result comes back to you. The "
+                "person heard your announcement, so add only what is left of what they asked and "
+                "finish."
             )
         else:
             started = (

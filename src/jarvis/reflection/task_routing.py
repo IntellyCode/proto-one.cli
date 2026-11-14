@@ -66,7 +66,10 @@ class TaskRouting:
         if event.started_by != "reflection" and event.task_id not in self._subscribed:
             return False
         self._subscribed.discard(event.task_id)
-        head = f"{event.task_id} {event.status} ({event.kind}, effort {event.effort}): "
+        head = (
+            f"{event.task_id} {event.status} "
+            f"(effort {event.effort}, model {event.model or 'default'}): "
+        )
         parts = [head + event.summary, event.speech, event.detail, event.error]
         if event.sources:
             parts.append("Sources: " + ", ".join(event.sources))
@@ -124,7 +127,8 @@ class TaskRouting:
         else:
             status = record.status
         line = (
-            f"{record.task_id} | {record.question} | {record.kind}, effort {record.effort} | "
+            f"{record.task_id} | {record.question} | "
+            f"effort {record.effort}, model {record.model or 'default'} | "
             f"{status} | started by {STARTERS[record.started_by]}"
         )
         if record.started_by == "quick":

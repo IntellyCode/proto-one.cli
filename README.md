@@ -33,10 +33,11 @@ uv run jarvis fetch-models
 uv run pytest -q
 ```
 
-`fetch-models` downloads about 3.6 GB: `parakeet` (speech recognition), `smart-turn` (end of
-turn), `embedder` (memory search) and `pocket-tts` (the voice). `uv run jarvis fetch-models
-parakeet` fetches one; files already present are kept. Every command runs from the repository
-root, where Jarvis finds `config/jarvis.yaml`.
+`fetch-models` downloads several gigabytes: `parakeet` (speech recognition), `smart-turn` (end of
+turn), `embedder` (memory search), `pocket-tts` (the voice), `speaker` (voice identification) and
+`qwen` (the Qwen3-TTS voice engine). `uv run jarvis fetch-models parakeet` fetches one; files
+already present are kept. Every command runs from the repository root, where Jarvis finds
+`config/jarvis.yaml`.
 
 ## Point Jarvis at your folder
 
@@ -49,16 +50,12 @@ owner:
   name: Theo
 paths:
   wiki_dir: /Users/<you>/Library/CloudStorage/Dropbox/<folder>/ResearchWikis
-  wiki_sections: [AmbiguityWiki, PoliticalRiskWiki]
-  folder_description: two research wikis on economic ambiguity and political risk
 ```
 
 | Key | Meaning |
 | --- | --- |
 | `owner.name` | the name Jarvis calls you by; every prompt uses it |
 | `paths.wiki_dir` | the folder Jarvis reads, read-only |
-| `paths.wiki_sections` | the subfolders of `wiki_dir` whose `*.md` pages Jarvis reads |
-| `paths.folder_description` | what the folder holds, in words; Jarvis says it when asked where it lives |
 
 Then start Jarvis with the file:
 
@@ -70,7 +67,7 @@ Other settings worth changing in the same file:
 
 | Setting | Effect |
 | --- | --- |
-| `tts.voice` | the voice: a Pocket TTS voice name (default `stuart_bell`) or the path of a WAV file to clone |
+| `tts.voice` | the voice: a name in Pocket TTS's own voice set (default `stuart_bell`) |
 | `audio.input_device`, `tts.output_device` | the microphone and speaker by device name or index; `null` uses the system default |
 | `heartbeat.quiet_start`, `heartbeat.quiet_end` | the hours (default 23:00 to 08:00) when Jarvis reads nothing on its own |
 | `ui.mode` | `plate` for the brain view (default), `lines` for the plain line interface |
@@ -103,10 +100,11 @@ options:
   --data-dir DATA_DIR   directory of the database and logs
 ```
 
-`uv run jarvis fetch-models [parakeet|smart-turn|embedder|pocket-tts ...]` fetches the named
-models, all four without names. `uv run jarvis calibrate` fits the end-of-turn timing to your own
-pauses once Jarvis has logged 150 of them with 20 resumed ones, and prints how the fitted timing
-replays on them; with fewer it prints the counts and leaves the timing as it is. `--patient` waits 3 seconds
+`uv run jarvis fetch-models [parakeet|smart-turn|embedder|pocket-tts|speaker|qwen ...]` fetches
+the named models; a bare run fetches every model. `uv run jarvis calibrate` fits the end-of-turn
+timing to your own pauses once Jarvis has logged 150 of them with 20 resumed ones, and prints how
+the fitted timing replays on them; with fewer it prints the counts and leaves the timing as it is.
+`--patient` waits 3 seconds
 of silence before taking the turn and records each pause's audio, which gives calibration clean
 examples. `--no-heartbeat` leaves out Jarvis's own reading between conversations.
 
@@ -199,6 +197,7 @@ Jarvis checks its environment at start and prints one line per problem, beginnin
 | `file <path> has a second hard link` | replace the hard-linked file under `data/` or `models/` with a copy |
 | `data directory <path> is unwritable` | choose a `--data-dir` your user can write |
 | ``<path> is missing; run `jarvis fetch-models` `` | run `uv run jarvis fetch-models` |
+| ``<path> is missing; run `jarvis fetch-models qwen` `` | run `uv run jarvis fetch-models qwen` |
 
 Jarvis hears nothing: check the microphone permission of the terminal app and
 `audio.input_device`. A Claude login error: run `claude` and `/login`. The interface closed with

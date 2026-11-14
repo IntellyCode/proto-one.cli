@@ -57,7 +57,7 @@ class WorkerPool:
     holds the queued and running records of both selves and `all()` the latest record of every
     accepted task, ended ones included. An accepted task takes a core name from `cores` that
     its record and events carry, and a task that ends returns the number. Escalations are
-    stored in `worker_tasks` with kind `research` and the origin in `detail`. `finish` runs on
+    stored in `worker_tasks` like every task, with the origin in `detail`. `finish` runs on
     each record after the evidence check and before the `done` change. `steer` sends the
     owner's words from the worker view through `message`, or as the answer to the task's open
     question, tells System 2, and marks the task's running or next round as the owner's: that
@@ -360,7 +360,6 @@ class WorkerPool:
             conversation_id=None,
             origin_turn_id=None,
             question=request.question,
-            kind="research",
             effort=request.effort,
             created_ts=now,
             started_by="quick",
@@ -558,7 +557,6 @@ class WorkerPool:
                 task_id=record.task_id,
                 conversation_id=record.conversation_id,
                 origin_turn_id=record.origin_turn_id,
-                kind=record.kind,
                 status=record.status,
                 effort=record.effort,
                 summary=f"{record.status}: {' '.join(record.question.split())}",

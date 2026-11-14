@@ -27,7 +27,7 @@ KEPT = [
 
 def worker(task_id: str, ts: float = TS, **fields) -> WorkerEvent:
     event = WorkerEvent(
-        ts=ts, task_id=task_id, conversation_id=None, origin_turn_id=None, kind="research",
+        ts=ts, task_id=task_id, conversation_id=None, origin_turn_id=None,
         status="running", effort="high", summary=f"running: read /a/b/{task_id}.md and report",
         speech=None, detail=None, sources=[], priority=3, cost_usd=None, error=None,
         core="worker",

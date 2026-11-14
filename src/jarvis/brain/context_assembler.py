@@ -394,7 +394,6 @@ class ContextAssembler:
         system = [
             self._layers.enclave(),
             self._prompts.text("worker").strip(),
-            self._prompts.text(f"worker_{request.kind}").strip(),
             self._body.home(),
             *learned,
         ]

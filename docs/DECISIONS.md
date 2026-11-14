@@ -3798,3 +3798,131 @@ the resume answers `Apple.`
 **Reason:** The owner's decision of 2026-11-14: each engine's measured level sets its gain, so the two engines sound equally loud and the measured clips stay 5 dB under clipping. `_synthesize` is the one place every engine chunk passes through, on the tts thread, so every engine carries the gain outside the device callback.
 
 **Status:** decided by the owner (2026-11-14)
+
+## D-277 One worker, chosen by model and effort
+
+**Date:** 2026-11-14
+
+**Decision:** What a background task carries, and how System 1 chooses its worker.
+
+**Chosen option:** A task is a question, a model and an effort. `start_task` takes `model` (required: `haiku`, `sonnet` or `opus`) and `effort`, with the guide "haiku for quick and simple work, sonnet for moderate work, opus for hard work where speed matters less"; `relaunch_task` carries the same guide. `TaskKind` leaves `contracts/literals.py`, `contracts/__init__.py`, `TaskRequest`, `WorkerEvent`, `START_TASK_SCHEMA`, `ContextAssembler` and every branch on it; the reflection task lines carry `effort <effort>, model <model>` in its place. Every worker carries the same tools: `Read`, `Glob`, `Grep`, `WebSearch` and `WebFetch` when `workers.allow_web` holds, `think`, `recall_deep`, `find_files`, `list_folder`, and the write tools for the folders the owner names. The escalation record, the folder survey and the night questions start their tasks with their model and effort.
+
+**Alternatives considered:**
+1. Four task kinds, each with its own prompt sheet.
+2. A `kind` that selects the worker's tool set.
+
+**Reason:** The owner's decision of 2026-11-14: one worker answers, researches, changes code and writes a document, and the model and the effort set how deep it goes and how fast it returns. The write folders keep the owner's rule that tasks change only the folders he names.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-278 One worker prompt of mechanics
+
+**Date:** 2026-11-14
+
+**Decision:** What the worker's system prompt states, and where the kind sheets' taste lines go.
+
+**Chosen option:** `config/prompts/worker.md` states what a worker is, its folders, its tools, read scope, write folders, asking through `think`, evidence, places, when it is done, its spoken answer, messages and output. The four `worker_<kind>.md` sheets leave `config/prompts/`. Their taste lines — how to check an answer, how to check research, how to change code, how to write a document — stay word for word in `research/notes/r7_worker_kind_sheets.md`, named by `docs/BACKLOG.md` item 29 as the seed text of the learned worker types. The sheets' lines on folders, reporting and being done join `worker.md`. Taste reaches workers through the enclave, the learned principles and the facts they carry.
+
+**Alternatives considered:**
+1. The four sheets, chosen by kind.
+2. The taste lines inside `worker.md`.
+
+**Reason:** The owner's decision of 2026-11-14: a prompt states how a worker works, and taste comes from the owner's corrections, later kept as learned worker types.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-279 The task store writes one kind and the schema stays at version 11
+
+**Date:** 2026-11-14
+
+**Decision:** What the `worker_tasks.kind` column stores in round 7.
+
+**Chosen option:** The database stays at schema version 11. `worker_tasks.kind` is a required column whose CHECK admits `answer`, `research`, `code` and `write`. `TaskStore` writes the module constant `TASK_KIND = "answer"` for every new task, the value the table's CHECK admits, and reads a stored row with its kind ignored. An upsert runs `INSERT ... ON CONFLICT(task_id) DO UPDATE` over every column except `kind`, so a rewritten task keeps its stored kind and its rowid. Stored rows keep their kinds.
+
+**Alternatives considered:**
+1. Schema version 12 with a nullable `kind`.
+2. `INSERT OR REPLACE`, which writes every column.
+
+**Reason:** The owner's amendment of 2026-11-14: the database stays at schema 11, and the fixed `answer` satisfies the constraint on every database.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-280 Voices are named files in `config/voices/`
+
+**Date:** 2026-11-14
+
+**Decision:** How a speech voice is stored, named and checked.
+
+**Chosen option:** `config/voices/` holds one voice per name: `<name>.wav` (the reference clip), `<name>.txt` (its exact words) and `<name>.md` (the description that made it). `tts.voices_dir: config/voices` and `tts.qwen_voice: jarvis` replace `qwen_reference` and `qwen_reference_text`; `tts.voice` is a name from Pocket TTS's own voice set. `QwenTtsEngine` reads the clip and the words of `qwen_voice` from `voices_dir`. The voice `jarvis` ships as `config/voices/jarvis.wav`, `jarvis.txt` and `jarvis.md`, copied from `research/voice_samples/r7_jarvis_voice/` with description A of `research/voice_samples/r7_qwen_butler/README.md`. In voice mode, `Preflight.check_voice` stops the start with one sentence that names the voice, the place Jarvis looked in and the names available: a Qwen clip or words missing from `voices_dir`, or a Pocket name outside Pocket TTS's own voice set.
+
+**Alternatives considered:**
+1. The clip path and its words as two config keys.
+2. A WAV path in `tts.voice` for cloning, through Pocket.
+
+**Reason:** The owner's decision of 2026-11-14: a voice is three files with one name, and a missing voice stops the start with one line that names it. Cloning belongs to Qwen, through `config/voices/`.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-281 `paths.folder_description` leaves
+
+**Date:** 2026-11-14
+
+**Decision:** What `PathsConfig` holds for the root folder.
+
+**Chosen option:** `PathsConfig` holds `data_dir`, `models_dir`, `config_dir` and `wiki_dir`. `BodyFacts.home()` states the folder in its one line. The config key, its tests, its ARCHITECTURE rows and its README row leave with it. `config/local.yaml` may keep its own line; the config model ignores that key.
+
+**Alternatives considered:**
+1. The key with an empty default.
+2. The folder's description inside `config/personality/`.
+
+**Reason:** The owner's decision of 2026-11-14: config holds what the code uses, and the home folder states itself.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-282 System 1's and System 2's tool results reach the debug log
+
+**Date:** 2026-11-14
+
+**Decision:** Where the tool results of the two selves are logged, and the size of one log line.
+
+**Chosen option:** `logging.tool_result_chars: 2000` is a runaway guard on one log line. With `log_chars` set, `SdkSession` writes each tool result to the debug log with its tool's name, its first `log_chars` characters and its error mark; the `ToolOutcome` carries the whole text. `ClaudeGateway` takes `tool_log_chars` and passes it to the `responder` and `reflect` sessions through `LOGGED_ROLES`; every other role runs with `log_chars` unset. `CoreBuilder` passes `config.logging.tool_result_chars`.
+
+**Alternatives considered:**
+1. Every tool result in full.
+2. Every role logged.
+
+**Reason:** The owner's decision of 2026-11-14, after the live check: the log traces an answer to the tool that returned it, and the count keeps the log file bounded.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-283 `jarvis fetch-models` fetches the Qwen3-TTS model
+
+**Date:** 2026-11-14
+
+**Decision:** How the Qwen3-TTS weights reach `models_dir`.
+
+**Chosen option:** `MODEL_NAMES` gains `qwen`. `ModelFetcher` downloads `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit` at revision `50f45ef0047cde7e84c2ef04326acb8ada2436a7` with `snapshot_download(cache_dir=models_dir)`, landing at `models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7`, the path `tts.qwen_model` names. A bare `jarvis fetch-models` downloads every model, Pocket and Qwen both, so the owner switches engines after one fetch; `jarvis fetch-models qwen` downloads Qwen alone. `Preflight`'s missing-Qwen-model line names `jarvis fetch-models qwen`.
+
+**Alternatives considered:**
+1. The Qwen download when `tts.engine` is `qwen`.
+2. A subcommand of its own.
+
+**Reason:** The owner's amendment 2 of 2026-11-14: the engine setting governs RAM, and the disk holds both models.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-284 The prompt vocabulary admits the three model names
+
+**Date:** 2026-11-14
+
+**Decision:** Which words the prompt vocabulary test allows.
+
+**Chosen option:** `tests/config/test_prompts.py` drops `haiku`, `sonnet` and `opus` from `BANNED`, since `responder.md`'s routing guide names the three worker models as Jarvis's own words. Every other banned term stays.
+
+**Alternatives considered:**
+1. A routing paragraph that names the models through other words.
+2. A reviewed exception in `tests/personality/test_prompt_phrasing.py`.
+
+**Reason:** The owner's routing guide names the models, so they are Jarvis's vocabulary.
+
+**Status:** decided by the orchestrator (2026-11-14), from the owner's guide

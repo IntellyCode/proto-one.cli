@@ -37,9 +37,13 @@ class FakeModel:
 
 
 def qwen_config(base_config, tmp_path) -> TtsConfig:
-    reference = tmp_path / "ref.wav"
-    soundfile.write(reference, np.zeros(44_100, np.float32), 44_100)
-    return base_config.tts.model_copy(update={"engine": "qwen", "qwen_reference": reference})
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    soundfile.write(voices / "jarvis.wav", np.zeros(44_100, np.float32), 44_100)
+    (voices / "jarvis.txt").write_text("Reference words.\n")
+    return base_config.tts.model_copy(
+        update={"engine": "qwen", "voices_dir": voices, "qwen_voice": "jarvis"}
+    )
 
 
 def test_load_prepares_the_reference_once_and_warms_up(base_config, tmp_path, monkeypatch):
@@ -54,7 +58,29 @@ def test_load_prepares_the_reference_once_and_warms_up(base_config, tmp_path, mo
     assert call["text"] == WARM_TEXT
     assert isinstance(call["ref_audio"], mx.array)
     assert abs(call["ref_audio"].size - 24_000) <= 1
-    assert call["ref_text"] == config.qwen_reference_text
+    assert call["ref_text"] == "Reference words."
+
+
+def test_load_reads_the_named_voice_from_the_folder(base_config, tmp_path, monkeypatch):
+    model = FakeModel()
+    monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    samples = 0.1 * np.sin(2 * np.pi * 440 * np.arange(24_000) / 24_000)
+    soundfile.write(voices / "maya.wav", samples.astype(np.float32), 24_000)
+    (voices / "maya.txt").write_text("Hello there.\n")
+    config = base_config.tts.model_copy(
+        update={"engine": "qwen", "voices_dir": voices, "qwen_voice": "maya"}
+    )
+    engine = QwenTtsEngine(config)
+
+    engine.load()
+    model.calls.clear()
+    list(engine.synthesize("Another line.", threading.Event()))
+
+    call = model.calls[0]
+    assert call["ref_audio"].size == 24_000
+    assert call["ref_text"] == "Hello there."
 
 
 def test_synthesize_streams_float32_mono_chunks(base_config, tmp_path, monkeypatch):

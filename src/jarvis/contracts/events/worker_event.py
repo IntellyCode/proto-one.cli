@@ -1,7 +1,7 @@
 from typing import Literal
 
 from jarvis.contracts.events.event import Event
-from jarvis.contracts.literals import Effort, TaskDelivery, TaskKind, TaskStatus
+from jarvis.contracts.literals import Effort, TaskDelivery, TaskStatus
 from jarvis.contracts.records.place_note import PlaceNote
 
 
@@ -17,7 +17,6 @@ class WorkerEvent(Event):
     task_id: str
     conversation_id: str | None
     origin_turn_id: str | None
-    kind: TaskKind
     status: TaskStatus
     effort: Effort
     summary: str

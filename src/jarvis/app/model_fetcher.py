@@ -14,11 +14,13 @@ from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 from jarvis.turns.smart_turn_model import MODEL_FILE
 from jarvis.vision.model_files import VisionModelFiles
 
-MODEL_NAMES = ["parakeet", "smart-turn", "embedder", "pocket-tts", "speaker"]
+MODEL_NAMES = ["parakeet", "smart-turn", "embedder", "pocket-tts", "speaker", "qwen"]
 PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
 SMART_TURN_REPO = "pipecat-ai/smart-turn-v3"
+QWEN_REPO = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
 PARAKEET_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
 SMART_TURN_REVISION = "f766f81d3cfdf7737ac64aad813d91bbfd56bf93"
+QWEN_REVISION = "50f45ef0047cde7e84c2ef04326acb8ada2436a7"
 
 
 class ModelFetcher:
@@ -28,9 +30,10 @@ class ModelFetcher:
     `models_dir/smart-turn-v3.2-cpu.onnx`, both through `snapshot_download`; `embedder` fills the
     fastembed cache under `models_dir`; `pocket-tts` loads the Pocket TTS model and voice, which
     fills the Hugging Face cache; `speaker` downloads the CAM++ voiceprint model to
-    `models_dir/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`; `vision`, outside the default
-    `MODEL_NAMES`, downloads the
-    three vision model files into `models_dir`. Files already present are kept. Hugging Face
+    `models_dir/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`; `qwen` downloads the
+    Qwen3-TTS snapshot into the Hugging Face cache under `models_dir`, at the path
+    `tts.qwen_model` names; `vision`, outside the default `MODEL_NAMES`, downloads the three
+    vision model files into `models_dir`. Files already present are kept. Hugging Face
     downloads take the pinned revisions; direct downloads must match their SHA-256.
     """
 
@@ -83,5 +86,11 @@ class ModelFetcher:
                                 f"expected {SPEAKER_SHA256}"
                             )
                         part.replace(target)
+                case "qwen":
+                    snapshot_download(
+                        QWEN_REPO,
+                        revision=QWEN_REVISION,
+                        cache_dir=models_dir,
+                    )
                 case "vision":
                     VisionModelFiles(models_dir).ensure()

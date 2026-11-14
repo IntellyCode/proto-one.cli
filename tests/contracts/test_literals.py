@@ -6,7 +6,6 @@ from jarvis.contracts import (
     ProposalSource,
     SignalTag,
     TaskDelivery,
-    TaskKind,
     ThoughtOutcome,
     ThoughtTarget,
     WorkerNoticeKind,
@@ -27,7 +26,6 @@ def test_thought_learning_literals_are_exported():
 
 
 def test_plan_c_literals_are_exported():
-    assert get_args(TaskKind) == ("answer", "research", "code", "write")
     assert get_args(InjectionKind) == (
         "task",
         "second_thought",

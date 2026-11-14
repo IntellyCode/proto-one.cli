@@ -273,7 +273,7 @@ runs on the `db` thread through `Database.run(fn)`; `Database.transaction()` and
 | `turns`, `turn_vec`, `turn_fts`, `lexicon_events`, `humour_attempts` | `TurnLog.append` (`correct_persons` moves a user turn's person) | through `TurnRecorder`; `turns.person_id` names the speaker of a user turn, `turns.addressee_id` the person an assistant turn answers, and `turns.off_record` marks a turn spoken off the record |
 | `pauses` | `PauseLog` | through `PauseRecorder` |
 | `conversations` | `ConversationStore` | `ingested_ts` and `captured_ts` stamped inside `pass_scope`; `pending_ingest` and `pending_capture` are the one pending queue |
-| `worker_tasks` | `TaskStore` | `WorkerPool`: each task's brief (`said`, `done_when`, `cwd`, `writes`), `round`, `session_id`, `evidence` with its note and misses, `places`, `held`, `started_by` (`quick` or `reflection`) and `model` |
+| `worker_tasks` | `TaskStore` | `WorkerPool`: each task's brief (`said`, `done_when`, `cwd`, `writes`), `round`, `session_id`, `evidence` with its note and misses, `places`, `held`, `started_by` (`quick` or `reflection`) and `model`; `kind` holds `answer` for every new task, and a stored task keeps its kind on an upsert (D-279) |
 | `intentions` | `IntentionStore` | what Jarvis holds to do later: kind `say`, `check`, `night` or `curiosity`, trigger `clock`, `cue`, `both`, `night` or `curiosity`, and `task_id` on a night question |
 | `briefings` | `BriefingStore` | one morning briefing per local day, with its offered and read stamps |
 | `waiting_findings` | `FindingStore` | a heartbeat finding or background thought with its vector, expiry and surfaced mark |
@@ -372,7 +372,7 @@ section to the classes that read it:
 | `claude` | `ClientFactory` (roles, `config_dir`, `permissions`), `TaskAdmission` (`permissions`), `Preflight`, `BodyFacts`, model names stored by passes |
 | `audio` | `SpeechInput`, `HalfDuplex`, `BargeInDetector`, `HearingNotes` (`unsure_confidence`), `BodyFacts` |
 | `listen` | `Listening`, `NameGate`, `SpeechInput` and `MutedNameSearch` (the wake path and the muted window) |
-| `tts` | `SpeechOutput` (`engine`, `voice`, `pocket_volume_db`, `qwen_volume_db`, the output stream, and the Qwen model, reference clip, its words and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
+| `tts` | `SpeechOutput` (`engine`, `voice`, `pocket_volume_db`, `qwen_volume_db`, the output stream, and the Qwen model, `voices_dir`, `qwen_voice` and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
 | `vision` | `JarvisApp` (always off from the CLI), `VisionService`, `GazeClassifier`, `BodyFacts` |
 | `turns`, `turns.eot` | `TurnController` and its parts (`UtteranceTracker`, `PauseJudge`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `EndOfTurnPolicy`, `TurnCalibrator`, `PauseReplay`, `cli.py` (`--patient`), `LoopWatch` (`turns.loop_stall_s`) |
 | `responder` | `ResponderSession` (effort, `read_files`), `Responder` (handover thresholds, warm-up, connection line), `ContextAssembler` (budgets), `BodyFacts` (effort), `Brain` (summary cap) |
@@ -385,7 +385,7 @@ section to the classes that read it:
 | `findings` | `MindBuilder` (`min_cosine`), `FindingShelf` |
 | `lessons` | `LessonsConsolidator`, `CapturePass`, `LessonsNightlyPass`, `LessonsWeeklyPass`, `RuleWriter`, `ObservationGroups`, `PromotionPolicy`, `SelfModel` |
 | `heartbeat` | `Heartbeat` (`parallel`, and the budget and schedule keys), `AdmissionPolicy`, `WikiReadTick` (`recent_days`, `max_turns`, `find_files_top`, `max_budget_usd`), `WikiTopics`, `WikiList`, `FileSearch` (`find_files_top`, `list_folder_top`, `recent_days`), `Curiosity` (`steer_share`), `Steers` (`steer_half_life_days`, `steer_dry_reads`), `ProposalGate`, `ProposalQueue`, `TurnController` |
-| `logging` | `cli.py` (the file sink's level) |
+| `logging` | `cli.py` (the file sink's level), `CoreBuilder` (`tool_result_chars`, passed to `ClaudeGateway`) |
 | `budget` | `ClaudeGateway` through `BudgetLedger` |
 | `usage` | `ClaudeGateway` (`probe`), `UsageGate` (the probe cadence and the two refusal lines) |
 | `ui` | `TerminalUI`, `JarvisTui`, `StatusBar`, `LineUI` |

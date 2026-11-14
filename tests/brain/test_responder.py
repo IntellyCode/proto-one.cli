@@ -666,7 +666,7 @@ async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text
             "question": "What is ambiguity aversion?",
             "done_when": "the question is answered",
             "effort": "low",
-            "kind": "answer",
+            "model": "sonnet",
         },
     )
     gateway.script(
@@ -908,7 +908,9 @@ async def test_an_early_reply_that_the_person_outspoke_is_withdrawn_and_marked_u
 
 async def test_a_tool_call_of_a_withdrawn_early_reply_stays_undone(responder, gateway, tasks):
     tool = next(tool for tool in responder._tools.tools if tool.name == "start_task")
-    call = RunTool("start_task", tool.handler, {"question": "q", "effort": "low", "kind": "answer"})
+    call = RunTool(
+        "start_task", tool.handler, {"question": "q", "effort": "low", "model": "sonnet"}
+    )
     gateway.script("responder", [call, RESULT])
     await responder.start()
     responder.anticipate(HELLO, audio_end_ts=10.0)

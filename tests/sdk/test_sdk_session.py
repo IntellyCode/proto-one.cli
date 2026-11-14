@@ -16,6 +16,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
+from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
@@ -335,6 +336,58 @@ async def test_a_tool_result_with_no_content_reads_empty():
     client = StubClient(False, [tool_result, RESULT])
     messages = [message async for message in session(client).ask("hi")]
     assert messages[0] == ToolOutcome(tool_use_id="t1", text="", is_error=False)
+
+
+async def test_a_tool_result_goes_to_the_debug_log_cut_to_the_count():
+    call = AssistantMessage(
+        content=[ToolUseBlock(id="t1", name="recall_about", input={"query": "urns"})],
+        model="claude-haiku-5-5",
+    )
+    tool_result = UserMessage(
+        content=[ToolResultBlock(tool_use_id="t1", content="abcdefgh", is_error=None)]
+    )
+    client = StubClient(False, [call, tool_result, RESULT])
+    records = []
+    sink = logger.add(records.append, level="DEBUG")
+    bus = EventBus(asyncio.get_running_loop())
+    sdk = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, log_chars=5)
+    messages = [message async for message in sdk.ask("hi")]
+    logger.remove(sink)
+    assert any("recall_about returned: abcde" in record for record in records)
+    assert not any("abcdef" in record for record in records)
+    assert messages[1] == ToolOutcome(tool_use_id="t1", text="abcdefgh", is_error=False)
+
+
+async def test_a_session_without_log_chars_logs_no_tool_result():
+    tool_result = UserMessage(
+        content=[ToolResultBlock(tool_use_id="t1", content="abcdefgh", is_error=None)]
+    )
+    client = StubClient(False, [tool_result, RESULT])
+    records = []
+    sink = logger.add(records.append, level="DEBUG")
+    messages = [message async for message in session(client).ask("hi")]
+    logger.remove(sink)
+    assert messages[0] == ToolOutcome(tool_use_id="t1", text="abcdefgh", is_error=False)
+    assert not any("abcdefgh" in record for record in records)
+
+
+async def test_an_error_result_says_so():
+    call = AssistantMessage(
+        content=[ToolUseBlock(id="t1", name="Read", input={"file_path": "/n/a.md"})],
+        model="claude-haiku-5-5",
+    )
+    tool_result = UserMessage(
+        content=[ToolResultBlock(tool_use_id="t1", content="missing", is_error=True)]
+    )
+    client = StubClient(False, [call, tool_result, RESULT])
+    records = []
+    sink = logger.add(records.append, level="DEBUG")
+    bus = EventBus(asyncio.get_running_loop())
+    sdk = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, log_chars=200)
+    messages = [message async for message in sdk.ask("hi")]
+    logger.remove(sink)
+    assert any("Read returned an error: missing" in record for record in records)
+    assert messages[1] == ToolOutcome(tool_use_id="t1", text="missing", is_error=True)
 
 
 async def test_a_tool_call_carries_its_id():

@@ -107,7 +107,6 @@ EVENTS = [
         task_id="K-1",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="answer",
         status="failed",
         effort="low",
         summary="Lookup failed.",
@@ -124,7 +123,6 @@ EVENTS = [
         task_id="K-2",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="answer",
         status="done",
         effort="medium",
         summary="Read the notes.",
@@ -144,7 +142,6 @@ EVENTS = [
         task_id="K-3",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="answer",
         status="done",
         effort="medium",
         summary="Held for the owner.",
@@ -273,7 +270,6 @@ def test_worker_event_takes_the_plan_c_defaults():
         task_id="K-1",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="answer",
         status="failed",
         effort="low",
         summary="Lookup failed.",
@@ -291,6 +287,26 @@ def test_worker_event_takes_the_plan_c_defaults():
     assert event.places == []
 
 
+def test_a_worker_event_validates_without_a_kind():
+    event = WorkerEvent(
+        ts=TS,
+        task_id="K-1",
+        conversation_id="C-1",
+        origin_turn_id="T-1",
+        status="failed",
+        effort="low",
+        summary="Lookup failed.",
+        speech=None,
+        detail=None,
+        sources=[],
+        priority=2,
+        cost_usd=None,
+        error="timeout",
+    )
+    assert (event.task_id, event.status) == ("K-1", "failed")
+    assert "kind" not in WorkerEvent.model_fields
+
+
 def test_worker_notice_carries_no_question_by_default():
     event = WorkerNotice(ts=TS, task_id="K-1", core="Core 1", kind="quiet", text="Working.")
     assert event.question_id is None
@@ -302,7 +318,6 @@ def test_worker_events_and_notices_default_by_owner_false():
         task_id="K-1",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        kind="answer",
         status="failed",
         effort="low",
         summary="Lookup failed.",

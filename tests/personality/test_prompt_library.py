@@ -158,3 +158,21 @@ def test_the_prompts_say_remember_saves_at_once():
     for name in ("responder", "PARADIGM", "reflect"):
         assert "is a memory at once" in texts[name]
         assert "up to date while you talk" not in texts[name]
+
+
+def test_one_worker_sheet_carries_the_mechanics():
+    text = (PROMPTS / "worker.md").read_text()
+    for name in ("## Your folders", "## When you are done", "find_files", "list_folder", "think"):
+        assert name in text
+
+
+def test_the_kind_sheets_are_gone():
+    for name in ("worker_answer.md", "worker_code.md", "worker_research.md", "worker_write.md"):
+        assert not (PROMPTS / name).exists()
+
+
+def test_the_routing_names_the_model_guide():
+    text = (PROMPTS / "responder.md").read_text()
+    assert "haiku for quick and simple work" in text
+    routing = text.split("## How you route", 1)[1].split("\n## ", 1)[0]
+    assert "kind" not in routing

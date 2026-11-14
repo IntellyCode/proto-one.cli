@@ -9,7 +9,6 @@ from jarvis.config import JarvisConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.listen_config import ListenConfig
-from jarvis.config.paths_config import PathsConfig
 from jarvis.config.tts_config import TtsConfig
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
@@ -49,7 +48,6 @@ EXPECTED = {
             "/Users/alex/Documents/"
             "ResearchWikis"
         ),
-        "folder_description": "two research wikis on economic ambiguity and political risk",
     },
     "access": {
         "deny_read": [
@@ -130,13 +128,8 @@ EXPECTED = {
             / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
             "/50f45ef0047cde7e84c2ef04326acb8ada2436a7"
         ).resolve(),
-        "qwen_reference": (
-            Path.cwd() / "research/voice_samples/r7_qwen/reference_stuart_bell.wav"
-        ).resolve(),
-        "qwen_reference_text": (
-            "The north wind and the sun were disputing which was the stronger when a traveller "
-            "came along wrapped in a warm cloak."
-        ),
+        "voices_dir": (Path.cwd() / "config" / "voices").resolve(),
+        "qwen_voice": "jarvis",
         "qwen_streaming_interval_s": 0.32,
     },
     "people": {
@@ -550,7 +543,7 @@ EXPECTED = {
         "color_system": "auto",
     },
     "time": {"timezone": None},
-    "logging": {"level": "INFO"},
+    "logging": {"level": "INFO", "tool_result_chars": 2000},
 }
 
 
@@ -685,22 +678,28 @@ def test_a_claude_block_without_permissions_opens_safe():
     assert ClaudeConfig.model_validate(block).permissions == "safe"
 
 
-def test_a_paths_block_without_a_description_loads_empty(tmp_path):
-    paths = PathsConfig.model_validate(
-        {
-            "data_dir": tmp_path,
-            "models_dir": tmp_path,
-            "config_dir": tmp_path,
-            "wiki_dir": tmp_path,
-        }
-    )
-    assert paths.folder_description == ""
-
-
 def test_the_tts_engine_takes_pocket_or_qwen():
     assert TtsConfig.model_validate({**EXPECTED["tts"], "engine": "qwen"}).engine == "qwen"
     with pytest.raises(ValidationError):
         TtsConfig.model_validate({**EXPECTED["tts"], "engine": "espeak"})
+
+
+def test_the_tts_block_names_the_voices_folder_and_the_jarvis_voice():
+    tts = JarvisConfig.load(DEFAULTS).tts
+    assert tts.voices_dir == (Path.cwd() / "config" / "voices").resolve()
+    assert tts.qwen_voice == "jarvis"
+
+
+def test_the_shipped_voice_folder_holds_jarvis():
+    voices = Path(__file__).parents[2] / "config" / "voices"
+    assert (voices / "jarvis.wav").is_file()
+    assert (voices / "jarvis.txt").is_file()
+    assert (voices / "jarvis.md").is_file()
+    reference = (
+        Path(__file__).parents[2] / "research/voice_samples/r7_jarvis_voice/reference.txt"
+    )
+    if reference.is_file():
+        assert (voices / "jarvis.txt").read_text() == reference.read_text()
 
 
 def test_a_steer_share_outside_zero_to_one_is_refused():

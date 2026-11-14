@@ -60,7 +60,6 @@ def task(
         conversation_id=None,
         origin_turn_id=None,
         question="q",
-        kind="research",
         effort="medium",
         created_ts=1.0,
         started_by="quick",

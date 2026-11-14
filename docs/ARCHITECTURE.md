@@ -491,7 +491,6 @@ Role = Literal["responder", "reflect", "worker", "escalation", "sleep_agent", "s
 ThoughtLevel = Literal["second", "background"]
 ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
 InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "question", "owner_words"]
-TaskKind = Literal["answer", "research"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 ProposalSource = Literal["worker", "heartbeat"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
@@ -553,7 +552,7 @@ suffix (`_ms`, `_s`).
 | `memory_op.py` | `MemoryOp` | `op: Literal["add", "update", "archive", "touch", "annotate"]`, `kind: MemoryKind`, `target_id: str \| None`, `text: str \| None`, `attrs: dict = {}`, `importance: float \| None`, `confidence: float \| None`, `source_turn_ids: list[str] = []`, `scope: str \| None`, `speaker_id: str \| None = None`, `subject_id: str \| None = None`, `visibility: Visibility = "shared"` |
 | `recalled_item.py` | `RecalledItem` | `ref: str` (memory id or turn id), `source: Literal["memory", "turn"]`, `kind: str`, `text`, `created_ts`, `confidence: float`, `score: float`, `cosine: float = 0.0` (the similarity the recall search produced) |
 | `principle_revision.py` | `PrincipleRevision` | `rev_id`, `principle_id`, `version: int`, `op: Literal["create", "promote", "reword", "rescope", "add_example", "merge", "split", "demote", "retire", "restore", "revert"]`, `author: str`, `model: str \| None`, `effort: Effort \| None`, `reason`, `old_text`, `new_text`, `old_attrs: dict \| None`, `new_attrs: dict \| None`, `parent_ids: list[str]`, `observation_ids: list[str]`, `ts`, `run_id: str \| None` |
-| `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `kind: TaskKind`, `effort: Effort`, `started_by: Literal["quick", "reflection"]`, `created_ts` |
+| `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `effort: Effort`, `model: Literal["haiku", "sonnet", "opus"] \| None = None` (the worker's model alias; None runs `claude.roles.worker`), `created_ts`, `started_by: Literal["quick", "reflection"]` |
 | `worker_task_record.py` | `WorkerTaskRecord` | `TaskRequest` fields plus `status: TaskStatus`, `started_ts`, `finished_ts`, `speech`, `detail`, `sources: list[str]`, `cost_usd`, `error: str \| None`, `injected_ids: list[str]`, `gisted_ts: float \| None = None`, `core: str \| None = None` (the display name) |
 | `thought.py` | `Thought` | `thought_id` (`R-...`), `conversation_id`, `level: ThoughtLevel`, `text: str`, `grounds: str \| None` (set on a `second` thought), `as_of_turn_id: str`, `fate: ThoughtFate`, `created_ts` |
 | `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`, `intention`, `question`, `owner_words`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id, heartbeat tick id, or for `owner_words` the id of the owner's user turn the words are written as) |
@@ -592,7 +591,7 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `off_record_changed.py` | `OffRecordChanged` | `on: bool` | OffRecord -> JarvisTui |
 | `trace_shown.py` | `TraceShown` | `claim: str`, `lines: list[str]` | MemoryTools (the `trace` tool) -> JarvisTui |
 | `name_heard.py` | `NameHeard` | `utterance_id`, `hit: NameHit` | SpeechInput -> Listening |
-| `worker_event.py` | `WorkerEvent` | `task_id`, `conversation_id`, `origin_turn_id`, `kind: TaskKind`, `status: TaskStatus`, `effort`, `summary: str` (one line), `speech: str \| None`, `detail: str \| None`, `sources: list[str]`, `priority: Literal[1, 2, 3]`, `cost_usd: float \| None`, `error: str \| None`, `started_by: Literal["quick", "reflection"]` | WorkerPool -> TurnController, ReflectionLoop, JarvisTui, LineUI, MaintenanceRunner |
+| `worker_event.py` | `WorkerEvent` | `task_id`, `conversation_id`, `origin_turn_id`, `status: TaskStatus`, `effort`, `model: str \| None = None`, `summary: str` (one line), `speech: str \| None`, `detail: str \| None`, `sources: list[str]`, `priority: Literal[1, 2, 3]`, `cost_usd: float \| None`, `error: str \| None`, `started_by: Literal["quick", "reflection"]` | WorkerPool -> TurnController, ReflectionLoop, JarvisTui, LineUI, MaintenanceRunner |
 | `proposal_resolved.py` | `ProposalResolved` | `proposal_id`, `source_ref`, `outcome: ProposalOutcome \| Literal["expired", "delivered"]` | ProposalQueue -> MemoryStore, JarvisTui |
 | `conversation_started.py` | `ConversationStarted` | `conversation_id` | ConversationClock -> Heartbeat, JarvisTui |
 | `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
@@ -713,14 +712,14 @@ the YAML defaults):
 
 | Section model | Key fields (defaults) |
 |---|---|
-| `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"`, `folder_description="two research wikis on economic ambiguity and political risk"` (the "Where I live" section, 3.8.6) |
+| `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"` |
 | `AccessConfig` | `deny_read` (the per-Mac patterns of D-275: `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.zprofile`) |
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `guest_retention_days=30`, `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"`, `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
-| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), and the Qwen keys `qwen_model` (the model folder), `qwen_reference` (the clip whose voice is cloned), `qwen_reference_text` (its words) and `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) |
+| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`) and `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
 | `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
@@ -737,7 +736,7 @@ the YAML defaults):
 | `UsageConfig` | `pause_line_until="You've hit the Claude usage limit, {owner}. I'll start again after {when}."`, `pause_line_unknown="Claude usage is spent, {owner}. I'll keep checking and start again when it returns."`, `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_grace_s=60.0`, `probe_timeout_s=120.0`, `probe_budget_usd=0.01` |
 | `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `fps=15` (1 to 15), `color_system="auto"` (`auto`, `truecolor` or `256`) |
 | `TimeConfig` | `timezone: str \| None = None` (system local zone when unset) |
-| `LoggingConfig` | `level: Literal["INFO", "DEBUG"]`; `INFO` holds events, decisions and errors, `DEBUG` adds the words heard and spoken (D-103) |
+| `LoggingConfig` | `level: Literal["INFO", "DEBUG"]`; `INFO` holds events, decisions and errors, `DEBUG` adds the words heard and spoken (D-103); `tool_result_chars=2000` is how many characters of each tool result of System 1 and System 2 the debug log keeps (D-282) |
 
 Every `*_budget_usd` key and every `budget.daily_usd` entry is a runaway guard, sized at ten
 times or more the measured cost of a normal session and twenty times or more a normal day
@@ -915,8 +914,8 @@ the last clause has played or `stop()` cut it. `first_audio_ts` is the time the 
 block reached the callback. Every chunk of the active engine is scaled by its volume and clipped to
 [-1, 1] on the tts thread before it enters its lane; progress, cut fractions and the playing edge
 read sample counts and non-zero samples, which the gain keeps. `QwenTtsEngine.load` loads
-`tts.qwen_model`, prepares the clip `tts.qwen_reference` once (mono, at the model's rate) and speaks
-one warm-up text, so the reference's encode and the first call's compile run at start; `synthesize`
+`tts.qwen_model`, prepares the clip `tts.voices_dir/<tts.qwen_voice>.wav` once (mono, at the model's
+rate) and speaks one warm-up text, so the reference's encode and the first call's compile run at start; `synthesize`
 streams one chunk per `tts.qwen_streaming_interval_s` seconds of audio and ends at the next chunk
 once `stop` is set. Pocket TTS has no speed parameter; the pace lever is `frames_after_eos`, the
 trailing silence after each clause (2 frames, 160 ms), and the speaking rate of the voice
@@ -1909,8 +1908,8 @@ each status change, and returns the record. A task with a `cwd` and `writes` pas
 writing task to the owner's own request in `auto` mode; every other task runs read-only with the
 line the caller reads (D-117). `TaskWorker` validates the final reply against `WorkerAnswer`; on a
 validation error it sends one repair query (`"Return only the JSON object."`) in the same session,
-then fails the task. Escalations are stored in `worker_tasks` with `kind="research"`, the origin
-role in `detail`, and their own `sdk_runs` rows.
+then fails the task. Escalations are stored in `worker_tasks` with the task store's fixed kind, the
+origin role in `detail`, and their own `sdk_runs` rows.
 
 A worker session runs at the task's model and effort with the `max_budget_usd` of that effort
 from `WorkersConfig` ($5/$10/$20), the CLI's own default for turns, the task's settings file from
@@ -2107,6 +2106,12 @@ object. A site with a fixed role, prompt and folder builds one `OneShot` in its 
 `ProbeSuite._answer` opens its multi-ask session through `ClaudeGateway.open`. `BudgetLedger.allows(*roles)` compares each role's spend today with `budget.daily_usd`; a
 role without a key is allowed. `BudgetLedger.spent_today()` totals every role's spend over `SdkRunLog`'s day, the calendar day in
 `time.timezone`; the budget ledger guards the caps and the UI shows no spend.
+
+Tool results in the debug log. `ClaudeGateway` takes `tool_log_chars` and passes it to the
+`responder` and `reflect` sessions as `log_chars` through `LOGGED_ROLES`; every other role runs
+with `log_chars` unset. A session with `log_chars` set writes each tool result to the debug log
+with its tool's name, its first `log_chars` characters and its error mark; the `ToolOutcome`
+carries the whole text (D-282).
 
 Connection trouble. The CLI answers a request to an unreachable API with an ordinary
 `ResultMessage` whose `is_error` is true and whose subtype is `success`. `SdkSession` counts such
@@ -3080,6 +3085,7 @@ systems still loading, and a presence segment when a human state exists.
 ```python
 class Preflight:                       # preflight.py
     def check(self, config: JarvisConfig, mode: Literal["voice", "text"]) -> list[str]: ...
+    def check_voice(self, tts: TtsConfig) -> list[str]: ...
     def check_writes(self, config: JarvisConfig) -> list[str]: ...
     def write_locations(self, config: JarvisConfig) -> dict[str, Path]: ...  # the one write list (D-043)
 class ModelFetcher:                    # model_fetcher.py; pinned snapshot_download revisions and SHA-256 checks on direct downloads
@@ -3154,8 +3160,12 @@ the request stands and the turn is `idle`; `wait` then returns 0 and the shutdow
 (D-250).
 
 `check()` runs, in order: `ANTHROPIC_API_KEY` present in the environment (checked by name only),
-`check_writes`, the data directory unwritable, and the model files missing (the Parakeet directory
-in both modes, since the lexicon reads Parakeet's vocabulary; the Smart Turn file in voice mode).
+the folder missing (`folder <path> is missing`), `check_writes`, the data directory unwritable, and
+the model files missing (the Parakeet directory in both modes, since the lexicon reads Parakeet's
+vocabulary; the Smart Turn file in voice mode). In voice mode it also reports a missing Qwen model
+folder when the engine is Qwen (``<path> is missing; run `jarvis fetch-models qwen` ``) and the
+engine's voice through `check_voice`, one line naming the voice, the place Jarvis looked in and the
+names available (D-280).
 `write_locations` is the single registry of every place Jarvis writes or runs a Claude session
 (D-043): the data directory with `jarvis.db` and its `-wal` and `-shm` files, `backups`,
 `pause_audio`, `personality` and `personality/traits.md`, `turn_calibration.json`, `logs` with
@@ -3166,16 +3176,19 @@ Claude login directory (`claude.config_dir`, else `CLAUDE_CONFIG_DIR`, else `~/.
 Claude settings file (`.claude.json` beside it, else `~/.claude.json`); a test checks that every
 path a fake run writes is in the list. `check_writes` walks every entry under the data and models
 directories: `symlink <path> resolves to <target>, outside <data> and <models>`, and `file <path>
-has a second hard link`. A missing folder reads `folder <path> is missing`.
+has a second hard link`.
 The other messages are `ANTHROPIC_API_KEY is set; unset it so Claude runs on the subscription
-login`, `data directory <path> is unwritable` and ``<path> is missing; run `jarvis fetch-models` ``.
+login`, `data directory <path> is unwritable` and ``<path> is missing; run `jarvis fetch-models` ``,
+or for the Qwen weights `jarvis fetch-models qwen`. `check_voice` reads the Qwen engine's clip and
+words from `tts.voices_dir` and the Pocket engine's name from Pocket TTS's own voice set.
 
 `jarvis` starts voice mode; `jarvis --text` runs the same brain with typed input and
 `TextSpeechOutput`, without `SpeechInput`; the voice counts written text as instant. `--no-heartbeat`, `--patient` (sets
 `turns.eot.mode` to `patient`), `--config PATH` (the override file) and `--data-dir PATH` adjust
 the run. The subcommands run `check_writes` only. `jarvis fetch-models [NAME ...]` downloads
-`parakeet`, `smart-turn`, `embedder`, `pocket-tts` and `speaker` (the CAM++ model) by default; `vision` stays a valid name for
-code that passes it. `jarvis calibrate` runs `TurnCalibrator` and prints its report and the
+`parakeet`, `smart-turn`, `embedder`, `pocket-tts`, `speaker` (the CAM++ model) and `qwen` (the
+Qwen3-TTS snapshot at the path `tts.qwen_model` names) by default; `vision` stays a valid name for
+code that passes it (D-283). `jarvis calibrate` runs `TurnCalibrator` and prints its report and the
 `PauseReplay` report. Errors print as `jarvis: <error>` on stderr with exit code 1. The log goes to
 `<data_dir>/logs/jarvis.log` at `logging.level` (`INFO` in the shipped config), rotated at 10 MB, 7
 files kept, with `diagnose=False` and `enqueue=True`; the directory is `0o700` and each log file
@@ -3232,9 +3245,9 @@ core's work is Jarvis's own, spoken in the first person. `CoreNames.snapshot` an
 the numbering through a reload (2.1).
 
 `README.md` serves Denis, other users and their agents: requirements, install, pointing Jarvis at a
-folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`,
-`paths.folder_description`) passed with `--config`, the commands as `--help`
-prints them, the brain view's mouse and keys, where data and logs live, troubleshooting by
+folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`) passed with
+`--config`, the commands as `--help` prints them, the brain view's mouse and keys, where data and
+logs live, troubleshooting by
 preflight message, and an exact command sequence and invariants for agents.
 
 ### 3.18 Lexicon (`jarvis.lexicon`, exports `Lexicon`)
@@ -4125,8 +4138,8 @@ class Night:                           # night.py
 ```
 
 `sleep_on(question)` stores a night question with the asking turn. `pursue`, the daily
-maintenance job, starts one read-only worker per open night question: `kind="research"`,
-`effort="medium"`, `cwd=None`, `writes=[]`, `deliver="on_ask"`, the question inside
+maintenance job, starts one read-only worker per open night question with `effort="medium"`,
+`cwd=None`, `writes=[]`, `deliver="on_ask"`, the question inside
 `NIGHT_QUESTION` and `done_when=NIGHT_DONE`, with `said` the question as the person put it. It
 closes each question as done with its task id and queues the night. `run` takes each queued night
 and waits until every task has status `done`, `failed` or `cancelled`, or until quiet hours end,
@@ -4197,6 +4210,7 @@ hundred or fewer.
 | `config/personality/probes.yaml` | behavioural probe set | repository |
 | `config/lexicon.yaml` | seed terms and aliases | the owner |
 | `config/prompts/{responder,reflect,handover_summary,worker,escalation,sleep_ingest,sleep_ops,lessons_capture,heartbeat_wiki,sentence_check,gist_write,gist_revise,sleep_daily,lexicon_curate,personality_appraise,personality_duel,personality_character,personality_verify,personality_portrait,probe_judge}.md` | role prompts with `{owner}` placeholders | repository |
+| `config/voices/<name>.wav`, `<name>.txt`, `<name>.md` | one voice: the reference clip, its exact words and the description that made it | repository |
 | `data/personality/traits.md` | exported trait list, one line per trait; the owner's hand edits are read back nightly | `TraitExport`, the owner |
 | `data/jarvis.db` (+ `-wal`, `-shm`) | all state, schema below | `MemoryStore` |
 | `data/backups/jarvis-v1-<UTC>.db` | snapshot taken before the schema migration | `Migrator` |
@@ -4239,7 +4253,9 @@ the `night` kind, the `night` trigger and `task_id`, and the index `intentions_o
 `waiting_findings_open` on `(surfaced_ts, expires_ts)`. Version 10 adds `worker_tasks.model`, and
 version 11 rebuilds `intentions` with the `curiosity` kind and trigger. `intentions.kind` holds
 `say`, `check`, `night` or `curiosity`, and `intentions.trigger` holds `clock`, `cue`, `both`,
-`night` or `curiosity` (D-248). `memory/schema.sql` holds the DDL of every table.
+`night` or `curiosity` (D-248). `worker_tasks.kind` is required and its CHECK admits `answer`,
+`research`, `code` and `write`; `TaskStore` writes `answer` for every new task and keeps a stored
+task's kind on an upsert (D-279). `memory/schema.sql` holds the DDL of every table.
 
 ```text
 CREATE TABLE IF NOT EXISTS thoughts (
@@ -4610,10 +4626,11 @@ memories already in the session (in its prompt or an earlier turn) stay out (3.2
 
 ### 5.3 Worker system prompt (`TaskContext`)
 
-The system prompt holds the enclave, `config/prompts/worker.md` (the JSON output contract for
+The system prompt holds the enclave, `config/prompts/worker.md` (how a worker works: its folders and
+tools, asking through `think`, evidence, places, being done, the JSON output contract for
 `WorkerAnswer`, the citation rules: open a page with `Read` before stating any number, date or name
-from it, name the page in `detail`; the spoken-voice rules for `speech`), `worker_<kind>.md` (the
-check list of the task's kind), "## Where I live" (3.8.6), the learned core and the memory map of
+from it, name the page in `detail`; the spoken-voice rules for `speech`), "## Where I live" (3.8.6),
+the learned core and the memory map of
 `CoreLayers` (one `[Core]` line per core memory in rank order, one `[Index]` line per topic),
 `SelfModel.for_scope(["wiki_fact", "wiki_summary"])` lines outside the core, and the time block.
 The user prompt carries the `[Intent]` lines (the owner's words as the task's first line), the

@@ -49,7 +49,7 @@ TIDE_TASKS = [
     task("K-WMK", "T-KWR", "How do the harmonic tide and the spectral tide model differ?",
          effort="medium", created_ts=7_048.0, started_ts=7_048.0, finished_ts=7_093.0),
     task("K-4Z2", "T-TGDG", "Can storm surges explain the higher spring tides?",
-         kind="research", effort="high", created_ts=7_089.0, started_ts=7_089.0,
+         effort="high", created_ts=7_089.0, started_ts=7_089.0,
          finished_ts=7_184.0),
 ]
 def verdicts(n: int, unsupported: Sequence[int] = ()) -> dict[str, Any]:
