@@ -3467,3 +3467,319 @@ the resume answers `Apple.`
 **Reason:** One bad refresh, such as a kv error, a failed embedding inside `remember` or a walk error, is logged, and the next check tries again.
 
 **Status:** decided by the orchestrator
+
+## D-256 A curiosity steer is an idea with a strength
+
+**Date:** 2026-11-14
+
+**Decision:** How an open curiosity intention shapes the heartbeat's reading.
+
+**Chosen option:** `Curiosity.next_reads` draws once per read. While steers stand, a draw below `steer_share` times their summed weight, at most 1, sends the read to one steer chosen in proportion to its weight, and `SteerPicker` picks its page; a steer that offers no page leaves the read to the undirected order. The undirected order keeps its seeded draw: below `document_share` the document picker comes first and the wiki picker second, and at or above it the other way round. `steer_share` is 0.7, `steer_half_life_days` 3.0 and `steer_dry_reads` 3 in `config/jarvis.yaml`.
+
+**Alternatives considered:**
+1. The newest open intention directs every read until `drop_intention` closes it.
+2. A fixed split of the reads by count.
+
+**Reason:** The owner's instruction of 2026-11-14 makes steering an idea whose pull follows its strength. A fresh steer at full strength takes seven reads in ten and the rest range freely; a faint steer takes less in proportion to its strength; with no steer the undirected draw runs alone, so the seeded order of every existing test holds.
+
+**Status:** decided by the orchestrator on the owner's answer to Q1 (2026-11-14)
+
+## D-257 Steered material comes from `FileSearch`, links and the newest pool, ranked by meaning
+
+**Date:** 2026-11-14
+
+**Decision:** Where the page of a topic steer comes from.
+
+**Chosen option:** `SteerPicker.next_page` searches `FileSearch` for the subject and for the cues of every on-idea read joined with `" OR "`, adds the concept and source pages that each on-idea wiki page links to through `WikiReader`, and adds `DocumentPicker.pool`; `DocumentPicker.admitted` keeps the candidates under the listing's rules. `FileSearch.rank` scores the heads against the subject and the on-idea gists, and the highest cosine is the pick. `HEAD_CHARS` is 600 in `src/jarvis/places/file_search.py`. Step 0's measurement was stopped for machine load before it printed a line, so the plan's default holds: 600 characters, and the pool joins the candidates.
+
+**Alternatives considered:**
+1. A sqlite-vec index of the owner's documents, which needs schema version 12, a background embedding pass and a PDF text extractor.
+2. The document picker's path-cosine ranking over the newest 300 files.
+
+**Reason:** Spotlight indexes the text of the owner's files at any depth, Dropbox included, and answered a subject over the home folder in 0.30 s for 428 paths on 2026-11-14; the local embedder ranks the heads and the reading model judges the idea.
+
+**Status:** decided by the orchestrator, in the departure from `DECISIONS_CUR` point 2 that the owner accepted (2026-11-14)
+
+## D-258 A steer fades with time and closes when its material runs dry
+
+**Date:** 2026-11-14
+
+**Decision:** How long a steer stands and what closes it.
+
+**Chosen option:** A steer's weight is one half to the power of its age over `steer_half_life_days`, at most 1. `Steers.standing()` closes a steer whose weight is below one eighth as `faded`, and one whose last `steer_dry_reads` judged reads all carry `on_subject` false as `dry`; the close stores the reason in kv under `heartbeat.steer:<id>` and then closes the intention as `done`. The reader's `on_subject` is the judgement: the second query of a steered read names the idea and asks for it. `drop_intention` closes a steer at once and `Steers.recent()` reports it as `dropped` for 14 days. Schema version stays 11.
+
+**Alternatives considered:**
+1. A cosine threshold between each read and the idea.
+2. A fixed expiry date for every steer.
+
+**Reason:** The owner's answer to Q2: a 3-day half-life closes a steer after about 9 days, the reading model's verdicts count material that runs dry, and `drop_intention` keeps its immediate close.
+
+**Status:** decided by the orchestrator on the owner's answer to Q2 (2026-11-14)
+
+## D-259 `curiosity_state` tells System 1 how its reading is steered
+
+**Date:** 2026-11-14
+
+**Decision:** How System 1 learns which ideas steer its reading.
+
+**Chosen option:** `CuriosityTools` carries a third, read-only tool, `curiosity_state`, over `Steers`. It returns each standing steer with its id, subject, age, strength, read count, on-idea count and latest page, and each steer closed within two weeks with its age and reason (`faded`, `dry` or `dropped`); with both lists empty it says the reading ranges freely. `direct_curiosity` stores the intention and replies at once with every standing idea, and System 1 says in its own words what it will read around.
+
+**Alternatives considered:**
+1. `direct_curiosity`'s reply lists the first files found, which places a search and an embedding pass on the reply's path.
+2. System 1 answers from its prompt alone.
+
+**Reason:** The owner's answer to Q3: the state arrives on request and System 1 speaks from it in its own words.
+
+**Status:** decided by the orchestrator on the owner's answer to Q3 (2026-11-14)
+
+## D-260 `FileSearch` is Jarvis's one file search (owner, 2026-11-14)
+
+**Date:** 2026-11-14
+
+**Decision:** How Jarvis finds files by the words inside them.
+
+**Chosen option:** One `FileSearch` in `src/jarvis/places/file_search.py` runs `mdfind -onlyin <root> <query>` under `SEARCH_S` (10 s). A hit stays inside the root's real path, outside the folders of `leave_out` (the Jarvis repository, `data/`, the model folder) and every hidden folder directly inside the root, below the root through names that start without a dot, outside every deny pattern by its path or its real path, and inside one of the folders of `inside` when given. Given a subject, the first `rank_limit` hits, `heartbeat.find_files_rank` (30) by default (D-262), come back ranked by the embedder, over each file's path and its first `HEAD_CHARS` (600) characters. `FileSearchTools` serves `find_files` read-only to System 1, System 2 and every worker; a worker's hits lie inside the folders that worker reads, its wiki folder and trusted folders. `HITS_GUARD` (5,000) bounds the paths of one search.
+
+**Alternatives considered:**
+1. A search of Jarvis's own over an index of the owner's documents.
+2. Each caller's `Grep` over its folders.
+
+**Reason:** The owner's addition of 2026-11-14: Spotlight indexes the owner's Mac already, one class gives every caller the same privacy rules, and each caller adds its own narrower folders.
+
+**Status:** decided by the owner
+
+## D-261 Every steered pick does bounded work
+
+**Date:** 2026-11-14
+
+**Decision:** What one steered pick spends on searches, admissions and embedding.
+
+**Chosen option:** `SteerPicker.next_page` runs one `FileSearch` search for the subject and one for each of the newest `AROUND_READS` (3) on-idea reads, keeps the first `SEARCH_TAKE` (200) hits of each search, and admits each source through `DocumentPicker.admitted`, whose file checks run in one worker-thread hop and whose read times come from one `HeartbeatLog.last_reads` query. It ranks at most `heartbeat.steer_rank` (60) files, each source contributing `max(1, rank_limit // len(sources))` files. The shares are runaway guards set without a measurement, and the owner tunes them after his test.
+
+**Alternatives considered:**
+1. Ranking every hit of every search.
+2. A single cap on the admitted batch serving every source.
+
+**Reason:** Spotlight returns thousands of hits and a long-lived steer holds many on-idea reads, so the pick's embedding work follows from the caps; the per-source share keeps each search, the links and the pool in the pick.
+
+**Status:** decided by the orchestrator after the end-of-plan verification of CUR (2026-11-14)
+
+## D-262 The file search ranks at most `heartbeat.find_files_rank` (30) files for a subject
+
+**Date:** 2026-11-14
+
+**Decision:** How many hits `FileSearch.find` ranks when a subject arrives.
+
+**Chosen option:** `FileSearch.__init__` takes `rank_limit` after `embedder`, and `find` ranks the first `rank_limit` hits and returns the ranked paths followed by `hits[rank_limit:]` in Spotlight's order, so every hit comes back and the nearest lead the list. `core_builder.py` passes `config.heartbeat.find_files_rank` (30) from `config/jarvis.yaml`. The value is a runaway guard set without a measurement, and the owner tunes it after his test.
+
+**Alternatives considered:**
+1. Ranking every hit Spotlight returns, with the hit guard as the only ceiling.
+2. Returning the ranked head alone.
+
+**Reason:** A `find_files` call rides System 1's turn, a System 2 thought or a worker step, and each ranked file costs a head read and an embedding; 30 bounds that work while the tool's reply shows the nearest paths first.
+
+**Status:** decided by the orchestrator after the end-of-plan verification of CUR (2026-11-14)
+
+## D-263 A steer keeps its newest 20 reads with running totals
+
+**Date:** 2026-11-14
+
+**Decision:** What a steer stores and what `steer_dry_reads` may ask for.
+
+**Chosen option:** `Steers` stores the newest `KEPT_READS` (20) reads under `heartbeat.steer:<id>` as `{"reads": [...], "total": n, "on_idea": n, "closed": ...}`, where `total` and `on_idea` count every read and the reads on the idea. `standing()` and `recent()` carry the counts in `Steer.total_reads` and `Steer.on_idea_reads`, and `curiosity_state` reports them. A stored state carrying only `reads` and `closed` yields counts from its stored reads. `heartbeat.steer_dry_reads` is a `PositiveInt` of at most 20, so the dry rule reads inside the kept history. The twenty reads and the bound are runaway guards set without a measurement, and the owner tunes them after his test.
+
+**Alternatives considered:**
+1. Keeping every read, with a search and a query embedding per on-idea read on every pick.
+2. Keeping 20 reads with the counts read from the kept list alone.
+
+**Reason:** The dry rule looks at `steer_dry_reads` judged reads, and twenty covers every value its bound admits, while the running counts keep `curiosity_state` true as the list turns over.
+
+**Status:** decided by the orchestrator after the end-of-plan verification of CUR (2026-11-14)
+
+## D-264 The file search orders by name and by recency
+
+**Date:** 2026-11-14
+
+**Decision:** How `FileSearch.find` orders and sizes a search, and how a caller narrows it.
+
+**Chosen option:** `find(words, folder=None, inside=None)` runs `mdfind -onlyin <folder or root> <words>` and returns a `FoundFiles` of the first `find_files_top` (15) entries and the total. A `folder` argument lies inside the root and becomes the `-onlyin` folder. Hits whose name holds every word of one alternative of `words`, the alternatives split at `OR`, come first, newest first by modification time; the hits matching by content alone follow, newest first. Each entry is a `FileEntry` with its path, its kind, its size and its modification time. `find_files_top` is a runaway guard on the reply size, and the total lets the model narrow its words or its folder. The search loads no model and reads no file content. The undirected document pick reads its candidates through `find` and `changed` and keeps no embedding; the embedder serves memory recall.
+
+**Alternatives considered:**
+1. Ranking the hits by embedding the subject against each file's path and head.
+2. Recency alone as the order.
+
+**Reason:** The owner's test on 2026-11-14: `mdfind -onlyin ~ <word>` gave over a thousand document and folder hits in 0.2 s; recency alone surfaced junk; names first gave the right books and wiki folders; `mdfind -onlyin ~/Programs <word>` gave 13 hits in 0.09 s.
+
+**Status:** decided by the owner (2026-11-14); this replaces D-262's ranking.
+
+## D-265 `list_folder` lists one folder under the file search's rules
+
+**Date:** 2026-11-14
+
+**Decision:** How Jarvis looks into one folder.
+
+**Chosen option:** `FileSearch.listing(folder, inside=None)` returns a `FoundFiles` of the folder's entries under the search's root, left-out, hidden-folder and deny rules, newest first, the first `list_folder_top` (50) entries and the total. `FileSearchTools` serves it as the read-only `list_folder` tool to System 1, System 2 and every worker; a worker's entries lie inside its readable folders. A folder outside the rules answers with one line naming the folders the caller may read, and a path that opens as no folder answers with the open's error.
+
+**Alternatives considered:**
+1. The model lists a folder with `Glob`.
+2. One tool that both searches and lists.
+
+**Reason:** Decision 3 of 2026-11-14: every part of Jarvis looks into a folder the way a person would, with the search's rules and order. `list_folder_top` is a runaway guard on the reply size.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-266 Steering picks in the search's order
+
+**Date:** 2026-11-14
+
+**Decision:** How `SteerPicker` chooses the page of a topic steer.
+
+**Chosen option:** `SteerPicker(documents, search, reader, wikis)` runs its searches in order: the subject of a topic steer, then the cues of each of the newest `AROUND_READS` (3) on-idea reads joined with `" OR "`, newest read first, then the concept and source pages that the on-idea wiki pages link to. Each search passes its files, in `FileSearch.find`'s order, to `DocumentPicker.admitted`; the first admitted file is the pick, and a search with no admitted file passes to the next. A pick stops at its first search, runs at most four searches, and `admitted` keeps round two's batched check: one worker-thread hop and one `HeartbeatLog.last_reads` query per call. A folder steer reads its folder first through `DocumentPicker.next_document`. The newest-documents pool leaves steering.
+
+**Alternatives considered:**
+1. Ranking every source's candidates by embedding against the subject.
+2. The newest documents of the root as a steer's last source.
+
+**Reason:** Decision 4 of 2026-11-14: the search's order, names first and newest first, is the ranking, and a pick loads no model. The pool existed as candidates for the meaning ranking, and unranked it offers files off the idea.
+
+**Status:** decided by the owner (2026-11-14); the ranking parts of D-257 and D-261 give way to this order, and the caps on searches and the batched admission stay.
+
+## D-267 The recent-document list comes from one cached Spotlight query over three document kinds
+
+**Date:** 2026-11-14
+
+**Decision:** How the undirected document pick finds its candidates.
+
+**Chosen option:** `FileSearch.changed(days)` runs one Spotlight query under the root: `kMDItemContentType` equals one of `DOCUMENT_KINDS` — `com.adobe.pdf`, `net.daringfireball.markdown`, `public.plain-text` — and `kMDItemFSContentChangeDate >= $time.today(-days)`. The kept files sit in a cache, newest first, behind one `asyncio.Lock`; the cache refreshes at most once per `heartbeat.document_refresh_min` (60) minutes or when `days` changes, and `changed` returns every file it holds with its total and its status. `DocumentPicker` admits the cached list `ADMIT_BATCH` (50) at a time and takes the first unread document outside every wiki. The query holds the three kinds whose reader exists: PDF, Markdown and plain text.
+
+**Alternatives considered:**
+1. The change-date window over every content type.
+2. The owner's recent talk as the undirected pick's first search.
+
+**Reason:** The verification of 2026-11-14 measured on this Mac: `mdfind -count -onlyin ~ 'kMDItemFSContentChangeDate >= $time.today(-14)'` gave 418,571 items in 11 s; the same window over the nine document content types counted 23,870 in 0.74 s; and the owner's last 20 turns joined into one query found 0 hits. The narrow query returns inside `SEARCH_S` (10 s), one query an hour serves the pick, and the orchestrator's answer to Q1 keeps the query on the kinds a reader serves.
+
+**Status:** decided by the orchestrator after the end-of-plan verification of round 3 (2026-11-14)
+
+## D-268 File searches stream their output and report how they ended
+
+**Date:** 2026-11-14
+
+**Decision:** How a search reads `mdfind` and what every result says about its ending.
+
+**Chosen option:** `FileSearch._search` starts `mdfind` with its output piped and reads it one line at a time inside `asyncio.timeout(SEARCH_S)` (10 s), keeping the first `HITS_GUARD` (5,000) non-empty paths. At the guard it kills the process and reports `guarded`; past `SEARCH_S` it kills the process, keeps the paths that arrived and reports `timed_out`; a search whose output ends within the time reports `complete`. `FoundFiles.status` is a required field carrying `complete`, `guarded` or `timed_out` across the boundary from `places` to the tools, the pickers and `WikiList`. `listing` reads at most `LIST_GUARD` (5,000) names of a folder before the rules and the stats run, and reports `guarded` when the folder holds more. `find_files` opens a timed-out reply with the time limit and the advice to use more precise words or a folder, says "found nothing" for an empty completed search, and opens a guarded search with "At least"; `list_folder` opens a guarded listing with the guard.
+
+**Alternatives considered:**
+1. `communicate()`, which collects the whole output before the rules run.
+2. An empty result when the search runs past its time.
+
+**Reason:** The broad change-date query returns 418,571 paths in 11 s, so a search that collects its whole output sits past `SEARCH_S` with nothing to show. The stream keeps what arrived, ends the process at the guard, and the status tells the model whether to narrow its words or name a folder.
+
+**Status:** decided by the orchestrator after the end-of-plan verification of round 3 (2026-11-14)
+
+## D-269 Wikis are found through Spotlight
+
+**Date:** 2026-11-14
+
+**Decision:** How `WikiList` finds the wiki folders.
+
+**Chosen option:** `WikiList.find()` asks `FileSearch.folders_named(("concepts", "sources"))` for the marker folders under the root. A marker whose parent folder is named `wiki` gives a wiki at that parent's parent, mapped to the path under the root's real path in POSIX form (`""` for the root itself); each wiki is kept once and the outer-wiki rule applies, and the list sorts. `folders_named` runs `(kMDItemFSName == "concepts" || kMDItemFSName == "sources") && kMDItemContentType == "public.folder"` through the same root, hidden-folder, left-out and deny rules as a search, and carries its status. The list lives in kv under `heartbeat.wikis` with its time and refreshes once a day. `FolderWalk`, `src/jarvis/heartbeat/folder_walk.py`, its test and `heartbeat.walk_depth` leave the codebase and the configuration.
+
+**Alternatives considered:**
+1. The bounded breadth-first walk of folder names at `heartbeat.walk_depth`.
+
+**Reason:** The verification of 2026-11-14 measured the marker query at 8 hits under a `wiki/` folder, including the Dropbox wikis under `~/Library/CloudStorage` that the walk passes over; one query a day gives the list, and the walk and its depth key leave with it.
+
+**Status:** decided by the orchestrator after the end-of-plan verification of round 3 (2026-11-14)
+
+## D-270 The undirected pick reads the recent-document list
+
+**Date:** 2026-11-14
+
+**Decision:** What the undirected document pick reads, and what the pickers and steers keep.
+
+**Chosen option:** `DocumentPicker` takes the root, the wikis, the search, the log, `days` and the rules. The undirected pick calls `FileSearch.changed(days)` once and admits the list `ADMIT_BATCH` (50) at a time, taking the first unread document outside every wiki. `DocumentPicker` sheds `TALK_TURNS`, the `TurnLog` dependency and the unused clock; `SteerPicker` sheds its unused root; `Steer.total_reads` and `Steer.on_idea_reads` are required fields, and `Steers` reads and increments both counts in the stored state directly.
+
+**Alternatives considered:**
+1. The owner's last `TALK_TURNS` (20) turns joined into one search before the recent-document list.
+2. A stored steer state with reads alone and counts derived from the kept list.
+
+**Reason:** The verification of 2026-11-14 found 0 hits for the owner's last 20 turns joined into one query and 0 hits for one sentence, so the talk search spent a search on every undirected pick. The stored state of a steer holds `total` and `on_idea` at every write, and the reads kept for the state are the newest 20 (D-263).
+
+**Status:** decided by the orchestrator after the end-of-plan verification of round 3 (2026-11-14)
+
+## D-271 Undirected reading is led by the model
+
+**Date:** 2026-11-14
+
+**Decision:** How the heartbeat chooses the file an undirected read takes, and what stands behind that choice.
+
+**Chosen option:** `WikiReadTick.run(start, tick_id)` runs three queries in one fresh Sonnet session at effort low over the root. The choose query carries the files and folders the owner opened within `heartbeat.recent_days` (14) days from Spotlight's `kMDItemLastUsedDate`, the root folder's listing, the pages whose gist review is due (`MemoryRepository.gists_due`, the first `heartbeat.find_files_top`), and Jarvis's concerns; a steered read adds the steer's idea and its starting page. The session browses with `list_folder` and `find_files` from `FileSearchTools` through an in-process MCP server, and with `Read`, `Glob` and `Grep` over the root, then replies with a `ReadChoice`. A path outside the root under `FileSearch.holds`, or a path that is no regular file, ends the tick as a failed read, logged with the path. The predict query gives the chosen page's title, stable topic and front matter, read by `WikiReader`, and the read query returns the gist, finding, grade and appraisal. `Curiosity.next_reads(count)` returns `ReadStart` items: `ReadStart(page, steer)` for a steered read, drawn by share and weight, and `ReadStart(None, None)` for every other read. `WikiPicker` and `wiki_picker.py` leave the codebase, with `Character.interest_page`, `character.interest.pick_share_by_lp`, `heartbeat.reread_after_h`, `heartbeat.document_days`, `heartbeat.document_share` and `heartbeat.document_refresh_min`.
+
+**Alternatives considered:**
+1. The code pick over unread, changed and due wiki pages with a document share (`WikiPicker`).
+2. The owner's recent talk as the first list.
+
+**Reason:** The owner's decision of 2026-11-14: the model chooses better when it can look around the way a person opens recent files and browses a folder, and the starting lists give it the same ground. The due gist pages keep the review schedule a reader.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-272 `find_files` with no words shows what the owner opened lately
+
+**Date:** 2026-11-14
+
+**Decision:** What `find_files` returns for a call with no words, and where a file search gets the recently opened files.
+
+**Chosen option:** `FileSearch.recent(folder=None, inside=None)` runs `mdfind -onlyin <folder or root> -attr kMDItemLastUsedDate` with the query `kMDItemLastUsedDate >= $time.today(-recent_days)`, reads its output under `SEARCH_S`, and parses each line's `   kMDItemLastUsedDate = <date>` value with the format `%Y-%m-%d %H:%M:%S %z`. A path stays when it passes the root, left-out, hidden-folder and deny rules; the result holds the first `heartbeat.find_files_top` entries, newest opened first, with the total and the status, and an entry Spotlight records no date for sorts last. `find_files` with empty or blank words calls `recent`; with words it keeps D-264's order, name matches newest first, then content matches newest first. `changed`, `DOCUMENT_KINDS`, `document_refresh_min`, `refresh_s` and its clock leave `FileSearch`: every recent call runs one query bounded by `SEARCH_S`.
+
+**Alternatives considered:**
+1. A cache of changed documents refreshed once an hour.
+2. The owner's recent talk as the recent list.
+
+**Reason:** The owner's decision of 2026-11-14: `find_files` with no words starts where he works today, from Spotlight's own record of what he opened. One call limited to the repository on 2026-11-14 printed `<path>   kMDItemLastUsedDate = 2026-11-13 13:55:57 +0000` per hit.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-273 A read session's turn cap
+
+**Date:** 2026-11-14
+
+**Decision:** The one session in Jarvis with a cap on the turns of one query.
+
+**Chosen option:** `heartbeat.max_turns` (12) caps the turns of each query of the heartbeat's read session, beside `heartbeat.max_budget_usd`. `ClientFactory.options` takes `max_turns: int | None = None` and passes it to `ClaudeAgentOptions.max_turns`; the SDK counts the turns of one query, and the tick runs three queries. Every other session passes no value and keeps the CLI default. The owner set the cap as a runaway guard on a model that browses without end.
+
+**Alternatives considered:**
+1. The USD cap alone.
+
+**Reason:** The owner's decision of 2026-11-14: a read session that browses costs a bounded number of turns and a bounded dollar amount, and the cap sits far above a normal read; a model that stops at it leaves a tick with no parsable reply, logged as a failed read with its cost.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-274 Any file type
+
+**Date:** 2026-11-14
+
+**Decision:** What limits the files a read takes, and how a large file stays within memory.
+
+**Chosen option:** `DocumentPicker` keeps the folder pick of a folder steer and `admitted` for a steer's search hits, under the left-out and deny rules; `DOCUMENT_SUFFIXES`, `DOCUMENT_GUARD` and `ADMIT_BATCH` leave, with the document-kind and size filters. `WikiReader.read` gives the first `READ_GUARD` (10,000,000) characters of a text file, and the first `READ_GUARD` bytes of a PDF for its digest, so any file type reaches the reader within that bound. The model judges a file by reading it, and a file that reads as noise or binary data is a reason to choose another. The file search and the reading path use no embedding; memory recall, places and `WikiTopics` keep the embedder, which files a prediction's topic and leaves reading to the read session.
+
+**Alternatives considered:**
+1. A reader for each file kind.
+
+**Reason:** The owner's decision of 2026-11-14: the model judges a file by reading it, and a text reader with a character guard takes a video, a book or a note within the same memory bound.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-275 One access rule
+
+**Date:** 2026-11-14
+
+**Decision:** Which folders and files every session may read, and what the file search leaves out.
+
+**Chosen option:** `paths.data_dir`, by its path and its real path, is closed to every session through `WorkerPolicy.deny`, which appends both spellings to `access.deny_read`; a worker whose task writes inside a folder `jarvis_roots` names gets `access.deny_read` alone. `access.deny_read` is the per-Mac list of folders and files kept closed on this Mac, held in the `access` section of `config/jarvis.yaml` and applied to every session through `FolderPolicyHook` and the settings file `WorkerPolicy.write` produces. The Jarvis repository, `models/` and `config/local.yaml` are readable. `FileSearch` leaves out the data folder, every hidden folder directly inside the root and every pattern of `access.deny_read`, by its path or its real path; `DocumentPicker` carries the same deny list for steer picks.
+
+**Alternatives considered:**
+1. A separate list of Jarvis's own data patterns beside the credential list.
+
+**Reason:** The owner's decision of 2026-11-14: one rule covers Jarvis's data folder and one list covers the folders this Mac keeps private, so every session and every search reads the same closed set. The repository, the model folder and `local.yaml` open to reading for workers that maintain Jarvis.
+
+**Status:** decided by the owner (2026-11-14)

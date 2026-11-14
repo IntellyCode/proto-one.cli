@@ -1,58 +1,87 @@
 import os
+import threading
 from pathlib import Path
-from types import SimpleNamespace
 
+from jarvis.contracts import FileEntry, FoundFiles
 from jarvis.heartbeat import document_picker
-from jarvis.heartbeat.document_picker import REFRESH_S, DocumentPicker
-from jarvis.heartbeat.folder_walk import FolderWalk
+from jarvis.heartbeat.document_picker import DocumentPicker
 from jarvis.memory.heartbeat_log import HeartbeatLog
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.heartbeat.samples import record
 
 NOW = 1_800_000_000.0
-DAY = 86_400.0
-DAYS = 14
 
 
-class Clock:
-    """A clock whose time a test sets."""
+class CountingLog:
+    """`HeartbeatLog` stand-in that counts the batch reads it receives."""
 
-    def __init__(self, now: float = NOW) -> None:
-        self.now = now
+    def __init__(self, log: HeartbeatLog) -> None:
+        self._log = log
+        self.calls = 0
 
-    def __call__(self) -> float:
-        """Returns the time the test set."""
-        return self.now
+    async def last_reads(self, pages: list[str]) -> dict[str, float]:
+        """Returns the latest tick time of each page and counts the call."""
+        self.calls += 1
+        return await self._log.last_reads(pages)
+
+    async def last_read(self, page: str) -> float | None:
+        """Fails: the picker reads a batch of pages at a time."""
+        raise AssertionError(page)
 
 
-class Turns:
-    """`TurnLog` stand-in with scripted turns."""
+def entry(path: str, kind: str = "file", modified: float = NOW) -> FileEntry:
+    """Returns an entry of `path` with `kind` and `modified`."""
+    return FileEntry(path=path, kind=kind, size=None if kind == "folder" else 0, modified=modified)
 
-    def __init__(self, said: list[tuple[str, str]]) -> None:
-        self._said = said
 
-    async def recent(self, n: int) -> list[SimpleNamespace]:
-        """Returns the last `n` turns as records with a speaker and a text."""
-        return [SimpleNamespace(speaker=speaker, text=text) for speaker, text in self._said[-n:]]
+def found(*entries: FileEntry) -> FoundFiles:
+    """Returns a result holding `entries` in order."""
+    return FoundFiles(entries=list(entries), total=len(entries), status="complete")
+
+
+EMPTY = FoundFiles(entries=[], total=0, status="complete")
+
+
+class Search:
+    """`FileSearch` stand-in with scripted search and listing results."""
+
+    def __init__(
+        self,
+        found: dict[str, FoundFiles] | None = None,
+        listing: FoundFiles | None = None,
+    ):
+        self._found = found or {}
+        self._listing = listing or EMPTY
+        self.queries: list[str] = []
+        self.listings: list[Path] = []
+
+    async def find(
+        self, words: str, folder: Path | None = None, inside: list[Path] | None = None
+    ) -> FoundFiles:
+        """Records `words` and returns its scripted result."""
+        self.queries.append(words)
+        return self._found.get(words, EMPTY)
+
+    async def listing(self, folder: Path, inside: list[Path] | None = None) -> FoundFiles:
+        """Records `folder` and returns the scripted listing."""
+        self.listings.append(folder)
+        return self._listing
+
+    async def holds(self, path: Path, inside: list[Path] | None = None) -> bool:
+        """Returns True."""
+        return True
 
 
 def picker(
     root: Path,
     log: HeartbeatLog,
-    turns: Turns,
-    clock: Clock | None = None,
+    search: Search | None = None,
     leave_out: list[Path] | None = None,
     deny: list[str] | None = None,
 ) -> DocumentPicker:
     return DocumentPicker(
         root,
-        lambda: ["Wiki"],
-        FolderWalk(6),
+        search or Search(),
         log,
-        turns,
-        FakeEmbedder(),
-        DAYS,
-        clock=clock or Clock(),
         leave_out=leave_out or [],
         deny=deny or [],
     )
@@ -65,102 +94,104 @@ def write(root: Path, page: str, mtime: float) -> None:
     os.utime(path, (mtime, mtime))
 
 
-async def test_undirected_picks_a_recent_document_outside_the_wikis(tmp_path, log):
-    write(tmp_path, "Wiki/wiki/concepts/page.md", NOW - DAY)
-    write(tmp_path, "notes/a.md", NOW - DAY)
-    write(tmp_path, "notes/b.md", NOW - 40 * DAY)
-    chosen = await picker(tmp_path, log, Turns([])).next_document(None, set())
-    assert chosen == Path("notes/a.md")
-
-
-async def test_a_document_read_since_its_change_waits_until_it_changes(tmp_path, log):
-    clock = Clock()
-    write(tmp_path, "notes/a.md", NOW - DAY)
-    documents = picker(tmp_path, log, Turns([]), clock)
-    assert await documents.next_document(None, set()) == Path("notes/a.md")
-    await log.append(record("notes/a.md", NOW))
-    assert await documents.next_document(None, set()) is None
-    os.utime(tmp_path / "notes" / "a.md", (NOW + DAY, NOW + DAY))
-    clock.now = NOW + REFRESH_S + 1
-    assert await documents.next_document(None, set()) == Path("notes/a.md")
-
-
-async def test_readme_and_pdf_count_as_documents_and_other_files_stay_out(tmp_path, log):
-    write(tmp_path, "notes/y.py", NOW)
-    write(tmp_path, "notes/x.pdf", NOW - DAY)
-    write(tmp_path, "notes/README", NOW - 2 * DAY)
-    documents = picker(tmp_path, log, Turns([]))
-    assert await documents.next_document(None, set()) == Path("notes/x.pdf")
-    assert await documents.next_document(None, {"notes/x.pdf"}) == Path("notes/README")
-    assert await documents.next_document(None, {"notes/x.pdf", "notes/README"}) is None
-
-
-async def test_a_folder_subject_reads_inside_that_folder_wiki_pages_included(tmp_path, log):
-    write(tmp_path, "notes/newer.md", NOW)
-    write(tmp_path, "Wiki/wiki/concepts/page.md", NOW - DAY)
-    write(tmp_path, "Wiki/wiki/sources/older.md", NOW - 2 * DAY)
-    chosen = await picker(tmp_path, log, Turns([])).next_document(str(tmp_path / "Wiki"), set())
-    assert chosen == Path("Wiki/wiki/concepts/page.md")
-
-
-async def test_a_folder_outside_the_root_is_read_as_a_topic(tmp_path, log):
-    write(tmp_path, "notes/etc.md", NOW - DAY)
-    write(tmp_path, "notes/other.md", NOW)
-    chosen = await picker(tmp_path, log, Turns([])).next_document("/etc", set())
-    assert chosen == Path("notes/etc.md")
-
-
-async def test_a_topic_ranks_by_the_cosine_with_the_subject(tmp_path, log):
-    write(tmp_path, "notes/recent.md", NOW)
-    write(tmp_path, "papers/urns.pdf", NOW - 30 * DAY)
-    chosen = await picker(tmp_path, log, Turns([])).next_document("urns", set())
-    assert chosen == Path("papers/urns.pdf")
-
-
-async def test_the_owners_talk_steers_undirected_picks(tmp_path, log):
-    write(tmp_path, "notes/urns.md", NOW)
-    write(tmp_path, "notes/budget.md", NOW)
-    said = [("assistant", "Which paper?"), ("user", "the urns from the dig")]
-    chosen = await picker(tmp_path, log, Turns(said)).next_document(None, set())
-    assert chosen == Path("notes/urns.md")
-
-
-async def test_excluded_pages_are_passed_over(tmp_path, log):
-    write(tmp_path, "notes/newer.md", NOW)
-    write(tmp_path, "notes/older.md", NOW - DAY)
-    documents = picker(tmp_path, log, Turns([]))
-    assert await documents.next_document(None, set()) == Path("notes/newer.md")
-    assert await documents.next_document(None, {"notes/newer.md"}) == Path("notes/older.md")
-
-
-async def test_only_the_owners_documents_are_chosen(tmp_path, log):
-    root = tmp_path / "home"
-    write(root, "notes/plan.md", NOW)
-    write(root, "Papers/urns.pdf", NOW)
-    write(root, "jarvis/research/n.md", NOW)
-    write(root, "jarvis/data/run/voice.md", NOW)
-    write(root, ".claude/projects/t.md", NOW)
-    write(root, "Dropbox/Settings/claude/c.md", NOW)
-    write(root, "secrets/key.md", NOW)
-    (root / ".claude-sync").symlink_to(root / "Dropbox/Settings/claude", target_is_directory=True)
-    documents = picker(
-        root, log, Turns([]), leave_out=[root / "jarvis"], deny=["**/secrets/**"]
+async def test_a_folder_pick_reads_the_listing_files_first(tmp_path, log):
+    write(tmp_path, "Wiki/wiki/concepts/page.md", NOW)
+    search = Search(
+        listing=found(
+            entry(str(tmp_path / "Wiki/wiki"), kind="folder"),
+            entry(str(tmp_path / "Wiki/wiki/concepts/page.md")),
+        )
     )
-    taken = set()
-    for _ in range(10):
-        chosen = await documents.next_document(None, taken)
-        if chosen is None:
-            break
-        taken.add(chosen.as_posix())
-    assert taken == {"notes/plan.md", "Papers/urns.pdf"}
+    chosen = await picker(tmp_path, log, search).next_document(tmp_path / "Wiki", set())
+    assert chosen == Path("Wiki/wiki/concepts/page.md")
+    assert search.listings == [tmp_path / "Wiki"]
 
 
-async def test_a_text_document_above_the_guard_is_left_out(tmp_path, log, monkeypatch):
-    monkeypatch.setattr(document_picker, "DOCUMENT_GUARD", 10)
-    for page in ("notes/long.md", "Papers/long.pdf"):
-        path = tmp_path / page
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"x" * 20)
-        os.utime(path, (NOW, NOW))
-    chosen = await picker(tmp_path, log, Turns([])).next_document(None, set())
-    assert chosen == Path("Papers/long.pdf")
+async def test_any_file_type_is_a_candidate(tmp_path, log):
+    pages = ("photos/photo.jpg", "music/song.mp3", "notes/notes.md")
+    for page in pages:
+        write(tmp_path, page, NOW)
+    documents = picker(tmp_path, log)
+    assert await documents.admitted([str(tmp_path / page) for page in pages], set()) == list(
+        pages
+    )
+
+
+async def test_folder_of_names_a_folder_inside_the_root_alone(tmp_path, log):
+    write(tmp_path, "notes/a.md", NOW)
+    documents = picker(tmp_path, log)
+    assert await documents.folder_of(str(tmp_path / "notes")) == tmp_path / "notes"
+    assert await documents.folder_of("/etc") is None
+    assert await documents.folder_of("urn models") is None
+
+
+async def test_admitted_maps_an_absolute_path_under_a_symlinked_root(tmp_path, log):
+    real = tmp_path / "real"
+    write(real, "notes/a.md", NOW)
+    root = tmp_path / "home"
+    root.symlink_to(real, target_is_directory=True)
+    documents = picker(root, log)
+    assert await documents.admitted([str(real / "notes" / "a.md")], set()) == ["notes/a.md"]
+
+
+async def test_admitted_drops_paths_outside_the_rules(tmp_path, log):
+    root = tmp_path / "home"
+    write(root, ".hidden/h.md", NOW)
+    write(root, "kept/k.md", NOW)
+    write(root, "kept/e.md", NOW)
+    write(root, "kept/old.md", NOW)
+    write(root, "out/o.md", NOW)
+    write(root, "secret/s.md", NOW)
+    await log.append(record("kept/old.md", NOW))
+    paths = [
+        str(root / ".hidden/h.md"),
+        str(root / "kept/k.md"),
+        str(root / "kept/e.md"),
+        str(root / "kept/old.md"),
+        str(root / "out/o.md"),
+        str(root / "secret/s.md"),
+        "/etc/hosts",
+        "kept/k.md",
+    ]
+    documents = picker(root, log, leave_out=[root / "out"], deny=["**/secret/**"])
+    assert await documents.admitted(paths, {"kept/e.md"}) == ["kept/k.md"]
+
+
+async def test_admitted_keeps_input_order_and_each_path_once(tmp_path, log):
+    for page in ("a.md", "b.md", "c.md"):
+        write(tmp_path, page, NOW)
+    paths = [
+        str(tmp_path / "c.md"),
+        str(tmp_path / "a.md"),
+        str(tmp_path / "c.md"),
+        str(tmp_path / "b.md"),
+    ]
+    assert await picker(tmp_path, log).admitted(paths, set()) == ["c.md", "a.md", "b.md"]
+
+
+async def test_admitted_asks_the_log_once_for_the_batch(tmp_path, log):
+    pages = [f"notes/{n}.md" for n in range(50)]
+    for page in pages:
+        write(tmp_path, page, NOW)
+    counting = CountingLog(log)
+    assert await picker(tmp_path, counting).admitted(pages, set()) == pages
+    assert counting.calls == 1
+
+
+async def test_admitted_runs_its_file_checks_on_a_worker_thread(tmp_path, log, monkeypatch):
+    pages = [f"notes/{n}.md" for n in range(3)]
+    for page in pages:
+        write(tmp_path, page, NOW)
+    documents = picker(tmp_path, log)
+    real_stat = os.stat
+    on_main: list[bool] = []
+
+    def stat(path, *args, **kwargs):
+        on_main.append(threading.current_thread() is threading.main_thread())
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(document_picker.os, "stat", stat)
+    found_pages = await documents.admitted([str(tmp_path / page) for page in pages], set())
+    assert found_pages == pages
+    assert on_main
+    assert not any(on_main)

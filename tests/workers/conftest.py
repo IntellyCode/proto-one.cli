@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from jarvis.config import JarvisConfig
+from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import TaskRequest
 from jarvis.memory.database import Database
 from jarvis.memory.task_store import TaskStore
@@ -35,11 +36,12 @@ def tasks(database: Database) -> TaskStore:
 
 @pytest.fixture
 def policy(config: JarvisConfig, tmp_path: Path) -> WorkerPolicy:
-    workers = config.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
+    access = AccessConfig(deny_read=[])
+    workers = config.workers.model_copy(update={"trusted_folders": []})
     paths = config.paths.model_copy(
         update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
     )
-    return WorkerPolicy(workers, paths, tmp_path)
+    return WorkerPolicy(access, workers, paths, tmp_path)
 
 
 @pytest.fixture

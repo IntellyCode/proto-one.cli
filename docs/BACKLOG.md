@@ -122,6 +122,35 @@ Q1. **Qwen3-TTS as a selectable engine (next round).** A `tts.engine: qwen` engi
     yet; the main risk is bombarding him with questions, so any design starts from strict
     restraint and rate limits.
 24. **Workers with look.** Camera frames for Opus workers once the camera returns.
+25. **Screen clicks by a fast decision model.** A Jev-style System 1 decision model (openJev, jevoS
+    and their kind) reads the gridded screenshot and chooses where to click, measured for accuracy
+    and speed against Haiku on the real screen. Meetings (Zoom, Google Meet, Teams) are rebuilt on
+    this clicking once it holds; until then the automation set is Reminders, Calendar, Mail,
+    Music, Spotify and Chrome. Denis (2026-11-14).
+26. **Vision as one module: camera and screen.** One `vision` component owns the camera and the
+    screen; models call one tool to see (the camera, the front window with its accessibility text,
+    or the whole screen), and a capture can travel attached to the owner's turn. The screen grid and
+    click tools leave the automation set, whose apps run through their scripting interfaces.
+    Research: research/notes/r7_show.md section 2. Denis (2026-11-14).
+27. **Showing things in a native pop-up.** A floating `NSPanel` holding a `WKWebView` that joins the
+    active Space and floats over full-screen apps, showing SVG, HTML, animations, 3D (STL through
+    three.js) and clickable content that workers produce ("sketch me a joint and show it to me");
+    closed by voice or Esc. A headless Mac keeps the file and a Quick Look thumbnail. Research:
+    research/notes/r7_show.md section 1 and the owner's note. Denis (2026-11-14).
+28. **Text where the owner needs it.** Jarvis writes into the focused text field through
+    accessibility (`kAXSelectedTextAttribute`), checks it landed, and falls back to the clipboard
+    with a spoken Cmd-V. Research: research/notes/r7_show.md section 3. Denis (2026-11-14).
+29. **Worker types Jarvis learns.** Jarvis keeps its own folder of worker types in its data, each a
+    name, when to use it, and the skill text; System 1 names a type when it starts a task (the
+    choices are read from that folder), and code places the type's text into the worker's system
+    prompt, so the worker starts with it. Jarvis creates and refines types from its task history
+    and the owner's corrections, the way memory forms; the owner can seed one from his own skills.
+    Until then every worker carries every tool and System 1 chooses model and effort. Comes with
+    the vision and pop-up work (items 26-28). Denis (2026-11-14).
+30. **Config cleanup.** `paths.folder_description` leaves (body_facts.py:43-44 states it to the
+    mind; Jarvis learns what its root holds by reading it); `meeting.enabled` leaves the local
+    files of branches without meetings code; `config/local.yaml` loads by itself when present,
+    with `--config` as an extra override (owner's decision pending). Denis (2026-11-14).
 
 ### Maintenance
 

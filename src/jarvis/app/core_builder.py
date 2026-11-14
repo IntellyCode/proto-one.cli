@@ -11,7 +11,6 @@ from jarvis.app.startup import Startup
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.cores import CoreNames
-from jarvis.heartbeat.folder_walk import FolderWalk
 from jarvis.heartbeat.wiki_list import WikiList
 from jarvis.lexicon import Lexicon
 from jarvis.memory import MemoryStore
@@ -22,6 +21,7 @@ from jarvis.people.speaker_embedder import MODEL_FILE as SPEAKER_MODEL_FILE
 from jarvis.people.speaker_embedder import SpeakerEmbedder
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
+from jarvis.places.file_search import FileSearch
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.sleep.core_pass import CorePass
@@ -39,9 +39,9 @@ class CoreBuilder:
     every system it declares, the reload store with the saved state it takes, and the empty
     holders of the background tasks. `open` reads those parts, runs the first startup round (the
     database and the speaker embedder), then sets the gateway with its usage gate, the worker
-    policy, the wiki list, the wiki reader, the lexicon, `People`, the speaker runs and the core
-    names, restores the people and the cores from the saved state, and registers the lexicon and
-    the people for the second round.
+    policy, the file search, the wiki list, the wiki reader, the lexicon, `People`, the speaker
+    runs and the core names, restores the people and the cores from the saved state, and registers
+    the lexicon and the people for the second round.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -141,10 +141,18 @@ class CoreBuilder:
         )
         if parts.gateway.usage is not None:
             await parts.gateway.usage.load()
-        parts.policy = WorkerPolicy(config.workers, paths, run_dir)
+        parts.policy = WorkerPolicy(config.access, config.workers, paths, run_dir)
+        parts.file_search = FileSearch(
+            paths.wiki_dir,
+            [paths.data_dir],
+            config.access.deny_read,
+            config.heartbeat.find_files_top,
+            config.heartbeat.list_folder_top,
+            config.heartbeat.recent_days,
+        )
         parts.wikis = WikiList(
             paths.wiki_dir,
-            FolderWalk(config.heartbeat.walk_depth),
+            parts.file_search,
             memory.kv,
             remember=lambda path, what: parts.places.remember(path, what),
         )

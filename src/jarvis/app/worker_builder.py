@@ -8,8 +8,9 @@ from jarvis.workers.task_worker import TaskWorker
 class WorkerBuilder:
     """Builds the hands of a run: the task worker and the worker pool.
 
-    It reads the gateway, the worker policy, the bus, the prompts, the memory's task store and
-    the core names; the worker's task context and deep recall read the brain at call time.
+    It reads the gateway, the worker policy, the file search, the bus, the prompts, the memory's
+    task store and the core names; the worker's task context and deep recall read the brain at
+    call time.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -36,6 +37,7 @@ class WorkerBuilder:
                     query, since, until, present=present, turn_text=turn_text
                 )
             ),
+            search=parts.file_search,
         )
         parts.pool = WorkerPool(
             parts.worker,

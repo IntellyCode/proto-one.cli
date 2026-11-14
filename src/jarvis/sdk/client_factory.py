@@ -53,6 +53,8 @@ class ClientFactory:
     result once the timeouts elapse. Every other role, the reflective self and the workers
     included, runs with the CLI's defaults for these three variables.
 
+    `max_turns`, given for the heartbeat's read sessions alone, caps the turns of each query.
+
     Thinking, when on, leaves `display` unset for every role.
     """
 
@@ -84,6 +86,7 @@ class ClientFactory:
         worker_mcp: McpSdkServerConfig | None = None,
         loop_guard: bool = False,
         max_budget_usd: float | None = None,
+        max_turns: int | None = None,
         partial: bool = False,
         thinking: Literal["adaptive", "disabled"] | None = None,
         auto_compact: bool = True,
@@ -117,6 +120,7 @@ class ClientFactory:
                 `mcp`, and `mcp_tools` names its tools.
             loop_guard: Whether the third identical tool call is denied.
             max_budget_usd: The USD cap of the client.
+            max_turns: The most turns of one query; None keeps the CLI default.
             partial: Whether text streams as `StreamEvent` deltas.
             thinking: The thinking mode; `None` uses the CLI default.
             auto_compact: Whether the CLI compacts the conversation near its window; False sets
@@ -207,6 +211,7 @@ class ClientFactory:
             extra_args=extra_args,
             hooks=hooks or None,
             max_budget_usd=max_budget_usd,
+            max_turns=max_turns,
             include_partial_messages=partial,
             thinking=None if thinking is None else {"type": thinking},
             max_buffer_size=MAX_BUFFER_SIZE,

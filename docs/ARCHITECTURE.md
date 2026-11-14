@@ -714,6 +714,7 @@ the YAML defaults):
 | Section model | Key fields (defaults) |
 |---|---|
 | `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"`, `folder_description="two research wikis on economic ambiguity and political risk"` (the "Where I live" section, 3.8.6) |
+| `AccessConfig` | `deny_read` (the per-Mac patterns of D-275: `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.zprofile`) |
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `guest_retention_days=30`, `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
@@ -725,13 +726,13 @@ the YAML defaults):
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
 | `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
 | `ReflectionConfig` | `effort="medium"`, `bar_window=30`, `max_cases=6`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order) |
-| `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `allow_web=True`, `escalation_budget_usd=2.0`, `deny_read` (the credential patterns of D-111), `trusted_folders=[]`, `idle_close_s=600`, `quiet_s=300` |
+| `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `allow_web=True`, `escalation_budget_usd=2.0`, `trusted_folders=[]`, `idle_close_s=600`, `quiet_s=300` |
 | `MemoryConfig` | `embed_model="nomic-ai/nomic-embed-text-v1.5"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
 | `SleepConfig` | `light_every_min=5`, `light_after_worker_s=60`, `long_every_min=90`, `long_stale_h=2`, `daily_at="03:30"`, `ingest_budget_usd=0.50`, `daily_budget_usd=1.00`, `gist_budget_usd=1.00`, `check_budget_usd=0.50`, `audit_gists=10`, `reflection_threshold=60` |
 | `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50` |
 | `CharacterConfig` | `constitution_sections=["What I am", "Commitments", "Voice", "Boundaries", "How I grow"]`, `seed_section="Temperament"`, `seed_strength=0.8`, and the `character:` block of `research/notes/personality_v2.md` R6: `enabled`, `appraisal` (per-conversation cap, expiry 120 days, source weights, `denis_share_max` per taste family), `accumulation` (half-life 30 days, cluster cosine 0.80), `thresholds` per family (pressure, appraisals, sessions, span days), `humour_lands`, `interest`, `rate_limits` (2 revisions and 1 new trait per week, cooldowns 14 and 42 days, strength step 0.2, 24 active), `decay_half_life_days`, `stages`, `prompt` (300 session tokens and 8 items with family quotas, 80 turn tokens and 2 items at cosine 0.70, a 3-item refresh every 8 turns); plus `weekly_at="Sun 05:00"`, `probe_gates` from R12, and the session caps `appraise_budget_usd=0.50`, `duel_budget_usd=0.50`, `weekly_budget_usd=2.00`, `verify_budget_usd=0.50`, `probe_answer_budget_usd=0.50`, `probe_judge_budget_usd=1.00`, `portrait_budget_usd=1.00` |
 | `LessonsConfig` | `explicit_promote_days=7`, `capture_budget_usd=0.50`, `nightly_budget_usd=0.50`, `weekly_budget_usd=1.00`, `inferred_window_days=60`, `inferred_min_support=3`, `inferred_min_sessions=2`, `inferred_min_span_days=3`, `cluster_cosine=0.80`, `cluster_window_days=30`, `error_class_window_days=60`, `merge_cosine=0.85`, `violation_window_days=14`, `violation_weight=3.0` |
-| `HeartbeatConfig` | `enabled=True`, `quiet_start="22:00"`, `quiet_end="06:00"`, `present_interval_min=20`, `absent_interval_min=60`, `after_conversation_min=5`, `proactive_cooldown_min=90`, `importance_to_speak=7`, `max_budget_usd=1.00`, `reread_after_h=72`, `presence_window_min=60`, `parallel=1` (reads per tick), `walk_depth=6` (folder levels below the root that the walk visits), `document_days=14` (a document changed inside this window counts as recent), `document_share=0.5` (share of undirected reads offered to documents first) |
+| `HeartbeatConfig` | `enabled=True`, `quiet_start="22:00"`, `quiet_end="06:00"`, `present_interval_min=20`, `absent_interval_min=60`, `after_conversation_min=5`, `proactive_cooldown_min=90`, `importance_to_speak=7`, `max_budget_usd=1.00`, `presence_window_min=60`, `parallel=1` (reads per tick), `recent_days=14` (how far back a file the owner opened counts as recent), `max_turns=12` (the most turns of one query of a read session), `steer_share=0.7`, `steer_half_life_days=3.0`, `steer_dry_reads=3`, `find_files_top=15`, `list_folder_top=50` |
 | `BudgetConfig` | `daily_usd: dict[Role, float]` = heartbeat 80, sleep_agent 50, sleep_light 40, lessons 5, verifier 10, personality 20, probe 2, worker 100, escalation 20; the responder is metered without a cap |
 | `UsageConfig` | `pause_line_until="You've hit the Claude usage limit, {owner}. I'll start again after {when}."`, `pause_line_unknown="Claude usage is spent, {owner}. I'll keep checking and start again when it returns."`, `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_grace_s=60.0`, `probe_timeout_s=120.0`, `probe_budget_usd=0.01` |
 | `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `fps=15` (1 to 15), `color_system="auto"` (`auto`, `truecolor` or `256`) |
@@ -1912,9 +1913,10 @@ role in `detail`, and their own `sdk_runs` rows.
 A worker session runs at the task's model and effort with the `max_budget_usd` of that effort
 from `WorkersConfig` ($5/$10/$20), the CLI's own default for turns, the task's settings file from
 `WorkerPolicy` and `RepeatBreakerHook` (D-110, D-111). Its folder is the task's `cwd` or the root
-folder; `Read`, `Glob` and `Grep` reach the root folder and the trusted folders, and a writing
-task's writes land in its write folders. Every open of the session runs with persistence on, the
-first with its `session_id` and each reopen with `resume` (D-253); the session stays open after the
+folder; `Read`, `Glob`, `Grep` and the `find_files` and `list_folder` tools reach the root folder
+and the trusted folders, and a writing task's writes land in its write folders. Every open of the
+session runs with persistence on, the first with its `session_id` and each reopen with `resume`
+(D-253); the session stays open after the
 answer and closes once `workers.idle_close_s` passes with the session idle (D-118). The session
 writes its transcript under `~/.claude/projects/`, and each later open reads it (D-240). A resume that fails raises `SessionLostError`; `TaskWorker` continues
 the task in a fresh session with the same options, whose first query carries the brief, the task's
@@ -2011,12 +2013,14 @@ class RepeatBreakerHook:               # repeat_breaker_hook.py; PreToolUse on e
     # denies the repeat_limit-th identical (tool name, input) call and passes every other call
 
 class WorkerPolicy:                    # worker_policy.py; the session's settings file
-    def __init__(self, workers: WorkersConfig, paths: PathsConfig, run_dir: Path): ...
+    def __init__(self, access: AccessConfig, workers: WorkersConfig, paths: PathsConfig,
+                 run_dir: Path): ...
     def deny(self, jarvis: bool = False) -> list[str]: ...
     def trusted(self) -> list[Path]: ...                    # the Jarvis repository, then the trusted folders
     def jarvis_roots(self) -> list[Path]: ...
     def write(self, name: str, writes: bool, jarvis: bool = False) -> Path: ...
-    # permissions.deny, the Bash denies, and the sandbox key when WORKER_SANDBOX is on
+    # permissions.deny from access.deny_read with the data folder, the Bash denies, and the
+    # sandbox key when WORKER_SANDBOX is on (D-275)
 
 class RunSink(Protocol):               # run_sink.py; implemented by memory.SdkRunLog
     async def record(self, run: SdkRunRecord) -> None: ...
@@ -2038,6 +2042,7 @@ class ClientFactory:                   # client_factory.py
                 persist: bool = False, replay: bool = False,
                 worker_mcp: McpSdkServerConfig | None = None,
                 loop_guard: bool = False, max_budget_usd: float | None = None,
+                max_turns: int | None = None,
                 partial: bool = False,
                 thinking: Literal["adaptive", "disabled"] | None = None,
                 auto_compact: bool = True) -> ClaudeAgentOptions: ...
@@ -2078,8 +2083,10 @@ trusted folder, so the project's CLAUDE.md files load there; every other role ke
 options, and `strict_mcp_config`, `ENABLE_CLAUDEAI_MCP_SERVERS=false` and `FolderPolicyHook` hold in
 both modes (2.7, D-111). `strict_mcp_config` and `ENABLE_CLAUDEAI_MCP_SERVERS` restrict a session's
 MCP servers to the in-process `jarvis` server.
-`auto_compact=False` adds `DISABLE_AUTO_COMPACT=1` (System 1's session and System 2's). Thinking,
-when on, leaves `display` unset for every role. The model is the `model` given, or
+`auto_compact=False` adds `DISABLE_AUTO_COMPACT=1` (System 1's session and System 2's).
+`max_turns` caps the turns of each query and reaches `ClaudeAgentOptions.max_turns`; the
+heartbeat's read session passes `heartbeat.max_turns` and every other session keeps the CLI
+default (D-273). Thinking, when on, leaves `display` unset for every role. The model is the `model` given, or
 `ClaudeConfig.roles[role]` when it is None. System prompts are passed in file form
 (`{"type": "file", "path": ...}`). `SdkSession.ask()` converts `StreamEvent` `text_delta` events to
 `TextDelta`, a thinking block's start and deltas to `ThinkingStarted` and `ThinkingDelta`,
@@ -2798,9 +2805,12 @@ worded 1 principle, and the weekly pass applied 2 decisions over 7 queries for $
 
 ### 3.15 Heartbeat (`jarvis.heartbeat`, exports `Heartbeat`)
 
-Responsibility: idle curiosity. Wikis are found under the root, and each tick reads up to
-`heartbeat.parallel` wiki pages or documents, chosen by `Curiosity` and optionally directed by the
-owner's curiosity intention.
+Responsibility: idle curiosity. Wikis are found under the root, and each tick runs up to
+`heartbeat.parallel` reads, each in its own session, the model choosing the file or starting from
+a steer's page. The owner's curiosity steers
+turn part of that reading by share and strength: a read follows one of them with probability
+`steer_share` times their summed weight, at most 1, and the steer is drawn in proportion to its
+weight.
 
 ```python
 class QuietHours:                      # quiet_hours.py; pure
@@ -2811,25 +2821,46 @@ class AdmissionPolicy:                 # admission_policy.py; pure
     def decide(self, now: float, local: datetime, last_turn_ts: float | None,
                last_user_turn_ts: float | None, human: HumanState | None, budget_ok: bool,
                last_tick_ts: float | None, backoff: int, conversation_open: bool) -> Admission: ...
-class FolderWalk:                      # folder_walk.py; a bounded breadth-first walk of folder names
-    def __init__(self, depth: int, guard: int = WALK_GUARD): ...
-    def folders(self, start: Path) -> Iterator[tuple[str, list[str], list[str]]]: ...
 class WikiList:                        # wiki_list.py; the wiki folders under the root, kept in kv
     def current(self) -> list[str]: ...
-    def find(self) -> list[str]: ...
+    async def find(self) -> list[str]: ...
     async def refresh_if_due(self) -> None: ...
     async def run(self) -> None: ...   # refreshes daily, checks every CHECK_S (3600 s)
 class WikiFacts: ...                   # wiki_facts.py; a page's front matter, title, tags and body
-class WikiPicker:                      # wiki_picker.py; lists and hashes pages through WikiReader
-    async def next_page(self, exclude: frozenset[str] = frozenset()) -> Path | None: ...
-class DocumentPicker:                  # document_picker.py; a recent document under the root
-    async def next_document(self, subject: str | None, exclude: set[str]) -> Path | None: ...
-class Curiosity:                       # curiosity.py; the reads of one tick
-    async def next_reads(self, count: int) -> list[Path]: ...
-    async def remember(self, page: Path) -> None: ...
+class ReadStart(BaseModel):            # read_start.py; where one read starts
+    page: Path | None; steer: Steer | None   # a steer's page relative to the root and the steer, or neither
+class ReadChoice(BaseModel):           # read_choice.py; the file a read session chose
+    path: str                          # absolute
+class DocumentPicker:                  # document_picker.py; the folder pick and the admission of steer hits
+    def __init__(self, root: Path, search: FileSearch, log: HeartbeatLog, *,
+                 leave_out: list[Path], deny: list[str]): ...
+    async def next_document(self, folder: Path, exclude: set[str]) -> Path | None: ...
+    async def folder_of(self, subject: str) -> Path | None: ...
+    async def admitted(self, paths: list[str], exclude: set[str]) -> list[str]: ...
+class Curiosity:                       # curiosity.py; the read starts of one tick
+    async def next_reads(self, count: int) -> list[ReadStart]: ...
+    async def remember(self, start: ReadStart, page: Path,
+                       outcome: HeartbeatOutcome) -> None: ...
+class SteerRead(BaseModel): ...        # steer_read.py; one read a steer chose
+    page: str; ts: float; on_subject: bool | None; cues: list[str]; gist: str | None
+class Steer(BaseModel): ...            # steer.py; an open or closed steer with its reads
+    intention_id: str; subject: str; created_ts: float; weight: float; reads: list[SteerRead]
+    total_reads: int; on_idea_reads: int   # every read, and the reads on the idea
+    closed: Literal["faded", "dry", "dropped"] | None; closed_ts: float | None
+class Steers:                          # steers.py; the life of the owner's curiosity steers
+    def __init__(self, store: IntentionStore, kv: KvStore, half_life_days: float, dry_reads: int,
+                 clock: Callable[[], float] = time.time): ...
+    async def standing(self) -> list[Steer]: ...
+    async def recent(self) -> list[Steer]: ...
+    async def record(self, intention_id: str, page: Path, outcome: HeartbeatOutcome) -> None: ...
+class SteerPicker:                     # steer_picker.py; the page a steer reads next
+    def __init__(self, documents: DocumentPicker, search: FileSearch,
+                 reader: WikiReader, wikis: Callable[[], list[str]]): ...
+    async def next_page(self, steer: Steer, exclude: set[str]) -> Path | None: ...
 class ReadingSwitch:                   # reading_switch.py; the paused state of the reading, for the run
     paused: bool
     def set(self, paused: bool, now: float) -> bool: ...
+class CuriosityTools: ...              # curiosity_tools.py; direct_curiosity, pause_reading, curiosity_state
 class WikiTopics:                      # wiki_topics.py; the stable topic of a page or prediction
     async def topic_for(self, path: str) -> str | None: ...   # category, or nearest by embedding
     async def resolve(self, topic: str, source_ref: str) -> str: ...   # a prediction's stable topic
@@ -2838,10 +2869,12 @@ class HeartbeatOutcome(BaseModel):     # heartbeat_outcome.py; Sonnet reply
     worth_saying: bool; importance: int; instruction: str | None   # instruction required when worth_saying
     gist: GistDraft | None; grade: PredictionGrade | None; appraisal: AppraisalDraft | None
 class WikiRead(BaseModel): page: str; prediction: PredictionDraft; outcome: HeartbeatOutcome  # wiki_read.py
-class WikiReadTick:                    # wiki_read_tick.py; Sonnet, effort low, Read/Glob/Grep, fresh session
+class WikiReadTick:                    # wiki_read_tick.py; Sonnet, effort low, Read/Glob/Grep, find_files, list_folder
     def __init__(self, gateway, config: HeartbeatConfig, reader: WikiReader, prompts: PromptLibrary,
-                 concerns: Callable[[], Awaitable[str]], wiki_dir: Path, topics: WikiTopics): ...
-    async def run(self, page: Path, tick_id: str) -> tuple[WikiRead | None, float | None]: ...  # read, cost
+                 concerns: Callable[[], Awaitable[str]], wiki_dir: Path, topics: WikiTopics,
+                 policy: WorkerPolicy, search: FileSearch, memories: MemoryRepository): ...
+    async def run(self, start: ReadStart,
+                  tick_id: str) -> tuple[WikiRead | None, float | None]: ...  # read, cost
 class Heartbeat:                       # heartbeat.py
     def __init__(self, policy: AdmissionPolicy, curiosity: Curiosity, tick: WikiReadTick,
                  log: HeartbeatLog, proposals: ProposalPort, faces: FaceSourcePort | None,
@@ -2849,31 +2882,33 @@ class Heartbeat:                       # heartbeat.py
                  config: HeartbeatConfig, source_weight: float): ...
     async def step(self, now: float) -> None: ...
     async def run(self) -> None: ...   # checks at least every POLL_S (60 s)
-# WikiPicker(reader, log, kv, memories, reread_after_h, interest_page: Callable[[list[str]], Awaitable[str | None]],
-#            interest_share: float, seed: int)
 ```
 
-Wikis. `WikiList` walks the root with a `FolderWalk` at `heartbeat.walk_depth` and calls a folder
-a wiki when its `wiki` subfolder holds `concepts` or `sources`; a wiki inside another belongs to
-the outer one. The walk lists folder names breadth first, skips names starting with "." and the
-names in `SKIPPED` (system and machine folders), follows each real path once, and ends at
-`WALK_GUARD` (50,000) folders. The list lives in kv under `heartbeat.wikis` with its time,
+Wikis. `WikiList` asks `FileSearch.folders_named` for the folders named `concepts` and `sources`;
+a marker whose parent folder is named `wiki` gives a wiki at that parent's parent, and a wiki
+inside another belongs to the outer one. The list lives in kv under `heartbeat.wikis` with its time,
 refreshes once a day, and each new wiki is remembered as a place (D-245). A refresh that fails
 is logged, and the next check tries again (D-255). `WikiReader` and
-`WikiTopics` take `WikiList.current()` as their wiki list, and `WikiPicker` and `DocumentPicker`
-read through it at each call.
+`WikiTopics` take `WikiList.current()` as their wiki list.
 
 Admission is code only, checked in this order: quiet hours (23:00 to 08:00 local), a conversation
 open, a turn within `after_conversation_min` (5), the interval, and the `heartbeat` daily budget;
 the interval is 20 min while present and 60 min while absent, multiplied by a backoff that doubles
 after each quiet outcome up to 4 and resets on `ConversationEnded`. Presence comes from the human state when a camera runs; with the camera off the
 owner is present while the latest user turn, spoken or typed, ended within `presence_window_min`
-(60) minutes (D-031). A tick runs with the root folder as `cwd`, `FolderPolicyHook` and
-`max_budget_usd` from `heartbeat.max_budget_usd` ($1). Each read is two queries in one session
-(personality_v2.md R5).
-Query 1 gives the page title and front matter, read by `WikiReader`, with the concern list
-(`concerns()`, supplied by `Character`) and returns a `PredictionDraft` of what the page will say.
-Query 2 asks Claude to read the page and returns one JSON reply: a gist, a finding only when there
+(60) minutes (D-031). A tick runs with the root folder as `cwd`, `FolderPolicyHook`, the deny
+rules of `WorkerPolicy`, `max_budget_usd` from `heartbeat.max_budget_usd` ($1) and `max_turns`
+from `heartbeat.max_turns` (12) per query (D-273). Each read is three queries in one fresh
+session at effort low (D-271). Query 1 gives the files and folders the owner opened within
+`heartbeat.recent_days` (14) days through `FileSearch.recent`, the root's listing through
+`FileSearch.listing`, the first `heartbeat.find_files_top` pages of `MemoryRepository.gists_due`,
+and Jarvis's concerns (`concerns()`, supplied by `Character`), with the steer's idea and starting
+page for a steered read; the session browses with `find_files` and `list_folder` over the file
+search, and with `Read`, `Glob` and `Grep` over the root, and returns a `ReadChoice`. A path
+outside the root under `FileSearch.holds`, or a path that is no regular file, is logged and ends
+the tick as a failed read. Query 2 gives the chosen page's title, stable topic and front matter,
+read by `WikiReader`, and returns a `PredictionDraft` of what the page will say. Query 3 asks
+Claude to read the page and returns one JSON reply: a gist, a finding only when there
 is one (`outcome` `quiet` with a gist is the common case), a `PredictionGrade` with a quote from
 the page, and at most one `AppraisalDraft`; a bare `QUIET` reply is a quiet outcome with no gist.
 Every reply is parsed defensively: a malformed one is logged and the tick writes an `aborted`
@@ -2885,33 +2920,36 @@ appraisal about 200 more. Each read writes a `heartbeat_log` row with its gist d
 and appraisal ids and publishes `HeartbeatTicked`. A finding with
 `worth_saying` and `importance >= 7` becomes a priority-1 `SpeechProposal` with `instruction`
 that expires after 10 minutes; a gist of a source page whose relation is `challenges` raises its
-finding's importance by 2 (cap 10). The picker stores each page's digest under
-`kv['heartbeat.page_sha256:<page>']`. Findings
+finding's importance by 2 (cap 10). Findings
 reach long-term memory through the next conversation-end ingest; gist drafts through the next light
-pass. `WikiPicker` orders candidates: never-read pages first, then pages whose SHA-256 differs from
-the digest stored after their last tick, then pages whose gist review is due
-(`MemoryRepository.gists_due`), each among pages last read more than `reread_after_h` ago. On
-`interest.pick_share_by_lp` (70 %) of picks, decided by a seeded random draw, `WikiPicker` first
-asks `Character.interest_page(candidates)`, which returns a page on the active interest topic with
-the highest absolute learning progress, or None, in which case the plain order applies on the
-remaining 30 %.
+pass. The read session's starting context lists the pages whose gist review is due, so a due page
+reaches the model among the files it weighs (Q1, D-271).
 
-`Curiosity.next_reads(heartbeat.parallel)` chooses the tick's reads and `Heartbeat.step` runs their ticks
-together, each in its own session (D-249). It returns none while `ReadingSwitch.paused` holds;
-`pause_reading` sets that switch for the run, on the owner's own turn, and publishes
-`ReadingPaused` (D-247). While an open curiosity intention stands, the newest one's subject directs
-each read: a subject that is a folder inside the root reads inside that folder, and any other
-subject is a topic. Undirected, a seeded draw below `heartbeat.document_share` (0.5) offers the
-read to `DocumentPicker` first and to `WikiPicker` second, and a draw at or above it offers it the
-other way round. `DocumentPicker` lists the files ending in `.md`, `.txt`, `.rst`, `.tex` or
-`.pdf`, and the `README*` files, through a `FolderWalk` listing cached for an hour, passes over a
-file read since its last change, and picks among the files changed within
-`heartbeat.document_days` (14) days outside every wiki: the newest 300 rank by the cosine of their
-path with the owner's last 20 user turns, plus their freshness. A directed topic ranks the whole
-root by the cosine of the path with the topic. Every listing leaves out the Jarvis repository, the
-data folder, the model folder, every hidden folder directly inside the root by its real path with
-everything inside it, every file a credential deny pattern matches by its path or its real path,
-and every text document above 10 MB (D-254). A document read yields its finding, prediction,
+`Curiosity.next_reads(heartbeat.parallel)` returns the tick's read starts and `Heartbeat.step` runs
+their ticks together, each in its own session (D-249). It returns none while `ReadingSwitch.paused`
+holds; `pause_reading` sets that switch for the run, on the owner's own turn, and publishes
+`ReadingPaused` (D-247). Each read draws against `steer_share` (0.7) times the summed weight of
+the standing steers, at most 1: below that draw the read goes to one steer in proportion to its
+weight and starts at the page `SteerPicker` picks, and every other read starts empty, its model
+choosing the file (D-256, D-271). `Steers` gives a steer its weight, one half to the power of its age over
+`steer_half_life_days` (3.0) days at most 1, and closes it as `faded` below one eighth or as `dry`
+after `steer_dry_reads` (3) judged reads in a row off the idea; its newest 20 reads, with running
+counts of every read and of the reads on the idea, and its close reason live in kv under
+`heartbeat.steer:<id>` (D-258, D-263). `SteerPicker` reads a folder steer's folder first
+through `DocumentPicker`; a topic steer searches the idea, then the cues of its newest three
+on-idea reads joined with " OR ", newest read first, through `FileSearch`, and each search's files
+reach `DocumentPicker.admitted` in the search's order, whose file checks run in one worker-thread
+hop and whose read times come from one `HeartbeatLog.last_reads` query; the first admitted file
+is the pick, a pick stops at its first search, and four searches bound one pick. Past the
+searches, the concept and source pages its on-idea wiki pages link to reach `admitted` (D-257,
+D-261, D-266). A steered read names the idea in `WikiReadTick`'s third query, which returns
+`on_subject`, and `Curiosity.remember(start, page, outcome)` records the page actually read on its
+steer. `DocumentPicker` proposes a file for a steer alone, of any kind (D-274): a folder pick takes
+the folder's listing through `FileSearch`, newest first, and its first admitted file, wiki pages
+included; a topic steer's search hits reach `admitted`. A candidate is unread or changed since its
+last read, outside `exclude`, outside the folders of `leave_out` and every hidden folder directly
+inside the root by its real path with everything inside it, and outside every pattern of `deny` by
+its path or its real path. A document read yields its finding, prediction,
 appraisal and shelf entry like a wiki page; its gist draft is dropped by the light pass, and
 document gists wait in the backlog.
 
@@ -3162,8 +3200,8 @@ and `SpeakerRuns` once and passes them to the turn controller and the mind, wire
 `Reflector(..., store=memory.thoughts, tasks=pool, ...)` registered as the `reflection` system,
 `SpeechInput(..., lexicon.matcher,
 speech_out.is_playing)`, `TerminalUI(bus, config.ui, UiSources(...), data/logs/native.log)`, the
-heartbeat tick with `concerns=character.concerns`, the picker with
-`interest_page=character.interest_page` and the `TurnSignalDetector` as background tasks, and
+heartbeat tick with `concerns=character.concerns` and the `TurnSignalDetector` as background
+tasks, and
 `MaintenanceRunner` with `end=[(pending_ingest, sleep.ingest), (pending_capture, lessons.capture),
 (appraisals.pending, character.appraise)]`, `light=[gist_light.run, lexicon.curate]`,
 `long=[drain, gist_long.run]`, `daily=[drain, daily.run, calibrator.run, retire_guests,
@@ -3374,11 +3412,11 @@ the root, and `pages()` reads it at each call. `read` resolves the path with `os
 requires it inside the root's real path, and fills `WikiPage`: `section` is the longest wiki
 folder that contains the file, or `""` outside every wiki; `level` is `concept` under
 `*/wiki/concepts/`, `source` under `*/wiki/sources/`, and `other` elsewhere; `title` comes from the
-front matter, else its `concept`, else the file stem. A text file opens with mode `"r"`; a PDF
-opens with `"rb"`, reads with empty text and takes the digest of its bytes. It raises
-`ValueError("<path> lies outside the folder")` for any other path. `WikiPicker`, the gist passes,
-the lexicon harvest and the heartbeat read the folder through it; the calls run on the default
-executor.
+front matter, else its `concept`, else the file stem. A text file opens with mode `"r"` and
+gives its first `READ_GUARD` (10,000,000) characters; a PDF opens with `"rb"`, gives empty text
+and takes the digest of its first `READ_GUARD` bytes (D-274). It raises
+`ValueError("<path> lies outside the folder")` for any other path. The gist passes, the lexicon
+harvest and the heartbeat read the folder through it; the calls run on the default executor.
 
 ### 3.20 Character (`jarvis.character`, exports `Character`)
 
@@ -3415,7 +3453,6 @@ class Character:                       # character.py; composes the above
     async def export(self) -> None: ...
     async def weekly(self) -> None: ...
     async def concerns(self) -> str: ...
-    async def interest_page(self, candidates: list[str]) -> str | None: ...  # page topic in the top interest's scope tags
     async def revert(self) -> PersonalityVersion | None: ...  # newest active version back to its parent; no caller in src
 ```
 
@@ -3941,6 +3978,17 @@ class PlaceBook:                       # place_book.py
     async def follow(self) -> None: ...                         # the places of finished worker answers
     async def survey_if_empty(self, submit: Callable[[TaskRequest], Awaitable[Any]]) -> None: ...
 class PlaceTools: ...                  # place_tools.py; remember_place, find_place
+class FileSearch:                      # file_search.py; macOS Spotlight under the root
+    def __init__(self, root: Path, leave_out: list[Path], deny: list[str], top: int,
+                 list_top: int, recent_days: int, command: str = "mdfind"): ...
+    async def find(self, words: str, folder: Path | None = None,
+                   inside: list[Path] | None = None) -> FoundFiles: ...
+    async def listing(self, folder: Path, inside: list[Path] | None = None) -> FoundFiles: ...
+    async def holds(self, path: Path, inside: list[Path] | None = None) -> bool: ...
+    async def recent(self, folder: Path | None = None,
+                     inside: list[Path] | None = None) -> FoundFiles: ...
+    async def folders_named(self, names: list[str]) -> FoundFiles: ...
+class FileSearchTools: ...             # file_search_tools.py; find_files, list_folder
 ```
 
 The store holds one row per path (`path`, `what`, `vector` as float32 bytes, `last_used_ts`,
@@ -3954,6 +4002,38 @@ checks the same way, counts no use, and renders the lines as `[Context]: Place: 
 every `done` answer; a place outside the root and trusted folders, or a path missing on disk,
 is logged at INFO and dropped. `survey_if_empty` submits one read-only `research` task
 (`started_by="reflection"`, `writes=[]`) when the store holds no place (D-124).
+
+`FileSearch` finds files and folders by their text and names through the macOS Spotlight index
+(D-260): `mdfind -onlyin <folder or root> <words>` runs under `SEARCH_S` (10 s), its output is
+read line by line, and the search keeps the first `HITS_GUARD` (5,000) paths, ending the process
+there. A hit stays when its real path lies inside the root, outside the left-out and hidden
+folders and the deny patterns, and inside the given folders. `find(words, folder, inside)`
+returns the first `top` entries, the total and the status; hits whose name holds every word of
+one alternative of `words`, the alternatives split at `OR`, come first, newest first, then the
+hits matching by content alone, newest first. `listing(folder, inside)` reads at most
+`LIST_GUARD` (5,000) names of the folder before the rules and the stats run, and returns its
+entries newest first, the first `list_top` and the total, with the status `guarded` past the
+guard. `recent(folder, inside)` runs `mdfind -onlyin <folder or root> -attr kMDItemLastUsedDate`
+with `kMDItemLastUsedDate >= $time.today(-recent_days)` and returns the files and folders the
+owner opened within `recent_days` days, newest opened first, with the total and the status; a line
+without a recorded date sorts last (D-272). `folders_named(names)` returns the folders under the
+root whose name is one of `names`, under the rules, with the status. `holds(path, inside)` applies
+the rules to one path. The two counts come from `heartbeat.find_files_top` (15) and
+`heartbeat.list_folder_top` (50) (D-264, D-265), and the window from `heartbeat.recent_days` (14)
+(D-272). A search, a listing and the recent list return `FoundFiles`
+(`contracts/records/found_files.py`), whose entries are `FileEntry`s
+(`contracts/records/file_entry.py`) carrying a path, a kind, a size, a modification time and the
+time the owner opened it when Spotlight records one, and whose `status` is `complete`, `guarded`
+or `timed_out` (D-268). The
+rules, the stat calls and the sorting run on a worker thread.
+`FileSearchTools` serves the read-only `find_files` and `list_folder` tools over one
+`FileSearch`: `find_files` takes words, optional, and an optional folder, and replies with the
+total and the first entries, one line each with its kind, size and date; a call with no words
+returns the files and folders the owner opened lately, newest first. A search that ran past its
+time opens
+with the limit and the advice to narrow the words or name a folder, and a guarded search opens
+with "At least". `list_folder` takes one folder and replies with its total and its newest
+entries, and a guarded listing names the guard.
 
 ### 3.26 Intentions (`jarvis.intentions`, exports `Intentions`)
 
@@ -4411,13 +4491,9 @@ against the root, a text file with mode `"r"` and a PDF with `"rb"`. The gist wr
 receive page text from `WikiReader` inside their prompts and run with no tools. Preflight refuses
 a missing folder and every symlinked or hard-linked write location (3.17).
 
-`FolderWalk` lists the folders under the root for `WikiList` and `DocumentPicker` (3.15): breadth
-first, to `heartbeat.walk_depth` levels below the root, skipping every name that starts with "." and
-the names in `SKIPPED` (`Library`, `Applications`, `System`, `Volumes`, `node_modules`,
-`__pycache__`, `site-packages`, `venv`, `Pictures`, `Music`, `Movies`), following a symlinked folder
-once per real path, passing over a folder that fails to list, and ending at `WALK_GUARD` (50,000)
-folders with a warning. The walk lists names; the picks read the files it names. The file tools are
-bounded in four layers:
+`WikiList` finds the wiki folders through `FileSearch.folders_named` (3.15), one Spotlight query
+a day under the root, and the picks read the files that search and `find` return. The file tools
+are bounded in four layers:
 
 1. `FolderPolicyHook` (`PreToolUse`, matcher `Read|Glob|Grep|Write|Edit|NotebookEdit`) bounds every
    read to the read roots and every write to the task's write roots, and denies every target that
@@ -4462,7 +4538,7 @@ The `escalation` role runs with no tools and no folder access.
 | lessons | `ClaudeSDKClient`, one per pass | sonnet | low | none | none | `data/run/lessons` | none | the CLI's default turns, `lessons.capture_budget_usd` ($0.50) | file: rendered `lessons_capture.md` |
 | personality | `ClaudeSDKClient`, one per pass | sonnet | low (appraise, duel, probe judge), medium (character pass, portrait) | none | none | `data/run/personality` | none | the CLI's default turns per query; the `character.*_budget_usd` caps of 3.20.4 | file: rendered `personality_appraise.md`, `personality_duel.md`, `personality_character.md`, `probe_judge.md`, `personality_portrait.md` |
 | probe | `ClaudeSDKClient`, one per probe | haiku | low | none | none | `data/run/probe` | none | the CLI's default turns, `character.probe_answer_budget_usd` ($0.50) | file: the shadow or active session prompt |
-| heartbeat | `ClaudeSDKClient`, one per tick | sonnet | low | `Read`, `Glob`, `Grep` | none | root folder | `FolderPolicyHook` | `heartbeat.max_budget_usd` ($1) | file: rendered `heartbeat_wiki.md` |
+| heartbeat | `ClaudeSDKClient`, one per tick | sonnet | low | `Read`, `Glob`, `Grep` | `find_files`, `list_folder` | root folder | `FolderPolicyHook` | `heartbeat.max_budget_usd` ($1); `heartbeat.max_turns` (12) per query | file: rendered `heartbeat_wiki.md` |
 
 Common to all roles in `safe` mode (the shipped default of `claude.permissions`; the worker role
 differs in `auto`, 2.7): `setting_sources=[]`, `permission_mode="dontAsk"`, `disallowed_tools` for

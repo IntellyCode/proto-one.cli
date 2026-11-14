@@ -20,6 +20,7 @@ from jarvis.findings import FindingShelf
 from jarvis.heartbeat import Heartbeat
 from jarvis.heartbeat.quiet_hours import QuietHours
 from jarvis.heartbeat.reading_switch import ReadingSwitch
+from jarvis.heartbeat.steers import Steers
 from jarvis.heartbeat.wiki_list import WikiList
 from jarvis.intentions import Intentions
 from jarvis.lexicon import Lexicon
@@ -32,6 +33,7 @@ from jarvis.people.speaker_embedder import SpeakerEmbedder
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
 from jarvis.places import PlaceBook
+from jarvis.places.file_search import FileSearch
 from jarvis.reflection import Reflector
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -76,6 +78,7 @@ class AppParts:
     speaker_embedder: SpeakerEmbedder | None
     gateway: ClaudeGateway
     policy: WorkerPolicy
+    file_search: FileSearch
     wikis: WikiList
     reader: WikiReader
     lexicon: Lexicon
@@ -88,6 +91,7 @@ class AppParts:
     intentions: Intentions
     trigger: ReloadTrigger
     reading: ReadingSwitch
+    steers: Steers
     shutdown_trigger: ShutdownTrigger
     vision: VisionService | None
     listening: Listening | None

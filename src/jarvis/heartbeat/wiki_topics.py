@@ -8,11 +8,11 @@ import numpy as np
 from loguru import logger
 
 from jarvis.heartbeat.wiki_facts import WikiFacts
-from jarvis.heartbeat.wiki_picker import GIST_PAGES
 from jarvis.memory.embedder import Embedder
 from jarvis.wiki import front_matter
 
 CATEGORY_FILE = Path("wiki") / "categories.md"
+GIST_PAGES = ("*/wiki/concepts/*.md", "*/wiki/sources/*.md")
 BODY_CHARS = 1_200
 DEFINITION_CHARS = 600
 _DEFINITION = re.compile(

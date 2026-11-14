@@ -36,3 +36,12 @@ def test_importance_runs_from_zero_to_ten():
     assert make(importance=10).importance == 10
     with pytest.raises(ValidationError):
         make(importance=11)
+
+
+def test_on_subject_defaults_to_none():
+    assert make().on_subject is None
+
+
+def test_a_reply_with_on_subject_parses():
+    parsed = HeartbeatOutcome.model_validate({**make().model_dump(), "on_subject": False})
+    assert parsed.on_subject is False

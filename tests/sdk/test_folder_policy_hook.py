@@ -238,8 +238,29 @@ async def test_a_read_of_a_credential_stays_denied(tmp_path):
     hook = hook_for(tmp_path, ["**/.env"])
     assert await decide(hook, "Read", tmp_path, file_path=str(target)) == "deny"
     assert await reason(hook, "Read", tmp_path, file_path=str(target)) == (
-        f"{target} is a protected credential path"
+        f"{target} lies in a folder or file closed to every session"
     )
+
+
+async def test_a_read_in_the_data_folder_is_denied_and_one_in_the_repository_passes(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    target = data / "jarvis.db"
+    target.write_text("")
+    hook = FolderPolicyHook([tmp_path], [], [str(data), f"{data}/**"])
+    assert await decide(hook, "Read", tmp_path, file_path=str(target)) == "deny"
+    assert await reason(hook, "Read", tmp_path, file_path=str(target)) == (
+        f"{target} lies in a folder or file closed to every session"
+    )
+    assert await decide(hook, "Glob", tmp_path, path=str(data), pattern="*") == "deny"
+    repo = tmp_path / "repo" / "config"
+    repo.mkdir(parents=True)
+    (repo / "local.yaml").write_text("")
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "x.bin").write_text("")
+    assert await call(hook, "Read", tmp_path, file_path=str(repo / "local.yaml")) == {}
+    assert await call(hook, "Read", tmp_path, file_path=str(models / "x.bin")) == {}
 
 
 async def test_a_tilde_pattern_matches_the_home_directory(monkeypatch, tmp_path):
@@ -319,7 +340,7 @@ async def test_a_grep_aimed_at_a_credential_file_is_denied(monkeypatch, tmp_path
     hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
     assert await decide(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == "deny"
     assert await reason(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == (
-        f"{home / 'p' / '.env'} is a protected credential path"
+        f"{home / 'p' / '.env'} lies in a folder or file closed to every session"
     )
 
 

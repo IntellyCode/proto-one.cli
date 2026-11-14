@@ -24,6 +24,7 @@ from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from jarvis.heartbeat.curiosity import Curiosity
 from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
+from jarvis.heartbeat.read_start import ReadStart
 from jarvis.heartbeat.wiki_read import WikiRead
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.ids import new_id
@@ -47,8 +48,9 @@ class Heartbeat:
     stretch of missed ticks, after sleep or a pause, yields one tick. An attempt that ends before
     the model call, because admission rejects it or no page is due, leaves the cadence untouched.
     A quiet outcome doubles the interval up to `MAX_BACKOFF` times, and `ConversationEnded`
-    resets it. Each tick runs up to `parallel` reads at once, each in its own session;
-    `Curiosity` chooses them.
+    resets it. Each tick runs up to `parallel` reads at once, each in its own session, starting
+    where `Curiosity` says: empty for a read whose model chooses, or at a steer's page. A steered
+    read's outcome goes back to its steer with the page read.
 
     Each tick stores its prediction through `PersonalityStore`, then the grade when its quote
     occurs in the page text, and at most one appraisal with source `heartbeat_read` and weight
@@ -137,12 +139,12 @@ class Heartbeat:
         if not admission.admit:
             logger.debug("Heartbeat held: {}", admission.reason)
             return admission.next_check_s
-        pages = await self._curiosity.next_reads(self._config.parallel)
-        if not pages:
-            logger.debug("Heartbeat held: nothing is unread, changed, due or directed")
+        starts = await self._curiosity.next_reads(self._config.parallel)
+        if not starts:
+            logger.debug("Heartbeat held: reading paused")
             return POLL_S
         self._last_tick_ts = now
-        await asyncio.gather(*(self._run_tick(page, now) for page in pages))
+        await asyncio.gather(*(self._run_tick(start, now) for start in starts))
         return admission.next_check_s
 
     async def _schedule(self) -> None:
@@ -158,13 +160,13 @@ class Heartbeat:
                     self._open.discard(event.conversation_id)
                     self._backoff = 1
 
-    async def _run_tick(self, page: Path, now: float) -> None:
+    async def _run_tick(self, start: ReadStart, now: float) -> None:
         tick_id = new_id("H")
         record = HeartbeatRecord(
             tick_id=tick_id,
             tick_type="wiki_read",
             ts=now,
-            page=str(page),
+            page=None if start.page is None else str(start.page),
             outcome="aborted",
             summary=None,
             question=None,
@@ -172,26 +174,35 @@ class Heartbeat:
             proposal_id=None,
             cost_usd=None,
         )
-        read, cost_usd = await self._tick.run(page, tick_id)
+        read, cost_usd = await self._tick.run(start, tick_id)
         record = record.model_copy(update={"cost_usd": cost_usd})
         if read is not None:
+            page = Path(read.page.path)
+            record = record.model_copy(update={"page": str(page)})
             try:
-                record = await self._stored(read, record, page, now)
+                record = await self._stored(read, record, start, page, now)
             except Exception:
-                logger.exception("Heartbeat tick {} on {}: its read failed to store", tick_id, page)
-        logger.info("Heartbeat tick {} on {}: {}", tick_id, page, record.outcome)
+                logger.exception(
+                    "Heartbeat tick {} on {}: its read failed to store", tick_id, record.page
+                )
+        logger.info("Heartbeat tick {} on {}: {}", tick_id, record.page, record.outcome)
         await self._log.append(record)
         self._bus.publish(HeartbeatTicked(ts=time.time(), record=record))
 
     async def _stored(
-        self, read: WikiRead, record: HeartbeatRecord, page: Path, now: float
+        self,
+        read: WikiRead,
+        record: HeartbeatRecord,
+        start: ReadStart,
+        page: Path,
+        now: float,
     ) -> HeartbeatRecord:
         tick_id = record.tick_id
         outcome = read.outcome
         prediction, quoted, appraisal = self._records(
             read.page, read.prediction, outcome, tick_id, now
         )
-        await self._curiosity.remember(page)
+        await self._curiosity.remember(start, page, read.outcome)
         if outcome.outcome == "quiet":
             self._backoff = min(self._backoff * 2, MAX_BACKOFF)
         if outcome.outcome == "finding" and _challenges(read.page, outcome):

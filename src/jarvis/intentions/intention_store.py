@@ -38,6 +38,13 @@ class IntentionStore:
         """Returns the open curiosity intentions, newest first."""
         return await self._select("status = 'open' AND kind = 'curiosity' ORDER BY created_ts DESC")
 
+    async def curiosity_closed_since(self, ts: float) -> list[Intention]:
+        """Returns the curiosity intentions closed at or after `ts`, latest closed first."""
+        return await self._select(
+            "status != 'open' AND kind = 'curiosity' AND done_ts >= ? ORDER BY done_ts DESC",
+            (ts,),
+        )
+
     async def attach_task(self, intention_id: str, task_id: str, now: float) -> bool:
         """Closes the open night question as done with the task that answers it.
 

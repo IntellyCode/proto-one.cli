@@ -36,6 +36,17 @@ class HeartbeatLog:
         )
         return row["ts"]
 
+    async def last_reads(self, pages: list[str]) -> dict[str, float]:
+        """Returns the time of the latest tick on each read page of `pages`, by page."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT page, MAX(ts) AS ts FROM heartbeat_log "
+                "WHERE page IN (SELECT value FROM json_each(?)) GROUP BY page",
+                (json.dumps(pages),),
+            ).fetchall()
+        )
+        return {row["page"]: row["ts"] for row in rows}
+
     async def uningested(self) -> list[HeartbeatRecord]:
         """Returns the findings awaiting the sleep agent, oldest first."""
         return await self._select("outcome = 'finding' AND ingested = 0")

@@ -133,6 +133,20 @@ def test_options_match_the_sdk_topology(role):
     assert len(hooks.get("UserPromptSubmit", [])) == ("prompt_context" in kwargs)
 
 
+def test_max_turns_reaches_the_options():
+    options = ClientFactory(CONFIG.claude).options(
+        "heartbeat", "low", system_prompt=PROMPT, cwd=RUN, max_turns=12
+    )
+    assert options.max_turns == 12
+
+
+def test_max_turns_defaults_to_the_cli_default():
+    options = ClientFactory(CONFIG.claude).options(
+        "heartbeat", "low", system_prompt=PROMPT, cwd=RUN
+    )
+    assert options.max_turns is None
+
+
 def test_loop_guard_adds_the_repeat_breaker():
     options = ClientFactory(CONFIG.claude).options(
         "worker", "medium", system_prompt=PROMPT, cwd=RUN, loop_guard=True

@@ -6,6 +6,8 @@ from pathlib import Path, PurePosixPath
 from jarvis.contracts.records.wiki_page import WikiPage
 from jarvis.wiki import front_matter
 
+READ_GUARD = 10_000_000
+
 
 class WikiReader:
     """Read-only access to the pages under the root folder.
@@ -36,6 +38,8 @@ class WikiReader:
 
     def read(self, path: str) -> WikiPage:
         """Reads one page with its front matter, links and digest.
+
+        A file contributes its first `READ_GUARD` characters, or bytes for a PDF's digest.
 
         Args:
             path: The page path relative to the root.
@@ -85,10 +89,10 @@ class WikiReader:
         section = self._wiki_of(real)
         if real.endswith(".pdf"):
             with open(real, "rb") as file:
-                data = file.read()
+                data = file.read(READ_GUARD)
             return section, "", hashlib.sha256(data).hexdigest()
         with open(real, encoding="utf-8", errors="replace", newline="") as file:
-            text = file.read()
+            text = file.read(READ_GUARD)
         return section, text, _sha256(text)
 
     def _wiki_of(self, real: str) -> str:

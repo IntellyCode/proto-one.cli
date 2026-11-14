@@ -4,6 +4,7 @@ from typing import Any, Self
 import yaml
 from pydantic import BaseModel
 
+from jarvis.config.access_config import AccessConfig
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.budget_config import BudgetConfig
 from jarvis.config.character_config import CharacterConfig
@@ -33,6 +34,7 @@ class JarvisConfig(BaseModel):
     """The complete Jarvis configuration, one section per component."""
 
     paths: PathsConfig
+    access: AccessConfig
     claude: ClaudeConfig
     audio: AudioConfig
     listen: ListenConfig

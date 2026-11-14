@@ -74,7 +74,9 @@ class FolderPolicyHook:
             targets.append(self._search_dir(pattern, walk_root, cwd))
         for target in targets:
             if self._credential(target):
-                return self._deny_call(tool_name, target, "is a protected credential path")
+                return self._deny_call(
+                    tool_name, target, "lies in a folder or file closed to every session"
+                )
         writing = tool_name in WRITE_TOOLS
         roots = self._write_roots if writing else self._read_roots
         reason = (

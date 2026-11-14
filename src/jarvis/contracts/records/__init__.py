@@ -7,6 +7,8 @@ from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.evidence import Evidence
 from jarvis.contracts.records.expression import Expression
 from jarvis.contracts.records.face_frame import FaceFrame
+from jarvis.contracts.records.file_entry import FileEntry
+from jarvis.contracts.records.found_files import FoundFiles
 from jarvis.contracts.records.gist_draft import GistDraft
 from jarvis.contracts.records.handover_state import HandoverState
 from jarvis.contracts.records.heard import Heard
@@ -69,6 +71,8 @@ __all__ = [
     "Evidence",
     "Expression",
     "FaceFrame",
+    "FileEntry",
+    "FoundFiles",
     "GistDraft",
     "HandoverState",
     "Heard",

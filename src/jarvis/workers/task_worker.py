@@ -10,6 +10,7 @@ from jarvis.brain.recall_schema import RECALL_DEEP_DESCRIPTION, RECALL_DEEP_SCHE
 from jarvis.bus import EventBus
 from jarvis.config.workers_config import WorkersConfig
 from jarvis.contracts import IdentityBand, TaskRequest, WorkerStreamKind, WorkerTaskRecord
+from jarvis.places.file_search_tools import FileSearchTools
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -22,6 +23,7 @@ from jarvis.workers.worker_session import WorkerSession
 
 if TYPE_CHECKING:
     from jarvis.brain.task_context import TaskContext
+    from jarvis.places.file_search import FileSearch
 
 READ_TOOLS = ["Read", "Glob", "Grep"]
 WEB_TOOLS = ["WebSearch", "WebFetch"]
@@ -92,6 +94,7 @@ class TaskWorker:
             [str, str | None, str | None, dict[str, IdentityBand], str], Awaitable[str]
         ]
         | None = None,
+        search: "FileSearch | None" = None,
     ):
         self._gateway = gateway
         self._context = context
@@ -103,6 +106,7 @@ class TaskWorker:
         self._trusted = policy.trusted()
         self._workspace = workspace
         self._recall = recall
+        self._search = search
         self._builtin_tools = READ_TOOLS + WEB_TOOLS if config.allow_web else READ_TOOLS
         self._sessions: dict[str, WorkerSession] = {}
         self._contexts: dict[str, TaskContext] = {}
@@ -326,7 +330,11 @@ class TaskWorker:
         )
 
     def _tools(self, record: WorkerTaskRecord) -> list[SdkMcpTool[Any]]:
-        """Returns the task's tools: `think`, and `recall_deep` when the worker has `recall`."""
+        """Returns the task's tools.
+
+        `think`, `recall_deep` when the worker has `recall`, and `find_files` over its readable
+        folders when it has `search`.
+        """
 
         async def ask(args: dict[str, Any]) -> dict[str, Any]:
             self.feed.add(record.task_id, record.core, "question", args["question"])
@@ -351,6 +359,8 @@ class TaskWorker:
                     search
                 )
             )
+        if self._search is not None:
+            tools += FileSearchTools(self._search, [self._wiki_dir, *self._trusted]).tools
         return tools
 
 

@@ -76,6 +76,29 @@ async def test_curiosity_lists_open_curiosity_intentions_newest_first(database: 
     assert await store.curiosity() == [newer, older]
 
 
+async def test_curiosity_closed_since_returns_closed_curiosity_latest_first(database: Database):
+    store = IntentionStore(database)
+    first = intention(
+        "I-1", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_000.0
+    )
+    second = intention(
+        "I-2", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_001.0
+    )
+    standing = intention(
+        "I-3", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_002.0
+    )
+    say = intention("I-4", due_ts=1_003.0)
+    for record in (first, second, standing, say):
+        await store.add(record)
+    await store.close("I-1", "done", 100.0)
+    await store.close("I-2", "dropped", 300.0)
+    await store.close("I-4", "done", 400.0)
+    since_50 = await store.curiosity_closed_since(50.0)
+    since_200 = await store.curiosity_closed_since(200.0)
+    assert [record.intention_id for record in since_50] == ["I-2", "I-1"]
+    assert [record.intention_id for record in since_200] == ["I-2"]
+
+
 async def test_attach_task_closes_the_question_with_its_task(database: Database):
     store = IntentionStore(database)
     question = intention(

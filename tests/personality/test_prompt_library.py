@@ -122,7 +122,15 @@ def test_the_prompts_name_the_owners_direct_words():
 def test_the_prompts_name_the_night_tools_and_the_parts():
     texts = {path.stem: path.read_text() for path in PROMPTS.glob("*.md")}
     responder = texts["responder"]
-    for name in ("direct_curiosity", "pause_reading", "shut_down", "earlier"):
+    for name in (
+        "direct_curiosity",
+        "pause_reading",
+        "curiosity_state",
+        "shut_down",
+        "earlier",
+        "find_files",
+        "list_folder",
+    ):
         assert name in responder
     assert "## What reaches you" in responder
     assert "write access" in responder
@@ -130,6 +138,19 @@ def test_the_prompts_name_the_night_tools_and_the_parts():
     assert "write access" in texts["worker"]
     assert "## The parts that feed the quick self" in texts["reflect"]
     assert "[Index]" not in texts["reflect"]
+
+
+def test_the_heartbeat_prompt_asks_for_on_subject():
+    text = (PROMPTS / "heartbeat_wiki.md").read_text()
+    assert "### Interest" in text
+    assert "on_subject" in text
+
+
+def test_the_heartbeat_prompt_has_three_steps():
+    text = (PROMPTS / "heartbeat_wiki.md").read_text()
+    assert "## Step 1: choose" in text
+    for name in ("list_folder", "find_files", "offset and limit"):
+        assert name in text
 
 
 def test_the_prompts_say_remember_saves_at_once():

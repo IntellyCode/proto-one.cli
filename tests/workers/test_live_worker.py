@@ -10,6 +10,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
+from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import TaskRequest
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -37,7 +38,8 @@ async def test_one_low_task_reads_one_wiki_page(tmp_path):
         )
 
     policy = WorkerPolicy(
-        config.workers.model_copy(update={"deny_read": [], "trusted_folders": []}),
+        AccessConfig(deny_read=[]),
+        config.workers.model_copy(update={"trusted_folders": []}),
         config.paths.model_copy(
             update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
         ),

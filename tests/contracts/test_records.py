@@ -7,6 +7,8 @@ from jarvis.contracts import (
     AppraisalDraft,
     Briefing,
     Evidence,
+    FileEntry,
+    FoundFiles,
     HandoverState,
     HeartbeatRecord,
     Injection,
@@ -275,3 +277,27 @@ def test_an_appraisal_draft_holds_the_owner_agency_as_the_stored_value():
     assert owner.agency == "denis"
     author = AppraisalDraft.model_validate({**complete, "agency": "author"})
     assert author.agency == "author"
+
+
+def test_file_entry_rejects_an_unknown_kind():
+    with pytest.raises(ValidationError):
+        FileEntry(path="/a", kind="link", size=None, modified=0.0)
+
+
+def test_file_entry_opened_defaults_to_none():
+    entry = FileEntry(path="/a", kind="file", size=1, modified=0.0)
+    assert entry.opened is None
+
+
+def test_found_files_holds_its_entries_in_order():
+    first = FileEntry(path="/a", kind="file", size=1, modified=0.0)
+    second = FileEntry(path="/b", kind="folder", size=None, modified=0.0)
+    found = FoundFiles(entries=[first, second], total=2, status="complete")
+    assert found.entries == [first, second]
+    assert FoundFiles.model_validate_json(found.model_dump_json()) == found
+
+
+def test_found_files_rejects_an_unknown_status():
+    entry = FileEntry(path="/a", kind="file", size=1, modified=0.0)
+    with pytest.raises(ValidationError):
+        FoundFiles(entries=[entry], total=1, status="partial")

@@ -1,12 +1,15 @@
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
+from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 
 from jarvis.contracts import Intention
 from jarvis.heartbeat.reading_switch import ReadingSwitch
+from jarvis.heartbeat.steer import Steer
+from jarvis.heartbeat.steers import Steers
 from jarvis.ids import new_id
 from jarvis.intentions.intention_store import IntentionStore
 
@@ -16,8 +19,8 @@ DIRECT_CURIOSITY_SCHEMA = {
         "subject": {
             "type": "string",
             "description": (
-                "What to read about in your own time: a topic in a few words, or the absolute "
-                "path of a folder inside your folder."
+                "The idea to read around in your own time: a topic, a book or a theme in a "
+                "few words, or the absolute path of a folder inside your folder."
             ),
         }
     },
@@ -33,24 +36,27 @@ PAUSE_READING_SCHEMA = {
     },
     "required": ["on"],
 }
+CURIOSITY_STATE_SCHEMA = {"type": "object", "properties": {}}
 OWNER_ONLY = (
     "Pausing your own reading follows the owner's own request; this one came from another voice."
 )
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class CuriosityTools:
-    """System 1's tools over the heartbeat's own reading: `direct_curiosity` and `pause_reading`.
+    """System 1's tools over the heartbeat's own reading: `direct_curiosity`, `pause_reading`.
 
-    `direct_curiosity` stores the subject as an open intention of kind `curiosity`; the
-    heartbeat reads by the newest one until `drop_intention` closes it. A subject that starts
-    with "/" names a folder, which must exist inside the root. `pause_reading` sets the
-    `ReadingSwitch` when the asking turn is the owner's own.
+    `curiosity_state` returns the standing and recently closed steers. `direct_curiosity` stores
+    the subject as an open intention of kind `curiosity`, a steer that `Steers` gives a life; a
+    subject that starts with "/" names a folder, which must exist inside the root. `pause_reading`
+    sets the `ReadingSwitch` when the asking turn is the owner's own.
     """
 
     def __init__(
         self,
         store: IntentionStore,
         switch: ReadingSwitch,
+        steers: Steers,
         root: Path,
         owner: Callable[[], Awaitable[bool]],
         conversation: Callable[[], tuple[str | None, str | None]],
@@ -58,6 +64,7 @@ class CuriosityTools:
     ):
         self._store = store
         self._switch = switch
+        self._steers = steers
         self._root = root
         self._owner = owner
         self._conversation = conversation
@@ -65,9 +72,11 @@ class CuriosityTools:
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "direct_curiosity",
-                "Turns your own reading in quiet moments to a topic or a folder, until it is "
-                "dropped with drop_intention. After the call, say in a few words what you will "
-                "read about.",
+                "Turns part of your own reading in quiet moments toward an idea: you start with "
+                "the material nearest it, read around it through what that material leads to, and "
+                "keep the rest of your reading free. The idea fades over the days and closes once "
+                "its material runs dry; drop_intention closes it at once. After the call, say in "
+                "a few words what you will read around.",
                 DIRECT_CURIOSITY_SCHEMA,
             )(self._direct),
             tool(
@@ -76,13 +85,21 @@ class CuriosityTools:
                 "again when the owner asks; a restart of Jarvis starts it again too.",
                 PAUSE_READING_SCHEMA,
             )(self._pause),
+            tool(
+                "curiosity_state",
+                "Tells how your own reading is steered: each idea that stands, how strong it "
+                "still is and what you read for it, and the ideas that closed in the last two "
+                "weeks with the reason. Call it when someone asks what you are reading about.",
+                CURIOSITY_STATE_SCHEMA,
+                READ_ONLY,
+            )(self._state),
         ]
 
     async def _direct(self, args: dict[str, Any]) -> dict[str, Any]:
         subject = args["subject"]
         if subject.startswith("/"):
             folder = Path(subject)
-            if not (folder.is_dir() and folder.resolve().is_relative_to(self._root.resolve())):
+            if not await asyncio.to_thread(self._inside_root, folder):
                 return _text(
                     f"{subject} is no folder inside {self._root}; name a folder inside it, or "
                     "a topic."
@@ -99,10 +116,44 @@ class CuriosityTools:
             turn_id=self._conversation()[1],
         )
         await self._store.add(intention)
+        standing = await self._steers.standing()
         return _text(
-            f"Held as {intention.intention_id}: your own reading turns to {subject} until it is "
-            "dropped."
+            f"Held as {intention.intention_id}: part of your reading now leans toward {subject} "
+            "and the material around it. The ideas your reading leans toward: "
+            f"{'; '.join(steer.subject for steer in standing)}."
         )
+
+    async def _state(self, args: dict[str, Any]) -> dict[str, Any]:
+        now = self._clock()
+        standing = await self._steers.standing()
+        closed = await self._steers.recent()
+        if not standing and not closed:
+            return _text(
+                "Your reading ranges freely over the wikis and the recent documents in your "
+                "folder, with every read undirected."
+            )
+        lines: list[str] = []
+        if standing:
+            lines.append("Standing:")
+            for steer in standing:
+                age = (now - steer.created_ts) / 86_400
+                line = (
+                    f"{steer.intention_id} | {steer.subject} | {age:.1f} days old, strength "
+                    f"{steer.weight:.2f} | {steer.total_reads} reads, "
+                    f"{steer.on_idea_reads} on the idea"
+                )
+                if steer.reads:
+                    line += f" | latest: {steer.reads[-1].page}"
+                lines.append(line)
+        if closed:
+            lines.append("Closed in the last two weeks:")
+            for steer in closed:
+                ago = (now - steer.closed_ts) / 86_400
+                lines.append(
+                    f"{steer.intention_id} | {steer.subject} | closed {ago:.1f} days ago: "
+                    f"{_closed_reason(steer)}"
+                )
+        return _text("\n".join(lines))
 
     async def _pause(self, args: dict[str, Any]) -> dict[str, Any]:
         if not await self._owner():
@@ -117,6 +168,17 @@ class CuriosityTools:
             if paused
             else "Your own reading runs again."
         )
+
+    def _inside_root(self, folder: Path) -> bool:
+        return folder.is_dir() and folder.resolve().is_relative_to(self._root.resolve())
+
+
+def _closed_reason(steer: Steer) -> str:
+    if steer.closed == "faded":
+        return "it faded with time"
+    if steer.closed == "dry":
+        return f"its material ran dry after {steer.total_reads} reads"
+    return "it was dropped"
 
 
 def _text(text: str) -> dict[str, Any]:

@@ -6,6 +6,13 @@ paths:
   wiki_dir: /Users/alex/Documents/ResearchWikis
   folder_description: two research wikis on economic ambiguity and political risk
 
+access:
+  # The folders and files Jarvis never reads on this Mac, by path pattern; every session's file
+  # tools and the file search leave them closed. Add a folder here to keep it private.
+  deny_read: ["~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/Library/Keychains/**", "**/.env",
+              "**/.env.*", "~/.netrc", "~/.config/gh/**", "~/.docker/config.json", "~/.zshrc",
+              "~/.bashrc", "~/.bash_profile", "~/.zprofile"]
+
 claude:
   config_dir: null
   permissions: safe
@@ -192,10 +199,6 @@ workers:
   max_budget_usd: {low: 5.0, medium: 10.0, high: 20.0}
   allow_web: true
   escalation_budget_usd: 2.0
-  # Credential paths closed to every session.
-  deny_read: ["~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/Library/Keychains/**", "**/.env",
-              "**/.env.*", "~/.netrc", "~/.config/gh/**", "~/.docker/config.json", "~/.zshrc",
-              "~/.bashrc", "~/.bash_profile", "~/.zprofile"]
   # Folders whose project settings and CLAUDE.md files load; the repository is always trusted.
   trusted_folders: []
   # Seconds a worker session stays open after its last activity.
@@ -332,7 +335,6 @@ character:
     window_predictions: 10
     min_predictions: 20
     max_active: 3
-    pick_share_by_lp: 0.7
   rate_limits:
     max_revisions_per_week: 2
     max_new_traits_per_week: 1
@@ -406,16 +408,24 @@ heartbeat:
   proactive_cooldown_min: 90
   importance_to_speak: 7
   max_budget_usd: 1.00
-  reread_after_h: 72
   presence_window_min: 60
   # Reads that run at once in one tick, each in its own Sonnet session.
   parallel: 1
-  # Folder levels below the root that the walk for wikis and documents visits.
-  walk_depth: 6
-  # A document changed within this many days counts as recent.
-  document_days: 14
-  # Share of undirected reads offered to documents first; the rest go to wiki pages first.
-  document_share: 0.5
+  # Days back that a file or folder the owner opened counts as recent, for reading and find_files.
+  recent_days: 14
+  # Most turns of one query of a read session; a runaway guard beside max_budget_usd.
+  max_turns: 12
+  # Share of reads that follows the owner's curiosity steers while one stands at full strength.
+  steer_share: 0.7
+  # Days in which a steer's strength halves; a steer closes once its strength is below an eighth.
+  steer_half_life_days: 3.0
+  # Judged reads in a row off a steer's idea after which its material counts as run dry; at most 20.
+  steer_dry_reads: 3
+  # Files and folders a file search returns first: names holding the words, newest first, then
+  # content matches, newest first. Used by find_files and by steering.
+  find_files_top: 15
+  # Entries a folder listing returns, newest first.
+  list_folder_top: 50
 
 budget:
   daily_usd:

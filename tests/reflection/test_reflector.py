@@ -2,6 +2,7 @@ import asyncio
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
+from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import ExchangeRecorded, HandoverState, Thought, TurnRecord, TurnRecorded
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.reflection.reflector import Reflector
@@ -53,12 +54,12 @@ def make(config: JarvisConfig, tmp_path) -> tuple[Reflector, FakeClaudeGateway, 
     run = tmp_path / "run"
     prompts = PromptLibrary(config.paths.config_dir / "prompts", run, owner())
     paths = config.paths.model_copy(update={"data_dir": tmp_path})
-    workers = config.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
+    workers = config.workers.model_copy(update={"trusted_folders": []})
     gateway = FakeClaudeGateway()
     bus = EventBus(asyncio.get_running_loop())
     reflector = Reflector(
         config.model_copy(update={"paths": paths}),
-        WorkerPolicy(workers, paths, tmp_path),
+        WorkerPolicy(AccessConfig(deny_read=[]), workers, paths, tmp_path),
         gateway,
         bus,
         FakeThoughtStore(),

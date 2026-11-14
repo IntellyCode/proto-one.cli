@@ -51,6 +51,23 @@ EXPECTED = {
         ),
         "folder_description": "two research wikis on economic ambiguity and political risk",
     },
+    "access": {
+        "deny_read": [
+            "~/.ssh/**",
+            "~/.aws/**",
+            "~/.gnupg/**",
+            "~/Library/Keychains/**",
+            "**/.env",
+            "**/.env.*",
+            "~/.netrc",
+            "~/.config/gh/**",
+            "~/.docker/config.json",
+            "~/.zshrc",
+            "~/.bashrc",
+            "~/.bash_profile",
+            "~/.zprofile",
+        ],
+    },
     "claude": {
         "config_dir": None,
         "permissions": "safe",
@@ -238,21 +255,6 @@ EXPECTED = {
         "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 20.0},
         "allow_web": True,
         "escalation_budget_usd": 2.0,
-        "deny_read": [
-            "~/.ssh/**",
-            "~/.aws/**",
-            "~/.gnupg/**",
-            "~/Library/Keychains/**",
-            "**/.env",
-            "**/.env.*",
-            "~/.netrc",
-            "~/.config/gh/**",
-            "~/.docker/config.json",
-            "~/.zshrc",
-            "~/.bashrc",
-            "~/.bash_profile",
-            "~/.zprofile",
-        ],
         "trusted_folders": [],
         "idle_close_s": 300.0,
         "quiet_s": 300.0,
@@ -417,7 +419,6 @@ EXPECTED = {
             "window_predictions": 10,
             "min_predictions": 20,
             "max_active": 3,
-            "pick_share_by_lp": 0.7,
         },
         "rate_limits": {
             "max_revisions_per_week": 2,
@@ -503,12 +504,15 @@ EXPECTED = {
         "proactive_cooldown_min": 90,
         "importance_to_speak": 7,
         "max_budget_usd": 1.00,
-        "reread_after_h": 72,
         "presence_window_min": 60,
         "parallel": 1,
-        "walk_depth": 6,
-        "document_days": 14,
-        "document_share": 0.5,
+        "recent_days": 14,
+        "max_turns": 12,
+        "steer_share": 0.7,
+        "steer_half_life_days": 3.0,
+        "steer_dry_reads": 3,
+        "find_files_top": 15,
+        "list_folder_top": 50,
     },
     "budget": {
         "daily_usd": {
@@ -550,6 +554,10 @@ EXPECTED = {
 
 def test_load_returns_defaults():
     assert JarvisConfig.load(DEFAULTS).model_dump() == EXPECTED
+
+
+def test_access_holds_the_deny_list():
+    assert JarvisConfig.load(DEFAULTS).access.deny_read[0] == "~/.ssh/**"
 
 
 def test_integer_and_fractional_character_values_keep_their_type():
@@ -693,9 +701,36 @@ def test_the_tts_engine_takes_pocket_or_qwen():
         TtsConfig.model_validate({**EXPECTED["tts"], "engine": "espeak"})
 
 
-def test_a_document_share_outside_zero_to_one_is_refused():
+def test_a_steer_share_outside_zero_to_one_is_refused():
     with pytest.raises(ValidationError):
-        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "document_share": 1.5})
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "steer_share": 1.5})
+
+
+def test_a_steer_half_life_of_zero_is_refused():
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "steer_half_life_days": 0.0})
+
+
+def test_zero_dry_reads_are_refused():
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "steer_dry_reads": 0})
+
+
+def test_more_than_twenty_dry_reads_are_refused():
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "steer_dry_reads": 21})
+
+
+def test_a_file_search_count_of_zero_is_refused():
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "find_files_top": 0})
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "list_folder_top": 0})
+
+
+def test_zero_max_turns_are_refused():
+    with pytest.raises(ValidationError):
+        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "max_turns": 0})
 
 
 def test_the_bridge_leaves_no_import_config_key_or_role():

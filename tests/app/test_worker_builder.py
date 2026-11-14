@@ -28,7 +28,8 @@ async def test_the_pool_runs_the_worker_it_built(config: JarvisConfig, tmp_path:
     parts.gateway = FakeClaudeGateway()
     parts.gateway.script("worker", answer_reply())
     parts.bus = EventBus(asyncio.get_running_loop())
-    parts.policy = WorkerPolicy(config.workers, config.paths, tmp_path)
+    parts.policy = WorkerPolicy(config.access, config.workers, config.paths, tmp_path)
+    parts.file_search = None
     parts.prompts = SimpleNamespace(file=lambda name: tmp_path / f"{name}.md")
     parts.memory = MemoryStore(config, parts.bus, FakeEmbedder())
     parts.cores = CoreNames()

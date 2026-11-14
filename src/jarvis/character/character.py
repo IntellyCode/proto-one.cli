@@ -243,29 +243,6 @@ class Character:
         """Returns the rendered concern list."""
         return await self._concerns.render()
 
-    async def interest_page(self, candidates: list[str]) -> str | None:
-        """Returns the first candidate page on the interest topic of most learning progress.
-
-        A page is on a topic when its wiki category, declared or nearest by embedding, is a scope
-        tag of an active interest trait at the highest `lp_score`; every interest trait at that
-        score contributes its tags. Returns None with no active interest or no page on the topic.
-        """
-        interests = [
-            trait
-            for trait in await self._store.personality.traits(["active"])
-            if trait.family == "interest" and trait.lp_score is not None
-        ]
-        if not interests:
-            return None
-        top = max(trait.lp_score for trait in interests)
-        tags = {
-            tag for trait in interests if trait.lp_score == top for tag in trait.scope_tags
-        }
-        for page in candidates:
-            if await self._topics.topic_for(page) in tags:
-                return page
-        return None
-
     async def _baseline(self, version: PersonalityVersion) -> None:
         scores = await self._probes.score(version)
         if scores is None:

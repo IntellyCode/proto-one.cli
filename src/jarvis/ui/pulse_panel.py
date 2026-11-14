@@ -1,6 +1,5 @@
 import time
 
-from rich.box import Box
 from rich.console import Group
 from rich.table import Table
 from rich.text import Text
@@ -8,13 +7,13 @@ from textual.widgets import Static
 
 from jarvis.contracts import MaintenanceFinished
 from jarvis.ui.brain_state import BrainState
-from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, WARM
+from jarvis.ui.palette import BG, WARM
 from jarvis.ui.plate_view import PlateView
 from jarvis.ui.pulse_card import PulseCard
+from jarvis.ui.pulse_card_view import PulseCardView
 from jarvis.ui.status_line import phase
 
 COLUMNS = 3
-BAR = Box("    \n  ▎ \n    \n    \n    \n    \n    \n    \n")
 TITLES = {
     "responder": "Mind",
     "reflect": "Reflection",
@@ -94,15 +93,21 @@ class PulsePanel(Static):
         if self._drawn == (self._cards, self._folded):
             return
         self._drawn = (list(self._cards), self._folded)
-        grid = Table.grid(expand=True, padding=(0, 3, 0, 0))
-        for _ in range(COLUMNS):
-            grid.add_column(ratio=1)
-        for start in range(0, len(self._cards), COLUMNS):
-            row = [_draw(card, self._folded) for card in self._cards[start:start + COLUMNS]]
-            grid.add_row(*row, *[""] * (COLUMNS - len(row)))
-            if not self._folded:
-                grid.add_row()
+        grid = pulse_grid(self._cards, self._folded)
         self.update(Group(Text("Pulse", style=f"bold {WARM}"), grid))
+
+
+def pulse_grid(cards: list[PulseCard], folded: bool) -> Table:
+    """Returns the cards laid out `COLUMNS` to a row, each as wide as its column."""
+    grid = Table.grid(expand=True, padding=(0, 3, 0, 0))
+    for _ in range(COLUMNS):
+        grid.add_column(ratio=1)
+    for start in range(0, len(cards), COLUMNS):
+        row = [PulseCardView(card, folded) for card in cards[start:start + COLUMNS]]
+        grid.add_row(*row, *[""] * (COLUMNS - len(row)))
+        if not folded:
+            grid.add_row()
+    return grid
 
 
 def pulse_cards(state: BrainState) -> list[PulseCard]:
@@ -182,25 +187,3 @@ def _ran(ts: float | None) -> str:
 
 def _flat(text: str) -> str:
     return " ".join(text.split())
-
-
-def _draw(card: PulseCard, folded: bool) -> Table:
-    title = Text(no_wrap=True, overflow="ellipsis")
-    title.append(card.title, style=f"bold {WARM}")
-    if card.model and not folded:
-        title.append("  " + card.model, style=INK_DIM)
-    head = Table.grid(expand=True)
-    head.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
-    head.add_column(justify="right", no_wrap=True)
-    head.add_row(title, Text(card.last, style=INK_DIM))
-    parts = [head]
-    if not folded:
-        parts.append(Text(card.now, style=INK))
-        if card.why:
-            parts.append(Text(card.why, style=INK_DIM))
-    bar = Table(box=BAR, show_edge=False, show_header=False, pad_edge=False,
-                padding=(0, 0, 0, 1), expand=True, border_style=BRASS if card.active else INK_FAINT)
-    bar.add_column(width=0)
-    bar.add_column(ratio=1)
-    bar.add_row("", Group(*parts))
-    return bar

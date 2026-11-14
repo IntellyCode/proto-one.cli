@@ -170,3 +170,20 @@ def test_a_pdf_reads_with_empty_text_and_the_digest_of_its_bytes(wiki: Path, mod
     assert page.text == ""
     assert page.sha256 == hashlib.sha256(PDF).hexdigest()
     assert modes == ["rb"]
+
+
+def test_a_file_past_the_guard_reads_its_head(wiki: Path, monkeypatch):
+    monkeypatch.setattr(wiki_reader, "READ_GUARD", 10)
+    path = "AmbiguityWiki/wiki/sources/head.md"
+    text = "abcdefghij" * 3
+    (wiki / path).write_text(text)
+    page = WikiReader(wiki, lambda: ["AmbiguityWiki"]).read(path)
+    assert page.text == text[:10]
+    assert page.sha256 == hashlib.sha256(text[:10].encode()).hexdigest()
+
+
+def test_a_binary_file_reads_without_raising(reader, wiki):
+    path = "PrivateWiki/data.bin"
+    (wiki / path).write_bytes(bytes(range(256)))
+    page = reader.read(path)
+    assert len(page.text) <= 256

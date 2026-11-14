@@ -22,10 +22,12 @@ from jarvis.findings.finding_store import FindingStore
 from jarvis.heartbeat.curiosity_tools import CuriosityTools
 from jarvis.heartbeat.quiet_hours import QuietHours
 from jarvis.heartbeat.reading_switch import ReadingSwitch
+from jarvis.heartbeat.steers import Steers
 from jarvis.intentions import Intentions
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.night import Night
 from jarvis.places import PlaceBook
+from jarvis.places.file_search_tools import FileSearchTools
 from jarvis.places.place_store import PlaceStore
 from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
@@ -35,12 +37,12 @@ from jarvis.vision import VisionService
 class MindBuilder:
     """Builds the mind of a run: the brain, the reflection, the character and their tools.
 
-    It sets the place book, the intentions, the reload trigger, the reading switch, the shutdown
-    trigger, the camera when vision runs, the voice-mode `Listening` gate, the finding shelf,
-    the `Reflector`, the quiet hours, the night, the brain with every tool of the mind, the
-    restore of the brain and the reflection from the saved state, and the `Character`. It reads
-    the parts of `CoreBuilder` and `WorkerBuilder`; its wiring lambdas read the brain, the turn
-    controller, the terminal UI and the speech parts at call time.
+    It sets the place book, the intentions, the reload trigger, the reading switch, the steers,
+    the shutdown trigger, the camera when vision runs, the voice-mode `Listening` gate, the
+    finding shelf, the `Reflector`, the quiet hours, the night, the brain with every tool of the
+    mind, the restore of the brain and the reflection from the saved state, and the `Character`.
+    It reads the parts of `CoreBuilder` and `WorkerBuilder`; its wiring lambdas read the brain,
+    the turn controller, the terminal UI and the speech parts at call time.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -78,6 +80,12 @@ class MindBuilder:
             lambda: parts.ui.wait_reload(), lambda: parts.ui.clear_reload()
         )
         parts.reading = ReadingSwitch(parts.bus)
+        parts.steers = Steers(
+            IntentionStore(memory.database),
+            memory.kv,
+            config.heartbeat.steer_half_life_days,
+            config.heartbeat.steer_dry_reads,
+        )
         parts.shutdown_trigger = ShutdownTrigger()
         owner_turn = OwnerTurn(memory.turns, parts.runs)
 
@@ -88,6 +96,7 @@ class MindBuilder:
         curiosity_tools = CuriosityTools(
             IntentionStore(memory.database),
             parts.reading,
+            parts.steers,
             paths.wiki_dir,
             owner,
             conversation=lambda: parts.brain.responder.origin,
@@ -145,7 +154,7 @@ class MindBuilder:
             speakers=parts.runs,
             owner=parts.owner,
             last_step=parts.worker.last_step,
-            extra=parts.places.tools(),
+            extra=[*parts.places.tools(), *FileSearchTools(parts.file_search).tools],
             lines=[parts.intentions.lines],
             wait=parts.shelf.keep,
         )
@@ -205,6 +214,7 @@ class MindBuilder:
             thoughts=parts.reflector.thoughts,
             extra=[
                 *parts.places.tools(),
+                *FileSearchTools(parts.file_search).tools,
                 *parts.intentions.tools(),
                 *self_tools.tools,
                 *curiosity_tools.tools,

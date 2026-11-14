@@ -1,13 +1,15 @@
 import asyncio
 import json
+import os
 import time
 from collections.abc import Awaitable, Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from loguru import logger
 
-from jarvis.heartbeat.folder_walk import FolderWalk
+from jarvis.contracts import FileEntry
 from jarvis.memory.kv_store import KvStore
+from jarvis.places.file_search import FileSearch
 
 KEY = "heartbeat.wikis"
 REFRESH_S = 86_400.0
@@ -17,28 +19,28 @@ PLACE_LINE = "a wiki of concept and source pages"
 
 
 class WikiList:
-    """The wiki folders under the root, found by a bounded walk and kept in the kv store.
+    """The wiki folders under the root, found through Spotlight and kept in the kv store.
 
-    A wiki is a folder whose `wiki` subfolder holds `concepts` or `sources`, at any depth the walk
-    reaches; a wiki inside another wiki belongs to the outer one. `current()` returns the wiki
-    folders relative to the root in POSIX form, sorted. `find()` walks the root and returns that
-    list. `run()` loads the stored list, then every `CHECK_S` seconds walks the root again on a
-    worker thread once the stored list is older than `REFRESH_S`, stores the list with its time
-    under `KEY`, logs how many wikis it found and remembers each new wiki as a place through
-    `remember`.
+    A wiki is a folder whose `wiki` subfolder holds `concepts` or `sources`; a wiki inside another
+    wiki belongs to the outer one. `current()` returns the wiki folders relative to the root in
+    POSIX form, sorted. `find()` asks `FileSearch.folders_named` for the `concepts` and `sources`
+    folders and returns the wiki folders above them. `run()` loads the stored list, then every
+    `CHECK_S` seconds searches again on a worker thread once the stored list is older than
+    `REFRESH_S`, stores the list with its time under `KEY`, logs how many wikis it found and
+    remembers each new wiki as a place through `remember`.
     """
 
     def __init__(
         self,
         root: Path,
-        walk: FolderWalk,
+        search: FileSearch,
         kv: KvStore,
         remember: Callable[[str, str], Awaitable[str]],
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         self._root = root
-        self._walk = walk
+        self._search = search
         self._kv = kv
         self._remember = remember
         self._clock = clock
@@ -51,14 +53,25 @@ class WikiList:
         """Returns the wiki folders relative to the root in POSIX form, sorted."""
         return list(self._wikis)
 
-    def find(self) -> list[str]:
-        """Walks the root and returns the wiki folders relative to it in POSIX form, sorted."""
-        found = [
-            relative
-            for relative, dirs, _ in self._walk.folders(self._root)
-            if "wiki" in dirs
-            and any((self._root / relative / "wiki" / name).is_dir() for name in LAYOUT)
-        ]
+    async def find(self) -> list[str]:
+        """Returns the wiki folders above the `concepts` and `sources` folders.
+
+        `FileSearch.folders_named` finds the marker folders under the root.
+        """
+        found = await self._search.folders_named(list(LAYOUT))
+        return await asyncio.to_thread(self._wikis_of, found.entries)
+
+    def _wikis_of(self, entries: list[FileEntry]) -> list[str]:
+        real_root = os.path.realpath(self._root)
+        found: list[str] = []
+        for entry in entries:
+            marker = Path(entry.path)
+            if marker.parent.name != "wiki":
+                continue
+            relative = os.path.relpath(os.path.realpath(marker.parent.parent), real_root)
+            wiki = "" if relative == "." else PurePosixPath(relative).as_posix()
+            if wiki not in found:
+                found.append(wiki)
         return sorted(
             wiki
             for wiki in found
@@ -69,7 +82,7 @@ class WikiList:
         )
 
     async def refresh_if_due(self) -> None:
-        """Walks for the wikis when the stored list is due and remembers each new one."""
+        """Searches for the wikis when the stored list is due and remembers each new one."""
         if not self._stored:
             stored = await self._kv.get(KEY)
             if stored is not None:
@@ -80,7 +93,7 @@ class WikiList:
         if self._stored and self._clock() - self._ts < REFRESH_S:
             return
         previous = self._wikis
-        wikis = await asyncio.to_thread(self.find)
+        wikis = await self.find()
         self._wikis = wikis
         self._ts = self._clock()
         self._stored = True

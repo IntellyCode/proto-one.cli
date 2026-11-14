@@ -5,91 +5,82 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from jarvis.heartbeat.wiki_picker import WikiPicker
-from jarvis.intentions.intention_store import IntentionStore
+from jarvis.heartbeat.read_start import ReadStart
+from jarvis.heartbeat.steer import Steer
 
 if TYPE_CHECKING:
-    from jarvis.heartbeat.document_picker import DocumentPicker
+    from jarvis.heartbeat.heartbeat_outcome import HeartbeatOutcome
+    from jarvis.heartbeat.steer_picker import SteerPicker
+    from jarvis.heartbeat.steers import Steers
 
 
 class Curiosity:
-    """Chooses what the heartbeat reads in one tick.
+    """Starts the reads of one tick.
 
-    `next_reads(count)` returns up to `count` distinct pages relative to the root, and none
-    while `paused()` holds. While an open curiosity intention stands, the newest one's subject
-    directs each read through the document picker; a read it leaves without a document falls
-    back to the undirected order. Undirected, a seeded draw below `share` offers the read to
-    the document picker first and the wiki picker second, and a draw at or above it the other
-    way round. `remember(page)` stores the digest of a page the wiki picker chose.
+    `next_reads(count)` returns `count` read starts, and none while `paused()` holds. Each read
+    draws against `steer_share` times the summed weight of the standing steers, at most 1:
+    below it, the read goes to one standing steer, chosen in proportion to its weight, and
+    starts at the page `SteerPicker` offers; every other read starts empty, and its model
+    chooses what to read. `remember(start, page, outcome)` records a steered read, with the
+    page that was read, on its steer.
     """
 
     def __init__(
         self,
-        wikis: WikiPicker,
-        documents: "DocumentPicker",
-        intentions: IntentionStore,
+        steers: "Steers",
+        steering: "SteerPicker",
         paused: Callable[[], bool],
-        share: float,
+        steer_share: float,
         seed: int,
     ) -> None:
-        self._wikis = wikis
-        self._documents = documents
-        self._intentions = intentions
+        self._steers = steers
+        self._steering = steering
         self._paused = paused
-        self._share = share
+        self._steer_share = steer_share
         self._random = random.Random(seed)
-        self._from_wiki: set[Path] = set()
 
-    async def next_reads(self, count: int) -> list[Path]:
-        """Returns up to `count` distinct pages relative to the root.
+    async def next_reads(self, count: int) -> list[ReadStart]:
+        """Returns `count` read starts, empty while reading is paused.
 
         Args:
             count: How many reads the tick runs at once.
 
         Returns:
-            The pages in the order they were chosen, empty while reading is paused.
+            The read starts in the order they were chosen, empty while reading is paused.
         """
         if self._paused():
             logger.debug("Heartbeat held: reading paused")
             return []
-        open_subjects = await self._intentions.curiosity()
-        subject = open_subjects[0].text if open_subjects else None
-        reads: list[Path] = []
+        standing = await self._steers.standing()
+        strength = min(1.0, sum(steer.weight for steer in standing))
+        starts: list[ReadStart] = []
         taken: set[str] = set()
         for _ in range(count):
-            page = await self._pick(subject, taken)
-            if page is None:
-                break
-            taken.add(page.as_posix())
-            reads.append(page)
-        return reads
+            start = await self._start(standing, strength, taken)
+            if start.page is not None:
+                taken.add(start.page.as_posix())
+            starts.append(start)
+        return starts
 
-    async def remember(self, page: Path) -> None:
-        """Stores the digest of a page the wiki picker chose."""
-        if page in self._from_wiki:
-            self._from_wiki.discard(page)
-            await self._wikis.remember(page)
+    async def remember(self, start: ReadStart, page: Path, outcome: "HeartbeatOutcome") -> None:
+        """Records a steered read, with the page that was read, on its steer."""
+        if start.steer is not None:
+            await self._steers.record(start.steer.intention_id, page, outcome)
 
-    async def _pick(self, subject: str | None, taken: set[str]) -> Path | None:
-        if subject is not None:
-            page = await self._documents.next_document(subject, taken)
+    async def _start(
+        self, standing: list[Steer], strength: float, taken: set[str]
+    ) -> ReadStart:
+        if standing and self._random.random() < self._steer_share * strength:
+            steer = self._random.choices(standing, weights=[s.weight for s in standing])[0]
+            page = await self._steering.next_page(steer, taken)
             if page is not None:
-                logger.info("Heartbeat reads {} (directed by {})", page, subject)
-                return page
-        page = await self._undirected(taken)
-        if page is not None:
-            logger.info("Heartbeat reads {}", page)
-        return page
-
-    async def _undirected(self, taken: set[str]) -> Path | None:
-        if self._random.random() < self._share:
-            page = await self._documents.next_document(None, taken)
-            return page if page is not None else await self._wiki(taken)
-        page = await self._wiki(taken)
-        return page if page is not None else await self._documents.next_document(None, taken)
-
-    async def _wiki(self, taken: set[str]) -> Path | None:
-        page = await self._wikis.next_page(frozenset(taken))
-        if page is not None:
-            self._from_wiki.add(page)
-        return page
+                logger.info(
+                    "Heartbeat starts at {} (steered by {}: {})",
+                    page,
+                    steer.intention_id,
+                    steer.subject,
+                )
+                return ReadStart(page=page, steer=steer)
+            logger.debug("Steer {} offers no page", steer.intention_id)
+        logger.info("Heartbeat reads where its own curiosity leads")
+        return ReadStart(page=None, steer=None)

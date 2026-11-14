@@ -1,6 +1,7 @@
 import pytest
 
 from jarvis.config import JarvisConfig
+from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import HandoverState
 from jarvis.reflection.reflection_session import ReflectionSession
 from jarvis.sdk.run_result import RunResult
@@ -59,11 +60,12 @@ def prompt(tmp_path) -> StubPrompt:
 
 @pytest.fixture
 def policy(base_config: JarvisConfig, tmp_path) -> WorkerPolicy:
-    workers = base_config.workers.model_copy(update={"deny_read": [], "trusted_folders": []})
+    access = AccessConfig(deny_read=[])
+    workers = base_config.workers.model_copy(update={"trusted_folders": []})
     paths = base_config.paths.model_copy(
         update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
     )
-    return WorkerPolicy(workers, paths, tmp_path)
+    return WorkerPolicy(access, workers, paths, tmp_path)
 
 
 @pytest.fixture

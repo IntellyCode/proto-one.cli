@@ -1,5 +1,6 @@
 import asyncio
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +8,8 @@ from pydantic import ValidationError
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import WorkerStream
+from jarvis.config.access_config import AccessConfig
+from jarvis.contracts import FoundFiles, WorkerStream
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.workers.task_worker import REPAIR_PROMPT, THINK_DESCRIPTION, TaskWorker
@@ -45,6 +47,20 @@ class ResumeFails(FakeClaudeGateway):
             )
             raise RuntimeError("No conversation found with session ID: s-1")
         return await super().open(role, effort, job_id, **option_kwargs)
+
+
+class Search:
+    """Returns an empty result and records the folders each find call keeps its hits in."""
+
+    def __init__(self) -> None:
+        self.inside: list[Path] | None = None
+
+    async def find(
+        self, words: str, folder: Path | None = None, inside: list[Path] | None = None
+    ) -> FoundFiles:
+        """Records the folders and returns an empty result."""
+        self.inside = inside
+        return FoundFiles(entries=[], total=0, status="complete")
 
 
 @pytest.mark.parametrize("effort", ["low", "medium", "high"])
@@ -228,11 +244,12 @@ async def test_close_idle_closes_only_sessions_past_the_idle_time_and_not_busy(
 
 
 def policy_for(config: JarvisConfig, tmp_path, repo, deny=()) -> WorkerPolicy:
-    workers = config.workers.model_copy(update={"deny_read": list(deny), "trusted_folders": []})
+    access = AccessConfig(deny_read=list(deny))
+    workers = config.workers.model_copy(update={"trusted_folders": []})
     paths = config.paths.model_copy(
         update={"data_dir": repo / "data", "config_dir": repo / "config"}
     )
-    return WorkerPolicy(workers, paths, tmp_path)
+    return WorkerPolicy(access, workers, paths, tmp_path)
 
 
 async def test_a_task_writing_in_jarvis_carries_the_filtered_deny(
@@ -412,6 +429,24 @@ async def test_a_worker_without_recall_serves_think_alone(
     worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
     await worker.run(running())
     assert [definition.name for definition in worker._tools(running())] == ["think"]
+
+
+async def test_a_worker_with_search_carries_find_files_over_its_readable_folders(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    search = Search()
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, search=search
+    )
+    await worker.run(running())
+    assert gateway.opens[0]["mcp_tools"] == ["think", "find_files", "list_folder"]
+    [find_files] = [
+        definition for definition in worker._tools(running()) if definition.name == "find_files"
+    ]
+    await find_files.handler({"words": "x"})
+    assert search.inside == [tmp_path, *policy.trusted()]
 
 
 async def test_a_session_that_fails_to_reopen_continues_in_a_fresh_one(

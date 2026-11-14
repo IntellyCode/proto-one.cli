@@ -8,6 +8,7 @@ import pytest
 from jarvis.brain import Brain
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
+from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import AnswerUnit
 from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
@@ -37,7 +38,8 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(
-        config.workers.model_copy(update={"deny_read": [], "trusted_folders": []}),
+        AccessConfig(deny_read=[]),
+        config.workers.model_copy(update={"trusted_folders": []}),
         config.paths.model_copy(
             update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
         ),
