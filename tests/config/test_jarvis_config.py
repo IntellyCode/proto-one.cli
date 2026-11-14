@@ -123,6 +123,8 @@ EXPECTED = {
         "output_device": None,
         "blocksize": 480,
         "frames_after_eos": 2,
+        "pocket_volume_db": 12.0,
+        "qwen_volume_db": 0.0,
         "qwen_model": (
             Path.cwd()
             / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"

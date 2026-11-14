@@ -720,7 +720,7 @@ the YAML defaults):
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"`, `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
-| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), and the Qwen keys `qwen_model` (the model folder), `qwen_reference` (the clip whose voice is cloned), `qwen_reference_text` (its words) and `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) |
+| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a Pocket TTS voice name or a WAV path for cloning), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), and the Qwen keys `qwen_model` (the model folder), `qwen_reference` (the clip whose voice is cloned), `qwen_reference_text` (its words) and `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
 | `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
@@ -912,13 +912,15 @@ names, and the app registers `SYSTEMS[config.tts.engine]` as a startup step.
 
 `say()` consumes `SpokenClause`s, sends each clause to the tts thread on its lane, and returns when
 the last clause has played or `stop()` cut it. `first_audio_ts` is the time the first non-silent
-block reached the callback. `QwenTtsEngine.load` loads `tts.qwen_model`, prepares the clip
-`tts.qwen_reference` once (mono, at the model's rate) and speaks one warm-up text, so the
-reference's encode and the first call's compile run at start; `synthesize` streams one chunk per
-`tts.qwen_streaming_interval_s` seconds of audio and ends at the next chunk once `stop` is set.
-Pocket TTS has no speed parameter; the pace lever is
-`frames_after_eos`, the trailing silence after each clause (2 frames, 160 ms), and the speaking
-rate of the voice (`stuart_bell`, 2.23 words/s measured).
+block reached the callback. Every chunk of the active engine is scaled by its volume and clipped to
+[-1, 1] on the tts thread before it enters its lane; progress, cut fractions and the playing edge
+read sample counts and non-zero samples, which the gain keeps. `QwenTtsEngine.load` loads
+`tts.qwen_model`, prepares the clip `tts.qwen_reference` once (mono, at the model's rate) and speaks
+one warm-up text, so the reference's encode and the first call's compile run at start; `synthesize`
+streams one chunk per `tts.qwen_streaming_interval_s` seconds of audio and ends at the next chunk
+once `stop` is set. Pocket TTS has no speed parameter; the pace lever is `frames_after_eos`, the
+trailing silence after each clause (2 frames, 160 ms), and the speaking rate of the voice
+(`stuart_bell`, 2.23 words/s measured).
 
 `current_clause_progress` returns the text of the clause with a fraction played between 0 and 1,
 with that fraction; `current_clause_text` returns the same clause's text alone. The player's

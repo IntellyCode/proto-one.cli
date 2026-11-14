@@ -372,7 +372,7 @@ section to the classes that read it:
 | `claude` | `ClientFactory` (roles, `config_dir`, `permissions`), `TaskAdmission` (`permissions`), `Preflight`, `BodyFacts`, model names stored by passes |
 | `audio` | `SpeechInput`, `HalfDuplex`, `BargeInDetector`, `HearingNotes` (`unsure_confidence`), `BodyFacts` |
 | `listen` | `Listening`, `NameGate`, `SpeechInput` and `MutedNameSearch` (the wake path and the muted window) |
-| `tts` | `SpeechOutput` (`engine`, `voice`, the output stream, and the Qwen model, reference clip, its words and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
+| `tts` | `SpeechOutput` (`engine`, `voice`, `pocket_volume_db`, `qwen_volume_db`, the output stream, and the Qwen model, reference clip, its words and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
 | `vision` | `JarvisApp` (always off from the CLI), `VisionService`, `GazeClassifier`, `BodyFacts` |
 | `turns`, `turns.eot` | `TurnController` and its parts (`UtteranceTracker`, `PauseJudge`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `EndOfTurnPolicy`, `TurnCalibrator`, `PauseReplay`, `cli.py` (`--patient`), `LoopWatch` (`turns.loop_stall_s`) |
 | `responder` | `ResponderSession` (effort, `read_files`), `Responder` (handover thresholds, warm-up, connection line), `ContextAssembler` (budgets), `BodyFacts` (effort), `Brain` (summary cap) |

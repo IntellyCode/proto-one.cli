@@ -3783,3 +3783,18 @@ the resume answers `Apple.`
 **Reason:** The owner's decision of 2026-11-14: one rule covers Jarvis's data folder and one list covers the folders this Mac keeps private, so every session and every search reads the same closed set. The repository, the model folder and `local.yaml` open to reading for workers that maintain Jarvis.
 
 **Status:** decided by the owner (2026-11-14)
+
+## D-276 A volume for each speech engine
+
+**Date:** 2026-11-14
+
+**Decision:** Which volume each speech engine plays at, where the gain is applied, and what it does to barge-in.
+
+**Chosen option:** `tts.pocket_volume_db` and `tts.qwen_volume_db` set each engine's gain in signed decibels, Pocket TTS `+12` and Qwen3-TTS `0`. The owner measured his clips: Pocket at -35 dBFS RMS with peaks at -17 dBFS, Qwen at -22 dBFS RMS with peaks at -5 dBFS. `+12` dB is an amplitude factor of 3.98, which moves Pocket's RMS to -23 dBFS and its peaks to -5 dBFS, level with Qwen and 5 dB under clipping. `SpeechOutput._synthesize` multiplies every chunk an engine yields by `10 ** (volume_db / 20)` of the active engine and clips it to [-1, 1] on the tts thread before the chunk enters its lane; one multiply and one clip per chunk, outside the player's lock and the device callback. At `0` dB the factor is 1.0 and the samples play as synthesised. The clip bank holds no code; a clip bank built later shares the volume when its samples pass `_synthesize`. With `audio.voice_barge_in: true`, the echo of Pocket reaches the microphone 12 dB louder, which raises the VAD probability on Jarvis's own voice toward `vad_barge_in` (0.85); `BargeInDetector` fires on `barge_in_min_words` words absent from the clause in play, and a louder echo raises the odds of a mis-transcribed novel word, while the muted-name search hears the louder echo too. The tuning levers are `vad_barge_in`, `barge_in_min_words` and `pocket_volume_db`; Qwen at `0` dB plays unchanged.
+
+**Alternatives considered:**
+1. One volume shared by both engines.
+
+**Reason:** The owner's decision of 2026-11-14: each engine's measured level sets its gain, so the two engines sound equally loud and the measured clips stay 5 dB under clipping. `_synthesize` is the one place every engine chunk passes through, on the tts thread, so every engine carries the gain outside the device callback.
+
+**Status:** decided by the owner (2026-11-14)

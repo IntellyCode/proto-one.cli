@@ -72,6 +72,8 @@ tts:
   output_device: null
   blocksize: 480
   frames_after_eos: 2
+  pocket_volume_db: +12
+  qwen_volume_db: 0
   # Qwen3-TTS, used when engine is qwen: the model folder, the clip whose voice it clones and
   # the clip's words, and the audio seconds per streamed chunk.
   qwen_model: models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7

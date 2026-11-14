@@ -8,11 +8,18 @@ import numpy as np
 import pytest
 
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import Lane, PlaybackCut, SpeechOutputPort, SpokenClause
+from jarvis.contracts import (
+    Lane,
+    PlaybackCut,
+    SpeechOutputPort,
+    SpokenClause,
+    SpokenResult,
+)
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import AudioPlayer
 from tests.speech.fakes import (
     CHUNK,
+    SINE,
     FakeEngine,
     FakeStream,
     RecordingBus,
@@ -26,6 +33,8 @@ TTS = TtsConfig(
     output_device=None,
     blocksize=CHUNK,
     frames_after_eos=2,
+    pocket_volume_db=0.0,
+    qwen_volume_db=0.0,
     qwen_model=Path("models/qwen"),
     qwen_reference=Path("reference.wav"),
     qwen_reference_text="Reference words.",
@@ -41,7 +50,9 @@ Rig = tuple[SpeechOutput, FakeEngine, FakeStream]
 
 
 @pytest.fixture
-async def speech(monkeypatch) -> AsyncIterator[Callable[[bool], Awaitable[Rig]]]:
+async def speech(
+    monkeypatch,
+) -> AsyncIterator[Callable[[bool, TtsConfig], Awaitable[Rig]]]:
     engines: list[FakeEngine] = []
     streams: list[FakeStream] = []
     outputs: list[SpeechOutput] = []
@@ -53,11 +64,11 @@ async def speech(monkeypatch) -> AsyncIterator[Callable[[bool], Awaitable[Rig]]]
     def player(device: str | int | None, blocksize: int, bus, loop, factory) -> AudioPlayer:
         return AudioPlayer(device, blocksize, bus, loop, recording_factory(streams))
 
-    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": engine})
+    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": engine, "qwen": engine})
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
 
-    async def start(_: bool = False) -> Rig:
-        output = SpeechOutput(TTS, RecordingBus())
+    async def start(_: bool = False, config: TtsConfig = TTS) -> Rig:
+        output = SpeechOutput(config, RecordingBus())
         await output.start()
         outputs.append(output)
         return output, engines[-1], streams[-1]
@@ -71,6 +82,20 @@ async def pump(stream: FakeStream) -> None:
     while True:
         pull(stream, CHUNK)
         await asyncio.sleep(0)
+
+
+async def speak(
+    output: SpeechOutput, stream: FakeStream, text: str
+) -> tuple[list[np.ndarray], SpokenResult]:
+    """Speaks `text` while pulling the stream and returns its non-silent blocks and result."""
+    say = asyncio.create_task(output.say(clauses(spoken(text, "answer")), "U-1"))
+    blocks: list[np.ndarray] = []
+    while not say.done():
+        block = pull(stream, CHUNK)
+        if block.any():
+            blocks.append(block)
+        await asyncio.sleep(0)
+    return blocks, await say
 
 
 async def until(condition: Callable[[], bool]) -> None:
@@ -284,3 +309,74 @@ async def test_stop_before_start_returns_none(monkeypatch):
     output = SpeechOutput(TTS, RecordingBus())
     assert output.stop() is None
     await output.close()
+
+
+async def test_zero_decibels_plays_the_engine_samples_unchanged(speech):
+    output, _, stream = await speech(False)
+    blocks, _ = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
+    assert len(blocks) == 2
+    for block in blocks:
+        assert np.array_equal(block, SINE)
+
+
+async def test_the_pocket_volume_scales_every_chunk(speech, monkeypatch):
+    config = TTS.model_copy(update={"pocket_volume_db": 12.0})
+    output, _, stream = await speech(False, config)
+    recorded: list[np.ndarray] = []
+    enqueue = output._player.enqueue
+
+    def record(lane, clause_id, utterance_id, samples, final):
+        recorded.append(samples)
+        enqueue(lane, clause_id, utterance_id, samples, final)
+
+    monkeypatch.setattr(output._player, "enqueue", record)
+    blocks, result = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
+    assert len(blocks) == 2
+    for block in blocks:
+        assert np.allclose(block, SINE * 10 ** (12 / 20))
+    for samples in recorded:
+        if samples.size:
+            assert samples.dtype == np.float32
+    assert result.text_spoken == "Hello there."
+
+
+async def test_the_qwen_engine_plays_at_the_qwen_volume(speech):
+    config = TTS.model_copy(
+        update={"engine": "qwen", "qwen_volume_db": -6.0, "pocket_volume_db": 12.0}
+    )
+    output, _, stream = await speech(False, config)
+    blocks, _ = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
+    assert len(blocks) == 2
+    for block in blocks:
+        assert np.allclose(block, SINE * 10 ** (-6 / 20))
+
+
+async def test_samples_past_full_scale_clip_at_one(speech):
+    config = TTS.model_copy(update={"pocket_volume_db": 30.0})
+    output, _, stream = await speech(False, config)
+    blocks, _ = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
+    assert len(blocks) == 2
+    for block in blocks:
+        assert block.min() >= -1.0
+        assert block.max() <= 1.0
+        assert block.max() == 1.0
+        assert block.min() == -1.0
+
+
+async def test_the_volume_keeps_the_playing_edge_and_progress(speech):
+    config = TTS.model_copy(update={"pocket_volume_db": 12.0})
+    output, engine, stream = await speech(False, config)
+    bus = output._bus
+    say = asyncio.create_task(output.say(clauses(spoken("Hello there.", "answer")), "U-1"))
+    await until(lambda: engine.finished == 1)
+    pull(stream, CHUNK)
+    await asyncio.sleep(0)
+    assert bus.edges() == [True]
+    pumping = asyncio.create_task(pump(stream))
+    result = await asyncio.wait_for(say, 2.0)
+    pumping.cancel()
+    assert output._player.progress() == {"U-1-0": 1.0}
+    pull(stream, CHUNK)
+    await asyncio.sleep(0)
+    assert bus.edges() == [True, False]
+    assert result.text_spoken == "Hello there."

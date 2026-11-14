@@ -21,6 +21,10 @@ ENGINES: dict[str, Callable[[TtsConfig], PocketTtsEngine | QwenTtsEngine]] = {
     "qwen": QwenTtsEngine,
 }
 SYSTEMS = {"pocket": "pocket_tts", "qwen": "qwen_tts"}
+VOLUMES_DB: dict[str, Callable[[TtsConfig], float]] = {
+    "pocket": lambda config: config.pocket_volume_db,
+    "qwen": lambda config: config.qwen_volume_db,
+}
 POLL_S = 0.005
 EMPTY = np.zeros(0, np.float32)
 
@@ -30,8 +34,10 @@ class SpeechOutput:
 
     `say()` hands each clause to the tts thread, which synthesises it with the engine named by
     `tts.engine`, Pocket TTS or Qwen3-TTS, in the voice `tts.voice` and feeds its chunks into the
-    clause's lane of the player. Every clause in flight shares one stop event; `stop()` sets it,
-    empties both lanes and starts a fresh event for later utterances. The player publishes
+    clause's lane of the player. Every chunk the engine yields is scaled by the engine's volume,
+    `tts.pocket_volume_db` or `tts.qwen_volume_db` decibels, and clipped to [-1, 1] on the tts
+    thread before it enters its lane. Every clause in flight shares one stop event; `stop()` sets
+    it, empties both lanes and starts a fresh event for later utterances. The player publishes
     `PlaybackChanged` on `bus`; an utterance stays open to the player from `say()` until its last
     clause has played. `SYSTEMS` names the startup system of each engine.
     """
@@ -46,6 +52,7 @@ class SpeechOutput:
         self._bus = bus
         self._stream_factory = stream_factory
         self._engine = ENGINES[config.engine](config)
+        self._gain = 10 ** (VOLUMES_DB[config.engine](config) / 20)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -58,7 +65,7 @@ class SpeechOutput:
         self._ready = asyncio.Event()
 
     async def start(self) -> None:
-        """Loads the engine and the clip bank on the tts thread, then opens the output stream."""
+        """Loads the engine on the tts thread, then opens the output stream."""
         await asyncio.get_running_loop().run_in_executor(self._executor, self._load)
         self._player = AudioPlayer(
             self._config.output_device,
@@ -204,7 +211,7 @@ class SpeechOutput:
         if stop.is_set():
             return
         for samples in self._engine.synthesize(text, stop):
-            self._enqueue(lane, clause_id, samples, False, stop)
+            self._enqueue(lane, clause_id, np.clip(samples * self._gain, -1.0, 1.0), False, stop)
         self._enqueue(lane, clause_id, EMPTY, True, stop)
 
     def _enqueue(
