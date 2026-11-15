@@ -20,7 +20,7 @@ FIND_K = 5
 BRIEF_K = 5
 
 SURVEY_QUESTION = (
-    "Survey your folder so Jarvis knows where things are. Look at its top two levels and at "
+    "Survey your folder so its places are easy to find later. Look at its top two levels and at "
     "the obvious markers of a project: README files, pyproject.toml, package.json, .git "
     "folders, folders of papers or notes, a wiki. Return the places a person is likely to ask "
     "about, each with its absolute path and one line on what is there."

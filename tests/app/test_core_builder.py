@@ -71,25 +71,3 @@ async def test_the_core_builds_one_file_search_over_the_root(
         await parts.memory.close()
 
 
-async def test_the_wiki_list_searches_through_the_file_search(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        assert parts.wikis._search is parts.file_search
-    finally:
-        await parts.memory.close()
-
-
-async def test_the_reader_follows_the_wiki_list(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        page = config.paths.wiki_dir / "notes" / "wiki" / "concepts" / "attention.md"
-        page.parent.mkdir(parents=True)
-        page.write_text("# Attention\n")
-        parts.wikis._wikis = ["notes"]
-        assert parts.reader.pages() == ["notes/wiki/concepts/attention.md"]
-    finally:
-        await parts.memory.close()

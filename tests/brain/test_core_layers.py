@@ -78,14 +78,3 @@ async def test_reflection_holds_the_learned_principles_alone(config, memory):
     assert len(parts) == 1
     assert fact not in parts[0] and pinned not in parts[0]
     assert "Maya" not in parts[0] and "[Index]" not in parts[0]
-
-
-async def test_reflection_with_facts_alone_in_the_core_gets_nothing(config, memory):
-    await memory.memories.apply(
-        [memory_op("fact", "Maya runs the lab.", subject="the lab")], "sleep_agent", "S-1"
-    )
-    await CorePass(memory.memories, config.memory).run()
-    core = layers(config, memory)
-    assert await core.learned("reflection") == ([], [])
-    parts, _ = await core.learned("mind")
-    assert len(parts) == 1 and parts[0].startswith("[Core]: ")

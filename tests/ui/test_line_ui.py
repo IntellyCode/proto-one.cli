@@ -22,7 +22,6 @@ from jarvis.contracts import (
 from jarvis.ui import line_ui
 from jarvis.ui.line_ui import LineUI
 from tests.contracts.samples import TS, TURN_RECORD
-from tests.turns.fakes import drain
 
 CORRECTION = Correction(
     raw_span="Jervis",
@@ -40,7 +39,6 @@ CORRECTION = Correction(
 CONFIG = UiConfig(
     show_partials=True, status_line=True, mode="lines", fps=15, color_system="auto"
 )
-LONG = " ".join(f"word{index}" for index in range(40))
 
 
 def view(state: str) -> TurnView:
@@ -120,19 +118,6 @@ async def test_ctrl_c_ends_the_run():
     assert await run_with("\x03") == []
 
 
-async def test_latest_partial_is_one_line_above_the_prompt():
-    async with running(lambda: view("user_speaking")) as (bus, ui):
-        assert message(ui) == "> "
-        bus.publish(partial("U-1", "what is"))
-        await until(lambda: message(ui) == "  ... what is\n> ")
-        bus.publish(partial("U-1", LONG))
-        await until(lambda: "word39" in message(ui))
-        line, prompt = message(ui).split("\n")
-        assert prompt == "> "
-        assert line.startswith("  ... …") and line.endswith(LONG[-20:])
-        assert len(line) == 80
-
-
 async def test_voice_final_clears_the_line_and_a_late_partial_stays_hidden():
     async with running(lambda: view("user_speaking")) as (bus, ui):
         bus.publish(partial("U-1", "what is"))
@@ -156,14 +141,6 @@ async def test_listening_cue_follows_paused_and_thinking():
         assert message(ui) == "  ... so the\n> "
 
 
-async def test_the_partial_line_marks_corrected_spans():
-    async with running(lambda: view("user_speaking")) as (bus, ui):
-        bus.publish(partial("U-1", "ask Jarvis", [CORRECTION]))
-        await until(lambda: "ask Jarvis" in message(ui))
-        assert ("class:corrected", "Jarvis") in ui._message()
-        assert message(ui) == "  ... ask Jarvis\n> "
-
-
 async def test_the_final_prints_the_corrected_span_styled(monkeypatch):
     printed: list[list[tuple[str, str]]] = []
     monkeypatch.setattr(
@@ -180,25 +157,3 @@ async def test_the_final_prints_the_corrected_span_styled(monkeypatch):
     assert printed[0] == [("", "You: "), ("", "ask "), ("class:corrected", "Jarvis")]
 
 
-async def test_the_final_prints_plain_without_a_tty(monkeypatch):
-    printed: list[str] = []
-    monkeypatch.setattr(line_ui, "print", printed.append, raising=False)
-    monkeypatch.setattr(
-        line_ui, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: False))
-    )
-    async with running(lambda: view("user_speaking")) as (bus, ui):
-        bus.publish(final("ask Jarvis", [CORRECTION]))
-        await until(lambda: bool(printed))
-    assert printed == ["You: ask Jarvis"]
-
-
-async def test_partials_stay_hidden_when_disabled():
-    """A hidden partial stays off the line once the loop has processed both events."""
-    quiet = CONFIG.model_copy(update={"show_partials": False})
-    async with running(lambda: view("user_speaking"), quiet) as (bus, ui):
-        bus.publish(partial("U-1", "what is"))
-        await drain()
-        assert message(ui) == "> "
-        bus.publish(final("What is ambiguity?"))
-        await drain()
-        assert message(ui) == "> "

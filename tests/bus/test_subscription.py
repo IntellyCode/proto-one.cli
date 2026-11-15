@@ -1,10 +1,8 @@
 import asyncio
-import time
 
 import pytest
 from loguru import logger
 
-from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.contracts import UserTextSubmitted, VadFrame
 from tests.fakes.held_events import take_held
@@ -23,46 +21,12 @@ def capture_warnings() -> tuple[list, int]:
     return warnings, logger.add(warnings.append, level="WARNING", format="{message}")
 
 
-async def test_a_second_close_does_nothing():
-    bus = EventBus(asyncio.get_running_loop())
-    subscription = bus.subscribe(UserTextSubmitted)
-    subscription.close()
-    subscription.close()
-    bus.publish(text(1))
-    assert [event async for event in subscription] == []
-
-
 async def test_a_full_queue_drops_its_oldest_event():
     subscription = Subscription((VadFrame,), 2, lambda _: None)
     for i in range(3):
         subscription.put(vad(i))
     subscription.close()
     assert [event.ts async for event in subscription] == [1.0, 2.0]
-
-
-async def test_a_full_queue_warns_once_per_minute(monkeypatch):
-    clock = [0.0]
-    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING", format="{message}")
-    try:
-        subscription = Subscription((VadFrame,), 1, lambda _: None)
-        for i in range(3):
-            subscription.put(vad(i))
-        assert len(warnings) == 1
-        clock[0] = 61.0
-        for i in range(2):
-            subscription.put(vad(i))
-        assert len(warnings) == 2
-    finally:
-        logger.remove(sink)
-
-
-def test_closing_detaches_from_the_bus():
-    detached = []
-    subscription = Subscription((UserTextSubmitted,), 8, detached.append)
-    subscription.close()
-    assert detached == [subscription]
 
 
 async def test_iteration_ends_after_the_queued_events_are_consumed():

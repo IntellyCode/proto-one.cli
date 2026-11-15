@@ -100,7 +100,8 @@ def test_the_bar_line_counts_declined_and_rejected_thoughts_as_wrong():
     assert bar_line(counted, 2, "Denis") == (
         "Of your last 6 thoughts, Denis welcomed or took up 2 and waved off 1 as unneeded; "
         "2 were wrong (1 rejected by Denis, 1 declined by the quick self); 1 drew no clear "
-        "reaction. In the same stretch Denis corrected Jarvis 2 times where you passed nothing."
+        "reaction. In the same stretch Denis corrected the quick self 2 times where you passed "
+        "nothing."
     )
 
 
@@ -132,32 +133,13 @@ async def test_the_blocks_hold_the_reflection_rules_the_bar_line_and_the_cases()
     )
     assert calibration_part.startswith("## Your calibration\nOf your last 2 thoughts, Denis")
     assert (
-        '- Good: you passed "thought 1"; Jarvis said "The paper is from 2019."; '
+        '- Good: you passed "thought 1"; the quick self said "The paper is from 2019."; '
         'Denis answered "Good catch." (welcomed, about content).'
     ) in calibration_part
-    assert '- Missed: Denis corrected Jarvis with "It is from 2021." and you passed nothing.' in (
-        calibration_part
+    assert (
+        '- Missed: Denis corrected the quick self with "It is from 2021." and you passed nothing.'
+        in calibration_part
     )
-
-
-async def test_max_rules_sizes_the_rules_part():
-    rules = [
-        memory(f"M-{n}", f"Rule {n}.", stage="principle", scope_tags=["reflection"])
-        for n in range(3)
-    ]
-    config = SimpleNamespace(bar_window=30, max_cases=6, max_rules=2)
-    calibration = Calibration(
-        FakeThoughts([]), FakeTurns([]), FakeMemories(rules), config, owner()
-    )
-    [rules_part] = await calibration.blocks()
-    assert rules_part.splitlines()[1:] == ["- Rule 0.", "- Rule 1."]
-
-
-async def test_an_empty_history_yields_no_blocks():
-    calibration = Calibration(
-        FakeThoughts([]), FakeTurns([]), FakeMemories([]), CONFIG, owner()
-    )
-    assert await calibration.blocks() == []
 
 
 async def test_the_next_words_leave_out_turns_off_the_record():

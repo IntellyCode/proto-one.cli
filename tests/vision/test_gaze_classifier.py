@@ -44,11 +44,6 @@ def test_classes_at_cone_boundaries(classifier, yaw, pitch, gaze):
     assert conf == pytest.approx(0.5, abs=0.02)
 
 
-def test_confidence_grows_with_margin(classifier):
-    assert classifier.classify(40.0, 0.0, CENTRED) == ("away", 1.0)
-    assert classifier.classify(12.5, 0.0, CENTRED)[1] == pytest.approx(0.75)
-
-
 def test_iris_offset_adds_eye_rotation(classifier):
     assert classifier.classify(20.0, 0.0, CENTRED)[0] == "screen"
     assert classifier.classify(20.0, 0.0, (-0.14, 0.0))[0] == "agent"

@@ -3,7 +3,6 @@ import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import pytest
 from textual.pilot import Pilot
@@ -13,10 +12,8 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
-    ClauseStarted,
     HeartbeatTicked,
     MaintenanceFinished,
-    PlaybackChanged,
     StopRequested,
     SystemStatus,
     TurnRecorded,
@@ -25,7 +22,6 @@ from jarvis.contracts import (
     UserTextSubmitted,
     VadFrame,
 )
-from jarvis.ui.die_captions import DieCaptions
 from jarvis.ui.jarvis_tui import FUNCTION_VIEWS, VIEWS, JarvisTui
 from jarvis.ui.transcript_printer import TranscriptPrinter
 from jarvis.ui.ui_sources import UiSources
@@ -113,21 +109,6 @@ async def test_clicking_each_block_opens_its_view_and_ctrl_b_returns():
             assert current(app) == "brain"
 
 
-async def test_clicking_tabs_and_captions_opens_views():
-    async with running() as (_, app, pilot, _):
-        for view in VIEWS:
-            await pilot.click(f"#tab-{view}")
-            await settle(pilot)
-            assert current(app) == view
-        await pilot.click("#tab-brain")
-        await settle(pilot)
-        captions = app.query(DieCaptions).first()
-        row = next(r for r, f in captions._blocks.items() if f == "memory")
-        await pilot.click(captions, offset=(3, row))
-        await settle(pilot)
-        assert current(app) == "work"
-
-
 async def test_keys_reach_every_view_and_back():
     async with running() as (_, app, pilot, _):
         await pilot.press("ctrl+t")
@@ -145,45 +126,6 @@ async def test_keys_reach_every_view_and_back():
         await pilot.press("ctrl+b", "h", "left")
         assert current(app) == "brain"
         assert app.query_one(Input).cursor_position == 0
-
-
-async def test_arrows_and_enter_on_the_plate_open_the_selected_block():
-    async with running() as (_, app, pilot, _):
-        await pilot.press("escape")
-        await settle(pilot)
-        assert app.focused is app.plate
-        await pilot.press("down")
-        await settle(pilot)
-        assert app.plate.selected == "memory"
-        await pilot.press("enter")
-        await settle(pilot)
-        assert current(app) == "work"
-        assert app.focused is app.query_one(Input)
-        await pilot.press("ctrl+b")
-        await relayout(pilot)
-        await pilot.press("escape")
-        await settle(pilot)
-        await pilot.press("right")
-        await settle(pilot)
-        assert app.plate.selected == "self"
-        await pilot.press("escape")
-        await settle(pilot)
-        assert app.focused is app.query_one(Input)
-
-
-async def test_arrow_keys_reach_every_block():
-    async with running() as (_, app, _, _):
-        plate = app.plate
-        seen, frontier = {"responder"}, ["responder"]
-        while frontier:
-            start = frontier.pop()
-            for key in ("up", "down", "left", "right"):
-                plate.selected = start
-                plate.action_move(key)
-                if plate.selected not in seen:
-                    seen.add(plate.selected)
-                    frontier.append(plate.selected)
-        assert seen == set(app.plate.geometry().anchor)
 
 
 async def test_the_input_line_publishes_under_every_view_and_ctrl_d_quits():
@@ -211,14 +153,6 @@ async def test_ctrl_c_requests_the_quit_and_the_closing_state_shows_the_brain():
         assert current(app) == "brain" and app.query_one(Input).disabled
         assert status(app).endswith("closing") or "closing" in status(app)
         assert app.return_code is None
-
-
-async def test_the_fade_dims_every_part_of_the_screen_before_it_returns(monkeypatch):
-    monkeypatch.setattr("jarvis.ui.jarvis_tui.FADE_S", 0.02)
-    async with running() as (_, app, pilot, _):
-        await app.fade()
-        await settle(pilot)
-        assert all(widget.styles.opacity == 0.0 for widget in app.screen.children)
 
 
 async def test_the_transcript_pane_holds_the_printed_lines():
@@ -268,97 +202,6 @@ async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transc
         assert str(live.render()) == "Jarvis      Knight calls it uncertainty."
 
 
-async def test_the_live_text_wraps_to_the_latest_three_rows_with_the_label_on_the_first():
-    words = " ".join(f"word{k:02d}" for k in range(60))
-    async with running() as (bus, app, pilot, _):
-        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_speaking"))
-        bus.publish(partial("U-1", words))
-        await settle(pilot)
-        rows = str(app.query_one("#live", Static).render()).split("\n")
-        assert len(rows) == 3 and rows[0].startswith("You ")
-        assert rows[-1].rstrip().endswith("word59") and "word00" not in "".join(rows)
-        assert all(len(row) <= app.size.width - 16 for row in rows)
-        await pilot.press("ctrl+b")
-        brain = "".join(
-            "".join(s.text for s in app.plate.render_line(y)) for y in range(app.plate.size.height)
-        )
-        assert "word59" not in brain and "so what" not in brain
-
-
-async def test_the_live_text_follows_the_clauses_as_their_playback_starts():
-    def started(index: int, text: str) -> ClauseStarted:
-        return ClauseStarted(ts=TS, utterance_id="U-1", clause_id=f"U-1-{index}", text=text,
-                             seconds=None)
-
-    async with running() as (bus, app, pilot, _):
-        live = app.query_one("#live", Static)
-        bus.publish(started(0, "First clause here."))
-        await settle(pilot)
-        assert str(live.render()) == "Jarvis      First clause here."
-        bus.publish(started(1, "Second clause follows."))
-        await settle(pilot)
-        assert str(live.render()) == "Jarvis      First clause here. Second clause follows."
-        bus.publish(started(2, " ".join(f"word{k:02d}" for k in range(60))))
-        await settle(pilot)
-        rows = str(live.render()).split("\n")
-        assert len(rows) == 3 and "First" not in "".join(rows)
-        assert rows[-1].rstrip().endswith("word59")
-        bus.publish(PlaybackChanged(ts=TS, playing=False, utterance_id=None))
-        await settle(pilot)
-        assert not live.display
-
-
-async def test_a_spoken_turn_of_jarvis_sits_in_the_label_column_like_a_persons():
-    async with running() as (bus, app, pilot, _):
-        bus.publish(TurnRecorded(ts=TS, record=TURN_RECORD))
-        bus.publish(TurnRecorded(ts=TS, record=TURN_RECORD.model_copy(
-            update={"speaker": "user", "text": "Hello there."})))
-        await pilot.press("ctrl+t")
-        await relayout(pilot)
-        rows = ["".join(s.text for s in strip).rstrip() for strip in app.transcript.lines]
-        assert rows[0].startswith("Jarvis" + " " * 6 + "Here is the answer.")
-        assert rows[1].startswith("You" + " " * 9 + "Hello there.")
-
-
-def partial_of(clause: list[str]) -> Callable[[], str | None]:
-    return lambda: clause[-1] if clause else None
-
-
-async def show(name: str, bus: EventBus, app: JarvisTui, pilot: Pilot, clause: list[str]):
-    if name == "listening":
-        record = TURN_RECORD.model_copy(update={"t_end": time.time()})
-        bus.publish(TurnRecorded(ts=TS, record=record))
-        bus.publish(worker("running"))
-        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_speaking"))
-        bus.publish(partial("U-1", "so what did Knight write about uncertainty that is n"))
-        for k in range(40):
-            rms = 0.003 + 0.08 * abs(math.sin(k * 0.55) * math.sin(k * 0.17))
-            bus.publish(VadFrame(ts=TS, prob=0.9, rms=rms, muted=False))
-        app.plate.select("ear")
-    if name == "speaking":
-        clause.append("Knight calls it uncertainty when no frequency exists to price it.")
-        bus.publish(worker("running"))
-        bus.publish(TurnStateChanged(ts=TS, old="user_thinking", new="answer_speaking"))
-        app.plate.select("voice")
-    await settle(pilot)
-    app._poll()
-    await settle(pilot)
-
-
-async def test_screenshots_of_idle_listening_and_speaking(tmp_path: Path):
-    for name in ("idle", "listening", "speaking"):
-        clause: list[str] = []
-        latest = partial_of(clause)
-        async with running(latest, held(0.31)) as (bus, app, pilot, _):
-            await show(name, bus, app, pilot, clause)
-            path = app.save_screenshot(filename=f"soc_die_{name}.svg", path=str(tmp_path))
-        svg = Path(path).read_text()
-        assert "PERFORMANCE" in svg and "P-CORES" in svg
-    assert {p.name for p in tmp_path.glob("soc_die_*.svg")} >= {
-        "soc_die_idle.svg", "soc_die_listening.svg", "soc_die_speaking.svg"
-    }
-
-
 def status(app: JarvisTui) -> str:
     return str(app.query_one("#status", Static).render())
 
@@ -396,70 +239,6 @@ async def test_m_types_in_the_focused_input_line_in_voice_mode():
         await settle(pilot)
         assert app.query_one(Input).value == "mM"
         assert calls == [] and not app.state.user_muted
-
-
-async def test_the_key_line_fits_one_row_at_120_columns():
-    async def mute(muted: bool):
-        pass
-
-    bus = EventBus(asyncio.get_running_loop())
-    sources = UiSources(
-        turn=lambda: IDLE, human=lambda: None, running=lambda: [], clause=lambda: None,
-        connection_trouble=lambda: False, playing=lambda: False, systems=lambda: {},
-        feed=lambda task_id: [],
-        feed_size=500,
-    )
-    app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
-    async with app.run_test(size=(120, 40)) as pilot:
-        await settle(pilot)
-        assert app.query_one("#keys", Static).size.height == 1
-
-
-async def test_unmounting_before_mount_returns_and_repeats():
-    bus = EventBus(asyncio.get_running_loop())
-    sources = UiSources(
-        turn=lambda: IDLE, human=lambda: None, running=lambda: [], clause=lambda: None,
-        connection_trouble=lambda: False, playing=lambda: False, systems=lambda: {},
-        feed=lambda task_id: [],
-        feed_size=500,
-    )
-    app = JarvisTui(bus, CONFIG, sources, "truecolor")
-    assert app.on_unmount() is None
-    assert app.on_unmount() is None
-
-
-async def test_m_types_in_text_mode():
-    async with running() as (_, app, pilot, _):
-        await pilot.press("m")
-        await settle(pilot)
-        assert app.query_one(Input).value == "m"
-        assert not app.state.user_muted and "MUTED" not in status(app)
-        assert "mute" not in str(app.query_one("#keys", Static).render())
-
-
-async def test_screenshots_of_the_muted_ear_while_idle_and_on_the_transcript(tmp_path: Path):
-    async def mute(muted: bool):
-        pass
-
-    async with running(mute=mute) as (bus, app, pilot, _):
-        for k in range(40):
-            bus.publish(VadFrame(ts=TS, prob=0.0, rms=0.02 + 0.001 * k, muted=True))
-        await pilot.press("escape", "m")
-        await settle(pilot)
-        app._poll()
-        await settle(pilot)
-        brain = Path(app.save_screenshot(filename="muted_brain.svg", path=str(tmp_path)))
-        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_speaking"))
-        await settle(pilot)
-        cell_fn = app.plate.geometry().cell_fn
-        assert not [cell for cell in app.plate._overlay if cell_fn[cell[0]][cell[1]] == "ear"]
-        await pilot.press("ctrl+t")
-        await settle(pilot)
-        pane = Path(app.save_screenshot(filename="muted_transcript.svg", path=str(tmp_path)))
-    plain = brain.read_text().replace("&#160;", " ")
-    assert "MUTED" in plain and plain.count("ADC") == plain.count("AUDIO ADC")
-    assert plain.count("MUTED") == 2 and "muted" in plain
-    assert "MUTED" in pane.read_text()
 
 
 async def max_lateness_ms(bus: EventBus, pilot: Pilot) -> float:

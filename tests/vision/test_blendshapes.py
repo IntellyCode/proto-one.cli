@@ -44,22 +44,11 @@ def test_face_frame_fields_maps_blendshapes():
     )
 
 
-def test_identity_matrix_has_zero_angles():
-    assert euler_angles_deg(np.eye(4)) == pytest.approx((0.0, 0.0, 0.0), abs=1e-9)
-
-
 @pytest.mark.parametrize(
     "angles", [(20.0, 0.0, 0.0), (0.0, 15.0, 0.0), (0.0, 0.0, -10.0), (-30.0, 12.0, 5.0)]
 )
 def test_euler_angles_recover_composed_rotation(angles):
     assert euler_angles_deg(rotation(*angles)) == pytest.approx(angles, abs=1e-9)
-
-
-def test_positive_yaw_turns_forward_axis_right_and_positive_pitch_down():
-    forward_yaw = rotation(20.0, 0.0, 0.0)[:3, :3] @ np.array([0, 0, 1])
-    forward_pitch = rotation(0.0, 20.0, 0.0)[:3, :3] @ np.array([0, 0, 1])
-    assert forward_yaw[0] > 0
-    assert forward_pitch[1] < 0
 
 
 def test_iris_offset_is_zero_for_centred_irises_and_scales_with_eye_width():

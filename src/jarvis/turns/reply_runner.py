@@ -13,16 +13,16 @@ from jarvis.turns.word_cut import WordCut
 class ReplyRunner:
     """The reply in progress: one task at a time speaks for the controller.
 
-    A started reply becomes the current one before its first step runs, under any task factory
-    of the loop. A reply that finishes while current returns the state to `idle`. A cut drops
-    the current reply, stops playback and interrupts the responder; a step that raises is logged
-    at WARNING. The current reply attaches its `SpokenReply`; `steer` hands an injection to the
+    A started reply becomes the current one before its first step runs, under any task factory of
+    the loop. A reply that finishes while current returns the state to `idle`. A cut drops the
+    current reply, stops playback and interrupts the responder; a step that raises is logged at
+    WARNING. The current reply attaches its `SpokenReply`; `steer` hands an injection to the
     responder while it generates, cuts that reply's speech over to the steered answer and returns
     whether the responder took it. `streaming` reads whether the current reply's stream is open.
-    `playing` reads whether speech plays. `word_cut` makes a `WordCut` on the speech output;
-    `steer` with a word cut stops the reply's speech at its boundary, and `cut_at_word` stops
-    speech at a word cut's boundary and returns the cut. Time comes from `now` and waits from
-    `sleep`.
+    `speaking` reads whether an utterance is open. `word_cut` makes a `WordCut` on the speech
+    output; `steer` with a word cut stops the reply's speech at its boundary, and `cut_at_word`
+    stops speech at a word cut's boundary and returns the cut. Time comes from `now` and waits
+    from `sleep`.
     """
 
     def __init__(
@@ -42,13 +42,14 @@ class ReplyRunner:
         self._reply: SpokenReply | None = None
         self._tasks: set[asyncio.Task[None]] = set()
 
-    def start(self, coroutine: Coroutine[Any, Any, None]):
-        """Runs `coroutine` as the current reply."""
+    def start(self, coroutine: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+        """Runs `coroutine` as the current reply and returns its task."""
         task = asyncio.Task(coroutine, eager_start=False)
         self._task = task
         self._reply = None
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     @property
     def streaming(self) -> bool:
@@ -81,9 +82,9 @@ class ReplyRunner:
             self._reply = None
             self._machine.enter("idle", self._now())
 
-    def playing(self) -> bool:
-        """Returns whether speech plays or waits in the speaker."""
-        return self._speech_out.is_playing()
+    def speaking(self) -> bool:
+        """Returns whether an utterance is open in the speech output."""
+        return self._speech_out.speaking()
 
     def word_cut(self) -> WordCut:
         """Returns a word cut on the speech output."""
@@ -92,9 +93,11 @@ class ReplyRunner:
     async def cut_at_word(self, word: WordCut) -> PlaybackCut | None:
         """Stops speech at the boundary `word` fixed and returns the cut.
 
-        Returns None when nothing plays. The attached reply records the stop as its own cut.
+        An open utterance stops whether a clause plays, waits between clauses or synthesises;
+        with every utterance closed the answer is None. The attached reply records the stop as
+        its own cut.
         """
-        if not self._speech_out.is_playing():
+        if not self._speech_out.speaking():
             return None
         if self._reply is not None:
             self._reply.own_stop()

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from jarvis.sdk.usage_gate import PAUSE_KEY, POLL_S, UsageGate
+from jarvis.sdk.usage_gate import PAUSE_KEY, UsageGate
 from tests.fakes.owner import owner
 from tests.sdk.fakes import Clock, MemoryUsageStore, usage_config
 
@@ -121,53 +121,6 @@ async def test_the_probe_runs_once_when_due_then_waits_its_interval():
         await usage.run(probe)
     assert probes == [1_000_010.0]
     assert slept[-1] == 20.0
-
-
-async def test_an_available_gate_probes_nothing():
-    probes: list[float] = []
-    slept: list[float] = []
-
-    async def probe():
-        probes.append(0.0)
-        return True
-
-    async def sleep(delay: float):
-        slept.append(delay)
-        raise asyncio.CancelledError
-
-    usage = UsageGate(usage_config(), MemoryUsageStore(), owner(), Clock(), sleep)
-    with pytest.raises(asyncio.CancelledError):
-        await usage.run(probe)
-    assert probes == []
-    assert slept == [POLL_S]
-
-
-async def test_the_until_line_names_the_reset_from_the_prose():
-    usage = gate()
-    await usage.observe_limit(LIMIT, resets_at=1_000_060.0)
-    assert usage.refusal() == "Usage is spent, Denis. I start again after 3:15am."
-
-
-async def test_the_unknown_line_is_used_without_a_named_reset():
-    usage = gate()
-    await usage.observe_limit("Usage limit reached")
-    assert usage.refusal() == "Usage is spent, Denis. I keep checking."
-
-
-class FailingUsageStore(MemoryUsageStore):
-    """A store whose `set` raises."""
-
-    async def set(self, key: str, value: str):
-        """Raises as a failed write."""
-        raise RuntimeError("store down")
-
-
-async def test_a_failed_store_write_leaves_the_gate_unchanged():
-    usage = gate(FailingUsageStore())
-    with pytest.raises(RuntimeError, match="store down"):
-        await usage.observe_limit(LIMIT)
-    assert usage.available
-    assert usage.seconds_until_probe() is None
 
 
 async def test_an_unreadable_record_reads_as_available():

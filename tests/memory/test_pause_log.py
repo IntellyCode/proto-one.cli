@@ -3,16 +3,15 @@ from jarvis.memory.pause_log import PauseLog
 from tests.contracts.samples import PAUSE_RECORD, PAUSE_RECORD_V2
 
 
-async def test_append_and_mark_resumed(database: Database):
+async def test_append_stores_the_pause(database: Database):
     log = PauseLog(database)
     await log.append(PAUSE_RECORD)
-    await log.mark_resumed(PAUSE_RECORD.pause_id)
     row = await database.run(
         lambda connection: connection.execute(
             "SELECT outcome, ticks FROM pauses WHERE pause_id = ?", (PAUSE_RECORD.pause_id,)
         ).fetchone()
     )
-    assert row["outcome"] == "committed_then_resumed"
+    assert row["outcome"] == PAUSE_RECORD.outcome
     assert row["ticks"].startswith("[")
 
 

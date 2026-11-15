@@ -9,8 +9,8 @@ class PauseRecord(BaseModel):
     """One user pause and the end-of-turn ticks that decided it.
 
     Each tick holds that tick's features, `p_audio`, `p_end`, `silence_ms`, `required_ms`, raw
-    tokens and action. `censored` marks a pause whose microphone muted within
-    `resume_window_ms` after the commit.
+    tokens and action. `censored` marks a committed pause whose answer played its first sample
+    within `resume_window_ms` after the commit.
     """
 
     pause_id: str

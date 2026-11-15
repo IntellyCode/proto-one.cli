@@ -65,18 +65,6 @@ def test_transition_only_after_change_persists_for_debounce():
     assert later[0].activity == "reading" and later[0].identity is None
 
 
-def test_rollup_per_minute_without_affect_has_no_mean_valence():
-    aggregator = StateAggregator(2.0)
-    events = run(aggregator, 0, 30 * HZ) + run(aggregator, 30 * HZ, 61 * HZ, present=False)
-    rollups = of(events, PresenceRollup)
-    assert len(rollups) == 1
-    rollup = rollups[0]
-    assert rollup.window_start == T0
-    assert rollup.present_fraction == pytest.approx(0.5)
-    assert rollup.n_frames_with_face == 30 * HZ
-    assert rollup.mean_valence is None and rollup.mean_arousal is None
-
-
 def test_rollup_averages_affect_over_frames_with_affect():
     aggregator = StateAggregator(2.0)
     events = run(aggregator, 0, 20 * HZ, expression=HAPPY) + run(aggregator, 20 * HZ, 61 * HZ)

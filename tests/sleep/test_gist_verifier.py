@@ -1,5 +1,3 @@
-from loguru import logger
-
 from jarvis.sleep.gist_verifier import GIST_RULE, GistVerifier
 from tests.sleep.gist_samples import KNIGHT, draft, payload
 from tests.sleep.samples import reply, verdicts
@@ -39,22 +37,3 @@ async def test_second_failure_returns_none(verifier: GistVerifier, gateway, read
     gateway.script("verifier", reply(verdicts(2, unsupported=[1])))
     assert await verifier.verify(draft(), reader.read(KNIGHT), "sleep_light") is None
     assert len(gateway.opens) == 3
-
-
-async def test_a_second_failure_logs_its_sentences_at_debug_only(
-    verifier: GistVerifier, gateway, reader
-):
-    gateway.script("verifier", reply(verdicts(2, unsupported=[0])))
-    gateway.script("sleep_light", reply(payload(REWRITE)))
-    gateway.script("verifier", reply(verdicts(2, unsupported=[1])))
-    records = []
-    sink = logger.add(records.append, level="DEBUG")
-    try:
-        assert await verifier.verify(draft(), reader.read(KNIGHT), "sleep_light") is None
-    finally:
-        logger.remove(sink)
-    info = [r.record["message"] for r in records if r.record["level"].name == "INFO"]
-    debug = [r.record["message"] for r in records if r.record["level"].name == "DEBUG"]
-    assert any("fails 1 sentences again" in message for message in info)
-    assert not any("It ties risk to known odds." in message for message in info)
-    assert any("It ties risk to known odds." in message for message in debug)

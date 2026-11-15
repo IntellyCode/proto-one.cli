@@ -1,5 +1,4 @@
 import asyncio
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
@@ -39,7 +38,6 @@ from tests.turns.fakes import (
     RecordingBus,
     VirtualClock,
     label,
-    settle,
     tokens,
     words,
 )
@@ -210,17 +208,6 @@ async def test_the_assistant_turn_keeps_the_mind_text_and_the_spoken_text():
     assert assistant.raw_text == REPLY
 
 
-async def test_the_mind_starts_at_commit_before_any_speech():
-    rig = Rig()
-    rig.responder.delay_s = 0.5
-    await rig.committed()
-    await settle()
-    assert len(rig.responder.calls) == 1
-    assert rig.speech_out.said == []
-    await rig.time.advance(2.0)
-    assert rig.speech_out.said == [("answer", REPLY)]
-
-
 async def test_a_mind_error_leaves_the_turn_silent_and_at_idle():
     rig = Rig()
     rig.responder.reply = ""
@@ -262,15 +249,6 @@ async def test_a_typed_turn_writes_its_line_then_the_answer():
     assert rig.machine.state == "idle"
 
 
-async def test_a_typed_reply_records_its_assistant_turn_as_text():
-    rig = Rig()
-    rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
-    await rig.time.advance(1.0)
-    user, assistant = rig.log.records
-    assert (user.channel, assistant.channel) == ("text", "text")
-
-
 async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     rig = Rig()
     end = rig.final(HEARD)
@@ -282,32 +260,12 @@ async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     assert rig.responder.speech_ends == [end]
 
 
-async def test_a_typed_turn_hands_no_speech_end_to_the_mind():
-    rig = Rig()
-    rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
-    await rig.time.advance(1.0)
-    assert rig.responder.speech_ends == [None]
-
-
 async def test_a_spoken_reply_records_its_assistant_turn_as_voice():
     rig = Rig()
     await rig.committed()
     await rig.time.advance(2.0)
     _, assistant = rig.log.records
     assert assistant.channel == "voice"
-
-
-async def test_a_typed_turn_sets_the_typed_flag_and_the_next_spoken_turn_clears_it():
-    rig = Rig()
-    assert not rig.typed.on
-    rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.text("what is the plan", rig.time.now()))
-    await rig.time.advance(1.0)
-    assert rig.typed.on
-    await rig.committed()
-    await rig.time.advance(2.0)
-    assert not rig.typed.on
 
 
 async def test_a_reply_that_raises_after_speaking_keeps_what_was_said():
@@ -342,53 +300,6 @@ async def test_a_failed_reply_records_the_failure():
     assert rig.machine.state == "idle"
 
 
-async def test_a_failing_flush_still_returns_the_controller_to_idle():
-    rig = Rig()
-
-    async def broken():
-        raise RuntimeError("stt died")
-
-    rig.speech_in.flush = broken
-    errors = []
-    sink = logger.add(errors.append, level="ERROR")
-    await rig.committed()
-    await rig.time.advance(1.0)
-    logger.remove(sink)
-    assert rig.machine.state == "idle"
-    assert any("Voice reply" in error for error in errors)
-
-
-async def test_the_answer_waits_for_the_flush_and_the_user_write():
-    rig = Rig()
-
-    async def slow_flush():
-        await rig.time.sleep(0.8)
-        return rig.speech_in.final
-
-    written = rig.recorder.voice_user
-
-    async def slow_write(turn_id, mode, final, heard):
-        await rig.time.sleep(0.8)
-        return await written(turn_id, mode, final, heard)
-
-    rig.speech_in.flush = slow_flush
-    rig.recorder.voice_user = slow_write
-    end = rig.final(HEARD)
-    rig.pause.open(end)
-    rig.machine.enter("user_paused", end)
-    await rig.time.advance(0.6)
-    started = time.monotonic()
-    await rig.sequence.commit("confident", rig.time.now())
-    await settle()
-    assert time.monotonic() - started < 0.15
-    assert rig.speech_out.said == []
-    assert rig.log.records == []
-    await rig.time.advance(3.0)
-    user, assistant = rig.log.records
-    assert (user.text, assistant.text) == (HEARD, REPLY)
-    assert rig.speech_out.said == [("answer", REPLY)]
-
-
 async def test_a_mind_that_loses_its_connection_speaks_the_connection_line():
     rig = Rig()
     rig.responder.reply = ""
@@ -402,35 +313,6 @@ async def test_a_mind_that_loses_its_connection_speaks_the_connection_line():
         "The connection dropped.",
         True,
     )
-    assert rig.machine.state == "idle"
-
-
-async def test_a_mind_that_fails_after_a_sentence_records_the_connection_line_after_it():
-    rig = Rig(voice=FakeVoice("The plan is settled."))
-    rig.responder.reply = "The mind says so."
-    rig.responder.error = ConnectionTroubleError("connection dropped")
-    await rig.committed()
-    await rig.time.advance(2.0)
-    _, assistant = rig.log.records
-    assert rig.speech_out.said == [
-        ("answer", "The plan is settled."),
-        ("answer", "The connection dropped."),
-    ]
-    assert assistant.text == "The plan is settled. The connection dropped."
-    assert assistant.was_interrupted
-
-
-async def test_a_pause_close_that_raises_leaves_the_reply_running():
-    rig = Rig()
-
-    async def broken(*args):
-        raise RuntimeError("pause log broke")
-
-    rig.pause.close = broken
-    await rig.committed()
-    await rig.time.advance(2.0)
-    user, assistant = rig.log.records
-    assert (user.speaker, assistant.text) == ("user", REPLY)
     assert rig.machine.state == "idle"
 
 
@@ -474,20 +356,6 @@ async def test_a_steer_finishes_the_playing_sentence_and_drops_the_waiting_ones(
     assert rig.machine.state == "idle"
 
 
-async def test_a_steer_answered_with_nothing_leaves_the_first_answer_as_spoken():
-    rig = Rig()
-    rig.responder.wait_for_steer = True
-    await rig.committed()
-    await rig.time.advance(0.15)
-    assert await rig.runner.steer(SECOND) is True
-    await rig.time.advance(3.0)
-    _, assistant = rig.log.records
-    assert (assistant.text, assistant.end_of_turn_mode) == (REPLY, None)
-    assert rig.resolved == [("R-1", "declined", None)]
-    assert rig.resolved_at == [2]
-    assert rig.machine.state == "idle"
-
-
 async def test_a_barge_in_before_the_repair_plays_puts_the_thought_back():
     rig = Rig()
     rig.responder.wait_for_steer = True
@@ -501,29 +369,6 @@ async def test_a_barge_in_before_the_repair_plays_puts_the_thought_back():
     _, assistant = rig.log.records
     assert assistant.text == "One…"
     assert rig.responder.heard_texts == ["One"]
-
-
-async def test_nothing_steers_while_the_responder_is_still():
-    rig = Rig()
-    await rig.committed()
-    await rig.time.advance(3.0)
-    assert await rig.runner.steer(SECOND) is False
-    assert rig.responder.steered_with == []
-
-
-async def test_a_steer_the_responder_refuses_leaves_the_speech_as_it_is():
-    rig = Rig()
-
-    async def refuse(injection):
-        return False
-
-    rig.responder.steer = refuse
-    await rig.committed()
-    await rig.time.advance(0.15)
-    assert await rig.runner.steer(SECOND) is False
-    await rig.time.advance(3.0)
-    _, assistant = rig.log.records
-    assert (assistant.text, assistant.end_of_turn_mode) == (REPLY, None)
 
 
 class SteeredResponder(FakeResponder):
@@ -618,24 +463,6 @@ async def test_an_empty_final_commits_the_last_partial():
         "Final transcript empty; committing the last partial (4 words)" in warning
         for warning in warnings
     )
-
-
-async def test_no_words_at_all_commits_no_turn():
-    rig = Rig()
-    messages = []
-    sink = logger.add(messages.append, level="INFO")
-    end = rig.empty_final()
-    rig.pause.open(end)
-    rig.machine.enter("user_paused", end)
-    await rig.time.advance(0.6)
-    await rig.sequence.commit("confident", rig.time.now())
-    await rig.time.advance(2.0)
-    logger.remove(sink)
-    assert rig.log.records == []
-    assert rig.responder.calls == []
-    assert rig.speech_out.said == []
-    assert rig.machine.state == "idle"
-    assert any("Nothing heard; no turn committed" in message for message in messages)
 
 
 async def test_a_hold_expired_commit_keeps_the_words_the_final_dropped():

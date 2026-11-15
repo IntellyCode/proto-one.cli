@@ -36,6 +36,7 @@ class FakeTasks:
         self.cancelled: list[str] = []
         self.messages: list[tuple[str, str]] = []
         self.answers: list[tuple[str, str]] = []
+        self.senders: list[str | None] = []
         self.released: list[str] = []
         self.relaunched: list[
             tuple[str, str | None, str | None, str | None]
@@ -63,14 +64,16 @@ class FakeTasks:
         self.records.append(record)
         return record
 
-    async def message(self, task_id: str, text: str) -> str:
+    async def message(self, task_id: str, text: str, sender: str | None = None) -> str:
         """Records the message and returns the line the caller reads."""
         self.messages.append((task_id, text))
+        self.senders.append(sender)
         return f"Sent to {task_id}; its reply comes back like a result."
 
-    async def answer(self, task_id: str, answer: str) -> bool:
+    async def answer(self, task_id: str, answer: str, sender: str | None = None) -> bool:
         """Records the answer and returns whether the task had an open question."""
         self.answers.append((task_id, answer))
+        self.senders.append(sender)
         return self.question_open
 
     async def release(self, task_id: str):
@@ -91,8 +94,10 @@ class FakeTasks:
         model: str | None,
         note: str | None,
         writes: list[str] | None = None,
+        sender: str | None = None,
     ) -> str:
         """Records the relaunch and returns the line the caller reads."""
+        self.senders.append(sender)
         if writes is None:
             self.relaunched.append((task_id, effort, model, note))
         else:

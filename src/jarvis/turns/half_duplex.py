@@ -7,8 +7,10 @@ class HalfDuplex:
     """The microphone side of playback.
 
     The microphone is guarded while a lane plays and for `mute_tail_ms` after playback ends.
-    Guarded, it is muted, or with `voice_barge_in` set to the barge-in mode while the barge-in
-    detector reads the VAD frames against the words heard since the last speaking state began.
+    Guarded, it feeds the name search while `echo_cancel` is set, with the name alone waking the
+    utterance; with `voice_barge_in` set it takes the barge-in mode while the barge-in detector
+    reads the VAD frames against the words heard since the last speaking state began; with both
+    unset it is muted.
     """
 
     def __init__(
@@ -38,7 +40,9 @@ class HalfDuplex:
         if guarded == self._guarded:
             return
         self._guarded = guarded
-        if self._config.voice_barge_in:
+        if self._config.echo_cancel:
+            self._speech_in.set_echo_listening(guarded)
+        elif self._config.voice_barge_in:
             self._detector.reset()
             self._speech_in.set_barge_in_mode(guarded)
         else:

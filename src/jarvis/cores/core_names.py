@@ -1,7 +1,8 @@
 class CoreNames:
-    """Numbers the running background tasks as "Core 1", "Core 2", ... for the UI.
+    """Numbers the background tasks of the run as "Core 1", "Core 2", ... for the UI.
 
-    A task takes the lowest free number when `assign` runs and gives it back when `free` runs.
+    A task takes the lowest free number when `assign` runs and keeps it; `free` returns a number
+    to the free ones.
     """
 
     def __init__(self) -> None:
@@ -21,7 +22,7 @@ class CoreNames:
         self._held = {number: held for number, held in self._held.items() if held != task_id}
 
     def snapshot(self) -> dict[str, int]:
-        """Returns the running tasks with their numbers."""
+        """Returns every task of the run with its number."""
         return {task_id: number for number, task_id in self._held.items()}
 
     def restore(self, numbers: dict[str, int]) -> None:

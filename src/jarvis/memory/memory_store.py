@@ -21,6 +21,7 @@ from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.retriever import Retriever
 from jarvis.memory.revision_log import RevisionLog
 from jarvis.memory.sdk_run_log import SdkRunLog
+from jarvis.memory.task_message_log import TaskMessageLog
 from jarvis.memory.task_store import TaskStore
 from jarvis.memory.thought_repository import ThoughtStore
 from jarvis.memory.turn_log import TurnLog
@@ -52,6 +53,7 @@ class MemoryStore:
         self.kv = KvStore(self.database)
         self.presence = PresenceStore(self.database)
         self.tasks = TaskStore(self.database)
+        self.task_messages = TaskMessageLog(self.database)
         self.runs = SdkRunLog(self.database, config.time.timezone)
         self.proposals = ProposalStore(self.database)
         self.heartbeats = HeartbeatLog(self.database)

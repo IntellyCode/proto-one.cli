@@ -24,6 +24,13 @@ class SpeechInputPort(Protocol):
         """Raises the VAD threshold to the barge-in level while `active` is true."""
         ...
 
+    def set_echo_listening(self, active: bool) -> None:
+        """Routes microphone blocks to the name search.
+
+        While `active` is true, only the name wakes an utterance.
+        """
+        ...
+
     def recent_audio(self, seconds: float) -> np.ndarray:
         """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
         ...

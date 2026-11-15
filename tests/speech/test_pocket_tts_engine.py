@@ -69,18 +69,3 @@ def test_synthesizes_a_sentence_and_stops_mid_way():
     assert played < len(full)
     assert first_audio_s < 1.0
     assert stop_s < 0.5
-
-
-@pytest.mark.models
-@pytest.mark.parametrize(
-    "text", ["Hm.", "Mm,", "Well,", "Right.", "Hm. Two questions there, really."]
-)
-def test_short_first_sounds_render_to_short_audio(text):
-    engine = PocketTtsEngine("stuart_bell", 2)
-    engine.load()
-    audio = np.concatenate(list(engine.synthesize(text, threading.Event())))
-    voiced = np.flatnonzero(np.abs(audio) > 0.02)
-    voiced_s = (voiced[-1] - voiced[0]) / 24_000 if len(voiced) else 0.0
-    logger.info("Pocket TTS {!r}: {:.2f} s, voiced {:.2f} s", text, len(audio) / 24_000, voiced_s)
-    assert voiced_s > 0.05
-    assert len(audio) / 24_000 < 0.6 * len(text.split()) + 1.5

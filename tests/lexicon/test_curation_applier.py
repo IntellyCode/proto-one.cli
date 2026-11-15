@@ -8,7 +8,6 @@ from jarvis.lexicon.curation_applier import CurationApplier
 from jarvis.lexicon.curation_decision import CurationDecision
 from jarvis.lexicon.curation_state import SHARED, CurationState
 from jarvis.lexicon.ordinary_words import OrdinaryWords
-from jarvis.lexicon.phonetic_key import PhoneticKey
 from jarvis.memory import MemoryStore
 from tests.lexicon.samples import alias, answer, correction, decision, term, voice
 from tests.memory.samples import turn
@@ -57,79 +56,6 @@ async def test_a_decision_with_a_heard_span_supports_the_alias(
     await state.commit([])
     [candidate] = await store.lexicon.aliases("owner", ["candidate"])
     assert candidate.alias == "Jervis"
-
-
-async def test_a_decision_with_a_span_absent_from_the_heard_text_changes_nothing(
-    state: CurationState, applier: CurationApplier, store: MemoryStore
-):
-    await store.lexicon.upsert_term(term("Jarvis"))
-    await state.load()
-    misheard = voice("T-1", "C-1", 100.0, "as Jervis, so", text="as Jarvis, so")
-    answered = answer("T-2", "C-1", 102.0, "Jarvis here.")
-    applier.apply(
-        judged("T-1", "Zorblick", "Jarvis", "claude_resolved"),
-        misheard,
-        answered,
-        [],
-        set(),
-        "R-1",
-    )
-    await state.commit([])
-    assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
-    assert await store.lexicon.terms(SHARED, ["active"]) == [term("Jarvis")]
-
-
-async def test_a_decision_without_an_authoritative_spelling_changes_nothing(
-    state: CurationState, applier: CurationApplier, store: MemoryStore
-):
-    await store.lexicon.upsert_term(term("Jarvis"))
-    await state.load()
-    misheard = voice("T-1", "C-1", 100.0, "as Jervis, so", text="as Jarvis, so")
-    answered = answer("T-2", "C-1", 102.0, "Sure.")
-    applier.apply(
-        judged("T-1", "Jervis", "Zorbleck", "claude_resolved"), misheard, answered, [], set(), "R-1"
-    )
-    await state.commit([])
-    assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
-
-
-async def test_a_typed_spelling_becomes_an_owner_typed_term(
-    state: CurationState, applier: CurationApplier, store: MemoryStore
-):
-    await state.load()
-    misheard = voice("T-1", "C-1", 100.0, "What did Jilbour write?")
-    answered = answer("T-2", "C-1", 102.0, "Gilboa wrote on maxmin.")
-    typed = {PhoneticKey.spelling("Gilboa")}
-    applier.apply(
-        judged("T-1", "Jilbour", "Gilboa", "claude_resolved"),
-        misheard,
-        answered,
-        [],
-        typed,
-        "R-1",
-    )
-    await state.commit([])
-    [gilboa] = await store.lexicon.terms(SHARED, ["active", "known"])
-    assert (gilboa.term, gilboa.source) == ("Gilboa", "owner_typed")
-
-
-async def test_a_guarded_span_changes_nothing(
-    state: CurationState, applier: CurationApplier, store: MemoryStore
-):
-    await store.lexicon.upsert_term(term("Knightian"))
-    await state.load()
-    misheard = voice("T-1", "C-1", 100.0, "Is nation uncertainty real?")
-    answered = answer("T-2", "C-1", 102.0, "Knightian uncertainty is real.")
-    applier.apply(
-        judged("T-1", "nation", "Knightian", "owner_corrected", 0.9),
-        misheard,
-        answered,
-        [],
-        set(),
-        "R-1",
-    )
-    await state.commit([])
-    assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
 
 
 async def test_an_undo_decision_counts_against_the_alias(

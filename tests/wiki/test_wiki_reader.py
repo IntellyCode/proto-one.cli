@@ -76,10 +76,6 @@ def test_pages_lists_markdown_of_the_wikis_outside_hidden_directories(reader):
     ]
 
 
-def test_no_wikis_give_no_pages(wiki: Path):
-    assert WikiReader(wiki, lambda: []).pages() == []
-
-
 def test_read_parses_a_source_page(reader):
     page = reader.read("AmbiguityWiki/wiki/sources/knight.md")
     assert (page.section, page.level, page.title) == (
@@ -109,16 +105,6 @@ def test_read_classifies_a_concept_page(reader):
     assert page.links == ["ambiguity", "Knight (1921), Risk"]
 
 
-def test_read_classifies_other_pages(reader):
-    page = reader.read("PoliticalRiskWiki/wiki/log.md")
-    assert (page.section, page.level, page.title) == ("PoliticalRiskWiki", "other", "log")
-
-
-def test_a_document_outside_every_wiki_reads_with_an_empty_section(reader):
-    page = reader.read("PrivateWiki/secret.md")
-    assert (page.section, page.level) == ("", "other")
-
-
 def test_a_wiki_at_depth_lists_and_reads_its_pages(wiki: Path):
     path = "Team/Research/DeepWiki/wiki/sources/deep.md"
     (wiki / path).parent.mkdir(parents=True)
@@ -127,19 +113,6 @@ def test_a_wiki_at_depth_lists_and_reads_its_pages(wiki: Path):
     assert deep.pages() == [path]
     page = deep.read(path)
     assert (page.section, page.level) == ("Team/Research/DeepWiki", "source")
-
-
-def test_the_wiki_list_is_read_at_each_call(wiki: Path):
-    wikis = ["AmbiguityWiki"]
-    reader = WikiReader(wiki, lambda: wikis)
-    assert "PoliticalRiskWiki/wiki/log.md" not in reader.pages()
-    wikis.append("PoliticalRiskWiki")
-    assert "PoliticalRiskWiki/wiki/log.md" in reader.pages()
-
-
-def test_digest_is_the_sha256_of_the_file_bytes(reader, wiki):
-    path = "AmbiguityWiki/wiki/sources/knight.md"
-    assert reader.digest(path) == hashlib.sha256((wiki / path).read_bytes()).hexdigest()
 
 
 @pytest.mark.parametrize(

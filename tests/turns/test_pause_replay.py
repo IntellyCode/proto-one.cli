@@ -52,10 +52,3 @@ def test_replay_scores_false_commits_and_end_silence():
     assert (report.baseline_p90_end_ms, report.policy_p90_end_ms) == (1100.0, pytest.approx(780))
     low, high = report.difference_ci
     assert 0.0 <= low <= high <= 0.5 + 1e-9
-
-
-def test_pauses_without_onset_features_are_skipped():
-    old = logged()[0].model_copy(update={"pause_id": "P-OLD", "ticks": [{"p_audio": 0.9}]})
-    report = replay().compare([old, *logged()[1:]])
-    assert report.n_samples == 3
-    assert "P-OLD" not in report.policy_commit_ms

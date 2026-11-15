@@ -169,8 +169,8 @@ class TraitExport:
 
     def _render(self, traits: list[Trait], counts: dict[str, int], now: float) -> str:
         lines = [
-            f"# Traits of Jarvis, exported {datetime.fromtimestamp(now):%Y-%m-%d %H:%M}.",
-            "# Edit a line's stage, strength or text; Jarvis reads it back as "
+            f"# Traits, exported {datetime.fromtimestamp(now):%Y-%m-%d %H:%M}.",
+            "# Edit a line's stage, strength or text; the next read takes it as "
             f"{self._owner.label}'s edit and keeps it.",
             "# id | family | stage | strength | history | text",
         ]

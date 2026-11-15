@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from jarvis.config.access_config import AccessConfig
 from jarvis.config.audio_config import AudioConfig
+from jarvis.config.automation_config import AutomationConfig
 from jarvis.config.budget_config import BudgetConfig
 from jarvis.config.character_config import CharacterConfig
 from jarvis.config.claude_config import ClaudeConfig
@@ -20,6 +21,7 @@ from jarvis.config.paths_config import PathsConfig
 from jarvis.config.people_config import PeopleConfig
 from jarvis.config.reflection_config import ReflectionConfig
 from jarvis.config.responder_config import ResponderConfig
+from jarvis.config.show_config import ShowConfig
 from jarvis.config.sleep_config import SleepConfig
 from jarvis.config.time_config import TimeConfig
 from jarvis.config.tts_config import TtsConfig
@@ -27,6 +29,7 @@ from jarvis.config.turns_config import TurnsConfig
 from jarvis.config.ui_config import UiConfig
 from jarvis.config.usage_config import UsageConfig
 from jarvis.config.vision_config import VisionConfig
+from jarvis.config.worker_types_config import WorkerTypesConfig
 from jarvis.config.workers_config import WorkersConfig
 
 
@@ -46,11 +49,14 @@ class JarvisConfig(BaseModel):
     reflection: ReflectionConfig
     findings: FindingsConfig
     workers: WorkersConfig
+    automation: AutomationConfig
+    show: ShowConfig
     memory: MemoryConfig
     sleep: SleepConfig
     lexicon: LexiconConfig
     character: CharacterConfig
     lessons: LessonsConfig
+    worker_types: WorkerTypesConfig
     heartbeat: HeartbeatConfig
     budget: BudgetConfig
     usage: UsageConfig
@@ -68,20 +74,33 @@ class JarvisConfig(BaseModel):
 
         Args:
             path: The defaults file, `config/jarvis.yaml`.
-            override: A YAML file holding only the values that differ from the defaults.
+            override: A YAML file holding only the values that differ from the defaults. An
+                empty file, or one holding only comments, overrides nothing. A section whose
+                entries are all comments keeps its defaults.
 
         Returns:
             The validated configuration.
+
+        Raises:
+            ValueError: The override file holds something other than a mapping.
         """
         data = yaml.safe_load(path.read_text())
         if override is not None:
-            data = _merge(data, yaml.safe_load(override.read_text()))
+            loaded = yaml.safe_load(override.read_text()) or {}
+            if not isinstance(loaded, dict):
+                raise ValueError(
+                    f"{override} holds a {type(loaded).__name__}; an override file holds a "
+                    "mapping of settings."
+                )
+            data = _merge(data, loaded)
         return cls.model_validate(data)
 
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = dict(base)
     for key, value in override.items():
+        if value is None and isinstance(merged.get(key), dict):
+            continue
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
             merged[key] = _merge(merged[key], value)
         else:

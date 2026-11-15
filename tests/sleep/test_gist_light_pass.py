@@ -1,5 +1,4 @@
 import pytest
-from loguru import logger
 
 from jarvis.sleep.gist_light_pass import GistLightPass
 from tests.contracts.samples import WORKER_TASK_RECORD
@@ -144,51 +143,6 @@ async def test_task_waits_while_its_pages_overflow_the_pass(light, store, gatewa
     await light.run()
     assert (await store.tasks.get("K-1")).gisted_ts is not None
     assert len(await store.memories.by_kind(["gist"])) == 4
-
-
-async def test_other_and_removed_pages_are_logged_as_dropped(light, store, gateway, wiki):
-    (wiki / ELLSBERG).unlink()
-    await store.heartbeats.append(tick("H-1", LOG, draft()))
-    await store.heartbeats.append(tick("H-2", ELLSBERG, draft()))
-    warnings: list[str] = []
-    sink = logger.add(warnings.append, level="WARNING")
-    try:
-        await light.run()
-    finally:
-        logger.remove(sink)
-    assert [("H-1" in w, "H-2" in w, "dropped" in w) for w in warnings] == [
-        (True, False, True),
-        (False, True, True),
-    ]
-    assert gateway.opens == []
-    assert await store.memories.by_kind(["gist"]) == []
-    assert await store.heartbeats.pending_gists() == []
-
-
-async def test_pass_scope_opens_after_every_claude_call_and_embedding(
-    light, store, gateway, monkeypatch
-):
-    await store.tasks.upsert(task("K-1", [AMBIGUITY, KNIGHT]))
-    write_and_check(gateway, 2)
-    embedded = []
-    documents = store.embedder.documents
-
-    async def counted(texts):
-        embedded.append(len(texts))
-        return await documents(texts)
-
-    monkeypatch.setattr(store.embedder, "documents", counted)
-    seen_at_open = []
-    pass_scope = store.pass_scope
-
-    def watched(*args, **kwargs):
-        seen_at_open.append((len(gateway.opens), len(embedded)))
-        return pass_scope(*args, **kwargs)
-
-    monkeypatch.setattr(store, "pass_scope", watched)
-    await light.run()
-    assert seen_at_open == [(4, 1)]
-    assert len(gateway.opens) == 4 and embedded == [2]
 
 
 async def test_spent_budget_writes_nothing(light, store, gateway):

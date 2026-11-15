@@ -36,6 +36,7 @@ SignalTag = Literal[
     "Last time",
     "Today",
     "Briefing ready",
+    "Approval",
 ]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 FindingSource = Literal["heartbeat", "thought"]
@@ -78,6 +79,7 @@ Role = Literal[
     "sleep_agent",
     "sleep_light",
     "lessons",
+    "skills",
     "heartbeat",
     "verifier",
     "personality",
@@ -94,6 +96,7 @@ InjectionKind = Literal[
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 WorkerModel = Literal["haiku", "sonnet", "opus"]
 TaskDelivery = Literal["now", "on_ask"]
+TaskMessageSender = Literal["owner", "quick"]
 IntentionStatus = Literal["open", "done", "dropped"]
 WorkerNoticeKind = Literal["quiet", "question", "owner_message"]
 WorkerStreamKind = Literal["prompt", "text", "call", "result", "question"]

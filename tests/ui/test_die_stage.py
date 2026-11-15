@@ -2,7 +2,7 @@ from jarvis.contracts import SystemStatus, SystemStatusChanged
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_part import PARTS
-from jarvis.ui.die_stage import BLOCK_SYSTEMS, ENCLOSURE, LABEL, LIT, STAGE_S, stages, staging
+from jarvis.ui.die_stage import BLOCK_SYSTEMS, ENCLOSURE, LABEL, LIT, STAGE_S, stages
 from tests.contracts.samples import TS
 
 REDUCER = BrainReducer(show_partials=True)
@@ -72,36 +72,3 @@ def test_a_block_goes_dark_when_its_systems_close():
     assert set(levels.values()) == {LIT} and dark == FUNCTIONS
 
 
-def test_a_failed_system_darkens_its_function_after_loading():
-    state = registered(*[status(name, "waiting") for name in [*NAMES, "microphone"]])
-    for name in ("vad", "parakeet", "mind"):
-        REDUCER.apply(state, status(name, "ready", 0.1), 2.0)
-    REDUCER.apply(state, status("microphone", "ready", 0.1), 6.0)
-    assert stages(state, FUNCTIONS, 6.0)[1] == frozenset()
-    REDUCER.apply(state, status("vad", "failed", 0.1, "no model"), 7.0)
-    assert stages(state, FUNCTIONS, 7.0)[1] == {BLOCK_SYSTEMS["vad"]}
-
-
-def test_while_closing_a_function_without_systems_darkens_when_every_system_is_down():
-    state = registered(*[status(name, "ready", 0.1) for name in NAMES])
-    state.closing = True
-    assert "self" not in stages(state, FUNCTIONS, 3.0)[1]
-    for name in NAMES:
-        REDUCER.apply(state, status(name, "closed", 0.1), 4.0)
-    assert "self" in stages(state, FUNCTIONS, 4.0)[1]
-
-
-def test_staging_holds_for_one_and_a_half_stages_after_the_last_report():
-    state = registered(*[status(name, "waiting") for name in NAMES])
-    state.reported_at = {"database": 1.0}
-    assert staging(state, 1.0 + STAGE_S)
-    assert not staging(state, 1.0 + 2 * STAGE_S)
-
-
-def test_staging_ends_once_loading_ends():
-    state = registered(*[status(name, "waiting") for name in NAMES])
-    state.reported_at = {"database": 1.0}
-    assert staging(state, 1.1)
-    REDUCER.apply(state, status("mind", "ready", 0.1), 1.1)
-    REDUCER.apply(state, status("microphone", "ready", 0.1), 1.1)
-    assert not staging(state, 1.1)

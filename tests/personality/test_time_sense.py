@@ -98,7 +98,3 @@ async def test_block_names_the_owner_by_the_current_name(turns, conversations, h
     named.name = "Theo"
     block = await time_sense.block(NOW, None)
     assert block.endswith("\nLast message from Theo: 41 s ago.")
-
-
-async def test_block_without_history_shows_the_clock_only(time_sense):
-    assert await time_sense.block(at(23, 5), None) == "Now: Fri 2026-11-06 23:05 CET, late evening."

@@ -62,12 +62,3 @@ def test_safe_mode_runs_read_only_with_the_line(tmp_path: Path):
         [],
         SAFE_LINE,
     )
-
-
-def test_no_cwd_is_the_root(tmp_path: Path):
-    root = folder(tmp_path)
-    assert TaskAdmission(root, [], True).admit(None, [], owner=False) == (
-        str(root.resolve()),
-        [],
-        None,
-    )

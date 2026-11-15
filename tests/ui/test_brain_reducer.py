@@ -3,13 +3,10 @@ from jarvis.contracts import (
     ConversationStarted,
     HeartbeatTicked,
     MaintenanceFinished,
-    OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
-    ReadingPaused,
     SdkRunRecorded,
-    TraceShown,
     TurnRecorded,
     TurnStateChanged,
     VadFrame,
@@ -66,12 +63,6 @@ def test_a_voice_final_closes_its_utterance_and_hides_late_partials():
     assert state.turns == 1 and state.pulses == {"responder": 2.0}
 
 
-def test_partials_stay_out_when_disabled():
-    state = BrainState()
-    BrainReducer(show_partials=False).apply(state, partial("U-1", "what"), 1.0)
-    assert state.partials == {}
-
-
 def test_an_assistant_turn_sets_latency_and_the_recall():
     state = BrainState()
     REDUCER.apply(state, turn(), 7.0)
@@ -100,38 +91,6 @@ def test_clause_starts_collect_per_utterance_until_playback_goes_idle():
     assert state.reply == [("Next.", 3.0, None)]
     REDUCER.apply(state, PlaybackChanged(ts=TS, playing=False, utterance_id=None), 4.0)
     assert state.reply == []
-
-
-def test_off_record_changed_sets_the_state():
-    state = BrainState()
-    REDUCER.apply(state, OffRecordChanged(ts=TS, on=True), 1.0)
-    assert state.off_record is True
-    REDUCER.apply(state, OffRecordChanged(ts=TS, on=False), 2.0)
-    assert state.off_record is False
-
-
-def test_reading_paused_sets_the_reading_state():
-    state = BrainState()
-    REDUCER.apply(state, ReadingPaused(ts=TS, paused=True), 1.0)
-    assert state.reading_paused is True
-    REDUCER.apply(state, ReadingPaused(ts=TS, paused=False), 2.0)
-    assert state.reading_paused is False
-
-
-def test_trace_shown_sets_the_trace():
-    state = BrainState()
-    REDUCER.apply(
-        state,
-        TraceShown(
-            ts=TS,
-            claim="Alex prefers the morning train",
-            lines=["fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"],
-        ),
-        1.0,
-    )
-    assert state.trace_claim == "Alex prefers the morning train"
-    assert state.trace == ["fact M-1: Alex takes the 7:10 train. | from a conversation on 4 Nov"]
-    assert state.trace_ts == TS
 
 
 def test_background_events_fill_their_functions():

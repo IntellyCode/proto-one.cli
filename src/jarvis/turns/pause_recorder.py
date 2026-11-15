@@ -18,12 +18,12 @@ class PauseRecorder:
 
     A pause collects one entry per tick and one copy of the utterance's tokens. A resumed pause is
     written to the pause log when it closes. A committed pause waits for `window_ms` after the
-    commit and for the answer to begin: playback seen meanwhile marks it `censored`, a resume
-    inside the window writes it as `committed_then_resumed` with the resume time as its end, and
-    once both have passed it is written as `committed`. The user taking the turn back before the
-    answer has begun, at any time, writes it as an uncensored `committed_then_resumed`, a false
-    commit. Each record carries `mode`, `rule_version` and, when `store_audio` is on or the mode is
-    `patient`, the path of its last 8 s of audio.
+    commit and for the answer to begin: the answer's first sample played meanwhile marks it
+    `censored`, a resume inside the window writes it as `committed_then_resumed` with the resume
+    time as its end, and once both have passed it is written as `committed`. The user taking the
+    turn back before the answer has begun, at any time, writes it as an uncensored
+    `committed_then_resumed`, a false commit. Each record carries `mode`, `rule_version` and, when
+    `store_audio` is on or the mode is `patient`, the path of its last 8 s of audio.
     """
 
     def __init__(

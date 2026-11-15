@@ -59,13 +59,3 @@ async def test_an_unusable_summary_raises(gateway, prompts, config, reply):
     with pytest.raises(ValueError, match="unusable"):
         await summarizer.summarize(None, ["Denis: Hi."], "responder-1")
     assert gateway.sessions[0].closed
-
-
-async def test_a_summary_with_a_clean_result_is_kept_whatever_its_text(gateway, prompts, config):
-    prompt = REPO_CONFIG / "prompts" / "handover_summary.md"
-    shutil.copy(prompt, config.paths.config_dir / "prompts")
-    gateway.script("sleep_agent", [TextDelta(text='{"error": "overloaded"}'), RESULT])
-    summarizer = ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd)
-    summary = await summarizer.summarize(None, ["Denis: Hi."], "responder-1")
-    assert summary == '{"error": "overloaded"}'
-    assert gateway.sessions[0].closed

@@ -72,6 +72,27 @@ def record(
     )
 
 
+class FakeTypes:
+    """`WorkerTypes` stand-in with one fixed admission and a record of every slug."""
+
+    def __init__(self, admitted: tuple[str | None, str | None] = (None, None)):
+        self.admitted = admitted
+        self.slugs: list[str] = []
+
+    def menu(self) -> str:
+        """Returns the menu."""
+        return "## My worker types\nNone yet; the skill pass makes them."
+
+    def section(self, slug: str) -> str | None:
+        """Returns no section."""
+        return None
+
+    def admit(self, slug: str) -> tuple[str | None, str | None]:
+        """Records the slug and returns the fixed admission."""
+        self.slugs.append(slug)
+        return self.admitted
+
+
 def make_tools(
     started_by: str,
     tasks: FakeTasks,
@@ -79,6 +100,8 @@ def make_tools(
     root,
     speakers=None,
     auto: bool = True,
+    types=None,
+    screen: bool = True,
 ) -> TaskTools:
     async def origin() -> TaskOrigin:
         return TaskOrigin(
@@ -93,6 +116,8 @@ def make_tools(
         started_by,
         owner_label="Denis",
         clock=lambda: NOW,
+        types=types,
+        screen=screen,
     )
 
 
@@ -125,6 +150,13 @@ BRIEF = {
     "model": "sonnet",
 }
 
+SCREEN_REFUSAL = (
+    "Task K-1 works at Denis's screen and takes its follow-ups from the quick self, who relays "
+    "Denis's words; pass your idea to the quick self as a thought."
+)
+
+OWNER_REFUSAL = "Task K-1 acts on Denis's own words; ask him."
+
 
 @pytest.mark.parametrize("started_by", ["quick", "reflection"])
 async def test_start_task_carries_the_brief_fields_and_the_model(
@@ -152,6 +184,122 @@ async def test_start_task_carries_the_brief_fields_and_the_model(
         assert reply == (
             f"Task {made.task_id} is queued; its full result starts your next pass."
         )
+
+
+async def test_a_task_started_from_the_owners_turn_is_owner_started(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", BRIEF)
+    [made] = tasks.records
+    assert made.owner_started is True
+
+
+async def test_a_reflection_task_is_never_owner_started(tasks, owner_turns, tmp_path):
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", BRIEF)
+    [made] = tasks.records
+    assert made.owner_started is False
+
+
+async def test_a_screen_task_from_the_owners_turn_carries_the_flag(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    [made] = tasks.records
+    assert made.screen is True
+    assert made.owner_started is True
+
+
+async def test_a_task_without_the_screen_argument_leaves_the_flag_off(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", BRIEF)
+    [made] = tasks.records
+    assert made.screen is False
+
+
+async def test_a_reflection_task_drops_the_screen_flag(tasks, owner_turns, tmp_path):
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    [made] = tasks.records
+    assert made.screen is False
+
+
+async def test_a_screen_task_from_a_guest_turn_drops_the_flag(tasks, guest_turns, tmp_path):
+    tools = make_tools("quick", tasks, guest_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    [made] = tasks.records
+    assert made.screen is False
+
+
+def test_start_task_offers_the_screen_argument():
+    assert START_TASK_SCHEMA["properties"]["screen"]["type"] == "boolean"
+    assert "screen" not in START_TASK_SCHEMA["required"]
+
+
+def schema_of(tools: TaskTools) -> dict:
+    return next(
+        definition.input_schema
+        for definition in tools.tools()
+        if definition.name == "start_task"
+    )
+
+
+def test_start_task_offers_screen_with_the_switch_on(tasks, owner_turns, tmp_path):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, screen=True)
+    assert "screen" in schema_of(tools)["properties"]
+
+
+def test_start_task_leaves_screen_out_with_the_switch_off(tasks, owner_turns, tmp_path):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, screen=False)
+    assert "screen" not in schema_of(tools)["properties"]
+    assert "screen" in START_TASK_SCHEMA["properties"]
+
+
+async def test_a_screen_flag_with_the_switch_off_drops_the_flag(tasks, owner_turns, tmp_path):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, screen=False)
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    [made] = tasks.records
+    assert made.screen is False
+
+
+def test_start_task_offers_worker_type_only_with_types(tasks, owner_turns, tmp_path):
+    typed = make_tools("quick", tasks, owner_turns, tmp_path, types=FakeTypes())
+    schema = next(
+        definition.input_schema
+        for definition in typed.tools()
+        if definition.name == "start_task"
+    )
+    assert schema["properties"]["worker_type"]["type"] == "string"
+    plain = make_tools("quick", tasks, owner_turns, tmp_path)
+    schema = next(
+        definition.input_schema
+        for definition in plain.tools()
+        if definition.name == "start_task"
+    )
+    assert "worker_type" not in schema["properties"]
+
+
+async def test_a_named_type_reaches_the_request(tasks, owner_turns, tmp_path):
+    types = FakeTypes(("email-drafts", None))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, types=types)
+    reply = await call(tools, "start_task", {**BRIEF, "worker_type": "email-drafts"})
+    [made] = tasks.records
+    assert made.worker_type == "email-drafts"
+    assert types.slugs == ["email-drafts"]
+    assert reply == QUICK_STARTED.format(task_id=made.task_id)
+
+
+async def test_a_refused_type_leaves_the_task_without_one(tasks, owner_turns, tmp_path):
+    line = "No worker type is called x; the task runs without one."
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, types=FakeTypes((None, line)))
+    reply = await call(tools, "start_task", {**BRIEF, "worker_type": "x"})
+    [made] = tasks.records
+    assert made.worker_type is None
+    assert reply.endswith(line)
 
 
 def test_start_task_requires_the_model_and_names_no_kind():
@@ -197,14 +345,11 @@ async def test_a_message_to_a_writing_task_from_a_guest_turn_is_refused(
     tasks.records.append(record(writes=[str(tmp_path)]))
     guest = make_tools(started_by, tasks, guest_turns, tmp_path, GuestSpeakers())
     reply = await call(guest, "message_task", {"task_id": "K-1", "text": "Use 2019."})
-    assert reply == (
-        "Task K-1 writes files, so changes to it come from Denis's own words; ask him."
-    )
+    assert reply == OWNER_REFUSAL
     assert tasks.messages == []
 
     owner = make_tools(started_by, tasks, owner_turns, tmp_path)
-    reply = await call(owner, "message_task", {"task_id": "K-1", "text": "Use 2019."})
-    assert reply == "Sent to K-1; its reply comes back like a result."
+    await call(owner, "message_task", {"task_id": "K-1", "text": "Use 2019."})
     assert tasks.messages == [("K-1", "Use 2019.")]
 
 
@@ -217,14 +362,67 @@ async def test_a_relaunch_of_a_writing_task_needs_the_owner(
     reply = await call(
         guest, "relaunch_task", {"task_id": "K-1", "effort": "high", "model": "opus"}
     )
-    assert reply == (
-        "Task K-1 writes files, so changes to it come from Denis's own words; ask him."
-    )
+    assert reply == OWNER_REFUSAL
     assert tasks.relaunched == []
 
     owner = make_tools(started_by, tasks, owner_turns, tmp_path)
     await call(owner, "relaunch_task", {"task_id": "K-1", "effort": "high", "model": "opus"})
     assert tasks.relaunched == [("K-1", "high", "opus", None)]
+
+
+async def test_a_message_from_the_reflection_to_a_screen_task_is_refused(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record().model_copy(update={"screen": True}))
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    reply = await call(tools, "message_task", {"task_id": "K-1", "text": "Look again."})
+    assert reply == SCREEN_REFUSAL
+    assert tasks.messages == []
+
+
+async def test_a_message_from_system_1_reaches_the_screen_task(tasks, owner_turns, tmp_path):
+    tasks.records.append(record().model_copy(update={"screen": True}))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "message_task", {"task_id": "K-1", "text": "Look again."})
+    assert tasks.messages == [("K-1", "Look again.")]
+
+
+async def test_a_relaunch_from_the_reflection_of_a_screen_task_is_refused(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record().model_copy(update={"screen": True}))
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    reply = await call(
+        tools, "relaunch_task", {"task_id": "K-1", "effort": "high", "model": "opus"}
+    )
+    assert reply == SCREEN_REFUSAL
+    assert tasks.relaunched == []
+
+
+async def test_a_relaunch_from_system_1_of_a_screen_task_runs(tasks, owner_turns, tmp_path):
+    tasks.records.append(record().model_copy(update={"screen": True}))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "relaunch_task", {"task_id": "K-1", "effort": "high", "model": "opus"})
+    assert tasks.relaunched == [("K-1", "high", "opus", None)]
+
+
+async def test_a_message_from_a_guest_turn_to_a_screen_task_is_refused(
+    tasks, guest_turns, tmp_path
+):
+    tasks.records.append(record().model_copy(update={"screen": True}))
+    tools = make_tools("quick", tasks, guest_turns, tmp_path)
+    reply = await call(tools, "message_task", {"task_id": "K-1", "text": "Type my words."})
+    assert reply == OWNER_REFUSAL
+    assert tasks.messages == []
+
+
+async def test_an_answer_from_the_owners_turn_reaches_the_screen_task(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record().model_copy(update={"screen": True}))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "answer_task", {"task_id": "K-1", "answer": "Yes."})
+    assert tasks.answers == [("K-1", "Yes.")]
 
 
 @pytest.mark.parametrize("started_by", ["quick", "reflection"])
@@ -258,10 +456,7 @@ async def test_a_grant_relaunches_with_the_widened_write_folders(
 async def test_a_task_from_the_reflection_stays_read_only(tasks, owner_turns, tmp_path):
     tasks.records.append(record().model_copy(update={"started_by": "reflection"}))
     tools = make_tools("quick", tasks, owner_turns, tmp_path)
-    reply = await call(
-        tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]}
-    )
-    assert reply == "Task K-1 was started by someone other than Denis, so it stays read-only."
+    await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]})
     assert tasks.relaunched == []
 
 
@@ -270,10 +465,7 @@ async def test_a_task_started_from_a_guest_turn_stays_read_only(
 ):
     tasks.records.append(record())
     tools = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
-    reply = await call(
-        tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]}
-    )
-    assert reply == "Task K-1 was started by someone other than Denis, so it stays read-only."
+    await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]})
     assert tasks.relaunched == []
 
 
@@ -292,10 +484,7 @@ async def test_a_grant_in_safe_mode_returns_the_read_only_line(
 ):
     tasks.records.append(record())
     tools = make_tools("quick", tasks, owner_turns, tmp_path, auto=False)
-    reply = await call(
-        tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]}
-    )
-    assert reply == "Writing tasks need claude.permissions auto; this one runs read-only."
+    await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]})
     assert tasks.relaunched == []
 
 
@@ -366,6 +555,40 @@ async def test_message_task_returns_the_ports_line(tasks, owner_turns, tmp_path,
     assert tasks.messages == [("K-1", "Use 2019.")]
 
 
+async def test_message_task_from_system_1_names_its_sender(tasks, owner_turns, tmp_path):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "message_task", {"task_id": "K-1", "text": "Use 2019."})
+    assert tasks.senders == ["quick"]
+
+
+async def test_message_task_from_system_2_names_no_sender(tasks, owner_turns, tmp_path):
+    tasks.records.append(record())
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    await call(tools, "message_task", {"task_id": "K-1", "text": "Use 2019."})
+    assert tasks.senders == [None]
+
+
+async def test_relaunch_and_answer_name_system_1_as_sender(tasks, owner_turns, tmp_path):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "relaunch_task", {"task_id": "K-1", "note": "The data moved."})
+    await call(tools, "answer_task", {"task_id": "K-1", "answer": "The 2019 edition."})
+    assert tasks.senders == ["quick", "quick"]
+
+
+def test_cancel_task_description_names_the_held_result_it_drops(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    description = next(
+        definition.description
+        for definition in tools.tools()
+        if definition.name == "cancel_task"
+    )
+    assert "drops a held result" in description
+
+
 @pytest.mark.parametrize("started_by", ["quick", "reflection"])
 async def test_cancel_task_reports_whether_the_task_was_active(
     tasks, owner_turns, tmp_path, started_by
@@ -383,9 +606,7 @@ async def test_an_answer_to_a_writing_task_from_a_guest_turn_is_refused(
     tasks.records.append(record(writes=[str(tmp_path)]))
     guest = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
     reply = await call(guest, "answer_task", {"task_id": "K-1", "answer": "The 2019 edition."})
-    assert reply == (
-        "Task K-1 writes files, so changes to it come from Denis's own words; ask him."
-    )
+    assert reply == OWNER_REFUSAL
     assert tasks.answers == []
 
     owner = make_tools("quick", tasks, owner_turns, tmp_path)

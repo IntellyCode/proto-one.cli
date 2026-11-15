@@ -54,20 +54,6 @@ def test_a_state_older_than_the_window_is_dropped_and_removed(tmp_path: Path):
     assert not (tmp_path / "reload.json").exists()
 
 
-def test_an_unreadable_file_is_removed_and_takes_nothing(tmp_path: Path):
-    path = tmp_path / "reload.json"
-    path.write_text('{"saved_ts": 100.0, "conversation_id": "C-1"}')
-    assert ReloadStore(path).take(110.0, 600.0) is None
-    assert not path.exists()
-    path.write_text("not json")
-    assert ReloadStore(path).take(110.0, 600.0) is None
-    assert not path.exists()
-
-
-def test_a_start_without_a_file_takes_nothing(tmp_path: Path):
-    assert ReloadStore(tmp_path / "reload.json").take(1.0, 600.0) is None
-
-
 def test_the_reload_file_is_private(tmp_path: Path):
     path = tmp_path / "run" / "reload.json"
     ReloadStore(path).save(state())

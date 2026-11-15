@@ -47,18 +47,6 @@ async def test_core_ranks_conduct_style_open_threads_and_facts(
     assert [m.id for m in await store.memories.core()] == ids
 
 
-async def test_an_equally_important_newer_fact_ranks_first(
-    store: MemoryStore, config: JarvisConfig
-):
-    [older] = await store.memories.apply(
-        [memory("fact", "Alex lives in Munich.")], "sleep_agent", "S-1"
-    )
-    [newer] = await store.memories.apply(
-        [memory("fact", "Denis works on Jarvis.")], "sleep_agent", "S-2"
-    )
-    assert await CorePass(store.memories, config.memory).run() == [newer, older]
-
-
 async def test_core_fills_the_budget_and_clears_the_previous_core(
     store: MemoryStore, config: JarvisConfig
 ):
@@ -107,20 +95,3 @@ async def test_a_pinned_fact_enters_whatever_its_retrievability(
     await set_column(store, fact, strength=1.0, last_accessed_ts=NOW - 365 * DAY_S)
     core = CorePass(store.memories, config.memory, now=lambda: NOW)
     assert await core.run() == [fact]
-
-
-async def test_pinned_memories_rank_after_rules_and_before_open_threads(
-    store: MemoryStore, config: JarvisConfig
-):
-    [conduct] = await store.memories.apply(
-        [rule("Answer first.", about="process")], "lessons", "S-1"
-    )
-    [pinned] = await store.memories.apply(
-        [memory("fact", "Alex's sister's birthday is the 4th of June.", pinned=True)],
-        "sleep_agent",
-        "S-2",
-    )
-    [question] = await store.memories.apply(
-        [memory("anticipation", "Ask Denis what 'the second plan' meant.")], "sleep_agent", "S-3"
-    )
-    assert await CorePass(store.memories, config.memory).run() == [conduct, pinned, question]

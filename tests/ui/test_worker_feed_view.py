@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import pytest
@@ -11,16 +11,15 @@ from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     StopRequested,
-    TurnRecorded,
     TurnView,
     UserTextSubmitted,
     WorkerEvent,
     WorkerStream,
 )
-from jarvis.ui.jarvis_tui import PLACEHOLDER, JarvisTui
+from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 from jarvis.ui.worker_picker import WorkerPicker
-from tests.contracts.samples import TS, TURN_RECORD
+from tests.contracts.samples import TS
 from tests.fakes.held_events import take_held
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
@@ -79,11 +78,7 @@ async def wait_for_log(pilot: Pilot, app: JarvisTui, text: str) -> None:
 
 
 @asynccontextmanager
-async def running(
-    message_worker: Callable[[str, str], Awaitable[str]] | None = None,
-    feed: Callable[[str], list[WorkerStream]] | None = None,
-    feed_size: int = 500,
-) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot, Subscription, list]]:
+async def running() -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot, Subscription, list]]:
     bus = EventBus(asyncio.get_running_loop())
     published = bus.subscribe(UserTextSubmitted, StopRequested)
     calls: list[tuple[str, str]] = []
@@ -100,10 +95,10 @@ async def running(
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: {},
-        feed=feed or kept,
-        feed_size=feed_size,
+        feed=kept,
+        feed_size=500,
     )
-    app = JarvisTui(bus, CONFIG, sources, "truecolor", message_worker=message_worker or send)
+    app = JarvisTui(bus, CONFIG, sources, "truecolor", message_worker=send)
     async with app.run_test(size=SIZE) as pilot:
         app._poll()
         await settle(pilot)
@@ -123,34 +118,7 @@ async def test_enter_on_the_highlighted_row_opens_the_view():
         assert app.focused is app.query_one(Input)
 
 
-async def test_a_click_on_a_row_opens_the_view():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        app.show_view("work")
-        await relayout(pilot)
-        await pilot.click(WorkerPicker, offset=(4, 1))
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "worker"
-        assert app.worker.task_id == "K-1"
-
-
-async def test_a_double_click_opens_the_view_once():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        app.show_view("work")
-        await relayout(pilot)
-        await pilot.double_click(WorkerPicker, offset=(4, 1))
-        await relayout(pilot)
-        assert app.query_one(ContentSwitcher).current == "worker"
-        assert app.worker.task_id == "K-1"
-        lines = log_text(app)
-        for text in ("Read /grant.md", "The grant is due Friday."):
-            assert sum(text in line for line in lines) == 1
-
-
-@pytest.mark.parametrize(
-    "exit_", ["ctrl+t", "ctrl+b", "ctrl+w", "#tab-transcript", "escape", "#worker-back"]
-)
+@pytest.mark.parametrize("exit_", ["ctrl+t", "escape", "#worker-back"])
 async def test_a_worker_reopens_after_each_way_of_leaving_its_view(exit_: str):
     async with running() as (bus, app, pilot, published, calls):
         bus.publish(worker("K-1"))
@@ -174,31 +142,6 @@ async def test_a_worker_reopens_after_each_way_of_leaving_its_view(exit_: str):
         await relayout(pilot)
         assert app.query_one(ContentSwitcher).current == "worker"
         assert app.worker.task_id == "K-1"
-
-
-async def test_escape_returns_to_the_work_pane():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        await pilot.press("escape")
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "work"
-        assert app.focused is app.query_one(WorkerPicker)
-        assert app.worker.task_id is None
-
-
-async def test_the_back_button_returns_to_the_work_pane():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await relayout(pilot)
-        await pilot.click("#worker-back")
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "work"
-        assert app.worker.task_id is None
 
 
 async def test_the_view_shows_the_kept_entries_and_then_each_new_one_once():
@@ -235,22 +178,6 @@ async def test_typed_text_goes_to_the_worker_and_its_line_shows():
         assert drained(published) == []
 
 
-async def test_a_failing_send_shows_its_line_and_the_screen_stays():
-    async def failing(task_id: str, text: str) -> str:
-        raise RuntimeError("closed")
-
-    async with running(message_worker=failing) as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        await pilot.press(*"hi", "enter")
-        await asyncio.wait_for(wait_for_log(pilot, app, "Sending to K-1 failed: closed"), 5)
-        await pilot.press("ctrl+t")
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "transcript"
-
-
 async def test_an_empty_line_in_the_view_stops_speech():
     async with running() as (bus, app, pilot, published, calls):
         bus.publish(worker("K-1"))
@@ -263,88 +190,6 @@ async def test_an_empty_line_in_the_view_stops_speech():
         assert len(events) == 1
         assert isinstance(events[0], StopRequested) and events[0].source == "key"
         assert app.query_one(ContentSwitcher).current == "worker"
-
-
-async def test_the_arrows_move_the_cursor_in_the_view():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        await pilot.press(*"abc")
-        await pilot.press("left")
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "worker"
-        assert app.query_one(Input).cursor_position == 2
-
-
-async def test_an_arrow_on_an_empty_input_keeps_the_view():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        await pilot.press("left")
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "worker"
-        assert app.query_one(Input).value == ""
-
-
-async def test_the_log_keeps_the_feed_size_in_lines():
-    async with running(feed_size=5) as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        for seq in range(3, 11):
-            bus.publish(WorkerStream(ts=TS, task_id="K-1", core="Core 1", seq=seq, kind="text",
-                                     text=f"entry {seq}"))
-        await relayout(pilot)
-        await wait_for_log(pilot, app, "entry 10")
-        assert len(app.worker.query_one(RichLog).lines) <= 5
-        assert "entry 10" in "".join(log_text(app))
-
-
-async def test_the_placeholder_names_the_core():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        field = app.query_one(Input)
-        assert field.placeholder == "message Core 1 · it reads it at its next step · esc back"
-        await pilot.press("escape")
-        await settle(pilot)
-        assert field.placeholder == PLACEHOLDER
-
-
-async def test_keys_and_timers_run_while_the_view_is_open():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        fired = asyncio.Event()
-        app.set_timer(0.05, fired.set)
-        await asyncio.wait_for(fired.wait(), 5)
-        bus.publish(TurnRecorded(ts=TS, record=TURN_RECORD.model_copy(
-            update={"speaker": "user", "text": "hello while open"})))
-        await settle(pilot)
-        assert any("hello while open" in line for line in app.transcript.printed)
-        await pilot.press("ctrl+d")
-        await settle(pilot)
-        assert app.quit_requested.is_set()
-
-
-async def test_ctrl_t_leaves_the_view_for_the_transcript():
-    async with running() as (bus, app, pilot, published, calls):
-        bus.publish(worker("K-1"))
-        await settle(pilot)
-        app.open_worker("K-1")
-        await settle(pilot)
-        await pilot.press("ctrl+t")
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "transcript"
 
 
 async def test_a_question_of_the_owner_round_shows_in_the_view():

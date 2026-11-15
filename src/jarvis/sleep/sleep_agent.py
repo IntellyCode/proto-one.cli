@@ -117,7 +117,10 @@ class SleepAgent:
         self._bus = bus
         self._escalate = escalate
         self._prompts = PromptLibrary(
-            config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
+            config.paths.config_dir / "prompts",
+            config.paths.data_dir / "run",
+            owner,
+            config.listen.name,
         )
         self._checker = SentenceChecker(gateway, self._prompts, config.sleep.check_budget_usd)
         self._max_budget_usd = config.sleep.ingest_budget_usd

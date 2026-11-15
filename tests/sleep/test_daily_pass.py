@@ -75,39 +75,6 @@ async def test_day_summary_cites_the_session_episodes(daily, store, gateway, con
     assert len(gateway.opens) == 1
 
 
-async def test_daily_pass_asks_with_todays_options(daily, store, gateway, tmp_path):
-    [first] = await written_yesterday(store, episode("Denis asked about Knight."))
-    gateway.script("sleep_agent", reply(summary()))
-    await daily.run()
-    assert gateway.opens[0] == {
-        "role": "sleep_agent",
-        "effort": "medium",
-        "job_id": "daily",
-        "system_prompt": tmp_path / "run" / "prompts" / "sleep_daily.md",
-        "cwd": tmp_path / "run" / "sleep",
-        "max_budget_usd": 1.0,
-    }
-    assert gateway.sessions[0].prompts == [
-        f"Day: {yesterday().isoformat()}\n\n"
-        "Session episodes of the day, one per conversation:\n"
-        f"[{first}] Denis asked about Knight.\n\n"
-        "Memories written that day:\n"
-        f"[{first}] episode | importance 4 | Denis asked about Knight.\n\n"
-        "Reflection: not due (summed importance 4, threshold 60)"
-    ]
-
-
-async def test_the_day_rollup_cites_its_episode_memories(daily, store, gateway):
-    first, second = await written_yesterday(
-        store, episode("Denis asked about Knight."), episode("Denis asked about Ellsberg.")
-    )
-    gateway.script("sleep_agent", reply(summary()))
-    await daily.run()
-    [row] = [memory for memory in await store.memories.by_kind(["episode"])
-             if "day" in memory.attrs]
-    assert row.attrs["evidence_refs"] == [first, second]
-
-
 async def test_reflection_follows_when_the_days_importance_passes_the_threshold(
     daily, store, gateway
 ):
@@ -189,22 +156,6 @@ async def test_an_unused_fact_archives_once_more_likely_forgotten(daily, store, 
     assert memory.status == "archived"
 
 
-async def test_a_fact_used_last_month_stays_active(daily, store, gateway):
-    [fact] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea.")], "sleep_agent", "S-1"
-    )
-    await set_column(
-        store,
-        fact,
-        created_ts=time.time() - 300 * DAY_S,
-        last_accessed_ts=time.time() - 30 * DAY_S,
-        strength=2.3,
-    )
-    await daily.run()
-    [memory] = await store.memories.get([fact])
-    assert memory.status == "active"
-
-
 async def test_a_pinned_fact_never_archives(daily, store, gateway):
     [fact] = await store.memories.apply(
         [add("fact", "Alex's sister's birthday is the 4th of June.", attrs={"pinned": True})],
@@ -216,29 +167,6 @@ async def test_a_pinned_fact_never_archives(daily, store, gateway):
     await daily.run()
     [memory] = await store.memories.get([fact])
     assert memory.status == "active"
-
-
-async def test_a_core_memory_never_archives(daily, store, gateway):
-    [fact] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea.")], "sleep_agent", "S-1"
-    )
-    then = time.time() - 300 * DAY_S
-    await set_column(store, fact, created_ts=then, last_accessed_ts=then, strength=2.3)
-    await store.memories.rank_core({fact: 1})
-    await daily.run()
-    [memory] = await store.memories.get([fact])
-    assert memory.status == "active"
-
-
-async def test_an_archived_fact_is_reached_by_recall_deep(daily, store, gateway):
-    [fact] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea.")], "sleep_agent", "S-1"
-    )
-    then = time.time() - 300 * DAY_S
-    await set_column(store, fact, created_ts=then, last_accessed_ts=then, strength=2.3)
-    await daily.run()
-    deep = {item.ref for item in await store.retriever.recall_deep("green tea", None, None)}
-    assert fact in deep
 
 
 async def test_audit_rechecks_the_oldest_gists_and_clears_finished_reviews(

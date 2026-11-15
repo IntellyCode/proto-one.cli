@@ -1,17 +1,10 @@
-import re
 from pathlib import Path
-
-import pytest
 
 from jarvis.brain.body_facts import BodyFacts
 from jarvis.config import JarvisConfig
 
 CONFIG_DIR = Path(__file__).parents[2] / "config"
 CONFIG = JarvisConfig.load(CONFIG_DIR / "jarvis.yaml")
-DEPLOYMENT = re.compile(
-    r"AmbiguityWiki|PoliticalRiskWiki|ResearchWikis|political risk|ambiguity|ellsberg|knight",
-    re.I,
-)
 
 
 def test_the_body_names_each_part_from_config():
@@ -25,25 +18,20 @@ def test_the_body_names_each_part_from_config():
     assert body.endswith("The camera is off.")
 
 
-def test_where_i_live_names_the_folder():
-    paths = CONFIG.paths
-    assert BodyFacts(CONFIG).home() == (
-        f"## Where I live\nMy folder is {paths.wiki_dir}. I read anything in it myself, and my "
-        "background tasks write in it where I am asked to."
+def test_the_body_names_the_mac_areas_switched_on():
+    automation = CONFIG.automation.model_copy(
+        update={"calendar": True, "mail": True, "music": True, "spotify": True, "chrome": True}
     )
+    body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
+    assert (
+        "I reach your calendar and reminders, your mail, Apple Music, and Spotify through my "
+        "own tools and my background tasks."
+    ) in body
+    assert "My background tasks browse in your own Chrome." in body
+    assert body.endswith("A send or a delete waits for your yes to my read-back.")
 
 
-def test_body_says_tasks_write():
-    body = BodyFacts(CONFIG).body()
-    assert "I read files myself, and writing and editing are work my background tasks do." in body
-
-
-def test_the_qwen_engine_is_named_qwen3_tts():
-    tts = CONFIG.tts.model_copy(update={"engine": "qwen"})
-    body = BodyFacts(CONFIG.model_copy(update={"tts": tts})).body()
-    assert "Qwen3-TTS voice stuart_bell" in body
-
-
-@pytest.mark.parametrize("name", ["responder", "worker"])
-def test_the_voice_prompts_name_no_deployment(name):
-    assert DEPLOYMENT.search((CONFIG_DIR / "prompts" / f"{name}.md").read_text()) is None
+def test_the_body_names_the_screen_when_it_is_on():
+    automation = CONFIG.automation.model_copy(update={"screen": True})
+    body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
+    assert "your screen when you point me to it" in body

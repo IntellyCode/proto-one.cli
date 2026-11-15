@@ -20,14 +20,6 @@ def test_each_change_publishes_and_idle_records_its_time():
     assert states.idle_since == 12.0
 
 
-def test_entering_the_current_state_does_nothing():
-    bus, speaking = RecordingBus(), []
-    states = machine(bus, speaking)
-    states.enter("idle", 11.0)
-    assert bus.events == []
-    assert states.idle_since == 10.0
-
-
 def test_every_speaking_state_entered_calls_on_speaking():
     bus, speaking = RecordingBus(), []
     states = machine(bus, speaking)

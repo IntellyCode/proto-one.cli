@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 from loguru import logger
@@ -16,6 +17,7 @@ from tests.turns.fakes import (
     FakeResponder,
     FakeSpeechOutput,
     FakeTurnLog,
+    FakeVoice,
     RecordingBus,
     VirtualClock,
     proposal,
@@ -36,6 +38,8 @@ class Rig:
         self.responder = FakeResponder(self.time, "unused")
         self.responder.inject_reply = "Told."
         self.resolved: list[tuple[str, str | None, str | None]] = []
+        self.presented: list[tuple[str, str, float]] = []
+        self.unpresented: list[str] = []
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
         self.runner = ReplyRunner(
             self.machine, self.speech_out, self.responder, self.time.now
@@ -60,6 +64,10 @@ class Rig:
             ),
             self.time.now,
             self.time.sleep,
+            presented=lambda question_id, turn_id, ts: self.presented.append(
+                (question_id, turn_id, ts)
+            ),
+            unpresented=self.unpresented.append,
         )
 
     async def deliver(self, source: str):
@@ -120,6 +128,70 @@ async def test_a_question_delivery_records_the_task_id():
     await rig.time.advance(1.0)
     (turn,) = rig.log.records
     assert (turn.end_of_turn_mode, turn.task_id) == ("proactive", "K-1")
+
+
+async def test_a_question_delivery_presents_its_question_with_the_turn_that_spoke_it():
+    rig = Rig()
+    now = rig.time.now()
+    question = proposal("question", 1, now)
+    rig.machine.enter("interjecting", now)
+    rig.runner.start(rig.interjection.deliver(question, now))
+    await rig.time.advance(1.0)
+    (turn,) = rig.log.records
+    assert rig.presented == [(question.source_ref, turn.turn_id, turn.t_start)]
+    assert rig.unpresented == []
+
+
+async def test_a_silent_question_delivery_reports_its_question_unheard():
+    rig = Rig()
+    rig.responder.voice = FakeVoice("")
+    rig.responder.inject_reply = "<|nothing|>"
+    now = rig.time.now()
+    question = proposal("question", 1, now)
+    rig.machine.enter("interjecting", now)
+    rig.runner.start(rig.interjection.deliver(question, now))
+    await rig.time.advance(1.0)
+    assert rig.log.records == []
+    assert rig.presented == []
+    assert rig.unpresented == [question.source_ref]
+
+
+async def test_a_cut_question_delivery_presents_its_question():
+    rig = Rig()
+    rig.responder.inject_reply = "Told you so."
+    now = rig.time.now()
+    question = proposal("question", 1, now)
+    rig.machine.enter("interjecting", now)
+    rig.runner.start(rig.interjection.deliver(question, now))
+    await rig.time.advance(0.05)
+    await rig.runner.cut()
+    await rig.time.advance(1.0)
+    (turn,) = rig.log.records
+    assert turn.was_interrupted
+    assert rig.presented == [(question.source_ref, turn.turn_id, turn.t_start)]
+    assert rig.unpresented == []
+
+
+async def test_a_failed_question_delivery_reports_its_question_unheard():
+    rig = Rig()
+    rig.responder.error = RuntimeError("down")
+    now = rig.time.now()
+    question = proposal("question", 1, now)
+    rig.machine.enter("interjecting", now)
+    rig.runner.start(rig.interjection.deliver(question, now))
+    await rig.time.advance(1.0)
+    assert rig.presented == []
+    assert rig.unpresented == [question.source_ref]
+
+
+async def test_a_worker_result_delivery_presents_nothing():
+    rig = Rig()
+    now = rig.time.now()
+    rig.machine.enter("interjecting", now)
+    rig.runner.start(rig.interjection.deliver(proposal("worker", 1, now), now))
+    await rig.time.advance(1.0)
+    assert rig.presented == []
+    assert rig.unpresented == []
 
 
 async def test_a_task_result_after_a_typed_turn_is_recorded_as_text():
@@ -231,3 +303,42 @@ async def test_a_barge_in_before_the_repair_speaks_returns_the_thought():
     await rig.time.advance(1.0)
     assert rig.log.records == []
     assert rig.resolved == [("R-1", None, None)]
+
+
+async def test_a_question_delivery_cancelled_before_it_starts_reports_its_question_unheard():
+    rig = Rig()
+    now = rig.time.now()
+    question = proposal("question", 1, now)
+    rig.machine.enter("interjecting", now)
+    task = rig.runner.start(rig.interjection.deliver(question, now))
+    task.add_done_callback(lambda _: rig.interjection.closed(question))
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert rig.unpresented == [question.source_ref]
+
+
+async def test_a_question_delivery_that_ran_reports_once():
+    rig = Rig()
+    now = rig.time.now()
+    question = proposal("question", 1, now)
+    rig.machine.enter("interjecting", now)
+    task = rig.runner.start(rig.interjection.deliver(question, now))
+    task.add_done_callback(lambda _: rig.interjection.closed(question))
+    await rig.time.advance(1.0)
+    (turn,) = rig.log.records
+    assert rig.presented == [(question.source_ref, turn.turn_id, turn.t_start)]
+    assert rig.unpresented == []
+
+
+async def test_a_worker_delivery_cancelled_before_it_starts_reports_nothing():
+    rig = Rig()
+    now = rig.time.now()
+    worker = proposal("worker", 1, now)
+    rig.machine.enter("interjecting", now)
+    task = rig.runner.start(rig.interjection.deliver(worker, now))
+    task.add_done_callback(lambda _: rig.interjection.closed(worker))
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert rig.unpresented == []

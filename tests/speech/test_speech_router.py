@@ -28,6 +28,8 @@ class AudioOutput:
     def __init__(self):
         self.played: list[str] = []
         self.progress: tuple[str, float] | None = None
+        self.open = False
+        self.started = False
 
     async def say(
         self, clauses: AsyncIterator[SpokenClause], utterance_id: str
@@ -51,6 +53,14 @@ class AudioOutput:
     def is_playing(self) -> bool:
         """Returns False."""
         return False
+
+    def speaking(self) -> bool:
+        """Returns `open`."""
+        return self.open
+
+    def audio_started(self) -> bool:
+        """Returns `started`."""
+        return self.started
 
     def current_clause_text(self) -> str | None:
         """Returns None."""
@@ -126,3 +136,19 @@ async def test_a_typed_reply_shows_each_clause_in_the_live_area_and_leaves_the_m
         ("U-1", "Two.", None),
     ]
     assert not out.is_playing()
+
+
+async def test_speaking_reads_the_speech_output():
+    mode = TypedMode()
+    out, audio, _, _ = rig(mode)
+    assert out.speaking() is False
+    audio.open = True
+    assert out.speaking() is True
+
+
+async def test_audio_started_reads_the_speech_output():
+    mode = TypedMode()
+    out, audio, _, _ = rig(mode)
+    assert out.audio_started() is False
+    audio.started = True
+    assert out.audio_started() is True

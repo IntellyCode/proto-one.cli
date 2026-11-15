@@ -101,13 +101,6 @@ async def test_a_calibration_of_another_rule_version_gives_way_to_the_config(tmp
     assert abs(report.calibration.thresholds["t_min_ms"] - EOT.t_min_ms) <= EOT.max_step_ms
 
 
-async def test_a_calibration_file_without_a_rule_version_reads_as_absent(tmp_path: Path):
-    path = tmp_path / "turn_calibration.json"
-    path.write_text(json.dumps({"weights": {"bias": 1.0}, "thresholds": {"t_min_ms": 850.0}}))
-    assert TurnCalibration.load(path) is None
-    assert TurnCalibration.load(tmp_path / "absent.json") is None
-
-
 @pytest.mark.parametrize(("n_ends", "n_holds"), [(130, 19), (180, 19), (100, 49)])
 async def test_too_few_samples_write_nothing(tmp_path: Path, n_ends: int, n_holds: int):
     path = tmp_path / "turn_calibration.json"

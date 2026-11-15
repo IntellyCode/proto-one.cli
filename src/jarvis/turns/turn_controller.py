@@ -13,6 +13,7 @@ from jarvis.contracts import (
     Event,
     FaceSourcePort,
     Injection,
+    NameHeard,
     PartialTranscript,
     PresenceRollup,
     ProposalOutcome,
@@ -71,16 +72,20 @@ class TurnController:
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
     speech, retried on every idle tick. `runs` reads the speakers of the utterance for the
     tracker and the commit sequence. `typed` is the typed-mode flag the commit sequence sets.
+    `presented` hears the id of each worker question System 1 spoke, with the id and start of the
+    turn that spoke it. `unpresented` hears the id of each worker question whose delivery went
+    unheard. `ended` names the approval questions whose action left the gate; their waiting
+    proposals expire.
     A `second` thought of `ThoughtPassed` waits while the owner speaks or pauses and while the
-    current reply's stream is open with nothing generating; it steers the reply while the
-    responder generates, and the interjection runs it when nothing streams. With `cut_in`, a
-    second thought that arrives while the reply's speech plays stops it at the next word and
-    carries the words that played into the injection. Each tick routes the waiting thoughts
-    again. The reply that carried a thought reports its fate, and the controller publishes the
-    fate of each thought it delivered as `ThoughtResolved` or puts the thought back. Worker events
-    of System 1's tasks become proposals; a result or failure the owner asked to hear later
-    stays with the pool until it is read. A worker's question becomes a proposal for System 1,
-    and the questions and results of a round the owner started stay with the owner.
+    current reply's stream is open with nothing generating; it steers the reply while the responder
+    generates, and the interjection runs it when nothing streams. With `cut_in`, a second thought
+    that arrives while an utterance is open, playing or between clauses, stops it at the next word
+    and carries the words that played into the injection. Each tick routes the waiting thoughts
+    again. The reply that carried a thought reports its fate, and the controller publishes the fate
+    of each thought it delivered as `ThoughtResolved` or puts the thought back. Worker events of
+    System 1's tasks become proposals; a result or failure the owner asked to hear later stays with
+    the pool until it is read. A worker's question becomes a proposal for System 1, and the
+    questions and results of a round the owner started stay with the owner.
     The pause recorder's resume window is the policy's. A
     speech start
     while nothing plays in a speaking state,
@@ -90,7 +95,8 @@ class TurnController:
     both drop the utterance. Speech that runs past `backchannel_ms`, and complete words that the
     reply takes no steer for, are a voice barge-in from the onset, or the start of an utterance
     once the reply has ended. Playback that begins before the verdict drops the speech. Time
-    comes from `now` and waits from `sleep`.
+    comes from `now` and waits from `sleep`. With `echo_cancel` set, the name heard while the
+    reply plays cuts it and opens the owner's utterance from the name's sentence.
     """
 
     def __init__(
@@ -119,11 +125,16 @@ class TurnController:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         cut_in: bool = False,
         off_record: Callable[[], bool] = lambda: False,
+        presented: Callable[[str, str, float], None] = lambda question_id, turn_id, ts: None,
+        unpresented: Callable[[str], None] = lambda question_id: None,
+        ended: Callable[[str], bool] = lambda question_id: False,
     ):
         self._tick_s = config.tick_ms / 1000
         self._bus = bus
+        self._audio = audio_config
         self._speech_in = speech_in
         self._speech_out = speech_out
+        self._speaking_stop_ts: float | None = None
         self._guard = BackchannelGuard(config)
         self._runs = runs
         self._extractor = features
@@ -164,7 +175,7 @@ class TurnController:
         )
         self._interruption = Interruption(self._machine, self._pause, self._utterance, self._runner)
         self._queue = ProposalQueue(
-            heartbeat_config, bus, proposals, self._machine, faces, quiet_hours
+            heartbeat_config, bus, proposals, self._machine, faces, quiet_hours, ended=ended
         )
         self._interjection = Interjection(
             self._runner,
@@ -176,6 +187,8 @@ class TurnController:
             self._resolve,
             now,
             sleep,
+            presented=presented,
+            unpresented=unpresented,
         )
 
     @property
@@ -198,6 +211,7 @@ class TurnController:
             VadFrame,
             SpeechStarted,
             SpeechStopped,
+            NameHeard,
             PartialTranscript,
             UserTextSubmitted,
             StopRequested,
@@ -265,6 +279,8 @@ class TurnController:
                 await self._on_speech_started(event.onset_ts, now)
             case SpeechStopped():
                 self._on_speech_stopped(event.offset_ts)
+            case NameHeard():
+                await self._on_name_heard(event, now)
             case PartialTranscript():
                 self._on_partial(event, now)
             case UserTextSubmitted():
@@ -284,6 +300,7 @@ class TurnController:
                 self._recorder.rollup = event
 
     async def _on_speech_started(self, onset_ts: float, now: float):
+        self._speaking_stop_ts = None
         if await self._interruption.resume(onset_ts, now):
             self._guard.clear()
             return
@@ -294,10 +311,22 @@ class TurnController:
             await self._utterance.speech_started(onset_ts, now)
 
     def _on_speech_stopped(self, offset_ts: float):
+        if self._machine.state in SPEAKING:
+            self._speaking_stop_ts = offset_ts
         if self._guard.pending:
             self._guard.stopped(offset_ts)
         else:
             self._utterance.stopped(offset_ts)
+
+    async def _on_name_heard(self, event: NameHeard, now: float):
+        """Takes the turn at the name heard while the reply plays, with its sentence's stop."""
+        if (
+            self._machine.state in SPEAKING
+            and self._audio.echo_cancel
+            and self._speech_out.is_playing()
+        ):
+            await self._take_turn(event.hit.sentence_start_ts, self._speaking_stop_ts, now)
+            self._speaking_stop_ts = None
 
     async def _settle_guard(self, now: float):
         if not self._guard.pending:
@@ -373,7 +402,7 @@ class TurnController:
                 await self._tick(self._now())
 
     async def _tick(self, now: float):
-        await self._pause.watch(now, self._speech_out.is_playing())
+        await self._pause.watch(now, self._speech_out.audio_started())
         await self._settle_guard(now)
         self._duplex.update(now)
         self._queue.expire(now)
@@ -400,14 +429,15 @@ class TurnController:
 
     def _interject(self, proposal: SpeechProposal, now: float):
         self._machine.enter("interjecting", now)
-        self._runner.start(self._interjection.deliver(proposal, now))
+        task = self._runner.start(self._interjection.deliver(proposal, now))
+        task.add_done_callback(lambda _: self._interjection.closed(proposal))
 
     async def _route_seconds(self, now: float):
         state = self._machine.state
         if state == "user_speaking" or state in PAUSED:
             return
         for thought_id in list(self._seconds):
-            if self._cut_in and self._runner.playing():
+            if self._cut_in and self._runner.speaking():
                 self._seconds.remove(thought_id)
                 thought = self._thoughts.take_second(thought_id)
                 if thought is not None:

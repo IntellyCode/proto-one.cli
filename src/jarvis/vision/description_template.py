@@ -13,7 +13,7 @@ ACTIVITIES = {
     "standing": "standing",
 }
 ATTENTION = {
-    "agent": "looking at Jarvis",
+    "agent": "looking at the computer",
     "screen": "looking at the screen",
     "away": "looking away",
 }

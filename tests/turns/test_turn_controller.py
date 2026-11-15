@@ -12,6 +12,8 @@ from jarvis.contracts import (
     Event,
     FinalTranscript,
     Injection,
+    NameHeard,
+    NameHit,
     PartialTranscript,
     ProposalPort,
     ProposalResolved,
@@ -92,12 +94,14 @@ class Rig:
         eot: dict[str, object],
         audio_store: PauseAudioStore | None,
         cut_in: bool = False,
+        echo_cancel: bool = False,
     ):
         worked = DEFAULTS.turns.eot.model_copy(update=WORKED_EOT | eot)
         turns = DEFAULTS.turns.model_copy(update={"eot": worked})
         self.time = VirtualClock()
         self.bus = EventBus(asyncio.get_running_loop())
         self.events: list[Event] = []
+        self.unpresented: list[str] = []
         self.speech_in = FakeSpeechInput() if voice else None
         self.speech_out = FakeSpeechOutput(self.time)
         self.faces = FakeFaceSource(self.time, None) if voice else None
@@ -119,7 +123,9 @@ class Rig:
         )
         self.controller = TurnController(
             turns,
-            DEFAULTS.audio.model_copy(update={"voice_barge_in": voice_barge_in}),
+            DEFAULTS.audio.model_copy(
+                update={"voice_barge_in": voice_barge_in, "echo_cancel": echo_cancel}
+            ),
             DEFAULTS.heartbeat,
             self.bus,
             self.speech_in,
@@ -141,6 +147,7 @@ class Rig:
             self.time.now,
             self.time.sleep,
             cut_in=cut_in,
+            unpresented=self.unpresented.append,
         )
         subscription = self.bus.subscribe(Event)
         opened = asyncio.Event()
@@ -246,9 +253,19 @@ async def make():
         eot=None,
         audio_store=None,
         cut_in=False,
+        echo_cancel=False,
     ) -> Rig:
         rigs.append(
-            Rig(voice, voice_barge_in, quiet, idle_s, eot or {}, audio_store, cut_in)
+            Rig(
+                voice,
+                voice_barge_in,
+                quiet,
+                idle_s,
+                eot or {},
+                audio_store,
+                cut_in,
+                echo_cancel,
+            )
         )
         await settle()
         return rigs[-1]
@@ -333,6 +350,28 @@ async def test_end_without_playback_in_the_window_is_stored_uncensored(make):
     await rig.time.advance(0.8)
     (pause,) = rig.pauses.records
     assert (pause.outcome, pause.censored) == ("committed", False)
+
+
+async def test_a_resume_while_the_reply_thinks_is_an_uncensored_false_commit(make):
+    rig = await make()
+    rig.responder.delay_s = 1.6
+    await rig.commit()
+    await rig.time.advance(0.3)
+    assert rig.speech_out.speaking()
+    assert not rig.speech_out.audio_started()
+    rig.start_speech()
+    await rig.time.advance(0.05)
+    (pause,) = rig.pauses.records
+    assert (pause.outcome, pause.censored) == ("committed_then_resumed", False)
+
+
+async def test_an_end_after_the_first_sample_in_the_window_is_stored_censored(make):
+    rig = await make()
+    await rig.commit()
+    await advance_until(rig, lambda: rig.speech_out.audio_started())
+    await rig.time.advance(2.0)
+    (pause,) = rig.pauses.records
+    assert (pause.outcome, pause.censored) == ("committed", True)
 
 
 async def test_speech_after_the_window_before_the_answer_records_a_false_commit(make):
@@ -603,6 +642,52 @@ async def test_voice_barge_in_after_the_window_enters_user_speaking(make):
     assert rig.turns.records[-1].was_interrupted
 
 
+def name_heard(ts: float, sentence_start_ts: float) -> NameHeard:
+    return NameHeard(
+        ts=ts,
+        utterance_id="U-2",
+        hit=NameHit(
+            token="Jarvis",
+            start_ts=sentence_start_ts,
+            end_ts=sentence_start_ts + 0.4,
+            sentence_start_ts=sentence_start_ts,
+            keep_start_ts=sentence_start_ts,
+            confidence=0.9,
+        ),
+    )
+
+
+async def test_a_name_while_the_reply_plays_cuts_it_and_opens_the_utterance(make):
+    rig = await make(echo_cancel=True)
+    rig.responder.reply = " ".join(["word"] * 40)
+    await rig.commit()
+    await rig.time.advance(2.0)
+    assert rig.controller.state == "answer_speaking"
+    assert rig.speech_out.is_playing()
+    start = rig.time.now() - 0.4
+    rig.publish(SpeechStarted(ts=start, utterance_id="U-2", onset_ts=start))
+    await rig.time.advance(0.1)
+    stop = rig.time.now()
+    rig.publish(SpeechStopped(ts=stop, utterance_id="U-2", offset_ts=stop))
+    await rig.time.advance(0.1)
+    rig.publish(name_heard(rig.time.now(), start))
+    await rig.time.advance(0.1)
+    assert rig.controller.state == "user_speaking"
+    assert rig.states()[-2:] == ["answer_speaking", "user_speaking"]
+    assert rig.controller._utterance._start_ts == start
+    assert rig.controller._utterance._vad_stop_ts == stop
+    assert rig.turns.records[-1].was_interrupted
+
+
+async def test_a_name_outside_the_speaking_states_leaves_the_state(make):
+    rig = await make(echo_cancel=True)
+    await rig.time.advance(0.1)
+    rig.publish(name_heard(rig.time.now(), rig.time.now() - 0.4))
+    await rig.time.advance(0.5)
+    assert rig.controller.state == "idle"
+    assert rig.states() == []
+
+
 async def test_half_duplex_mutes_while_playing_and_for_the_tail(make):
     rig = await make()
     end = await rig.commit()
@@ -673,6 +758,26 @@ async def test_a_worker_question_is_proposed(make):
     assert (injected.kind, injected.source_ref) == ("question", "K-1")
     assert injected.lines == ["[Worker question]: K-1 (Core 1) waits on an answer: Which file?"]
     assert rig.speech_out.said == [("answer", "It is in the notes.")]
+
+
+async def test_a_question_delivery_cancelled_before_it_starts_is_reported_unheard(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    now = rig.time.now()
+    notice = WorkerNotice(
+        ts=now,
+        task_id="K-1",
+        core="Core 1",
+        kind="question",
+        text="Which file?",
+        question_id="Q-7",
+    )
+    question = rig.controller._queue.from_question(notice, now)
+    rig.controller._interject(question, now)
+    rig.controller._runner._task.cancel()
+    await rig.time.advance(1.0)
+    assert rig.unpresented == ["Q-7"]
+    assert rig.responder.injected == []
 
 
 async def test_an_on_ask_result_is_not_proposed(make):
@@ -1103,6 +1208,22 @@ async def test_cut_in_after_generation_interjects_and_sets_said_aloud_to_what_pl
     assert "Your speech stopped at this thought" in injection.lines[1]
 
 
+async def test_a_second_thought_between_clauses_cuts_the_speech_and_is_not_interjected_uncut(make):
+    rig = await make(cut_in=True)
+    rig.responder.inject_reply = "Actually, it is from 2019."
+    await rig.commit()
+    await rig.time.advance(0.2)
+    rig.speech_out.gap = True
+    assert rig.speech_out.speaking()
+    assert not rig.speech_out.is_playing()
+    pass_thought(rig)
+    await advance_until(rig, lambda: rig.responder.injected)
+    assert rig.speech_out.stops >= 1
+    assert rig.responder.heard_last_texts == ["One two three four five"]
+    (injection,) = rig.responder.injected
+    assert "Your speech stopped at this thought" in injection.lines[1]
+
+
 async def test_cut_in_off_keeps_the_sentence_boundary_steer(make):
     rig = await make()
     rig.responder.wait_for_steer = True
@@ -1116,15 +1237,17 @@ async def test_cut_in_off_keeps_the_sentence_boundary_steer(make):
     assert injection.lines == ["[Second thought]: The paper is from 2019 (from the wiki page)."]
 
 
-async def test_cut_in_with_nothing_playing_routes_as_before(make):
+async def test_cut_in_while_the_reply_thinks_takes_the_cut_path(make):
     rig = await thinking_rig(make, cut_in=True)
     rig.responder.wait_for_steer = True
     rig.responder.steered = ["Actually, it is from 2019."]
     pass_thought(rig)
     await advance_until(rig, lambda: rig.responder.steered_with)
     (injection,) = rig.responder.steered_with
-    assert injection.lines == ["[Second thought]: The paper is from 2019 (from the wiki page)."]
-    assert rig.responder.heard_last_texts == []
+    assert injection.lines[0] == "[Second thought]: The paper is from 2019 (from the wiki page)."
+    assert len(injection.lines) == 2
+    assert "Your speech stopped at this thought" in injection.lines[1]
+    assert rig.speech_out.stops >= 1
 
 
 async def test_a_second_thought_queued_during_the_pause_steers_the_answer(make):

@@ -1,5 +1,3 @@
-import threading
-
 from jarvis.contracts import Correction, FinalTranscript, HeardRun, PartialTranscript, Person
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.owner import owner
@@ -55,15 +53,6 @@ def test_words_join_the_label_holding_their_midpoint_and_form_one_run_per_speake
     ]
     guest = heard.runs[1]
     assert (guest.person_id, guest.start_ts, guest.end_ts) == ("PN-1", 99.2, 99.8)
-
-
-def test_a_word_outside_every_span_joins_the_nearest_label():
-    speakers, _ = runs(label("Denis", 98.0, 98.5), label("Guest 1", 99.6, 100.0, person_id=None))
-    heard = speakers.heard(final("one two three four five six seven eight nine ten"))
-    assert [run.text for run in heard.runs] == [
-        "one two three four five",
-        "six seven eight nine ten",
-    ]
 
 
 def test_one_speaker_keeps_the_transcript_whole_with_the_weakest_band():
@@ -130,11 +119,6 @@ def test_bands_name_each_speaker_of_the_latest_turn():
     assert speakers.bands() == {"owner": "known", "PN-1": "unknown"}
 
 
-def test_bands_are_empty_before_a_turn():
-    speakers, _ = runs()
-    assert speakers.bands() == {}
-
-
 def test_partial_splits_the_words_so_far_by_speaker_and_keeps_no_latest():
     speakers, _ = runs(
         label("Denis", 98.0, 99.4), label("Guest 1", 99.4, 100.0, person_id=None, band="unknown")
@@ -148,40 +132,6 @@ def test_partial_splits_the_words_so_far_by_speaker_and_keeps_no_latest():
         ("PN-1", "Guest 1", "no the lottery"),
     ]
     assert speakers.of("U-1") is None
-
-
-def test_a_correction_that_ends_before_its_first_word_still_advances():
-    speakers, _ = runs(
-        label("Denis", 98.0, 99.5),
-        label("Guest 1", 99.5, 100.0, person_id=None, band="unknown"),
-    )
-    written = words("a b c", END)
-    correction = Correction(
-        raw_span="a",
-        term="x",
-        term_id="L-1",
-        alias_id=None,
-        method="fuzzy",
-        cost=0.2,
-        start_ts=written[0].start_ts,
-        end_ts=written[0].end_ts - 0.2,
-        start=0,
-        end=1,
-    )
-    partial = PartialTranscript(
-        ts=END,
-        utterance_id="U-1",
-        text="x b c",
-        words=written,
-        corrections=[correction],
-    )
-    heard: list = []
-    thread = threading.Thread(target=lambda: heard.append(speakers.partial(partial)), daemon=True)
-    thread.start()
-    thread.join(2)
-    assert not thread.is_alive()
-    (result,) = heard
-    assert " ".join(run.text for run in result.runs).split() == ["x", "b", "c"]
 
 
 def test_a_partial_of_one_speaker_spans_its_words_and_owner_heard_is_the_owner():

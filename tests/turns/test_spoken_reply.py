@@ -137,23 +137,6 @@ async def test_two_steers_before_the_cut_share_one_segment():
     assert reply.steered == {"R-1": "spoke", "R-2": "spoke"}
 
 
-async def test_a_steer_that_never_speaks_is_cut():
-    reply, _, _, _ = built()
-    assert await reply.steer(taken(), "R-1") is True
-    await reply.close()
-    assert reply.steered == {"R-1": "cut"}
-
-
-async def test_streaming_is_true_while_the_pump_runs():
-    gate = asyncio.Event()
-    reply, _, _, _ = built()
-    reply.start(stream(gate=gate))
-    assert reply.streaming
-    gate.set()
-    await settle()
-    assert not reply.streaming
-
-
 async def test_a_steer_with_a_word_cut_stops_at_the_word_and_speaks_the_steer():
     gate = asyncio.Event()
     reply, speech_out, time, heard = built()
@@ -205,21 +188,6 @@ async def test_a_close_after_the_cut_was_read_reports_the_spoken_clauses_as_hear
     await asyncio.wait_for(task, 5)
 
 
-async def test_a_close_before_the_cut_was_read_reports_nothing_heard():
-    gate = asyncio.Event()
-    reply, speech_out, _, heard = built()
-    reply.start(stream("One two three.", gate=gate))
-    task = asyncio.create_task(reply.speak())
-    await settle()
-    assert speech_out.current_clause_text() == "One two three."
-    assert await reply.steer(taken(), "R-1") is True
-    await reply.close()
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
-    assert heard == []
-    assert reply.steered == {"R-1": "cut"}
-
-
 async def test_a_steer_after_the_cut_was_read_queues_a_new_cut():
     first_gate = asyncio.Event()
     second_gate = asyncio.Event()
@@ -245,7 +213,7 @@ async def test_a_steer_after_the_cut_was_read_queues_a_new_cut():
     assert heard == ["One.", "Two."]
 
 
-async def test_a_steer_before_speak_cuts_at_the_first_read():
+async def test_a_steer_before_speak_speaks_its_thought_once():
     reply, speech_out, time, heard = built()
     reply.start(stream("Back."))
     assert await reply.steer(taken(), "R-1") is True
@@ -254,8 +222,32 @@ async def test_a_steer_before_speak_cuts_at_the_first_read():
     results = await asyncio.wait_for(task, 5)
     assert [(r.text_spoken, r.was_stopped) for r in results] == [("", False), ("Back.", False)]
     assert speech_out.said == [("answer", "Back.")]
-    assert reply.steered == {"R-1": "cut"}
+    assert reply.steered == {"R-1": "spoke"}
     assert heard == [""]
+
+
+async def test_a_steer_during_the_ending_segment_waits_for_the_segment_after():
+    first_gate = asyncio.Event()
+    second_gate = asyncio.Event()
+    reply, speech_out, time, heard = built(HeldSpeechOutput)
+    reply.start(twice_steered(first_gate, second_gate))
+    task = asyncio.create_task(reply.speak())
+    await settle()
+    assert await reply.steer(taken(), "R-1") is True
+    await settle()
+    assert await reply.steer(taken(), "R-2") is True
+    speech_out.release.set()
+    first_gate.set()
+    second_gate.set()
+    await time.advance(1.0)
+    results = await asyncio.wait_for(task, 5)
+    assert [(r.text_spoken, r.was_stopped) for r in results] == [
+        ("One.", False),
+        ("", False),
+        ("Two.", False),
+    ]
+    assert reply.steered == {"R-1": "spoke", "R-2": "spoke"}
+    assert heard == ["One.", ""]
 
 
 async def test_resolve_reports_each_thought_once():

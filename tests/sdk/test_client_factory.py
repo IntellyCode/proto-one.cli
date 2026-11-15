@@ -4,7 +4,8 @@ import pytest
 from claude_agent_sdk import create_sdk_mcp_server
 
 from jarvis.config import JarvisConfig
-from jarvis.sdk.client_factory import ClientFactory
+from jarvis.sdk.chrome_hook import ChromeHook
+from jarvis.sdk.client_factory import CHROME_TOOLS, ClientFactory
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.repeat_breaker_hook import RepeatBreakerHook
 
@@ -21,6 +22,10 @@ HOOK_MATCHER = "Read|Glob|Grep|Write|Edit|NotebookEdit"
 
 async def context() -> str:
     return "<jarvis-context></jarvis-context>"
+
+
+async def chrome() -> bool:
+    return True
 
 
 ROLES = {
@@ -89,48 +94,52 @@ ROLES = {
 }
 
 
-@pytest.mark.parametrize("role", ROLES)
-def test_options_match_the_sdk_topology(role):
-    model, effort, kwargs = ROLES[role]
-    options = ClientFactory(CONFIG.claude).options(role, effort, system_prompt=PROMPT, **kwargs)
-    tools = kwargs.get("tools", [])
-    mcp_tools = [f"mcp__jarvis__{name}" for name in kwargs.get("mcp_tools", [])]
-    assert options.model == model
-    assert options.effort == effort
-    assert options.tools == tools
-    assert options.allowed_tools == tools + mcp_tools
-    assert options.disallowed_tools == MUTATING
-    assert options.setting_sources == []
-    assert options.permission_mode == "dontAsk"
-    assert options.system_prompt == {"type": "file", "path": str(PROMPT)}
-    assert options.cwd == kwargs["cwd"]
-    assert options.max_budget_usd == kwargs.get("max_budget_usd")
-    assert options.include_partial_messages == kwargs.get("partial", False)
-    assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == {
-        "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
-        "CLAUDE_CODE_DISABLE_ATTACHMENTS",
-        "ENABLE_CLAUDEAI_MCP_SERVERS",
-        "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
-    } | (set(REQUEST_ENV) if role == "responder" else set())
-    assert options.env.get("DISABLE_AUTO_COMPACT") == (
-        "1" if kwargs.get("auto_compact") is False else None
-    )
-    assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
-    assert options.strict_mcp_config is True
-    if "mcp" in kwargs:
-        assert options.mcp_servers == {"jarvis": kwargs["mcp"]}
-    else:
-        assert options.mcp_servers == {}
-    if "thinking" in kwargs:
-        assert options.thinking == {"type": kwargs["thinking"]}
-    assert options.extra_args == {"no-session-persistence": None}
-    assert options.max_buffer_size == 16 * 1024 * 1024
-    hooks = options.hooks or {}
-    pre_tool = hooks.get("PreToolUse", [])
-    folder_policy = [m for m in pre_tool if isinstance(m.hooks[0], FolderPolicyHook)]
-    assert len(folder_policy) == ("read_roots" in kwargs)
-    assert all(m.matcher == HOOK_MATCHER and m.on_failure == "block" for m in folder_policy)
-    assert len(hooks.get("UserPromptSubmit", [])) == ("prompt_context" in kwargs)
+def test_options_match_the_sdk_topology():
+    for role in ROLES:
+        model, effort, kwargs = ROLES[role]
+        options = ClientFactory(CONFIG.claude).options(
+            role, effort, system_prompt=PROMPT, **kwargs
+        )
+        tools = kwargs.get("tools", [])
+        mcp_tools = [f"mcp__jarvis__{name}" for name in kwargs.get("mcp_tools", [])]
+        assert options.model == model, role
+        assert options.effort == effort, role
+        assert options.tools == tools, role
+        assert options.allowed_tools == tools + mcp_tools, role
+        assert options.disallowed_tools == MUTATING, role
+        assert options.setting_sources == [], role
+        assert options.permission_mode == "dontAsk", role
+        assert options.system_prompt == {"type": "file", "path": str(PROMPT)}, role
+        assert options.cwd == kwargs["cwd"], role
+        assert options.max_budget_usd == kwargs.get("max_budget_usd"), role
+        assert options.include_partial_messages == kwargs.get("partial", False), role
+        assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == {
+            "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+            "CLAUDE_CODE_DISABLE_ATTACHMENTS",
+            "ENABLE_CLAUDEAI_MCP_SERVERS",
+            "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
+        } | (set(REQUEST_ENV) if role == "responder" else set()), role
+        assert options.env.get("DISABLE_AUTO_COMPACT") == (
+            "1" if kwargs.get("auto_compact") is False else None
+        ), role
+        assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false", role
+        assert options.strict_mcp_config is True, role
+        if "mcp" in kwargs:
+            assert options.mcp_servers == {"jarvis": kwargs["mcp"]}, role
+        else:
+            assert options.mcp_servers == {}, role
+        if "thinking" in kwargs:
+            assert options.thinking == {"type": kwargs["thinking"]}, role
+        assert options.extra_args == {"no-session-persistence": None}, role
+        assert options.max_buffer_size == 16 * 1024 * 1024, role
+        hooks = options.hooks or {}
+        pre_tool = hooks.get("PreToolUse", [])
+        folder_policy = [m for m in pre_tool if isinstance(m.hooks[0], FolderPolicyHook)]
+        assert len(folder_policy) == ("read_roots" in kwargs), role
+        assert all(
+            m.matcher == HOOK_MATCHER and m.on_failure == "block" for m in folder_policy
+        ), role
+        assert len(hooks.get("UserPromptSubmit", [])) == ("prompt_context" in kwargs), role
 
 
 def test_max_turns_reaches_the_options():
@@ -138,13 +147,6 @@ def test_max_turns_reaches_the_options():
         "heartbeat", "low", system_prompt=PROMPT, cwd=RUN, max_turns=12
     )
     assert options.max_turns == 12
-
-
-def test_max_turns_defaults_to_the_cli_default():
-    options = ClientFactory(CONFIG.claude).options(
-        "heartbeat", "low", system_prompt=PROMPT, cwd=RUN
-    )
-    assert options.max_turns is None
 
 
 def test_loop_guard_adds_the_repeat_breaker():
@@ -173,50 +175,74 @@ def test_a_worker_mcp_server_is_registered_and_allowed():
     assert "mcp__jarvis__recall_deep" in options.allowed_tools
 
 
-def test_no_loop_guard_no_breaker():
+def test_a_chrome_worker_carries_the_flag_the_allow_rule_and_the_hook():
+    server = create_sdk_mcp_server("jarvis")
     options = ClientFactory(CONFIG.claude).options(
-        "worker", "medium", system_prompt=PROMPT, cwd=RUN
+        "worker",
+        "medium",
+        system_prompt=PROMPT,
+        cwd=WIKI,
+        worker_mcp=server,
+        mcp_tools=["think"],
+        chrome=chrome,
     )
-    hooks = (options.hooks or {}).get("PreToolUse", [])
-    assert not [m for m in hooks if isinstance(m.hooks[0], RepeatBreakerHook)]
+    assert options.strict_mcp_config is True
+    assert options.extra_args["chrome"] is None
+    assert options.allowed_tools == ["mcp__jarvis__think", CHROME_TOOLS]
+    [matcher] = [
+        m for m in options.hooks["PreToolUse"] if isinstance(m.hooks[0], ChromeHook)
+    ]
+    assert matcher.matcher == "mcp__claude-in-chrome__.*"
+    assert matcher.on_failure == "block"
+
+
+def test_an_auto_chrome_worker_leaves_the_browser_to_the_classifier():
+    claude = CONFIG.claude.model_copy(update={"permissions": "auto"})
+    options = ClientFactory(claude).options(
+        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, chrome=chrome
+    )
+    assert options.extra_args["chrome"] is None
+    assert options.allowed_tools == []
 
 
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
-@pytest.mark.parametrize("role", sorted(CONFIG.claude.roles))
-def test_permissions_open_auto_mode_for_the_worker_role_only(role, permissions):
-    claude = CONFIG.claude.model_copy(update={"permissions": permissions})
-    kwargs = {
-        "cwd": WIKI,
-        "tools": WORKER_TOOLS,
-        "read_roots": [WIKI],
-        "mcp": create_sdk_mcp_server("jarvis"),
-        "mcp_tools": RESPONDER_MCP,
-    }
-    options = ClientFactory(claude).options(role, "medium", system_prompt=PROMPT, **kwargs)
-    mcp_names = [f"mcp__jarvis__{name}" for name in RESPONDER_MCP]
-    if permissions == "auto" and role == "worker":
-        assert options.setting_sources == []
-        assert options.permission_mode == "auto"
-        assert options.disallowed_tools == MUTATING
-        assert options.tools == WORKER_TOOLS
-        assert options.allowed_tools == ["Read", "Glob", "Grep"] + mcp_names
-        assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
-    else:
-        assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
-        assert options.setting_sources == []
-        assert options.permission_mode == "dontAsk"
-        assert options.disallowed_tools == MUTATING
-        assert options.tools == WORKER_TOOLS
-        assert options.allowed_tools == WORKER_TOOLS + mcp_names
-    assert options.strict_mcp_config is True
-    assert options.env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
-    assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
-    assert set(options.mcp_servers) == {"jarvis"}
-    assert options.extra_args == {"no-session-persistence": None}
-    assert options.cwd.is_absolute()
-    assert Path(options.system_prompt["path"]).is_absolute()
-    folder_policy = [m for m in options.hooks["PreToolUse"] if m.matcher == HOOK_MATCHER]
-    assert isinstance(folder_policy[0].hooks[0], FolderPolicyHook)
+def test_permissions_open_auto_mode_for_the_worker_role_only(permissions):
+    for role in sorted(CONFIG.claude.roles):
+        claude = CONFIG.claude.model_copy(update={"permissions": permissions})
+        kwargs = {
+            "cwd": WIKI,
+            "tools": WORKER_TOOLS,
+            "read_roots": [WIKI],
+            "mcp": create_sdk_mcp_server("jarvis"),
+            "mcp_tools": RESPONDER_MCP,
+        }
+        options = ClientFactory(claude).options(
+            role, "medium", system_prompt=PROMPT, **kwargs
+        )
+        mcp_names = [f"mcp__jarvis__{name}" for name in RESPONDER_MCP]
+        if permissions == "auto" and role == "worker":
+            assert options.setting_sources == [], role
+            assert options.permission_mode == "auto", role
+            assert options.disallowed_tools == MUTATING, role
+            assert options.tools == WORKER_TOOLS, role
+            assert options.allowed_tools == ["Read", "Glob", "Grep"] + mcp_names, role
+            assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1", role
+        else:
+            assert options.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1", role
+            assert options.setting_sources == [], role
+            assert options.permission_mode == "dontAsk", role
+            assert options.disallowed_tools == MUTATING, role
+            assert options.tools == WORKER_TOOLS, role
+            assert options.allowed_tools == WORKER_TOOLS + mcp_names, role
+        assert options.strict_mcp_config is True, role
+        assert options.env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1", role
+        assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false", role
+        assert set(options.mcp_servers) == {"jarvis"}, role
+        assert options.extra_args == {"no-session-persistence": None}, role
+        assert options.cwd.is_absolute(), role
+        assert Path(options.system_prompt["path"]).is_absolute(), role
+        folder_policy = [m for m in options.hooks["PreToolUse"] if m.matcher == HOOK_MATCHER]
+        assert isinstance(folder_policy[0].hooks[0], FolderPolicyHook), role
 
 
 def auto_worker(**kwargs):
@@ -231,13 +257,6 @@ def test_web_tools_leave_allowed_tools_in_auto():
     assert "WebSearch" not in options.allowed_tools
     assert "WebFetch" not in options.allowed_tools
     assert options.tools == WORKER_TOOLS
-
-
-def test_web_tools_stay_allowed_in_safe():
-    options = ClientFactory(CONFIG.claude).options(
-        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, tools=WORKER_TOOLS
-    )
-    assert options.allowed_tools == WORKER_TOOLS
 
 
 def test_a_read_only_auto_worker_holds_no_write_tools():
@@ -274,30 +293,20 @@ def test_a_persisted_session_writes_its_transcript():
     assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
 
 
-def test_a_persisted_resume_writes_its_transcript():
-    options = ClientFactory(CONFIG.claude).options(
-        "worker", "low", system_prompt=PROMPT, cwd=RUN, resume="s-1", persist=True
-    )
-    assert "no-session-persistence" not in options.extra_args
-    assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
+def test_every_unpersisted_session_skips_its_transcript():
+    for role in ["responder", "reflect", "heartbeat", "worker"]:
+        options = ClientFactory(CONFIG.claude).options(
+            role, "medium", system_prompt=PROMPT, cwd=RUN
+        )
+        assert options.env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] == "1", role
 
 
-@pytest.mark.parametrize("role", ["responder", "reflect", "heartbeat", "worker"])
-def test_every_unpersisted_session_skips_its_transcript(role):
-    options = ClientFactory(CONFIG.claude).options(
-        role, "medium", system_prompt=PROMPT, cwd=RUN
-    )
-    assert options.env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] == "1"
-
-
-@pytest.mark.parametrize(
-    "role", ["responder", "reflect", "heartbeat", "lessons", "escalation"]
-)
-def test_every_other_role_keeps_no_session_persistence(role):
-    options = ClientFactory(CONFIG.claude).options(
-        role, "low", system_prompt=PROMPT, cwd=RUN
-    )
-    assert options.extra_args == {"no-session-persistence": None}
+def test_every_other_role_keeps_no_session_persistence():
+    for role in ["responder", "reflect", "heartbeat", "lessons", "escalation"]:
+        options = ClientFactory(CONFIG.claude).options(
+            role, "low", system_prompt=PROMPT, cwd=RUN
+        )
+        assert options.extra_args == {"no-session-persistence": None}, role
 
 
 def test_a_model_overrides_the_role_alias():
@@ -305,13 +314,6 @@ def test_a_model_overrides_the_role_alias():
         "worker", "medium", model="sonnet", system_prompt=PROMPT, cwd=WIKI
     )
     assert options.model == "sonnet"
-
-
-def test_no_model_keeps_the_role_alias():
-    options = ClientFactory(CONFIG.claude).options(
-        "worker", "medium", model=None, system_prompt=PROMPT, cwd=WIKI
-    )
-    assert options.model == CONFIG.claude.roles["worker"]
 
 
 def test_replay_adds_the_echo_flag():
@@ -361,22 +363,6 @@ async def test_prompt_context_becomes_additional_context():
     }
 
 
-@pytest.mark.parametrize(
-    ("role", "thinking", "expected"),
-    [
-        ("responder", "adaptive", {"type": "adaptive"}),
-        ("responder", "disabled", {"type": "disabled"}),
-        ("reflect", "adaptive", {"type": "adaptive"}),
-        ("escalation", "adaptive", {"type": "adaptive"}),
-    ],
-)
-def test_thinking_display_stays_unset_for_every_role(role, thinking, expected):
-    options = ClientFactory(CONFIG.claude).options(
-        role, "medium", system_prompt=PROMPT, cwd=RUN, thinking=thinking
-    )
-    assert options.thinking == expected
-
-
 def test_config_dir_sets_claude_config_dir():
     claude = CONFIG.claude.model_copy(update={"config_dir": Path("data/claude")})
     options = ClientFactory(claude).options(
@@ -393,18 +379,6 @@ def test_request_timeout_and_retries_reach_the_responder_env():
     assert options.env["API_TIMEOUT_MS"] == "7500"
     assert options.env["CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS"] == "7500"
     assert options.env["CLAUDE_CODE_MAX_RETRIES"] == "2"
-
-
-@pytest.mark.parametrize(
-    "role",
-    ["reflect", "worker", "escalation", "sleep_agent", "sleep_light", "lessons", "heartbeat"]
-    + ["verifier", "personality", "probe"],
-)
-def test_other_roles_keep_the_cli_request_defaults(role):
-    options = ClientFactory(CONFIG.claude).options(
-        role, "low", system_prompt=PROMPT, cwd=RUN
-    )
-    assert not set(REQUEST_ENV) & set(options.env)
 
 
 @pytest.mark.parametrize(

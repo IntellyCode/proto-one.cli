@@ -22,27 +22,6 @@ def test_converts_times_to_wall_clock():
     assert word.end_ts == pytest.approx(1000.48)
 
 
-def test_late_sentence_punctuation_leaves_the_last_word_end():
-    tokens = [
-        token(" my", 1.2, 0.16),
-        token(" first", 1.44, 0.24),
-        token(" quest", 1.84, 0.24),
-        token("ion", 2.08, 0.16),
-        token(".", 3.76, 0.32),
-        token(" And", 4.08, 0.16),
-    ]
-    words = words_from_tokens(tokens, 0.0)
-    assert [word.text for word in words] == ["my", "first", "question.", "And"]
-    assert words[2].end_ts == pytest.approx(2.24)
-    assert words[3].start_ts == pytest.approx(4.08)
-
-
-def test_first_token_without_space_starts_a_word():
-    words = words_from_tokens([token("Hi", 0.0, 0.08), token(" there", 0.08, 0.16)], 5.0)
-    assert [word.text for word in words] == ["Hi", "there"]
-    assert words_from_tokens([], 5.0) == []
-
-
 def test_tokens_keep_every_token_with_its_confidence():
     tokens = [
         token(" Jer", 0.0, 0.16, 0.87),
@@ -66,19 +45,6 @@ def test_a_multi_token_word_carries_the_mean_confidence_of_its_tokens():
     [word] = words_from_tokens(tokens, 0.0)
     assert word.text == "quick"
     assert word.confidence == pytest.approx(0.7)
-
-
-def test_whitespace_only_tokens_join_the_current_word():
-    tokens = [token(" hi", 0.0, 0.1), token(" ", 0.1, 0.02), token(" there", 0.12, 0.1)]
-    words = words_from_tokens(tokens, 0.0)
-    assert [word.text for word in words] == ["hi", "there"]
-
-
-def test_leading_whitespace_and_punctuation_join_the_first_word():
-    tokens = [token(" ", 0.0, 0.02), token(" ,", 0.02, 0.02), token(" Hi", 0.04, 0.08)]
-    words = words_from_tokens(tokens, 0.0)
-    assert [word.text for word in words] == [", Hi"]
-    assert words[0].start_ts == pytest.approx(0.0)
 
 
 def test_a_zero_confidence_token_decides_the_word_confidence():

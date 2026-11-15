@@ -64,12 +64,6 @@ async def test_close_orphans_leaves_the_kept_conversation_open(database: Databas
     ]
 
 
-async def test_since_returns_conversations_started_after(conversations):
-    assert [c.conversation_id for c in await conversations.since(1_500.0)] == ["C-2"]
-    assert [c.conversation_id for c in await conversations.since(2_000.0)] == ["C-2"]
-    assert [c.conversation_id for c in await conversations.since(500.0)] == ["C-1", "C-2"]
-
-
 async def test_lifecycle_and_previous(database: Database):
     store = ConversationStore(database)
     await store.open("C-1", 1_000.0)

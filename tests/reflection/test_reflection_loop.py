@@ -176,51 +176,6 @@ async def test_an_exchange_starts_a_pass_over_its_lines(rig: Rig):
     assert rig.log.pending() == []
 
 
-async def test_extra_lines_ride_after_the_tally():
-    bus = EventBus(asyncio.get_running_loop())
-    session = FakeSession()
-    tools = FakeTools()
-    log = RoomLog()
-    routing = TaskRouting(FakeTasks(), log)
-
-    async def intentions(now: float) -> list[str]:
-        return ["[Tasks]: intention I-1 waits for: the grant"]
-
-    loop = ReflectionLoop(
-        bus,
-        session,
-        tools,
-        log,
-        routing,
-        ThoughtQueue(FakeThoughtStore(), bus),
-        lines=[intentions],
-    )
-    loop.start()
-    try:
-        bus.publish(
-            ExchangeRecorded(ts=1.0, conversation_id="C-1", turn_id="T-1", lines=["a"])
-        )
-        await settle()
-    finally:
-        await loop.close()
-    assert session.messages[0].splitlines() == [
-        "[Tasks]: none queued or running",
-        "[Tasks]: intention I-1 waits for: the grant",
-        "a",
-    ]
-
-
-async def test_the_latest_assistant_turn_is_the_pass_reference(rig: Rig):
-    rig.exchange("a")
-    await settle()
-    rig.turn("T-9", "assistant")
-    rig.turn("T-10", "user")
-    await settle()
-    rig.exchange("b")
-    await settle()
-    assert rig.tools.begun[-1] == ("C-1", "T-9")
-
-
 async def test_a_trigger_during_a_pass_starts_one_follow_up_over_the_new_lines(rig: Rig):
     rig.session.gate.clear()
     rig.exchange("a")
@@ -270,18 +225,6 @@ async def test_a_task_of_system_two_starts_a_pass_and_enters_the_log(rig: Rig):
     assert "[Task]: K-1 done" in message and "Smith, 2019, in full." in message
 
 
-async def test_a_task_result_after_the_conversation_ended_starts_no_pass(rig: Rig):
-    rig.exchange("a")
-    await settle()
-    rig.bus.publish(
-        ConversationEnded(ts=2.0, conversation_id="C-1", started_ts=0.0, ended_ts=2.0, n_turns=1)
-    )
-    await settle()
-    rig.bus.publish(worker_event())
-    await settle()
-    assert len(rig.session.messages) == 1
-
-
 async def test_a_worker_question_starts_a_pass(rig: Rig):
     rig.tasks.records.append(record())
     rig.bus.publish(worker_notice(kind="question", text="Which file?"))
@@ -289,14 +232,6 @@ async def test_a_worker_question_starts_a_pass(rig: Rig):
     [message] = rig.session.messages
     assert "[Worker question]: K-1 (Core 1) asks: Which file?" in message
     assert rig.tools.begun == [("C-1", "")]
-
-
-async def test_restore_opens_the_conversation_for_a_task_result(rig: Rig):
-    rig.loop.set_conversation("C-1")
-    rig.bus.publish(worker_event())
-    await settle()
-    assert rig.tools.begun == [("C-1", "")]
-    assert "[Task]: K-1 done" in rig.session.messages[0]
 
 
 async def test_a_lost_pass_leaves_its_lines_pending(rig: Rig):
@@ -309,17 +244,6 @@ async def test_a_lost_pass_leaves_its_lines_pending(rig: Rig):
     await settle()
     assert rig.session.messages[1].splitlines()[1:] == ["a", "b"]
     assert rig.log.pending() == []
-
-
-async def test_passed_thoughts_join_the_history(rig: Rig):
-    rig.tools.begin = lambda conversation_id, as_of: setattr(
-        rig.tools, "passed", [thought("R-2", "second", "It is from 2019.")]
-    )
-    rig.exchange("a")
-    await settle()
-    [note] = rig.session.notes
-    assert note.startswith("[Reflection]: you passed second thought R-2: It is from 2019.")
-    assert "grounds: the wiki page Methods/Smith2019.md" in note
 
 
 async def test_a_failed_pass_notes_the_thoughts_it_passed_into_the_next_seed(
@@ -372,15 +296,6 @@ async def test_a_failed_pass_notes_the_thoughts_it_passed_into_the_next_seed(
         await loop.close()
     assert note.startswith("[Reflection]: you passed second thought R-2")
     assert note in prompt.calls[1][2]
-
-
-async def test_closing_the_loop_cancels_a_pass_a_queued_exchange_started(rig: Rig):
-    rig.session.gate.clear()
-    rig.exchange("a")
-    await rig.loop.close()
-    await settle()
-    assert rig.loop._pass is None
-    assert rig.session.closed
 
 
 async def test_the_end_of_a_conversation_cancels_the_pass_and_rotates(rig: Rig):

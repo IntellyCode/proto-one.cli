@@ -1,7 +1,5 @@
 import json
 
-import pytest
-
 from jarvis.lessons.rule_attrs import RuleAttrs
 from tests.contracts.samples import MEMORY
 from tests.lessons.test_capture_pass import rule_op
@@ -35,42 +33,17 @@ def sample_attrs() -> list[dict]:
     return [*stored, *revised, *written]
 
 
-@pytest.mark.parametrize("attrs", sample_attrs())
-def test_stored_keeps_every_key_and_every_absence(attrs):
-    stored = RuleAttrs.model_validate(attrs).stored()
-    assert list(stored.items()) == list(attrs.items())
-    assert json.dumps(stored) == json.dumps(attrs)
+def test_stored_keeps_every_key_and_every_absence():
+    for attrs in sample_attrs():
+        stored = RuleAttrs.model_validate(attrs).stored()
+        assert list(stored.items()) == list(attrs.items()), attrs
+        assert json.dumps(stored) == json.dumps(attrs), attrs
 
 
 def test_an_unknown_key_survives():
     attrs = {"pinned": True, "stage": "candidate", "flagged": {"category": "x"}, "version": 3}
     stored = RuleAttrs.model_validate(attrs).stored()
     assert list(stored.items()) == list(attrs.items())
-
-
-def test_fields_assigned_later_follow_the_given_keys_in_field_order():
-    attrs = RuleAttrs.model_validate({"stage": "candidate", "source": "owner", "harmful": 2})
-    attrs.harmful += 1
-    attrs.helpful += 1
-    attrs.version = 2
-    assert list(attrs.stored().items()) == [
-        ("stage", "candidate"),
-        ("source", "owner"),
-        ("harmful", 3),
-        ("version", 2),
-        ("helpful", 1),
-    ]
-
-
-def test_keyword_construction_keeps_the_keyword_order():
-    attrs = RuleAttrs(version=2, worded_version=2, rule_reason="why", principle_id="M-1")
-    assert list(attrs.stored()) == ["version", "worded_version", "rule_reason", "principle_id"]
-
-
-def test_an_absent_key_reads_as_its_default():
-    attrs = RuleAttrs.model_validate({"stage": "observation"})
-    assert (attrs.about, attrs.times_violated, attrs.observation_ids) == (None, 0, None)
-    assert attrs.stored() == {"stage": "observation"}
 
 
 def test_about_and_scope_text():

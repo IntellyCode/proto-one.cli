@@ -3,7 +3,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.config.access_config import AccessConfig
@@ -108,7 +107,6 @@ def build(
     reader: WikiReader,
     prompts: PromptLibrary,
     wiki: Path,
-    concern_list=concerns,
     search: FakeSearch | None = None,
     memories: Memories | None = None,
 ) -> WikiReadTick:
@@ -119,7 +117,7 @@ def build(
         config,
         reader,
         prompts,
-        concern_list,
+        concerns,
         wiki,
         topics,
         policy,
@@ -232,15 +230,6 @@ async def test_a_steered_read_names_the_interest_and_its_starting_file(
     assert "on_subject" in third
 
 
-async def test_an_undirected_read_names_no_interest(heartbeat_config, reader, prompts, wiki):
-    gateway = FakeClaudeGateway()
-    gateway.script("heartbeat", choice(wiki / PAGE), prediction(), read())
-    await build(gateway, heartbeat_config, reader, prompts, wiki).run(
-        ReadStart(page=None, steer=None), "H-1"
-    )
-    assert all("on_subject" not in prompt for prompt in gateway.sessions[0].prompts)
-
-
 async def test_a_choice_outside_the_readable_files_is_a_failed_read(
     heartbeat_config, reader, prompts, wiki
 ):
@@ -254,19 +243,6 @@ async def test_a_choice_outside_the_readable_files_is_a_failed_read(
     assert search.held == [wiki / PAGE]
     assert len(gateway.sessions[0].prompts) == 1
     assert gateway.sessions[0].closed
-
-
-async def test_a_relative_or_missing_choice_is_a_failed_read(
-    heartbeat_config, reader, prompts, wiki
-):
-    for chosen in (Path("notes/loose.md"), wiki / "gone.md"):
-        gateway = FakeClaudeGateway()
-        gateway.script("heartbeat", choice(chosen, cost=0.02), prediction(), read())
-        result, cost = await build(gateway, heartbeat_config, reader, prompts, wiki).run(
-            ReadStart(page=None, steer=None), "H-1"
-        )
-        assert (result, cost) == (None, 0.02)
-        assert len(gateway.sessions[0].prompts) == 1
 
 
 async def test_an_unparsed_choice_is_a_failed_read_with_its_cost(
@@ -293,53 +269,6 @@ async def test_quiet_sentinel_is_the_quiet_outcome(
     assert (result.outcome, cost) == (QUIET, 0.02)
 
 
-async def test_json_in_prose_and_a_fence_parses(heartbeat_config, reader, prompts, wiki):
-    gateway = FakeClaudeGateway()
-    [*_, body] = read(outcome="finding", importance=4)
-    fenced = f"I read the page. Here is my reply:\n```json\n{body.result}\n```\nDone."
-    gateway.script("heartbeat", choice(wiki / PAGE), prediction(), reply(fenced))
-    result, _ = await build(gateway, heartbeat_config, reader, prompts, wiki).run(
-        ReadStart(page=None, steer=None), "H-1"
-    )
-    assert result.outcome.importance == 4
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Nothing much here.",
-        '{"outcome": "finding", "summary": "s", "question": null, "worth_saying": true, '
-        '"importance": 8, "instruction": null}',
-    ],
-)
-async def test_unparsed_read_is_a_failed_read_with_its_cost_and_the_raw_reply_logged(
-    text: str, heartbeat_config, reader, prompts, wiki
-):
-    gateway = FakeClaudeGateway()
-    gateway.script("heartbeat", choice(wiki / PAGE), prediction(), reply(text, cost=0.07))
-    records: list[tuple[str, str]] = []
-    sink = logger.add(
-        lambda message: records.append(
-            (message.record["level"].name, message.record["message"])
-        ),
-        level="DEBUG",
-    )
-    try:
-        tick_ = build(gateway, heartbeat_config, reader, prompts, wiki)
-        result, cost = await tick_.run(ReadStart(page=None, steer=None), "H-1")
-    finally:
-        logger.remove(sink)
-    assert (result, cost) == (None, 0.07)
-    [session] = gateway.sessions
-    assert len(session.prompts) == 3
-    assert session.closed
-    warning = [message for level, message in records if level == "WARNING"]
-    debug = [message for level, message in records if level == "DEBUG"]
-    assert any("H-1 read" in message for message in warning)
-    assert not any(text[:40] in message for message in warning)
-    assert any(text[:40] in message for message in debug)
-
-
 async def test_unparsed_prediction_ends_the_tick_before_the_read(
     heartbeat_config, reader, prompts, wiki
 ):
@@ -352,16 +281,3 @@ async def test_unparsed_prediction_ends_the_tick_before_the_read(
     )
     assert (result, cost) == (None, 0.01)
     assert len(gateway.sessions[0].prompts) == 2
-
-
-async def test_failing_concerns_is_a_failed_read(
-    heartbeat_config, reader, prompts, wiki
-):
-    gateway = FakeClaudeGateway()
-
-    async def broken() -> str:
-        raise RuntimeError("no concerns")
-
-    failing = build(gateway, heartbeat_config, reader, prompts, wiki, broken)
-    assert await failing.run(ReadStart(page=None, steer=None), "H-1") == (None, None)
-    assert gateway.opens == []

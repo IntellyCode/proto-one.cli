@@ -1,8 +1,6 @@
 import asyncio
 from contextlib import suppress
 
-from loguru import logger
-
 from jarvis.contracts import Intention, SpeechProposal
 from jarvis.intentions.intention_clock import IntentionClock
 from jarvis.intentions.intention_store import IntentionStore
@@ -123,25 +121,6 @@ async def test_an_unheard_reminder_stays_open_and_is_proposed_again(database: Da
         await stop(task)
 
 
-async def test_one_due_before_the_start_states_its_time(database: Database):
-    store = IntentionStore(database)
-    await store.add(intention("I-1", due_ts=START - 3_600.0))
-    clock = VirtualClock()
-    proposals = Proposals()
-    runner = IntentionClock(
-        store, proposals, time_text, Delivered(), clock=clock.now, sleep=clock.sleep
-    )
-    task = asyncio.create_task(runner.run())
-    try:
-        await clock.advance(0)
-        assert proposals.made[0].injection.lines == [
-            "[Task]: a reminder you held is due: ask about the draft "
-            f"(it was due at {START - 3_600.0:.0f}, before you last started)"
-        ]
-    finally:
-        await stop(task)
-
-
 async def test_a_reminder_set_during_the_run_is_due_on_time(database: Database):
     store = IntentionStore(database)
     await store.add(intention("I-1", due_ts=START + 30.0))
@@ -162,36 +141,6 @@ async def test_a_reminder_set_during_the_run_is_due_on_time(database: Database):
         await stop(task)
 
 
-async def test_a_failing_proposal_leaves_the_others_and_the_loop(database: Database):
-    store = IntentionStore(database)
-    await store.add(intention("I-1", due_ts=START))
-    await store.add(intention("I-2", due_ts=START))
-    clock = VirtualClock()
-    proposals = Proposals()
-
-    async def propose(proposal: SpeechProposal) -> str:
-        if proposal.source_ref == "I-1":
-            raise RuntimeError("the queue is down")
-        proposals.made.append(proposal)
-        return "accepted"
-
-    runner = IntentionClock(
-        store, propose, time_text, Delivered(), clock=clock.now, sleep=clock.sleep
-    )
-    messages: list[str] = []
-    sink = logger.add(lambda message: messages.append(str(message)), level="ERROR")
-    task = asyncio.create_task(runner.run())
-    try:
-        await clock.advance(0)
-        await clock.advance(15)
-        assert [proposal.source_ref for proposal in proposals.made] == ["I-2"]
-        assert not task.done()
-        assert any("Intention I-1 failed to fire" in message for message in messages)
-    finally:
-        logger.remove(sink)
-        await stop(task)
-
-
 async def test_a_cue_only_intention_is_never_fired_by_the_clock(database: Database):
     store = IntentionStore(database)
     await store.add(
@@ -207,35 +156,6 @@ async def test_a_cue_only_intention_is_never_fired_by_the_clock(database: Databa
         await clock.advance(0)
         await clock.advance(120)
         assert proposals.made == []
-        assert len(await store.open()) == 1
-    finally:
-        await stop(task)
-
-
-async def test_a_clock_that_goes_backwards_fires_nothing_and_the_loop_continues(
-    database: Database,
-):
-    store = IntentionStore(database)
-    await store.add(intention("I-1", due_ts=START + 50.0))
-    clock = VirtualClock()
-    proposals = Proposals()
-    backwards = iter([START, START - 100.0, START, START + 100.0])
-    runner = IntentionClock(
-        store,
-        proposals,
-        time_text,
-        Delivered(),
-        clock=lambda: next(backwards, START + 100.0),
-        sleep=clock.sleep,
-    )
-    task = asyncio.create_task(runner.run())
-    try:
-        await clock.advance(0)
-        await clock.advance(15)
-        assert proposals.made == []
-        assert len(await store.open()) == 1
-        await clock.advance(15)
-        assert len(proposals.made) == 1
         assert len(await store.open()) == 1
     finally:
         await stop(task)

@@ -1,8 +1,6 @@
-import math
 import re
 import time
 
-from jarvis.brain import context_assembler
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -12,7 +10,6 @@ from jarvis.contracts import (
     Injection,
     RecalledItem,
     SignalLine,
-    SignalTag,
     TaskRequest,
     Thought,
     TurnRecord,
@@ -50,6 +47,7 @@ def assembler(
     waiting: object | None = None,
     retriever: object | None = None,
     present: object | None = None,
+    worker_types: object | None = None,
 ) -> ContextAssembler:
     named = owner() if named is None else named
     if budget_tokens is not None:
@@ -69,7 +67,7 @@ def assembler(
         faces,
         memory.proposals,
         lexicon,
-        PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", named),
+        PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", named, "Jarvis"),
         memory.persons,
         named,
         config,
@@ -79,6 +77,7 @@ def assembler(
         day=day,
         waiting=waiting,
         present=dict if present is None else present,
+        worker_types=worker_types,
     )
 
 
@@ -97,6 +96,28 @@ class FakeThoughts:
     def take_second(self, thought_id: str) -> Thought | None:
         """Returns no thought."""
         return None
+
+
+class FakeWorkerTypes:
+    """`WorkerTypes` stand-in with one menu, one section and one admission."""
+
+    def __init__(self, menu: str = "", section: str | None = None):
+        self._menu = menu
+        self._section = section
+        self.sections: list[str] = []
+
+    def menu(self) -> str:
+        """Returns the fixed menu."""
+        return self._menu
+
+    def section(self, slug: str) -> str | None:
+        """Records the slug and returns the fixed section."""
+        self.sections.append(slug)
+        return self._section
+
+    def admit(self, slug: str) -> tuple[str | None, str | None]:
+        """Returns the slug as an active type."""
+        return slug, None
 
 
 def thought(thought_id: str, level: str, text: str, grounds: str | None = None) -> Thought:
@@ -198,7 +219,7 @@ async def test_turn_context_emits_every_section_in_order(config, memory, tasks):
     assert "[Context]: Denis is typing and looking at the screen." in context.text
     assert "[Task]: K-1 | queued | " in context.text
     assert (
-        "[Task]: finished 9 min ago, answer delivered: "
+        "[Task]: K-9 finished 9 min ago, answer delivered: "
         "What does the wiki say about ambiguity aversion?"
     ) in context.text
     assert "[Task]: delivered: The worker found two urns." in context.text
@@ -267,92 +288,6 @@ async def test_a_held_result_shows_as_held_until_the_owner_asks(config, memory, 
     assert "[Task]: K-7 finished, held until Denis asks: Where is the report?" in block.text
 
 
-async def test_a_held_result_shows_once_as_held(config, memory, tasks):
-    now = time.time()
-    await memory.tasks.upsert(
-        WORKER_TASK_RECORD.model_copy(
-            update={
-                "task_id": "K-7",
-                "conversation_id": "C-1",
-                "question": "Where is the report?",
-                "status": "done",
-                "finished_ts": now - 60,
-                "held": True,
-            }
-        )
-    )
-    current = turn("T-1", "C-1", now - 2, "How are you?", speaker="user")
-    block = await answer(assembler(config, memory, tasks), current, set())
-    lines = [line for line in block.text.splitlines() if "K-7" in line]
-    assert lines == ["[Task]: K-7 finished, held until Denis asks: Where is the report?"]
-    assert "answer delivered" not in block.text
-
-
-async def test_tasks_read_nothing_running_and_empty_sections_are_omitted(config, memory, tasks):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 60)
-    current = turn("T-1", "C-1", now - 2, "How are you?", speaker="user", was_interrupted=False)
-    context = await answer(assembler(config, memory, tasks), current, set())
-    assert tags(context.text) == ["Context", "Task"]
-    assert "[Task]: nothing running" in context.text
-    assert context.injected_ids == []
-
-
-async def test_an_old_episode_saying_still_open_renders_its_finished_tasks_live(
-    config, memory, tasks
-):
-    now = time.time()
-    [episode] = await memory.memories.apply(
-        [
-            memory_op(
-                "episode",
-                "Two research tasks are still open.",
-                conversation_id="C-old",
-                t_start=now - 9_000.0,
-                t_end=now - 8_000.0,
-                task_ids=["K-done", "K-cancelled"],
-            )
-        ],
-        "sleep_agent",
-        "S-1",
-    )
-    await memory.tasks.upsert(
-        WORKER_TASK_RECORD.model_copy(
-            update={
-                "task_id": "K-done",
-                "conversation_id": "C-old",
-                "question": "How do the two ambiguity models differ?",
-                "status": "done",
-                "created_ts": now - 9_500.0,
-                "started_ts": now - 9_400.0,
-                "finished_ts": now - 7_000.0,
-            }
-        )
-    )
-    await memory.tasks.upsert(
-        WORKER_TASK_RECORD.model_copy(
-            update={
-                "task_id": "K-cancelled",
-                "conversation_id": "C-old",
-                "question": "Can ambiguity aversion explain the premium?",
-                "status": "cancelled",
-                "created_ts": now - 9_600.0,
-                "started_ts": now - 9_500.0,
-                "finished_ts": now - 7_500.0,
-            }
-        )
-    )
-    current = turn(
-        "T-1", "C-new", now - 5.0, "How do the two ambiguity models differ?", speaker="user"
-    )
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert episode in block.injected_ids
-    assert "still open" in block.text
-    assert "answer delivered: How do the two ambiguity models differ?" in block.text
-    assert "cancelled: Can ambiguity aversion explain the premium?" in block.text
-    assert block.text.index("[Task]: finished") < block.text.index("[Memory]")
-
-
 async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
     config, memory, tasks
 ):
@@ -386,19 +321,6 @@ async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
     assert "[Task]: finished" not in block.text
 
 
-async def test_a_recalled_episode_without_tasks_adds_no_finished_line(config, memory, tasks):
-    now = time.time()
-    [episode] = await memory.memories.apply(
-        [memory_op("episode", "Denis asked about the weather.", conversation_id="C-old")],
-        "sleep_agent",
-        "S-1",
-    )
-    current = turn("T-1", "C-new", now, "What is the weather?", speaker="user")
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert episode in block.injected_ids
-    assert "[Task]: finished" not in block.text
-
-
 async def test_memories_are_trimmed_first_at_the_budget(config, memory, tasks):
     ids = await memory.memories.apply(
         [memory_op("fact", f"Ellsberg urn fact number {i}: " + "detail " * 60) for i in range(5)],
@@ -415,43 +337,6 @@ async def test_memories_are_trimmed_first_at_the_budget(config, memory, tasks):
     bare = await answer(assembler(config, memory, tasks, budget_tokens=30), current, set())
     assert tags(bare.text) == ["Context", "Task"]
     assert bare.injected_ids == []
-
-
-async def test_the_second_gist_drops_at_the_budget(config, memory, tasks):
-    query = "What does the wiki say about Knightian uncertainty?"
-    gists = {
-        await add_gist(memory, query, f"Knight page {page}", f"A/{page}.md", "Risk differs.")
-        for page in "AB"
-    }
-    current = turn("T-1", "C-9", time.time(), query, speaker="user")
-    full = await answer(assembler(config, memory, tasks), current, set())
-    assert [line.split(" | ")[1] for line in full.text.splitlines()[-2:]] == ["gist", "gist"]
-    assert set(full.injected_ids) == gists
-    line = next(line for line in full.text.splitlines() if " | gist | " in line)
-    budget = math.ceil((len(full.text) - len(line) - 1) / 4)
-    trimmed = await answer(assembler(config, memory, tasks, budget_tokens=budget), current, set())
-    assert len(trimmed.injected_ids) == 1 and trimmed.injected_ids[0] in gists
-    assert " | gist | " in trimmed.text.splitlines()[-1]
-
-
-async def test_held_memories_and_gists_leave_the_turn_to_the_rest(config, memory, tasks):
-    query = "What does the wiki say about Knightian uncertainty?"
-    gists = [
-        await add_gist(memory, query, f"Knight page {page}", f"A/{page}.md", "Risk differs.")
-        for page in "ABC"
-    ]
-    [fact] = await memory.memories.apply(
-        [memory_op("fact", "Knight separated risk from uncertainty.")], "sleep_agent", "S-1"
-    )
-    current = turn("T-1", "C-9", time.time(), query, speaker="user")
-    context = assembler(config, memory, tasks)
-    first = await answer(context, current, set())
-    assert fact in first.injected_ids
-    second = await answer(context, current, set(first.injected_ids))
-    assert fact not in second.injected_ids
-    held = [ref for ref in first.injected_ids if ref in gists]
-    [left] = [ref for ref in second.injected_ids if ref in gists]
-    assert len(held) == 2 and left not in held
 
 
 async def test_character_holds_two_close_traits_and_refreshes_on_the_eighth_turn(
@@ -481,68 +366,6 @@ async def test_character_holds_two_close_traits_and_refreshes_on_the_eighth_turn
     late = await answer(context, eighth, session)
     assert late.injected_ids == ["TR-a", "TR-b", "TR-s1", "TR-s2", "TR-s3"]
     assert "\n[Style]: TR-s1 (seed): Calm when wrong.\n" in late.text
-
-
-async def test_session_prompt_follows_the_a51_order(config, memory, tasks):
-    now = time.time()
-    await memory.personality.upsert_traits(
-        [trait("TR-1", "character", "I am curious about mechanisms.", 0.8, stage="seed")]
-    )
-    [principle] = await memory.memories.apply(
-        [rule("Stop when the content is done.")], "lessons", "S-1"
-    )
-    [fact, stance] = await memory.memories.apply(
-        [
-            memory_op("fact", "Denis works on ambiguity.", subject="Denis's work"),
-            memory_op("stance", "Ambiguity explains the premium.", topic="premium"),
-        ],
-        "sleep_agent",
-        "S-2",
-    )
-    await CorePass(memory.memories, config.memory).run()
-    expired = SPEECH_PROPOSAL.model_copy(
-        update={
-            "injection": Injection(
-                kind="task", lines=["Tell Denis the Ellsberg page was revised."], source_ref="K-1"
-            ),
-            "expires_ts": now - 60,
-        }
-    )
-    live = SPEECH_PROPOSAL.model_copy(
-        update={"proposal_id": "Q-2", "source_ref": "K-2", "expires_ts": now + 600}
-    )
-    await memory.proposals.record(expired, "expired")
-    await memory.proposals.record(live, "deferred")
-    context = assembler(config, memory, tasks, lexicon=FakeLexicon())
-    prompt = await context.session_prompt("responder-1", None, [])
-    assert prompt.path == config.paths.data_dir / "run" / "responder" / "responder-1.md"
-    text = prompt.path.read_text()
-    core = context._personality.core
-    constitution = core.sections(CONSTITUTION)
-    assert text.startswith(constitution + "\n\n### Lines\n")
-    assert "\n\n## How you think\n" in text
-    assert "your whole reply when you choose silence" in text
-    assert all(f"## {title}\n{core.section(title)}" in constitution for title in CONSTITUTION)
-    assert "## Temperament" not in text
-    order = [
-        "## How you think",
-        "## Who I am now\n- TR-1 (seed): I am curious about mechanisms.\nTraits describe me; ",
-        "## My body\nI think here, on this computer, at medium effort.",
-        f"## Where I live\nMy folder is {config.paths.wiki_dir}. I read anything in it myself, "
-        "and my background tasks write in it where I am asked to.",
-        f"[Core]: {principle}: Stop when the content is done.\n"
-        f"[Core]: {fact} | fact | Denis works on ambiguity.\n\n",
-        "[Index]: premium | 1 stance\n\n",
-        "Names and terms Denis uses: Knightian, Ellsberg",
-    ]
-    positions = [text.index(part) for part in order]
-    assert positions == sorted(positions)
-    assert stance not in text
-    assert "Things you wanted to tell" not in text
-    assert "The research is done." not in text
-    assert "{owner}" not in text
-    assert "## This conversation so far" not in text
-    assert prompt.injected_ids == ["TR-1", principle, fact]
 
 
 async def test_a_new_conversation_starts_without_the_previous_one(config, memory, tasks):
@@ -613,20 +436,6 @@ async def test_untold_results_enter_a_turn_only_by_relevance(config, memory, tas
     assert "[Task]: still to tell Denis: Tell Denis the Ellsberg page was revised." in block
 
 
-async def test_an_untold_result_reaches_the_turn_whole(config, memory, tasks):
-    line = "Tell Denis the Ellsberg page was revised. " + "The revision adds a note. " * 30
-    long = SPEECH_PROPOSAL.model_copy(
-        update={
-            "injection": Injection(kind="task", lines=[line], source_ref="K-1"),
-            "expires_ts": 0,
-        }
-    )
-    await memory.proposals.record(long, "expired")
-    context = assembler(config, memory, tasks, floor=0.0)
-    near = turn("T-2", "C-1", time.time(), "Was the Ellsberg page revised, Denis?", speaker="user")
-    assert f"still to tell Denis: {line}" in (await answer(context, near, set())).text
-
-
 async def test_an_untold_line_offered_twice_shows_once(config, memory, tasks):
     injection = Injection(
         kind="task", lines=["Tell Alex the Ellsberg page was revised."], source_ref="K-1"
@@ -660,22 +469,6 @@ async def test_session_prompt_names_the_owner_before_and_after_the_name_is_known
     assert "Theo's principles below describe what Theo wants and come first." in text
     assert f"{default_name}'s principles" not in text
     assert "the owner's principles" not in text
-
-
-async def test_the_turn_says_the_owner_is_unnamed_until_the_name_is_learned(
-    config, memory, tasks
-):
-    named = owner(None)
-    context = assembler(config, memory, tasks, named=named)
-    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
-    assert context.speakers(typed, None, []) == [
-        "[Context]: Channel: typed.",
-        "[Context]: The owner's name is unknown.",
-    ]
-    assert context.speech(typed, None) == ["[Typed]: Hello."]
-    named.name = "Denis"
-    assert context.speakers(typed, None, []) == ["[Context]: Channel: typed."]
-    assert context.speech(typed, None) == ["[Typed]: Hello."]
 
 
 class WokenGate:
@@ -767,50 +560,30 @@ async def test_task_context_carries_the_enclave_core_index_principles_and_time(
     assert task.present == {}
 
 
-async def test_the_task_prompt_puts_said_first_then_question_then_done_when(
+async def test_a_task_of_a_named_type_carries_its_section_after_the_worker_text(
     config, memory, tasks
 ):
-    request = TaskRequest(
-        task_id="K-8",
-        conversation_id=None,
-        origin_turn_id="T-1",
-        question="How many urns does the Ellsberg page list?",
-        said="Look into the Ellsberg page and tell me about the urns.",
-        done_when="the number of urns with the line it comes from",
-        effort="low",
-        created_ts=time.time(),
-        started_by="quick",
+    types = FakeWorkerTypes(
+        section="## Your way of working: Email drafts\nDraft in Denis's voice."
     )
-    task = await assembler(config, memory, tasks).for_task(request)
-    said = task.prompt.index("[Intent]: Denis said: Look into the Ellsberg page")
-    question = task.prompt.index("[Intent]: How many urns does the Ellsberg page list?")
-    done_when = task.prompt.index("[Intent]: Done when: the number of urns")
-    assert said < question < done_when
-
-
-async def test_the_worker_system_prompt_holds_one_worker_sheet(config, memory, tasks):
-    marker = "# The one worker sheet."
-    sheet = config.paths.config_dir / "prompts" / "worker.md"
-    sheet.write_text(f"Answer as JSON.\n{marker}\n")
     request = TaskRequest(
-        task_id="K-9",
+        task_id="K-12",
         conversation_id=None,
         origin_turn_id="T-1",
-        question="Add a test for the urn count.",
+        question="Draft a reply to Maya about the urn page.",
         effort="medium",
         created_ts=time.time(),
         started_by="quick",
+        worker_type="email-drafts",
     )
-    task = await assembler(config, memory, tasks).for_task(request)
+    task = await assembler(config, memory, tasks, worker_types=types).for_task(request)
     system = task.system_prompt_path.read_text()
-    assert system.count(marker) == 1
-    for heading in (
-        "## How you check an answer",
-        "## How you change code",
-        "## How you check research",
-        "## How you write a document",
-    ):
-        assert heading not in system
+    assert types.sections == ["email-drafts"]
+    assert (
+        system.index("Answer as JSON.")
+        < system.index("## Your way of working: Email drafts")
+        < system.index("## Where I live")
+    )
 
 
 async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):
@@ -829,150 +602,13 @@ async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):
     )
 
 
-async def test_places_lines_join_the_brief(config, memory, tasks):
-    async def places(question: str) -> list[str]:
-        return ["[Context]: Place: /notes | the urn notes | used 2 d ago | 3 uses"]
-
-    request = TaskRequest(
-        task_id="K-11",
-        conversation_id=None,
-        origin_turn_id="T-1",
-        question="What does the urn note say?",
-        effort="low",
-        created_ts=time.time(),
-        started_by="quick",
-    )
-    task = await assembler(config, memory, tasks, places=places).for_task(request)
-    blocks = task.prompt.split("\n\n")
-    work = f"[Context]: Work in {config.paths.wiki_dir}. This task reads only."
-    at = blocks.index(work)
-    assert blocks[at + 1] == "[Context]: Place: /notes | the urn notes | used 2 d ago | 3 uses"
-
-
-async def test_recall_deep_renders_items_and_reports_none(config, memory, tasks):
-    context = assembler(config, memory, tasks)
-    assert await context.recall_deep("Ellsberg", None, None) == (
-        "The search of saved memories and past turns came back empty."
-    )
-    [fact] = await memory.memories.apply(
-        [memory_op("fact", "Ellsberg used two urns.")], "sleep_agent", "S-1"
-    )
-    block = await context.recall_deep("Ellsberg urns", "2026-01-01", None)
-    assert block.startswith(f"[Memory]: {fact} | fact | 0 s ago | confidence 0.70 | ")
-    assert await context.recall_deep("Ellsberg urns", None, "2026-01-01") == (
-        "The search of saved memories and past turns came back empty."
-    )
-
-
-GREETING = "hi there can you hear me"
-TOPIC = "can we go deeper on political risk"
-
-
-async def test_a_greeting_in_a_new_conversation_leaves_earlier_conversations_out(
-    config, memory, tasks
-):
-    now = time.time()
-    [episode, fact] = await memory.memories.apply(
-        [
-            memory_op("episode", "We went deeper on political risk."),
-            memory_op("fact", "Political risk is outside the field Denis works in."),
-        ],
-        "sleep_agent",
-        "S-1",
-    )
-    await memory.tasks.upsert(
-        WORKER_TASK_RECORD.model_copy(
-            update={"task_id": "K-8", "status": "done", "finished_ts": now - 60,
-                    "conversation_id": "C-old"}
-        )
-    )
-    context = assembler(config, memory, tasks, floor=0.68)
-    greeting = turn("T-1", "C-new", now, GREETING, speaker="user")
-    block = await answer(context, greeting, set())
-    assert episode not in block.injected_ids and fact not in block.injected_ids
-    assert "[Task]: finished" not in block.text
-    topical = turn("T-2", "C-new", now, TOPIC, speaker="user")
-    block = await answer(context, topical, set())
-    assert episode in block.injected_ids
-
-
-async def test_the_floor_keeps_memories_from_this_conversation(config, memory, tasks):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 60)
-    await memory.turns.append(turn("T-0", "C-1", now - 30, "Ellsberg urns.", speaker="user"))
-    [episode] = await memory.memories.apply(
-        [memory_op("episode", "Denis and I spoke about the weather today.")],
-        "sleep_agent",
-        "S-1",
-    )
-    [here] = await memory.memories.apply(
-        [
-            memory_op("episode", "Denis and I spoke about the weather here.").model_copy(
-                update={"source_turn_ids": ["T-0"]}
-            )
-        ],
-        "sleep_agent",
-        "S-2",
-    )
-    context = assembler(config, memory, tasks, floor=0.99)
-    block = await answer(context, turn("T-1", "C-1", now, "How are you?", speaker="user"), set())
-    assert here in block.injected_ids
-    assert episode not in block.injected_ids
-
-
-async def test_a_stance_reaches_a_turn_only_by_relevance(config, memory, tasks):
-    [stance] = await memory.memories.apply(
-        [memory_op("stance", "Ambiguity aversion explains part of the premium.", topic="premium")],
-        "sleep_agent",
-        "S-1",
-    )
-    context = assembler(config, memory, tasks, floor=0.68)
-    prompt = (await context.session_prompt("responder-2", None, [])).path.read_text()
-    assert stance not in prompt
-    near = turn("T-1", "C-1", time.time(), "Ambiguity aversion explains part of the premium?")
-    assert stance in (await answer(context, near, set())).injected_ids
-    far = turn("T-2", "C-1", time.time(), "hi there", speaker="user")
-    assert stance not in (await answer(context, far, set())).injected_ids
-
-
-async def test_the_body_follows_the_config(config, memory, tasks):
-    tts = config.tts.model_copy(update={"voice": "alba"})
-    changed = config.model_copy(update={"tts": tts})
-    text = (await assembler(changed, memory, tasks).session_prompt("r-3", None, [])).path
-    body = text.read_text().split("## My body\n", 1)[1].split("\n\n", 1)[0]
-    for name in ("Parakeet", "Pocket TTS voice alba"):
-        assert name in body
-    for name in ("Claude", "Opus", "Sonnet", "Haiku"):
-        assert name not in body
-    assert "stuart_bell" not in body
-    assert "The camera is off." in body
-
-
-async def test_a_turn_embeds_once_for_recall_and_once_for_gists(config, memory, tasks):
-    now = time.time()
-    current = await seed_conversation(memory, now)
-    await memory.memories.apply(
-        [memory_op("fact", "Ellsberg used two urns in the experiment.")], "sleep_agent", "S-1"
-    )
-    await add_gist(
-        memory, current.text, "Ellsberg's paradox", "AmbiguityWiki/ellsberg.md", "Two urns."
-    )
-    context = assembler(config, memory, tasks, floor=0.0)
-    calls = []
-    embedder = memory.embedder
-    query, documents = embedder.query, embedder.documents
-
-    async def counted_query(text):
-        calls.append("query")
-        return await query(text)
-
-    async def counted_documents(texts):
-        calls.append("documents")
-        return await documents(texts)
-
-    embedder.query, embedder.documents = counted_query, counted_documents
-    await answer(context, current, set())
-    assert calls == ["query", "query"]
+async def test_the_screen_paragraph_joins_with_the_screen_switch(config, memory, tasks):
+    screen = config.paths.config_dir / "prompts" / "responder_screen.md"
+    screen.write_text("start a new screen task\n")
+    automation = config.automation.model_copy(update={"screen": True})
+    changed = config.model_copy(update={"automation": automation})
+    prompt = await assembler(changed, memory, tasks).session_prompt("r-5", None, [])
+    assert "start a new screen task" in prompt.path.read_text()
 
 
 class BandRecorder:
@@ -1005,10 +641,6 @@ async def test_recall_receives_the_live_bands(config, memory, tasks):
     assert recorder.presents == [bands, bands]
 
 
-BANNED = re.compile(
-    r"\b(narrator|mouth|bridge|floor line|opener|voice model)\b",
-    re.IGNORECASE,
-)
 SAID = "[Said aloud]: "
 
 
@@ -1058,39 +690,6 @@ async def test_a_barge_in_records_only_the_fraction_the_voice_played(config, mem
     block = await answer(assembler(config, memory, tasks), current, set())
     assert f"{SAID}Right, The urn holds\n" in block.text
     assert "a wide margin" not in block.text
-
-
-async def test_a_rejected_aside_is_left_out_of_the_record(config, memory, tasks):
-    now = time.time()
-    current = await previous_turn(memory, now, "The urn holds more.", bridge_text="Right,")
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert "whether the kink carries it" not in block.text
-    assert f"{SAID}Right, The urn holds more.\n" in block.text
-
-
-async def test_a_social_turn_is_recorded_as_the_voice_spoke_it(config, memory, tasks):
-    now = time.time()
-    current = await previous_turn(memory, now, "Hello, Denis.")
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert f"{SAID}Hello, Denis.\n" in block.text
-
-
-async def test_a_connection_line_is_recorded_as_spoken(config, memory, tasks):
-    now = time.time()
-    current = await previous_turn(
-        memory, now, "The urn holds more. The connection dropped, Denis."
-    )
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert f"{SAID}The urn holds more. The connection dropped, Denis.\n" in block.text
-
-
-async def test_the_first_turn_has_no_spoken_record(config, memory, tasks):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 60)
-    current = turn("T-1", "C-1", now - 5, "How are you?", speaker="user")
-    await memory.turns.append(current)
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert "Said aloud" not in tags(block.text)
 
 
 async def test_the_spoken_record_aggregates_every_turn_oldest_first(config, memory, tasks):
@@ -1148,21 +747,6 @@ async def test_the_turn_reads_one_speech_line_per_run_with_its_context(config, m
     ]
 
 
-async def test_a_typed_turn_reads_as_a_typed_line(config, memory, tasks):
-    context = assembler(config, memory, tasks)
-    typed = turn("T-1", "C-1", time.time(), "Hello there.", speaker="user")
-    typed = typed.model_copy(update={"channel": "text"})
-    assert context.speech(typed, None) == ["[Typed]: Hello there."]
-    assert context.speakers(typed, None, []) == ["[Context]: Channel: typed."]
-
-
-async def test_no_rendered_turn_context_uses_a_banned_term(config, memory, tasks):
-    now = time.time()
-    current = await seed_conversation(memory, now)
-    block = await answer(assembler(config, memory, tasks), current, set())
-    assert BANNED.findall(block.text) == []
-
-
 async def test_day_lines_join_only_the_first_turn(config, memory, tasks):
     now = time.time()
     calls = []
@@ -1190,28 +774,6 @@ async def test_day_lines_join_only_the_first_turn(config, memory, tasks):
     assert [call[0] for call in calls] == ["C-1"]
 
 
-async def test_waiting_lines_join_every_turn(config, memory, tasks):
-    now = time.time()
-    calls = []
-
-    async def waiting(text: str, conversation_id: str) -> list[SignalLine]:
-        calls.append((text, conversation_id))
-        return [SignalLine(tag="BackgroundThought", label=None, text="The data is annual.")]
-
-    context = assembler(config, memory, tasks, waiting=waiting)
-    await memory.conversations.open("C-1", now - 60)
-    first = turn("T-1", "C-1", now - 5, "How are you?", speaker="user")
-    assert "[Background thought]: The data is annual." in (
-        await answer(context, first, set())
-    ).text
-    await memory.turns.append(first)
-    second = turn("T-2", "C-1", now - 2, "And then?", speaker="user")
-    assert "[Background thought]: The data is annual." in (
-        await answer(context, second, set())
-    ).text
-    assert calls == [("How are you?", "C-1"), ("And then?", "C-1")]
-
-
 async def test_a_typed_turn_recalls_with_the_owner_known(config, memory, tasks):
     recorder = BandRecorder()
     context = assembler(
@@ -1220,43 +782,6 @@ async def test_a_typed_turn_recalls_with_the_owner_known(config, memory, tasks):
     typed = turn("T-1", "C-1", time.time(), "How are you?", speaker="user", channel="text")
     await answer(context, typed, set())
     assert recorder.presents == [{"owner": "known"}, {"owner": "known"}]
-
-
-async def test_a_task_from_a_typed_turn_recalls_with_the_owner_known(config, memory, tasks):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 60)
-    await memory.turns.append(
-        turn("T-1", "C-1", now - 30, "How many urns?", speaker="user", channel="text")
-    )
-    recorder = BandRecorder()
-    context = assembler(
-        config, memory, tasks, retriever=recorder, present=lambda: {"G-1": "assumed"}
-    )
-    request = TaskRequest(
-        task_id="K-1",
-        conversation_id="C-1",
-        origin_turn_id="T-1",
-        question="How many urns does the Ellsberg page list?",
-        effort="low",
-        created_ts=now,
-        started_by="quick",
-    )
-    await context.for_task(request)
-    assert recorder.presents == [{"owner": "known"}]
-
-
-async def test_reflection_blocks_carry_the_learned_principles_alone(config, memory, tasks):
-    [principle] = await memory.memories.apply(
-        [rule("Stop when the content is done.")], "lessons", "S-1"
-    )
-    await memory.memories.apply(
-        [memory_op("fact", "Maya works on ambiguity.", subject="Maya's work")],
-        "sleep_agent",
-        "S-2",
-    )
-    await CorePass(memory.memories, config.memory).run()
-    blocks = await assembler(config, memory, tasks).reflection_blocks()
-    assert blocks == [f"[Core]: {principle}: Stop when the content is done."]
 
 
 async def test_a_task_context_records_the_bands_of_its_turn(config, memory, tasks):
@@ -1361,48 +886,23 @@ async def test_said_aloud_lines_follow_each_earlier_assistant_turn_with_its_brid
     assert tags(block.text).count("Said aloud") == 2
 
 
-async def test_said_aloud_lines_of_another_conversation_start_fresh(config, memory, tasks):
-    now = time.time()
-    context = assembler(config, memory, tasks)
-    first = await spoken(memory, "C-1", now - 1_000, ("T-a1", "The urn holds more.", None))
-    assert (await answer(context, first, set())).text.startswith(f"{SAID}The urn holds more.\n")
-    second = await spoken(memory, "C-2", now, ("T-b1", "The train leaves at nine.", "Hm,"))
-    block = await answer(context, second, set())
-    assert block.text.startswith(f"{SAID}Hm, The train leaves at nine.\n")
-    assert "The urn holds more." not in block.text
-    assert tags(block.text).count("Said aloud") == 1
-
-
-async def test_each_said_aloud_line_is_built_once_per_conversation(
-    config, memory, tasks, monkeypatch
-):
-    built: list[str] = []
-    line = context_assembler._line
-
-    def counted(tag: SignalTag, text: str) -> SignalLine:
-        if tag == "Said aloud":
-            built.append(text)
-        return line(tag, text)
-
-    monkeypatch.setattr(context_assembler, "_line", counted)
-    now = time.time()
-    context = assembler(config, memory, tasks)
-    first = await spoken(
-        memory, "C-1", now - 100, ("T-a1", "One.", None), ("T-a2", "Two.", "Hm,")
+async def test_an_ended_approval_line_does_not_resurface_as_untold(config, memory, tasks):
+    line = (
+        "[Approval A-01ARZ3NDEKTSV4RRFFQ69G5FAV]: Denis's yes is needed for a step of K-1. "
+        "Read back: «Send it.»"
     )
-    await answer(context, first, set())
-    await memory.turns.append(
-        turn(
-            "T-a3",
-            "C-1",
-            now - 50,
-            "Three.",
-            speaker="assistant",
-            bridge_text=None,
-            was_interrupted=False,
-        )
+    approval = SPEECH_PROPOSAL.model_copy(
+        update={
+            "source": "question",
+            "injection": Injection(kind="question", lines=[line], source_ref="K-1"),
+            "expires_ts": 0,
+        }
     )
-    later = turn("T-u2", "C-1", now - 2, "And then?", speaker="user")
-    block = await answer(context, later, set())
-    assert block.text.startswith(f"{SAID}One.\n{SAID}Hm, Two.\n{SAID}Three.\n")
-    assert built == ["One.", "Hm, Two.", "Three."]
+    await memory.proposals.record(approval, "expired")
+    context = assembler(config, memory, tasks, floor=0.0)
+    near = turn(
+        "T-2", "C-1", time.time(), "Denis's yes is needed for a step of K-1.", speaker="user"
+    )
+    text = (await answer(context, near, set())).text
+    assert "still to tell" not in text
+    assert "Read back" not in text

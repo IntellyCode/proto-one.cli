@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, PositiveFloat
+from pydantic import BaseModel, Field, NonNegativeInt, PositiveFloat
 
 from jarvis.config.paths_config import AbsolutePath
 
@@ -16,14 +16,16 @@ class TtsConfig(BaseModel):
     of Qwen3-TTS before playback; 0 plays the engine's samples as synthesised. The Qwen engine
     loads the model folder `qwen_model`, clones the voice `qwen_voice` of the folder `voices_dir`,
     whose clip is `<qwen_voice>.wav` and whose words are `<qwen_voice>.txt`, and streams one chunk
-    per `qwen_streaming_interval_s` seconds of audio. Each voice of `voices_dir` also holds
-    `<name>.md`, the description that made it.
+    per `qwen_streaming_interval_s` seconds of audio. `qwen_lead_ms` is the audio a Qwen clause
+    buffers before it plays and again after it runs dry. `blocksize` is at least 48, the samples
+    of one clip-edge fade. Each voice of `voices_dir` also holds `<name>.md`, the description
+    that made it.
     """
 
     engine: Literal["pocket", "qwen"]
     voice: str
     output_device: int | str | None
-    blocksize: int
+    blocksize: int = Field(ge=48)
     frames_after_eos: int | None
     pocket_volume_db: float
     qwen_volume_db: float
@@ -31,3 +33,4 @@ class TtsConfig(BaseModel):
     voices_dir: AbsolutePath
     qwen_voice: str
     qwen_streaming_interval_s: PositiveFloat
+    qwen_lead_ms: NonNegativeInt = 300

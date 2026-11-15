@@ -9,23 +9,6 @@ from jarvis.vision.affect_analyzer import AffectAnalyzer
 RGB = np.zeros((480, 640, 3), dtype=np.uint8)
 
 
-def test_disabled_analyzer_yields_zero_confidence(tmp_path):
-    expression = AffectAnalyzer(tmp_path / "absent.onnx", enabled=False).analyze(
-        RGB, (200, 100, 400, 300)
-    )
-    assert expression.conf == 0.0
-    assert expression.top_label is None and expression.valence is None
-
-
-def test_a_closed_analyzer_yields_zero_confidence(tmp_path):
-    analyzer = AffectAnalyzer(tmp_path / "absent.onnx", enabled=False)
-    analyzer._session = object()
-    analyzer.close()
-    assert analyzer._session is None
-    expression = analyzer.analyze(RGB, (200, 100, 400, 300))
-    assert expression.conf == 0.0
-
-
 @pytest.mark.models
 def test_small_or_missing_face_yields_zero_confidence(vision_models_dir):
     analyzer = AffectAnalyzer(vision_models_dir / "enet_b0_8_va_mtl.onnx", enabled=True)

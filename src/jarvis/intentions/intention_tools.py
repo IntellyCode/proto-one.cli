@@ -69,9 +69,11 @@ class IntentionTools:
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "hold_intention",
-                "Holds something to do or say later: at a clock time, when a topic or event "
-                "comes up, or both. After the call, read back in a few words what you will do "
-                "and when.",
+                "Holds something you will do or say yourself later, while you run: at a clock "
+                "time, when a topic or event comes up, or both; at its time you say it aloud. "
+                "For a reminder that alerts the owner on his phone and Mac, `reminder_add` puts "
+                "it in the Reminders app. After the call, read back in a few words what you will "
+                "do and when.",
                 HOLD_INTENTION_SCHEMA,
             )(self._hold),
             tool(

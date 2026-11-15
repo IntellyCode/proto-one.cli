@@ -26,6 +26,7 @@ claude:
     sleep_agent: sonnet
     sleep_light: sonnet
     lessons: sonnet
+    skills: sonnet
     heartbeat: sonnet
     verifier: haiku
     personality: sonnet
@@ -48,12 +49,15 @@ audio:
   partial_tail_words: 50
   mute_tail_ms: 300
   voice_barge_in: false
+  # Voice processing on the default devices; while Jarvis speaks, only the name interrupts.
+  echo_cancel: true
   barge_in_min_ms: 500
   barge_in_min_words: 2
   unsure_confidence: 0.5
 
 listen:
   idle_s: 300
+  # The assistant's name: the wake word and every prompt's {name}.
   name: Jarvis
   name_confidence: 0.5
   sentence_gap_ms: 400
@@ -81,6 +85,7 @@ tts:
   qwen_model: models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7
   qwen_voice: jarvis
   qwen_streaming_interval_s: 0.32
+  qwen_lead_ms: 300
 
 people:
   t_hi: 0.45
@@ -206,10 +211,56 @@ workers:
   trusted_folders: []
   # Seconds a worker session stays open after its last activity.
   idle_close_s: 300
+  # Seconds the session of a held on_ask result stays open after its last activity.
+  held_close_s: 3600
   # Seconds of silence after which a running worker is reported quiet.
   quiet_s: 300
   # Entries of each worker's stream that the worker view keeps; display state only.
   view_entries: 500
+
+automation:
+  # Claude in Chrome for every task the owner starts; Chrome opens in the background on the first
+  # browser call and waits up to chrome_ready_s seconds for its extension.
+  chrome: false
+  chrome_bundle: com.google.Chrome
+  chrome_ready_s: 20.0
+  # Calendar and Reminders through EventKit, each call ending within eventkit_timeout_s seconds.
+  calendar: false
+  eventkit_timeout_s: 10.0
+  # Mail: System 1's reads start a background task on mail_model; one Mail call ends within
+  # mail_timeout_s seconds (ten times the measured 48 s); mail_guard bounds one message body.
+  mail: false
+  mail_model: haiku
+  mail_timeout_s: 480.0
+  mail_guard: 40000
+  # Apple Music and Spotify, each its own tool set.
+  music: false
+  spotify: false
+  # The screen tools for every task that carries screen: a look at the front window or display,
+  # typing at the caret of the focused field, and the clipboard; System 1 holds copy_text.
+  screen: false
+  # Seconds after the owner's latest user turn during which the screen tools stay open.
+  screen_presence_s: 600.0
+  # Seconds one osascript call may take, one Music library call, and between two state reads.
+  osa_timeout_s: 15.0
+  library_timeout_s: 60.0
+  poll_s: 0.25
+  # Seconds a staged send or delete waits for the owner's yes.
+  approval_s: 600.0
+
+show:
+  # A new floating panel's size in points; the owner resizes it and a reopened panel keeps it.
+  width: 760
+  height: 560
+  # Seconds the panel helper has to start and report ready, and one command has for its answer.
+  start_s: 15.0
+  ack_s: 5.0
+  # The largest file one show or one artifact file takes, and the text open_artifact returns.
+  max_bytes: 20000000
+  artifact_chars: 200000
+  # The most files and the most bytes one artifact keeps.
+  artifact_files: 50
+  artifact_bytes: 50000000
 
 memory:
   embed_model: nomic-ai/nomic-embed-text-v1.5
@@ -401,6 +452,18 @@ lessons:
   violation_window_days: 14  # window of the violation weight
   violation_weight: 3.0  # violation weight that flags a rule for a concrete rewording
 
+worker_types:
+  window_days: 30  # finished tasks the skill pass reads, by age
+  max_tasks: 60  # most recent of them in one pass, a runaway guard
+  min_tasks: 3  # open tasks of one kind a new type rests on
+  min_days: 2  # different days those tasks started on
+  max_new: 2  # new types one pass writes, a runaway guard
+  max_revisions: 5  # revisions one pass writes, a runaway guard
+  max_escalations: 2  # items one pass hands to Opus, a runaway guard
+  max_skill_chars: 6000  # longest skill text a pass writes
+  menu_max: 50  # types listed in System 1's session prompt, most recently used first
+  budget_usd: 3.50  # session cap of the pass, ten times its estimated cost of 0.34
+
 heartbeat:
   enabled: true
   quiet_start: "22:00"
@@ -436,6 +499,7 @@ budget:
     sleep_agent: 50.0
     sleep_light: 40.0
     lessons: 5.0
+    skills: 10.0
     verifier: 10.0
     personality: 20.0
     probe: 2.0

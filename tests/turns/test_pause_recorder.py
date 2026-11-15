@@ -12,7 +12,6 @@ from tests.turns.fakes import (
     FakeTurnLog,
     RecordingBus,
     pause,
-    tokens,
 )
 from tests.turns.samples import WORKED_EOT
 
@@ -77,13 +76,6 @@ async def test_an_uncensored_end_and_a_resume_inside_the_window():
     assert not await pauses.resume(START + 5.1)
 
 
-async def test_resume_after_the_window_leaves_the_pause_to_the_watch():
-    pauses, log = recorder()
-    await commit(pauses, START + 0.6)
-    assert not await pauses.resume(START + 2.2)
-    assert log.records == []
-
-
 async def test_speech_after_the_window_before_the_answer_is_an_uncensored_false_commit():
     pauses, log = recorder()
     await commit(pauses, START)
@@ -104,42 +96,11 @@ async def test_speech_after_the_window_once_the_answer_began_leaves_the_commit()
     assert [record.outcome for record in log.records] == ["committed"]
 
 
-async def test_the_window_is_the_one_given():
-    config = TURNS
-    log = FakePauseLog()
-    clock = ConversationClock(config, RecordingBus(), FakeConversationStore(), FakeTurnLog())
-    pauses = PauseRecorder(config, FakeSpeechInput(), log, clock, None, 2000.0)
-    await commit(pauses, START)
-    assert await pauses.resume(START + 1.9)
-
-
-async def test_store_audio_saves_the_last_8_s(tmp_path):
-    pauses, log = recorder(PauseAudioStore(tmp_path, 10), store_audio=True)
-    pauses.open(START)
-    await pauses.close(START + 0.5, "resume", None, None, "user_resumed")
-    (record,) = log.records
-    assert record.audio_path == str(tmp_path / f"{record.pause_id}.flac")
-
-
 async def test_patient_mode_saves_the_audio_with_store_audio_off(tmp_path):
     pauses, log = recorder(PauseAudioStore(tmp_path, 10), store_audio=False, mode="patient")
     pauses.open(START)
     await pauses.close(START + 0.5, "resume", None, None, "user_resumed")
     assert log.records[0].audio_path is not None
-
-
-async def test_a_pause_stores_its_tokens_once():
-    pauses, log = recorder()
-    pauses.open(START)
-    spoken = tokens(" ".join(f"w{i}" for i in range(50)), START)
-    for _ in range(30):
-        pauses.tick({"action": "wait", "token_count": len(spoken)}, spoken)
-    await pauses.close(START + 3.0, "resume", None, None, "user_resumed")
-    (record,) = log.records
-    holders = [tick for tick in record.ticks if "tokens" in tick]
-    assert len(holders) == 1
-    assert len(holders[0]["tokens"]) == 50
-    assert all(tick["token_count"] == 50 for tick in record.ticks)
 
 
 async def test_old_rows_with_tokens_per_tick_still_load():

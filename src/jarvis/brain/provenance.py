@@ -93,7 +93,8 @@ class Provenance:
             task = await self._tasks.get(task_id)
             if task is None:
                 return f"task {task_id}"
-            return f"task {task_id} ({task.question}), sources: {', '.join(task.sources)}"
+            sources = ", ".join(task.sources)
+            return f"task {task_id} ({task.question}), sources: {sources}"
         turn_id = memory.source_turn_ids[0] if memory.source_turn_ids else attrs.get("turn_id")
         if turn_id is not None:
             turn = await self._turns.get(turn_id)

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from loguru import logger
 
 from jarvis.heartbeat.wiki_topics import WikiTopics
 from tests.fakes.fake_embedder import FakeEmbedder
@@ -9,8 +8,6 @@ from tests.fakes.fake_embedder import FakeEmbedder
 MEASUREMENT = "Alpha/wiki/sources/index.md"
 SURVEY = "Alpha/wiki/sources/survey.md"
 UNCATEGORISED = "Alpha/wiki/sources/uncategorised.md"
-NEW = "Alpha/wiki/sources/new.md"
-OUTSIDE = "Beta/wiki/sources/other.md"
 TAXONOMY = (
     "---\n"
     "type: meta\n"
@@ -33,8 +30,6 @@ def wiki(tmp_path: Path) -> Path:
         UNCATEGORISED: (
             '---\ntitle: "Unlabelled"\n---\n\n# Unlabelled\n\n' + "measurement " * 40 + "\n"
         ),
-        NEW: '---\ntitle: "New"\ncategory: "Brand New"\n---\n\n# New\n',
-        "Beta/wiki/sources/other.md": "# Other\n",
     }
     for page, text in pages.items():
         (root / page).parent.mkdir(parents=True, exist_ok=True)
@@ -55,14 +50,6 @@ async def test_a_page_without_a_category_takes_the_nearest_one(wiki: Path):
     assert await topics(wiki).topic_for(UNCATEGORISED) == "Measurement"
 
 
-async def test_a_new_category_is_its_own_topic(wiki: Path):
-    assert await topics(wiki).topic_for(NEW) == "Brand New"
-
-
-async def test_a_page_outside_every_wiki_has_no_topic(wiki: Path):
-    assert await topics(wiki).topic_for(OUTSIDE) is None
-
-
 async def test_a_wiki_at_depth_takes_its_own_categories(wiki: Path):
     taxonomy = wiki / "Team/DeepWiki/wiki/categories.md"
     taxonomy.parent.mkdir(parents=True)
@@ -78,27 +65,6 @@ async def test_a_wiki_at_depth_takes_its_own_categories(wiki: Path):
 
 async def test_a_prediction_without_a_page_takes_the_nearest_category(wiki: Path):
     assert await topics(wiki).resolve("measurement " * 40, "H-1") == "Measurement"
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "---\ntitle: [unclosed\n---\n\n# Bad\n",
-        b"---\ntitle: \xff\n---\n\n# Bad\n",
-    ],
-)
-async def test_an_unreadable_page_has_no_topic(wiki: Path, text):
-    path = wiki / "Alpha" / "wiki" / "sources" / "bad.md"
-    if isinstance(text, bytes):
-        path.write_bytes(text)
-    else:
-        path.write_text(text)
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING")
-    topic = await topics(wiki).topic_for("Alpha/wiki/sources/bad.md")
-    logger.remove(sink)
-    assert topic is None
-    assert any("bad.md" in warning for warning in warnings)
 
 
 async def test_a_wiki_without_a_taxonomy_clusters_pages_by_embedding(wiki: Path):

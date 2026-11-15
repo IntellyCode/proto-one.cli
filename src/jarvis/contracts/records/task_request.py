@@ -17,7 +17,11 @@ class TaskRequest(BaseModel):
     arrives and `on_ask` for a result kept until the owner asks. `session_id` is the Claude
     session the worker runs in, once it has one. `model` is the model alias the task's worker
     runs with; None runs the worker role's model from `claude.roles.worker`. `round` counts the
-    task's rounds of work, 1 for the first.
+    task's rounds of work, 1 for the first. `owner_started` is true for a task System 1 started
+    from the owner's own turn; its worker carries the Mac tools and Chrome. `screen` is true for
+    a task System 1 started from the owner's own turn for work at his screen; its worker also
+    carries the screen tools. `worker_type` is the slug of the worker type whose skill text the
+    worker's system prompt carries, or None.
     """
 
     task_id: str
@@ -34,4 +38,7 @@ class TaskRequest(BaseModel):
     deliver: TaskDelivery = "now"
     session_id: str | None = None
     model: WorkerModel | None = None
+    owner_started: bool = False
+    screen: bool = False
+    worker_type: str | None = None
     round: int = 1

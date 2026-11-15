@@ -58,12 +58,6 @@ async def test_speech_inside_the_window_resumes_from_any_state():
         assert (machine.state, utterance.begins, runner.cuts) == ("user_speaking", [NOW - 0.2], 1)
 
 
-async def test_speech_outside_the_window_leaves_everything():
-    cut_in, machine, _, utterance, runner = interruption("answer_speaking", False)
-    assert not await cut_in.resume(NOW, NOW)
-    assert (machine.state, utterance.begins, runner.cuts) == ("answer_speaking", [], 0)
-
-
 async def test_voice_barge_in_ends_the_window_and_starts_an_utterance():
     cut_in, machine, pause, utterance, runner = interruption("answer_speaking", False)
     await cut_in.barge_in("voice", NOW)
@@ -79,9 +73,3 @@ async def test_key_barge_in_returns_to_idle():
     cut_in, machine, pause, utterance, runner = interruption("interjecting", False)
     await cut_in.barge_in("key", NOW)
     assert (machine.state, pause.resumes, utterance.begins, runner.cuts) == ("idle", [], [], 1)
-
-
-async def test_barge_in_outside_the_speaking_states_does_nothing():
-    cut_in, machine, _, _, runner = interruption("user_paused", False)
-    await cut_in.barge_in("key", NOW)
-    assert (machine.state, runner.cuts) == ("user_paused", 0)

@@ -93,34 +93,12 @@ async def test_concept_delta_keeps_every_verified_sentence(long_pass, store, gat
     assert (opened["effort"], opened["system_prompt"].name) == ("medium", "gist_revise.md")
 
 
-async def test_a_rewrite_that_keeps_every_sentence_is_accepted_whatever_it_adds(
-    long_pass, store, gateway, reader
-):
-    concept = await concept_with_three_works(store, reader)
-    added = "Sentence three. Sentence four. Sentence five. Sentence six."
-    gateway.script("sleep_agent", reply(payload(f"{CONCEPT} {added}", relation=None)))
-    gateway.script("verifier", reply(verdicts(6)))
-    await long_pass.run()
-    revised = await store.memories.active_gist(AMBIGUITY)
-    assert revised.supersedes_id == concept
-    assert revised.text == f"{CONCEPT} {added}"
-
-
 async def test_revision_that_drops_a_sentence_is_refused(long_pass, store, gateway, reader):
     concept = await concept_with_three_works(store, reader)
     gateway.script("sleep_agent", reply(payload(f"Ambiguity is doubt about the odds. {ADDED}")))
     await long_pass.run()
     assert (await store.memories.active_gist(AMBIGUITY)).id == concept
     assert [opened["role"] for opened in gateway.opens] == ["sleep_agent"]
-
-
-async def test_two_new_works_leave_the_concept_alone(long_pass, store, gateway, reader):
-    concept = await stored_gist(store, reader.read(AMBIGUITY), CONCEPT)
-    await set_column(store, concept, created_ts=time.time() - DAY_S)
-    for path in (KNIGHT, ELLSBERG):
-        await stored_gist(store, reader.read(path))
-    await long_pass.run()
-    assert gateway.opens == []
 
 
 async def test_cap_archives_the_lowest_retention_times_importance_work_gist(

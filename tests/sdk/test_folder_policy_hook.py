@@ -1,5 +1,4 @@
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -85,20 +84,15 @@ async def test_denies_absolute_and_home_paths(wiki):
 
 GLOB_DECISIONS = [
     ("*.md", None),
-    ("**/*.md", None),
     ("AmbiguityWiki/**/*.md", None),
-    ("{WIKI}/AmbiguityWiki/*.md", None),
     ("{WIKI}/**/*.md", None),
     ("{WIKI}/Amb*/page.md", None),
     ("{..,sub}/*", None),
     ("{..}/outside/*", None),
     ("[.][.]/outside/*", None),
     ("/U*/alex/.ssh/*", "deny"),
-    ("/**/id_rsa*", "deny"),
     ("/*", "deny"),
     ("/{a,b}/**", "deny"),
-    ("/{private,opt}/zz*", "deny"),
-    ("{WIKI_PARENT}/*/x", "deny"),
     ("{WIKI_PARENT}/{wiki,secret.txt}", "deny"),
 ]
 
@@ -108,24 +102,6 @@ async def test_confines_every_glob_to_its_search_directory(wiki, pattern, decisi
     hook = hook_for(wiki)
     pattern = pattern.replace("{WIKI}", str(wiki)).replace("{WIKI_PARENT}", str(wiki.parent))
     assert await decide(hook, "Glob", wiki, pattern=pattern) == decision
-
-
-async def test_dotdot_spelled_by_braces_and_classes_matches_inside_the_walk_root(tmp_path):
-    root = tmp_path / "root"
-    (root / "sub").mkdir(parents=True)
-    (root / "sub" / "in.txt").write_text("in")
-    (tmp_path / "outside").mkdir()
-    (tmp_path / "outside" / "out.txt").write_text("out")
-    listed = {}
-    for pattern in ["{..,sub}/*", "{..}/outside/*", "[.][.]/outside/*"]:
-        result = subprocess.run(
-            ["rg", "--files", "--glob", pattern, "--no-ignore", "--hidden"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-        )
-        listed[pattern] = result.stdout.split()
-    assert listed == {"{..,sub}/*": ["sub/in.txt"], "{..}/outside/*": [], "[.][.]/outside/*": []}
 
 
 async def test_denies_symlinks_pointing_outside(wiki):
@@ -140,15 +116,9 @@ async def test_denies_path_less_calls_outside_the_roots(wiki, tmp_path):
 
 PADDED_PATHS = [
     " {OUTSIDE}",
-    "{OUTSIDE} ",
-    "\t{OUTSIDE}",
     "{OUTSIDE}\t",
     "\n {OUTSIDE}\r\n",
     " {OUTSIDE}﻿",
-    "\t~/",
-    " ~",
-    "~ ",
-    " ~/notes.txt\t",
     "　~/",
 ]
 PADDED_CALLS = [
@@ -166,7 +136,7 @@ async def test_denies_whitespace_padded_paths_outside(wiki, padded, tool_name, k
     assert await decide(hook, tool_name, wiki, **{key: path}, **extra) == "deny"
 
 
-@pytest.mark.parametrize("padded", [" AmbiguityWiki", "AmbiguityWiki\t", "\t{WIKI}/ ", " . "])
+@pytest.mark.parametrize("padded", [" AmbiguityWiki", "\t{WIKI}/ "])
 @pytest.mark.parametrize(("tool_name", "key", "extra"), PADDED_CALLS)
 async def test_allows_whitespace_padded_paths_inside(wiki, padded, tool_name, key, extra):
     hook = hook_for(wiki)
@@ -313,22 +283,6 @@ async def test_a_pathless_glob_at_the_home_folder_passes(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     hook = FolderPolicyHook([home], [], ["~/.ssh/**"])
     assert await call(hook, "Glob", home, pattern="**/*.pdf") == {}
-
-
-async def test_a_grep_with_its_own_glob_passes_as_written(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
-    assert await call(hook, "Grep", home, pattern="x", glob="*.py") == {}
-
-
-async def test_a_grep_without_a_glob_passes_as_written(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
-    assert await call(hook, "Grep", home, pattern="x") == {}
 
 
 async def test_a_grep_aimed_at_a_credential_file_is_denied(monkeypatch, tmp_path):

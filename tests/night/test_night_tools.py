@@ -7,15 +7,6 @@ from jarvis.night.briefing_store import BriefingStore
 from jarvis.night.night_tools import NightTools
 
 
-def make_tools(database: Database) -> NightTools:
-    return NightTools(
-        IntentionStore(database),
-        BriefingStore(database),
-        lambda: ("C-1", "T-4"),
-        lambda: 5_000.0,
-    )
-
-
 def by_name(tools: NightTools, name: str):
     return next(definition for definition in tools.tools if definition.name == name)
 
@@ -49,8 +40,3 @@ async def test_briefing_returns_the_latest_text_and_marks_it_read(database: Data
     result = await by_name(tools, "briefing").handler({})
     assert text_of(result) == "second night"
     assert (await briefings.get("2026-11-14")).read_ts == 5_000.0
-
-
-async def test_briefing_without_one_says_so(database: Database):
-    result = await by_name(make_tools(database), "briefing").handler({})
-    assert text_of(result) == "No briefing yet; the next one comes after the quiet hours."

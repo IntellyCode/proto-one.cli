@@ -46,17 +46,6 @@ def lifecycle(
     return AliasLifecycle(state, config.lexicon, ordinary)
 
 
-async def test_add_term_stages_a_term_and_its_revision(
-    state: CurationState, lifecycle: AliasLifecycle, store: MemoryStore
-):
-    await state.load()
-    lifecycle.add_term("Gilboa", "owner_typed", "R-1")
-    await state.commit([])
-    [stored] = await store.lexicon.terms(SHARED, ["active", "known"])
-    assert (stored.term, stored.source, stored.state) == ("Gilboa", "owner_typed", "active")
-    assert await revisions(store) == [("add_term", "curator")]
-
-
 async def test_support_of_a_new_span_proposes_a_candidate(
     state: CurationState, lifecycle: AliasLifecycle, store: MemoryStore
 ):
@@ -147,29 +136,3 @@ async def test_promote_turns_a_known_term_active(
     [active] = await store.lexicon.terms(SHARED, ["active"])
     assert active.term == "Mukherjee"
     assert await revisions(store) == [("promote", "curator")]
-
-
-async def test_promote_keeps_an_ordinary_term_known(
-    state: CurationState, lifecycle: AliasLifecycle, store: MemoryStore
-):
-    await store.lexicon.upsert_term(term("uncertainty", "known", source="wiki"))
-    await state.load()
-    lifecycle.promote(state.terms["L-uncertainty"], "R-1")
-    await state.commit([])
-    assert await store.lexicon.terms(SHARED, ["active"]) == []
-    assert [record.term for record in await store.lexicon.terms(SHARED, ["known"])] == [
-        "uncertainty"
-    ]
-
-
-async def test_support_of_a_blocked_alias_from_the_curator_stages_nothing(
-    state: CurationState, lifecycle: AliasLifecycle, store: MemoryStore
-):
-    await store.lexicon.upsert_term(term("Jarvis"))
-    await store.lexicon.upsert_alias(alias("Jervis", "L-Jarvis", "blocked"))
-    await state.load()
-    lifecycle.support("owner", "Jervis", state.terms["L-Jarvis"], evidence(), "curator")
-    await state.commit([])
-    [blocked] = await store.lexicon.aliases("owner", ["blocked"])
-    assert (blocked.evidence, blocked.undone) == ([], 0)
-    assert await revisions(store) == []

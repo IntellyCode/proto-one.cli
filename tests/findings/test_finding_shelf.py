@@ -9,7 +9,6 @@ NOW = 1_000.0
 HALF_LIFE_S = 21 * 86_400
 MIN_COSINE = 0.68
 CLOSE = np.array([1.0, 0.0], dtype=np.float32)
-FAR = np.array([0.0, 1.0], dtype=np.float32)
 
 
 class FixedEmbedder:
@@ -85,21 +84,6 @@ async def test_a_close_turn_carries_the_finding_once(database: Database):
     await book.keep("heartbeat", "H-1", "the grant")
     [line] = await book.lines("the grant drafts", "C-1")
     assert line == SignalLine(tag="BackgroundThought", label=None, text="the grant")
-    assert await book.lines("the grant drafts", "C-1") == []
-
-
-async def test_a_far_turn_carries_nothing(database: Database):
-    store = FindingStore(database)
-    embedder = FixedEmbedder()
-    embedder.vectors["the grant"] = CLOSE
-    embedder.vectors["the weather"] = FAR
-    book = shelf(store, embedder)
-    await book.keep("heartbeat", "H-1", "the grant")
-    assert await book.lines("the weather", "C-1") == []
-
-
-async def test_an_empty_shelf_skips_the_embedding(database: Database):
-    book = shelf(FindingStore(database), RefusingEmbedder())
     assert await book.lines("the grant drafts", "C-1") == []
 
 

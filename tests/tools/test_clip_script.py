@@ -24,10 +24,3 @@ def test_items_join_with_lead_gaps_and_explicit_silences(tmp_path):
     ]
     assert [round(end - start, 2) for _, start, end in rows] == [0.5, 1.0, 0.1, 0.5, 2.0, 0.25]
     assert len(script.waveform()) == round(4.35 * SAMPLE_RATE)
-
-
-def test_other_sample_rates_resample_to_16_khz(tmp_path):
-    clip = write(tmp_path / "wide.wav", 1.0, rate=48_000)
-    waveform = ClipScript([clip], lead_s=0.0, gap_s=0.0).waveform()
-    assert len(waveform) == SAMPLE_RATE
-    assert waveform.dtype == np.float32

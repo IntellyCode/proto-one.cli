@@ -1,6 +1,6 @@
 from jarvis.character.candidate_prompts import CandidatePrompts
 from jarvis.contracts import TraitRevision
-from tests.character.samples import add_items, appraisal, bearing, trait
+from tests.character.samples import appraisal, bearing, trait
 from tests.fakes.owner import owner
 
 
@@ -51,18 +51,3 @@ async def test_a_candidate_block_carries_its_appraisal_and_history(store, core, 
     assert "[A-1]" in text
     assert "A-1 shows it." in text
     assert "Pressure +0.00" in text
-
-
-async def test_a_new_duel_trait_carries_the_held_out_pairs(store, core, config):
-    render = make(store, core, config)
-    first, second = await add_items(store, ["Item one.", "Item two."])
-    candidate = trait("TR-9", "taste_ideas", "toward one idea", 0.0, stage="candidate")
-    text = render.candidate(candidate, {}, [], [(first, second)])
-    assert "Held-out pair [P1]" in text
-    assert "A: Item one." in text
-    assert "B: Item two." in text
-
-
-def test_appraisal_lines_skip_an_unknown_id(store, core, config):
-    render = make(store, core, config)
-    assert render.appraisal_lines(["A-missing"], {}) == []

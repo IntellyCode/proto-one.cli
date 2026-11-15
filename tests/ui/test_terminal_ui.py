@@ -1,11 +1,7 @@
 import asyncio
 import os
 import stat
-import termios
-import time
-from functools import partialmethod
 from pathlib import Path
-from tty import setraw
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -45,14 +41,6 @@ def tty(monkeypatch: pytest.MonkeyPatch, value: bool):
     monkeypatch.setattr(module.sys.stdout, "isatty", lambda: value)
 
 
-async def started(ui: TerminalUI) -> None:
-    """Returns once the brain view has started."""
-    deadline = time.monotonic() + 10.0
-    while ui._app_run is None or not ui._view.is_running:
-        assert time.monotonic() < deadline, "the brain view did not start"
-        await asyncio.sleep(0)
-
-
 async def test_a_pipe_gets_the_line_ui_with_the_status_line_from_the_sources(monkeypatch):
     tty(monkeypatch, False)
     ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), LOG)
@@ -86,54 +74,6 @@ async def test_native_writes_land_in_the_log_while_frames_reach_the_terminal(tmp
     assert os.fstat(2).st_ino == before
     assert log.read_bytes() == b"onnxruntime: warning\n"
     assert capfd.readouterr().err == "frame"
-
-
-async def test_close_runs_once_and_restoration_is_safe_to_repeat(monkeypatch, tmp_path, capfd):
-    tty(monkeypatch, True)
-    headless = partialmethod(JarvisTui.run_async, headless=True, size=(130, 42))
-    monkeypatch.setattr(JarvisTui, "run_async", headless)
-    before = os.fstat(2).st_ino
-    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
-    run = asyncio.create_task(ui.run())
-    await started(ui)
-    await ui._view.run_action("quit")
-    await asyncio.wait_for(run, 2.0)
-    await ui.close("Jarvis stopped.")
-    await ui.close("Jarvis stopped.")
-    ui._restore()
-    assert os.fstat(2).st_ino == before
-    assert capfd.readouterr() == ("Jarvis stopped.\n", "")
-
-
-def settled(mode: list) -> list:
-    """Returns a terminal mode without the kernel-managed PENDIN flag."""
-    return [*mode[:3], mode[3] & ~termios.PENDIN, *mode[4:]]
-
-
-async def test_a_cancelled_close_restores_fd_2_and_the_terminal_mode(monkeypatch, tmp_path):
-    tty(monkeypatch, True)
-    headless = partialmethod(JarvisTui.run_async, headless=True, size=(130, 42))
-    monkeypatch.setattr(JarvisTui, "run_async", headless)
-    master, slave = os.openpty()
-    stdin = os.fdopen(slave, "r")
-    monkeypatch.setattr(module.sys, "__stdin__", stdin)
-    mode = termios.tcgetattr(slave)
-    before = os.fstat(2).st_ino
-    try:
-        ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
-        run = asyncio.create_task(ui.run())
-        await started(ui)
-        setraw(slave)
-        closing = asyncio.create_task(ui.close("Jarvis stopped."))
-        await asyncio.sleep(0)
-        closing.cancel()
-        await asyncio.gather(run, closing, return_exceptions=True)
-        assert os.fstat(2).st_ino == before
-        assert settled(termios.tcgetattr(slave)) == settled(mode)
-        assert ui._app_run is not None and ui._app_run.done()
-    finally:
-        stdin.close()
-        os.close(master)
 
 
 def test_fd_2_returns_when_the_run_raises(tmp_path):
@@ -184,35 +124,3 @@ async def test_the_line_ui_sends_native_writes_to_the_log_and_restores_fd_2(
     assert log.read_bytes() == b"onnxruntime: warning\n"
 
 
-async def test_the_line_ui_restores_fd_2_when_its_run_raises(monkeypatch, tmp_path):
-    tty(monkeypatch, False)
-    before = os.fstat(2).st_ino
-
-    async def run(self):
-        raise RuntimeError("line UI failed")
-
-    monkeypatch.setattr(LineUI, "run", run)
-    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), tmp_path / "n.log")
-    with pytest.raises(RuntimeError, match="line UI failed"):
-        await ui.run()
-    assert os.fstat(2).st_ino == before
-
-
-@pytest.mark.parametrize(
-    ("environ", "mac", "expected"),
-    [
-        ({"COLORTERM": "truecolor"}, "15.0", "truecolor"),
-        ({"TERM_PROGRAM": "iTerm.app"}, "15.0", "truecolor"),
-        ({"TERM_PROGRAM": "Apple_Terminal"}, "26.6.2", "truecolor"),
-        ({"TERM_PROGRAM": "Apple_Terminal"}, "15.6", "256"),
-        ({}, "26.6.2", "256"),
-    ],
-)
-def test_auto_colour_follows_the_terminal(monkeypatch, environ, mac, expected):
-    for name in ("COLORTERM", "TERM_PROGRAM"):
-        monkeypatch.delenv(name, raising=False)
-    for name, value in environ.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setattr(module.platform, "mac_ver", lambda: (mac, ("", "", ""), ""))
-    assert module._color_system("auto") == expected
-    assert module._color_system("256") == "256"

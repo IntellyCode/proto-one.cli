@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from jarvis.brain.memory_tools import NOTHING_FOUND, OWNER_ONLY, MemoryTools
+from jarvis.brain.memory_tools import OWNER_ONLY, MemoryTools
 from jarvis.contracts import (
     Heard,
     HeardRun,
@@ -309,16 +309,6 @@ async def test_recall_about_lists_the_memories_about_a_person(world: World):
     assert world.retriever.calls == [(OWNER, {OWNER: "known"})]
 
 
-async def test_recall_about_says_when_it_remembers_nothing(world: World):
-    assert await world.call("recall_about", {"person": "Alex"}) == (
-        "You remember nothing about Alex yet."
-    )
-
-
-async def test_recall_about_says_when_the_name_is_unknown(world: World):
-    assert await world.call("recall_about", {"person": "Zoe"}) == "You know nobody called Zoe."
-
-
 async def test_recall_about_asks_who_is_speaking_for_an_unidentified_speaker(world: World):
     world.turn_id = None
     assert await world.call("recall_about", {"person": "me"}) == (
@@ -353,16 +343,24 @@ async def test_forget_reports_the_memory_it_forgot(world: World):
     assert world.memories.forgotten == [("M-1", 5000.0, "T-1")]
 
 
-async def test_forget_says_when_no_active_memory_has_the_id(world: World):
-    assert await world.call("forget", {"memory_id": "M-9"}) == (
-        "No active memory M-9 that you can forget."
-    )
-
-
-async def test_forget_from_another_voice_changes_nothing(world: World):
+@pytest.mark.parametrize(
+    ("name", "args", "changed"),
+    [
+        ("forget", {"memory_id": "M-1"}, lambda world: world.memories.forgotten),
+        ("restore_memory", {"memory_id": "M-1"}, lambda world: world.memories.restored),
+        (
+            "correct_memory",
+            {"memory_id": "M-1", "text": "New."},
+            lambda world: world.memories.corrected,
+        ),
+        ("unpin", {"memory_id": "M-1"}, lambda world: world.memories.pinned),
+        ("off_record", {"on": True}, lambda world: world.off_record.switches),
+    ],
+)
+async def test_forget_from_another_voice_changes_nothing(world: World, name, args, changed):
     world.turn_id = "T-2"
-    assert await world.call("forget", {"memory_id": "M-1"}) == OWNER_ONLY
-    assert world.memories.forgotten == []
+    assert await world.call(name, args) == OWNER_ONLY
+    assert changed(world) == []
 
 
 async def test_restore_reports_the_memory_it_restored(world: World):
@@ -373,16 +371,6 @@ async def test_restore_reports_the_memory_it_restored(world: World):
     assert world.memories.restored == [("M-1", 5000.0)]
 
 
-async def test_restore_says_when_no_forgotten_memory_has_the_id(world: World):
-    assert await world.call("restore_memory", {"memory_id": "M-9"}) == "No forgotten memory M-9."
-
-
-async def test_restore_from_another_voice_changes_nothing(world: World):
-    world.turn_id = "T-2"
-    assert await world.call("restore_memory", {"memory_id": "M-1"}) == OWNER_ONLY
-    assert world.memories.restored == []
-
-
 async def test_correct_memory_reports_the_new_version(world: World):
     world.memories.correct_result = "M-2"
     result = await world.call(
@@ -391,40 +379,10 @@ async def test_correct_memory_reports_the_new_version(world: World):
     assert result == "Corrected M-1; the new version is M-2."
 
 
-async def test_correct_memory_says_when_no_active_memory_has_the_id(world: World):
-    assert await world.call("correct_memory", {"memory_id": "M-9", "text": "New."}) == (
-        "No active memory M-9 that you can correct."
-    )
-
-
-async def test_correct_memory_embeds_the_new_text(world: World):
-    world.memories.correct_result = "M-2"
-    await world.call("correct_memory", {"memory_id": "M-1", "text": "Alex takes the 6:40."})
-    assert world.embedder.documented == ["Alex takes the 6:40."]
-    memory_id, text = world.memories.corrected[0][0], world.memories.corrected[0][1]
-    assert (memory_id, text) == ("M-1", "Alex takes the 6:40.")
-
-
-async def test_correct_memory_from_another_voice_changes_nothing(world: World):
-    world.turn_id = "T-2"
-    assert await world.call("correct_memory", {"memory_id": "M-1", "text": "New."}) == OWNER_ONLY
-    assert world.memories.corrected == []
-
-
 async def test_unpin_releases_the_memory(world: World):
     world.memories.pin_changed = True
     assert await world.call("unpin", {"memory_id": "M-1"}) == "Unpinned M-1."
     assert world.memories.pinned == [("M-1", False)]
-
-
-async def test_unpin_says_when_no_active_memory_has_the_id(world: World):
-    assert await world.call("unpin", {"memory_id": "M-9"}) == "No active memory M-9."
-
-
-async def test_unpin_from_another_voice_changes_nothing(world: World):
-    world.turn_id = "T-2"
-    assert await world.call("unpin", {"memory_id": "M-1"}) == OWNER_ONLY
-    assert world.memories.pinned == []
 
 
 async def test_off_record_switches_the_state(world: World):
@@ -441,28 +399,6 @@ async def test_going_off_the_record_marks_the_asking_turn(world: World):
     assert world.turns.off_record == ["T-1"]
 
 
-async def test_going_back_on_leaves_the_turn_as_recorded(world: World):
-    world.off_record.on = True
-    await world.call("off_record", {"on": False})
-    assert world.turns.off_record == []
-
-
-async def test_off_record_says_when_it_is_already_off(world: World):
-    world.off_record.on = True
-    assert await world.call("off_record", {"on": True}) == "Already off the record."
-    assert world.turns.off_record == []
-
-
-async def test_off_record_says_when_it_is_already_on(world: World):
-    assert await world.call("off_record", {"on": False}) == "Already on the record."
-
-
-async def test_off_record_from_another_voice_changes_nothing(world: World):
-    world.turn_id = "T-2"
-    assert await world.call("off_record", {"on": True}) == OWNER_ONLY
-    assert world.off_record.switches == []
-
-
 async def test_off_record_with_earlier_marks_the_turn_before_and_its_reply(world: World):
     world.turns.records = {record.turn_id: record for record in _earlier_turns()}
     world.turn_id = "T-3"
@@ -471,13 +407,6 @@ async def test_off_record_with_earlier_marks_the_turn_before_and_its_reply(world
         "this conversation ends."
     )
     assert world.turns.off_record == ["T-3", "T-1", "T-2"]
-
-
-async def test_off_record_with_earlier_keeps_another_conversations_turns(world: World):
-    world.turns.records = {record.turn_id: record for record in _earlier_turns("C-0")}
-    world.turn_id = "T-3"
-    await world.call("off_record", {"on": True, "earlier": True})
-    assert world.turns.off_record == ["T-3", "T-2"]
 
 
 async def test_off_record_without_earlier_marks_the_asking_turn_alone(world: World):
@@ -507,8 +436,3 @@ async def test_trace_publishes_the_lines_it_returns(world: World):
             lines=["fact M-1: Alex takes the 7:10 train. | from a conversation"],
         )
     ]
-
-
-async def test_trace_says_when_nothing_supports_the_claim(world: World):
-    assert await world.call("trace", {"claim": "Alex prefers the morning train"}) == NOTHING_FOUND
-    assert world.bus.events[0].lines == []

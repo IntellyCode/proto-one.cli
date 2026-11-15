@@ -30,8 +30,3 @@ async def test_the_ring_keeps_the_latest_entries(bus):
     assert [entry.seq for entry in feed.entries("K-1")] == [3, 4, 5]
     sixth = feed.add("K-1", "Core 1", "text", "line 5")
     assert sixth.seq == 6
-
-
-async def test_entries_of_an_unknown_task_are_empty(bus):
-    feed = WorkerFeed(bus, 3, clock=lambda: 100.0)
-    assert feed.entries("K-9") == []

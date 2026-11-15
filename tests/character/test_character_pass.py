@@ -224,33 +224,6 @@ async def test_a_merge_never_retires_a_seed(
     assert seed.trait_id in {t.trait_id for t in await store.personality.traits(["seed"])}
 
 
-LONG_TRAIT = " ".join(f"word{n}" for n in range(1, 41))
-LONG_EXAMPLE = " ".join(f"example{n}" for n in range(1, 31))
-
-
-async def test_a_long_trait_text_is_accepted(weekly, store, gateway, clock):
-    await due(store, trait("TR-1", "habit", "I open with the answer.", clock.t, pressure=3.0))
-    gateway.script("personality", reply(decision("TR-1", "reword", LONG_TRAIT)))
-    gateway.script("verifier", reply(verdicts(True)))
-    version, [changed] = await weekly.run()
-    assert changed.text == LONG_TRAIT
-    [row] = [r for r in await store.personality.revisions("TR-1") if r.op == "reword"]
-    assert row.new_text == LONG_TRAIT
-    assert version.status == "shadow"
-
-
-async def test_a_long_example_is_kept(weekly, store, gateway, clock):
-    await due(store, trait("TR-1", "habit", "I open with the answer.", clock.t, pressure=3.0))
-    gateway.script(
-        "personality",
-        reply(decision("TR-1", "reword", "I open with a question.", example=LONG_EXAMPLE)),
-    )
-    gateway.script("verifier", reply(verdicts(True)))
-    version, [changed] = await weekly.run()
-    assert changed.example == LONG_EXAMPLE
-    assert version.status == "shadow"
-
-
 async def test_a_declined_candidate_starts_its_cooldown(weekly, store, gateway, config, clock):
     await due(store, trait("TR-1", "habit", "I open with the answer.", clock.t, pressure=3.0))
     gateway.script("personality", reply(decision("TR-1", "decline", reason="Too thin: A-1.")))

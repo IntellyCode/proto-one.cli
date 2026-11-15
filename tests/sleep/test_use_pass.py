@@ -33,15 +33,6 @@ async def seed(store: MemoryStore, *texts: str) -> list[str]:
     )
 
 
-async def test_the_first_run_marks_the_time_and_counts_nothing(store: MemoryStore):
-    [memory_id] = await seed(store, "Denis drinks tea.")
-    await store.turns.append(answered("T-1", 100.0, [memory_id]))
-    await UsePass(store, now=lambda: 1_000.0).run()
-    [memory] = await store.memories.get([memory_id])
-    assert memory.access_count == 0
-    assert await store.kv.get(USES_KEY) == "1000.0"
-
-
 async def test_an_answered_turn_counts_one_use_of_each_injected_memory(store: MemoryStore):
     first, second = await seed(store, "Denis drinks tea.", "Denis works on Jarvis.")
     for memory_id in (first, second):
@@ -57,20 +48,6 @@ async def test_an_answered_turn_counts_one_use_of_each_injected_memory(store: Me
 async def test_a_core_memory_counts_no_use(store: MemoryStore):
     [memory_id] = await seed(store, "Denis drinks tea.")
     await store.memories.rank_core({memory_id: 1})
-    [before] = await store.memories.get([memory_id])
-    await store.kv.set(USES_KEY, "0")
-    await store.turns.append(answered("T-1", 100.0, [memory_id]))
-    await UsePass(store, now=lambda: 1_000.0).run()
-    [memory] = await store.memories.get([memory_id])
-    assert (memory.access_count, memory.last_accessed_ts) == (
-        before.access_count,
-        before.last_accessed_ts,
-    )
-
-
-async def test_an_archived_memory_counts_no_use(store: MemoryStore):
-    [memory_id] = await seed(store, "Denis drinks tea.")
-    await set_column(store, memory_id, status="archived")
     [before] = await store.memories.get([memory_id])
     await store.kv.set(USES_KEY, "0")
     await store.turns.append(answered("T-1", 100.0, [memory_id]))

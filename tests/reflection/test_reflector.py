@@ -52,7 +52,7 @@ async def until(condition):
 
 def make(config: JarvisConfig, tmp_path) -> tuple[Reflector, FakeClaudeGateway, EventBus]:
     run = tmp_path / "run"
-    prompts = PromptLibrary(config.paths.config_dir / "prompts", run, owner())
+    prompts = PromptLibrary(config.paths.config_dir / "prompts", run, owner(), "Jarvis")
     paths = config.paths.model_copy(update={"data_dir": tmp_path})
     workers = config.workers.model_copy(update={"trusted_folders": []})
     gateway = FakeClaudeGateway()

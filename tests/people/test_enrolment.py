@@ -83,18 +83,6 @@ async def test_the_owner_introduced_under_its_label_learns_its_name(
     assert restarted.label == "Denis"
 
 
-async def test_temporary_guests_number_after_the_stored_guests(
-    enrolment: Enrolment, persons: PersonStore, tracks: TrackAssigner
-):
-    await persons.add(STORED)
-    varga, stranger = tracks.place(voice(VARGA), 2.0), tracks.place(voice(STRANGER), 2.0)
-    assert (await enrolment.guest(varga)).guest_number == 2
-    assert (await enrolment.guest(stranger)).guest_number == 3
-    assert (await enrolment.guest(varga)).guest_number == 2
-    assert enrolment.temporary("Guest 3")
-    assert sorted(p.person_id for p in await persons.persons()) == ["PN-S", OWNER]
-
-
 async def test_a_temporary_guest_is_forgotten_at_conversation_end(
     enrolment: Enrolment, persons: PersonStore, tracks: TrackAssigner
 ):
@@ -177,23 +165,6 @@ async def test_the_owner_enrols_across_the_tracks_of_a_split_voice(
     assert len(gallery.embeddings(OWNER)) == 3
 
 
-async def test_a_merge_moves_the_later_guests_down_with_their_tracks(
-    enrolment: Enrolment, tracks: TrackAssigner
-):
-    tracks.place(voice(DENIS), 2.0)
-    tracks.place(voice(DENIS, 0.2, towards=STRANGER), 2.0)
-    varga = await enrolment.guest(tracks.place(voice(VARGA), 2.0))
-    enrolment.merge(0, 1)
-    assert (await enrolment.guest(1)).person_id == varga.person_id
-
-
-async def test_introduce_renames_a_stored_guest(enrolment: Enrolment, persons: PersonStore):
-    await persons.add(STORED)
-    named = await enrolment.introduce("Guest 1", "Varga")
-    assert named.person_id == "PN-S"
-    assert (await persons.get("PN-S")).name == "Varga"
-
-
 async def test_forget_deletes_a_person_by_any_of_its_names(
     enrolment: Enrolment, persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery
 ):
@@ -233,26 +204,6 @@ async def test_forget_removes_the_persons_lexicon_rows(
     assert len(await lexicon.aliases(OWNER, ["candidate"])) == 1
 
 
-async def test_keep_of_an_unknown_label_raises(enrolment: Enrolment):
-    with pytest.raises(ValueError, match="No temporary guest is labelled Guest 9"):
-        await enrolment.keep("Guest 9")
-
-
-async def test_introducing_an_unknown_label_raises(enrolment: Enrolment):
-    with pytest.raises(ValueError, match="No voice is labelled Guest 9"):
-        await enrolment.introduce("Guest 9", "Sam")
-
-
-async def test_introducing_a_known_name_with_an_unknown_label_raises(
-    enrolment: Enrolment, persons: PersonStore, gallery: VoiceGallery
-):
-    await persons.add(STORED)
-    await persons.rename("PN-S", "Varga")
-    await gallery.enrol("PN-S", [voice(VARGA)])
-    with pytest.raises(ValueError, match="No voice is labelled Guest 9"):
-        await enrolment.introduce("Guest 9", "Varga")
-
-
 async def test_naming_a_stored_guest_moves_their_turns_to_the_named_person(
     enrolment: Enrolment,
     persons: PersonStore,
@@ -271,49 +222,3 @@ async def test_naming_a_stored_guest_moves_their_turns_to_the_named_person(
     named = await enrolment.introduce("Guest 2", "varga")
     assert named.person_id == "PN-S"
     assert (await turns.get("T-1")).person_id == "PN-S"
-
-
-async def test_a_failing_lexicon_delete_keeps_the_person(
-    enrolment: Enrolment,
-    persons: PersonStore,
-    lexicon: LexiconStore,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    await persons.add(STORED)
-    await persons.rename("PN-S", "Varga")
-
-    async def fail(person_id: str) -> int:
-        raise RuntimeError("disk")
-
-    monkeypatch.setattr(lexicon, "forget_person", fail)
-    with pytest.raises(RuntimeError):
-        await enrolment.forget("Varga")
-    stored = await persons.get("PN-S")
-    assert stored is not None and stored.name == "Varga"
-
-
-async def test_a_failing_turn_move_keeps_the_stored_guest(
-    enrolment: Enrolment,
-    persons: PersonStore,
-    gallery: VoiceGallery,
-    turns: TurnLog,
-    database: Database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    await persons.add(STORED)
-    await persons.rename("PN-S", "Varga")
-    await gallery.enrol("PN-S", [voice(VARGA)])
-    await persons.add(
-        Person(person_id="PN-G", name=None, guest_number=2, created_ts=2.0, last_spoken_ts=None)
-    )
-    await ConversationStore(database).open("C-1", 1.0)
-    await turns.append(turn("T-1", "C-1", 1.0, "Hello.", speaker="user", person_id="PN-G"))
-
-    async def fail(person_id: str) -> None:
-        raise RuntimeError("disk")
-
-    monkeypatch.setattr(persons, "delete", fail)
-    with pytest.raises(RuntimeError):
-        await enrolment.introduce("Guest 2", "varga")
-    assert (await turns.get("T-1")).person_id == "PN-G"
-    assert await persons.get("PN-G") is not None

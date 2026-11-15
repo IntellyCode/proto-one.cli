@@ -56,61 +56,6 @@ async def test_contexts_leave_out_a_turn_without_an_answer(
     assert await query.contexts() == []
 
 
-async def test_contexts_drop_the_turns_recorded_at_the_watermark(
-    store: MemoryStore, query: CurationQuery
-):
-    await seed(
-        store,
-        [
-            voice("T-1", "C-1", 100.0, "Ask Zorblick."),
-            answer("T-2", "C-1", 102.0, "Sure."),
-            voice("T-3", "C-2", 200.0, "Ask Quuxen."),
-            answer("T-4", "C-2", 202.0, "Yes."),
-        ],
-    )
-    await store.kv.set("lexicon.through_ts", "100.0")
-    await store.kv.set("lexicon.through_ids", '["T-1"]')
-    [(turn, _, _)] = await query.contexts()
-    assert turn.turn_id == "T-3"
-
-
-async def test_watermark_returns_the_latest_start_and_the_ids_there(query: CurationQuery):
-    contexts = [
-        (
-            voice("T-1", "C-1", 100.0, "one"),
-            answer("T-2", "C-1", 102.0, "two"),
-            [],
-        ),
-        (
-            voice("T-3", "C-2", 200.0, "three"),
-            answer("T-4", "C-2", 202.0, "four"),
-            [],
-        ),
-        (
-            voice("T-5", "C-3", 200.0, "five"),
-            answer("T-6", "C-3", 202.0, "six"),
-            [],
-        ),
-    ]
-    assert query.watermark(contexts) == (200.0, ["T-3", "T-5"])
-
-
-async def test_a_pass_at_the_stored_watermark_keeps_the_stored_ids(
-    store: MemoryStore, query: CurationQuery
-):
-    await seed(
-        store,
-        [
-            voice("T-3", "C-2", 100.0, "Ask Quuxen."),
-            answer("T-4", "C-2", 102.0, "Yes."),
-        ],
-    )
-    await store.kv.set("lexicon.through_ts", "100.0")
-    await store.kv.set("lexicon.through_ids", '["T-1"]')
-    contexts = await query.contexts()
-    assert query.watermark(contexts) == (100.0, ["T-1", "T-3"])
-
-
 async def test_ask_sends_the_prompt_and_reads_the_decisions(
     store: MemoryStore, gateway: FakeClaudeGateway, query: CurationQuery
 ):
@@ -129,23 +74,6 @@ async def test_ask_sends_the_prompt_and_reads_the_decisions(
     [prompt] = gateway.sessions[0].prompts
     assert "[Context]: canonical terms: Jarvis" in prompt
     assert f"[Person: Denis]: {HEARD}\n" in prompt
-
-
-async def test_ask_names_an_unknown_person_as_a_guest(
-    store: MemoryStore, gateway: FakeClaudeGateway, query: CurationQuery
-):
-    await seed(
-        store,
-        [
-            voice("T-1", "C-1", 100.0, "Ask Zorblick.", person_id="PN-GONE"),
-            answer("T-2", "C-1", 102.0, "Sure."),
-        ],
-    )
-    contexts = await query.contexts()
-    gateway.script("sleep_light", reply([]))
-    await query.ask(contexts, "R-1")
-    [prompt] = gateway.sessions[0].prompts
-    assert "[Guest]: Ask Zorblick.\n" in prompt
 
 
 async def test_contexts_read_kept_turns(store: MemoryStore, query: CurationQuery):

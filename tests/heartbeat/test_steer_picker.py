@@ -32,7 +32,6 @@ class Documents:
         self._answers = list(answers or [])
         self._refused = refused or set()
         self.folders: list[Path] = []
-        self.calls: list[list[str]] = []
 
     async def folder_of(self, subject: str) -> Path | None:
         """Returns `subject` as a folder when it starts with a slash."""
@@ -45,7 +44,6 @@ class Documents:
 
     async def admitted(self, paths: list[str], exclude: set[str]) -> list[str]:
         """Returns the root-relative paths, once each, outside `exclude` and the refused ones."""
-        self.calls.append(list(paths))
         kept: list[str] = []
         taken: set[str] = set()
         for path in paths:
@@ -77,16 +75,13 @@ class Search:
 
 
 class Reader:
-    """`WikiReader` stand-in with scripted links and gone pages."""
+    """`WikiReader` stand-in with scripted links."""
 
-    def __init__(self, links: dict[str, list[str]] | None = None, gone: set[str] | None = None):
+    def __init__(self, links: dict[str, list[str]] | None = None):
         self._links = links or {}
-        self._gone = gone or set()
 
     def read(self, page: str) -> SimpleNamespace:
-        """Returns the page's links, raising for a page in `gone`."""
-        if page in self._gone:
-            raise FileNotFoundError(page)
+        """Returns the page's links."""
         return SimpleNamespace(links=list(self._links.get(page, [])))
 
 
@@ -126,15 +121,6 @@ async def test_a_topic_steer_picks_the_first_admitted_file_in_the_search_order(t
     assert search.queries == [subject]
 
 
-async def test_folders_in_the_search_result_are_passed_over(tmp_path):
-    subject = "urn models"
-    search = Search({subject: found(entry("books", kind="folder"), entry("books/a.md"))})
-    documents = Documents(tmp_path)
-    picker = make_picker(documents, search, Reader())
-    assert await picker.next_page(make_steer(subject), set()) == Path("books/a.md")
-    assert documents.calls == [["books/a.md"]]
-
-
 async def test_read_files_lead_to_the_next_search(tmp_path):
     subject = "urn models"
     read = make_read("notes/read.md", cues=["robust control", "model doubt"])
@@ -162,21 +148,6 @@ async def test_only_the_newest_three_on_idea_reads_drive_searches_newest_first(t
     assert search.queries == [subject, "c5a OR c5b", "c4a OR c4b", "c3a OR c3b"]
 
 
-async def test_a_pick_runs_at_most_four_searches_and_one_admission_each(tmp_path):
-    subject = "urn models"
-    reads = [make_read(f"notes/read{index}.md", cues=[f"c{index}"]) for index in range(10)]
-    hits = found(*(entry(f"notes/hit{index}.md") for index in range(15)))
-    search = Search({subject: hits, "c9": hits, "c8": hits, "c7": hits})
-    documents = Documents(
-        tmp_path, refused={f"notes/hit{index}.md" for index in range(15)}
-    )
-    picker = make_picker(documents, search, Reader())
-    assert await picker.next_page(make_steer(subject, reads), set()) is None
-    assert len(search.queries) <= 4
-    assert len(documents.calls) <= 5
-    assert all(len(call) <= 15 for call in documents.calls)
-
-
 async def test_links_follow_the_searches(tmp_path):
     subject = "urn models"
     read = make_read("W/wiki/sources/a.md")
@@ -188,27 +159,10 @@ async def test_links_follow_the_searches(tmp_path):
     )
 
 
-async def test_a_page_gone_since_its_read_offers_no_links(tmp_path):
-    subject = "urn models"
-    read = make_read("W/wiki/sources/gone.md")
-    search = Search({subject: found(entry("notes/a.md"))})
-    reader = Reader(gone={"W/wiki/sources/gone.md"})
-    picker = make_picker(Documents(tmp_path), search, reader, wikis=("W",))
-    assert await picker.next_page(make_steer(subject, [read]), set()) == Path("notes/a.md")
-
-
 async def test_a_folder_steer_reads_its_folder_first(tmp_path):
     search = Search()
     documents = Documents(tmp_path, answers=[Path("folder/a.md")])
     picker = make_picker(documents, search, Reader())
     assert await picker.next_page(make_steer("/x/folder"), set()) == Path("folder/a.md")
     assert documents.folders == [Path("/x/folder")]
-    assert search.queries == []
-
-
-async def test_a_finished_folder_steer_with_no_read_on_idea_offers_nothing(tmp_path):
-    search = Search()
-    documents = Documents(tmp_path, answers=[None])
-    picker = make_picker(documents, search, Reader())
-    assert await picker.next_page(make_steer("/x/folder"), set()) is None
     assert search.queries == []

@@ -32,6 +32,12 @@ dependencies = [
     "scipy==1.18.1",
     "sherpa-onnx==2.0.1",
     "mlx-audio==0.6.5",
+    "pyobjc-framework-eventkit==13.0",
+    "pyobjc-framework-webkit==13.0",
+    "pyobjc-framework-scenekit==13.0",
+    "pyobjc-framework-modelio==13.0",
+    "pyobjc-framework-applicationservices==13.0",
+    "pyobjc-framework-quartz==13.0",
 ]
 
 [project.scripts]

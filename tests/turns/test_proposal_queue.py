@@ -91,6 +91,47 @@ async def test_waiting_proposal_expires():
     assert outcomes(bus) == ["deferred", "expired"]
 
 
+async def test_a_waiting_question_proposal_of_an_ended_question_expires():
+    bus, store = RecordingBus(), FakeProposalStore()
+    machine = TurnStateMachine(bus, NOW, lambda: None)
+    ended: set[str] = set()
+    proposals = ProposalQueue(
+        HEARTBEAT, bus, store, machine, None, lambda now: False, ended=ended.__contains__
+    )
+    machine.enter("answer_speaking", NOW)
+    notice = WorkerNotice(
+        ts=NOW,
+        task_id="K-1",
+        core="Core 1",
+        kind="question",
+        text="Denis's yes is needed for a step of K-1. Read back: «Send.»",
+        question_id="Q-7",
+        action_id="A-7",
+    )
+    await proposals.propose(proposals.from_question(notice, NOW), NOW)
+    proposals.expire(NOW + 1)
+    assert outcomes(bus) == ["deferred"]
+    ended.add("Q-7")
+    proposals.expire(NOW + 2)
+    machine.enter("idle", NOW + 2)
+    assert proposals.retry(NOW + 3) is None
+    assert outcomes(bus) == ["deferred", "expired"]
+
+
+async def test_a_worker_proposal_waits_whatever_ended_names():
+    bus, store = RecordingBus(), FakeProposalStore()
+    machine = TurnStateMachine(bus, NOW, lambda: None)
+    proposals = ProposalQueue(
+        HEARTBEAT, bus, store, machine, None, lambda now: False, ended=lambda ref: True
+    )
+    machine.enter("answer_speaking", NOW)
+    worker = proposal("worker", 3, NOW)
+    await proposals.propose(worker, NOW)
+    proposals.expire(NOW + 1)
+    machine.enter("idle", NOW + 1)
+    assert proposals.retry(NOW + 2) is worker
+
+
 async def test_a_delivered_ref_is_refused_after():
     proposals, _, bus, _ = queue()
     worker = proposal("worker", 3, NOW + 5)
@@ -143,6 +184,24 @@ def test_a_worker_question_becomes_a_question_proposal():
         "[Worker question]: K-1 (Core 1) waits on an answer: Which file?"
     ]
     assert made.expires_ts == NOW + 1800
+
+
+def test_an_approval_question_renders_under_its_own_tag():
+    proposals, *_ = queue()
+    notice = WorkerNotice(
+        ts=NOW,
+        task_id="K-1",
+        core="Core 1",
+        kind="question",
+        text="Denis's yes is needed for a step of K-1. Read back: «Send.»",
+        question_id="Q-7",
+        action_id="A-7",
+    )
+    made = proposals.from_question(notice, NOW)
+    assert made.injection.lines == [
+        "[Approval A-7]: Denis's yes is needed for a step of K-1. Read back: «Send.»"
+    ]
+    assert made.source_ref == "Q-7"
 
 
 async def test_load_restores_the_delivered_refs():

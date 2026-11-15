@@ -35,11 +35,15 @@ class SpeechInput:
     """Microphone capture, voice activity, utterance segmentation and speech-to-text.
 
     Half-duplex gating comes first: while `set_muted(True)` holds, or while `playing()` returns
-    true with `voice_barge_in` off, the block is dropped and published as a muted `VadFrame`, and
-    an utterance open at that moment is abandoned. While `user_muted()` returns true, the block
-    goes to `MutedNameSearch`, which keeps it in the retained window and searches it for the
-    owner's name, corrected by the `names` matcher; the bus sees `VadFrame`s alone until a hit
-    reopens one utterance and publishes `NameHeard`. Every other block is scored by Silero VAD on
+    true with `voice_barge_in` and echo listening off, the block is dropped and published as a
+    muted `VadFrame`, and an utterance open at that moment is abandoned. While `user_muted()`
+    returns true or echo listening is on, with no utterance open, the block goes to
+    `MutedNameSearch`, which keeps it in the retained window and searches it for the owner's
+    name, corrected by the `names` matcher; the bus sees `VadFrame`s alone until a hit reopens
+    one utterance and publishes `NameHeard`. `set_echo_listening(active)` runs that search while
+    Jarvis speaks, with `active` lifting the comma rule: activating drops an open utterance and
+    deactivating restores the rule, leaving an utterance reopened by a name hit in place. Every
+    other block is scored by Silero VAD on
     the event loop and published as `VadFrame`. A speech start opens an utterance with the
     pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
     `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
@@ -68,6 +72,7 @@ class SpeechInput:
         self._playing = playing
         self._user_muted = user_muted
         self._muted = False
+        self._echo_listening = False
         self._segment_start_ts = 0.0
         self._mic = MicStream(config.input_device, self._on_block, stream_factory)
         self._vad = VadModel()
@@ -130,6 +135,22 @@ class SpeechInput:
         self._reset_partial_correction()
         self._clear_silences()
 
+    def set_echo_listening(self, active: bool):
+        """Routes blocks to the name search, with the name alone waking, while `active` is true.
+
+        Activating drops an open utterance and clears the search, with the comma rule lifted;
+        deactivating restores the comma rule and clears a search with no utterance open,
+        leaving an utterance reopened by a name hit in place.
+        """
+        self._echo_listening = active
+        if active:
+            self.abandon()
+            self._search.set_vocative_only(False)
+            return
+        self._search.set_vocative_only(True)
+        if self._buffer.utterance_id is None:
+            self._search.reset()
+
     def set_barge_in_mode(self, active: bool):
         """Raises the speech-start threshold to `vad_barge_in` while `active` is true."""
         self._hysteresis.start_threshold = (
@@ -177,12 +198,14 @@ class SpeechInput:
 
     def _process(self, block: np.ndarray, ts: float):
         rms = float(np.sqrt(np.mean(np.square(block))))
-        if self._muted or (self._playing() and not self._config.voice_barge_in):
+        if self._muted or (
+            self._playing() and not (self._config.voice_barge_in or self._echo_listening)
+        ):
             if self._buffer.utterance_id is not None:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))
             return
-        if self._user_muted() and self._buffer.utterance_id is None:
+        if (self._user_muted() or self._echo_listening) and self._buffer.utterance_id is None:
             self._search.feed(block, ts, rms)
             return
         self._buffer.push(block, ts)
@@ -220,7 +243,7 @@ class SpeechInput:
         self, text: str, words: list[Word], tokens: list[Token], audio_end_ts: float
     ):
         if self._buffer.utterance_id is None:
-            if self._user_muted():
+            if self._user_muted() or self._echo_listening:
                 self._search.hear(tokens)
             return
         corrected, corrections = self._correct_partial(words)

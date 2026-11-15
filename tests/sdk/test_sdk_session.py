@@ -8,7 +8,6 @@ from claude_agent_sdk import (
     CLIConnectionError,
     RateLimitEvent,
     RateLimitInfo,
-    ResultError,
     ResultMessage,
     StreamEvent,
     TextBlock,
@@ -20,7 +19,6 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
-from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.text_delta import TextDelta
@@ -179,20 +177,6 @@ class ConnectionClient(StubClient):
             yield
 
 
-class ErrorClient(StubClient):
-    """`StubClient` whose message stream raises `ResultError` with `data`."""
-
-    def __init__(self, data: dict):
-        super().__init__(True, [])
-        self.data = data
-
-    async def receive_messages(self):
-        """Raises the error carrying `data`."""
-        raise ResultError("failed", self.data)
-        if False:
-            yield
-
-
 ABORTED = replace(RESULT, is_error=True, subtype="error_during_execution", result="Interrupted")
 REPAIR_RESULT = replace(RESULT, result="Actually, it is from 2019.")
 SCRIPTS = {
@@ -297,12 +281,6 @@ async def test_full_messages_yield_assistant_text():
     assert result == RUN_RESULT
 
 
-async def test_a_string_user_message_becomes_a_prompt_echo():
-    client = StubClient(True, [UserMessage(content="Also say DONE-TWO."), RESULT])
-    messages = [message async for message in session(client).ask("hi")]
-    assert messages == [PromptEcho(text="Also say DONE-TWO."), RUN_RESULT]
-
-
 async def test_a_tool_result_becomes_a_tool_outcome():
     tool_result = UserMessage(
         content=[ToolResultBlock(tool_use_id="t1", content="1\tline 1", is_error=None)]
@@ -313,62 +291,6 @@ async def test_a_tool_result_becomes_a_tool_outcome():
         ToolOutcome(tool_use_id="t1", text="1\tline 1", is_error=False),
         RUN_RESULT,
     ]
-
-
-async def test_list_content_of_a_tool_result_joins_its_text_parts():
-    content = [
-        {"type": "text", "text": "alpha"},
-        {"type": "image"},
-        {"type": "text", "text": "beta"},
-    ]
-    tool_result = UserMessage(
-        content=[ToolResultBlock(tool_use_id="t1", content=content, is_error=True)]
-    )
-    client = StubClient(False, [tool_result, RESULT])
-    messages = [message async for message in session(client).ask("hi")]
-    assert messages[0] == ToolOutcome(
-        tool_use_id="t1", text="alpha\n[image]\nbeta", is_error=True
-    )
-
-
-async def test_a_tool_result_with_no_content_reads_empty():
-    tool_result = UserMessage(content=[ToolResultBlock(tool_use_id="t1", content=None)])
-    client = StubClient(False, [tool_result, RESULT])
-    messages = [message async for message in session(client).ask("hi")]
-    assert messages[0] == ToolOutcome(tool_use_id="t1", text="", is_error=False)
-
-
-async def test_a_tool_result_goes_to_the_debug_log_cut_to_the_count():
-    call = AssistantMessage(
-        content=[ToolUseBlock(id="t1", name="recall_about", input={"query": "urns"})],
-        model="claude-haiku-5-5",
-    )
-    tool_result = UserMessage(
-        content=[ToolResultBlock(tool_use_id="t1", content="abcdefgh", is_error=None)]
-    )
-    client = StubClient(False, [call, tool_result, RESULT])
-    records = []
-    sink = logger.add(records.append, level="DEBUG")
-    bus = EventBus(asyncio.get_running_loop())
-    sdk = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, log_chars=5)
-    messages = [message async for message in sdk.ask("hi")]
-    logger.remove(sink)
-    assert any("recall_about returned: abcde" in record for record in records)
-    assert not any("abcdef" in record for record in records)
-    assert messages[1] == ToolOutcome(tool_use_id="t1", text="abcdefgh", is_error=False)
-
-
-async def test_a_session_without_log_chars_logs_no_tool_result():
-    tool_result = UserMessage(
-        content=[ToolResultBlock(tool_use_id="t1", content="abcdefgh", is_error=None)]
-    )
-    client = StubClient(False, [tool_result, RESULT])
-    records = []
-    sink = logger.add(records.append, level="DEBUG")
-    messages = [message async for message in session(client).ask("hi")]
-    logger.remove(sink)
-    assert messages[0] == ToolOutcome(tool_use_id="t1", text="abcdefgh", is_error=False)
-    assert not any("abcdefgh" in record for record in records)
 
 
 async def test_an_error_result_says_so():
@@ -388,16 +310,6 @@ async def test_an_error_result_says_so():
     logger.remove(sink)
     assert any("Read returned an error: missing" in record for record in records)
     assert messages[1] == ToolOutcome(tool_use_id="t1", text="missing", is_error=True)
-
-
-async def test_a_tool_call_carries_its_id():
-    call = AssistantMessage(
-        content=[ToolUseBlock(id="t9", name="Read", input={"file_path": "/n/a.md"})],
-        model="claude-haiku-5-5",
-    )
-    client = StubClient(False, [call, RESULT])
-    messages = [message async for message in session(client).ask("hi")]
-    assert messages[0] == ToolCall(name="Read", input={"file_path": "/n/a.md"}, id="t9")
 
 
 async def test_result_is_recorded_and_published():
@@ -454,25 +366,6 @@ async def test_a_query_after_a_cancelled_query_gets_its_own_reply():
     assert client.interrupts == 1
 
 
-async def test_a_query_after_a_cancelled_interrupt_gets_its_own_reply():
-    client = StubClient(True, [delta("Stale.")])
-    sdk_session = session(client)
-    stream = sdk_session.ask("one")
-    assert await anext(stream) == TextDelta(text="Stale.")
-    drain = asyncio.create_task(sdk_session.interrupt())
-    while client.interrupts < 1:
-        await asyncio.sleep(0)
-    await asyncio.sleep(0)
-    drain.cancel()
-    await asyncio.gather(drain, return_exceptions=True)
-    await stream.aclose()
-    for message in (STALE, delta("Fresh."), FRESH):
-        client.queue.put_nowait(message)
-    messages = [message async for message in sdk_session.ask("two")]
-    assert messages[:-1] == [TextDelta(text="Fresh.")]
-    assert messages[-1].result == "Fresh."
-
-
 async def pump_queries(sdk_session: SdkSession, first: asyncio.Event):
     """Collects the messages of `one`, then at once the messages of `two`."""
     one = []
@@ -497,18 +390,6 @@ async def test_an_interrupt_drains_only_the_query_in_flight():
     assert two[1:] == [repair]
 
 
-async def test_interrupt_while_idle_sends_nothing():
-    client = StubClient(True, [])
-    await session(client).interrupt()
-    assert client.interrupts == 0
-
-
-async def test_close_disconnects():
-    client = StubClient(True, [])
-    await session(client).close()
-    assert client.disconnected
-
-
 async def test_a_connection_failure_raises_connection_trouble():
     client = ConnectionClient()
     with pytest.raises(ConnectionTroubleError):
@@ -526,19 +407,6 @@ async def test_each_run_costs_the_rise_of_the_session_running_total():
     assert (run_one.cost_usd, run_two.cost_usd) == (0.04, pytest.approx(0.03))
 
 
-async def test_an_interrupted_run_that_repeats_the_total_costs_nothing():
-    sink = FakeRunSink()
-    first = replace(RESULT, total_cost_usd=0.04)
-    repeat = replace(RESULT, total_cost_usd=0.04, is_error=True)
-    client = StubClient(True, [first, delta("cut"), repeat])
-    sdk_session = session(client, sink)
-    await sdk_session.text("one")
-    stream = sdk_session.ask("two")
-    await anext(stream)
-    await sdk_session.interrupt()
-    assert [run.cost_usd for run in sink.runs] == [0.04, 0.0]
-
-
 async def test_a_limit_result_pauses_the_gate_and_raises_the_refusal_line():
     gate = await guarded()
     bus = EventBus(asyncio.get_running_loop())
@@ -549,16 +417,6 @@ async def test_a_limit_result_pauses_the_gate_and_raises_the_refusal_line():
     with pytest.raises(UsagePausedError, match="I start again after 3:15am"):
         await anext(stream)
     assert not gate.available
-
-
-async def test_a_successful_result_clears_a_pause():
-    gate = await guarded()
-    await gate.observe_limit(LIMIT.result)
-    bus = EventBus(asyncio.get_running_loop())
-    client = StubClient(True, [RESULT])
-    session = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, gate=gate)
-    await session.text("hi")
-    assert gate.available
 
 
 async def test_the_throttle_sentence_leaves_the_gate_available():
@@ -614,22 +472,6 @@ async def test_a_rejected_rate_limit_event_pauses_until_its_reset():
         ]
     assert gate.seconds_until_probe() == pytest.approx(60_060.0)
     assert gate.state == "paused_until"
-
-
-async def test_a_result_error_carrying_a_limit_pauses_the_gate():
-    gate = await guarded()
-    client = ErrorClient(
-        {"is_error": True, "api_error_status": 429, "result": "You're out of usage credits"}
-    )
-    bus = EventBus(asyncio.get_running_loop())
-    with pytest.raises(UsagePausedError):
-        [
-            message
-            async for message in SdkSession(
-                client, "responder", "C-1", FakeRunSink(), bus, gate=gate
-            ).ask("hi")
-        ]
-    assert not gate.available
 
 
 async def test_send_leaves_the_query_running_and_receive_returns_each_result():

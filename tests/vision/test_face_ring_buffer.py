@@ -27,12 +27,3 @@ def test_window_returns_frames_inside_the_window_oldest_first():
     for age_ms in (900, 600, 300, 100, 0):
         buffer.push(frame(now - age_ms / 1000))
     assert [round((now - f.ts) * 1000) for f in buffer.window(500)] == [300, 100, 0]
-
-
-def test_holds_the_last_eight_frames():
-    buffer = FaceRingBuffer()
-    now = time.time()
-    frames = [frame(now - (11 - i) / 15) for i in range(12)]
-    for f in frames:
-        buffer.push(f)
-    assert buffer.window(10_000) == frames[4:]

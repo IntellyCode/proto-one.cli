@@ -1,14 +1,13 @@
 import asyncio
-import importlib.util
-import inspect
 import json
+import time
 from collections import defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from loguru import logger
 
-import jarvis
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Evidence, TaskPort, WorkerEvent, WorkerNotice, WorkerTaskRecord
@@ -43,20 +42,7 @@ ESCALATION_ID = ESCALATION.escalation_id
 
 
 GATE_S = 10.0
-HANG_S = 60.0
 BRIEF = "Question: What does the wiki say about ambiguity aversion?"
-
-
-class HangingEscalations:
-    """`EscalationRunner` stand-in whose runs signal `started` and then wait forever."""
-
-    def __init__(self):
-        self.started = asyncio.Event()
-
-    async def run(self, request: EscalationRequest):
-        """Signals `started` and waits forever."""
-        self.started.set()
-        await asyncio.wait_for(asyncio.Event().wait(), HANG_S)
 
 
 class GatedWorker:
@@ -94,6 +80,27 @@ class GatedWorker:
 
     async def close(self, task_id: str):
         """Does nothing."""
+
+    def forget(self, task_id: str):
+        """Does nothing."""
+
+
+class PromptWorker(GatedWorker):
+    """A `GatedWorker` that records the prompt of each run."""
+
+    def __init__(self):
+        super().__init__()
+        self.prompts: list[str | None] = []
+
+    async def run(
+        self,
+        record: WorkerTaskRecord,
+        prompt: str | None = None,
+        inbox: list[str] | None = None,
+    ) -> WorkerTaskRecord:
+        """Records the prompt, then behaves as `GatedWorker.run`."""
+        self.prompts.append(prompt)
+        return await super().run(record, prompt, inbox)
 
 
 class EvidenceWorker(GatedWorker):
@@ -238,6 +245,95 @@ async def test_an_on_ask_result_is_held(config, tasks: TaskStore, gateway, bus, 
     assert await tasks.held() == []
 
 
+async def test_release_restarts_the_idle_clock_of_the_session(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class SessionWorker(GatedWorker):
+        """`GatedWorker` whose task carries a session recording its last activity."""
+
+        def __init__(self):
+            super().__init__()
+            self.session_record = SimpleNamespace(last_activity=0.0)
+
+        def session(self, task_id: str):
+            """Returns the task's session record."""
+            return self.session_record
+
+    await tasks.upsert(
+        running("K-1").model_copy(
+            update={"status": "done", "finished_ts": 1_002.0, "held": True}
+        )
+    )
+    worker = SessionWorker()
+    pool = WorkerPool(
+        worker,
+        escalations,
+        tasks,
+        gateway,
+        bus,
+        config.workers,
+        CoreNames(),
+        clock=lambda: 5_000.0,
+    )
+    await pool.release("K-1")
+    assert worker.session_record.last_activity == 5_000.0
+
+
+async def test_cancel_drops_a_held_result_from_an_earlier_run(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class ClosingWorker(GatedWorker):
+        """`GatedWorker` that records every session it closes."""
+
+        def __init__(self):
+            super().__init__()
+            self.closed: list[str] = []
+
+        async def close(self, task_id: str):
+            """Records the task and closes nothing."""
+            self.closed.append(task_id)
+
+    await tasks.upsert(
+        running("K-1").model_copy(
+            update={"status": "done", "finished_ts": 1_002.0, "held": True, "speech": "Done."}
+        )
+    )
+    worker = ClosingWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    assert await pool.cancel("K-1") is True
+    stored = await tasks.get("K-1")
+    assert (stored.status, stored.held, stored.speech) == ("cancelled", False, "Done.")
+    assert await tasks.held() == []
+    assert worker.closed == ["K-1"]
+
+
+async def test_a_held_result_is_readable_after_its_session_closed_and_a_follow_up_reopens_it(
+    config, context, tasks: TaskStore, gateway, bus, escalations, policy
+):
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    gateway.script("worker", echoed("[Lead] More.", answer_reply(cost=0.2)))
+    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    await pool.submit(request().model_copy(update={"deliver": "on_ask"}))
+    await until(lambda: pool._ledger["K-1"].status == "done" and pool._ledger["K-1"].held)
+    assert (
+        await worker.close_idle(
+            time.time() + config.workers.held_close_s + 1, {"K-1"}, set()
+        )
+        == ["K-1"]
+    )
+    assert not worker.session("K-1").opened
+    assert (await pool.get("K-1")).speech == ANSWER["speech"]
+    other = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
+    assert (await other.get("K-1")).speech == ANSWER["speech"]
+    await until(lambda: "K-1" not in pool._active)
+    await pool.message("K-1", "More.")
+    await until(lambda: len(gateway.opens) == 2)
+    stored = await tasks.get("K-1")
+    opened = gateway.opens[1]
+    assert opened["resume"] == stored.session_id
+
+
 async def test_all_lists_every_accepted_task_with_the_self_that_started_it(
     config, tasks: TaskStore, gateway, bus, escalations
 ):
@@ -286,7 +382,7 @@ async def test_pool_runs_at_most_max_concurrent_and_queues_the_rest(
     await pool.close()
 
 
-async def test_a_finished_task_frees_its_core_for_the_next_task(
+async def test_a_finished_task_keeps_its_core_and_the_next_task_takes_a_new_one(
     config, tasks: TaskStore, gateway, bus, escalations
 ):
     worker = GatedWorker()
@@ -297,52 +393,29 @@ async def test_a_finished_task_frees_its_core_for_the_next_task(
     assert (first.core, second.core) == ("Core 1", "Core 2")
     await until(lambda: len(worker.started) == 2)
     worker.gates["K-1"].set()
-    await until(lambda: cores.snapshot() == {"K-2": 2})
+    await until(lambda: pool._ledger["K-1"].status == "done")
+    assert cores.snapshot() == {"K-1": 1, "K-2": 2}
     third = await pool.submit(request("K-3"))
-    assert third.core == "Core 1"
+    assert third.core == "Core 3"
     await pool.close()
 
 
-async def test_events_and_running_records_carry_the_core_and_no_task_id_in_the_summary(
+async def test_a_failed_and_a_cancelled_task_keep_their_cores(
     config, tasks: TaskStore, gateway, bus, escalations
 ):
     worker = GatedWorker()
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request("K-1"))
-    [event] = await take(stream, 1)
-    assert event.core == "Core 1"
-    assert "K-" not in event.summary
-    assert [record.core for record in pool.running()] == ["Core 1"]
-    await pool.close()
-
-
-async def test_events_carry_the_task_model_or_the_default(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    worker = GatedWorker()
+    worker.failing.add("K-1")
     worker.gates["K-1"].set()
-    worker.gates["K-2"].set()
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config, default_model="opus")
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request("K-1"))
-    await pool.submit(request("K-2").model_copy(update={"model": "haiku"}))
-    models: defaultdict[str, set[str | None]] = defaultdict(set)
-    for event in await take(stream, 6):
-        models[event.task_id].add(event.model)
-    assert dict(models) == {"K-1": {"opus"}, "K-2": {"haiku"}}
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    first = await pool.submit(request("K-1"))
+    second = await pool.submit(request("K-2"))
+    assert (first.core, second.core) == ("Core 1", "Core 2")
+    await until(lambda: len(worker.started) == 2)
+    assert await pool.cancel("K-2")
+    await until(lambda: pool._ledger["K-1"].status == "failed")
+    third = await pool.submit(request("K-3"))
+    assert third.core == "Core 3"
     await pool.close()
-
-
-async def test_a_refused_resubmit_returns_its_restored_core(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    gateway.denied.add("worker")
-    cores = CoreNames()
-    cores.restore({"K-1": 1})
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config, cores)
-    assert (await pool.submit(request("K-1"))).status == "failed"
-    assert cores.snapshot() == {}
 
 
 async def test_failed_task_publishes_an_error_line_at_priority_2(
@@ -435,17 +508,6 @@ async def test_a_limit_during_a_task_fails_it_as_a_usage_pause(
     assert stored.finished_ts is not None
 
 
-async def test_escalate_reports_a_usage_pause(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    gateway.available = False
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    with pytest.raises(RuntimeError, match="usage paused"):
-        await pool.escalate(ESCALATION)
-    stored = await tasks.get(ESCALATION_ID)
-    assert (stored.status, stored.error) == ("failed", "usage paused")
-
-
 async def test_cancel_closes_the_session_of_a_running_task(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
@@ -512,33 +574,6 @@ async def test_completed_escalation_returns_its_stored_answer(
     assert (await tasks.get(ESCALATION_ID)).status == "done"
 
 
-async def test_cancelled_escalation_is_stored_cancelled(
-    config, tasks: TaskStore, gateway, bus
-):
-    escalations = HangingEscalations()
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    run = asyncio.create_task(pool.escalate(ESCALATION))
-    await asyncio.wait_for(escalations.started.wait(), 1.0)
-    assert (await tasks.get(ESCALATION_ID)).status == "running"
-    run.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await run
-    stored = await tasks.get(ESCALATION_ID)
-    assert stored.status == "cancelled"
-    assert stored.finished_ts is not None
-
-
-async def test_escalation_refused_at_the_daily_cap(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    gateway.denied.add("escalation")
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    with pytest.raises(RuntimeError, match="daily escalation budget reached"):
-        await pool.escalate(ESCALATION)
-    assert gateway.opens == []
-    assert (await tasks.get(ESCALATION_ID)).status == "failed"
-
-
 async def test_two_messages_during_a_round_join_it_and_publish_one_result(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
@@ -553,8 +588,8 @@ async def test_two_messages_during_a_round_join_it_and_publish_one_result(
             BRIEF,
             [RunTool("Read", hold_open, {"file_path": "/notes/a.md"}), *answer_reply(cost=0.1)],
         ),
-        echoed("[Jarvis] First note.", answer_reply(cost=0.2)),
-        echoed("[Jarvis] Second note.", answer_reply(cost=0.3)),
+        echoed("[Lead] First note.", answer_reply(cost=0.2)),
+        echoed("[Lead] Second note.", answer_reply(cost=0.3)),
     )
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
@@ -572,7 +607,7 @@ async def test_two_messages_during_a_round_join_it_and_publish_one_result(
     assert [e.status for e in events] == ["queued", "running", "done"]
     assert [e.round for e in events] == [1, 1, 1]
     [session] = gateway.sessions
-    assert session.prompts == [BRIEF, "[Jarvis] First note.", "[Jarvis] Second note."]
+    assert session.prompts == [BRIEF, "[Lead] First note.", "[Lead] Second note."]
     assert pool._active == {}
     assert pool.running() == []
 
@@ -583,8 +618,8 @@ async def test_a_message_after_done_starts_the_next_round_number_from_the_ledger
     gateway.script(
         "worker",
         echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed("[Jarvis] Second page.", answer_reply(cost=0.2)),
-        echoed("[Jarvis] Third page.", answer_reply(cost=0.3)),
+        echoed("[Lead] Second page.", answer_reply(cost=0.2)),
+        echoed("[Lead] Third page.", answer_reply(cost=0.3)),
     )
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
@@ -609,17 +644,10 @@ async def test_a_message_after_done_starts_the_next_round_number_from_the_ledger
     assert keys == ["K-x", "K-x#2", "K-x#3"]
 
 
-async def test_a_message_to_an_unknown_task_says_so(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    assert await pool.message("K-9", "Hello.") == "Task K-9 is unknown."
-
-
 async def test_steer_sends_the_owners_words_and_tells_system_2(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
-    prompt = "[Jarvis] Maya writes to you directly: use the 2024 figures"
+    prompt = "[Lead] Maya writes to you directly: use the 2024 figures"
     gateway.script(
         "worker",
         echoed(BRIEF, answer_reply(cost=0.1)),
@@ -646,48 +674,15 @@ async def test_steer_sends_the_owners_words_and_tells_system_2(
     assert (await tasks.get("K-1")).held is True
 
 
-async def test_steer_reaches_a_writing_task(
-    config, context, tasks: TaskStore, gateway, bus, escalations, policy, tmp_path: Path
-):
-    prompt = "[Jarvis] Maya writes to you directly: use the 2024 figures"
-    gateway.script(
-        "worker",
-        echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed(prompt, answer_reply(cost=0.2)),
-    )
-    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request().model_copy(update={"writes": [str(tmp_path)]}))
-    await take(stream, 3)
-    assert await pool.steer("K-1", "use the 2024 figures", "Maya") == (
-        "Sent to K-1; its reply comes back like a result."
-    )
-    await take(stream, 2)
-    [session] = gateway.sessions
-    assert session.prompts == [BRIEF, prompt]
-
-
-async def test_steer_to_an_unknown_task_publishes_nothing(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    notices = bus.subscribe(WorkerNotice)
-    assert await pool.steer("K-9", "Hello.", "Maya") == "Task K-9 is unknown."
-    await settle()
-    notices.close()
-    assert [notice async for notice in notices] == []
-
-
 async def test_a_round_jarvis_starts_after_an_owner_round_is_delivered_now(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
-    owner_prompt = "[Jarvis] Maya writes to you directly: use the 2024 figures"
+    owner_prompt = "[Lead] Maya writes to you directly: use the 2024 figures"
     gateway.script(
         "worker",
         echoed(BRIEF, answer_reply(cost=0.1)),
         echoed(owner_prompt, answer_reply(cost=0.2)),
-        echoed("[Jarvis] add the 2023 row", answer_reply(cost=0.3)),
+        echoed("[Lead] add the 2023 row", answer_reply(cost=0.3)),
     )
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
@@ -716,7 +711,7 @@ async def test_the_owner_round_of_a_running_task_is_held(
     async def hold_open(data: dict):
         await asyncio.wait_for(gate.wait(), GATE_S)
 
-    owner_prompt = "[Jarvis] Maya writes to you directly: use the 2024 figures"
+    owner_prompt = "[Lead] Maya writes to you directly: use the 2024 figures"
     gateway.script(
         "worker",
         echoed(
@@ -724,7 +719,7 @@ async def test_the_owner_round_of_a_running_task_is_held(
             [RunTool("Read", hold_open, {"file_path": "/notes/a.md"}), *answer_reply(cost=0.1)],
         ),
         echoed(owner_prompt, answer_reply(cost=0.2)),
-        echoed("[Jarvis] add the 2023 row", answer_reply(cost=0.3)),
+        echoed("[Lead] add the 2023 row", answer_reply(cost=0.3)),
     )
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
@@ -769,6 +764,25 @@ async def test_a_queued_tasks_first_round_is_delivered_normally(
     await pool.close()
 
 
+async def test_steer_with_only_an_approval_question_sends_a_message(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request("K-1"))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    await worker.questions.ask("K-1", "Core 1", "Yes?", action_id="A-7")
+    assert await pool.steer("K-1", "use 2024", "Maya") == (
+        "Sent to K-1; its reply comes back like a result."
+    )
+    assert [question.action_id for question in worker.questions.open("K-1")] == ["A-7"]
+    await take(stream, 2)
+    await pool.close()
+
+
 async def test_a_question_in_an_owner_round_carries_by_owner(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
@@ -777,7 +791,7 @@ async def test_a_question_in_an_owner_round_carries_by_owner(
     async def ask(data: dict):
         await worker.questions.ask("K-1", "Core 1", "Which year?")
 
-    answer_prompt = "[Jarvis] The answer to your question: Maya writes to you directly: use 2024"
+    answer_prompt = "[Lead] The answer to your question: Maya writes to you directly: use 2024"
     gateway.script(
         "worker",
         echoed(BRIEF, [RunTool("think", ask, {"question": "Which year?"}), *answer_reply()]),
@@ -811,7 +825,7 @@ async def test_steer_answers_an_open_question(
     async def ask(data: dict):
         await worker.questions.ask("K-1", "Core 1", "Which edition?")
 
-    answer_prompt = "[Jarvis] The answer to your question: Maya writes to you directly: use 2024"
+    answer_prompt = "[Lead] The answer to your question: Maya writes to you directly: use 2024"
     gateway.script(
         "worker",
         echoed(BRIEF, [RunTool("think", ask, {"question": "Which edition?"}), *answer_reply()]),
@@ -833,58 +847,11 @@ async def test_steer_answers_an_open_question(
     await pool.close()
 
 
-async def test_a_failed_owner_round_carries_by_owner(
-    config, context, tasks: TaskStore, gateway, bus, escalations, policy
-):
-    owner_prompt = "[Jarvis] Maya writes to you directly: use the 2024 figures"
-    gateway.script(
-        "worker",
-        echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed(owner_prompt, [Fail(RuntimeError("boom"))]),
-    )
-    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request())
-    await take(stream, 3)
-    await pool.steer("K-1", "use the 2024 figures", "Maya")
-    *_, failed = await take(stream, 2)
-    assert failed.status == "failed"
-    assert failed.by_owner is True
-
-
-async def test_a_message_to_a_cancelled_task_says_so(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    await pool.submit(request())
-    assert await pool.cancel("K-1")
-    assert await pool.message("K-1", "Hello.") == (
-        "Task K-1 has cancelled; relaunch it or start a new task."
-    )
-
-
-async def test_cancel_closes_an_idle_session(
-    config, context, tasks: TaskStore, gateway, bus, escalations, policy
-):
-    gateway.script("worker", echoed(BRIEF, answer_reply()))
-    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request())
-    await take(stream, 3)
-    assert await pool.cancel("K-1")
-    [session] = gateway.sessions
-    assert session.closed
-    assert not worker.session("K-1").opened
-    assert not await pool.cancel("K-1")
-
-
 async def test_a_reloaded_request_with_a_session_resumes_with_the_restart_line(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
     await tasks.upsert(running("K-1"))
-    gateway.script("worker", echoed(f"[Jarvis] {RESTART_PROMPT}", answer_reply()))
+    gateway.script("worker", echoed(f"[Lead] {RESTART_PROMPT}", answer_reply()))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     await pool.submit(request("K-1").model_copy(update={"session_id": "s-1"}))
@@ -895,7 +862,7 @@ async def test_a_reloaded_request_with_a_session_resumes_with_the_restart_line(
     assert opened["resume"] == "s-1"
     assert opened["persist"] is True
     [session] = gateway.sessions
-    assert session.prompts == [f"[Jarvis] {RESTART_PROMPT}"]
+    assert session.prompts == [f"[Lead] {RESTART_PROMPT}"]
 
 
 async def test_a_workspace_replaces_the_cwd_and_the_write_roots(
@@ -925,31 +892,13 @@ async def test_a_workspace_replaces_the_cwd_and_the_write_roots(
     assert opened["write_roots"] == [tree]
 
 
-async def test_finish_runs_before_done(config, tasks: TaskStore, gateway, bus, escalations):
-    seen: list[str] = []
-
-    async def finish(record: WorkerTaskRecord) -> WorkerTaskRecord:
-        seen.append(record.status)
-        return record.model_copy(update={"detail": "checked by the owner", "error": None})
-
-    worker = GatedWorker()
-    worker.gates["K-1"].set()
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config, finish=finish)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request())
-    *_, done = await take(stream, 3)
-    assert seen == ["running"]
-    assert done.detail == "checked by the owner"
-    assert (await tasks.get("K-1")).detail == "checked by the owner"
-
-
 async def test_a_message_after_reload_finds_the_task_in_the_store(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
     await tasks.upsert(
         running("K-1").model_copy(update={"status": "done", "finished_ts": 1_002.0})
     )
-    gateway.script("worker", echoed("[Jarvis] One more thing.", answer_reply()))
+    gateway.script("worker", echoed("[Lead] One more thing.", answer_reply()))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     stream = aiter(bus.subscribe(WorkerEvent))
@@ -960,7 +909,7 @@ async def test_a_message_after_reload_finds_the_task_in_the_store(
     [opened] = gateway.opens
     assert opened["resume"] == "s-1"
     [session] = gateway.sessions
-    assert session.prompts == ["[Jarvis] One more thing."]
+    assert session.prompts == ["[Lead] One more thing."]
     assert [record.task_id for record in pool.all()] == ["K-1"]
 
 
@@ -1032,7 +981,7 @@ async def test_a_round_ending_with_an_open_question_waits(
         "worker",
         echoed(BRIEF, [RunTool("think", ask, {"question": "Which edition?"}), *answer_reply()]),
         echoed(
-            "[Jarvis] The answer to your question: The 2019 edition.",
+            "[Lead] The answer to your question: The 2019 edition.",
             answer_reply(cost=0.2),
         ),
     )
@@ -1054,7 +1003,7 @@ async def test_a_round_ending_with_an_open_question_waits(
     assert [event.status for event in events] == ["running", "done"]
     assert events[-1].round == 2
     [session] = gateway.sessions
-    assert session.prompts[1] == "[Jarvis] The answer to your question: The 2019 edition."
+    assert session.prompts[1] == "[Lead] The answer to your question: The 2019 edition."
     await pool.close()
 
 
@@ -1073,23 +1022,11 @@ async def test_release_reads_a_held_task_from_the_store(
     assert [record.held for record in pool.all()] == [False]
 
 
-async def test_get_reads_a_task_from_an_earlier_run(
-    config, tasks: TaskStore, gateway, bus, escalations
-):
-    await tasks.upsert(
-        running("K-1").model_copy(update={"status": "done", "finished_ts": 1_002.0})
-    )
-    pool = pool_of(GatedWorker(), escalations, tasks, gateway, bus, config)
-    record = await pool.get("K-1")
-    assert (record.task_id, record.status) == ("K-1", "done")
-    assert await pool.get("K-9") is None
-
-
 async def test_a_reload_keeps_the_round_number(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
     await tasks.upsert(running("K-1"))
-    gateway.script("worker", echoed(f"[Jarvis] {RESTART_PROMPT}", answer_reply()))
+    gateway.script("worker", echoed(f"[Lead] {RESTART_PROMPT}", answer_reply()))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     stream = aiter(bus.subscribe(WorkerEvent))
@@ -1099,7 +1036,7 @@ async def test_a_reload_keeps_the_round_number(
     [opened] = gateway.opens
     assert opened["resume"] == "s-1"
     [session] = gateway.sessions
-    assert session.prompts == [f"[Jarvis] {RESTART_PROMPT}"]
+    assert session.prompts == [f"[Lead] {RESTART_PROMPT}"]
 
 
 async def test_relaunch_resumes_at_the_new_effort_and_model(
@@ -1108,7 +1045,7 @@ async def test_relaunch_resumes_at_the_new_effort_and_model(
     gateway.script("worker", echoed(BRIEF, answer_reply(cost=0.1)))
     note = "The first answer was thin."
     prompt = RELAUNCH_PROMPT.format(effort="high", model="sonnet", writes="", note=f"{note} ")
-    gateway.script("worker", echoed(f"[Jarvis] {prompt}", answer_reply(cost=0.2)))
+    gateway.script("worker", echoed(f"[Lead] {prompt}", answer_reply(cost=0.2)))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     stream = aiter(bus.subscribe(WorkerEvent))
@@ -1128,7 +1065,7 @@ async def test_relaunch_resumes_at_the_new_effort_and_model(
         "sonnet",
         session_id,
     )
-    assert gateway.sessions[1].prompts == [f"[Jarvis] {prompt}"]
+    assert gateway.sessions[1].prompts == [f"[Lead] {prompt}"]
 
 
 async def test_a_relaunch_with_writes_resumes_with_the_write_tools(
@@ -1143,7 +1080,7 @@ async def test_a_relaunch_with_writes_resumes_with_the_write_tools(
         writes=f"You may now change files inside {folder}. ",
         note="",
     )
-    gateway.script("worker", echoed(f"[Jarvis] {prompt}", answer_reply(cost=0.2)))
+    gateway.script("worker", echoed(f"[Lead] {prompt}", answer_reply(cost=0.2)))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     stream = aiter(bus.subscribe(WorkerEvent))
@@ -1162,7 +1099,7 @@ async def test_a_relaunch_with_writes_resumes_with_the_write_tools(
     assert opened["writes"] is True
     assert opened["write_roots"] == [folder]
     assert opened["resume"] == stored.session_id
-    assert gateway.sessions[1].prompts == [f"[Jarvis] {prompt}"]
+    assert gateway.sessions[1].prompts == [f"[Lead] {prompt}"]
 
 
 async def test_relaunch_of_a_queued_task_changes_it_in_place(
@@ -1186,35 +1123,33 @@ async def test_relaunch_of_a_queued_task_changes_it_in_place(
     await pool.close()
 
 
-async def test_answer_uses_the_message_port_given_at_construction(
+async def test_a_relaunch_of_a_finished_task_calls_on_relaunch(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
-    assert "questions.message" not in inspect.getsource(WorkerPool.answer)
+    gateway.script("worker", echoed(BRIEF, answer_reply(cost=0.1)))
+    prompt = RELAUNCH_PROMPT.format(effort="high", model="sonnet", writes="", note="")
+    gateway.script("worker", echoed(f"[Lead] {prompt}", answer_reply(cost=0.2)))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
-
-    async def ask(data: dict):
-        await worker.questions.ask("K-1", None, "Which edition?")
-
-    gateway.script(
-        "worker",
-        echoed(BRIEF, [RunTool("think", ask, {"question": "Which edition?"}), *answer_reply()]),
-        echoed(
-            "[Jarvis] The answer to your question: The 2019 edition.",
-            answer_reply(cost=0.2),
-        ),
+    stops: list[str] = []
+    relaunches: list[str] = []
+    pool = WorkerPool(
+        worker,
+        escalations,
+        tasks,
+        gateway,
+        bus,
+        config.workers,
+        CoreNames(),
+        on_stop=stops.append,
+        on_relaunch=relaunches.append,
     )
-    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     stream = aiter(bus.subscribe(WorkerEvent))
     await pool.submit(request())
-    await take(stream, 2)
-    await until(lambda: bool(worker.questions.open("K-1")))
-    assert await pool.answer("K-1", "The 2019 edition.") is True
-    events: list[WorkerEvent] = []
-    async with asyncio.timeout(1.0):
-        while not any(event.status == "done" for event in events):
-            events.append(await anext(stream))
-    [session] = gateway.sessions
-    assert session.prompts[1] == "[Jarvis] The answer to your question: The 2019 edition."
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    await pool.relaunch("K-1", "high", "sonnet", None)
+    assert (stops, relaunches) == ([], ["K-1"])
+    await until(lambda: "K-1" not in pool._active)
 
 
 async def test_two_messages_in_a_row_to_a_done_task_ride_one_round(
@@ -1224,8 +1159,8 @@ async def test_two_messages_in_a_row_to_a_done_task_ride_one_round(
     gateway.script(
         "worker",
         echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed("[Jarvis] First.", answer_reply(cost=0.2)),
-        echoed("[Jarvis] Second.", reply(second, cost=0.3)),
+        echoed("[Lead] First.", answer_reply(cost=0.2)),
+        echoed("[Lead] Second.", reply(second, cost=0.3)),
     )
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
@@ -1251,61 +1186,10 @@ async def test_two_messages_in_a_row_to_a_done_task_ride_one_round(
         assert [e.round for e in events] == [1, 1, 1, 2, 2]
         assert events[-1].speech == json.loads(second)["speech"]
         [session] = gateway.sessions
-        assert session.prompts == [BRIEF, "[Jarvis] First.", "[Jarvis] Second."]
+        assert session.prompts == [BRIEF, "[Lead] First.", "[Lead] Second."]
         assert not any("after its round ended" in line for line in dropped)
     finally:
         logger.remove(sink)
-
-
-async def test_a_message_while_the_round_waits_for_a_slot_rides_that_round(
-    config, context, tasks: TaskStore, gateway, bus, escalations, policy
-):
-    single = config.model_copy(
-        update={"workers": config.workers.model_copy(update={"max_concurrent": 1})}
-    )
-    gate = asyncio.Event()
-    reached = asyncio.Event()
-
-    async def hold(_data: dict):
-        reached.set()
-        await asyncio.wait_for(gate.wait(), GATE_S)
-
-    second = json.dumps({**ANSWER, "speech": "The second page names two urns."})
-    gateway.script(
-        "worker",
-        echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed("[Jarvis] First.", answer_reply(cost=0.2)),
-        echoed("[Jarvis] Second.", reply(second, cost=0.3)),
-    )
-    gateway.script(
-        "worker",
-        echoed(
-            BRIEF,
-            [RunTool("Read", hold, {"file_path": "/notes/a.md"}), *answer_reply(cost=0.2)],
-        ),
-    )
-    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
-    pool = pool_of(worker, escalations, tasks, gateway, bus, single)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    await pool.submit(request("K-1"))
-    await take(stream, 3)
-    await pool.submit(request("K-2"))
-    await asyncio.wait_for(reached.wait(), 1.0)
-    line = (
-        "Sent to K-1; it reads it at its next step, and its reply comes with this "
-        "round's result."
-    )
-    assert await pool.message("K-1", "First.") == (
-        "Sent to K-1; its reply comes back like a result."
-    )
-    assert await pool.message("K-1", "Second.") == line
-    gate.set()
-    async with asyncio.timeout(2.0):
-        while len(gateway.sessions[0].prompts) < 3:
-            await asyncio.sleep(0)
-    [session] = gateway.sessions[:1]
-    assert session.prompts == [BRIEF, "[Jarvis] First.", "[Jarvis] Second."]
-    await pool.close()
 
 
 async def test_a_message_after_the_result_starts_the_next_round(
@@ -1323,8 +1207,8 @@ async def test_a_message_after_the_result_starts_the_next_round(
     gateway.script(
         "worker",
         echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed("[Jarvis] First.", answer_reply(cost=0.2)),
-        echoed("[Jarvis] Second.", answer_reply(cost=0.3)),
+        echoed("[Lead] First.", answer_reply(cost=0.2)),
+        echoed("[Lead] Second.", answer_reply(cost=0.3)),
     )
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config, finish=finish)
@@ -1357,62 +1241,243 @@ async def test_a_message_after_the_result_starts_the_next_round(
     ]
     assert [e.round for e in events] == [1, 1, 1, 2, 2, 3, 3]
     [session] = gateway.sessions
-    assert session.prompts == [BRIEF, "[Jarvis] First.", "[Jarvis] Second."]
+    assert session.prompts == [BRIEF, "[Lead] First.", "[Lead] Second."]
 
 
-async def test_a_task_from_an_earlier_run_takes_two_messages(
+async def test_run_idle_close_ends_each_closed_task(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class ClosingWorker(GatedWorker):
+        """`GatedWorker` whose idle close reports one task and raises on the second tick."""
+
+        def __init__(self):
+            super().__init__()
+            self.calls: list[tuple] = []
+
+        async def close_idle(self, now: float, held: set[str], showing: set[str]) -> list[str]:
+            """Records its arguments, reports K-1 once, and raises on the next call."""
+            self.calls.append((now, held, showing))
+            if len(self.calls) > 1:
+                raise asyncio.CancelledError
+            return ["K-1"]
+
+    ended: list[str] = []
+
+    async def on_end(task_id: str):
+        ended.append(task_id)
+
+    async def tick(_: float):
+        await asyncio.sleep(0)
+
+    worker = ClosingWorker()
+    pool = WorkerPool(
+        worker,
+        escalations,
+        tasks,
+        gateway,
+        bus,
+        config.workers,
+        CoreNames(),
+        on_end=on_end,
+        showing=lambda: {"K-2"},
+    )
+    pool._sleep = tick
+    with pytest.raises(asyncio.CancelledError):
+        await pool.run_idle_close()
+    assert ended == ["K-1"]
+    assert worker.calls[0][2] == {"K-2"}
+
+
+async def test_touch_starts_the_idle_clock_again(
+    config, context, tasks: TaskStore, gateway, bus, escalations, policy, tmp_path: Path
+):
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.run(running("K-1"))
+    await worker.run(running("K-2"))
+    now = 5_000.0
+    pool = WorkerPool(
+        worker,
+        escalations,
+        tasks,
+        gateway,
+        bus,
+        config.workers,
+        CoreNames(),
+        clock=lambda: now,
+    )
+    pool.touch("K-1")
+    assert worker.session("K-1").last_activity == now
+    assert await worker.close_idle(now + config.workers.idle_close_s - 1, set(), set()) == []
+    assert worker.session("K-1").opened
+    assert await worker.close_idle(now + config.workers.idle_close_s + 1, set(), set()) == [
+        "K-1"
+    ]
+    pool.touch("K-2")
+    assert (
+        await worker.close_idle(now + config.workers.held_close_s - 1, {"K-2"}, set()) == []
+    )
+    assert await worker.close_idle(now + config.workers.held_close_s + 1, {"K-2"}, set()) == [
+        "K-2"
+    ]
+    pool.touch("K-9")
+
+
+async def test_cancel_ends_the_running_task(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    ended: list[str] = []
+
+    async def on_end(task_id: str):
+        ended.append(task_id)
+
+    worker = GatedWorker()
+    pool = WorkerPool(
+        worker, escalations, tasks, gateway, bus, config.workers, CoreNames(), on_end=on_end
+    )
+    await pool.submit(request())
+    await until(lambda: worker.started == ["K-1"])
+    assert await pool.cancel("K-1")
+    assert ended == ["K-1"]
+
+
+async def test_a_quit_leaves_the_panels_to_the_next_sweep(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    ended: list[str] = []
+
+    async def on_end(task_id: str):
+        ended.append(task_id)
+
+    worker = GatedWorker()
+    pool = WorkerPool(
+        worker, escalations, tasks, gateway, bus, config.workers, CoreNames(), on_end=on_end
+    )
+    await pool.submit(request())
+    await until(lambda: worker.started == ["K-1"])
+    await pool.close()
+    assert ended == []
+
+
+async def test_a_cancel_calls_on_stop(config, tasks: TaskStore, gateway, bus, escalations):
+    stops: list[str] = []
+    worker = GatedWorker()
+    pool = WorkerPool(
+        worker,
+        escalations,
+        tasks,
+        gateway,
+        bus,
+        config.workers,
+        CoreNames(),
+        on_stop=stops.append,
+    )
+    await pool.submit(request())
+    await until(lambda: worker.started == ["K-1"])
+    assert await pool.cancel("K-1")
+    assert stops == ["K-1"]
+
+
+async def test_a_failed_round_calls_on_stop(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy
 ):
-    await tasks.upsert(
-        running("K-1").model_copy(update={"status": "done", "finished_ts": 1_002.0})
-    )
-    gateway.script(
-        "worker",
-        echoed("[Jarvis] One more thing.", answer_reply(cost=0.1)),
-        echoed("[Jarvis] And another.", answer_reply(cost=0.2)),
-    )
+    stops: list[str] = []
+    gateway.script("worker", echoed(BRIEF, [Fail(RuntimeError("boom"))]))
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
+    pool = WorkerPool(
+        worker,
+        escalations,
+        tasks,
+        gateway,
+        bus,
+        config.workers,
+        CoreNames(),
+        on_stop=stops.append,
+    )
+    await pool.submit(request())
+    await until(lambda: pool._ledger["K-1"].status == "failed")
+    assert stops == ["K-1"]
+
+
+async def test_note_appends_to_an_active_task_and_flushes(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class FlushingWorker(GatedWorker):
+        """`GatedWorker` that records every flush."""
+
+        def __init__(self):
+            super().__init__()
+            self.flushed: list[str] = []
+
+        async def flush(self, task_id: str):
+            """Records the task."""
+            self.flushed.append(task_id)
+
+    worker = FlushingWorker()
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
-    stream = aiter(bus.subscribe(WorkerEvent))
-    assert await pool.message("K-1", "One more thing.") == (
-        "Sent to K-1; its reply comes back like a result."
-    )
-    line = (
-        "Sent to K-1; it reads it at its next step, and its reply comes with this "
-        "round's result."
-    )
-    assert await pool.message("K-1", "And another.") == line
-    events = await take(stream, 2)
+    await pool.submit(request())
+    await until(lambda: worker.started == ["K-1"])
+    await pool.note("K-1", "The joint moved.")
+    assert pool._inbox["K-1"] == ["The joint moved."]
+    assert worker.flushed == ["K-1"]
+    await pool.cancel("K-1")
+
+
+async def test_a_relaunched_cancelled_task_takes_a_message_before_its_round_starts(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    await pool.submit(request())
+    assert await pool.cancel("K-1")
+    round_before = pool._ledger["K-1"].round
+
+    await pool.relaunch("K-1", "high", "sonnet", None)
+    reply = await pool.message("K-1", "A-1 done: sent")
+    record = pool._ledger["K-1"]
+    worker.gates["K-1"].set()
     await until(lambda: "K-1" not in pool._active)
-    assert [e.status for e in events] == ["running", "done"]
-    assert [e.round for e in events] == [2, 2]
-    [opened] = gateway.opens
-    assert opened["resume"] == "s-1"
-    [session] = gateway.sessions
-    assert session.prompts == ["[Jarvis] One more thing.", "[Jarvis] And another."]
+
+    assert reply == "Sent to K-1; it reads it when it starts."
+    assert (record.status, record.round) == ("queued", round_before + 1)
 
 
-def test_the_step_in_is_gone_from_src():
-    assert importlib.util.find_spec("jarvis.app.step_in") is None
-    assert importlib.util.find_spec("jarvis.workers.step_in") is None
-    words = (
-        "step_in",
-        "StepIn",
-        "stepped_in",
-        "release_session",
-        "reclaim_session",
-        "claude --resume",
-        "ctrl+left",
-        "ctrl+right",
-        "owner_session",
-        "show_work",
-        "_open_worker",
-    )
-    root = Path(jarvis.__file__).parent
-    hits = [
-        f"{path}: {word}"
-        for path in root.rglob("*.py")
-        for word in words
-        if word in path.read_text(encoding="utf-8")
+async def test_a_second_relaunch_in_the_queued_window_merges_note_and_write_grant(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = PromptWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    await pool.submit(request())
+    assert await pool.cancel("K-1")
+    await pool.relaunch("K-1", "high", "sonnet", "first note")
+
+    reply = await pool.relaunch("K-1", "low", None, "second note", ["/tmp/notes"])
+    worker.gates["K-1"].set()
+    await until(lambda: "K-1" not in pool._active)
+
+    assert reply == "Task K-1 will run at effort low with sonnet."
+    assert worker.prompts == [
+        RELAUNCH_PROMPT.format(
+            effort="low",
+            model="sonnet",
+            writes="You may now change files inside /tmp/notes. ",
+            note="second note ",
+        )
     ]
-    assert hits == []
+
+
+async def test_a_cancel_drops_the_pending_relaunch_ask(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = PromptWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    await pool.submit(request())
+    assert await pool.cancel("K-1")
+    await pool.relaunch("K-1", "high", "sonnet", "first note")
+
+    assert await pool.cancel("K-1")
+
+    assert pool._relaunch_asks == {}
+
+

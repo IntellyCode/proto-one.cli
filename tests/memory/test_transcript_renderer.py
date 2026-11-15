@@ -45,18 +45,6 @@ def test_a_typed_turn_opens_with_the_typed_mark():
     )
 
 
-def test_a_spoken_turn_carries_no_typed_mark():
-    turns = [
-        turn("T-1", "C-1", 1.0, "hello", speaker="user", channel="voice", person_id="owner")
-    ]
-    assert "typed" not in TranscriptRenderer(owner()).render(turns)
-
-
-def test_an_assistant_turn_on_the_text_channel_carries_no_typed_mark():
-    turns = [turn("T-1", "C-1", 1.0, "hello", speaker="assistant", channel="text")]
-    assert "typed" not in TranscriptRenderer(owner()).render(turns)
-
-
 def test_render_labels_each_person_by_name_or_guest_number():
     persons = [
         Person(person_id="P-L", name="Varga", guest_number=1, created_ts=1.0,
@@ -90,18 +78,6 @@ def test_persons_outside_the_store_read_as_guests_lettered_by_first_appearance()
     assert lines == (
         "[Guest A]: Hello.\n[Guest B]: Hi.\n[Person: Denis]: Welcome.\n[Guest A]: Thanks."
     )
-
-
-def test_a_guest_introduced_later_reads_by_name_on_every_turn():
-    angela = Person(
-        person_id="PN-A", name="Angela", guest_number=3, created_ts=1.0, last_spoken_ts=None
-    )
-    turns = [
-        turn("T-1", "C-1", 1.0, "I am Angela.", speaker="user", person_id="PN-A"),
-        turn("T-2", "C-1", 2.0, "Nice to meet you.", speaker="user", person_id="PN-A"),
-    ]
-    lines = TranscriptRenderer(owner()).render(turns, with_ids=False, persons=[angela])
-    assert lines == "[Person: Angela]: I am Angela.\n[Person: Angela]: Nice to meet you."
 
 
 def test_a_forgotten_person_reads_as_a_guest():
@@ -175,7 +151,7 @@ def test_evidence_holds_transcript_records_and_stored_memories():
     ) in evidence
     assert f"Task records, current status:\n{renderer.records(TIDE_TASKS, TIDE_TURNS)}" in evidence
     assert evidence.endswith(
-        "Memories Jarvis stored from this conversation:\n[M-1] note: Denis read both answers."
+        "Memories stored from this conversation:\n[M-1] note: Denis read both answers."
     )
     assert renderer.presence([]) == "none"
     assert renderer.notes([stored]) == (

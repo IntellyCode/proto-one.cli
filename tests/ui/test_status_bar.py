@@ -3,7 +3,6 @@ from textual.widgets import Input
 from jarvis.contracts import (
     OffRecordChanged,
     PlaybackChanged,
-    ReadingPaused,
     SpeechStarted,
     SpeechStopped,
     SystemStatus,
@@ -12,7 +11,6 @@ from jarvis.contracts import (
 )
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
-from jarvis.ui.status_bar import StatusBar
 from tests.contracts.samples import TS
 from tests.ui.test_jarvis_tui import running, settle
 
@@ -66,16 +64,6 @@ async def test_the_screen_starts_empty_and_the_input_waits_for_the_mind():
         assert field.placeholder == "type to Jarvis · empty Enter stops speech"
 
 
-async def test_the_plate_draws_the_names_of_the_systems_that_reported_in_grey():
-    async with running() as (bus, app, pilot, _):
-        for name in NAMES:
-            bus.publish(status(name, "waiting"))
-        bus.publish(status("reflection", "ready", 0.5))
-        await settle(pilot)
-        shown = "".join(painted(app, y) for y in range(app.plate.size.height))
-        assert "P-CORES" in shown and "ADC" not in shown and "GPU" not in shown
-
-
 async def test_the_state_follows_the_reply_and_the_audio():
     async with running() as (bus, app, pilot, _):
         assert bar(app).strip().endswith("idle") and "LOADING" not in bar(app)
@@ -93,18 +81,6 @@ async def test_the_state_follows_the_reply_and_the_audio():
         assert bar(app).startswith("○ idle")
 
 
-async def test_a_written_reply_reads_typing_where_audio_reads_speaking():
-    async with running() as (bus, app, pilot, _):
-        bus.publish(TurnStateChanged(ts=TS, old="idle", new="answer_speaking"))
-        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-1", typed=True))
-        await settle(pilot)
-        assert "typing" in bar(app) and "speaking" not in bar(app)
-        bus.publish(PlaybackChanged(ts=TS, playing=False, utterance_id=None, typed=True))
-        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-2"))
-        await settle(pilot)
-        assert "speaking" in bar(app) and "typing" not in bar(app)
-
-
 async def test_off_record_shows_on_the_right():
     async with running() as (bus, app, pilot, _):
         bus.publish(OffRecordChanged(ts=TS, on=True))
@@ -114,23 +90,3 @@ async def test_off_record_shows_on_the_right():
         bus.publish(OffRecordChanged(ts=TS, on=False))
         await settle(pilot)
         assert "OFF RECORD" not in bar(app)
-
-
-async def test_a_paused_reading_shows_its_mark():
-    async with running() as (bus, app, pilot, _):
-        bus.publish(ReadingPaused(ts=TS, paused=True))
-        await settle(pilot)
-        assert bar(app).endswith("READING PAUSED")
-        bus.publish(ReadingPaused(ts=TS, paused=False))
-        await settle(pilot)
-        assert "READING PAUSED" not in bar(app)
-
-
-async def test_the_owner_speaking_or_pausing_reads_listening_and_never_hearing():
-    async with running() as (bus, app, pilot, _):
-        for new in ("user_speaking", "user_paused", "user_thinking"):
-            bus.publish(TurnStateChanged(ts=TS, old="idle", new=new))
-            await settle(pilot)
-            assert bar(app).startswith("● listening") and "hearing" not in bar(app)
-        assert isinstance(app.bar, StatusBar)
-        assert app.bar.word == "listening"

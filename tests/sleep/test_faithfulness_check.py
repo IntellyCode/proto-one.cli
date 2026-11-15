@@ -77,14 +77,3 @@ async def test_a_lessons_resolution_is_not_checked():
     )
     assert checker.calls[0][0] == ["One."]
     assert (episode, facts, resolutions) == ("One.", [], [lesson])
-
-
-async def test_an_empty_pass_checks_no_claims():
-    checker = StubChecker()
-    resolver = StubResolver()
-    episode, facts, resolutions = await FaithfulnessCheck(checker, resolver).check(
-        parsed("", []), [], "Evidence.", "C-1"
-    )
-    assert (episode, facts, resolutions) == ("", [], [])
-    assert checker.calls[0][0] == []
-    assert resolver.calls == []

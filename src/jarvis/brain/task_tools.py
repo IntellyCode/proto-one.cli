@@ -1,6 +1,6 @@
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 
@@ -12,10 +12,14 @@ from jarvis.brain.task_schema import (
     MESSAGE_TASK_SCHEMA,
     RELAUNCH_TASK_SCHEMA,
     START_TASK_SCHEMA,
+    START_TYPED_TASK_SCHEMA,
     TASK_ID_SCHEMA,
 )
-from jarvis.contracts import TaskPort, TaskRequest
+from jarvis.contracts import TaskMessageSender, TaskPort, TaskRequest
 from jarvis.ids import new_id
+
+if TYPE_CHECKING:
+    from jarvis.worker_types import WorkerTypes
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
@@ -26,12 +30,17 @@ class TaskTools:
     `start_task`, `task_result`, `message_task`, `cancel_task` and `relaunch_task` serve both
     selves; System 1 also answers a task's question with `answer_task`.
 
-    `origin` returns where a request comes from. A `cwd` and `writes` pass `TaskAdmission`;
-    a request with `writes`, and a message or relaunch to a task that writes, needs the
-    requester's turn to be the owner's (`OwnerTurn`). `started_by` names the self that
-    serves these tools and selects the lines it reads. A relaunch with `writes` widens a
-    task's write folders when the task was started by System 1 from the owner's own turn and
-    the folders pass `TaskAdmission`.
+    `origin` returns where a request comes from. A `cwd` and `writes` pass `TaskAdmission`; a
+    request with `writes`, and a message or relaunch to a task that writes, needs the requester's
+    turn to be the owner's (`OwnerTurn`). `started_by` names the self that serves these tools and
+    selects the lines it reads. A relaunch with `writes` widens a task's write folders when the
+    task was started by System 1 from the owner's own turn and the folders pass `TaskAdmission`.
+    With `screen` set on the tools, `start_task` offers a `screen` argument that marks a task
+    that works at the owner's screen; it takes effect for System 1's tasks started from the
+    owner's own turn. A task with `screen` takes `message_task`, `relaunch_task` and
+    `answer_task` from System 1 on the owner's own turn; System 2 and a guest's turn receive a
+    refusal line. With `types`, System 1's `start_task` takes a `worker_type`, which
+    `WorkerTypes.admit` resolves to an active type.
     """
 
     def __init__(
@@ -43,14 +52,19 @@ class TaskTools:
         started_by: Literal["quick", "reflection"],
         owner_label: str,
         clock: Callable[[], float] = time.time,
+        types: "WorkerTypes | None" = None,
+        screen: bool = False,
     ):
         self._tasks = tasks
         self._admission = admission
         self._owner = owner
         self._origin = origin
         self._started_by = started_by
+        self._sender: TaskMessageSender | None = "quick" if started_by == "quick" else None
         self._owner_label = owner_label
         self._clock = clock
+        self._types = types
+        self._screen = screen
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns the task tools, in the order they are served."""
@@ -62,8 +76,20 @@ class TaskTools:
             else "Starts a background task of your own; its result starts your next pass. `said` "
             "holds the words of the person the task serves."
         )
+        start_schema = (
+            START_TYPED_TASK_SCHEMA if self._types is not None else START_TASK_SCHEMA
+        )
+        if not self._screen:
+            start_schema = {
+                **start_schema,
+                "properties": {
+                    name: value
+                    for name, value in start_schema["properties"].items()
+                    if name != "screen"
+                },
+            }
         tools = [
-            tool("start_task", start, START_TASK_SCHEMA)(self._start_task),
+            tool("start_task", start, start_schema)(self._start_task),
             tool(
                 "task_result",
                 "Returns the status and full result of a task, from this run or an earlier one. "
@@ -80,7 +106,7 @@ class TaskTools:
             )(self._message_task),
             tool(
                 "cancel_task",
-                "Cancels a queued or running task.",
+                "Cancels a queued or running task, or drops a held result the person let go.",
                 TASK_ID_SCHEMA,
             )(self._cancel_task),
             tool(
@@ -107,13 +133,17 @@ class TaskTools:
     async def _start_task(self, args: dict[str, Any]) -> dict[str, Any]:
         origin = await self._origin()
         try:
+            owner_turn = await self._owner.holds(origin.requester_turn_id)
             cwd, writes, line = self._admission.admit(
                 args.get("cwd"),
                 args.get("writes") or [],
-                await self._owner.holds(origin.requester_turn_id),
+                owner_turn,
             )
         except ValueError as refusal:
             return _text(str(refusal))
+        worker_type, type_line = None, None
+        if self._types is not None and args.get("worker_type"):
+            worker_type, type_line = self._types.admit(args["worker_type"])
         request = TaskRequest(
             task_id=new_id("K"),
             conversation_id=origin.conversation_id,
@@ -128,6 +158,12 @@ class TaskTools:
             writes=writes,
             deliver=args.get("deliver", "now"),
             model=args["model"],
+            owner_started=self._started_by == "quick" and owner_turn,
+            screen=self._screen
+            and bool(args.get("screen"))
+            and self._started_by == "quick"
+            and owner_turn,
+            worker_type=worker_type,
         )
         record = await self._tasks.submit(request)
         if record.status == "failed":
@@ -144,7 +180,7 @@ class TaskTools:
                 f"Task {record.task_id} is {record.status}; "
                 "its full result starts your next pass."
             )
-        return _text(started if line is None else f"{started} {line}")
+        return _text(" ".join(part for part in (started, line, type_line) if part))
 
     async def _task_result(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
@@ -168,9 +204,11 @@ class TaskTools:
         record = await self._tasks.get(task_id)
         if record is None:
             return _text(f"Task {task_id} is unknown.")
-        if record.writes and not await self._owner_holds():
-            return _text(self._writing_refusal(task_id))
-        return _text(await self._tasks.message(task_id, args["text"]))
+        if record.screen and self._started_by != "quick":
+            return _text(self._screen_refusal(task_id))
+        if (record.screen or record.writes) and not await self._owner_holds():
+            return _text(self._owner_refusal(task_id))
+        return _text(await self._tasks.message(task_id, args["text"], sender=self._sender))
 
     async def _cancel_task(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
@@ -183,13 +221,19 @@ class TaskTools:
         record = await self._tasks.get(task_id)
         if record is None:
             return _text(f"Task {task_id} is unknown.")
-        if record.writes and not await self._owner_holds():
-            return _text(self._writing_refusal(task_id))
+        if record.screen and self._started_by != "quick":
+            return _text(self._screen_refusal(task_id))
+        if (record.screen or record.writes) and not await self._owner_holds():
+            return _text(self._owner_refusal(task_id))
         requested = args.get("writes") or []
         if not requested:
             return _text(
                 await self._tasks.relaunch(
-                    task_id, args.get("effort"), args.get("model"), args.get("note")
+                    task_id,
+                    args.get("effort"),
+                    args.get("model"),
+                    args.get("note"),
+                    sender=self._sender,
                 )
             )
         if record.started_by != "quick" or not await self._owner.holds(record.origin_turn_id):
@@ -207,7 +251,12 @@ class TaskTools:
             return _text(line)
         return _text(
             await self._tasks.relaunch(
-                task_id, args.get("effort"), args.get("model"), args.get("note"), writes
+                task_id,
+                args.get("effort"),
+                args.get("model"),
+                args.get("note"),
+                writes,
+                sender=self._sender,
             )
         )
 
@@ -216,9 +265,9 @@ class TaskTools:
         record = await self._tasks.get(task_id)
         if record is None:
             return _text(f"Task {task_id} is unknown.")
-        if record.writes and not await self._owner_holds():
-            return _text(self._writing_refusal(task_id))
-        if await self._tasks.answer(task_id, args["answer"]):
+        if (record.screen or record.writes) and not await self._owner_holds():
+            return _text(self._owner_refusal(task_id))
+        if await self._tasks.answer(task_id, args["answer"], sender=self._sender):
             return _text(f"Answered; {task_id} continues.")
         return _text(f"{task_id} is asking nothing at the moment.")
 
@@ -226,10 +275,14 @@ class TaskTools:
         origin = await self._origin()
         return await self._owner.holds(origin.requester_turn_id)
 
-    def _writing_refusal(self, task_id: str) -> str:
+    def _owner_refusal(self, task_id: str) -> str:
+        return f"Task {task_id} acts on {self._owner_label}'s own words; ask him."
+
+    def _screen_refusal(self, task_id: str) -> str:
         return (
-            f"Task {task_id} writes files, so changes to it come from {self._owner_label}'s own "
-            "words; ask him."
+            f"Task {task_id} works at {self._owner_label}'s screen and takes its follow-ups from "
+            f"the quick self, who relays {self._owner_label}'s words; pass your idea to the quick "
+            "self as a thought."
         )
 
 

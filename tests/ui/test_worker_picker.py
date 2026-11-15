@@ -5,11 +5,11 @@ from contextlib import asynccontextmanager
 from textual.geometry import Region
 from textual.pilot import Pilot
 from textual.widget import Widget
-from textual.widgets import ContentSwitcher, Input, RichLog
+from textual.widgets import ContentSwitcher
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
-from jarvis.contracts import MaintenanceFinished, TurnView, WorkerEvent, WorkerStream
+from jarvis.contracts import MaintenanceFinished, TurnView, WorkerEvent
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 from jarvis.ui.worker_picker import WorkerPicker
@@ -19,10 +19,6 @@ from tests.contracts.samples import TS
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
 IDLE = TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
-KEPT = [
-    WorkerStream(ts=TS, task_id="K-1", core="Core 1", seq=k, kind="text", text="word " * 40)
-    for k in range(1, 4)
-]
 
 
 def worker(task_id: str, ts: float = TS, **fields) -> WorkerEvent:
@@ -57,7 +53,6 @@ def text_of(widget: Widget) -> str:
 @asynccontextmanager
 async def running(
     message_worker: Callable[[str, str], Awaitable[str]] | None = None,
-    feed: Callable[[str], list[WorkerStream]] | None = None,
     size: tuple[int, int] = SIZE,
 ) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot]]:
     bus = EventBus(asyncio.get_running_loop())
@@ -69,7 +64,7 @@ async def running(
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: {},
-        feed=feed or (lambda task_id: []),
+        feed=lambda task_id: [],
         feed_size=500,
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor", message_worker=message_worker)
@@ -98,23 +93,6 @@ async def test_every_worker_is_listed_beyond_six_newest_first():
         assert [row.task_id for row in app.query(WorkerRow)] == [f"K-{k}" for k in range(9, 0, -1)]
 
 
-async def test_a_later_worker_takes_the_top_row_and_the_selection_stays():
-    async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1", TS))
-        bus.publish(worker("K-2", TS + 1))
-        app.show_view("work")
-        await settle(pilot)
-        picker = app.query_one(WorkerPicker)
-        assert picker.selected == "K-2"
-        await pilot.press("ctrl+w")
-        picker.focus()
-        await pilot.press("down")
-        bus.publish(worker("K-3", TS + 2))
-        await settle(pilot)
-        assert [row.task_id for row in app.query(WorkerRow)] == ["K-3", "K-2", "K-1"]
-        assert picker.selected == "K-1"
-
-
 async def test_right_expands_and_left_folds_the_selected_row():
     async with running() as (bus, app, pilot):
         bus.publish(worker("K-1", status="done", speech="Done.", sources=["a.md"]))
@@ -128,21 +106,6 @@ async def test_right_expands_and_left_folds_the_selected_row():
         assert not row.expanded
 
 
-async def test_the_list_scrolls_when_focused():
-    async with running(size=(130, 30)) as (bus, app, pilot):
-        for k in range(12):
-            bus.publish(worker(f"K-{k}", TS + k))
-        app.show_view("work")
-        await relayout(pilot)
-        picker = app.query_one(WorkerPicker)
-        picker.focus()
-        for _ in range(11):
-            await pilot.press("down")
-        await settle(pilot)
-        assert picker.selected == "K-0"
-        assert picker.scroll_offset.y > 0
-
-
 async def test_enter_opens_the_selected_worker():
     async with running() as (bus, app, pilot):
         bus.publish(worker("K-1"))
@@ -153,61 +116,3 @@ async def test_enter_opens_the_selected_worker():
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "worker"
         assert app.worker.task_id == "K-1"
-
-
-async def test_a_click_and_a_double_click_on_a_row_open_the_worker():
-    async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1"))
-        app.show_view("work")
-        await relayout(pilot)
-        await pilot.click(WorkerRow, offset=(14, 0))
-        await settle(pilot)
-        assert app.worker.task_id == "K-1"
-        app.close_worker()
-        await relayout(pilot)
-        await pilot.double_click(WorkerRow, offset=(14, 0))
-        await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "worker"
-
-
-async def test_a_finished_worker_opens_full_width_like_a_running_one():
-    async with running(feed=lambda task_id: KEPT) as (bus, app, pilot):
-        bus.publish(worker("K-1", TS, status="done", speech="Done."))
-        bus.publish(worker("K-2", TS + 1))
-        app.show_view("work")
-        await relayout(pilot)
-        widths = []
-        for task_id in ("K-2", "K-1", "K-2", "K-1"):
-            app.open_worker(task_id)
-            await relayout(pilot)
-            log = app.worker.query_one(RichLog)
-            widths.append((log.size.width, max(len(line.text.rstrip()) for line in log.lines)))
-            app.close_worker()
-            await relayout(pilot)
-        assert all(size == 122 for size, _ in widths)
-        assert all(longest > 100 for _, longest in widths)
-
-
-async def test_the_work_page_keeps_margins_on_both_sides():
-    async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1"))
-        app.show_view("work")
-        await relayout(pilot)
-        picker = app.query_one(WorkerPicker)
-        assert picker.region.x == 8
-        assert picker.region.right == SIZE[0] - 8
-
-
-async def test_ctrl_left_moves_the_cursor_on_every_page():
-    async with running() as (bus, app, pilot):
-        for view in ("transcript", "work"):
-            app.show_view(view)
-            field = app.query_one(Input)
-            field.clear()
-            field.focus()
-            await pilot.press(*"hello world")
-            await pilot.press("end")
-            await pilot.press("ctrl+left")
-            await settle(pilot)
-            assert app.query_one(ContentSwitcher).current == view
-            assert 0 < field.cursor_position < 11

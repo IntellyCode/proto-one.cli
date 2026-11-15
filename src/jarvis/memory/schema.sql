@@ -87,8 +87,16 @@ CREATE TABLE IF NOT EXISTS worker_tasks (
   session_id TEXT, round INTEGER NOT NULL DEFAULT 1,
   evidence TEXT NOT NULL DEFAULT '[]', evidence_note TEXT,
   evidence_misses TEXT NOT NULL DEFAULT '[]', places TEXT NOT NULL DEFAULT '[]',
-  held INTEGER NOT NULL DEFAULT 0, model TEXT
+  held INTEGER NOT NULL DEFAULT 0, model TEXT,
+  owner_started INTEGER NOT NULL DEFAULT 0,
+  screen INTEGER NOT NULL DEFAULT 0,
+  worker_type TEXT
 );
+
+CREATE TABLE IF NOT EXISTS task_messages (
+  task_id TEXT NOT NULL, ts REAL NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_messages_task ON task_messages (task_id, ts);
 
 CREATE TABLE IF NOT EXISTS places (
   path TEXT PRIMARY KEY, what TEXT NOT NULL, vector BLOB,

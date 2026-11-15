@@ -1,9 +1,6 @@
 import re
 from pathlib import Path
 
-from jarvis.brain.context_assembler import ContextAssembler
-from jarvis.config import JarvisConfig
-from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.fakes.owner import owner
 
@@ -16,64 +13,8 @@ BANNED = re.compile(
 )
 
 
-class _EmptyBlock:
-    def __init__(self) -> None:
-        self.text = ""
-        self.ids: list[str] = []
-
-
-class _EmptySession:
-    async def for_session(self) -> _EmptyBlock:
-        return _EmptyBlock()
-
-
-class _EmptyMemories:
-    async def get(self, ids: list[str]) -> list:
-        return []
-
-    async def core(self) -> list:
-        return []
-
-    async def by_kind(self, kinds: list[str]) -> list:
-        return []
-
-
-class _Personality:
-    """The parts of the personality that the responder session prompt reads."""
-
-    def __init__(self, core: Path) -> None:
-        self.core = CoreCharacter(core)
-        self.character = _EmptySession()
-        self.self_model = _EmptySession()
-
-
 def library(tmp_path: Path) -> PromptLibrary:
-    return PromptLibrary(PROMPTS, tmp_path / "run", owner())
-
-
-def responder_context(config: JarvisConfig, tmp_path: Path) -> ContextAssembler:
-    paths = config.paths.model_copy(
-        update={"data_dir": tmp_path / "data", "config_dir": PROMPTS.parent}
-    )
-    changed = config.model_copy(update={"paths": paths})
-    prompts = PromptLibrary(PROMPTS, tmp_path / "run", owner())
-    return ContextAssembler(
-        _Personality(changed.paths.config_dir / "personality" / "core.md"),
-        None,
-        None,
-        _EmptyMemories(),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        prompts,
-        None,
-        owner(),
-        changed,
-        present=dict,
-    )
+    return PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis")
 
 
 def test_no_prompt_file_rendered_prompt_or_core_sheet_uses_a_banned_term(tmp_path):
@@ -84,9 +25,13 @@ def test_no_prompt_file_rendered_prompt_or_core_sheet_uses_a_banned_term(tmp_pat
         assert BANNED.findall(prompts.text(path.stem)) == [], path.name
 
 
-async def test_the_rendered_responder_session_prompt_uses_no_banned_term(
-    base_config: JarvisConfig, tmp_path: Path
-):
-    context = responder_context(base_config, tmp_path)
-    rendered = (await context.session_prompt("responder-1", None, [])).path.read_text()
-    assert BANNED.findall(rendered) == []
+def test_no_prompt_file_or_the_core_sheet_holds_the_literal_assistant_name():
+    assert "Jarvis" not in CORE.read_text()
+    for path in sorted(PROMPTS.glob("*.md")):
+        assert "Jarvis" not in path.read_text(), path.name
+
+
+def test_a_rendered_prompt_holds_the_configured_name(tmp_path):
+    rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Ada").text("worker")
+    assert "You are Ada" in rendered
+    assert "{name}" not in rendered

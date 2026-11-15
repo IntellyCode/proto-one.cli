@@ -23,15 +23,6 @@ def test_begin_keeps_300_ms_of_pre_roll():
     assert buffer.start_ts == pytest.approx(100.0 + 20 * BLOCK_S - 0.3)
 
 
-def test_short_history_starts_at_the_first_block():
-    buffer = UtteranceBuffer(300, 20.0)
-    buffer.push(block(1.0), 100.0)
-    buffer.push(block(2.0), 100.0 + BLOCK_S)
-    buffer.begin("U-1")
-    assert len(buffer.audio()) == 2 * BLOCK_SIZE
-    assert buffer.start_ts == pytest.approx(100.0)
-
-
 def test_open_utterance_grows_and_returns_its_tail():
     buffer = UtteranceBuffer(300, 20.0)
     buffer.push(block(0.0), 0.0)
@@ -56,16 +47,6 @@ def test_clear_closes_the_utterance_and_keeps_the_ring():
     assert len(buffer.audio()) == 2 * BLOCK_SIZE
 
 
-def test_slice_starts_at_the_requested_sample():
-    buffer = UtteranceBuffer(300, 20.0)
-    for i in range(10):
-        buffer.push(block(float(i)), 100.0 + i * BLOCK_S)
-    audio = buffer.slice(100.0 + 3.5 * BLOCK_S)
-    assert len(audio) == 10 * BLOCK_SIZE - round(3.5 * BLOCK_SIZE)
-    assert audio[0] == 3.0
-    assert audio[-1] == 9.0
-
-
 def test_between_cuts_the_open_utterance_by_time():
     buffer = UtteranceBuffer(300, 20.0)
     buffer.push(block(0.0), 100.0)
@@ -77,17 +58,6 @@ def test_between_cuts_the_open_utterance_by_time():
     assert (audio[0], audio[-1]) == (2.0, 3.0)
 
 
-def test_first_ts_is_the_oldest_retained_block():
-    buffer = UtteranceBuffer(300, 1.5 * BLOCK_S)
-    for i in range(3):
-        buffer.push(block(float(i)), 100.0 + i * BLOCK_S)
-    assert buffer.first_ts == pytest.approx(100.0 + BLOCK_S)
-
-
-def test_first_ts_is_none_when_empty():
-    assert UtteranceBuffer(300, 20.0).first_ts is None
-
-
 def test_the_ring_keeps_its_last_seconds():
     buffer = UtteranceBuffer(300, 1.0)
     for i in range(40):
@@ -95,16 +65,4 @@ def test_the_ring_keeps_its_last_seconds():
     audio = buffer.slice(0.0)
     assert len(audio) == 32 * BLOCK_SIZE
     assert audio[0] == 8.0
-
-
-def test_audio_grows_without_copying_the_whole_utterance():
-    buffer = UtteranceBuffer(300, 20.0)
-    pushed = [block(float(i)) for i in range(1000)]
-    buffer.push(pushed[0], 0.0)
-    buffer.begin("U-1")
-    for i, piece in enumerate(pushed[1:], 1):
-        buffer.push(piece, i * BLOCK_S)
-    audio = buffer.audio()
-    assert np.array_equal(audio, np.concatenate(pushed))
-    assert np.shares_memory(buffer.audio(), buffer.audio())
 

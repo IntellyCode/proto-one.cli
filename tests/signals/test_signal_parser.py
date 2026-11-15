@@ -1,18 +1,16 @@
 from typing import get_args
 
-import pytest
-
 from jarvis.contracts import SignalLine, SignalTag
 from jarvis.signals.signal_parser import SignalParser
 from jarvis.signals.signal_renderer import SignalRenderer
 
-LABELS = {"Person": "Denis", "Guest": "2"}
+LABELS = {"Person": "Denis", "Guest": "2", "Approval": "A-7"}
 
 
-@pytest.mark.parametrize("tag", get_args(SignalTag))
-def test_every_tag_round_trips_through_renderer_and_parser(tag):
-    line = SignalLine(tag=tag, label=LABELS.get(tag), text=f"A line under {tag}.")
-    assert SignalParser().parse(SignalRenderer().render([line])) == [line]
+def test_every_tag_round_trips_through_renderer_and_parser():
+    for tag in get_args(SignalTag):
+        line = SignalLine(tag=tag, label=LABELS.get(tag), text=f"A line under {tag}.")
+        assert SignalParser().parse(SignalRenderer().render([line])) == [line], tag
 
 
 def test_a_mixed_history_with_multi_line_text_round_trips():

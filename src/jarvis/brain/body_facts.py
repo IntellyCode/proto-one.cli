@@ -7,7 +7,8 @@ class BodyFacts:
     """What Jarvis thinks, speaks, hears and remembers with, and where it lives, from config.
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
-    text-to-speech engines, the voice, the embedding model, whether the camera is on, and the
+    text-to-speech engines, the voice, the embedding model, whether the camera is on, the Mac
+    areas switched on (`calendar`, `mail`, `music`, `spotify`, `screen` and `chrome`), and the
     folder's path.
     """
 
@@ -31,6 +32,28 @@ class BodyFacts:
             f"I read files myself, and writing and editing are work my background tasks do. "
             f"The camera is {camera}.",
         ]
+        areas = []
+        if config.automation.calendar:
+            areas.append("your calendar and reminders")
+        if config.automation.mail:
+            areas.append("your mail")
+        if config.automation.music:
+            areas.append("Apple Music")
+        if config.automation.spotify:
+            areas.append("Spotify")
+        if config.automation.screen:
+            areas.append(
+                "your screen when you point me to it, the field you type in, and your clipboard"
+            )
+        if areas:
+            reach = areas[0]
+            if len(areas) > 1:
+                reach = ", ".join(areas[:-1]) + f", and {areas[-1]}"
+            lines.append(f"I reach {reach} through my own tools and my background tasks.")
+        if config.automation.chrome:
+            lines.append("My background tasks browse in your own Chrome.")
+        if areas or config.automation.chrome:
+            lines.append("A send or a delete waits for your yes to my read-back.")
         return "## My body\n" + " ".join(lines)
 
     def home(self) -> str:

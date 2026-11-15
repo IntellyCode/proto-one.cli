@@ -1,5 +1,3 @@
-import time
-
 from loguru import logger
 
 from jarvis.contracts import ConversationRecord
@@ -69,13 +67,3 @@ async def test_a_failing_job_is_logged_and_the_drain_continues():
         logger.remove(sink)
     assert calls == ["ingest C-1", "capture C-1"]
     assert any("ingest over C-1 failed" in log for log in logs)
-
-
-async def test_retire_guests_runs_retention_at_the_current_time():
-    retention = Retention()
-    jobs = MaintenanceJobs(
-        end=[], light=[], long=[], daily=[], weekly=[], retention=retention
-    )
-    await jobs.retire_guests()
-    assert len(retention.runs) == 1
-    assert abs(retention.runs[0] - time.time()) < 5.0

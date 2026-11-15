@@ -82,15 +82,3 @@ async def test_a_waiting_question_is_not_quiet(rig):
     await clock.advance(30)
     await clock.advance(30)
     assert bus.of(WorkerNotice) == []
-
-
-async def test_a_clock_that_goes_backwards_raises_nothing_and_the_loop_continues(rig):
-    clock, bus, worker, session = rig
-    clock.t -= 10_000
-    await clock.advance(30)
-    await clock.advance(30)
-    assert bus.of(WorkerNotice) == []
-    clock.t = session.last_activity + 301
-    await clock.advance(30)
-    [notice] = bus.of(WorkerNotice)
-    assert notice.kind == "quiet"

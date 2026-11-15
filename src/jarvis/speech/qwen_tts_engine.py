@@ -5,6 +5,7 @@ import numpy as np
 from loguru import logger
 
 from jarvis.config.tts_config import TtsConfig
+from jarvis.speech.audio_player import SAMPLE_RATE
 
 WARM_TEXT = "Ready."
 LANGUAGE = "english"
@@ -25,13 +26,21 @@ class QwenTtsEngine:
         self._config = config
 
     def load(self) -> None:
-        """Loads the model, prepares the reference clip and speaks the warm-up text."""
+        """Loads the model, prepares the reference clip and speaks the warm-up text.
+
+        Checks that the model's rate is the player's 24 kHz.
+        """
         import librosa
         import mlx.core as mx
         import soundfile
         from mlx_audio.tts.utils import load_model
 
         self._model = load_model(self._config.qwen_model)
+        if self._model.sample_rate != SAMPLE_RATE:
+            raise ValueError(
+                f"Qwen3-TTS model rate {self._model.sample_rate} differs from the player's "
+                f"{SAMPLE_RATE} Hz"
+            )
         voices = self._config.voices_dir
         audio, rate = soundfile.read(
             voices / f"{self._config.qwen_voice}.wav", dtype="float32", always_2d=False

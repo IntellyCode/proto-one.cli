@@ -1,0 +1,188 @@
+# ruff: noqa: N802
+import sys
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from jarvis.config.automation_config import AutomationConfig
+from jarvis.contracts import TaskRequest, WorkerTaskRecord
+from jarvis.mac.chrome_opener import ChromeOpener
+from jarvis.mac.mac import Mac
+
+QUEUE_FILE = Path("music_queue.json")
+
+
+def automation(**changes) -> AutomationConfig:
+    """Returns the automation block of `config/jarvis.yaml` with `changes` applied."""
+    values = {
+        "chrome": False,
+        "chrome_bundle": "com.google.Chrome",
+        "chrome_ready_s": 20.0,
+        "calendar": False,
+        "eventkit_timeout_s": 10.0,
+        "mail": False,
+        "mail_model": "haiku",
+        "mail_timeout_s": 480.0,
+        "mail_guard": 40000,
+        "music": False,
+        "spotify": False,
+        "screen": False,
+        "screen_presence_s": 600.0,
+        "osa_timeout_s": 15.0,
+        "library_timeout_s": 60.0,
+        "poll_s": 0.25,
+        "approval_s": 600.0,
+    }
+    return AutomationConfig(**{**values, **changes})
+
+
+def parse(text: str) -> float:
+    """Returns the epoch time of a local ISO date-time."""
+    return datetime.fromisoformat(text).timestamp()
+
+
+def local(ts: float) -> datetime:
+    """Returns `ts` as a local datetime."""
+    return datetime.fromtimestamp(ts)
+
+
+def stage(readback: str, run: Callable[[], Awaitable[str]]) -> str:
+    """Returns a fixed action id."""
+    return "A-1"
+
+
+async def owner() -> bool:
+    return True
+
+
+async def readable(path: str) -> str | None:
+    """Returns None for a readable path."""
+    return None
+
+
+async def present() -> str:
+    return ""
+
+
+async def submit(request: TaskRequest) -> WorkerTaskRecord:
+    raise AssertionError("no area is switched on")
+
+
+def origin() -> tuple[str | None, str | None]:
+    return None, None
+
+
+class FakeStore:
+    """Stand-in for `EventStore` that holds its timeout."""
+
+    def __init__(self, timeout_s: float):
+        self.timeout_s = timeout_s
+
+
+def make_mac(
+    config: AutomationConfig,
+    readable: Callable[[str], Awaitable[str | None]] = readable,
+) -> Mac:
+    """Builds `Mac` over `config` with the album queue's name and file."""
+    return Mac(
+        config,
+        "the owner",
+        parse,
+        local,
+        stage,
+        queue_name="Jarvis queue",
+        queue_file=QUEUE_FILE,
+        absence=present,
+        readable=readable,
+    )
+
+
+async def test_everything_off_builds_no_adapter_and_no_opener():
+    mac = make_mac(automation())
+    assert mac.chrome is None
+    assert mac.tools.mind_tools(owner, submit, origin) == []
+    assert mac.tools.worker_tools() == []
+
+
+async def test_calendar_on_builds_the_reminders_and_calendar_tools(monkeypatch):
+    monkeypatch.setattr("jarvis.mac.event_store.EventStore", FakeStore)
+    mac = make_mac(automation(calendar=True))
+    names = {definition.name for definition in mac.tools.worker_tools()}
+    assert {"reminders_open", "calendar_events"} <= names
+
+
+async def test_mail_on_builds_the_reader_and_its_tools():
+    mac = make_mac(automation(mail=True))
+    names = {definition.name for definition in mac.tools.worker_tools()}
+    assert "mail_send" in names
+
+
+async def test_players_on_build_their_tools():
+    mac = make_mac(automation(music=True, spotify=True))
+    names = {definition.name for definition in mac.tools.worker_tools()}
+    assert {"music_control", "spotify_control"} <= names
+
+
+async def test_chrome_on_builds_the_opener():
+    mac = make_mac(automation(chrome=True))
+    assert isinstance(mac.chrome, ChromeOpener)
+
+
+class RecordingModule:
+    """A stand-in module that records every attribute read."""
+
+    def __init__(self, **attributes: Any):
+        self._attributes = attributes
+        self.reads: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        self.reads.append(name)
+        if name in self._attributes:
+            return self._attributes[name]
+        raise AttributeError(name)
+
+
+class FakeBoard:
+    """A pasteboard stand-in that records the text it takes."""
+
+    def __init__(self):
+        self.texts: list[str] = []
+
+    def clearContents(self) -> bool:
+        """Returns True."""
+        return True
+
+    def setString_forType_(self, text: str, kind: str) -> bool:
+        """Records the text and returns True."""
+        self.texts.append(text)
+        return True
+
+
+def screen_modules(board: FakeBoard) -> tuple[RecordingModule, RecordingModule, RecordingModule]:
+    """Returns the `ApplicationServices`, `Quartz` and `AppKit` stand-ins."""
+    appkit = RecordingModule(
+        NSPasteboard=RecordingModule(generalPasteboard=lambda: board),
+        NSRunningApplication=RecordingModule(),
+    )
+    return RecordingModule(), RecordingModule(), appkit
+
+
+def install_screen_modules(monkeypatch, board: FakeBoard) -> list[RecordingModule]:
+    """Places the three stand-ins in `sys.modules` and returns them."""
+    modules = list(screen_modules(board))
+    for name, module in zip(("ApplicationServices", "Quartz", "AppKit"), modules, strict=True):
+        monkeypatch.setitem(sys.modules, name, module)
+    return modules
+
+
+async def test_screen_on_builds_the_screen_tools(monkeypatch):
+    board = FakeBoard()
+    install_screen_modules(monkeypatch, board)
+    mac = make_mac(automation(screen=True))
+    names = {definition.name for definition in mac.tools.screen_tools()}
+    assert names == {"look_at_screen", "type_text", "copy_text"}
+    assert not {"look_at_screen", "type_text", "copy_text"} & {
+        definition.name for definition in mac.tools.worker_tools()
+    }
+    assert board.texts == []

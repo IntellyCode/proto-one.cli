@@ -7,9 +7,9 @@ class SignalRenderer:
     """Renders `SignalLine` records into the paradigm's `[tag]: text` lines.
 
     A `Person` line renders as `[Person: <label>]: text`, a `Guest` line as
-    `[Guest <label>]: text`, a `SecondThought` line as `[Second thought]: text`, a
-    `BackgroundThought` line as `[Background thought]: text`, and every other line as
-    `[<tag>]: text`.
+    `[Guest <label>]: text`, an `Approval` line as `[Approval <action id>]: text`, a
+    `SecondThought` line as `[Second thought]: text`, a `BackgroundThought` line as
+    `[Background thought]: text`, and every other line as `[<tag>]: text`.
     """
 
     def render(self, lines: list[SignalLine]) -> str:
@@ -22,4 +22,6 @@ def _head(line: SignalLine) -> str:
         return f"Person: {line.label}"
     if line.tag == "Guest":
         return f"Guest {line.label}"
+    if line.tag == "Approval":
+        return f"Approval {line.label}"
     return HEADS.get(line.tag, line.tag)

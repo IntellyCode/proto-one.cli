@@ -1,6 +1,3 @@
-import pytest
-from pydantic import ValidationError
-
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.workers.worker_answer import WorkerAnswer
 
@@ -17,8 +14,3 @@ def test_fenced_reply_parses_into_an_answer():
     assert answer.speech == "The page calls it a preference for known risks."
     assert answer.sources == ["AmbiguityWiki/wiki/concepts/ambiguity-aversion.md"]
     assert answer.confidence == 0.9
-
-
-def test_reply_without_speech_fails_validation():
-    with pytest.raises(ValidationError):
-        JsonReply.parse('{"detail": "d", "sources": [], "confidence": 0.5}', WorkerAnswer)

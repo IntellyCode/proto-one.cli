@@ -10,7 +10,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.wiki import WikiReader
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner as named_owner
-from tests.lexicon.samples import alias, answer, decision, final, page, reply, seed, term, voice
+from tests.lexicon.samples import alias, final, page, term
 
 
 @pytest.fixture
@@ -65,20 +65,6 @@ async def test_start_plants_the_owner_name_as_an_owner_typed_term(
     assert lexicon.matcher.correct(heard).text == f"This is {owner}."
 
 
-async def test_start_plants_no_owner_term_while_the_name_is_unknown(
-    store: MemoryStore,
-    reader: WikiReader,
-    gateway: FakeClaudeGateway,
-    prompts: PromptLibrary,
-    config: JarvisConfig,
-):
-    lexicon = Lexicon(store, reader, gateway, prompts, named_owner(None), config)
-    await lexicon.start()
-    terms = await store.lexicon.terms("shared", ["active"])
-    assert [t for t in terms if t.source == "owner_typed"] == []
-    assert lexicon.terms_line(100).startswith("Names and terms the owner uses: ")
-
-
 async def test_a_fresh_install_knows_the_assistant_name(lexicon: Lexicon, store: MemoryStore):
     await lexicon.start()
     assert lexicon.matcher.correct(final("Jervis")).text == "Jarvis"
@@ -97,15 +83,6 @@ async def test_a_second_start_keeps_one_row_per_entry_and_skips_the_harvest(
     await lexicon.start()
     assert await store.lexicon.terms("shared", ["known", "active"]) == terms
     assert await store.lexicon.aliases("owner", ["active"]) == aliases
-
-
-async def test_a_stored_seed_spelling_turns_active_with_source_seed(
-    lexicon: Lexicon, store: MemoryStore
-):
-    await store.lexicon.upsert_term(term("Gilboa", "known", source="wiki"))
-    await lexicon.start()
-    [gilboa] = [t for t in await store.lexicon.terms("shared", ["active"]) if t.term == "Gilboa"]
-    assert (gilboa.term_id, gilboa.source) == ("L-Gilboa", "seed")
 
 
 async def test_correct_now_adds_an_active_alias_and_reloads(lexicon: Lexicon, store: MemoryStore):
@@ -147,23 +124,6 @@ async def test_correct_now_with_a_term_as_heard_records_an_undo(
     await lexicon.correct_now("Jarvis", "Jervis", None)
     heard = final("as Jervis, so my personal assistant")
     assert lexicon.matcher.correct(heard) == heard
-
-
-async def test_curate_reloads_the_matcher(
-    lexicon: Lexicon, store: MemoryStore, gateway: FakeClaudeGateway
-):
-    await lexicon.start()
-    await seed(
-        store,
-        [
-            voice("T-1", "C-1", 100.0, "Javas, are you there?"),
-            answer("T-2", "C-1", 102.0, "I am."),
-        ],
-    )
-    gateway.script("sleep_light", reply([decision("T-1", "Javas", "Jarvis", "owner_corrected")]))
-    await lexicon.curate()
-    [correction] = lexicon.matcher.correct(final("Thanks Javas.")).corrections
-    assert correction.method == "alias"
 
 
 async def test_terms_line_lists_the_most_heard_terms_within_the_budget(

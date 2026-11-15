@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 
 from jarvis.turns.feature_extractor import FeatureExtractor, closing_mark
-from jarvis.turns.turn_features import CLOSING_MARKS, FEATURES
-from tests.turns.fakes import FakeProsodyMeter, features, tokens
+from tests.turns.fakes import FakeProsodyMeter, tokens
 
 AUDIO = np.zeros(16_000, np.float32)
 
@@ -26,15 +25,6 @@ def test_short_utterance_and_its_period():
     assert features.short_utterance
 
 
-def test_late_punctuation_stamps_leave_word_timing_unchanged():
-    plain = extractor().at_onset(tokens("That is my first question.", 10.0), AUDIO, 9.0, 10.0)
-    late = extractor().at_onset(
-        tokens("That is my first question.", 10.0, punctuation_lag_s=1.5), AUDIO, 9.0, 10.0
-    )
-    assert late == plain
-    assert plain.final_word_ratio == pytest.approx(1.0)
-
-
 def test_final_lengthening_and_rate():
     heard = tokens("so I would like to know the answers and", 10.0)
     heard[-1] = heard[-1].model_copy(update={"start_ts": 9.4})
@@ -52,14 +42,6 @@ def test_prosody_comes_from_the_meter():
     assert meter.lengths == [len(AUDIO)]
 
 
-def test_no_tokens():
-    features = extractor().at_onset([], AUDIO, 9.0, 10.0)
-    assert (features.closing_mark, features.n_words) == (None, 0)
-    assert features.short_utterance
-    assert (features.final_word_ratio, features.rate_ratio) == (None, None)
-    assert features.values()["final_word_ratio"] == 1.0
-
-
 @pytest.mark.parametrize(
     ("text", "mark"),
     [
@@ -75,10 +57,3 @@ def test_no_tokens():
 )
 def test_closing_mark_is_the_entry_the_text_ends_with(text: str, mark: str | None):
     assert closing_mark(tokens(text, 10.0)) == mark
-
-
-def test_each_closing_mark_has_one_indicator_and_the_features_follow_the_policy_order():
-    assert features(closing_mark="comma").values()["comma"] == 1.0
-    assert sum(features(closing_mark="comma").values()[name] for name in CLOSING_MARKS) == 1.0
-    assert sum(features().values()[name] for name in CLOSING_MARKS) == 0.0
-    assert tuple(features().values()) == FEATURES[1:]

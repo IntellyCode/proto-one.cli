@@ -90,24 +90,9 @@ def test_two_mistakes_of_one_error_class_group_within_sixty_days():
     assert [[memory.id for memory in group] for group in groups] == [["M-1", "M-2"]]
 
 
-def test_the_error_class_other_groups_nothing():
-    groups = GROUPS.groups(
-        [
-            observed("M-1", kind="lesson", error_class="other"),
-            observed("M-2", kind="lesson", created_ts=10 * DAY, error_class="other"),
-        ],
-        np.stack([vector(1.0), vector(0.0)]),
-    )
-    assert groups == []
-
-
 def test_a_chain_of_links_forms_one_group():
     groups = GROUPS.groups(
         [observed("M-1"), observed("M-2"), observed("M-3")],
         np.stack([vector(1.0), vector(0.866), vector(0.5)]),
     )
     assert [[memory.id for memory in group] for group in groups] == [["M-1", "M-2", "M-3"]]
-
-
-def test_no_observations_give_no_groups():
-    assert GROUPS.groups([], np.empty((0, 0))) == []

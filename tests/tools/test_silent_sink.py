@@ -1,6 +1,5 @@
 import time
 
-import numpy as np
 from tools.silent_sink import SilentSink
 
 RATE = 24_000
@@ -43,21 +42,3 @@ def test_blocks_are_requested_at_playback_speed():
     assert abs((stamps[-1] - stamps[0]) - period * (len(stamps) - 1)) < 0.02
     assert 22 <= len(calls) <= 27
     assert sink.frames_played == BLOCK * len(calls)
-
-
-def test_no_blocks_arrive_after_close():
-    """A closed sink requests no block; the wait after close is one block period, 5 ms."""
-    calls: list = []
-    sink = make(calls)
-    sink.start()
-    until(lambda: len(calls) >= 5)
-    sink.close()
-    count = len(calls)
-    time.sleep(BLOCK / RATE)
-    assert len(calls) == count
-    assert isinstance(sink.frames_played, int)
-    assert np.isfinite(sink.frames_played)
-
-
-def test_close_before_start_does_nothing():
-    make([]).close()

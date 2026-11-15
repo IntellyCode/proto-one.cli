@@ -102,7 +102,7 @@ class CandidateDecider:
                 origin_job_id=job_id,
                 question=(
                     f"Decide the due trait candidate {trait.trait_id} of family {trait.family} "
-                    f"from its record, as Jarvis in its own words. {REPLY_FORMAT}"
+                    f"from its record, in the first person. {REPLY_FORMAT}"
                 ),
                 evidence=(
                     f"{blocks[k]}\n\nThe weekly pass decided:\n{decision.model_dump_json()}"

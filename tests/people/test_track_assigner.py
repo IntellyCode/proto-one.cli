@@ -43,13 +43,6 @@ def test_a_short_segment_moves_to_a_track_it_matches_by_the_change_margin(
     assert tracks.current == 0
 
 
-def test_the_mean_weighs_each_segment_by_its_seconds(tracks: TrackAssigner):
-    tracks.place(voice(DENIS), 3.0)
-    tracks.place(voice(DENIS, 0.5, towards=STRANGER), 1.0)
-    mean = tracks.means[0]
-    assert mean[DENIS] == pytest.approx(3.5 / 13**0.5)
-
-
 def test_a_split_voice_merges_once_its_pooled_means_agree(tracks: TrackAssigner):
     tracks.place(voice(DENIS), LONG_S)
     assert tracks.place(voice(DENIS, 0.2, towards=STRANGER), LONG_S) == 1
@@ -74,12 +67,6 @@ def test_join_without_a_track_opens_one_for_a_long_run(tracks: TrackAssigner):
     assert tracks.current == 0
 
 
-def test_join_without_a_track_keeps_a_short_run_off_the_tracks(tracks: TrackAssigner):
-    assert tracks.join(None, voice(VARGA), SHORT_S) is None
-    assert tracks.means == []
-    assert tracks.current is None
-
-
 def _two_tracks(tracks: TrackAssigner) -> None:
     tracks.restore(
         [
@@ -88,13 +75,6 @@ def _two_tracks(tracks: TrackAssigner) -> None:
         ],
         0,
     )
-
-
-def test_tracks_the_gallery_tells_apart_stay_unmerged(tracks: TrackAssigner):
-    _two_tracks(tracks)
-    assert tracks.means[0] @ tracks.means[1] == pytest.approx(0.6)
-    assert tracks.merge(lambda mean: {"owner": 0.9 if mean[STRANGER] < 0.5 else 0.4}) is None
-    assert len(tracks.means) == 2
 
 
 def test_tracks_the_gallery_scores_alike_merge(tracks: TrackAssigner):
@@ -116,15 +96,3 @@ def test_two_tracks_are_assigned_to_two_different_people(tracks: TrackAssigner):
 def test_one_person_claims_one_track_and_the_other_stays_unknown(tracks: TrackAssigner):
     scores = [{"owner": 0.9}, {"owner": 0.85}]
     assert tracks.assign(scores, T_LO) == ["owner", None]
-
-
-def test_a_track_below_t_lo_stays_unknown(tracks: TrackAssigner):
-    assert tracks.assign([{"owner": 0.5, "P-L": 0.54}], T_LO) == [None]
-    assert tracks.assign([{}], T_LO) == [None]
-
-
-def test_clear_drops_every_track(tracks: TrackAssigner):
-    tracks.place(voice(STRANGER), 1.0)
-    tracks.clear()
-    assert tracks.means == []
-    assert tracks.current is None

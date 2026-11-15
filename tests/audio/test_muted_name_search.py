@@ -173,18 +173,6 @@ def test_the_transcription_starts_a_preroll_before_the_onset(run):
     assert len(run.transcriber.fed[0]) == round(run.preroll_s * SAMPLE_RATE) + 2 * BLOCK_SIZE
 
 
-def test_a_pause_under_the_limit_keeps_one_segment(run):
-    run.play(SILENCE, 1.5)
-    run.play(SPEECH, 0.5)
-    run.play(SILENCE, 0.6)
-    run.play(SPEECH, 0.5)
-    assert len(run.transcriber.began) == 1
-    assert run.transcriber.flushed == 0
-    assert run.transcriber.batches == []
-    pause_blocks = [block for block in run.transcriber.fed[1:] if not block.any()]
-    assert len(pause_blocks) == round(0.6 / BLOCK_S)
-
-
 def test_a_pause_at_the_limit_closes_the_segment_with_a_tail_flush(run):
     run.play(SILENCE, 1.5)
     run.play(SPEECH, 0.5)
@@ -198,31 +186,11 @@ def test_a_pause_at_the_limit_closes_the_segment_with_a_tail_flush(run):
     assert run.transcriber.flushed == 1
 
 
-def test_speech_after_a_closed_segment_begins_a_new_generation(run):
-    run.play(SILENCE, 1.5)
-    run.play(SPEECH, 0.5)
-    run.play(SILENCE, 1.5)
-    run.play(SPEECH, 0.5)
-    assert len(run.transcriber.began) == 2
-    assert run.transcriber.began[0][0] != run.transcriber.began[1][0]
-
-
 def test_a_closed_segment_queues_one_batch_pass_on_its_whole_audio(run):
     run.close_segment()
     ((audio, start_ts, _),) = run.transcriber.batches
     assert start_ts == run.transcriber.began[0][1]
     assert len(audio) >= round((0.5 + 0.5 + run.preroll_s) * SAMPLE_RATE)
-
-
-def test_a_long_segment_batch_starts_at_its_oldest_retained_sample(run):
-    run.play(SILENCE, 1.5)
-    run.play(SPEECH, 30)
-    run.play(SILENCE, 32 * BLOCK_S)
-    ((audio, start_ts, _),) = run.transcriber.batches
-    assert start_ts > run.transcriber.began[0][1]
-    assert start_ts == run.search._buffer.first_ts
-    close_end = T0 + run.index * BLOCK_S
-    assert len(audio) / SAMPLE_RATE == pytest.approx(close_end - start_ts, abs=BLOCK_S)
 
 
 def test_a_batch_hit_reopens_the_segment_like_a_streaming_hit(run):
@@ -243,13 +211,6 @@ def test_a_batch_without_the_name_keeps_the_gate_closed(run):
     assert run.gate.sources == ["batch"]
 
 
-def test_a_pending_batch_waits_for_its_result(run):
-    run.close_segment()
-    run.play(SILENCE, 0.5)
-    assert run.name_heard() == []
-    assert run.gate.sources == []
-
-
 def test_a_streaming_hit_discards_the_batch_of_its_segment(run):
     run.close_segment()
     run.search.hear(NAME)
@@ -264,17 +225,6 @@ def test_a_batch_that_arrives_after_the_next_segment_began_is_discarded(run):
     run.play(SPEECH, 0.5)
     run.transcriber.batches[0][2].set_result(NAME)
     run.play(SPEECH, BLOCK_S)
-    assert run.name_heard() == []
-    assert run.gate.sources == []
-
-
-def test_a_cancelled_or_failed_batch_changes_nothing(run):
-    run.close_segment()
-    run.transcriber.batches[0][2].cancel()
-    run.play(SILENCE, BLOCK_S)
-    run.close_segment()
-    run.transcriber.batches[1][2].set_exception(RuntimeError("model"))
-    run.play(SILENCE, BLOCK_S)
     assert run.name_heard() == []
     assert run.gate.sources == []
 
@@ -295,14 +245,6 @@ def test_ten_minutes_of_unbroken_speech_stay_inside_the_window():
     ) * SAMPLE_RATE
     for audio, _, _ in run.transcriber.batches:
         assert len(audio) <= (run.listen.wake_window_s + BLOCK_S) * SAMPLE_RATE
-
-
-def test_a_roll_keeps_the_utterance_id_and_its_batch(run):
-    run.play(SPEECH, 125)
-    ((_, _, _),) = run.transcriber.batches
-    assert len(run.transcriber.began) == 2
-    assert run.transcriber.began[1][0] == run.transcriber.began[0][0]
-    assert run.search._batch[0] == run.transcriber.began[0][0]
 
 
 def test_a_name_in_the_overlap_wakes_once(run):

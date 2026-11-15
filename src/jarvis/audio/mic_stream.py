@@ -13,8 +13,9 @@ BLOCK_SIZE = 512
 class MicStream:
     """Microphone capture as 512-sample mono float32 blocks at 16 kHz.
 
-    `on_block(block, ts)` runs on the PortAudio thread for every block, with `ts` the wall-clock
-    time of the block's first sample.
+    Callbacks may carry any frame count. Whole 512-sample blocks leave the front of the pending
+    samples, and the remainder waits for the next callback. `on_block(block, ts)` runs on the
+    PortAudio thread for every block, with `ts` the wall-clock time of the block's first sample.
     """
 
     def __init__(
@@ -27,6 +28,8 @@ class MicStream:
         self._on_block = on_block
         self._stream_factory = stream_factory
         self._stream: Any = None
+        self._pending = np.zeros(0, dtype=np.float32)
+        self._front_ts = 0.0
 
     def start(self):
         """Opens the microphone and starts delivering blocks."""
@@ -43,6 +46,7 @@ class MicStream:
     def stop(self):
         """Stops delivery and closes the microphone when it is open."""
         stream, self._stream = self._stream, None
+        self._pending = np.zeros(0, dtype=np.float32)
         if stream is None:
             return
         try:
@@ -50,7 +54,12 @@ class MicStream:
         finally:
             stream.close()
 
-    def _callback(self, indata: np.ndarray, frames: int, _time, status: sd.CallbackFlags):
+    def _callback(self, indata: np.ndarray, _frames: int, _time, status: sd.CallbackFlags):
         if status:
             logger.warning("Microphone status: {}", status)
-        self._on_block(indata[:, 0].copy(), time.time() - frames / SAMPLE_RATE)
+        self._pending = np.concatenate((self._pending, indata[:, 0]))
+        self._front_ts = time.time() - len(self._pending) / SAMPLE_RATE
+        while len(self._pending) >= BLOCK_SIZE:
+            self._on_block(self._pending[:BLOCK_SIZE].copy(), self._front_ts)
+            self._pending = self._pending[BLOCK_SIZE:]
+            self._front_ts += BLOCK_SIZE / SAMPLE_RATE

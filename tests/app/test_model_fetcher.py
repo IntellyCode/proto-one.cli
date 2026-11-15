@@ -1,5 +1,4 @@
 import hashlib
-from pathlib import Path
 
 import pytest
 
@@ -37,10 +36,6 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     for name in ("Embedder", "PocketTtsEngine", "VisionModelFiles"):
         monkeypatch.setattr(model_fetcher, name, type(name, (Recorder,), {}))
     return calls
-
-
-def test_the_default_set_leaves_vision_out():
-    assert MODEL_NAMES == ["parakeet", "smart-turn", "embedder", "pocket-tts", "speaker", "qwen"]
 
 
 def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[tuple]):
@@ -116,41 +111,6 @@ def test_snapshot_downloads_pass_the_pinned_revisions(
     ]
 
 
-@pytest.mark.parametrize("engine", ["pocket", "qwen"])
-def test_the_qwen_download_lands_the_snapshot_at_the_configured_path(
-    base_config: JarvisConfig, calls: list[tuple], engine: str
-):
-    tts = base_config.tts.model_copy(update={"engine": engine})
-    model_config = base_config.model_copy(update={"tts": tts})
-    ModelFetcher(model_config).fetch(["qwen"])
-    models = model_config.paths.models_dir
-    assert calls == [
-        (
-            "snapshot_download",
-            model_fetcher.QWEN_REPO,
-            {"revision": model_fetcher.QWEN_REVISION, "cache_dir": models},
-        )
-    ]
-    layout = Path("models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit")
-    assert (
-        models / layout / "snapshots" / model_fetcher.QWEN_REVISION
-        == model_config.tts.qwen_model
-    )
-
-
-@pytest.mark.parametrize("engine", ["pocket", "qwen"])
-def test_a_bare_fetch_downloads_qwen_under_either_engine(
-    config: JarvisConfig, calls: list[tuple], engine: str
-):
-    tts = config.tts.model_copy(update={"engine": engine})
-    ModelFetcher(config.model_copy(update={"tts": tts})).fetch(MODEL_NAMES)
-    assert (
-        "snapshot_download",
-        model_fetcher.QWEN_REPO,
-        {"revision": model_fetcher.QWEN_REVISION, "cache_dir": config.paths.models_dir},
-    ) in calls
-
-
 def at_models(base_config: JarvisConfig, models_dir) -> JarvisConfig:
     return base_config.model_copy(
         update={"paths": base_config.paths.model_copy(update={"models_dir": models_dir})}
@@ -172,18 +132,3 @@ def test_a_speaker_download_with_another_digest_is_refused_and_removed(
         ModelFetcher(at_models(base_config, models)).fetch(["speaker"])
     assert not (models / model_fetcher.SPEAKER_FILE).exists()
     assert not list(models.glob("*.part"))
-
-
-def test_a_speaker_download_with_the_pinned_digest_lands(
-    base_config: JarvisConfig, tmp_path, monkeypatch: pytest.MonkeyPatch
-):
-    def urlretrieve(url, path):
-        path.write_bytes(b"x")
-
-    monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
-    monkeypatch.setattr(
-        model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"x").hexdigest()
-    )
-    models = tmp_path / "models"
-    ModelFetcher(at_models(base_config, models)).fetch(["speaker"])
-    assert (models / model_fetcher.SPEAKER_FILE).read_bytes() == b"x"

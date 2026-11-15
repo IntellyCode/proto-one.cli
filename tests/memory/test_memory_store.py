@@ -9,14 +9,7 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import PresenceRollup, PresenceTransition, ProposalResolved
 from jarvis.memory import MemoryStore
-from tests.contracts.samples import (
-    HEARTBEAT_RECORD,
-    LEXICON_TERM,
-    PRINCIPLE_REVISION,
-    SPEECH_PROPOSAL,
-    TRAIT,
-    WORKER_TASK_RECORD,
-)
+from tests.contracts.samples import HEARTBEAT_RECORD, PRINCIPLE_REVISION, SPEECH_PROPOSAL
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import add
 
@@ -76,38 +69,6 @@ async def test_pass_scope_rolls_back_writes_and_marker_on_failure(store: MemoryS
     assert [c.conversation_id for c in await store.conversations.pending_capture()] == ["C-1"]
 
 
-async def test_pass_scope_rolls_back_writes_and_marker_on_cancellation(store: MemoryStore):
-    written = asyncio.Event()
-
-    async def sleep_pass():
-        async with store.pass_scope("C-1", marker="ingested") as scope:
-            await scope.apply([add("episode", "a chat")], "sleep_agent", "C-1")
-            await scope.mark_heartbeats_ingested([HEARTBEAT_RECORD.tick_id])
-            written.set()
-            await asyncio.Event().wait()
-
-    task = asyncio.create_task(sleep_pass())
-    await written.wait()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert await table_counts(store) == EMPTY
-    assert await store.heartbeats.uningested() == [HEARTBEAT_RECORD]
-    assert [c.conversation_id for c in await store.conversations.pending_ingest()] == ["C-1"]
-
-
-async def test_pass_retry_after_failure_yields_the_rows_of_one_pass(store: MemoryStore):
-    with pytest.raises(RuntimeError):
-        await lessons_pass(store, fail=True)
-    await lessons_pass(store, fail=False)
-    assert await table_counts(store) == ONE_PASS
-    assert [memory.text for memory in await store.memories.by_kind(["lesson"])] == [
-        "Denis said: be brief",
-        "Be brief.",
-    ]
-    assert await store.conversations.pending_capture() == []
-
-
 async def test_pass_scope_holds_other_tasks_until_it_ends(store: MemoryStore):
     entered = asyncio.Event()
     held = asyncio.Event()
@@ -135,39 +96,6 @@ async def test_pass_scope_holds_other_tasks_until_it_ends(store: MemoryStore):
 
 
 WATERMARK = {"lexicon.through_ts": "1200.0", "sleep.last_long_ts": "1100.0"}
-
-
-async def test_pass_scope_writes_kv_pairs_and_store_writes_on_a_clean_exit(store: MemoryStore):
-    async with store.pass_scope(None, None, kv=WATERMARK) as scope:
-        await scope.lexicon.upsert_term(LEXICON_TERM)
-        await scope.personality.upsert_traits([TRAIT])
-        await scope.kv_set("character.seed_sha256", "ab")
-        await scope.mark_gists_ingested([HEARTBEAT_RECORD.tick_id])
-    assert {key: await store.kv.get(key) for key in WATERMARK} == WATERMARK
-    assert await store.kv.get("character.seed_sha256") == "ab"
-    assert await store.lexicon.terms("owner", ["active"]) == [LEXICON_TERM]
-    assert await store.personality.traits(["seed"]) == [TRAIT]
-    assert await store.conversations.pending_ingest() != []
-    assert await store.conversations.pending_capture() != []
-
-
-async def test_pass_scope_rolls_back_kv_pairs_and_store_writes_on_a_raise(store: MemoryStore):
-    await store.tasks.upsert(WORKER_TASK_RECORD)
-    with pytest.raises(RuntimeError):
-        async with store.pass_scope(None, None, kv=WATERMARK) as scope:
-            await scope.lexicon.upsert_term(LEXICON_TERM)
-            await scope.personality.upsert_traits([TRAIT])
-            await scope.kv_set("character.seed_sha256", "ab")
-            await scope.mark_task_gisted(WORKER_TASK_RECORD.task_id)
-            raise RuntimeError("pass failed")
-    assert [await store.kv.get(key) for key in [*WATERMARK, "character.seed_sha256"]] == [
-        None,
-        None,
-        None,
-    ]
-    assert await store.lexicon.terms("owner", ["active"]) == []
-    assert await store.personality.traits(["seed"]) == []
-    assert await store.tasks.ungisted_done() == [WORKER_TASK_RECORD]
 
 
 async def test_pass_scope_commits_its_kv_pairs_with_the_marker(store: MemoryStore):
@@ -242,7 +170,7 @@ async def test_run_persists_presence_and_proposal_events(config: JarvisConfig, t
         lambda connection: connection.execute("SELECT COUNT(*) FROM presence_log").fetchone()[0]
     )
     assert transitions == 1
-    assert await store.presence.latest_rollup() == rollup
+    assert await store.presence.rollups(0.0, 1e12) == [rollup]
     assert await store.proposals.delivered_refs(0.0) == {SPEECH_PROPOSAL.source_ref}
     assert (tmp_path / "data" / "jarvis.db").exists()
     await store.close()

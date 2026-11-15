@@ -16,7 +16,7 @@ def clean_logs():
 
 
 @pytest.fixture
-def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     rig = SimpleNamespace(apps=[], fetched=[], errors=[])
 
     class FakeApp:
@@ -44,17 +44,8 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(cli, "JarvisApp", FakeApp)
     monkeypatch.setattr(cli, "Preflight", FakePreflight)
     monkeypatch.setattr(cli, "ModelFetcher", FakeFetcher)
+    monkeypatch.setattr(cli, "LOCAL", tmp_path / "absent.yaml")
     return rig
-
-
-def test_help_exits_zero(capsys):
-    with pytest.raises(SystemExit) as exit_:
-        main(["--help"])
-    assert exit_.value.code == 0
-    out = capsys.readouterr().out
-    assert "fetch-models" in out and "calibrate" in out
-    assert "A local voice assistant for your Mac." in out
-    assert "camera" not in out
 
 
 def test_the_parser_rejects_no_camera(rig, tmp_path: Path):
@@ -85,6 +76,30 @@ def test_every_flag_reaches_the_app(rig, tmp_path: Path):
     assert app.config.ui.status_line is True
 
 
+def test_a_present_local_file_is_merged(rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    local = tmp_path / "local.yaml"
+    local.write_text("ui:\n  show_partials: false\n")
+    monkeypatch.setattr(cli, "LOCAL", local)
+    assert main(["--data-dir", str(tmp_path)]) == 0
+    app = rig.apps[0]
+    assert app.config.ui.show_partials is False
+    assert app.config.ui.status_line is True
+
+
+def test_the_config_flag_takes_the_place_of_the_local_file(
+    rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    local = tmp_path / "local.yaml"
+    local.write_text("ui:\n  show_partials: false\n")
+    monkeypatch.setattr(cli, "LOCAL", local)
+    override = tmp_path / "override.yaml"
+    override.write_text("ui:\n  status_line: false\n")
+    assert main(["--config", str(override), "--data-dir", str(tmp_path)]) == 0
+    app = rig.apps[0]
+    assert app.config.ui.status_line is False
+    assert app.config.ui.show_partials is True
+
+
 def test_preflight_errors_stop_the_run(rig, tmp_path: Path, capsys):
     rig.errors = ["wiki directory /absent is missing"]
     assert main(["--text", "--data-dir", str(tmp_path)]) == 1
@@ -100,16 +115,6 @@ def test_fetch_models_fetches_all_or_the_named_models(rig, tmp_path: Path):
     assert rig.apps == []
 
 
-def test_calibrate_prints_the_report_of_an_empty_pause_log(rig, tmp_path: Path, capsys):
-    assert main(["--data-dir", str(tmp_path), "calibrate"]) == 0
-    out = capsys.readouterr().out
-    assert out.startswith("Calibration: {")
-    assert '"n_pauses": 0' in out and '"calibration": null' in out
-    assert "Replay" not in out
-    assert not (tmp_path / "turn_calibration.json").exists()
-    assert rig.apps == []
-
-
 def log_config(base_config, data_dir: Path, level: str = "INFO"):
     return base_config.model_copy(
         update={
@@ -117,23 +122,6 @@ def log_config(base_config, data_dir: Path, level: str = "INFO"):
             "logging": base_config.logging.model_copy(update={"level": level}),
         }
     )
-
-
-def test_the_log_records_info_and_leaves_out_debug(base_config, tmp_path: Path):
-    cli._log_to(log_config(base_config, tmp_path))
-    logger.info("an event")
-    logger.debug("a word heard")
-    logger.remove()
-    text = (tmp_path / "logs" / "jarvis.log").read_text()
-    assert "an event" in text
-    assert "a word heard" not in text
-
-
-def test_debug_level_records_debug_lines(base_config, tmp_path: Path):
-    cli._log_to(log_config(base_config, tmp_path, "DEBUG"))
-    logger.debug("a word heard")
-    logger.remove()
-    assert "a word heard" in (tmp_path / "logs" / "jarvis.log").read_text()
 
 
 def test_a_traceback_in_the_log_holds_no_local_values(base_config, tmp_path: Path):

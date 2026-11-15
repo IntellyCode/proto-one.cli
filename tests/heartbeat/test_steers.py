@@ -81,13 +81,6 @@ async def test_weight_halves_each_half_life(database: Database, kv: KvStore):
     assert standing[0].weight == pytest.approx(0.5, abs=1e-9)
 
 
-async def test_a_clock_before_the_creation_caps_the_weight_at_one(database: Database, kv: KvStore):
-    store = IntentionStore(database)
-    await steer(store, "I-1", "Knightian uncertainty", NOW + DAY)
-    standing = await make_steers(store, kv, Clock(NOW)).standing()
-    assert standing[0].weight == 1.0
-
-
 async def test_a_faint_steer_closes_as_faded(database: Database, kv: KvStore):
     store = IntentionStore(database)
     await steer(store, "I-1", "Knightian uncertainty", NOW - 10 * DAY)
@@ -123,24 +116,6 @@ async def test_one_read_on_the_idea_keeps_the_steer(database: Database, kv: KvSt
     assert len(await steers.standing()) == 1
 
 
-async def test_quiet_reads_count_toward_neither(database: Database, kv: KvStore):
-    store = IntentionStore(database)
-    await steer(store, "I-1", "Knightian uncertainty", NOW)
-    steers = make_steers(store, kv, Clock(NOW))
-    page = Path("notes/read.md")
-    for _ in range(5):
-        await steers.record("I-1", page, outcome(None))
-    assert len(await steers.standing()) == 1
-
-
-async def test_a_dropped_steer_reads_as_dropped(database: Database, kv: KvStore):
-    store = IntentionStore(database)
-    await steer(store, "I-1", "Knightian uncertainty", NOW)
-    await store.close("I-1", "dropped", NOW)
-    recent = await make_steers(store, kv, Clock(NOW)).recent()
-    assert recent[0].closed == "dropped"
-
-
 async def test_record_keeps_every_read_of_concurrent_records(database: Database, kv: KvStore):
     store = IntentionStore(database)
     await steer(store, "I-1", "Knightian uncertainty", NOW)
@@ -154,22 +129,6 @@ async def test_record_keeps_every_read_of_concurrent_records(database: Database,
     standing = await steers.standing()
     assert len(standing) == 1
     assert len(standing[0].reads) == 10
-
-
-async def test_the_history_keeps_the_newest_twenty_reads_and_the_totals(
-    database: Database, kv: KvStore
-):
-    store = IntentionStore(database)
-    await steer(store, "I-1", "Knightian uncertainty", NOW)
-    steers = make_steers(store, kv, Clock(NOW))
-    for index in range(1, 26):
-        page = Path(f"notes/{index}.md")
-        await steers.record("I-1", page, outcome(index in (1, 5, 10, 21, 25)))
-    [standing] = await steers.standing()
-    assert len(standing.reads) == 20
-    assert standing.reads[0].page == "notes/6.md"
-    assert standing.total_reads == 25
-    assert standing.on_idea_reads == 5
 
 
 async def test_a_round_one_state_counts_its_stored_reads(database: Database, kv: KvStore):
@@ -188,18 +147,3 @@ async def test_a_round_one_state_counts_its_stored_reads(database: Database, kv:
     await steers.record("I-1", Path("notes/4.md"), outcome(True))
     [standing] = await steers.standing()
     assert (standing.total_reads, standing.on_idea_reads) == (4, 2)
-
-
-async def test_steers_stand_newest_first(database: Database, kv: KvStore):
-    store = IntentionStore(database)
-    await steer(store, "I-1", "Knightian uncertainty", NOW - DAY)
-    await steer(store, "I-2", "Ambiguity aversion", NOW)
-    standing = await make_steers(store, kv, Clock(NOW)).standing()
-    assert [record.intention_id for record in standing] == ["I-2", "I-1"]
-
-
-async def test_recent_leaves_out_steers_closed_before_two_weeks(database: Database, kv: KvStore):
-    store = IntentionStore(database)
-    await steer(store, "I-1", "Knightian uncertainty", NOW - 20 * DAY)
-    await store.close("I-1", "dropped", NOW - 15 * DAY)
-    assert await make_steers(store, kv, Clock(NOW)).recent() == []

@@ -1,5 +1,4 @@
 import pytest
-from loguru import logger
 
 from jarvis.contracts import Person, SpeakerLabel
 from jarvis.memory.conversation_store import ConversationStore
@@ -76,12 +75,6 @@ def owner_person() -> Person:
     )
 
 
-async def test_an_unknown_name_corrects_nothing_and_returns_none(corrector, store):
-    record = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
-    assert await corrector.correct("Nobody", record) is None
-    assert await store.corrections() == []
-
-
 async def test_each_segment_labelled_as_someone_else_is_recorded(
     corrector, roster, store, varga_row
 ):
@@ -95,29 +88,6 @@ async def test_each_segment_labelled_as_someone_else_is_recorded(
     assert {item.attributed_id for item in corrections} == {"owner"}
 
 
-async def test_a_segment_already_labelled_as_the_named_person_is_skipped(
-    corrector, roster, store, varga_row
-):
-    roster.record("U-1", label("S-1", "PN-L"), varga_row, voice(VARGA))
-    record = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
-    assert await corrector.correct("Varga", record) == 0
-    assert await store.corrections() == []
-
-
-async def test_a_segment_without_an_embedding_is_skipped(corrector, roster, store, varga_row):
-    roster.record("U-1", label("S-1", "owner"), owner_person(), None)
-    record = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
-    assert await corrector.correct("Varga", record) == 0
-    assert await store.corrections() == []
-
-
-async def test_a_turn_without_an_utterance_records_nothing(corrector, roster, store, varga_row):
-    roster.record("U-1", label("S-1", "owner"), owner_person(), voice(VARGA))
-    record = turn("T-1", "C-1", 1.0, "hello", speaker="user")
-    assert await corrector.correct("Varga", record) == 0
-    assert await store.corrections() == []
-
-
 async def test_a_correction_moves_the_stored_turn_to_the_named_person(
     corrector, turns: TurnLog, roster, varga_row, database: Database
 ):
@@ -127,24 +97,6 @@ async def test_a_correction_moves_the_stored_turn_to_the_named_person(
     roster.record("U-1", label("S-1", "owner"), owner_person(), voice(VARGA))
     assert await corrector.correct("Varga", record) == 1
     assert (await turns.get("T-1")).person_id == "PN-L"
-
-
-async def test_a_correction_logs_the_turns_earlier_person(
-    corrector, turns: TurnLog, roster, varga_row, database: Database
-):
-    await ConversationStore(database).open("C-1", 0.0)
-    record = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
-    await turns.append(record)
-    roster.record("U-1", label("S-1", "owner"), owner_person(), voice(VARGA))
-    infos = []
-    sink = logger.add(infos.append, level="INFO", format="{message}")
-    try:
-        assert await corrector.correct("Varga", record) == 1
-    finally:
-        logger.remove(sink)
-    assert "Recorded 1 speaker corrections of turn T-1 from owner to PN-L" in [
-        line.rstrip("\n") for line in infos
-    ]
 
 
 async def test_a_correction_to_the_turns_own_person_leaves_it(

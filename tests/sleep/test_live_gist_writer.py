@@ -31,7 +31,7 @@ async def test_two_real_pages_get_verified_gists(tmp_path: Path):
     runs = SdkRunLog(database, config.time.timezone)
     bus = EventBus(asyncio.get_running_loop())
     gateway = ClaudeGateway(config.claude, config.budget, runs, bus)
-    prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path / "run", owner())
+    prompts = PromptLibrary(ROOT / "config" / "prompts", tmp_path / "run", owner(), "Jarvis")
     reader = WikiReader(
         config.paths.wiki_dir, lambda: ["AmbiguityWiki", "PoliticalRiskWiki"]
     )

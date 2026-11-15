@@ -42,7 +42,7 @@ class SelfTools:
             )(self._reload),
             tool(
                 "shut_down",
-                "Closes Jarvis the way Ctrl+D does, once your current reply has been spoken. "
+                "Closes you the way Ctrl+D does, once your current reply has been spoken. "
                 "Call it when the owner asks you to shut down, close or quit, after a goodbye of "
                 "a few words.",
                 SHUT_DOWN_SCHEMA,
@@ -56,7 +56,7 @@ class SelfTools:
     async def _shut_down(self, args: dict[str, Any]) -> dict[str, Any]:
         if not await self._owner():
             return _text(
-                "Closing Jarvis follows the owner's own request; this one came from another voice."
+                "Closing follows the owner's own request; this one came from another voice."
             )
         self._shutdown.request()
         return _text("Closing once this reply has been spoken.")

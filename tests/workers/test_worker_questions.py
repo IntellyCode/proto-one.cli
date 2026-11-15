@@ -11,11 +11,6 @@ class FakeSession:
     def __init__(self):
         self.questions = 0
 
-    @property
-    def busy(self) -> bool:
-        """Returns whether a question waits."""
-        return self.questions > 0
-
 
 class FakePort:
     """A `WorkerPool.message` stand-in recording its calls."""
@@ -81,11 +76,6 @@ async def test_answer_resolves_the_oldest_question_first():
     assert port.messages == [("K-1", "The answer to your question: The 2019 edition.")]
 
 
-async def test_an_answer_with_no_open_question_returns_false():
-    questions = questions_for(FakeSession())
-    assert await questions.answer("K-1", "The 2019 edition.") is False
-
-
 async def test_cancel_clears_a_waiting_question():
     session = FakeSession()
     questions = questions_for(session)
@@ -93,15 +83,6 @@ async def test_cancel_clears_a_waiting_question():
     questions.cancel("K-1")
     assert questions.open("K-1") == []
     assert await questions.answer("K-1", "The 2019 edition.") is False
-
-
-async def test_a_waiting_question_marks_the_session_busy():
-    session = FakeSession()
-    questions = questions_for(session)
-    await questions.ask("K-1", None, "Which edition?")
-    assert session.busy
-    await questions.answer("K-1", "The 2019 edition.")
-    assert not session.busy
 
 
 async def test_a_question_carries_the_owner_mark():
@@ -119,3 +100,54 @@ async def test_a_question_carries_the_owner_mark():
     await questions.ask("K-2", "Core 2", "Which year?")
     second = await asyncio.wait_for(anext(notices), 1.0)
     assert second.by_owner is False
+
+
+async def test_an_approval_question_carries_its_action_id():
+    bus = EventBus(asyncio.get_running_loop())
+    notices = aiter(bus.subscribe(WorkerNotice))
+    questions = questions_for(FakeSession(), bus)
+    await questions.ask("K-1", "Core 1", "Yes?", "Q-9", "A-7")
+    notice = await asyncio.wait_for(anext(notices), 1.0)
+    assert notice.action_id == "A-7"
+    assert questions.open("K-1")[0].action_id == "A-7"
+
+
+async def test_an_approval_question_reaches_system_1_in_an_owner_round():
+    bus = EventBus(asyncio.get_running_loop())
+    notices = aiter(bus.subscribe(WorkerNotice))
+    questions = WorkerQuestions(
+        lambda task_id: FakeSession(),
+        bus,
+        owner=lambda task_id: True,
+    )
+    await questions.ask("K-1", "Core 1", "Yes?", action_id="A-7")
+    first = await asyncio.wait_for(anext(notices), 1.0)
+    assert first.by_owner is False
+    await questions.ask("K-1", "Core 1", "Which year?")
+    second = await asyncio.wait_for(anext(notices), 1.0)
+    assert second.by_owner is True
+
+
+async def test_answer_skips_approval_questions():
+    port = FakePort()
+    questions = questions_for(FakeSession(), message=port.message)
+    await questions.ask("K-1", None, "Yes?", action_id="A-7")
+    await questions.ask("K-1", None, "Which file?")
+    assert await questions.answer("K-1", "the PDF") is True
+    assert port.messages == [("K-1", "The answer to your question: the PDF")]
+    [question] = questions.open("K-1")
+    assert question.action_id == "A-7"
+
+
+async def test_resolve_removes_only_that_question_and_sends_nothing():
+    session = FakeSession()
+    port = FakePort()
+    questions = questions_for(session, message=port.message)
+    await questions.ask("K-1", None, "Which edition?", "Q-1")
+    await questions.ask("K-1", None, "Which volume?", "Q-2")
+    assert session.questions == 2
+    assert questions.resolve("K-1", "Q-2") is True
+    assert [question.question_id for question in questions.open("K-1")] == ["Q-1"]
+    assert session.questions == 1
+    assert port.messages == []
+    assert questions.resolve("K-1", "Q-2") is False

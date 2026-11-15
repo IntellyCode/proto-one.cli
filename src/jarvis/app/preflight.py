@@ -20,6 +20,7 @@ RUN_DIRS = (
     "sleep_light",
     "verifier",
     "lessons",
+    "skills",
     "personality",
     "probe",
     "lexicon",
@@ -83,7 +84,7 @@ class Preflight:
                 return []
             names = ", ".join(sorted(path.stem for path in tts.voices_dir.glob("*.wav")))
             return [
-                f"the Qwen voice {tts.qwen_voice!r} is missing: Jarvis looked for "
+                f"the Qwen voice {tts.qwen_voice!r} is missing: the check looked for "
                 f"{clip.name} and {words.name} in {tts.voices_dir}, which holds the voices "
                 f"{names or 'none yet'}"
             ]
@@ -94,7 +95,7 @@ class Preflight:
         names = ", ".join(sorted(_ORIGINS_OF_PREDEFINED_VOICES))
         return [
             f"the Pocket voice {tts.voice!r} is missing from Pocket TTS's own voice set, where "
-            f"Jarvis looked; its voices are {names}"
+            f"the check looked; its voices are {names}"
         ]
 
     def check_writes(self, config: JarvisConfig) -> list[str]:
@@ -126,11 +127,13 @@ class Preflight:
         """Returns every location Jarvis writes or runs a Claude session in, keyed by name.
 
         The locations are the data directory with the database file and its WAL journal, the
-        backups, pause audio and personality directories, the traits file, the turn
-        calibration file, the log directory with the log and native log files, the `run`
-        directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and
-        xet caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login
-        directory and the Claude settings file. The login directory is `claude.config_dir`,
+        backups, pause audio, personality, show, artifacts and worker types directories, the
+        traits file, the turn calibration file, the log directory with the log, native log and
+        panel log files, the panel directory that holds the content-rule store, the `run`
+        directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
+        caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login
+        directory and the Claude settings file. The login directory is
+        `claude.config_dir`,
         else `CLAUDE_CONFIG_DIR` from the environment, and the settings file is `.claude.json`
         inside it; with neither set they are `~/.claude` and `~/.claude.json`.
         """
@@ -146,9 +149,14 @@ class Preflight:
             "personality directory": data_dir / "personality",
             "traits file": data_dir / "personality" / "traits.md",
             "turn calibration file": data_dir / "turn_calibration.json",
+            "show directory": data_dir / "show",
+            "artifacts directory": data_dir / "artifacts",
+            "worker types directory": data_dir / "worker_types",
             "log directory": data_dir / "logs",
             "log file": data_dir / "logs" / "jarvis.log",
             "native log file": data_dir / "logs" / "native.log",
+            "panel log file": data_dir / "logs" / "panel.log",
+            "panel directory": data_dir / "panel",
             "run directory": data_dir / "run",
             **{f"{name} run directory": data_dir / "run" / name for name in RUN_DIRS},
             "models directory": config.paths.models_dir,

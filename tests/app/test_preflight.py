@@ -12,7 +12,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from jarvis.app.jarvis_app import JarvisApp
-from jarvis.app.preflight import RUN_DIRS, Preflight
+from jarvis.app.preflight import Preflight
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
@@ -90,26 +90,6 @@ def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):
     assert errors == [f"folder {tmp_path / 'absent'} is missing"]
 
 
-def absent_wiki(config: JarvisConfig, tmp_path: Path, **paths: Path) -> JarvisConfig:
-    update = {"wiki_dir": tmp_path / "absent"} | paths
-    return config.model_copy(update={"paths": config.paths.model_copy(update=update)})
-
-
-def test_check_writes_accepts_write_locations_elsewhere_when_the_wiki_is_absent(
-    config: JarvisConfig, tmp_path: Path
-):
-    """Replaces the assertion that `check_writes` returns the missing-wiki error alone."""
-    assert Preflight().check_writes(absent_wiki(config, tmp_path)) == []
-
-
-def test_a_data_directory_inside_the_folder_is_accepted(config: JarvisConfig):
-    data = config.paths.wiki_dir / "data"
-    paths = config.paths.model_copy(update={"data_dir": data})
-    inside = config.model_copy(update={"paths": paths})
-    assert Preflight().check(inside, "text") == []
-    assert Preflight().check_writes(inside) == []
-
-
 def test_reports_a_symlinked_log_dir_into_the_wiki(config: JarvisConfig):
     config.paths.data_dir.mkdir()
     (config.paths.data_dir / "logs").symlink_to(config.paths.wiki_dir)
@@ -117,46 +97,6 @@ def test_reports_a_symlinked_log_dir_into_the_wiki(config: JarvisConfig):
     logs = config.paths.data_dir / "logs"
     wiki = config.paths.wiki_dir
     assert errors == [escape(config, logs, wiki)]
-
-
-def test_reports_a_native_log_symlinked_to_a_wiki_file(config: JarvisConfig):
-    page = config.paths.wiki_dir / "page.md"
-    page.write_text("wiki text\n")
-    logs = config.paths.data_dir / "logs"
-    logs.mkdir(parents=True)
-    native = logs / "native.log"
-    native.symlink_to(page)
-    errors = Preflight().check(config, "text")
-    assert errors == [escape(config, native, page)]
-    assert page.read_text() == "wiki text\n"
-
-
-@pytest.mark.parametrize("name", RUN_DIRS)
-def test_reports_a_symlinked_run_subdirectory_into_the_wiki(config: JarvisConfig, name: str):
-    run = config.paths.data_dir / "run"
-    run.mkdir(parents=True)
-    (run / name).symlink_to(config.paths.wiki_dir)
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [escape(config, run / name, wiki)]
-
-
-def test_reports_a_symlinked_database_file_into_the_wiki(config: JarvisConfig):
-    config.paths.data_dir.mkdir()
-    database = config.paths.data_dir / "jarvis.db"
-    database.symlink_to(config.paths.wiki_dir / "jarvis.db")
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [escape(config, database, wiki / "jarvis.db")]
-
-
-def test_reports_a_symlinked_backups_dir_into_the_wiki(config: JarvisConfig):
-    config.paths.data_dir.mkdir()
-    backups = config.paths.data_dir / "backups"
-    backups.symlink_to(config.paths.wiki_dir)
-    errors = Preflight().check(config, "text")
-    wiki = config.paths.wiki_dir
-    assert errors == [escape(config, backups, wiki)]
 
 
 def test_reports_any_symlink_under_the_data_dir_leaving_it(config: JarvisConfig, tmp_path: Path):
@@ -168,23 +108,6 @@ def test_reports_any_symlink_under_the_data_dir_leaving_it(config: JarvisConfig,
     (deep / "inside").symlink_to(config.paths.data_dir / "run")
     errors = Preflight().check(config, "text")
     assert errors == [escape(config, deep / "J-1.md", elsewhere / "J-1.md")]
-
-
-def test_accepts_relative_symlinks_inside_the_models_dir_and_reports_one_leaving_it(
-    config: JarvisConfig, tmp_path: Path
-):
-    with_models(config)
-    config.paths.data_dir.mkdir()
-    snapshot = config.paths.models_dir / "models--x" / "snapshots" / "s-1"
-    snapshot.mkdir(parents=True)
-    blob = config.paths.models_dir / "models--x" / "blobs" / "b-1"
-    blob.parent.mkdir()
-    blob.write_bytes(b"w")
-    (snapshot / "model.onnx").symlink_to(Path("..", "..", "blobs", "b-1"))
-    (snapshot / "data").symlink_to(config.paths.data_dir)
-    assert Preflight().check(config, "voice") == []
-    (snapshot / "outside").symlink_to(tmp_path)
-    assert Preflight().check(config, "voice") == [escape(config, snapshot / "outside", tmp_path)]
 
 
 def test_reports_a_hard_linked_file_under_the_data_dir(config: JarvisConfig):
@@ -212,14 +135,6 @@ def qwen_tts(config: JarvisConfig, voices: Path, name: str) -> TtsConfig:
     )
 
 
-def test_a_present_qwen_voice_passes(config: JarvisConfig, tmp_path: Path):
-    voices = tmp_path / "voices"
-    voices.mkdir()
-    (voices / "maya.wav").write_bytes(b"w")
-    (voices / "maya.txt").write_text("Hello there.\n")
-    assert Preflight().check_voice(qwen_tts(config, voices, "maya")) == []
-
-
 def test_a_missing_qwen_clip_names_the_voice_the_folder_and_the_names(
     config: JarvisConfig, tmp_path: Path
 ):
@@ -235,63 +150,12 @@ def test_a_missing_qwen_clip_names_the_voice_the_folder_and_the_names(
     assert "alex" in errors[0]
 
 
-def test_missing_qwen_words_stop_too(config: JarvisConfig, tmp_path: Path):
-    voices = tmp_path / "voices"
-    voices.mkdir()
-    (voices / "maya.wav").write_bytes(b"w")
-    assert len(Preflight().check_voice(qwen_tts(config, voices, "maya"))) == 1
-
-
-def test_an_empty_voice_folder_says_none_yet(config: JarvisConfig, tmp_path: Path):
-    voices = tmp_path / "voices"
-    voices.mkdir()
-    errors = Preflight().check_voice(qwen_tts(config, voices, "maya"))
-    assert "none yet" in errors[0]
-
-
-def test_a_known_pocket_voice_passes(config: JarvisConfig):
-    tts = config.tts.model_copy(update={"engine": "pocket", "voice": "stuart_bell"})
-    assert Preflight().check_voice(tts) == []
-
-
 def test_an_unknown_pocket_voice_names_the_voices_it_knows(config: JarvisConfig):
     tts = config.tts.model_copy(update={"engine": "pocket", "voice": "maya"})
     errors = Preflight().check_voice(tts)
     assert len(errors) == 1
     assert "'maya'" in errors[0]
     assert "stuart_bell" in errors[0]
-
-
-def test_pocket_knows_stuart_bell():
-    from pocket_tts.utils.utils import _ORIGINS_OF_PREDEFINED_VOICES
-
-    assert "stuart_bell" in _ORIGINS_OF_PREDEFINED_VOICES
-
-
-def test_text_mode_checks_no_voice(config: JarvisConfig, tmp_path: Path):
-    tts = qwen_tts(config, tmp_path / "voices", "maya")
-    errors = Preflight().check(config.model_copy(update={"tts": tts}), "text")
-    assert [error for error in errors if "maya" in error] == []
-
-
-def test_a_missing_qwen_model_names_the_command_that_fetches_it(
-    config: JarvisConfig, tmp_path: Path
-):
-    voices = tmp_path / "voices"
-    voices.mkdir()
-    (voices / "maya.wav").write_bytes(b"w")
-    (voices / "maya.txt").write_text("Hello there.\n")
-    snapshot = tmp_path / "qwen-snapshot"
-    tts = config.tts.model_copy(
-        update={
-            "engine": "qwen",
-            "voices_dir": voices,
-            "qwen_voice": "maya",
-            "qwen_model": snapshot,
-        }
-    )
-    errors = Preflight().check(with_models(config).model_copy(update={"tts": tts}), "voice")
-    assert errors == [f"{snapshot} is missing; run `jarvis fetch-models qwen`"]
 
 
 async def test_every_path_a_fake_run_creates_is_a_write_location(

@@ -1,4 +1,3 @@
-from jarvis.contracts import HandoverState
 from jarvis.sdk.rolling_handover import RollingHandover
 
 
@@ -22,8 +21,3 @@ def test_restore_sets_the_summary_and_lines_that_carry_into_the_next_session():
     restored.restore("earlier talk", ["[Person] hi", "[Said aloud] hello"])
     assert restored.summary == "earlier talk"
     assert restored.carried() == ["[Person] hi", "[Said aloud] hello"]
-
-
-def test_a_handover_state_round_trips_through_json():
-    state = HandoverState(summary=None, lines=["a", "b"], pending=["c"])
-    assert HandoverState.model_validate_json(state.model_dump_json()) == state

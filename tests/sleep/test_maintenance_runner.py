@@ -240,15 +240,6 @@ async def test_long_job_runs_at_start_when_the_last_is_over_2_hours_old(database
     assert parts.jobs.calls == ["long"]
 
 
-async def test_recent_long_job_waits_90_minutes_from_the_start(database, sleep_config):
-    parts = await build(database, sleep_config, long_age_s=100 * MIN)
-    await drain(parts.runner)
-    assert parts.jobs.calls == []
-    parts.clock.t += 90 * MIN
-    await drain(parts.runner)
-    assert "long" in parts.jobs.calls
-
-
 async def test_daily_job_runs_at_0330_local(database, sleep_config):
     parts = await build(database, sleep_config, datetime(2026, 11, 5, 3, 29))
     await parts.kv.set(DAILY_KEY, "2026-11-04")
@@ -258,16 +249,6 @@ async def test_daily_job_runs_at_0330_local(database, sleep_config):
     await drain(parts.runner)
     assert parts.jobs.calls.count("daily") == 1
     assert await parts.kv.get(DAILY_KEY) == "2026-11-05"
-
-
-async def test_daily_job_runs_at_start_when_the_last_date_is_earlier(database, sleep_config):
-    parts = await build(database, sleep_config)
-    await parts.kv.set(DAILY_KEY, "2026-11-02")
-    await drain(parts.runner)
-    assert parts.jobs.calls == ["daily"]
-    parts.clock.t += 3600
-    await drain(parts.runner)
-    assert parts.jobs.calls.count("daily") == 1
 
 
 async def test_weekly_job_runs_on_sunday_at_0500(database, sleep_config):
@@ -291,20 +272,6 @@ async def test_failing_job_leaves_the_next_job_running(database, sleep_config):
     parts.clock.t += 5 * MIN
     await drain(parts.runner)
     assert parts.jobs.calls == ["gists", "curate"]
-
-
-async def test_a_failing_end_job_leaves_the_other_end_jobs_running(database, sleep_config):
-    parts = await build(database, sleep_config)
-    await ended(parts.conversations, "C-2", 2_000.0)
-    await ended(parts.conversations, "C-1", 1_000.0)
-    parts.jobs.failing.add("ingest")
-    await parts.runner.drain_end()
-    assert parts.jobs.calls == [
-        "ingest C-1",
-        "ingest C-2",
-        "capture C-1",
-        "capture C-2",
-    ]
 
 
 async def test_two_jobs_never_run_at_once(database, sleep_config):

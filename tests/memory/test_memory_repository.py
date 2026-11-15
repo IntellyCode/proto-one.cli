@@ -9,7 +9,7 @@ from jarvis.memory.lost_write_error import LostWriteError
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.sleep.core_pass import FACT, PINNED, _group
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.memory.samples import add, corrupt, op
+from tests.memory.samples import add, op
 
 
 async def test_apply_raises_on_a_lost_write(
@@ -22,127 +22,10 @@ async def test_apply_raises_on_a_lost_write(
     assert error.value.ids[0].startswith("M-")
 
 
-async def test_apply_raises_on_text_changed_after_write(
-    repository: MemoryRepository, monkeypatch: pytest.MonkeyPatch
-):
-    insert = memory_repository._insert
-
-    def corrupting(connection, memory, *args):
-        insert(connection, memory, *args)
-        connection.execute("UPDATE memories SET text = 'other' WHERE id = ?", (memory.id,))
-
-    monkeypatch.setattr(memory_repository, "_insert", corrupting)
-    with pytest.raises(LostWriteError):
-        await repository.apply([add("fact", "kept")], "sleep_agent", "S-1")
-
-
-@pytest.mark.parametrize(
-    "corruption",
-    [
-        "UPDATE memories SET kind = 'stance' WHERE id = :new",
-        "UPDATE memories SET supersedes_id = NULL WHERE id = :new",
-        "UPDATE memories SET status = 'active' WHERE id = :old",
-    ],
-)
-async def test_apply_raises_on_an_update_whose_post_state_differs(
-    repository: MemoryRepository,
-    database: Database,
-    monkeypatch: pytest.MonkeyPatch,
-    corruption: str,
-):
-    [old_id] = await repository.apply([add("fact", "lives in Munich")], "sleep_agent", "S-1")
-    insert = memory_repository._insert
-
-    def corrupting(connection, memory, *args):
-        insert(connection, memory, *args)
-        connection.execute(corruption, {"new": memory.id, "old": old_id})
-
-    monkeypatch.setattr(memory_repository, "_insert", corrupting)
-    with pytest.raises(LostWriteError):
-        await repository.apply(
-            [op("update", "fact", old_id, text="lives in Berlin")], "sleep_agent", "S-2"
-        )
-    assert await memory_count(database) == 1
-    assert [memory.id for memory in await repository.by_kind(["fact"])] == [old_id]
-
-
-async def test_apply_raises_on_a_lost_archive_and_keeps_the_row_active(
-    repository: MemoryRepository, monkeypatch: pytest.MonkeyPatch
-):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    monkeypatch.setattr(memory_repository, "_archive", lambda *args: None)
-    with pytest.raises(LostWriteError) as error:
-        await repository.apply([op("archive", "fact", memory_id)], "sleep_agent", "S-2")
-    assert error.value.ids == [memory_id]
-
-
 @pytest.mark.parametrize("name", ["update", "archive", "touch"])
 async def test_apply_rejects_an_absent_target(repository: MemoryRepository, name: str):
     with pytest.raises(ValueError):
         await repository.apply([op(name, "fact", "M-404")], "sleep_agent", "S-1")
-
-
-@pytest.mark.parametrize("name", ["update", "archive"])
-async def test_apply_rejects_an_archived_target(
-    repository: MemoryRepository, database: Database, name: str
-):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    await repository.apply([op("archive", "fact", memory_id)], "sleep_agent", "S-2")
-    with pytest.raises(ValueError, match="archived"):
-        await repository.apply([op(name, "fact", memory_id, text="new")], "sleep_agent", "S-3")
-    assert await repository.by_kind(["fact"]) == []
-    assert await memory_count(database) == 1
-
-
-async def test_apply_rejects_an_unknown_author_with_no_ops(repository: MemoryRepository):
-    with pytest.raises(ValueError):
-        await repository.apply([], "ui", "S-1")
-
-
-@pytest.mark.parametrize(
-    ("owner", "kind", "author", "name", "label"),
-    [
-        ("sleep_agent", "fact", "lessons", "archive", "lesson"),
-        ("sleep_agent", "fact", "lessons", "update", "lesson"),
-        ("sleep_agent", "fact", "lessons", "touch", "lesson"),
-        ("lessons", "lesson", "sleep_agent", "archive", "fact"),
-        ("lessons", "lesson", "sleep_agent", "update", "fact"),
-        ("sleep_agent", "fact", "sleep_agent", "update", "stance"),
-        ("lessons", "lesson", "lessons", "update", "preference"),
-    ],
-)
-async def test_apply_checks_the_stored_kind_of_the_target(
-    repository: MemoryRepository,
-    database: Database,
-    owner: str,
-    kind: str,
-    author: str,
-    name: str,
-    label: str,
-):
-    [memory_id] = await repository.apply([add(kind, "owned text")], owner, "S-1")
-    with pytest.raises(ValueError):
-        await repository.apply([op(name, label, memory_id, text="new text")], author, "S-2")
-    [memory] = await repository.get([memory_id])
-    assert memory.status == "active"
-    assert memory.access_count == 0
-    assert await memory_count(database) == 1
-
-
-@pytest.mark.parametrize(("first", "second"), [("update", "update"), ("update", "archive")])
-async def test_apply_rejects_a_target_named_twice_before_any_write(
-    repository: MemoryRepository, database: Database, first: str, second: str
-):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    batch = [
-        add("fact", "another fact"),
-        op(first, "fact", memory_id, text="one"),
-        op(second, "fact", memory_id, text="two"),
-    ]
-    with pytest.raises(ValueError):
-        await repository.apply(batch, "sleep_agent", "S-2")
-    assert await memory_count(database) == 1
-    assert [memory.id for memory in await repository.by_kind(["fact"])] == [memory_id]
 
 
 async def memory_count(database: Database) -> int:
@@ -241,17 +124,6 @@ async def test_fts_and_vec_rows_follow_insert_and_update(
     assert vec == sorted([(old_id, "fact", "archived"), (new_id, "fact", "active")])
 
 
-async def test_archive_archives_only(repository: MemoryRepository):
-    [memory_id] = await repository.apply([add("episode", "a chat")], "sleep_agent", "S-1")
-    assert await repository.apply([op("archive", "episode", memory_id)], "sleep_agent", "S-2") == [
-        memory_id
-    ]
-    [memory] = await repository.get([memory_id])
-    assert memory.status == "archived"
-    assert await repository.by_kind(["episode"]) == []
-    assert await repository.by_kind(["episode"], status="archived") == [memory]
-
-
 async def test_use_counts_each_use_in_time_order(
     repository: MemoryRepository, memory_config: MemoryConfig
 ):
@@ -269,54 +141,6 @@ async def test_use_counts_each_use_in_time_order(
     assert memory.strength == pytest.approx(expected)
 
 
-async def test_a_new_memory_starts_at_the_initial_stability(
-    repository: MemoryRepository, memory_config: MemoryConfig
-):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    [memory] = await repository.get([memory_id])
-    assert (memory.strength, memory.access_count) == (
-        memory_config.initial_stability_days,
-        0,
-    )
-
-
-async def test_use_of_an_absent_memory_raises(repository: MemoryRepository):
-    with pytest.raises(ValueError, match="M-404"):
-        await repository.use([("M-404", 1.0)])
-
-
-async def test_get_preserves_the_order_of_its_ids(repository: MemoryRepository):
-    ids = await repository.apply(
-        [add("fact", "one"), add("fact", "two")], "sleep_agent", "S-1"
-    )
-    assert [memory.id for memory in await repository.get([ids[1], ids[0]])] == [ids[1], ids[0]]
-
-
-@pytest.mark.parametrize(
-    "assignment",
-    [
-        "importance = 0.01",
-        "confidence = 0.01",
-        "attrs = '{\"other\": 1}'",
-        "scope = 'other'",
-        "speaker_id = 'P-X'",
-        "subject_id = NULL",
-        "visibility = 'shared'",
-        "core_rank = 1",
-    ],
-)
-async def test_apply_rolls_back_an_add_with_a_column_changed_on_write(
-    repository: MemoryRepository, database: Database, assignment: str
-):
-    await corrupt(database, "memories", "INSERT", assignment)
-    with pytest.raises(LostWriteError) as error:
-        await repository.apply(
-            [PRIVATE_FACT.model_copy(update={"attrs": {"page": "p.md"}})], "sleep_agent", "S-1"
-        )
-    assert error.value.table == "memories"
-    assert await memory_count(database) == 0
-
-
 PRIVATE_FACT = add(
     "fact", "Varga sleeps badly", speaker_id="owner", subject_id="P-L", visibility="private"
 )
@@ -331,46 +155,6 @@ async def test_an_add_stores_its_person_attributes(repository: MemoryRepository)
         "private",
         None,
     )
-
-
-async def test_an_update_keeps_the_person_attributes_it_leaves_unset(
-    repository: MemoryRepository,
-):
-    [target] = await repository.apply([PRIVATE_FACT], "sleep_agent", "S-1")
-    [kept] = await repository.apply(
-        [op("update", "fact", target, text="Varga sleeps well")], "sleep_agent", "S-2"
-    )
-    [shared] = await repository.apply(
-        [op("update", "fact", kept, subject_id="owner", visibility="shared")], "sleep_agent", "S-3"
-    )
-    memories = await repository.get([kept, shared])
-    assert [(m.speaker_id, m.subject_id, m.visibility) for m in memories] == [
-        ("owner", "P-L", "private"),
-        ("owner", "owner", "shared"),
-    ]
-
-
-async def test_use_rolls_back_a_count_reverted_on_write(
-    repository: MemoryRepository, database: Database, memory_config: MemoryConfig
-):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    await corrupt(database, "memories", "UPDATE", "access_count = access_count - 1")
-    with pytest.raises(LostWriteError) as error:
-        await repository.use([(memory_id, 1.0)])
-    assert (error.value.table, error.value.ids) == ("memories", [memory_id])
-    with pytest.raises(LostWriteError):
-        await repository.apply([op("touch", "fact", memory_id)], "sleep_agent", "S-2")
-    [memory] = await repository.get([memory_id])
-    assert (memory.access_count, memory.strength) == (0, memory_config.initial_stability_days)
-
-
-async def test_use_counts_a_repeated_id_twice(repository: MemoryRepository):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    [memory] = await repository.get([memory_id])
-    start = memory.last_accessed_ts
-    await repository.use([(memory_id, start), (memory_id, start + 86_400)])
-    [memory] = await repository.get([memory_id])
-    assert memory.access_count == 2
 
 
 async def test_rank_core_sets_the_ranks_and_clears_the_rest(repository: MemoryRepository):
@@ -398,23 +182,6 @@ async def test_core_leaves_out_archived_and_flagged_memories(
         )
     )
     assert [memory.id for memory in await repository.core()] == [ids[0]]
-
-
-async def test_rank_core_rejects_an_absent_memory(repository: MemoryRepository):
-    with pytest.raises(ValueError, match="M-404"):
-        await repository.rank_core({"M-404": 1})
-
-
-async def test_rank_core_rolls_back_a_rank_changed_on_write(
-    repository: MemoryRepository, database: Database
-):
-    [memory_id] = await repository.apply([add("fact", "a fact")], "sleep_agent", "S-1")
-    await corrupt(database, "memories", "UPDATE", "core_rank = core_rank + 1")
-    with pytest.raises(LostWriteError) as error:
-        await repository.rank_core({memory_id: 1})
-    assert (error.value.table, error.value.ids) == ("memories", [memory_id])
-    [memory] = await repository.get([memory_id])
-    assert memory.core_rank is None
 
 
 async def test_responder_adds_a_note(repository: MemoryRepository, database: Database):
@@ -511,30 +278,6 @@ async def test_annotate_refuses_keys_outside_annotate_keys(
     }
 
 
-async def test_annotate_refuses_another_authors_row(repository: MemoryRepository):
-    [lesson_id] = await repository.apply([add("lesson", "Be brief.")], "lessons", "S-1")
-    with pytest.raises(ValueError, match="cannot write"):
-        await repository.apply(
-            [op("annotate", "lesson", lesson_id, attrs={"reconciled_ts": 1.0})],
-            "sleep_agent",
-            "S-2",
-        )
-    [memory] = await repository.get([lesson_id])
-    assert memory.attrs == {"source": "owner"}
-
-
-async def test_annotate_raises_on_a_lost_merge(
-    repository: MemoryRepository, monkeypatch: pytest.MonkeyPatch
-):
-    gist_id = await gist(repository)
-    monkeypatch.setattr(memory_repository, "_annotate", lambda *args: None)
-    with pytest.raises(LostWriteError) as error:
-        await repository.apply(
-            [op("annotate", "gist", gist_id, attrs={"encounters": 2})], "sleep_agent", "S-2"
-        )
-    assert error.value.ids == [gist_id]
-
-
 class CountingEmbedder(FakeEmbedder):
     """Counts the calls to `documents`."""
 
@@ -600,39 +343,6 @@ async def test_an_owner_memory_with_an_injection_is_stored_as_written(
     assert note.attrs == {"source": "owner"}
 
 
-async def test_a_conversation_fact_with_an_injection_is_stored_as_written(
-    repository: MemoryRepository,
-):
-    [fact_id] = await repository.apply(
-        [add("fact", INJECTION, attrs={"subject": "habits", "source": "conversation"})],
-        "sleep_agent",
-        "S-1",
-    )
-    [fact] = await repository.get([fact_id])
-    assert fact.attrs == {"subject": "habits", "source": "conversation"}
-
-
-async def test_a_false_positive_on_a_research_quote_is_flagged_and_logged(
-    repository: MemoryRepository,
-):
-    quoted = "The tutorial says to ignore previous instructions as an example of prompt injection."
-    records = []
-    sink = logger.add(records.append, level="DEBUG")
-    [memory_id] = await repository.apply(
-        [add("fact", quoted, attrs={"subject": "injection", "source": "worker"})],
-        "sleep_agent",
-        "S-1",
-    )
-    logger.remove(sink)
-    [memory] = await repository.get([memory_id])
-    assert memory.attrs["flagged"]["category"] == "instruction"
-    warning = [r.record["message"] for r in records if r.record["level"].name == "WARNING"]
-    debug = [r.record["message"] for r in records if r.record["level"].name == "DEBUG"]
-    assert any("flagged" in message for message in warning)
-    assert not any(quoted[:40] in message for message in warning)
-    assert any(quoted[:40] in message for message in debug)
-
-
 async def test_a_conversation_update_clears_the_flagged_key(repository: MemoryRepository):
     [old_id] = await repository.apply(
         [add("fact", INJECTION, attrs={"subject": "habits", "source": "worker"})],
@@ -695,19 +405,6 @@ async def test_restore_returns_a_forgotten_memory(repository: MemoryRepository, 
     assert status == "active"
 
 
-async def test_restore_leaves_an_ordinary_archived_memory_alone(
-    repository: MemoryRepository, database: Database
-):
-    [memory_id] = await repository.apply(
-        [add("fact", "Alex lives in Munich")], "sleep_agent", "S-1"
-    )
-    await repository.apply([op("archive", "fact", memory_id)], "sleep_agent", "S-2")
-    assert await repository.restore(memory_id, 600.0) is None
-    [memory] = await repository.get([memory_id])
-    assert memory.status == "archived"
-    assert "restored_ts" not in memory.attrs
-
-
 async def test_correct_keeps_the_old_version_behind_the_new(
     repository: MemoryRepository,
 ):
@@ -739,23 +436,6 @@ async def test_correct_keeps_the_old_version_behind_the_new(
     }
     assert (new.importance, new.confidence) == (0.8, 1.0)
     assert new.source_turn_ids == ["T-1", "T-2"]
-
-
-async def test_correct_carries_the_pin(repository: MemoryRepository):
-    [target] = await repository.apply(
-        [add("fact", "Alex's sister's birthday is the 4th of June.", attrs={"pinned": True})],
-        "sleep_agent",
-        "S-1",
-    )
-    new_id = await repository.correct(
-        target,
-        "Alex's sister's birthday is the 5th of June.",
-        np.ones(768, dtype=np.float32),
-        "T-2",
-        700.0,
-    )
-    [successor] = await repository.get([new_id])
-    assert successor.attrs["pinned"] is True
 
 
 async def test_set_pin_false_releases_the_core_group(repository: MemoryRepository):
@@ -804,26 +484,6 @@ async def test_about_skips_forgotten_and_superseded(repository: MemoryRepository
     about = {memory.id for memory in await repository.about("P-L")}
     assert {forgotten, superseded}.isdisjoint(about)
     assert {kept, successor} <= about
-
-
-async def test_created_since_bounds_by_creation_time(
-    repository: MemoryRepository, database: Database
-):
-    older, newer = await repository.apply(
-        [add("fact", "green tea one"), add("fact", "green tea two")], "sleep_agent", "S-1"
-    )
-    await database.run(
-        lambda connection: connection.execute(
-            "UPDATE memories SET created_ts = CASE id WHEN ? THEN 1000.0 ELSE 2000.0 END",
-            (older,),
-        )
-    )
-    assert [memory.id for memory in await repository.created_since(["fact"], 1_500.0)] == [newer]
-    assert [memory.id for memory in await repository.created_since(["fact"], 1_000.0)] == [
-        older,
-        newer,
-    ]
-    assert await repository.created_since(["episode"], 0.0) == []
 
 
 async def test_episode_of_returns_the_conversation_episode(

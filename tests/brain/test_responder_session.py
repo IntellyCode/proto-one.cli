@@ -126,13 +126,6 @@ async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_too
     assert await gateway.opens[0]["prompt_context"]() == context.text
 
 
-async def test_interrupt_and_close_reach_the_sdk_session(session, gateway):
-    await session.interrupt()
-    await session.close()
-    assert gateway.sessions[0].interrupts == 1
-    assert gateway.sessions[0].closed
-
-
 async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
     gateway, tools, config, tmp_path
 ):

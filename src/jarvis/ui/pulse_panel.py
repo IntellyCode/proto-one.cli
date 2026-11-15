@@ -21,6 +21,7 @@ TITLES = {
     "sleep_agent": "Sleep",
     "sleep_light": "Light sleep",
     "lessons": "Lessons",
+    "skills": "Skills",
     "personality": "Character",
     "verifier": "Verifier",
     "escalation": "Escalation",
@@ -31,11 +32,12 @@ ABOUT = {
     "sleep_agent": "Turns conversations into memories.",
     "sleep_light": "Turns what Jarvis read into gists and learns your names and terms.",
     "lessons": "Distills lessons from past work.",
+    "skills": "Learns worker types from work that repeats.",
     "personality": "Keeps Jarvis's character steady.",
     "verifier": "Checks claims against their sources.",
     "escalation": "Hands deep questions to a stronger model.",
 }
-PASSES = ("sleep_agent", "sleep_light", "lessons", "personality")
+PASSES = ("sleep_agent", "sleep_light", "lessons", "skills", "personality")
 LATE = ("verifier", "escalation")
 TICKS = {
     "quiet": "Read a page and found nothing new.",
@@ -61,12 +63,12 @@ class PulsePanel(Static):
     """The pulse panel of the work page: one card per part of the system, three to a row.
 
     The cards are the mind (System 1), the reflection (System 2), the heartbeat, the sleep
-    passes, the lessons, the character, the memory and the verifier and escalation passes once
-    they run. Each card states what the part is doing and when it last ran, and its sentences
-    wrap at the card's width. The memory card adds the latest trace: why Jarvis believes a claim
-    and where that came from. `show` takes the cards from a `BrainState` and `fold` sets the
-    folded form, one line per card with its title and last run; the widget changes only when
-    the cards or the form changed.
+    passes, the lessons, the skill pass, the character, the memory and the verifier and
+    escalation passes once they run. Each card states what the part is doing and when it last
+    ran, and its sentences wrap at the card's width. The memory card adds the latest trace: why
+    Jarvis believes a claim and where that came from. `show` takes the cards from a `BrainState`
+    and `fold` sets the folded form, one line per card with its title and last run; the widget
+    changes only when the cards or the form changed.
     """
 
     DEFAULT_CSS = f"""

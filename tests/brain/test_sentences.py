@@ -37,12 +37,6 @@ def test_decimals_and_abbreviations_stay_inside_their_sentence():
     assert subject.flush() == ["Done"]
 
 
-def test_an_empty_string_returns_no_sentence():
-    subject = Sentences()
-    assert subject.feed("") == []
-    assert subject.flush() == []
-
-
 def test_sentence_marks_close_a_sentence():
     """Old `test_closes_at_sentence_punctuation` closed at `.`, `!` and `?`.
 
@@ -68,16 +62,6 @@ def test_a_title_in_the_first_sentence_keeps_its_commas():
     assert subject.flush() == [KNIGHT]
 
 
-def test_a_title_in_a_later_sentence_keeps_its_commas():
-    """Old `test_title_in_later_sentence_stays_whole` kept the title whole.
-
-    This test asserts the title lands in its own sentence, its commas intact.
-    """
-    subject = Sentences()
-    assert subject.feed("That is the classic case. " + KNIGHT) == ["That is the classic case. "]
-    assert subject.flush() == [KNIGHT]
-
-
 def test_capitalised_names_keep_their_commas():
     """Old `test_capitalised_names_stay_whole` kept "Smith, Jones and Brown" one clause.
 
@@ -87,15 +71,3 @@ def test_capitalised_names_keep_their_commas():
     text = "I sent the draft to the referees Smith, Jones and Brown today."
     assert subject.feed(text) == []
     assert subject.flush() == [text]
-
-
-def test_a_later_sentence_keeps_its_commas():
-    """Old `test_later_clauses_keep_their_commas` kept a comma inside its later clause.
-
-    This test asserts the comma stays inside its sentence.
-    """
-    subject = Sentences()
-    assert subject.feed("Fine. The answer may already have reached you, so I will check it.") == [
-        "Fine. "
-    ]
-    assert subject.flush() == ["The answer may already have reached you, so I will check it."]

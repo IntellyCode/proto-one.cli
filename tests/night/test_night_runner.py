@@ -6,7 +6,7 @@ from jarvis.contracts import Briefing, Intention, TaskRequest, WorkerTaskRecord
 from jarvis.heartbeat.quiet_hours import QuietHours
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory.database import Database
-from jarvis.night.night_runner import MAX_POLLS, NIGHT_DONE, NIGHT_QUESTION, NightRunner
+from jarvis.night.night_runner import NIGHT_DONE, NIGHT_QUESTION, NightRunner
 
 NOW = 1_800_000_000.0
 QUIET = QuietHours("22:00", "06:00")
@@ -141,6 +141,7 @@ async def test_pursue_starts_one_held_read_only_worker_per_night_question(databa
         assert request.done_when == NIGHT_DONE
         assert request.started_by == "quick"
         assert request.conversation_id is None
+        assert request.owner_started is False
         assert request.origin_turn_id == "T-1"
         assert request.created_ts == NOW
     assert await intentions.night() == []
@@ -212,31 +213,3 @@ async def test_run_writes_the_briefing_when_quiet_hours_end(database: Database):
         await run
     assert len(writer.calls) == 1
     assert sleep.calls == 0
-
-
-async def test_wait_ends_after_max_polls_when_tasks_never_end_and_the_clock_stands_still(
-    database: Database,
-):
-    tasks = FakeTasks()
-    submit = FakeSubmit(tasks, "running")
-    sleep = FakeSleep()
-    night = runner(
-        database,
-        tasks,
-        submit,
-        FakeWriter(),
-        datetime(2026, 11, 13, 23, 0),
-        sleep,
-    )
-    request = TaskRequest(
-        task_id="K-1",
-        conversation_id=None,
-        origin_turn_id=None,
-        question="is the lease fair?",
-        effort="medium",
-        created_ts=NOW,
-        started_by="quick",
-    )
-    await submit(request)
-    await night._wait(["K-1"])
-    assert sleep.calls == MAX_POLLS

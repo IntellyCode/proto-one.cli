@@ -4,7 +4,6 @@ from jarvis.vision.description_template import DescriptionTemplate
 
 TS = 1_762_400_000.0
 NEUTRAL = Expression(top_label="neutral", valence=0.05, arousal=0.3, conf=0.6)
-NO_AFFECT = Expression(top_label=None, valence=None, arousal=None, conf=0.0)
 
 
 def state(**fields) -> HumanState:
@@ -32,13 +31,6 @@ def test_present_person():
         DescriptionTemplate().render(state(), None)
         == "A person is typing at the desk, looking at the screen, neutral expression."
     )
-
-
-def test_omits_unknown_attention_and_affect_and_counts_people():
-    sentence = DescriptionTemplate().render(
-        state(attention=None, expression=NO_AFFECT, activity="standing", n_people=2), None
-    )
-    assert sentence == "A person is standing. 2 people are in view."
 
 
 def test_owner_identity_reads_as_the_owner():

@@ -36,7 +36,8 @@ class MaintenanceBuilder:
 
     `build` starts the background character seed and sets the `MaintenanceRunner` over the jobs
     of every tier: the end tier's sleep ingest, lessons capture and character appraisal, and the
-    light, long, daily and weekly passes. `heartbeat` returns the heartbeat with its curiosity,
+    light, long, daily and weekly passes, the skill pass among the daily ones. `heartbeat` returns
+    the heartbeat with its curiosity,
     its document picker, its steer picker and its read tick. Both read the parts of every earlier
     builder.
     """
@@ -92,6 +93,7 @@ class MaintenanceBuilder:
                 jobs.drain_end,
                 DailyPass(parts.gateway, memory, parts.prompts, gist_long, config).run,
                 lessons.nightly,
+                parts.worker_types.learn,
                 TurnCalibrator(memory.pauses, config.turns.eot, parts.calibration).run,
                 jobs.retire_guests,
                 IdentityPass(

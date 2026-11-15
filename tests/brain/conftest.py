@@ -73,7 +73,7 @@ def gateway() -> FakeClaudeGateway:
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
     paths = config.paths
-    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner())
+    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner(), "Jarvis")
 
 
 @pytest.fixture

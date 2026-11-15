@@ -189,11 +189,12 @@ class RecordingBus:
 
 
 class FakeSpeechInput:
-    """Speech input whose `flush()` returns `final`; records mute, barge-in mode and abandons."""
+    """Speech input whose `flush()` returns `final`; records mute, barge-in, echo and abandons."""
 
     def __init__(self):
         self.muted: list[bool] = []
         self.barge_in_mode: list[bool] = []
+        self.echo_listening: list[bool] = []
         self.final: FinalTranscript | None = None
         self.flushes = 0
         self.abandons = 0
@@ -205,6 +206,10 @@ class FakeSpeechInput:
     def set_barge_in_mode(self, active: bool):
         """Records the call."""
         self.barge_in_mode.append(active)
+
+    def set_echo_listening(self, active: bool):
+        """Records the call."""
+        self.echo_listening.append(active)
 
     def recent_audio(self, seconds: float) -> np.ndarray:
         """Returns `seconds` of silence."""
@@ -231,11 +236,13 @@ class FakeSpeechOutput:
         self._stop = asyncio.Event()
         self._playing: dict[str, str] = {}
         self._texts: dict[str, list[str]] = {}
+        self._sounded: set[str] = set()
         self._cuts: dict[str, PlaybackCut] = {}
         self.progress: list[tuple[str, float] | None] = []
         self._progress: tuple[str, float] | None = None
         self.said: list[tuple[Lane, str]] = []
         self.stops = 0
+        self.gap = False
 
     async def say(
         self, clauses: AsyncIterator[SpokenClause], utterance_id: str
@@ -254,6 +261,7 @@ class FakeSpeechOutput:
                 texts.append(text)
                 if not first_audio:
                     first_audio.append(self._clock.now())
+                    self._sounded.add(utterance_id)
                 self._playing[utterance_id] = text
                 await first(self._clock.sleep(WORD_S * len(text.split())), stop.wait())
                 if not stop.is_set():
@@ -262,6 +270,7 @@ class FakeSpeechOutput:
         await first(play(), stop.wait())
         cut = self._cuts.pop(utterance_id, None) if stop.is_set() else None
         del self._texts[utterance_id]
+        self._sounded.discard(utterance_id)
         if stop.is_set():
             return self._result(
                 utterance_id,
@@ -299,8 +308,16 @@ class FakeSpeechOutput:
         return cut
 
     def is_playing(self) -> bool:
-        """Returns whether an utterance is playing."""
-        return bool(self._playing)
+        """Returns whether samples play; `gap` holds the silence between two clauses."""
+        return bool(self._playing) and not self.gap
+
+    def speaking(self) -> bool:
+        """Returns whether an utterance is open."""
+        return bool(self._texts)
+
+    def audio_started(self) -> bool:
+        """Returns whether an open utterance has played its first clause."""
+        return bool(self._sounded)
 
     def current_clause_text(self) -> str | None:
         """Returns the latest playing utterance."""

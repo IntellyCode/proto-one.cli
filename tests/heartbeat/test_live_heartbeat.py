@@ -39,7 +39,7 @@ async def test_one_tick_on_one_wiki_page(tmp_path: Path):
         gateway,
         config.heartbeat,
         WikiReader(paths.wiki_dir, lambda: ["AmbiguityWiki", "PoliticalRiskWiki"]),
-        PromptLibrary(PROMPTS, tmp_path / "run", owner()),
+        PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
         concerns,
         paths.wiki_dir,
         WikiTopics(

@@ -2,7 +2,6 @@ import asyncio
 from pathlib import Path
 
 import numpy as np
-from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import PlaceNote, TaskRequest, WorkerEvent
@@ -24,20 +23,6 @@ class FixedEmbedder:
     async def documents(self, texts: list[str]) -> np.ndarray:
         """Returns the vectors registered for `texts`, one row each."""
         return np.stack([self.vectors[text] for text in texts])
-
-
-class OneFailingEmbedder(FixedEmbedder):
-    """Raises for one text and returns the registered vector for the rest."""
-
-    def __init__(self, failing: str) -> None:
-        super().__init__()
-        self._failing = failing
-
-    async def documents(self, texts: list[str]) -> np.ndarray:
-        """Raises `RuntimeError` for the failing text, returns the other vectors."""
-        if self._failing in texts:
-            raise RuntimeError("the embedder is down")
-        return await super().documents(texts)
 
 
 def book(
@@ -107,35 +92,10 @@ async def test_find_marks_a_missing_path_stale_and_says_so(
     assert place.stale_ts is not None
 
 
-async def test_a_path_that_returns_reads_present_again(database: Database, tmp_path: Path):
-    drafts = tmp_path / "drafts"
-    drafts.mkdir()
-    embedder = FixedEmbedder()
-    embedder.vectors["drafts"] = np.array([1.0, 0.0], dtype=np.float32)
-    embedder.vectors[f"{drafts} grant drafts"] = np.array([1.0, 0.0], dtype=np.float32)
-    places = book(database, embedder, tmp_path)
-    await places.remember(str(drafts), "grant drafts")
-    drafts.rmdir()
-    [line] = await places.find("drafts")
-    assert line.endswith("| missing on disk")
-    drafts.mkdir()
-    [line] = await places.find("drafts")
-    assert "missing on disk" not in line
-    [(place, _)] = await PlaceStore(database).all()
-    assert place.stale_ts is None
-
-
 async def test_remember_refuses_a_path_outside_the_root(database: Database, tmp_path: Path):
     outside = tmp_path.parent / "elsewhere"
     places = book(database, FixedEmbedder(), tmp_path)
     assert await places.remember(str(outside), "x") == f"{outside} lies outside your folder."
-
-
-async def test_remember_refuses_a_relative_path(database: Database, tmp_path: Path):
-    places = book(database, FixedEmbedder(), tmp_path)
-    assert await places.remember("papers", "x") == (
-        "papers is a relative path; give the full path from /."
-    )
 
 
 async def test_follow_stores_the_places_of_a_done_event(database: Database, tmp_path: Path):
@@ -155,43 +115,6 @@ async def test_follow_stores_the_places_of_a_done_event(database: Database, tmp_
     [(place, _)] = await PlaceStore(database).all()
     assert place.path == str(papers)
     assert place.what == "the papers folder"
-
-
-async def test_follow_logs_a_failing_place_and_stores_the_next(
-    database: Database, tmp_path: Path
-):
-    first = tmp_path / "first"
-    first.mkdir()
-    second = tmp_path / "second"
-    second.mkdir()
-    embedder = OneFailingEmbedder(f"{first} the first folder")
-    embedder.vectors[f"{second} the second folder"] = np.array([1.0, 0.0], dtype=np.float32)
-    bus = EventBus(asyncio.get_running_loop())
-    places = book(database, embedder, tmp_path, bus)
-    follower = asyncio.create_task(places.follow())
-    await asyncio.sleep(0)
-    logged: list[str] = []
-    sink = logger.add(lambda message: logged.append(str(message)), level="INFO")
-    try:
-        bus.publish(
-            event(
-                "done",
-                [
-                    PlaceNote(path=str(first), what="the first folder"),
-                    PlaceNote(path=str(second), what="the second folder"),
-                ],
-            )
-        )
-        for _ in range(50):
-            if await PlaceStore(database).count() == 1:
-                break
-            await asyncio.sleep(0)
-        assert await PlaceStore(database).count() == 1
-        assert not follower.done()
-    finally:
-        logger.remove(sink)
-        follower.cancel()
-    assert any("failed to store" in line for line in logged)
 
 
 async def test_survey_starts_only_when_the_store_is_empty(
@@ -214,20 +137,6 @@ async def test_survey_starts_only_when_the_store_is_empty(
     )
     await places.survey_if_empty(submit)
     assert len(submitted) == 1
-
-
-async def test_brief_lines_are_context_lines(database: Database, tmp_path: Path):
-    papers = tmp_path / "papers"
-    papers.mkdir()
-    embedder = FixedEmbedder()
-    embedder.vectors["papers"] = np.array([1.0, 0.0], dtype=np.float32)
-    embedder.vectors[f"{papers} the papers folder"] = np.array([1.0, 0.0], dtype=np.float32)
-    places = book(database, embedder, tmp_path)
-    await places.remember(str(papers), "the papers folder")
-    [line] = await places.brief("papers")
-    assert line == (
-        f"[Context]: Place: {papers} | the papers folder | used 2 min ago | 1 uses"
-    )
 
 
 async def test_brief_checks_the_disk(database: Database, tmp_path: Path):

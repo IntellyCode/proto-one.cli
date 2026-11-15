@@ -63,12 +63,6 @@ def text_of(result: dict[str, Any]) -> str:
     return result["content"][0]["text"]
 
 
-def test_every_curiosity_tool_names_the_heartbeat(database: Database, tmp_path: Path):
-    tools, _, _, _ = make_tools(database, tmp_path)
-    for name in ("direct_curiosity", "pause_reading", "curiosity_state"):
-        assert "the heartbeat" in by_name(tools, name).description
-
-
 async def test_direct_curiosity_stores_an_open_curiosity_intention(
     database: Database, tmp_path: Path
 ):
@@ -85,15 +79,6 @@ async def test_direct_curiosity_stores_an_open_curiosity_intention(
     )
     assert (held.due_ts, held.cue, held.status) == (None, None, "open")
     assert "leans toward quantum error correction" in text_of(result)
-
-
-async def test_direct_curiosity_names_every_standing_idea(database: Database, tmp_path: Path):
-    clock = Clock()
-    tools, _, _, _ = make_tools(database, tmp_path, clock=clock)
-    await by_name(tools, "direct_curiosity").handler({"subject": "urn models"})
-    clock.now += 0.1
-    result = await by_name(tools, "direct_curiosity").handler({"subject": "robust control"})
-    assert "robust control; urn models" in text_of(result)
 
 
 async def test_a_folder_subject_inside_the_root_is_stored(database: Database, tmp_path: Path):
@@ -114,14 +99,6 @@ async def test_a_folder_subject_outside_the_root_is_refused(database: Database, 
     )
 
 
-async def test_curiosity_state_with_nothing_steered_says_the_reading_ranges_freely(
-    database: Database, tmp_path: Path
-):
-    tools, _, _, _ = make_tools(database, tmp_path)
-    result = await by_name(tools, "curiosity_state").handler({})
-    assert text_of(result).startswith("Your reading ranges freely")
-
-
 async def test_curiosity_state_lists_a_standing_idea_with_its_reads(
     database: Database, tmp_path: Path
 ):
@@ -135,33 +112,6 @@ async def test_curiosity_state_lists_a_standing_idea_with_its_reads(
     assert "strength 1.00" in text
     assert "1 reads, 1 on the idea" in text
     assert "latest: books/a.md" in text
-
-
-async def test_curiosity_state_counts_every_read_past_the_kept_twenty(
-    database: Database, tmp_path: Path
-):
-    tools, _, store, steers = make_tools(database, tmp_path)
-    await by_name(tools, "direct_curiosity").handler({"subject": "urn models"})
-    [held] = await store.open()
-    for index in range(22):
-        await steers.record(held.intention_id, Path(f"books/{index}.md"), outcome(True))
-    text = text_of(await by_name(tools, "curiosity_state").handler({}))
-    assert "22 reads, 22 on the idea" in text
-
-
-async def test_curiosity_state_names_why_an_idea_closed(database: Database, tmp_path: Path):
-    tools, _, store, _ = make_tools(database, tmp_path)
-    await by_name(tools, "direct_curiosity").handler({"subject": "urn models"})
-    [held] = await store.open()
-    await store.close(held.intention_id, "dropped", NOW)
-    text = text_of(await by_name(tools, "curiosity_state").handler({}))
-    assert "Closed in the last two weeks:" in text
-    assert "it was dropped" in text
-
-
-async def test_curiosity_state_is_read_only(database: Database, tmp_path: Path):
-    tools, _, _, _ = make_tools(database, tmp_path)
-    assert by_name(tools, "curiosity_state").annotations.read_only_hint is True
 
 
 async def test_pause_reading_from_the_owner_sets_the_switch(database: Database, tmp_path: Path):

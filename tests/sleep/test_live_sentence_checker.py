@@ -30,7 +30,9 @@ async def test_live_check_flags_a_stale_task_claim(store, bus, config):
     await seed(store, TURNS, [TASK])
     sink = FakeRunSink()
     gateway = ClaudeGateway(config.claude, config.budget, sink, bus)
-    prompts = PromptLibrary(ROOT / "config" / "prompts", config.paths.data_dir / "run", owner())
+    prompts = PromptLibrary(
+        ROOT / "config" / "prompts", config.paths.data_dir / "run", owner(), "Jarvis"
+    )
     verdicts = await SentenceCheck(gateway, prompts, config.sleep.check_budget_usd).check(
         [
             "Denis asked when the last train to Vienna leaves on Thursday.",

@@ -22,6 +22,7 @@ from jarvis.turns.turn_calibration import TurnCalibration
 from jarvis.turns.turn_calibrator import TurnCalibrator
 
 DEFAULTS = Path("config/jarvis.yaml")
+LOCAL = Path("config/local.yaml")
 PER_PAUSE = {"baseline_commit_ms", "policy_commit_ms"}
 
 
@@ -36,10 +37,12 @@ def main(argv: list[str] | None = None) -> int:
     when its preflight reports errors: the full preflight for a run, the write locations for the
     subcommands. After a reload the process replaces itself with the same command line. The log
     goes to `<data_dir>/logs/jarvis.log` at `logging.level`, rotated at 10 MB and kept for 7 files;
-    a traceback carries no variable values.
+    a traceback carries no variable values. The override file is `--config` when given, else
+    `config/local.yaml` when it exists.
     """
     args = _parser().parse_args(argv)
-    config = JarvisConfig.load(DEFAULTS, args.config)
+    override = args.config or (LOCAL if LOCAL.exists() else None)
+    config = JarvisConfig.load(DEFAULTS, override)
     if args.data_dir is not None:
         paths = PathsConfig.model_validate(config.paths.model_dump() | {"data_dir": args.data_dir})
         config = config.model_copy(update={"paths": paths})
@@ -83,7 +86,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--patient", action="store_true", help="wait longer before taking the turn"
     )
-    parser.add_argument("--config", type=Path, help="YAML file overriding config/jarvis.yaml")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="YAML file overriding config/jarvis.yaml; config/local.yaml when left out",
+    )
     parser.add_argument("--data-dir", type=Path, help="directory of the database and logs")
     commands = parser.add_subparsers(dest="command")
     fetch = commands.add_parser("fetch-models", help="download the local model weights")

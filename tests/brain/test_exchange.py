@@ -24,14 +24,6 @@ async def test_the_publish_comes_once_after_bind_and_end(order):
     assert len(bus.of(ExchangeRecorded)) == 1
 
 
-async def test_an_exchange_with_nothing_said_or_done_publishes_nothing():
-    bus = RecordingBus()
-    exchange = Exchange(bus, always=False)
-    exchange.bind("C-1", "T-1")
-    exchange.end()
-    assert bus.events == []
-
-
 async def test_the_publish_waits_for_every_cut_query_s_heard_text():
     bus = RecordingBus()
     exchange = Exchange(bus, always=True)

@@ -30,9 +30,10 @@ class ProposalQueue:
 
     A new proposal is evaluated, stored and resolved; a deferred one waits in the queue. A retry
     re-evaluates the waiting proposals, higher priority first, and stops at the first accepted
-    one. A waiting proposal expires at its `expires_ts`. Every resolution, delivery included, is
-    published as `ProposalResolved`. The gate reads the turn state, the idle time, the latest
-    human state, the quiet hours, the last proactive delivery and the delivered source refs.
+    one. A waiting proposal expires at its `expires_ts`. A waiting question proposal also expires
+    once `ended` names its question. Every resolution, delivery included, is published as
+    `ProposalResolved`. The gate reads the turn state, the idle time, the latest human state, the
+    quiet hours, the last proactive delivery and the delivered source refs.
     """
 
     def __init__(
@@ -43,6 +44,7 @@ class ProposalQueue:
         machine: TurnStateMachine,
         faces: FaceSourcePort | None,
         quiet_hours: Callable[[float], bool],
+        ended: Callable[[str], bool] = lambda source_ref: False,
     ):
         self._gate = ProposalGate(config)
         self._bus = bus
@@ -50,6 +52,7 @@ class ProposalQueue:
         self._machine = machine
         self._faces = faces
         self._quiet_hours = quiet_hours
+        self._ended = ended
         self._pending: list[SpeechProposal] = []
         self._delivered: set[str] = set()
         self._last_proactive_ts: float | None = None
@@ -81,8 +84,15 @@ class ProposalQueue:
         return None
 
     def expire(self, now: float):
-        """Resolves every waiting proposal past its `expires_ts` as expired."""
-        for proposal in [p for p in self._pending if now >= p.expires_ts]:
+        """Resolves as expired every waiting proposal past its `expires_ts`.
+
+        A waiting question proposal whose question `ended` names resolves as expired too.
+        """
+        for proposal in [
+            p
+            for p in self._pending
+            if now >= p.expires_ts or (p.source == "question" and self._ended(p.source_ref))
+        ]:
             self._pending.remove(proposal)
             self._resolve(proposal, "expired", now)
 
@@ -104,14 +114,14 @@ class ProposalQueue:
                 part
                 for part in (
                     f'finished "{event.summary}"',
-                    event.evidence_note,
-                    event.speech,
-                    event.detail,
+                    event.evidence_note if event.evidence_note else None,
+                    event.speech if event.speech else None,
+                    event.detail if event.detail else None,
                 )
                 if part
             )
         else:
-            text = f'failed "{event.summary}": {event.error}'
+            text = f'failed "{event.summary}": {event.error or ""}'
         return SpeechProposal(
             proposal_id=new_id("Q"),
             source="worker",
@@ -130,10 +140,16 @@ class ProposalQueue:
     def from_question(self, notice: WorkerNotice, now: float) -> SpeechProposal:
         """Returns the proposal for a worker's question, expiring in 30 min.
 
-        The injection is one `[Worker question]` line holding the task id, the core and the
-        question. The proposal's source ref is the question id; the injection carries the task id.
+        An approval question of the gate is one `[Approval <action id>]` line holding the
+        gate's text. Every other question is one `[Worker question]` line holding the task id,
+        the core and the question. The proposal's source ref is the question id; the injection
+        carries the task id.
         """
-        text = f"{notice.task_id} ({notice.core}) waits on an answer: {notice.text}"
+        if notice.action_id is not None:
+            line = SignalLine(tag="Approval", label=notice.action_id, text=notice.text)
+        else:
+            text = f"{notice.task_id} ({notice.core}) waits on an answer: {notice.text}"
+            line = SignalLine(tag="Worker question", label=None, text=text)
         return SpeechProposal(
             proposal_id=new_id("Q"),
             source="question",
@@ -141,11 +157,7 @@ class ProposalQueue:
             priority=3,
             injection=Injection(
                 kind="question",
-                lines=[
-                    SignalRenderer().render(
-                        [SignalLine(tag="Worker question", label=None, text=text)]
-                    )
-                ],
+                lines=[SignalRenderer().render([line])],
                 source_ref=notice.task_id,
             ),
             evidence_ids=[],

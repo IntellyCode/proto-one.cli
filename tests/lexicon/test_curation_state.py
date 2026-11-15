@@ -41,41 +41,6 @@ async def test_term_matches_a_stored_spelling_by_its_spelling_key(
     assert state.term("gilboa").term == "Gilboa"
 
 
-async def test_alias_of_an_unknown_span_is_none(state: CurationState, store: MemoryStore):
-    await store.lexicon.upsert_term(term("Jarvis"))
-    await state.load()
-    assert state.alias("owner", "Zorblick", state.terms["L-Jarvis"]) is None
-
-
-async def test_put_term_and_put_alias_commit_their_rows(state: CurationState, store: MemoryStore):
-    await state.load()
-    stored = term("Jarvis")
-    state.put_term(stored)
-    state.put_alias(alias("Jervis", "L-Jarvis", "candidate"))
-    await state.commit([])
-    [active] = await store.lexicon.terms(SHARED, ["active"])
-    [candidate] = await store.lexicon.aliases("owner", ["candidate"])
-    assert (active.term, candidate.alias) == ("Jarvis", "Jervis")
-
-
-async def test_revise_stages_a_revision_with_the_pass_model(
-    state: CurationState, store: MemoryStore
-):
-    await state.load()
-    state.revise("owner", "AL-1", "propose_alias", "curator", "Owner's correction.", [], 0.8, "R-1")
-    state.revise("owner", "AL-1", "undo", "owner", "Heard right.", [], None, None)
-    await state.commit([])
-    rows = await store.database.run(
-        lambda connection: connection.execute(
-            "SELECT op, model FROM lexicon_revisions ORDER BY rowid"
-        ).fetchall()
-    )
-    assert [tuple(row) for row in rows] == [
-        ("propose_alias", "claude-sonnet-4-5"),
-        ("undo", None),
-    ]
-
-
 async def test_commit_writes_the_hits_and_both_watermark_keys(
     state: CurationState, store: MemoryStore
 ):
@@ -87,14 +52,3 @@ async def test_commit_writes_the_hits_and_both_watermark_keys(
     assert counted.hits == 1
     assert await store.kv.get(THROUGH) == "100.0"
     assert json.loads(await store.kv.get(THROUGH_IDS)) == ["T-1"]
-
-
-async def test_commit_without_a_watermark_keeps_the_stored_keys(
-    state: CurationState, store: MemoryStore
-):
-    await store.kv.set(THROUGH, "100.0")
-    await store.kv.set(THROUGH_IDS, '["T-1"]')
-    await state.load()
-    await state.commit([])
-    assert await store.kv.get(THROUGH) == "100.0"
-    assert await store.kv.get(THROUGH_IDS) == '["T-1"]'

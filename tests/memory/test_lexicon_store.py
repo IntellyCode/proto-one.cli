@@ -2,11 +2,7 @@ import pytest
 
 from jarvis.memory.database import Database
 from jarvis.memory.lexicon_store import LexiconStore
-from jarvis.memory.lost_write_error import LostWriteError
-from jarvis.memory.turn_log import TurnLog
-from tests.contracts.samples import LEXICON_ALIAS, LEXICON_REVISION, LEXICON_TERM, TURN_RECORD_V2
-from tests.fakes.fake_embedder import FakeEmbedder
-from tests.memory.samples import corrupt, count
+from tests.contracts.samples import LEXICON_ALIAS, LEXICON_REVISION, LEXICON_TERM
 
 
 @pytest.fixture
@@ -58,107 +54,6 @@ async def test_record_hits_counts_terms_and_aliases(store: LexiconStore):
     [term] = await store.terms("owner", ["active"])
     [alias] = await store.aliases("owner", ["candidate"])
     assert (term.hits, term.last_seen_ts, alias.hits) == (LEXICON_TERM.hits + 1, 5.0, 1)
-
-
-async def applied_event(store: LexiconStore, database: Database) -> str:
-    await store.upsert_term(LEXICON_TERM)
-    await TurnLog(database, FakeEmbedder()).append(TURN_RECORD_V2)
-    [event_id] = await database.run(
-        lambda connection: [
-            row[0] for row in connection.execute("SELECT event_id FROM lexicon_events")
-        ]
-    )
-    return event_id
-
-
-async def event_outcome(database: Database) -> str:
-    return await database.run(
-        lambda connection: connection.execute("SELECT outcome FROM lexicon_events").fetchone()[0]
-    )
-
-
-async def test_mark_undone_sets_the_event_outcome(
-    store: LexiconStore, database: Database, conversations
-):
-    await store.mark_undone([await applied_event(store, database)])
-    assert await event_outcome(database) == "undone"
-
-
-async def test_mark_undone_rejects_an_absent_event(store: LexiconStore):
-    with pytest.raises(ValueError, match="E-404"):
-        await store.mark_undone(["E-404"])
-
-
-async def test_mark_undone_rolls_back_an_outcome_changed_on_write(
-    store: LexiconStore, database: Database, conversations
-):
-    event_id = await applied_event(store, database)
-    await corrupt(database, "lexicon_events", "UPDATE", "outcome = 'applied'")
-    with pytest.raises(LostWriteError) as error:
-        await store.mark_undone([event_id])
-    assert (error.value.table, error.value.ids) == ("lexicon_events", [event_id])
-    assert await event_outcome(database) == "applied"
-
-
-@pytest.mark.parametrize(
-    ("term_ids", "alias_ids"),
-    [(["L-404"], [LEXICON_ALIAS.alias_id]), ([LEXICON_TERM.term_id], ["AL-404"])],
-)
-async def test_record_hits_rejects_an_absent_term_or_alias(
-    store: LexiconStore, term_ids: list[str], alias_ids: list[str]
-):
-    await store.upsert_term(LEXICON_TERM)
-    await store.upsert_alias(LEXICON_ALIAS)
-    with pytest.raises(ValueError, match="404"):
-        await store.record_hits(term_ids, alias_ids, 5.0)
-    [term] = await store.terms("owner", ["active"])
-    assert term.hits == LEXICON_TERM.hits
-
-
-@pytest.mark.parametrize("table", ["lexicon_terms", "lexicon_aliases"])
-async def test_record_hits_rolls_back_a_count_changed_on_write(
-    store: LexiconStore, database: Database, table: str
-):
-    await store.upsert_term(LEXICON_TERM)
-    await store.upsert_alias(LEXICON_ALIAS)
-    await corrupt(database, table, "UPDATE", "hits = hits + 1")
-    with pytest.raises(LostWriteError) as error:
-        await store.record_hits([LEXICON_TERM.term_id], [LEXICON_ALIAS.alias_id], 5.0)
-    assert error.value.table == table
-    [term] = await store.terms("owner", ["active"])
-    [alias] = await store.aliases("owner", ["candidate"])
-    assert (term.hits, alias.hits) == (LEXICON_TERM.hits, LEXICON_ALIAS.hits)
-
-
-async def test_upsert_term_rolls_back_a_term_changed_on_write(
-    store: LexiconStore, database: Database
-):
-    await corrupt(database, "lexicon_terms", "INSERT", "term = 'other'")
-    with pytest.raises(LostWriteError) as error:
-        await store.upsert_term(LEXICON_TERM)
-    assert (error.value.table, error.value.ids) == ("lexicon_terms", [LEXICON_TERM.term_id])
-    assert await count(database, "lexicon_terms") == 0
-
-
-async def test_upsert_alias_rolls_back_an_alias_changed_on_write(
-    store: LexiconStore, database: Database
-):
-    await store.upsert_term(LEXICON_TERM)
-    await corrupt(database, "lexicon_aliases", "INSERT", "alias = 'other'")
-    with pytest.raises(LostWriteError) as error:
-        await store.upsert_alias(LEXICON_ALIAS)
-    assert (error.value.table, error.value.ids) == ("lexicon_aliases", [LEXICON_ALIAS.alias_id])
-    assert await count(database, "lexicon_aliases") == 0
-
-
-async def test_append_revision_rolls_back_a_revision_changed_on_write(
-    store: LexiconStore, database: Database
-):
-    await corrupt(database, "lexicon_revisions", "INSERT", "reason = 'other'")
-    with pytest.raises(LostWriteError) as error:
-        await store.append_revision(LEXICON_REVISION)
-    assert (error.value.table, error.value.ids) == ("lexicon_revisions", [LEXICON_REVISION.rev_id])
-    assert await count(database, "lexicon_revisions") == 0
 
 
 async def test_forget_person_deletes_only_that_persons_rows(

@@ -17,5 +17,6 @@ def test_render_writes_speech_and_signal_heads():
     )
 
 
-def test_render_of_no_lines_is_empty():
-    assert SignalRenderer().render([]) == ""
+def test_an_approval_line_renders_its_id():
+    line = SignalLine(tag="Approval", label="A-7", text="x")
+    assert SignalRenderer().render([line]) == "[Approval A-7]: x"

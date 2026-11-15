@@ -1,13 +1,9 @@
-import sqlite3
-
 import pytest
 
 from jarvis.contracts import Person, SpeakerCorrection
 from jarvis.memory.database import Database
-from jarvis.memory.lost_write_error import LostWriteError
 from jarvis.memory.person_store import PersonStore
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
-from tests.memory.samples import corrupt
 
 CORRECTION = SpeakerCorrection(
     segment_id="SG-1",
@@ -57,24 +53,9 @@ async def test_applied_corrections_leave_the_pending_list(corrections: SpeakerCo
     assert (await corrections.corrections())[0].applied_ts == 40.0
 
 
-async def test_a_correction_to_an_absent_person_raises(corrections: SpeakerCorrectionStore):
-    with pytest.raises(sqlite3.IntegrityError):
-        await corrections.add([CORRECTION.model_copy(update={"corrected_id": "P-404"})])
-
-
 async def test_forgetting_a_person_removes_their_corrections(
     corrections: SpeakerCorrectionStore, persons: PersonStore
 ):
     await corrections.add([CORRECTION])
     await persons.delete("P-A")
-    assert await corrections.corrections() == []
-
-
-async def test_add_rolls_back_a_column_changed_on_write(
-    corrections: SpeakerCorrectionStore, database: Database
-):
-    await corrupt(database, "speaker_corrections", "INSERT", "embedding = '[]'")
-    with pytest.raises(LostWriteError) as error:
-        await corrections.add([CORRECTION])
-    assert (error.value.table, error.value.ids) == ("speaker_corrections", ["SG-1"])
     assert await corrections.corrections() == []

@@ -157,7 +157,7 @@ class TranscriptRenderer:
             f"Transcript:\n{self.render(turns, tasks, persons=persons)}\n\n"
             f"Presence during the conversation, one line per minute:\n{self.presence(rollups)}\n\n"
             f"Task records, current status:\n{self.records(tasks, turns)}\n\n"
-            f"Memories Jarvis stored from this conversation:\n{stored or 'none'}"
+            f"Memories stored from this conversation:\n{stored or 'none'}"
         )
 
 

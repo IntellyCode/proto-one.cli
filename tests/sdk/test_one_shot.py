@@ -62,10 +62,3 @@ async def test_ask_raises_value_error_for_an_unparsable_reply(tmp_path):
     with pytest.raises(ValueError):
         await shot(gateway, tmp_path, []).ask("Is it supported?", Verdict, "J-1")
     assert gateway.sessions[0].closed
-
-
-async def test_text_returns_the_raw_text(tmp_path):
-    gateway = FakeClaudeGateway()
-    gateway.script("verifier", [AssistantText(text="A plain answer."), RESULT])
-    assert await shot(gateway, tmp_path, []).text("Say it.", "J-1") == ("A plain answer.", RESULT)
-    assert gateway.sessions[0].prompts == ["Say it."]

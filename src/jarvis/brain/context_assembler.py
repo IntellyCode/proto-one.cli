@@ -1,6 +1,7 @@
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING
 
 from jarvis.brain.body_facts import BodyFacts
 from jarvis.brain.core_layers import CoreLayers
@@ -19,6 +20,7 @@ from jarvis.contracts import (
     RecalledItem,
     SignalLine,
     SignalTag,
+    SpeechProposal,
     TaskPort,
     TaskRequest,
     Thought,
@@ -40,6 +42,9 @@ from jarvis.personality import Personality
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.signals.thought_lines import background_thought, second_thought
+
+if TYPE_CHECKING:
+    from jarvis.worker_types import WorkerTypes
 
 FINISHED_WINDOW_S = 86_400
 OPEN_TASK_STATES = frozenset({"queued", "running"})
@@ -63,7 +68,9 @@ class ContextAssembler:
     `[Context]` place lines of a worker task's brief. `day` returns the `[Last time]`, `[Today]`
     and `[Briefing ready]` lines of a conversation's first turn, and `waiting` the
     `[Background thought]` lines of findings close to a turn's words. `present` returns the bands
-    of the turn's speakers, which the recall's privacy rule reads.
+    of the turn's speakers, which the recall's privacy rule reads. `worker_types` adds the
+    `## My worker types` section to every session prompt and a task's type section to its worker
+    prompt.
     """
 
     def __init__(
@@ -89,7 +96,9 @@ class ContextAssembler:
         waiting: Callable[[str, str], Awaitable[list[SignalLine]]] | None = None,
         *,
         present: Callable[[], dict[str, IdentityBand]],
+        worker_types: "WorkerTypes | None" = None,
     ):
+        self._worker_types = worker_types
         self._listening = listening
         self._thoughts = thoughts
         self._places = places
@@ -102,6 +111,7 @@ class ContextAssembler:
         self._retriever = retriever
         self._floor = RelevanceFloor(embedder, memories, config.memory.past_min_cosine)
         self._body = BodyFacts(config)
+        self._screen = config.automation.screen
         self._memories = memories
         self._turns = turns
         self._tasks = tasks
@@ -150,7 +160,8 @@ class ContextAssembler:
         lines, then the human state of a face source that has one. `[Task]`: one line per queued
         or running task System 1 started and per held result, or "nothing running"; the tasks of
         this conversation System 1 started
-        that finished in the last 24 hours and the finished tasks of the recalled episodes; the
+        that finished in the last 24 hours, each with its id, and the finished tasks of the
+        recalled episodes; the
         proactive assistant
         turns since the last responder turn, as delivered; the expired undelivered proposals, of
         the latest 10 distinct lines, that pass the relevance floor against `text`, as still to
@@ -328,11 +339,13 @@ class ContextAssembler:
 
         The file holds, in order: the constitution sections of `core.md` byte for byte,
         `responder.md`, "## Who I am now", "## My body" and "## Where I live" from the running
-        config, one `[Core]` line per core memory in rank order, one `[Index]` line per topic of
-        the `MemoryIndex`, the terms line, and, for a session that continues a conversation,
-        "## This conversation so far" with `summary` and the `carried` lines word for word. A
+        config, the `## My worker types` section with `worker_types`, one `[Core]` line per core
+        memory in rank order, one `[Index]` line per topic of the `MemoryIndex`, the terms line,
+        and, for a session that continues a conversation, "## This conversation so far" with
+        `summary` and the `carried` lines word for word. A
         core rule reads as its self-model line, every other core memory as
-        `<id> | <kind> | <text>`.
+        `<id> | <kind> | <text>`. With `automation.screen` on, the screen paragraph of
+        `responder_screen.md` follows the responder prompt.
 
         Args:
             job_id: The job id of the session, the name of the file.
@@ -343,12 +356,16 @@ class ContextAssembler:
             The file and the memory and trait ids it injects.
         """
         parts = [self.constitution(), self._prompts.text("responder").strip()]
+        if self._screen:
+            parts.append(self._prompts.text("responder_screen").strip())
         ids = []
         character = await self._personality.character.for_session()
         if character.ids:
             parts.append(f"## Who I am now\n{character.text}")
             ids += character.ids
         parts += [self._body.body(), self._body.home()]
+        if self._worker_types is not None:
+            parts.append(self._worker_types.menu())
         memory_parts, memory_ids = await self._layers.learned("mind")
         parts += memory_parts
         ids += memory_ids
@@ -373,8 +390,8 @@ class ContextAssembler:
     async def for_task(self, request: TaskRequest) -> TaskContext:
         """Writes the system prompt of a worker task and returns it with the task's user prompt.
 
-        The system prompt holds the enclave, `worker.md`, the check list of the task's kind
-        from `worker_<kind>.md`, "## Where I live", the learned core and the memory map of
+        The system prompt holds the enclave, `worker.md`, the section of the task's worker type
+        when it names an active one, "## Where I live", the learned core and the memory map of
         `CoreLayers`, the principles scoped `wiki_fact` or `wiki_summary` outside the core,
         and the time block. The user prompt is paradigm lines: the owner's words as the
         first `[Intent]` when the request carries them, the task as the next `[Intent]`,
@@ -391,12 +408,11 @@ class ContextAssembler:
         block = await self._personality.self_model.for_scope(
             ["wiki_fact", "wiki_summary"], set(core_ids)
         )
-        system = [
-            self._layers.enclave(),
-            self._prompts.text("worker").strip(),
-            self._body.home(),
-            *learned,
-        ]
+        system = [self._layers.enclave(), self._prompts.text("worker").strip()]
+        if self._worker_types is not None and request.worker_type is not None:
+            if section := self._worker_types.section(request.worker_type):
+                system.append(section)
+        system += [self._body.home(), *learned]
         if block.ids:
             system.append(f"## Your principles for wiki answers\n{block.text}")
         system.append(f"## Time\n{await self._personality.time.block(now, None)}")
@@ -551,14 +567,17 @@ class ContextAssembler:
         outcome = "answer delivered" if record.status == "done" else record.status
         question = " ".join(record.question.split()[:12])
         when = record.created_ts if record.finished_ts is None else record.finished_ts
-        return f"finished {self._personality.time.ago(when, now)}, {outcome}: {question}"
+        return (
+            f"{record.task_id} finished {self._personality.time.ago(when, now)}, "
+            f"{outcome}: {question}"
+        )
 
     async def _untold(self, text: str, now: float) -> list[str]:
         things = list(
             dict.fromkeys(
                 " ".join(proposal.injection.lines)
                 for proposal in await self._proposals.pending()
-                if proposal.expires_ts <= now
+                if proposal.expires_ts <= now and not _approval(proposal)
             )
         )[-UNTOLD_ITEMS:]
         return await self._floor.matching(things, text)
@@ -636,3 +655,10 @@ def _delivered(turns: list[TurnRecord]) -> list[str]:
         if record.speaker == "assistant":
             delivered = [*delivered, record.text] if record.end_of_turn_mode == "proactive" else []
     return delivered
+
+
+def _approval(proposal: SpeechProposal) -> bool:
+    """Returns whether `proposal` carries a gate approval line."""
+    return proposal.source == "question" and any(
+        line.startswith("[Approval ") for line in proposal.injection.lines
+    )

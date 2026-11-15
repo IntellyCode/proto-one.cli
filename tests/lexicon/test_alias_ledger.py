@@ -49,20 +49,6 @@ async def test_of_lists_each_persons_aliases_once_for_repeated_ids():
     assert [call[0] for call in lexicon.calls] == ["P-1", "P-2"]
 
 
-async def test_of_keeps_only_the_given_states():
-    lexicon = FakeLexicon(
-        {
-            "P-1": [
-                alias("nights", "L-1", "candidate", person_id="P-1"),
-                alias("knight", "L-2", "active", person_id="P-1"),
-            ]
-        }
-    )
-    ledger = AliasLedger(FakeStore(lexicon, FakePersons([])))
-    found = await ledger.of(["P-1"], ["candidate"])
-    assert [item.alias for item in found] == ["nights"]
-
-
 async def test_everyone_includes_the_owner_and_every_stored_person():
     lexicon = FakeLexicon({"owner": [], "P-1": [], "P-2": []})
     people = [

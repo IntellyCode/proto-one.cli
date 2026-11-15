@@ -19,9 +19,7 @@ from tests.fakes.owner import owner
 ROOT = Path(__file__).parents[2]
 MEASUREMENT_PAGE = "AmbiguityWiki/wiki/sources/measurement-index.md"
 SURVEY_PAGE = "AmbiguityWiki/wiki/sources/measurement-survey.md"
-AVERSION_PAGE = "AmbiguityWiki/wiki/sources/aversion-lab.md"
 UNCATEGORISED_PAGE = "AmbiguityWiki/wiki/concepts/uncategorised.md"
-NEW_PAGE = "AmbiguityWiki/wiki/sources/new-category.md"
 WIKI = {
     "AmbiguityWiki/wiki/categories.md": (
         "---\ntype: meta\ncategories:\n"
@@ -41,14 +39,9 @@ WIKI = {
         '---\ntitle: "A Survey of Measures"\ncategory: "Books and Reviews"\n---\n\n'
         "# A Survey of Measures\n"
     ),
-    AVERSION_PAGE: (
-        '---\ntitle: "Lab Aversion"\ncategory: "Ambiguity Aversion"\n---\n\n'
-        "# Lab Aversion\n"
-    ),
     UNCATEGORISED_PAGE: (
         '---\ntitle: "Uncategorised"\n---\n\n# Uncategorised\n\n' + "measurement " * 40 + "\n"
     ),
-    NEW_PAGE: '---\ntitle: "New"\ncategory: "Brand New"\n---\n\n# New\n',
 }
 
 
@@ -108,7 +101,7 @@ def gateway() -> FakeClaudeGateway:
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
     paths = config.paths
-    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner())
+    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner(), "Jarvis")
 
 
 @pytest.fixture

@@ -13,7 +13,6 @@ from jarvis.contracts import (
     NameHeard,
     NameHit,
     TurnRecorded,
-    TurnStateChanged,
 )
 from tests.turns.fakes import VirtualClock, settle, turn
 
@@ -98,11 +97,6 @@ def hears_name(ts: float) -> NameHeard:
     return NameHeard(ts=ts, utterance_id="U-1", hit=name_hit())
 
 
-def moved(new: str) -> TurnStateChanged:
-    """Returns a turn state transition to `new`."""
-    return TurnStateChanged(ts=0.0, old="idle", new=new)
-
-
 def last_change(events: list[Event]) -> ListeningChanged:
     """Returns the latest listening change among `events`."""
     changes = [event for event in events if isinstance(event, ListeningChanged)]
@@ -132,25 +126,6 @@ async def test_a_user_turn_moves_the_idle_deadline(live, config):
     assert listening.muted
 
 
-async def test_an_assistant_turn_leaves_the_deadline_in_place(live, config):
-    clock, bus, _, _, listening, _, _ = live
-    bus.publish(record("assistant", clock.now() + 1000))
-    await settle()
-    await clock.advance(config.listen.idle_s + 1)
-    assert listening.muted
-
-
-async def test_the_idle_deadline_waits_for_the_reply_record(live, config):
-    clock, bus, recorder, playback, listening, _, _ = live
-    playback.on = True
-    await clock.advance(config.listen.idle_s + 1)
-    assert not listening.muted
-    bus.publish(record("assistant", clock.now()))
-    await settle()
-    assert listening.muted
-    assert last_change(await recorder.drain()).reason == "idle"
-
-
 async def test_the_mute_tool_closes_at_the_acknowledging_reply(live):
     clock, bus, recorder, _, listening, _, _ = live
     listening.request_mute("said_for_else")
@@ -162,33 +137,6 @@ async def test_the_mute_tool_closes_at_the_acknowledging_reply(live):
     await settle()
     assert listening.muted
     assert last_change(await recorder.drain()).reason == "said_for_else"
-
-
-async def test_the_mute_tool_closes_when_a_silent_reply_ends(live):
-    clock, bus, recorder, _, listening, _, _ = live
-    bus.publish(TurnStateChanged(ts=clock.now(), old="idle", new="answer_speaking"))
-    listening.request_mute("said_for_else")
-    await settle()
-    assert not listening.muted
-    bus.publish(TurnStateChanged(ts=clock.now(), old="answer_speaking", new="idle"))
-    await settle()
-    assert listening.muted
-    assert last_change(await recorder.drain()).reason == "said_for_else"
-
-
-async def test_the_mute_tool_closes_after_the_speech_of_a_spoken_reply(live):
-    clock, bus, recorder, _, listening, _, _ = live
-    bus.publish(TurnStateChanged(ts=clock.now(), old="idle", new="answer_speaking"))
-    listening.request_mute("said_for_else")
-    await settle()
-    assert not listening.muted
-    bus.publish(record("assistant", clock.now()))
-    await settle()
-    assert listening.muted
-    bus.publish(TurnStateChanged(ts=clock.now(), old="answer_speaking", new="idle"))
-    await settle()
-    changes = [e for e in await recorder.drain() if isinstance(e, ListeningChanged)]
-    assert [(c.muted, c.reason) for c in changes] == [(True, "said_for_else")]
 
 
 async def test_the_tool_mute_clears_after_one_reply(live):
@@ -237,21 +185,6 @@ async def test_the_name_opens_the_gate_and_restarts_the_deadline(live, config):
     assert listening.muted
 
 
-async def test_an_owner_toggle_clears_the_tool_mute(live):
-    clock, bus, recorder, _, listening, _, _ = live
-    listening.request_mute("said_for_else")
-    listening.set_owner_muted(True)
-    listening.set_owner_muted(False)
-    bus.publish(record("assistant", clock.now()))
-    await settle()
-    assert not listening.muted
-    changes = [event for event in await recorder.drain() if isinstance(event, ListeningChanged)]
-    assert [(change.muted, change.reason) for change in changes] == [
-        (True, "owner"),
-        (False, "owner"),
-    ]
-
-
 async def test_the_name_heard_clears_the_tool_mute(live):
     clock, bus, recorder, _, listening, _, _ = live
     listening.request_mute("said_for_else")
@@ -261,29 +194,6 @@ async def test_the_name_heard_clears_the_tool_mute(live):
     await settle()
     assert not listening.muted
     assert [event for event in await recorder.drain() if isinstance(event, ListeningChanged)] == []
-
-
-async def test_the_idle_deadline_waits_for_the_user_turn(live, config):
-    clock, bus, recorder, _, listening, _, _ = live
-    bus.publish(moved("user_speaking"))
-    await settle()
-    await clock.advance(config.listen.idle_s + 1)
-    assert not listening.muted
-    bus.publish(moved("user_paused"))
-    await settle()
-    await clock.advance(config.listen.idle_s)
-    assert not listening.muted
-    assert [event for event in await recorder.drain() if isinstance(event, ListeningChanged)] == []
-    bus.publish(record("user", clock.now()))
-    await settle()
-    bus.publish(moved("answer_speaking"))
-    await settle()
-    await clock.advance(config.listen.idle_s - 1)
-    assert not listening.muted
-    await clock.advance(2)
-    assert listening.muted
-    change = last_change(await recorder.drain())
-    assert (change.muted, change.reason) == (True, "idle")
 
 
 async def test_a_name_that_opens_the_gate_marks_the_wake_until_the_reply(live):

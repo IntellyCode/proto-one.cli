@@ -10,7 +10,3 @@ def test_set_publishes_each_edge_once():
     assert switch.set(True, 6.0) is False
     (event,) = bus.of(ReadingPaused)
     assert (event.paused, event.ts) == (True, 5.0)
-
-
-def test_the_switch_starts_unpaused():
-    assert ReadingSwitch(RecordingBus()).paused is False

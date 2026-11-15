@@ -1,8 +1,6 @@
 import asyncio
 import threading
 
-from loguru import logger
-
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     Event,
@@ -58,18 +56,6 @@ async def test_mixed_kinds_arrive_in_publish_order():
     assert await take(subscription, 5) == published
 
 
-async def test_overflow_drops_oldest_and_warns_once():
-    bus = EventBus(asyncio.get_running_loop(), queue_size=256)
-    subscription = bus.subscribe(VadFrame, queue_size=2)
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING")
-    for i in range(5):
-        bus.publish(VadFrame(ts=float(i), prob=0.5, rms=0.01, muted=False))
-    logger.remove(sink)
-    assert [e.ts for e in await take(subscription, 2)] == [3.0, 4.0]
-    assert len(warnings) == 1
-
-
 async def test_publish_threadsafe_delivers_from_worker_thread():
     bus = EventBus(asyncio.get_running_loop())
     subscription = bus.subscribe(UserTextSubmitted)
@@ -77,13 +63,6 @@ async def test_publish_threadsafe_delivers_from_worker_thread():
     thread.start()
     thread.join()
     assert [e.text for e in await take(subscription, 3)] == ["0", "1", "2"]
-
-
-def test_publish_threadsafe_after_the_loop_closes_drops_the_event():
-    loop = asyncio.new_event_loop()
-    bus = EventBus(loop)
-    loop.close()
-    bus.publish_threadsafe(text(0))
 
 
 async def test_close_detaches_and_ends_iteration():

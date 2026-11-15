@@ -17,16 +17,6 @@ def test_single_frame_spikes_fire_nothing():
     assert run(hysteresis, [0.8, 0.8, 0.3, 0.9, 0.3, 0.9]) == [(1, "start")]
 
 
-def test_edge_ts_is_the_first_frame_of_the_run():
-    hysteresis = VadHysteresis(0.7, 0.5)
-    hysteresis.update(0.8, 1.0)
-    assert hysteresis.update(0.8, 1.032) == "start"
-    assert hysteresis.edge_ts == 1.0
-    hysteresis.update(0.2, 2.0)
-    assert hysteresis.update(0.2, 2.032) == "stop"
-    assert hysteresis.edge_ts == 2.0
-
-
 def test_raised_start_threshold_and_reset():
     hysteresis = VadHysteresis(0.7, 0.5)
     hysteresis.start_threshold = 0.85

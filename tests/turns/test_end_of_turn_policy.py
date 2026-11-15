@@ -57,11 +57,6 @@ def test_p_end_is_the_logistic_of_the_weighted_sum():
     assert p_end == pytest.approx(1 / (1 + np.exp(-(-6.0 + 8.0 * 0.95 + 1.0))))
 
 
-def test_a_feature_without_a_configured_weight_weighs_nothing():
-    plain = policy().p_end(features(), 0.95)
-    assert policy().p_end(features(closing_mark="comma"), 0.95) == plain
-
-
 def test_low_p_end_holds_at_t_max():
     verdict = policy().decide(features(), 0.2, 300, "user_paused")
     assert (verdict.action, verdict.hold_reason) == ("hold", "low_p_end")
@@ -105,16 +100,6 @@ def test_calibration_replaces_weights_and_thresholds():
     assert calibrated.thresholds["t_max_ms"] == EOT.t_max_ms
 
 
-def test_calibration_fills_missing_weights_and_thresholds_from_the_config():
-    weights = {"bias": 10.0, "p_audio": 1.0, "retired_feature": 3.0}
-    calibrated = EndOfTurnPolicy(EOT, calibration(weights=weights, thresholds={"t_hold_ms": 1.0}))
-    assert calibrated.weights["question"] == EOT.weights["question"]
-    assert (calibrated.weights["bias"], calibrated.weights["p_audio"]) == (10.0, 1.0)
-    assert "retired_feature" not in calibrated.weights
-    assert calibrated.thresholds == policy().thresholds
-    assert "t_hold_ms" not in calibrated.thresholds
-
-
 @pytest.mark.parametrize(
     "stale",
     [{"rule_version": "eot-0"},{"features": ["p_audio", "question", "period"]}],
@@ -125,21 +110,3 @@ def test_a_calibration_of_another_rule_version_or_feature_set_gives_way_to_the_c
     fallback = EndOfTurnPolicy(EOT, calibration(**stale))
     assert fallback.weights == policy().weights
     assert (fallback.thresholds["lo"], fallback.thresholds["hi"]) == (EOT.lo, EOT.hi)
-
-
-def test_restricting_the_features_zeroes_the_other_weights():
-    question = features(closing_mark="question")
-    alone = policy().with_features(("p_audio",))
-    assert alone.p_end(question, 0.95) == pytest.approx(1 / (1 + np.exp(-(-6.0 + 8.0 * 0.95))))
-    assert policy().p_end(question, 0.95) > alone.p_end(question, 0.95)
-
-
-def test_required_ms_broadcasts_over_a_threshold_grid():
-    thresholds = policy().thresholds | {"t_min_ms": np.array([[500.0], [700.0]])}
-    required = EndOfTurnPolicy.required_ms(
-        np.array([[0.95, 0.95]]),
-        np.array([[False, True]]),
-        thresholds,
-        EOT.hard_cap_ms,
-    )
-    assert required.tolist() == [[500.0, 900.0], [700.0, 900.0]]

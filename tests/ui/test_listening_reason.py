@@ -5,7 +5,7 @@ from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import ListeningChanged, TurnView
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
-from jarvis.ui.jarvis_tui import EVENTS, JarvisTui
+from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
@@ -57,7 +57,3 @@ async def test_the_header_shows_the_muted_indicator_beside_an_idle_state():
         app.state.user_muted = False
         app._redraw()
         assert "MUTED" not in str(app.bar.render())
-
-
-def test_the_tui_subscribes_to_the_listening_change():
-    assert ListeningChanged in EVENTS

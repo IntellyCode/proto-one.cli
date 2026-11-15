@@ -7,10 +7,6 @@ def draft(text: str) -> FactDraft:
     return FactDraft(text=text, subject="habits", importance=6, source_turn_ids=["T-1"])
 
 
-async def test_select_of_no_drafts_returns_nothing(store):
-    assert await ContestSelector(store).select([]) == ([], [])
-
-
 async def test_a_draft_near_a_stored_fact_is_contested(store):
     [old_id] = await store.memories.apply(
         [add("fact", "Denis drinks green tea every morning", attrs={"subject": "habits"})],

@@ -3,6 +3,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from loguru import logger
+
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
 from jarvis.config import JarvisConfig
@@ -31,7 +33,9 @@ class VoiceBuilder:
     model. `controller` runs the second startup round, then sets the conversation clock, the
     calibration path and the turn controller. It reads the parts of `CoreBuilder`,
     `WorkerBuilder` and `MindBuilder`; its wiring lambdas read the UI, the turn controller and
-    the speech output at call time.
+    the speech output at call time. With `audio.echo_cancel` on and the default input and output
+    devices, `build` starts a `VoiceProcessingEngine` and passes its streams to the speech input
+    and output; a configured device or a failed start logs one line and clears `echo_cancel`.
     """
 
     def __init__(
@@ -54,15 +58,34 @@ class VoiceBuilder:
         """
         config = self._config
         paths = config.paths
+        input_stream = self._input_stream
+        output_stream = self._output_stream
+        if self._voice and config.audio.echo_cancel:
+            if config.audio.input_device is None and config.tts.output_device is None:
+                from jarvis.audio.voice_processing_engine import VoiceProcessingEngine
+
+                engine = VoiceProcessingEngine()
+                try:
+                    engine.start()
+                except Exception as error:
+                    logger.warning("Voice processing failed to start: {}", error)
+                    config.audio = config.audio.model_copy(update={"echo_cancel": False})
+                else:
+                    input_stream = engine.input_stream
+                    output_stream = engine.output_stream
+            else:
+                logger.info(
+                    "Echo cancellation needs the default input and output devices; "
+                    "a chosen device leaves it off"
+                )
+                config.audio = config.audio.model_copy(update={"echo_cancel": False})
 
         async def mute(muted: bool):
             if parts.listening is not None:
                 parts.listening.set_owner_muted(muted)
 
         parts.typed = TypedMode()
-        parts.tts = (
-            SpeechOutput(config.tts, parts.bus, self._output_stream) if self._voice else None
-        )
+        parts.tts = SpeechOutput(config.tts, parts.bus, output_stream) if self._voice else None
         parts.speech_out = (
             SpeechRouter(
                 parts.tts,
@@ -103,7 +126,7 @@ class VoiceBuilder:
                     parts.lexicon.name_matcher,
                     parts.speech_out.is_playing,
                     lambda: parts.listening.muted,
-                    self._input_stream,
+                    input_stream,
                 )
 
             async def load_smart_turn():
@@ -151,4 +174,7 @@ class VoiceBuilder:
             lambda now: parts.quiet.contains(datetime.fromtimestamp(now)),
             cut_in=config.reflection.cut_in,
             off_record=lambda: parts.off_record.on,
+            presented=parts.gate.present,
+            unpresented=parts.gate.unpresented,
+            ended=parts.gate.ended,
         )

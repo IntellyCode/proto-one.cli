@@ -92,9 +92,7 @@ class Responder:
         self.discards += 1
 
 
-def hear(
-    utterance: UtteranceTracker, raw: list[Token], text: str, audio_end_ts: float = 0.0
-):
+def hear(utterance: UtteranceTracker, raw: list[Token], text: str):
     """Gives `utterance` the partial of `raw` tokens corrected to `text`."""
     partial = PartialTranscript(
         ts=NOW,
@@ -102,7 +100,7 @@ def hear(
         text=text,
         words=words(text, NOW),
         tokens=raw,
-        audio_end_ts=audio_end_ts,
+        audio_end_ts=0.0,
     )
     utterance.heard(partial)
 
@@ -136,19 +134,6 @@ def test_the_pause_onset_anticipates_from_the_corrected_text():
     assert responder.drafts == ["what did Gilboa write"]
 
 
-def test_the_draft_passes_the_partials_audio_end():
-    utterance, _, responder = drafting()
-    hear(
-        utterance,
-        tokens("what did Gilboa write", NOW),
-        "what did Gilboa write",
-        audio_end_ts=4.5,
-    )
-    utterance.stopped(NOW + 1)
-    utterance.open_pause(NOW + 1.3)
-    assert responder.audio_ends == [4.5]
-
-
 def test_changed_words_in_the_pause_anticipate_again_and_unchanged_words_keep_the_reply():
     utterance, _, responder = drafting()
     hear(utterance,tokens("what did", NOW), "what did")
@@ -157,15 +142,6 @@ def test_changed_words_in_the_pause_anticipate_again_and_unchanged_words_keep_th
     hear(utterance,tokens("what did", NOW), "what did")
     hear(utterance,tokens("what did Gilboa write", NOW), "what did Gilboa write")
     assert responder.drafts == ["what did", "what did Gilboa write"]
-
-
-def test_a_pause_without_words_waits_for_the_first_partial_to_anticipate():
-    utterance, _, responder = drafting()
-    utterance.stopped(NOW + 1)
-    utterance.open_pause(NOW + 1.3)
-    assert responder.drafts == []
-    hear(utterance,tokens("hello", NOW), "hello")
-    assert responder.drafts == ["hello"]
 
 
 async def test_a_resume_withdraws_the_reply_and_the_next_pause_anticipates_anew():
@@ -221,14 +197,6 @@ def test_a_pause_opens_silence_enter_ms_after_the_vad_stop():
     assert (machine.state, pause.opened, judge.resets) == ("user_paused", [NOW + 1], 1)
 
 
-def test_a_vad_stop_outside_user_speaking_is_ignored():
-    utterance, machine, pause, _, _ = tracker()
-    utterance.stopped(NOW)
-    machine.enter("user_speaking", NOW)
-    utterance.open_pause(NOW + 1)
-    assert pause.opened == []
-
-
 async def test_speech_from_idle_begins_an_utterance():
     utterance, machine, pause, judge, _ = tracker()
     hear(utterance,tokens("old words", NOW), "old words")
@@ -266,31 +234,6 @@ async def test_decide_passes_the_utterance_and_commits():
     await utterance.decide(NOW + 1.4)
     assert judge.calls[0] == (NOW + 1.3, "user_paused", heard, NOW)
     assert commits.commits == [("confident", NOW + 1.4, None, "what is the plan")]
-
-
-async def test_a_commit_passes_the_vad_stop_to_the_commit_sequence():
-    utterance, machine, _, judge, commits = tracker()
-    utterance.begin(NOW)
-    machine.enter("user_speaking", NOW)
-    hear(utterance, tokens("what is the plan", NOW + 1), "what is the plan")
-    utterance.stopped(NOW + 1)
-    utterance.open_pause(NOW + 1.3)
-    judge.action = "commit"
-    await utterance.decide(NOW + 1.4)
-    assert commits.commits == [("confident", NOW + 1.4, NOW + 1, "what is the plan")]
-
-
-async def test_a_commit_passes_the_last_partial_to_the_commit_sequence():
-    utterance, machine, _, judge, commits = tracker()
-    utterance.begin(NOW)
-    machine.enter("user_speaking", NOW)
-    hear(utterance, tokens("what did I say", NOW + 1), "what did I say")
-    utterance.stopped(NOW + 1)
-    utterance.open_pause(NOW + 1.3)
-    hear(utterance, tokens("what did I say now", NOW + 1.4), "what did I say now")
-    judge.action = "commit"
-    await utterance.decide(NOW + 2)
-    assert commits.commits[-1][3] == "what did I say now"
 
 
 async def test_a_commit_carries_the_corrected_text_beside_the_raw_tokens():

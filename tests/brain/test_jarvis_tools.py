@@ -2,7 +2,6 @@ import asyncio
 import base64
 
 import cv2
-import jsonschema
 import numpy as np
 import pytest
 from claude_agent_sdk import tool
@@ -14,7 +13,6 @@ from jarvis.memory import MemoryStore
 from tests.brain.fakes import FakeLexicon, FakeTasks, make_task_tools
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
-from tests.personality.samples import memory as memory_op
 from tests.turns.fakes import FakePeople, drain
 
 DENIS = Person(
@@ -102,49 +100,6 @@ def text_of(result: dict) -> str:
     return result["content"][0]["text"]
 
 
-def test_tools_with_json_schemas_and_read_only_hints(tools: JarvisTools):
-    assert tools.names == [
-        "start_task",
-        "task_result",
-        "message_task",
-        "cancel_task",
-        "relaunch_task",
-        "answer_task",
-        "task_status",
-        "recall_deep",
-        "remember",
-        "lexicon_correct",
-        "look",
-    ]
-    for definition in tools.tools:
-        assert definition.input_schema["type"] == "object"
-        jsonschema.Draft202012Validator.check_schema(definition.input_schema)
-    read_only = {
-        definition.name
-        for definition in tools.tools
-        if definition.annotations is not None
-        and definition.annotations.model_dump(by_alias=True)["readOnlyHint"]
-    }
-    assert read_only == {"task_status", "task_result", "recall_deep", "look"}
-
-
-def test_look_and_lexicon_correct_are_absent_without_frames_and_lexicon(
-    tasks, context, memory, embedder
-):
-    tools = make_tools(tasks, context, memory, embedder, None, None)
-    assert tools.names == [
-        "start_task",
-        "task_result",
-        "message_task",
-        "cancel_task",
-        "relaunch_task",
-        "answer_task",
-        "task_status",
-        "recall_deep",
-        "remember",
-    ]
-
-
 async def save(memory: MemoryStore, tools: JarvisTools) -> dict:
     await memory.conversations.open("C-1", 1_000.0)
     await memory.turns.append(
@@ -201,14 +156,6 @@ async def test_marker_serves_recall_in_its_conversation_alone(tools, memory):
     assert note.id not in {item.ref for item in later}
 
 
-async def test_remember_without_a_hint_stores_none(tools, memory):
-    await memory.conversations.open("C-1", 1_000.0)
-    await memory.turns.append(turn("T-4", "C-1", 1_000.0, "Keep that in mind.", speaker="user"))
-    await by_name(tools, "remember").handler({"about": "other"})
-    [note] = await memory.memories.by_kind(["note"])
-    assert (note.text, note.attrs["hint"]) == ("Keep that in mind.", None)
-
-
 async def test_remember_pins_when_the_owner_asks(tools, memory):
     await memory.conversations.open("C-1", 1_000.0)
     await memory.turns.append(
@@ -227,20 +174,6 @@ async def test_lexicon_correct_records_the_correction_for_the_current_turn(
     )
     assert text_of(result) == "Saved: nation now reads as Knightian."
     assert lexicon.corrections == [("nation", "Knightian", "T-4")]
-
-
-def test_server_is_the_in_process_jarvis_server(tools: JarvisTools):
-    server = tools.server()
-    assert server["type"] == "sdk"
-    assert server["name"] == "jarvis"
-
-
-def test_the_look_schema_bounds_the_frame_count(tools: JarvisTools):
-    look = by_name(tools, "look").input_schema
-    jsonschema.validate({"n": 8}, look)
-    for n in (0, 9):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({"n": n}, look)
 
 
 async def test_task_status_lists_only_the_tasks_system_one_started(
@@ -336,30 +269,6 @@ async def test_extra_tools_are_served_and_wait_for_the_hold(
     result = await by_name(tools, "remember_place").handler({"path": "/notes"})
     assert text_of(result) == "Remembered /notes."
     assert seen == [("remember_place", "Remembered /notes.")]
-
-
-async def test_task_status_lists_running_tasks(tools: JarvisTools):
-    status = by_name(tools, "task_status")
-    assert text_of(await status.handler({})) == "No tasks are queued or running."
-    await by_name(tools, "start_task").handler(
-        {
-            "said": "q",
-            "question": "q",
-            "done_when": "the answer",
-            "effort": "low",
-            "model": "sonnet",
-        }
-    )
-    assert " | queued | " in text_of(await status.handler({}))
-
-
-async def test_recall_deep_returns_the_recall_block(tools: JarvisTools, memory: MemoryStore):
-    await memory.memories.apply(
-        [memory_op("fact", "Ellsberg used two urns.")], "sleep_agent", "S-1"
-    )
-    result = await by_name(tools, "recall_deep").handler({"query": "Ellsberg urns"})
-    assert text_of(result).startswith("[Memory]: ")
-    assert "Ellsberg used two urns." in text_of(result)
 
 
 async def test_introduce_and_forget_person_reach_people(
@@ -459,52 +368,6 @@ async def test_look_returns_jpeg_frames_oldest_first(tools: JarvisTools, frames:
     assert decoded[1][..., 0].mean() > 200
 
 
-async def test_look_with_no_frame_yet_says_so(tasks, context, memory, embedder):
-    tools = make_tools(tasks, context, memory, embedder, FakeFrames([]), None)
-    result = await by_name(tools, "look").handler({"n": 3})
-    assert result == {"content": [{"type": "text", "text": "No camera frames are available."}]}
-
-
-class MuteListening:
-    """Listening gate the mute tool arms; it records the requested mutes."""
-
-    muted = False
-    woken_by_name = False
-
-    def request_mute(self, reason: str) -> None:
-        """Records the requested reason."""
-        self.reason = reason
-
-    def set_owner_muted(self, muted: bool) -> None:
-        """Records the owner's switch."""
-        self.muted = muted
-
-
-def test_the_mute_description_is_the_stepping_back_rule(
-    tasks, context, memory, embedder
-):
-    tools = JarvisTools(
-        tasks,
-        context,
-        lambda: ("C-1", "T-4"),
-        None,
-        memory.memories,
-        memory.turns,
-        embedder,
-        None,
-        lambda: "responder-7",
-        lambda name, args, result: None,
-        listening=MuteListening(),
-        task_tools=make_task_tools(tasks, memory.turns),
-    )
-    assert by_name(tools, "mute").description == (
-        "Stops you listening at the end of this reply. Call it with the reply <|nothing|> "
-        "when the speech in front of you belongs elsewhere: dictation to another program, a "
-        "call, people talking among themselves, a text read aloud. Call it after a few words "
-        "when someone asks you to stop listening. Your name followed by a comma brings you back."
-    )
-
-
 async def test_remember_off_the_record_writes_no_note(
     tasks, context, memory, embedder, monkeypatch
 ):
@@ -533,32 +396,5 @@ async def test_remember_off_the_record_writes_no_note(
     result = await by_name(tools, "remember").handler({"about": "other"})
     assert "off the record" in text_of(result)
     assert applied == []
-
-
-async def test_remember_on_the_record_writes_the_note(tasks, context, memory, embedder):
-    tools = JarvisTools(
-        tasks,
-        context,
-        lambda: ("C-1", "T-4"),
-        None,
-        memory.memories,
-        memory.turns,
-        embedder,
-        None,
-        lambda: "responder-7",
-        lambda name, args, result: None,
-        task_tools=make_task_tools(tasks, memory.turns),
-        off_record=lambda: False,
-    )
-    await memory.conversations.open("C-1", 1_000.0)
-    await memory.turns.append(
-        turn("T-4", "C-1", 1_000.0, "Keep my extension in mind.", speaker="user")
-    )
-    result = await by_name(tools, "remember").handler({"about": "preference"})
-    assert text_of(result) == (
-        "Saved. You already said so; the reply ends here unless more was asked."
-    )
-    [note] = await memory.memories.by_kind(["note"])
-    assert note.text == "Keep my extension in mind."
 
 

@@ -61,24 +61,6 @@ async def test_an_upsert_keeps_a_stored_kind(database: Database):
     assert (row["kind"], row["status"]) == ("code", "done")
 
 
-async def test_an_upsert_keeps_the_rowid(database: Database):
-    store = TaskStore(database)
-    await store.upsert(WORKER_TASK_RECORD)
-    await store.upsert(task("K-2", "C-2", 2_000.0, None))
-    rowid = await database.run(
-        lambda connection: connection.execute(
-            "SELECT rowid FROM worker_tasks WHERE task_id = ?", (WORKER_TASK_RECORD.task_id,)
-        ).fetchone()[0]
-    )
-    await store.upsert(WORKER_TASK_RECORD.model_copy(update={"status": "failed"}))
-    stored_rowid = await database.run(
-        lambda connection: connection.execute(
-            "SELECT rowid FROM worker_tasks WHERE task_id = ?", (WORKER_TASK_RECORD.task_id,)
-        ).fetchone()[0]
-    )
-    assert stored_rowid == rowid
-
-
 async def test_for_conversation_and_finished_since(database: Database):
     store = TaskStore(database)
     own = task("K-1", "C-1", 1_000.0, None, status="running")
@@ -115,6 +97,10 @@ async def test_the_brief_and_session_fields_round_trip(database: Database):
             "deliver": "on_ask",
             "session_id": "S-9",
             "round": 2,
+            "model": "sonnet",
+            "owner_started": True,
+            "screen": True,
+            "worker_type": "email-drafts",
             "evidence": [Evidence(path="a.md", line=1, quote="q")],
             "evidence_note": "1 of 1 found",
             "evidence_misses": ["r"],
@@ -123,15 +109,28 @@ async def test_the_brief_and_session_fields_round_trip(database: Database):
         }
     )
     await store.upsert(record)
-    assert await store.get("K-1") == record
+    stored = await store.get("K-1")
+    assert stored == record
+    assert (
+        stored.model,
+        stored.round,
+        stored.owner_started,
+        stored.screen,
+        stored.worker_type,
+    ) == ("sonnet", 2, True, True, "email-drafts")
 
 
-async def test_the_model_and_round_round_trip(database: Database):
+async def test_type_uses_give_each_types_latest_start(database: Database):
     store = TaskStore(database)
-    record = WORKER_TASK_RECORD.model_copy(update={"model": "sonnet", "round": 3})
-    await store.upsert(record)
-    stored = await store.get(record.task_id)
-    assert (stored.model, stored.round) == ("sonnet", 3)
+    records = (
+        task("K-1", "C-1", 100.0, None, worker_type="email-drafts"),
+        task("K-2", "C-1", 300.0, None, worker_type="email-drafts"),
+        task("K-3", "C-1", 200.0, None, worker_type="derivation-review"),
+        task("K-4", "C-1", 400.0, None),
+    )
+    for record in records:
+        await store.upsert(record)
+    assert await store.type_uses() == {"email-drafts": 300.0, "derivation-review": 200.0}
 
 
 async def test_held_returns_only_held_results(database: Database):

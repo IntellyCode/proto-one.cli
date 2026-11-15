@@ -68,10 +68,6 @@ class PassScope:
         """Stamps the worker task with `task_id` as gisted."""
         await self._tasks.mark_gisted(task_id)
 
-    async def kv_set(self, key: str, value: str) -> None:
-        """Stores `value` under `key` in the `kv` table."""
-        await self._kv.set(key, value)
-
     async def correct_speakers(self, persons: dict[str, str]) -> int:
         """Sets the person of each user turn in `persons`, inside the pass's transaction."""
         return await self._turns.correct_persons(persons)

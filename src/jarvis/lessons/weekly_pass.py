@@ -80,9 +80,12 @@ class LessonsWeeklyPass:
         self._owner = owner
         self._config = config
         self._decisions = RuleDecisionWriter(writer)
-        self._opus = OpusEscalation(escalate, "weekly", "week")
+        self._opus = OpusEscalation(escalate, "lessons", "weekly", "week")
         prompts = PromptLibrary(
-            config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
+            config.paths.config_dir / "prompts",
+            config.paths.data_dir / "run",
+            owner,
+            config.listen.name,
         )
         self._checker = SentenceCheck(gateway, prompts, config.sleep.check_budget_usd)
         self._weekly = OneShot(

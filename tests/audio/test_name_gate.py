@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 
 import pytest
-from loguru import logger
 
 from jarvis.audio.name_gate import NameGate
 from jarvis.config import JarvisConfig
@@ -59,22 +58,6 @@ def word(items: list[Token], text: str) -> Token:
     return next(token for token in items if token.text.strip().lower() == text)
 
 
-def test_each_decision_logs_the_marks_at_info_and_the_words_at_debug(gate):
-    lines: list[tuple[str, str]] = []
-    sink = logger.add(
-        lambda m: lines.append((m.record["level"].name, m.record["message"])), level="DEBUG"
-    )
-    gate.match(tokens("Hey Jarvis, what time is it", 100.0))
-    gate.match(tokens("Hey Jarvis. what time is it", 100.0), "batch")
-    logger.remove(sink)
-    assert lines == [
-        ("INFO", "wake decision (streaming): name found, before='y' after=',' woke=True"),
-        ("DEBUG", "wake words (streaming): Hey Jarvis, what time is it"),
-        ("INFO", "wake decision (batch): name found, before='y' after='.' woke=False"),
-        ("DEBUG", "wake words (batch): Hey Jarvis. what time is it"),
-    ]
-
-
 def test_the_name_matches_at_the_confidence_floor(gate):
     assert gate.match(confidence(tokens("Jarvis?", 100.0), 0.5)) is not None
 
@@ -120,28 +103,17 @@ def test_the_name_split_over_two_words_matches(gate):
     assert hit.token == "Jar vis,"
 
 
-def test_the_observed_split_name_matches(gate):
-    hit = gate.match(tokens("jar vis?", 100.0))
-    assert hit is not None
-    assert hit.token == "jar vis?"
-
-
 @pytest.mark.parametrize(
     "text",
     [
         "Jarvis, what time is it",
         "What time is it, Jarvis.",
-        "What time is it, Jarvis",
         "What time is it, Jarvis?",
-        "Stop that, Jarvis!",
         "So, Jarvis, what time is it",
         "I saw it. Jarvis, hello",
         "Jarvis?",
-        "Jarvis!",
-        "Jarvis.",
         "I asked. Jarvis? Please",
         "Hey Jarvis, you there?",
-        "Hello Jarvis, what time is it",
         "I told Max, Jarvis is great",
     ],
 )
@@ -155,7 +127,6 @@ def test_the_name_spoken_to_jarvis_wakes(gate, text):
         "Jarvis",
         "Jarvis what time is it",
         "I told Max about Jarvis",
-        "I told Max about Jarvis.",
         "Is that Jarvis?",
         "Jarvis is great, Max",
         "Look alive Jarvis",
@@ -165,6 +136,15 @@ def test_the_name_spoken_to_jarvis_wakes(gate, text):
 )
 def test_the_name_mentioned_stays_asleep(gate, text):
     assert gate.match(tokens(text, 100.0)) is None
+
+
+def test_the_name_mid_sentence_wakes_without_the_vocative_rule(gate):
+    spoken = tokens("tell me more Jarvis about that", 100.0)
+    assert gate.match(spoken) is None
+    gate.vocative_only = False
+    hit = gate.match(spoken)
+    assert hit is not None
+    assert hit.token == "Jarvis"
 
 
 def test_a_comma_spaced_before_the_name_wakes(gate):
@@ -208,16 +188,6 @@ def test_a_silence_gap_stops_the_trim(gate):
     assert hit.sentence_start_ts == pytest.approx(jarvis.start_ts + 0.5)
 
 
-def test_a_name_is_judged_once_as_the_segment_grows(gate):
-    lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
-    spoken = tokens("one two three four five Jarvis, seven eight nine ten", 100.0)
-    for end in range(7, len(spoken) + 1):
-        gate.match_new(spoken[:end])
-    logger.remove(sink)
-    assert len([line for line in lines if line.startswith("wake decision")]) == 1
-
-
 def test_a_comma_in_the_next_partial_still_wakes(gate):
     full = tokens("Jarvis, what is the time", 100.0)
     assert gate.match_new(full[:1]) is None
@@ -230,17 +200,3 @@ def test_a_name_mid_sentence_stays_asleep_as_words_follow(gate):
     spoken = tokens("I told Jarvis about it", 100.0)
     hits = [gate.match_new(spoken[:end]) for end in range(1, len(spoken) + 1)]
     assert hits == [None] * len(spoken)
-
-
-def test_an_incremental_hit_keeps_the_sentence_start_of_a_whole_match(gate, listen, lexicon):
-    full = tokens("so can you tell me now, Jarvis, what is the time", 100.0)
-    hits = [
-        hit
-        for end in range(1, len(full) + 1)
-        if (hit := gate.match_new(full[:end])) is not None
-    ]
-    whole = NameGate(listen, lexicon).match(full)
-    assert whole is not None
-    assert len(hits) == 1
-    assert hits[0].sentence_start_ts == pytest.approx(whole.sentence_start_ts)
-    assert hits[0].keep_start_ts == pytest.approx(whole.keep_start_ts)

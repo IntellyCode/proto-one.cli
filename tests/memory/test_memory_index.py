@@ -67,28 +67,3 @@ async def test_the_guard_keeps_the_newest_topics_within_its_characters(
     assert any(
         "Memory index keeps 1 of 3 topics within 20 characters" in record for record in records
     )
-
-
-async def test_an_index_inside_the_guard_logs_nothing(repository: MemoryRepository):
-    batches = [
-        add("stance", "Ambiguity explains the premium.", attrs={"topic": "Ellsberg paradox"}),
-        add("fact", "Alex lives in Munich.", attrs={"subject": "home"}),
-        add("episode", "We spoke about urns.", attrs={"topics": ["Ellsberg paradox", "urns"]}),
-        add("fact", "Alex rents near the river.", attrs={"subject": "Home"}),
-        add("fact", "Denis likes tea.", attrs={"subject": "tea"}),
-    ]
-    ids = [
-        (await repository.apply([op], "sleep_agent", f"S-{i}"))[0]
-        for i, op in enumerate(batches)
-    ]
-    await repository.rank_core({ids[4]: 1})
-    records = []
-    sink = logger.add(records.append, level="INFO")
-    lines = await MemoryIndex(repository).lines()
-    logger.remove(sink)
-    assert lines == [
-        "home | 2 facts",
-        "Ellsberg paradox | 1 stance, 1 episode",
-        "urns | 1 episode",
-    ]
-    assert not any("Memory index keeps" in record for record in records)

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from claude_agent_sdk import McpSdkServerConfig
@@ -9,7 +10,8 @@ from jarvis.contracts.literals import Effort, WorkerModel
 class WorkerOptions(BaseModel):
     """The options one worker session opens with, as `ClaudeGateway.open` takes them.
 
-    `mcp_tools` names the tools `worker_mcp` serves.
+    `mcp_tools` names the tools `worker_mcp` serves. `chrome` carries the Claude in Chrome tools
+    into the session, Chrome opening on the first browser call.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -30,3 +32,4 @@ class WorkerOptions(BaseModel):
     mcp_tools: list[str]
     model: WorkerModel | None = None
     loop_guard: bool = True
+    chrome: Callable[[], Awaitable[bool]] | None = None

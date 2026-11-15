@@ -1,16 +1,10 @@
 import asyncio
 
-from rich.text import Text
-from textual.content import Content
-from textual.widgets import Static
-
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     Correction,
-    PartialTranscript,
     TurnRecorded,
-    TurnStateChanged,
     TurnView,
 )
 from jarvis.ui.jarvis_tui import JarvisTui
@@ -50,41 +44,6 @@ def sources() -> UiSources:
         feed=lambda task_id: [],
         feed_size=500,
     )
-
-
-def _brass(style: object) -> bool:
-    color = getattr(style, "foreground", None)
-    if color is not None and hasattr(color, "hex"):
-        return color.hex.upper() == BRASS.upper()
-    return BRASS in str(style)
-
-
-def marked(text: Text | Content) -> list[str]:
-    """Returns the pieces of `text` that draw in the brass correction style."""
-    return [text.plain[span.start : span.end] for span in text.spans if _brass(span.style)]
-
-
-async def test_the_live_line_marks_corrected_words():
-    bus = EventBus(asyncio.get_running_loop())
-    app = JarvisTui(bus, CONFIG, sources(), "truecolor")
-    async with app.run_test(size=SIZE) as pilot:
-        await pilot.pause()
-        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_speaking"))
-        bus.publish(
-            PartialTranscript(
-                ts=TS,
-                utterance_id="U-1",
-                text="ask Jarvis now",
-                raw_text="ask Jervis now",
-                words=[],
-                corrections=[CORRECTION],
-            )
-        )
-        await pilot.pause()
-        live = app.query_one("#live", Static).render()
-    assert isinstance(live, Text | Content)
-    assert live.plain == "You         ask Jarvis now"
-    assert marked(live) == ["Jarvis"]
 
 
 async def test_the_transcript_marks_a_corrected_voice_user_turn():

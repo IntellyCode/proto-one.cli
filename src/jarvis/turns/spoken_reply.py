@@ -34,15 +34,16 @@ class SpokenReply:
     responder takes drops the units that wait in the queue, lets the clause that is playing
     finish, stops the audio at the end of that clause and speaks the units of the steered reply
     as the next utterance. A steer given a `WordCut` stops the audio at that cut's word boundary.
-    `steer` records its thought on the segment the steer opens; a steer
-    that arrives while a cut waits unread joins that cut's segment, so both thoughts share the
-    segment's outcome. After `speak`, `steered` maps each thought to `"spoke"` when its segment
-    spoke words, `"silent"` when its segment ended with the reply `<|nothing|>`, and `"cut"` when
-    the reply stopped or closed before its segment spoke; `resolve` reports these as thought
-    fates. The segment of speech is `waiting` between utterances, `speaking` once `speak` starts
-    one, and `ending` once its cut is read from the queue or reached at a word; a steer in
-    progress and a cut that waits unread each hold across segments. `streaming` is true while
-    the pump runs.
+    `steer` records its thought on the segment the steer opens; a steer that arrives while a cut
+    waits unread joins that cut's segment, so both thoughts share the segment's outcome. A
+    segment that starts while a cut waits unread ends at that cut, and the waiting thoughts
+    belong to the segment after it. After `speak`, `steered` maps each thought to `"spoke"` when
+    its segment spoke words, `"silent"` when its segment ended with the reply `<|nothing|>`, and
+    `"cut"` when the reply stopped or closed before its segment spoke; `resolve` reports these as
+    thought fates. The segment of speech is `waiting` between utterances, `speaking` once
+    `speak` starts one, and `ending` once its cut is read from the queue or reached at a word; a
+    steer in progress and a cut that waits unread each hold across segments. `streaming` is true
+    while the pump runs.
     The pump records a usage pause in `paused`, a lost connection in `connection` and any other
     error in `failed`, and calls `on_unit` for each unit. `on_heard` receives the spoken text of
     each segment a steer cut, when the segment's `say` returns and in `close` for a cut segment
@@ -108,8 +109,9 @@ class SpokenReply:
     async def speak(self) -> list[SpokenResult]:
         """Speaks the units until the stream ends and returns the results, one per utterance."""
         while True:
-            self._current = self._next_thoughts
-            self._next_thoughts = []
+            if not self._cut_pending:
+                self._current = self._next_thoughts
+                self._next_thoughts = []
             self._own_stop = False
             self._spoken_current = []
             self._segment = "speaking"

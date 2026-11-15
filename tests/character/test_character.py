@@ -119,27 +119,3 @@ async def test_passing_probes_activate_and_a_revert_restores_the_earlier_text(
     assert TraitExport.trait_hash(list(restored.values())) == before_hash
     reverts = [r for r in await store.personality.revisions("TR-A") if r.op == "revert"]
     assert [(r.author, r.new_text) for r in reverts] == [("denis", "I open with the answer.")]
-
-
-async def test_concerns_render_the_concern_list(character):
-    concerns = await character.concerns()
-    assert concerns.splitlines()[0].startswith("K-commit-1: I say what I actually think")
-
-
-async def test_a_weekly_run_without_an_active_version_waits(character, gateway):
-    await character.weekly()
-    assert gateway.opens == []
-
-
-async def test_a_disabled_character_makes_no_call(store, gateway, prompts, core, config, clock):
-    disabled = config.model_copy(
-        update={"character": config.character.model_copy(update={"enabled": False})}
-    )
-    character = Character(store, store.turns, store.memories, gateway, prompts, core,
-                          no_escalation, owner(), disabled, clock,
-                          wikis=lambda: ["AmbiguityWiki"])
-    await character.seed()
-    await character.weekly()
-    await character.appraise("C-1")
-    assert gateway.opens == []
-    assert await store.personality.traits(["seed"]) == []

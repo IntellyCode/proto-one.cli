@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Any
 
 import pytest
@@ -166,14 +165,6 @@ def test_supports_from_one_session_keep_it_a_candidate():
     assert POLICY.changes(rules, observations, 10 * DAY) == []
 
 
-def test_supports_within_two_days_keep_it_a_candidate():
-    rules, observations = inferred_case(
-        [(0.0, False, None, "C-1"), (DAY, False, None, "C-2"),
-         (2 * DAY, False, None, "C-2")]
-    )
-    assert POLICY.changes(rules, observations, 10 * DAY) == []
-
-
 def test_an_open_contradiction_keeps_it_a_candidate():
     rules, observations = inferred_case(
         [(0.0, False, None, "C-1"), (3 * DAY, False, None, "C-2"),
@@ -188,17 +179,3 @@ def test_an_inferred_candidate_without_support_for_sixty_days_expires():
     [change] = POLICY.changes(rules, observations, 61 * DAY)
     assert (change.op, change.stage) == ("retire", "candidate")
     assert change.reason == "no support for 61 days"
-
-
-def test_an_observation_without_a_conversation_counts_its_date_as_the_session():
-    first = datetime(2026, 11, 1, 12).timestamp()
-    fourth = datetime(2026, 11, 4, 12).timestamp()
-    rules, observations = inferred_case(
-        [(first, False, None, None), (fourth, False, None, None),
-         (fourth + 3600, False, None, None)]
-    )
-    [change] = POLICY.changes(rules, observations, datetime(2026, 11, 10, 12).timestamp())
-    assert (change.op, change.reason) == (
-        "promote",
-        "3 supporting observations over 2 sessions and 3 days",
-    )

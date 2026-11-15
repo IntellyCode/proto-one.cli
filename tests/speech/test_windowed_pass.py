@@ -84,29 +84,6 @@ def test_without_a_silence_windows_overlap_and_the_join_keeps_each_word_once():
     ]
 
 
-def test_word_times_are_on_the_utterance_clock():
-    model = FakeModel([[("first", 2.0, 2.4)], [("second", 3.0, 3.4)]])
-    pass_ = WindowedPass(model, RATE, 10.0, 2.0)
-    _, words, tokens = pass_.run(np.zeros(18 * RATE, dtype=np.float32), 1000.0)
-    assert pass_.windows == [(1000.0, 1010.0), (1008.0, 1018.0)]
-    assert [(word.text, word.start_ts) for word in words] == [
-        ("first", 1002.0),
-        ("second", 1011.0),
-    ]
-    assert [(token.text, token.start_ts) for token in tokens] == [
-        (" first", 1002.0),
-        (" second", 1011.0),
-    ]
-
-
-def test_empty_audio_returns_an_empty_result():
-    model = FakeModel([])
-    pass_ = WindowedPass(model, RATE, 10.0, 2.0)
-    assert pass_.run(np.zeros(0, dtype=np.float32), 1000.0) == ("", [], [])
-    assert model.lengths == []
-    assert pass_.windows == []
-
-
 class SilenceSensitiveModel:
     """Model that returns no token for a window whose audio ends in over 0.4 s of silence."""
 

@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from jarvis.contracts.literals import Effort, WorkerModel
+from jarvis.contracts.literals import Effort, TaskMessageSender, WorkerModel
 from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.worker_task_record import WorkerTaskRecord
 
@@ -24,12 +24,22 @@ class TaskPort(Protocol):
         """Cancels the task and returns whether it was still active."""
         ...
 
-    async def message(self, task_id: str, text: str) -> str:
-        """Sends `text` to the task and returns the line the caller reads."""
+    async def message(
+        self, task_id: str, text: str, sender: TaskMessageSender | None = None
+    ) -> str:
+        """Sends `text` to the task and returns the line the caller reads.
+
+        `sender` names who sent it, for the task's message log.
+        """
         ...
 
-    async def answer(self, task_id: str, answer: str) -> bool:
-        """Answers the task's oldest open question; returns whether one was open."""
+    async def answer(
+        self, task_id: str, answer: str, sender: TaskMessageSender | None = None
+    ) -> bool:
+        """Answers the task's oldest open question; returns whether one was open.
+
+        `sender` names who sent it, for the task's message log.
+        """
         ...
 
     async def get(self, task_id: str) -> WorkerTaskRecord | None:
@@ -47,10 +57,12 @@ class TaskPort(Protocol):
         model: WorkerModel | None,
         note: str | None,
         writes: list[str] | None = None,
+        sender: TaskMessageSender | None = None,
     ) -> str:
         """Starts the task again at a new effort or model, resuming its session.
 
         Returns the line the caller reads. `writes`, when given, becomes the task's write
-        folders, and the returned line names them.
+        folders, and the returned line names them. `sender` names who sent it, for the task's
+        message log.
         """
         ...

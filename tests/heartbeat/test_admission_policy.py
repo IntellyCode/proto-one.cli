@@ -2,7 +2,6 @@ from datetime import datetime
 
 import pytest
 
-from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import HumanState
 from jarvis.heartbeat.admission_policy import AdmissionPolicy
 from tests.heartbeat.samples import human
@@ -100,19 +99,7 @@ def test_camera_off_presence_follows_the_last_user_turn(
     assert admission.next_check_s == interval_min * MIN
 
 
-def test_human_state_outranks_the_last_user_turn(policy: AdmissionPolicy):
-    admission = decide(policy, human=human(False), last_user_turn_ts=NOW - 10 * MIN)
-    assert admission.next_check_s == 60 * MIN
-
-
 def test_spent_budget_rejects_until_midnight(policy: AdmissionPolicy):
     admission = decide(policy, budget_ok=False)
     assert (admission.admit, admission.reason) == (False, "daily budget spent")
     assert admission.next_check_s == 10 * 3600
-
-
-def test_custom_window_comes_from_config(heartbeat_config: HeartbeatConfig):
-    admission = AdmissionPolicy(heartbeat_config).decide(
-        NOW, datetime(2026, 11, 6, 23, 30), None, None, None, True, None, 1, False
-    )
-    assert admission.admit

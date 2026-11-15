@@ -41,9 +41,9 @@ already present are kept. Every command runs from the repository root, where Jar
 
 ## Point Jarvis at your folder
 
-`config/jarvis.yaml` holds every default. Your own values go in `config/local.yaml`, which git
-ignores. It holds only the keys that differ, and Jarvis merges it over the defaults key by key
-when you pass it with `--config`:
+`config/jarvis.yaml` holds every default. Your own values go in `config/local.yaml`, which loads
+by itself; `--config <file>` names another override file. It holds only the keys that differ, and
+Jarvis merges it over the defaults key by key:
 
 ```yaml
 owner:
@@ -57,10 +57,10 @@ paths:
 | `owner.name` | the name Jarvis calls you by; every prompt uses it |
 | `paths.wiki_dir` | the folder Jarvis reads, read-only |
 
-Then start Jarvis with the file:
+Then start Jarvis:
 
 ```
-uv run jarvis --config config/local.yaml
+uv run jarvis
 ```
 
 Other settings worth changing in the same file:
@@ -84,7 +84,7 @@ usage: jarvis [-h] [--text] [--no-heartbeat] [--patient] [--config CONFIG]
               [--data-dir DATA_DIR]
               {fetch-models,calibrate} ...
 
-A local voice assistant over a research wiki.
+A local voice assistant for your Mac.
 
 positional arguments:
   {fetch-models,calibrate}
@@ -96,7 +96,8 @@ options:
   --text                typed input, replies as text
   --no-heartbeat        run without the heartbeat
   --patient             wait longer before taking the turn
-  --config CONFIG       YAML file overriding config/jarvis.yaml
+  --config CONFIG       YAML file overriding config/jarvis.yaml;
+                        config/local.yaml when left out
   --data-dir DATA_DIR   directory of the database and logs
 ```
 

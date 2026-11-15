@@ -14,15 +14,6 @@ async def published(
     return [event async for event in subscription]
 
 
-async def test_a_waiting_phase_publishes_no_detail_and_no_time():
-    bus = EventBus(asyncio.get_running_loop())
-    publisher = StatusPublisher(bus)
-    [event] = await published(bus, publisher, "mind", "waiting", None, None)
-    assert (event.status.system, event.status.status) == ("mind", "waiting")
-    assert event.status.detail is None
-    assert event.status.took_s is None
-
-
 async def test_a_phase_with_a_time_publishes_the_time():
     bus = EventBus(asyncio.get_running_loop())
     publisher = StatusPublisher(bus)

@@ -221,7 +221,7 @@ async def run_once(
     denis = await memory.persons.get("owner")
     roster = [denis, *(p for p in (MARA, THEO) if p.person_id in scenario.present)]
     run_dir = config.paths.data_dir / "run"
-    prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner)
+    prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner, "Jarvis")
     tasks = FakeTasks()
     listening = FakeListening(scenario.woken_by_name)
     context = ContextAssembler(

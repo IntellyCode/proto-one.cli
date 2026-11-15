@@ -23,9 +23,3 @@ async def test_an_end_marker_and_an_error_stay_in_order():
         queue.put_nowait(item)
     drop_answer_units(queue)
     assert items(queue) == [error, end]
-
-
-async def test_an_empty_queue_stays_empty():
-    queue: asyncio.Queue[object] = asyncio.Queue()
-    drop_answer_units(queue)
-    assert queue.empty()

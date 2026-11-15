@@ -40,7 +40,8 @@ class TextSpeechOutput:
         """Shows each clause as it arrives and writes the reply as one entry when it ends.
 
         Returns once the stream ends or `stop()` has cut the reply. After a stop the remaining
-        clauses are consumed and discarded in the background.
+        clauses are consumed and discarded in the background. A cancel of this call closes the
+        reply and propagates.
 
         Args:
             clauses: The clauses of one turn, in spoken order.
@@ -55,12 +56,14 @@ class TextSpeechOutput:
         self._feeds.add(feed)
         feed.add_done_callback(self._feeds.discard)
         stopped = asyncio.create_task(stop.wait())
-        await asyncio.wait({feed, stopped}, return_when=asyncio.FIRST_COMPLETED)
-        stopped.cancel()
-        if written:
-            self._write(" ".join(written))
-            self._publish(False, utterance_id)
-        del self._written[utterance_id]
+        try:
+            await asyncio.wait({feed, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            if written:
+                self._write(" ".join(written))
+                self._publish(False, utterance_id)
+        finally:
+            stopped.cancel()
+            del self._written[utterance_id]
         if not stop.is_set():
             feed.result()
         cut = self._cuts.pop(utterance_id, None)
@@ -90,6 +93,14 @@ class TextSpeechOutput:
         return cut
 
     def is_playing(self) -> bool:
+        """Returns whether a reply is being written."""
+        return bool(self._written)
+
+    def speaking(self) -> bool:
+        """Returns whether a reply is being written."""
+        return bool(self._written)
+
+    def audio_started(self) -> bool:
         """Returns whether a reply is being written."""
         return bool(self._written)
 

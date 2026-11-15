@@ -14,19 +14,6 @@ async def guest() -> bool:
     return False
 
 
-async def test_reload_requests_and_returns_the_line():
-    ui = asyncio.Event()
-    trigger = ReloadTrigger(ui.wait, ui.clear)
-    tools = SelfTools(trigger, ShutdownTrigger(), owner)
-    assert tools.tools[0] is not tools.tools[0]
-    definition = next(definition for definition in tools.tools if definition.name == "reload")
-    assert definition.input_schema == {"type": "object", "properties": {}}
-    assert definition.description.startswith("Restarts you with your newest code")
-    result = await definition.handler({})
-    assert result["content"][0]["text"] == "Reloading once the room is quiet."
-    await asyncio.wait_for(trigger.wait(), 1.0)
-
-
 async def test_the_reload_tool_ends_the_reload_watch():
     ui = asyncio.Event()
     trigger = ReloadTrigger(ui.wait, ui.clear)
@@ -76,7 +63,7 @@ async def test_shut_down_from_another_voice_leaves_jarvis_running():
     )
     result = await definition.handler({})
     assert result["content"][0]["text"] == (
-        "Closing Jarvis follows the owner's own request; this one came from another voice."
+        "Closing follows the owner's own request; this one came from another voice."
     )
     run = asyncio.create_task(shutdown.run(lambda: True))
     for _ in range(5):

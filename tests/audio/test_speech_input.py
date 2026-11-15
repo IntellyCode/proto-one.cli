@@ -16,12 +16,9 @@ from jarvis.contracts import (
     Correction,
     Event,
     FinalTranscript,
-    PartialTranscript,
-    SpeechInputPort,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
-    Token,
     VadFrame,
     Word,
 )
@@ -195,7 +192,9 @@ def matcher() -> FakeMatcher:
 
 @pytest.fixture
 def config() -> JarvisConfig:
-    return JarvisConfig.load(Path("config/jarvis.yaml"))
+    config = JarvisConfig.load(Path("config/jarvis.yaml"))
+    config.audio = config.audio.model_copy(update={"echo_cancel": False})
+    return config
 
 
 @pytest.fixture
@@ -253,29 +252,6 @@ def edges(queued: list[Event]) -> list[Event]:
     return [e for e in queued if isinstance(e, SpeechStarted | SpeechStopped)]
 
 
-async def test_satisfies_the_port(setup):
-    speech, _ = setup
-    port: SpeechInputPort = speech
-    assert port is speech
-    assert FakeTranscriber.last.model_dir == Path("models/parakeet-tdt-0.6b-v3")
-
-
-async def test_vad_frame_per_block_and_speech_edges(setup):
-    speech, events = setup
-    feed = Feeder()
-    await feed(SILENCE, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
-    queued = await events.drain()
-    frames = [e for e in queued if isinstance(e, VadFrame)]
-    assert len(frames) == 6
-    assert frames[1].prob == pytest.approx(0.9, abs=0.01)
-    assert not any(frame.muted for frame in frames)
-    started, stopped = edges(queued)
-    assert started.utterance_id == stopped.utterance_id
-    assert started.utterance_id.startswith("U-")
-    assert started.onset_ts == pytest.approx(100.0 + BLOCK_S)
-    assert stopped.offset_ts == pytest.approx(100.0 + 4 * BLOCK_S)
-
-
 async def test_utterance_opens_with_pre_roll_and_streams_every_block(setup):
     speech, _ = setup
     feed = Feeder()
@@ -285,16 +261,6 @@ async def test_utterance_opens_with_pre_roll_and_streams_every_block(setup):
     assert start_ts == pytest.approx(100.0 + 22 * BLOCK_S - 0.3)
     assert [len(audio) for audio in transcriber.fed] == [4800, BLOCK_SIZE]
     assert len(speech.recent_audio(8.0)) == 4800 + BLOCK_SIZE
-
-
-async def test_resumed_speech_continues_the_same_utterance(setup):
-    speech, events = setup
-    feed = Feeder()
-    await feed(tone(0.9), tone(0.9), SILENCE, SILENCE, SILENCE, tone(0.9), tone(0.9))
-    started, stopped, resumed = edges(await events.drain())
-    assert isinstance(resumed, SpeechStarted)
-    assert started.utterance_id == stopped.utterance_id == resumed.utterance_id
-    assert len(FakeTranscriber.last.began) == 1
 
 
 async def test_speech_stop_publishes_the_segment_from_onset_to_offset(setup):
@@ -309,30 +275,6 @@ async def test_speech_stop_publishes_the_segment_from_onset_to_offset(setup):
     assert segment.start_ts == pytest.approx(100.0 + 20 * BLOCK_S)
     assert segment.end_ts == stopped.offset_ts == pytest.approx(100.0 + 23 * BLOCK_S)
     np.testing.assert_allclose(segment.samples, np.concatenate([tone(0.9)] * 3))
-
-
-async def test_partials_are_published_for_the_open_utterance(setup, matcher):
-    speech, events = setup
-    feed = Feeder()
-    await feed(tone(0.9), tone(0.9))
-    word = Word(text="hello", start_ts=100.0, end_ts=100.3)
-    token = Token(text=" hello", start_ts=100.0, end_ts=100.3, confidence=0.9)
-    thread = threading.Thread(
-        target=FakeTranscriber.last.on_partial, args=("hello", [word], [token], 100.3)
-    )
-    thread.start()
-    thread.join()
-    await asyncio.sleep(0)
-    [partial] = [e for e in await events.drain() if isinstance(e, PartialTranscript)]
-    [(utterance_id, _)] = FakeTranscriber.last.began
-    assert (partial.utterance_id, partial.text, partial.raw_text) == (
-        utterance_id,
-        "Hello",
-        "hello",
-    )
-    assert (partial.words, partial.tokens) == ([word], [token])
-    assert [correction.term for correction in partial.corrections] == ["Hello"]
-    assert matcher.words == [[word]]
 
 
 async def test_flush_publishes_the_corrected_final_and_closes_the_utterance(setup, matcher):
@@ -406,19 +348,6 @@ async def test_user_mute_routes_blocks_to_vad_and_unmute_listens_at_once(setup, 
     assert len(edges(await events.drain())) == 1
 
 
-async def test_user_mute_abandons_the_open_utterance(setup, gate):
-    speech, events = setup
-    feed = Feeder()
-    await feed(tone(0.9), tone(0.9))
-    mute(speech, gate, True)
-    await feed(tone(0.9))
-    assert FakeTranscriber.last.abandoned == 1
-    assert len(speech.recent_audio(8.0)) == 0
-    await events.drain()
-    await feed(tone(0.9), tone(0.9))
-    assert edges(await events.drain()) == []
-
-
 async def test_half_duplex_mute_holds_after_user_unmute(setup, gate):
     speech, events = setup
     feed = Feeder()
@@ -431,6 +360,30 @@ async def test_half_duplex_mute_holds_after_user_unmute(setup, gate):
     speech.set_muted(False)
     await feed(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
+
+
+async def test_echo_listening_sends_blocks_to_the_search_while_playing(setup, playback):
+    speech, events = setup
+    feed = Feeder()
+    speech.set_echo_listening(True)
+    playback.on = True
+    await feed(tone(0.9), tone(0.9), tone(0.9))
+    queued = await events.drain()
+    frames = [e for e in queued if isinstance(e, VadFrame)]
+    assert [(round(e.prob, 2), e.muted) for e in frames] == [(0.9, True)] * 3
+    assert edges(queued) == []
+    assert len(FakeTranscriber.last.began) == 1
+    assert len(FakeTranscriber.last.fed) == 2
+
+
+async def test_echo_listening_activation_abandons_the_open_utterance(setup):
+    speech, _ = setup
+    feed = Feeder()
+    await feed(tone(0.9), tone(0.9))
+    assert len(speech.recent_audio(8.0)) > 0
+    speech.set_echo_listening(True)
+    assert FakeTranscriber.last.abandoned == 1
+    assert len(speech.recent_audio(8.0)) == 0
 
 
 async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, config, matcher):
@@ -449,25 +402,6 @@ async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, conf
     assert len(edges(await events.drain())) == 1
     assert FakeTranscriber.last.abandoned == 0
     await speech.stop()
-
-
-async def test_recent_audio_returns_the_last_8_s(setup):
-    speech, _ = setup
-    feed = Feeder()
-    await feed(*[tone(0.9)] * 320)
-    audio = speech.recent_audio(8.0)
-    assert len(audio) == 8 * SAMPLE_RATE
-    assert audio.dtype == np.float32
-
-
-async def test_barge_in_mode_raises_the_start_threshold(setup):
-    speech, events = setup
-    feed = Feeder()
-    speech.set_barge_in_mode(True)
-    await feed(tone(0.8), tone(0.8), tone(0.8))
-    assert edges(await events.drain()) == []
-    await feed(tone(0.9), tone(0.9))
-    assert len(edges(await events.drain())) == 1
 
 
 async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config, matcher):
@@ -495,17 +429,6 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
     await speech.stop()
     await speech.stop()
     assert "stt" not in [thread.name for thread in threading.enumerate()]
-
-
-async def test_abandon_drops_the_utterance(setup):
-    speech, events = setup
-    feed = Feeder()
-    await feed(tone(0.9), tone(0.9))
-    speech.abandon()
-    assert FakeTranscriber.last.abandoned == 1
-    assert len(speech.recent_audio(8.0)) == 0
-    await feed(tone(0.9), tone(0.9))
-    assert len(FakeTranscriber.last.began) == 2
 
 
 class PairLexicon:

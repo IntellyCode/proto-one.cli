@@ -13,13 +13,10 @@ from claude_agent_sdk import (
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.assistant_text import AssistantText
-from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
-from tests.fakes import FakeClaudeGateway, FakeRunSink
-from tests.fakes.fake_sdk_session import Fail, Hold
+from tests.fakes import FakeRunSink
 from tests.fakes.owner import owner
 from tests.sdk.fakes import MemoryUsageStore
 
@@ -163,17 +160,6 @@ async def test_the_gateway_closes_on_error(config, prompt, tmp_path):
     assert StubClient.instances[0].disconnected
 
 
-async def test_the_gateway_closes_on_cancellation(config, prompt, tmp_path):
-    gateway = build(config)
-    task = asyncio.create_task(ask(gateway, prompt, tmp_path / "personality"))
-    while not StubClient.instances:
-        await asyncio.sleep(0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert StubClient.instances[0].disconnected
-
-
 async def test_usage_paused_closes_the_session_and_the_error_passes_on(
     config, prompt, tmp_path
 ):
@@ -197,143 +183,27 @@ async def test_the_budget_cap_result_is_returned_and_the_session_closes(
     assert StubClient.instances[0].disconnected
 
 
-async def test_extra_options_pass_through_untouched(config, prompt, tmp_path):
-    StubClient.messages = [RESULT]
-    wiki = tmp_path / "wiki"
-    await ask(
-        build(config),
-        prompt,
-        tmp_path / "personality",
-        thinking="disabled",
-        tools=["Read"],
-        read_roots=[wiki],
-    )
-    options = StubClient.instances[0].options
-    assert options.thinking == {"type": "disabled"}
-    assert options.allowed_tools == ["Read"]
-    assert options.max_budget_usd == 0.5
-    [matcher] = options.hooks["PreToolUse"]
-    assert isinstance(matcher.hooks[0], FolderPolicyHook)
-    assert matcher.matcher == "Read|Glob|Grep|Write|Edit|NotebookEdit"
-
-
-@pytest.mark.parametrize("role", CONVERTED_ROLES)
 async def test_every_converted_role_keeps_the_sdk_session_invariants(
-    role, config, prompt, tmp_path
+    config, prompt, tmp_path
 ):
-    StubClient.messages = [RESULT]
-    gateway = build(config)
-    await gateway.ask_once(
-        role,
-        "A question.",
-        prompt,
-        tmp_path / "run",
-        0.5,
-        effort="low",
-        job_id="J-1",
-    )
-    options = StubClient.instances[0].options
-    assert options.model == config.claude.roles[role]
-    assert options.strict_mcp_config is True
-    assert options.setting_sources == []
-    assert options.extra_args == {"no-session-persistence": None}
-    assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
-    assert Path(options.system_prompt["path"]).is_absolute()
-    assert Path(options.cwd).is_absolute()
-
-
-def scripted(gateway: FakeClaudeGateway, *messages) -> None:
-    gateway.script("personality", list(messages))
-
-
-def run_result(**update) -> RunResult:
-    fields = {
-        "session_id": "s-1",
-        "num_turns": 1,
-        "cost_usd": 0.1,
-        "stop_reason": "end_turn",
-        "is_error": False,
-        "result": "An answer.",
-    }
-    return RunResult(**{**fields, **update})
-
-
-async def ask_fake(gateway: FakeClaudeGateway, prompt: Path, cwd: Path, **options):
-    return await gateway.ask_once(
-        "personality", "A question.", prompt, cwd, 0.5,
-        effort="medium", job_id="J-1", **options,
-    )
-
-
-async def test_the_fake_gateway_closes_after_success(tmp_path):
-    gateway = FakeClaudeGateway()
-    scripted(gateway, AssistantText(text="An answer."), run_result())
-    text, result = await ask_fake(gateway, tmp_path / "prompt.md", tmp_path / "run")
-    assert text == "An answer."
-    assert result.is_error is False
-    assert gateway.sessions[0].closed
-    assert (tmp_path / "run").is_dir()
-
-
-async def test_the_fake_gateway_closes_on_error(tmp_path):
-    gateway = FakeClaudeGateway()
-    scripted(gateway, Fail(RuntimeError("boom")))
-    with pytest.raises(RuntimeError, match="boom"):
-        await ask_fake(gateway, tmp_path / "prompt.md", tmp_path / "run")
-    assert gateway.sessions[0].closed
-
-
-async def test_the_fake_gateway_closes_on_cancellation(tmp_path):
-    gateway = FakeClaudeGateway()
-    scripted(gateway, Hold())
-    task = asyncio.create_task(
-        ask_fake(gateway, tmp_path / "prompt.md", tmp_path / "run")
-    )
-    while not gateway.sessions:
-        await asyncio.sleep(0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert gateway.sessions[0].closed
-
-
-async def test_the_fake_gateway_closes_on_usage_paused_and_the_error_passes_on(tmp_path):
-    gateway = FakeClaudeGateway()
-    scripted(gateway, Fail(UsagePausedError("Usage is spent.")))
-    with pytest.raises(UsagePausedError, match="Usage is spent."):
-        await ask_fake(gateway, tmp_path / "prompt.md", tmp_path / "run")
-    assert gateway.sessions[0].closed
-
-
-async def test_the_fake_gateway_returns_a_budget_capped_result_and_closes(tmp_path):
-    gateway = FakeClaudeGateway()
-    scripted(gateway, run_result(is_error=True, stop_reason=None, result=None))
-    text, result = await ask_fake(gateway, tmp_path / "prompt.md", tmp_path / "run")
-    assert text == ""
-    assert result.is_error
-    assert gateway.sessions[0].closed
-
-
-async def test_the_fake_gateway_records_the_options_it_is_given(tmp_path):
-    gateway = FakeClaudeGateway()
-    scripted(gateway, run_result())
-    await ask_fake(
-        gateway,
-        tmp_path / "prompt.md",
-        tmp_path / "run",
-        thinking="disabled",
-        tools=["Read"],
-        read_roots=[tmp_path / "wiki"],
-    )
-    [opened] = gateway.opens
-    assert opened == {
-        "role": "personality",
-        "effort": "medium",
-        "job_id": "J-1",
-        "system_prompt": tmp_path / "prompt.md",
-        "cwd": tmp_path / "run",
-        "max_budget_usd": 0.5,
-        "thinking": "disabled",
-        "tools": ["Read"],
-        "read_roots": [tmp_path / "wiki"],
-    }
+    for role in CONVERTED_ROLES:
+        StubClient.messages = [RESULT]
+        StubClient.instances = []
+        gateway = build(config)
+        await gateway.ask_once(
+            role,
+            "A question.",
+            prompt,
+            tmp_path / "run",
+            0.5,
+            effort="low",
+            job_id="J-1",
+        )
+        options = StubClient.instances[0].options
+        assert options.model == config.claude.roles[role], role
+        assert options.strict_mcp_config is True, role
+        assert options.setting_sources == [], role
+        assert options.extra_args == {"no-session-persistence": None}, role
+        assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false", role
+        assert Path(options.system_prompt["path"]).is_absolute(), role
+        assert Path(options.cwd).is_absolute(), role

@@ -72,7 +72,9 @@ class CoreBuilder:
             parts.owner,
         )
         parts.off_record = OffRecord(parts.bus)
-        parts.prompts = PromptLibrary(paths.config_dir / "prompts", run_dir, parts.owner)
+        parts.prompts = PromptLibrary(
+            paths.config_dir / "prompts", run_dir, parts.owner, config.listen.name
+        )
         parts.shutdown = Shutdown(parts.bus)
         parts.startup = Startup(parts.bus, parts.shutdown)
         parts.startup.declare(

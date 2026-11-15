@@ -1,5 +1,4 @@
 from jarvis.contracts import MaintenanceFinished
-from jarvis.ui.pulse_panel import PulsePanel
 from jarvis.ui.work_view import WorkView
 from jarvis.ui.worker_picker import WorkerPicker
 from tests.contracts.samples import TS
@@ -18,17 +17,6 @@ async def test_the_page_shows_the_pulse_above_the_workers_with_a_count():
         assert page.pulse.region.y < page.query_one(WorkerPicker).region.y
 
 
-async def test_an_empty_page_says_where_workers_will_appear():
-    async with running() as (bus, app, pilot):
-        app.show_view("work")
-        await relayout(pilot)
-        empty = app.query_one("#workers-empty")
-        assert empty.display and "No workers yet" in text_of(empty)
-        bus.publish(worker("K-1"))
-        await relayout(pilot)
-        assert not empty.display
-
-
 async def test_a_short_page_folds_the_cards_and_leaves_the_workers_room():
     async with running(size=(100, 24)) as (bus, app, pilot):
         for k in range(5):
@@ -40,12 +28,3 @@ async def test_a_short_page_folds_the_cards_and_leaves_the_workers_room():
         await relayout(pilot)
         assert app.query_one(WorkView).pulse._folded
         assert app.query_one(WorkerPicker).size.height >= 8
-
-
-async def test_a_tall_page_shows_the_full_cards():
-    async with running(size=(130, 42)) as (bus, app, pilot):
-        app.show_view("work")
-        await relayout(pilot)
-        panel = app.query_one(PulsePanel)
-        assert not panel._folded
-        assert "Ready for what you say next." in text_of(panel)

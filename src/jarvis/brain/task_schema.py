@@ -59,8 +59,29 @@ START_TASK_SCHEMA = {
                 "to tell them only when they ask, or to keep the result until they ask for it."
             ),
         },
+        "screen": {
+            "type": "boolean",
+            "description": (
+                "true for a task that works at the owner's screen: it looks at his front window, "
+                "types into the field he is in and fills his clipboard. Leave it out for every "
+                "other task."
+            ),
+        },
     },
     "required": ["said", "question", "done_when", "effort", "model"],
+}
+
+WORKER_TYPE_PROPERTY = {
+    "type": "string",
+    "description": (
+        "The slug of the worker type from '## My worker types' whose kind of work this task "
+        "is. Leave it out when none fits."
+    ),
+}
+
+START_TYPED_TASK_SCHEMA = {
+    **START_TASK_SCHEMA,
+    "properties": {**START_TASK_SCHEMA["properties"], "worker_type": WORKER_TYPE_PROPERTY},
 }
 
 MESSAGE_TASK_SCHEMA = {

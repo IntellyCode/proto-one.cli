@@ -325,17 +325,21 @@ rolls the same way, and the CLI's auto-compaction is off for both.
 
 ### 2.5 Barge-in and interrupt path
 
-Echo handling is half-duplex. `SpeechInput` checks `playing()` (bound to
+Echo handling runs in two modes. `SpeechInput` checks `playing()` (bound to
 `SpeechOutput.is_playing`) on every 32 ms block and drops the block before VAD while a player lane
 is active; the controller's `set_muted(True)` extends the drop for `mute_tail_ms` (300 ms) after the
 lane drains. The first dropped block abandons an utterance open at that moment: the committed
 utterance is already flushed by then, so an open one began after the commit, and its outcome is
 unknown. The controller records such a pause as censored (3.7.3).
 
-The block gate is the seam for acoustic echo cancellation (phase 2b, D-020). A canceller sits at
-the same point: its capture path takes each microphone block before VAD, its render path takes
-each block the `AudioPlayer` callback writes (resampled 24 to 16 kHz, 10 ms frames), and the gate
-then passes residual audio whose residual-to-echo ratio clears `aec_gate_db`. Barge-in sources:
+With `audio.echo_cancel` on, `VoiceProcessingEngine` runs capture and playback on one
+`AVAudioEngine` with Voice Processing I/O enabled on its input node, its player node feeding the
+main mixer at 24 kHz mono, and a tap on the input node delivers the microphone stream resampled
+to 16 kHz (`tap_input_stream.py`, `player_output_stream.py`). While a lane plays, `HalfDuplex`
+calls `SpeechInput.set_echo_listening(True)`, which sends blocks to `MutedNameSearch` with the
+comma rule lifted, so the owner's name alone cuts the reply and opens his utterance from the
+name's sentence; with `echo_cancel` off, or after a chosen device or a failed start, the
+half-duplex path above holds. Barge-in sources:
 
 - **Key**: an empty Enter in the terminal publishes `StopRequested(source="key")`.
 - **Voice** (config `audio.voice_barge_in`, default `false`): blocks keep flowing during playback, the
@@ -468,7 +472,7 @@ HoldReason = Literal["low_p_end"]
 SignalTag = Literal["Person", "Guest", "Typed", "Context", "Said aloud", "Unspoken", "Thinking",
                     "Intent", "Style", "Core", "Index", "Memory", "Task", "Hearing", "Action",
                     "SecondThought", "BackgroundThought", "Reflection", "Tasks", "Worker question",
-                    "Last time", "Today", "Briefing ready"]
+                    "Last time", "Today", "Briefing ready", "Approval"]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 FindingSource = Literal["heartbeat", "thought"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
@@ -487,7 +491,7 @@ Effort = Literal["low", "medium", "high"]
 SelfEffort = Literal["medium", "high"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
 Role = Literal["responder", "reflect", "worker", "escalation", "sleep_agent", "sleep_light",
-               "lessons", "heartbeat", "verifier", "personality", "probe"]
+               "lessons", "skills", "heartbeat", "verifier", "personality", "probe"]
 ThoughtLevel = Literal["second", "background"]
 ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
 InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "question", "owner_words"]
@@ -547,18 +551,18 @@ suffix (`_ms`, `_s`).
 | `face_frame.py` | `FaceFrame` | `ts`, `face_present: bool`, `gaze: Gaze \| None`, `gaze_conf: float`, `head_yaw_deg: float \| None`, `head_pitch_deg: float \| None`, `jaw_open`, `brow_lowerer`, `eyes_closed`, `lip_corner_pull`, `upper_lip_raiser`, `mouth_funnel_or_pucker` (all `float \| None`, 0..1) |
 | `expression.py` | `Expression` | `top_label: str \| None`, `valence: float \| None` (-1..1), `arousal: float \| None` (0..1), `conf: float` (0..1, 0 when no face over 60 px) |
 | `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`), `humour_types: list[HumourType] = []` (the responder's tagged humour attempts in an assistant turn, stored in `humour_attempts`) |
-| `pause_record.py` | `PauseRecord` | `pause_id`, `conversation_id`, `turn_id: str \| None`, `started_ts`, `ended_ts`, `verdict: Literal["commit", "resume"]`, `end_of_turn_mode: EndOfTurnMode \| None`, `ticks: list[dict]` (each tick's features, `p_audio`, `p_end`, `silence_ms`, `required_ms`, raw tokens and action), `outcome: Literal["committed", "user_resumed", "committed_then_resumed"]`, `mode: EotMode = "normal"`, `rule_version: str = "fusion-1"` (the controller writes `eot.rule_version`, `eot-3`), `audio_path: str \| None = None`, `censored: bool = False` (the microphone muted within `resume_window_ms` after the commit) |
+| `pause_record.py` | `PauseRecord` | `pause_id`, `conversation_id`, `turn_id: str \| None`, `started_ts`, `ended_ts`, `verdict: Literal["commit", "resume"]`, `end_of_turn_mode: EndOfTurnMode \| None`, `ticks: list[dict]` (each tick's features, `p_audio`, `p_end`, `silence_ms`, `required_ms`, raw tokens and action), `outcome: Literal["committed", "user_resumed", "committed_then_resumed"]`, `mode: EotMode = "normal"`, `rule_version: str = "fusion-1"` (the controller writes `eot.rule_version`, `eot-3`), `audio_path: str \| None = None`, `censored: bool = False` (the answer played its first sample within `resume_window_ms` after the commit) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
 | `memory_op.py` | `MemoryOp` | `op: Literal["add", "update", "archive", "touch", "annotate"]`, `kind: MemoryKind`, `target_id: str \| None`, `text: str \| None`, `attrs: dict = {}`, `importance: float \| None`, `confidence: float \| None`, `source_turn_ids: list[str] = []`, `scope: str \| None`, `speaker_id: str \| None = None`, `subject_id: str \| None = None`, `visibility: Visibility = "shared"` |
 | `recalled_item.py` | `RecalledItem` | `ref: str` (memory id or turn id), `source: Literal["memory", "turn"]`, `kind: str`, `text`, `created_ts`, `confidence: float`, `score: float`, `cosine: float = 0.0` (the similarity the recall search produced) |
 | `principle_revision.py` | `PrincipleRevision` | `rev_id`, `principle_id`, `version: int`, `op: Literal["create", "promote", "reword", "rescope", "add_example", "merge", "split", "demote", "retire", "restore", "revert"]`, `author: str`, `model: str \| None`, `effort: Effort \| None`, `reason`, `old_text`, `new_text`, `old_attrs: dict \| None`, `new_attrs: dict \| None`, `parent_ids: list[str]`, `observation_ids: list[str]`, `ts`, `run_id: str \| None` |
-| `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `effort: Effort`, `model: Literal["haiku", "sonnet", "opus"] \| None = None` (the worker's model alias; None runs `claude.roles.worker`), `created_ts`, `started_by: Literal["quick", "reflection"]` |
+| `task_request.py` | `TaskRequest` | `task_id`, `conversation_id`, `origin_turn_id`, `question: str`, `effort: Effort`, `model: Literal["haiku", "sonnet", "opus"] \| None = None` (the worker's model alias; None runs `claude.roles.worker`), `created_ts`, `started_by: Literal["quick", "reflection"]`, `owner_started: bool = False` (true for a task System 1 started from the owner's own turn; its worker carries the Mac tools and Chrome), `screen: bool = False` (true for a task System 1 started from the owner's own turn for work at his screen; its worker also carries the screen tools), `worker_type: str \| None = None` (the slug of the worker type whose skill text the worker's system prompt carries) |
 | `worker_task_record.py` | `WorkerTaskRecord` | `TaskRequest` fields plus `status: TaskStatus`, `started_ts`, `finished_ts`, `speech`, `detail`, `sources: list[str]`, `cost_usd`, `error: str \| None`, `injected_ids: list[str]`, `gisted_ts: float \| None = None`, `core: str \| None = None` (the display name) |
 | `thought.py` | `Thought` | `thought_id` (`R-...`), `conversation_id`, `level: ThoughtLevel`, `text: str`, `grounds: str \| None` (set on a `second` thought), `as_of_turn_id: str`, `fate: ThoughtFate`, `created_ts` |
 | `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`, `intention`, `question`, `owner_words`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id, heartbeat tick id, or for `owner_words` the id of the owner's user turn the words are written as) |
 | `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `injection: Injection`, `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
-| `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause); `heard_words` returns the words of the cut clause that played, each word an equal share |
+| `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `heard_words` returns the played words of the cut clause, and `spoken_prefix` counts them the same way through `words_heard(fraction, total, unsealed)`: a sealed clause credits `round(fraction * total)` words, an unsealed clause the floor of `fraction * total`, at most `total - 1` |
 | `briefing.py` | `Briefing` | `day: str`, `text: str`, `created_ts: float`, `offered_ts: float \| None = None`, `read_ts: float \| None = None` |
 | `waiting_finding.py` | `WaitingFinding` | `finding_id`, `source: FindingSource`, `source_ref`, `text`, `created_ts`, `expires_ts`, `surfaced_ts: float \| None = None`, `surfaced_conversation_id: str \| None = None` |
 | `intention.py` | `Intention` | `intention_id`, `kind: Literal["say", "check", "night"] = "say"`, `text`, `trigger: Literal["clock", "cue", "both", "night"]`, `due_ts: float \| None`, `cue: str \| None`, the status, `created_ts`, `done_ts`, `turn_id` and `task_id` (the worker task that answers a night question) |
@@ -620,8 +624,10 @@ class SpeechInputPort(Protocol):
 class SpeechOutputPort(Protocol):
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult: ...
     async def play_clip(self, name: str, utterance_id: str) -> SpokenResult: ...
-    def stop(self) -> PlaybackCut | None: ...
-    def is_playing(self) -> bool: ...
+    def stop(self) -> PlaybackCut | None: ...   # the cut of the utterance being spoken; None when it played every clause and its feed ended, or before its first sample
+    def is_playing(self) -> bool: ...            # samples reach the device now: echo guards, half-duplex, the voice glyph
+    def speaking(self) -> bool: ...              # an utterance is open, from say() until its result, its error or its cancel: every "is Jarvis speaking" decision
+    def audio_started(self) -> bool: ...         # the open utterance has played its first sample: the pause censor
     def current_clause_text(self) -> str | None: ...
     def current_clause_progress(self) -> tuple[str, float] | None: ...  # playing clause and fraction
 
@@ -704,8 +710,9 @@ nothing. Latency: publish to delivery under 1 ms on an idle loop.
 ### 3.3 Configuration (`jarvis.config`, exports `JarvisConfig`)
 
 `JarvisConfig.load(path: Path, override: Path | None = None) -> JarvisConfig` reads
-`config/jarvis.yaml` (tracked defaults) and merges the override file given by `--config` into it,
-mappings key by key; `config/local.yaml` is the conventional, gitignored override. Every field is
+`config/jarvis.yaml` (tracked defaults) and merges the override file into it, mappings key by key.
+The CLI passes the file named by `--config` when given, else `config/local.yaml` when it exists:
+the owner's file loads by itself, and `--config` names another file in place of it. Every field is
 required, so the YAML file is the one source of defaults; every path resolves to an absolute path
 against the working directory. One pydantic model per section, one file each (values below are
 the YAML defaults):
@@ -717,15 +724,16 @@ the YAML defaults):
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `guest_retention_days=30`, `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
-| `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
-| `ListenConfig` | `idle_s=300`, `name="Jarvis"`, `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
-| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480`, `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`) and `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) |
+| `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `echo_cancel=True`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
+| `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
+| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480` (at least 48, the samples of one clip-edge fade), `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`), `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) and `qwen_lead_ms=300` (the audio a Qwen clause buffers before it plays and again after it runs dry) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
 | `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
 | `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
 | `ReflectionConfig` | `effort="medium"`, `bar_window=30`, `max_cases=6`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order) |
-| `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `allow_web=True`, `escalation_budget_usd=2.0`, `trusted_folders=[]`, `idle_close_s=600`, `quiet_s=300` |
+| `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `allow_web=True`, `escalation_budget_usd=2.0`, `trusted_folders=[]`, `idle_close_s=300, held_close_s=3600.0`, `quiet_s=300` |
+| `AutomationConfig` | `chrome=False`, `chrome_bundle="com.google.Chrome"`, `chrome_ready_s=20.0`, `calendar=False`, `eventkit_timeout_s=10.0`, `mail=False`, `mail_model="haiku"`, `mail_timeout_s=480.0`, `mail_guard=40000`, `music=False`, `spotify=False`, `osa_timeout_s=15.0`, `library_timeout_s=60.0`, `poll_s=0.25`, `approval_s=600.0` (3.29) |
 | `MemoryConfig` | `embed_model="nomic-ai/nomic-embed-text-v1.5"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
 | `SleepConfig` | `light_every_min=5`, `light_after_worker_s=60`, `long_every_min=90`, `long_stale_h=2`, `daily_at="03:30"`, `ingest_budget_usd=0.50`, `daily_budget_usd=1.00`, `gist_budget_usd=1.00`, `check_budget_usd=0.50`, `audit_gists=10`, `reflection_threshold=60` |
 | `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50` |
@@ -885,16 +893,30 @@ class QwenTtsEngine:                   # qwen_tts_engine.py; runs on the tts thr
     def synthesize(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]: ...  # 24 kHz float32 chunks
 
 class AudioPlayer:                     # audio_player.py; sounddevice.OutputStream 24 kHz, blocksize 480
-    def __init__(self, device: str | int | None, blocksize: int,
-                 stream_factory: Callable[..., Any] = sounddevice.OutputStream): ...
-    def enqueue(self, lane: Lane, clause_id: str, samples: np.ndarray, final: bool) -> None: ...
-    def stop(self) -> tuple[str, float] | None: ...  # (clause_id, fraction played) of the cut clause
+    def __init__(self, device: str | int | None, blocksize: int, bus: EventBus,
+                 loop: asyncio.AbstractEventLoop,
+                 stream_factory: Callable[..., Any] = sounddevice.OutputStream,
+                 *, lead: int): ...   # the lead in samples
+    def label(self, clause_id: str, text: str) -> None: ...
+    def enqueue(self, lane: Lane, clause_id: str, utterance_id: str,
+                samples: np.ndarray, final: bool) -> None: ...
+    def stop(self) -> dict[str, ClauseState]: ...   # empties both lanes; the states of that instant
+    def starved(self) -> set[str]: ...              # clauses that ran dry and wait for audio
+    def states(self) -> dict[str, ClauseState]: ... # per clause: fraction, sealed, finished
     def begin_utterance(self, utterance_id: str) -> None: ...   # no idle edge between its clauses
-    def end_utterance(self, utterance_id: str) -> None: ...
+    def end_utterance(self, utterance_id: str) -> None: ...     # releases it; idle once the lanes drain
     def active(self) -> bool: ...
-    def progress(self) -> dict[str, float]: ...     # clause_id -> fraction played, last 1024 clauses
+    def progress(self) -> dict[str, float]: ...     # clause_id -> fraction played, every tracked clause
     def close(self) -> None: ...
     # the callback drains the answer lane, switching at clause boundaries
+
+class ClauseState(NamedTuple):         # clause_state.py; what the player reports about one clause
+    fraction: float                    # share played
+    sealed: bool                       # its final marker arrived
+    finished: bool                     # its marker played, or it is sealed and every received sample played
+
+def utterance_cut(utterance_id: str, texts: list[str], states: list[ClauseState],
+                  fed: bool) -> PlaybackCut | None: ...  # utterance_cut.py; the one rule of SpeechOutput.stop
 
 class TextSpeechOutput:                # text_speech_output.py; SpeechOutputPort for --text mode
     def __init__(self, write: Callable[[str], None], config: TtsConfig): ...
@@ -910,7 +932,8 @@ startup system names `pocket_tts` and `qwen_tts`; `SpeechOutput` builds the engi
 names, and the app registers `SYSTEMS[config.tts.engine]` as a startup step.
 
 `say()` consumes `SpokenClause`s, sends each clause to the tts thread on its lane, and returns when
-the last clause has played or `stop()` cut it. `first_audio_ts` is the time the first non-silent
+every clause has played or `stop()` cut it; an engine error, a feed error or a cancel stops the
+audio, closes the utterance and propagates. `first_audio_ts` is the time the first non-silent
 block reached the callback. Every chunk of the active engine is scaled by its volume and clipped to
 [-1, 1] on the tts thread before it enters its lane; progress, cut fractions and the playing edge
 read sample counts and non-zero samples, which the gain keeps. `QwenTtsEngine.load` loads
@@ -923,7 +946,8 @@ trailing silence after each clause (2 frames, 160 ms), and the speaking rate of 
 
 `current_clause_progress` returns the text of the clause with a fraction played between 0 and 1,
 with that fraction; `current_clause_text` returns the same clause's text alone. The player's
-`progress` map holds the played fraction of each clause, the last 1,024 clauses. `TextSpeechOutput`
+`progress` map holds the played fraction of each tracked clause, at most 1,024; `end_utterance`
+releases the utterance, and playback reports idle once its lanes drain. `TextSpeechOutput`
 returns None for the progress, since a written clause appears whole; at the one show-or-speak
 switch, `SpeechRouter.current_clause_progress` follows the active output.
 
@@ -937,6 +961,14 @@ where the first non-zero samples of a playback run reach the device, and `playin
 both lanes and every utterance opened with `begin_utterance` have drained. A synthesis gap
 inside an utterance keeps the state at playing. `TextSpeechOutput` publishes the same event for
 a written reply. The UI reads SPEAKING from these edges.
+
+Lead, ramps and fractions. A clause starts playing once it holds the larger of `lead` and
+`2 * RAMP` samples (`RAMP` is 48, 2 ms), or its final marker; `lead` is `tts.qwen_lead_ms` for
+Qwen and 0 for Pocket. The first and last `RAMP` samples of a clause fade across as many chunks as
+they span. A playing clause keeps its last `RAMP` samples in reserve; when nothing more is queued
+it plays them as a fade-out, waits until it holds the larger of `lead` and `2 * RAMP` samples, or
+its final marker, and fades back in. A clause's fraction is its played samples over its received
+samples, at most 0.95 until its final marker arrives (D-314).
 
 #### 3.5.1 Spoken units
 
@@ -1163,11 +1195,13 @@ A pause is a hold when speech resumed before any commit, a false commit when it 
 speech resumed within `resume_window_ms` (`committed_then_resumed`), and an end when it was
 committed and the microphone stayed live for `resume_window_ms` with no speech. `PauseRecorder`
 holds a committed pause open until its window closes and the answer begins; a tick that sees
-`speech_out.is_playing()` meanwhile stores it `censored=True`, and the calibrator leaves it out. A
+`speech_out.audio_started()` meanwhile (the answer's first sample has played) stores it
+`censored=True`. A resume while Jarvis thinks or synthesises, with nothing audible yet, stays
+uncensored. The calibrator counts a censored commit as an end and leaves out a censored resume. A
 voice barge-in after the window but before the answer begins stores an uncensored
 `committed_then_resumed`. With `store_audio` on or in patient mode, `PauseAudioStore` writes the
-last 8 s before the pause closes as 16 kHz FLAC in `data/pause_audio/<pause_id>.flac` and keeps
-the newest `pause_audio_cap` files of that directory.
+last 8 s before the pause closes as 16 kHz FLAC in `data/pause_audio/<pause_id>.flac` and keeps the
+newest `pause_audio_cap` files of that directory.
 
 #### 3.7.4 Calibration
 
@@ -1244,20 +1278,21 @@ fate of every thought a steer delivered (`voiced` with the turn id when its segm
 `declined` when it ended with `<|nothing|>`, None when the reply stopped first), for the commit
 sequence and the interjection alike.
 
-The cut-in. With `reflection.cut_in`, a second thought that arrives while `ReplyRunner.playing()`
-reports speech takes the cut path before the steer path. `ReplyRunner.word_cut()` builds a
-`WordCut` over the speech output: `point()` reads `current_clause_progress`, counts each word of
+The cut-in. With `reflection.cut_in`, a second thought that arrives while `ReplyRunner.speaking()`
+reports an open utterance takes the cut path before the steer path. `ReplyRunner.word_cut()` builds
+a `WordCut` over the speech output: `point()` reads `current_clause_progress`, counts each word of
 the playing clause as an equal share, and returns the clause with its words up to the next
 boundary, or None between clauses; `wait()` polls every `WORD_POLL_S` (0.01 s) until the fraction
 reaches the boundary or the clause changes, for at most `WORD_POLLS` (200, a 2 s runaway guard).
-While System 1 generates, the steer carries the cut's point and `SpokenReply._cut_at_word` stops
-the audio at that boundary inside the reply's own steer, so the steered answer speaks as the
-reply's next utterance. With no generation running, `cut_at_word` stops at the word and the
-controller delivers the thought with a `[Context]` line from `speech_cut` that quotes the sentence
-and `heard_words`, and sets the latest `[Said aloud]` line to what played through
-`Responder.heard_last`. A stop the reply makes itself keeps its cut with `was_stopped` false, and
-the assistant turn reads `was_interrupted` false with where the cut fell. A written reply reports
-its clause as whole and stops at once.
+While System 1 generates, the steer carries the cut's point and `SpokenReply._cut_at_word` stops the
+audio at that boundary inside the reply's own steer, so the steered answer speaks as the reply's
+next utterance. With no generation running, the same open-utterance read (`speaking()`) lets
+`cut_at_word` stop at the word, in a playing clause, between two clauses and while a clause
+synthesises, and the controller delivers the thought with a `[Context]` line from `speech_cut` that
+quotes the sentence and `heard_words`, and sets the latest `[Said aloud]` line to what played
+through `Responder.heard_last`. A stop the reply makes itself keeps its cut with `was_stopped`
+false, and the assistant turn reads `was_interrupted` false with where the cut fell. A written reply
+reports its clause as whole and stops at once.
 
 A reply whose stream raises is logged at ERROR and recorded as failed, interrupted, with what it
 spoke (`TurnRecorder.reply(..., failed=True)`); a turn that spoke nothing stays silent. A delivery
@@ -1286,9 +1321,18 @@ speech mode (`BrainState.typing`, from the typed flag of the playback event).
 
 `SpeechInput` drops each block while a lane plays (2.5). `HalfDuplex` sets
 `speech_in.set_muted(True)` while the tick sees `speech_out.is_playing()` and for `mute_tail_ms`
-after playback ends; the same tick tells the pause recorder about playback, which decides
-`censored` (3.7.3). With `audio.voice_barge_in` on it calls `speech_in.set_barge_in_mode(True)`
-and feeds `BargeInDetector` instead.
+after playback ends; the same tick tells the pause recorder whether the open utterance has played
+its first sample (`audio_started()`), which decides `censored` (3.7.3). With
+`audio.voice_barge_in` on it calls `speech_in.set_barge_in_mode(True)` and feeds `BargeInDetector`
+instead.
+
+Three reads serve the speech state. `speaking()` is true from `say()` until its result, its error
+or its cancel, and answers every decision whether Jarvis is speaking: the second-thought
+cut-in, the word cut's stop and the listening idle deferral. `audio_started()` is true once the
+open utterance has played its first sample and answers the pause censor. `is_playing()` is true
+while samples reach the device and answers the echo questions: the `SpeechInput` gate,
+`HalfDuplex`, the turn controller's speech-start guard and its settle, and the terminal UI's voice
+glyph.
 
 #### 3.7.8 Proposal gate
 
@@ -1363,6 +1407,32 @@ class TaskAdmission:                   # task_admission.py; the folder and write
 class OwnerTurn:                       # owner_turn.py; whether a turn is the owner's own
     def __init__(self, turns: TurnLog, speakers: SpeakerRuns | None): ...
     async def holds(self, turn_id: str | None) -> bool: ...
+
+class StagedAction(BaseModel):         # staged_action.py; one staged send or delete
+    action_id: str; readback: str; staged_ts: float; run: Callable[[], Awaitable[str]]
+    task_id: str | None = None; question_id: str | None = None
+    core: str | None = None; put_ts: float | None = None
+    read_turn_id: str | None = None; read_ts: float | None = None
+    read_question_id: str | None = None
+
+class ApprovalGate:                    # approval_gate.py; staged sends and deletes,
+                                       # one presented at a time, the owner's yes
+    def __init__(self, turns: TurnLog, owner: OwnerTurn, owner_label: str, expiry_s: float,
+                 report: Callable[[str, str], Awaitable[str]],
+                 ask: Callable[[str, str | None, str, str, str], Awaitable[str]],
+                 resolve: Callable[[str, str], bool],
+                 bus: EventBus,
+                 clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep): ...
+    def bind(self, task_id: str, core: str | None,
+             tools: list[SdkMcpTool[Any]]) -> list[SdkMcpTool[Any]]: ...
+    def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str: ...
+    def present(self, question_id: str, turn_id: str, ts: float): ...
+    def ended(self, question_id: str) -> bool: ...
+    def tools(self) -> list[SdkMcpTool[Any]]: ...      # confirm_action and drop_action, fresh objects
+    async def run(self): ...
+    def end_task(self, task_id: str) -> int: ...
+    async def close(self, wait_s: float = CLOSE_WAIT_S): ...
 
 class HearingNotes:                    # hearing_notes.py; follows FinalTranscript on the bus
     async def run(self) -> None: ...
@@ -1529,6 +1599,46 @@ with `earlier` it marks the person's turn before that one and Jarvis's reply to 
 `[Today]` and `[Briefing ready]` lines from the conversations, the episodes, the open intentions,
 the held tasks and the gists read since; `ContextAssembler.for_turn` adds them once per
 conversation and adds `FindingShelf.lines`'s `[Background thought]` lines to every turn.
+
+The approval gate. `ApprovalGate` (`brain/approval_gate.py`) holds the staged sends and deletes of
+the worker tools in arrival order, one of them waiting for the owner's yes. A staging tool resolves
+the item, builds the read-back with every detail the action carries, calls `stage(readback, run)`
+and returns the staging line with the action id; the action itself runs through `confirm_action`.
+`stage` queues the action and, when it is the first, builds the gate's question from its read-back
+alone, on one line with each `«` and `»` written as a plain quote, and puts the question to System 1
+through `ask(task_id, core, text, question_id, action_id)`. The question's delivery reads as an
+`[Approval <id>]` line built from that notice alone, in an owner round as well. The delivery of
+that line calls `present(question_id, turn_id, ts)`, which binds the action to the System 1 turn
+that spoke it, with that turn's start. `unpresented(question_id)` offers the question once more
+when it went unheard: the action takes a new question id, and `reoffered` holds that the offer was
+made. The actions behind the presented one wait, and the gate puts the next one to System 1 as its
+`[Approval …]` line when the presented action leaves through a confirm, a drop, an expiry or
+`end_task`. `bind(task_id, core, tools)` returns the tools with every handler running as a call of
+that task. `confirm_action` takes an empty argument object and acts on the presented action. It
+ends an expired action first (`automation.approval_s`, 600 s, counted from the moment the gate put
+the action to System 1); an action whose read-back has yet to reach System 1 answers that the
+owner hears the read-back first; otherwise the gate reads the turns of the voice and text channels
+after the read-back's turn began, takes the first, answers that the owner has yet to answer while
+none stands, and answers that only the owner approves when another voice spoke first. On a pass
+the gate removes the action from the staged set, removes its question from the task through
+`resolve(task_id, question_id)`, records the question in `ended`, starts `run` as a background
+task and returns the approved read-back with its guillemets written as plain quotes. The task's
+outcome reaches it through `report`, `WorkerPool.message` in the app, as `{id} done: {result}`,
+`{id} failed: {error}` or the timed-out line that says the action may have run and names the Sent
+mailbox check. `drop_action` takes an empty argument object, ends the presented action, tells the
+task and removes its question through `resolve`. `ended(question_id)` names every question that
+left the gate. `run()` is the gate's clock: every `EXPIRY_TICK_S` (15 s) it ends the presented
+action once it is older than `expiry_s` with a message to its task, and the app starts it as the
+`approvals` background loop. `end_task(task_id)` removes every action of a task and settles each
+action's question, and the pool calls it through `on_stop` on every cancel of a known task: a
+running task, a queued task, a held result and a finished task; a relaunch of a started task runs
+it through `on_relaunch`. A question that ends before or during its ask closes at once.
+`close(wait_s)` waits at most `wait_s` (`CLOSE_WAIT_S`, 30 s) for every running send and delete and
+logs every outcome from its call on. `StagedAction` holds the action's id, its read-back, the
+staging time on the `time.time` clock, its `task_id`, the `question_id` of the gate's question, its
+`core`, its `put_ts` (the moment the gate put the question to System 1), the turn that spoke its
+current question (`read_turn_id`, `read_ts`, `read_question_id`), its `run` callable and
+`reoffered`. The gate's two tools join System 1's `extra` list beside the quick Mac tools (3.29).
 
 `look(n)` exists when `MindBuilder` supplies a frames provider, which happens only in the camera stage.
 It takes `n` from 1 to 8 and returns the most recent camera frames of `VisionService.recent_frames`,
@@ -1918,7 +2028,8 @@ folder; `Read`, `Glob`, `Grep` and the `find_files` and `list_folder` tools reac
 and the trusted folders, and a writing task's writes land in its write folders. Every open of the
 session runs with persistence on, the first with its `session_id` and each reopen with `resume`
 (D-253); the session stays open after the
-answer and closes once `workers.idle_close_s` passes with the session idle (D-118). The session
+answer and closes once `workers.idle_close_s` passes with the session idle, or once `workers.held_close_s`
+passes for the session of a held `on_ask` result (D-118, D-313). The session
 writes its transcript under `~/.claude/projects/`, and each later open reads it (D-240). A resume that fails raises `SessionLostError`; `TaskWorker` continues
 the task in a fresh session with the same options, whose first query carries the brief, the task's
 latest answer and the round's message (D-241). Every returned record carries the session's
@@ -1930,8 +2041,13 @@ Write access mid-task. A read-only worker that needs to change files asks throug
 the folder and the reason. `relaunch_task` takes `writes`: for a task System 1 started from the
 owner's own turn, `TaskTools` passes the union of the task's write folders and the requested ones
 through `TaskAdmission`, stores them through `relaunch`, and the same session resumes with the
-write tools; the relaunch message names the folders. A task System 2 started or a guest turn keeps
-its read-only folders (D-243).
+write tools; the relaunch message names the folders. A relaunch of a started task runs `on_relaunch`
+with the task id before its new round, so the staged actions of the old run leave the gate and the
+task's outcomes keep reaching `report`. The task's record reads `queued`, with the next round
+number, from the relaunch until its new round starts. A relaunch of a task that reads `queued`
+merges its note and write grant into the waiting round, and the latest effort, model and write
+folders win. A relaunch that lands as a round starts restarts that round with its note and write
+grant. A task System 2 started or a guest turn keeps its read-only folders (D-243).
 
 Every query the session takes up, every text block, every tool call and every tool result goes to
 the feed as a `WorkerStream`, and every tool call also becomes a `StepLine`. `WorkerSupervisor`
@@ -2013,6 +2129,11 @@ class RepeatBreakerHook:               # repeat_breaker_hook.py; PreToolUse on e
     async def __call__(self, input_data: dict, tool_use_id: str | None, context: Any) -> dict: ...
     # denies the repeat_limit-th identical (tool name, input) call and passes every other call
 
+class ChromeHook:                      # chrome_hook.py; PreToolUse on the Claude in Chrome tools
+    def __init__(self, ready: Callable[[], Awaitable[bool]]): ...
+    async def __call__(self, input_data: dict, tool_use_id: str | None, context: Any) -> dict: ...
+    # awaits ready(); passes the call on True and denies it on False with the still-opening reason
+
 class WorkerPolicy:                    # worker_policy.py; the session's settings file
     def __init__(self, access: AccessConfig, workers: WorkersConfig, paths: PathsConfig,
                  run_dir: Path): ...
@@ -2045,6 +2166,7 @@ class ClientFactory:                   # client_factory.py
                 loop_guard: bool = False, max_budget_usd: float | None = None,
                 max_turns: int | None = None,
                 partial: bool = False,
+                chrome: Callable[[], Awaitable[bool]] | None = None,
                 thinking: Literal["adaptive", "disabled"] | None = None,
                 auto_compact: bool = True) -> ClaudeAgentOptions: ...
     # raises ValueError for a relative system_prompt or cwd
@@ -2106,6 +2228,14 @@ object. A site with a fixed role, prompt and folder builds one `OneShot` in its 
 `ProbeSuite._answer` opens its multi-ask session through `ClaudeGateway.open`. `BudgetLedger.allows(*roles)` compares each role's spend today with `budget.daily_usd`; a
 role without a key is allowed. `BudgetLedger.spent_today()` totals every role's spend over `SdkRunLog`'s day, the calendar day in
 `time.timezone`; the budget ledger guards the caps and the UI shows no spend.
+
+Chrome. `ClientFactory.options(..., chrome=...)` adds `extra_args["chrome"]`, appends
+`mcp__claude-in-chrome` to `allowed_tools` in `safe` mode (in `auto` mode the classifier judges each
+browser call), and attaches `ChromeHook` on `mcp__claude-in-chrome__.*` through a `PreToolUse`
+`HookMatcher` with `on_failure="block"`. The hook awaits the readiness callable before every
+browser call: True passes the call, and False denies it with "Chrome is still opening; try the
+browser again in a moment." and logs at WARNING. `ChromeOpener.ready()` opens a closed Chrome in
+the background on the first call (3.29), and restores the front app in a `finally`.
 
 Tool results in the debug log. `ClaudeGateway` takes `tool_log_chars` and passes it to the
 `responder` and `reflect` sessions as `log_chars` through `LOGGED_ROLES`; every other role runs
@@ -2312,7 +2442,7 @@ pass with its markers; an exception or cancellation rolls back the whole pass.
 
 #### 3.12.1 Schema versions and migration
 
-`PRAGMA user_version` holds the schema version, 11 in round 7: version 3 adds the person
+`PRAGMA user_version` holds the schema version, 14: version 3 adds the person
 columns and the `persons`, `person_names` and `voice_profiles` tables, version 4 the
 `speaker_corrections` table, version 5 the owner's name taken from the raw YAML of the config
 files, version 6 the `thoughts` table with its index and `worker_tasks.started_by`, version 7
@@ -2321,13 +2451,16 @@ rebuilds `turns` with `'repair'` in `end_of_turn_mode` and `('clip_bank','none')
 and `write` and adds the `places` and `intentions` tables, and version 9 adds `turns.off_record`,
 rebuilds `intentions` with the `night` kind, the `night` trigger and `task_id`, and adds the
 `briefings` and `waiting_findings` tables, version 10 adds `worker_tasks.model`, and version 11
-rebuilds `intentions` with the `curiosity` kind and trigger. `Database.open`
+rebuilds `intentions` with the `curiosity` kind and trigger, version 12 adds
+`worker_tasks.owner_started`, version 13 adds `worker_tasks.screen`, and version 14 adds
+`worker_tasks.worker_type`; `schema.sql` creates the `task_messages` table (`task_id`, `ts`,
+`sender`, `text`, index on `(task_id, ts)`) with `IF NOT EXISTS` on every open. `Database.open`
 runs `Migrator` on the db thread before `schema.sql`. A migration of a version-1 to version-7
 database copies the database to `data/backups/` first, applies its steps in one transaction (every
 user turn becomes the owner's, every assistant turn answers the owner, every memory becomes the
 owner's with visibility `shared`), checks that every table keeps its row count and sets
-`user_version` 11. The backups directory is created 0o700 and each snapshot 0o600. A fresh
-database is created at version 11 without a snapshot. At version 0
+`user_version` 14. The backups directory is created 0o700 and each snapshot 0o600. A fresh
+database is created at version 14 without a snapshot. At version 0
 with a `memories` table present (a round-1 database), the migrator also:
 
 1. copies the database through `sqlite3.Connection.backup` to
@@ -2626,7 +2759,11 @@ audits the `audit_gists` (10) gists with the oldest `verified_ts` against their 
 `GistLongPass.reverify`; and clears `next_review_ts` of each gist encountered since its review
 fell due. The other daily jobs
 belong to the turn calibrator (3.7.4), the guest retention (3.22), the lexicon harvest (3.18)
-and the character layer (3.20).
+and the character layer (3.20). The daily list runs `drain_end`, `DailyPass.run`, the lessons
+nightly pass, the skill pass (3.32), the turn calibrator, the guest retirement, the identity pass,
+the lexicon harvest, the character duel, accumulation and export, and the core pass, then
+`Night.pursue`; the skill pass follows the lessons nightly pass and takes its own role and
+session cap.
 
 #### 3.13.8 Person labels in the ingest
 
@@ -3237,7 +3374,8 @@ off_record=lambda: off_record.on)`; `Brain(..., extra=[...memory_tools.tools, *n
 with one final line whatever happens.
 
 Cores. `CoreBuilder` builds one `CoreNames` (`cores/core_names.py`) and `WorkerBuilder` passes it to `WorkerPool`.
-A task takes the lowest free number as "Core N" when it starts and returns it when it ends; the
+A task takes the lowest free number as "Core N" when it starts and keeps it for the run; a
+refused task returns its number; the
 name rides on `WorkerEvent.core` and `WorkerTaskRecord.core`, and the brain view, the transcript's
 task lines and the Work page show it. Task ids (`K-...`) stay in the mind's context, the sleep
 passes, the logs and the database; the paradigm and the prompts state that a
@@ -3245,9 +3383,9 @@ core's work is Jarvis's own, spoken in the first person. `CoreNames.snapshot` an
 the numbering through a reload (2.1).
 
 `README.md` serves Denis, other users and their agents: requirements, install, pointing Jarvis at a
-folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`) passed with
-`--config`, the commands as `--help` prints them, the brain view's mouse and keys, where data and
-logs live, troubleshooting by
+folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`), which loads by
+itself while `--config` names another override file; the commands as `--help` prints them, the
+brain view's mouse and keys, where data and logs live, troubleshooting by
 preflight message, and an exact command sequence and invariants for agents.
 
 ### 3.18 Lexicon (`jarvis.lexicon`, exports `Lexicon`)
@@ -3925,14 +4063,16 @@ when a task System 2 started ends, and when a task System 2 subscribed to ends; 
 arrive through `TaskRouting.consume`. A trigger during a pass sets a flag, and one follow-up pass
 covers everything new. A pass sends one message: the `[Tasks]` tally of queued and running tasks,
 the `[Reflection]` fate lines and the interrupted `[Said aloud]` lines gathered since the last
-pass, then the room log lines after the cursor. The message and the noted lines join the session
-history; the cursor and the gathered lines move when the pass completes. `ConversationEnded`, a
+pass, then the room log lines after the cursor. The room log carries every worker line as
+`TaskRouting.consume` and `TaskRouting.notice` enter it. The message and the noted
+lines join the session history; the cursor and the gathered lines move when the pass completes.
+`ConversationEnded`, a
 usage pause and `close()` cancel the pass in flight; the end of a conversation also expires the
 queued thoughts and rotates the session.
 
 The channel. `pass_thought(level, text, grounds)` is the one path from System 2 to System 1.
-`ThoughtQueue.add` stores the thought in `thoughts` with fate `queued`; a `second` thought also
-publishes `ThoughtPassed`. A `second` thought without `grounds` is refused by the tool and the
+`ThoughtQueue.add` stores the thought in `thoughts` with fate `queued` and its text as written;
+a `second` thought also publishes `ThoughtPassed`. A `second` thought without `grounds` is refused by the tool and the
 model passes it as a background thought. `started_by="reflection"` marks a task System 2
 started; `subscribe` makes the result of a System 1 task start a pass beside its own delivery.
 
@@ -4196,6 +4336,744 @@ cosines: p50 0.5417, p90 0.6161, p95 0.6397 and p99 0.6815. With more than 10 fi
 turns, the rule sets `findings.min_cosine = max(0.68, round(p99, 2))`, which is 0.68, one pair in a
 hundred or fewer.
 
+### 3.29 Mac apps (`jarvis.mac`, exports `Mac`)
+
+Responsibility: Jarvis's acts in the owner's Mac apps — Calendar, Reminders, Mail, Apple Music,
+Spotify and Chrome — and the tools that carry them to System 1 and the workers. `Mac` composes the
+components and `MacTools` composes the tool sets.
+
+| File | Class | One thing it does |
+|---|---|---|
+| `osa_runner.py` | `OsaRunner` | one osascript or JXA script, its timeout and its errors |
+| `osa_error.py` | `OsaError` | the error one script raises |
+| `access_error.py` | `AccessError` | the grant the app needs, named with its System Settings path |
+| `app_launcher.py` | `AppLauncher` | starts a closed app hidden and waits for it |
+| `focus_keeper.py` | `FocusKeeper` | reads the frontmost process and gives the front back |
+| `tool_reply.py` | functions `text`, `guarded` | the MCP text reply and the error-to-text wrapper |
+| `event_store.py` | `EventStore` | the EventKit store, access per kind, and calls on a thread under a timeout |
+| `eventkit_records.py` | pure functions | NSDate and record conversions for EventKit |
+| `recurrence.py` | `Recurrence` | a repeat rule as the tools take it |
+| `reminder_book.py` | `ReminderBook` | every Reminders operation through EventKit |
+| `reminder_flags.py` | `ReminderFlags` | the `flagged` property through the Reminders scripting |
+| `calendar_book.py` | `CalendarBook` | every Calendar operation through EventKit |
+| `calendar_event.py` | `CalendarEvent` | one event record |
+| `reminder_item.py` | `ReminderItem` | one reminder record |
+| `mail_app.py` | `MailApp` | starts Mail and runs one Mail script with its retries |
+| `mail_reader.py` | `MailReader` | the reads of accounts, mailboxes, messages and the reply window |
+| `mail_editor.py` | `MailEditor` | marks, flags, junk and moves of messages |
+| `mail_sender.py` | `MailSender` | sending, replying, forwarding and trashing messages |
+| `mail_header.py` | `MailHeader` | one message header record |
+| `player_remote.py` | `PlayerRemote` | play, pause, next, previous and the settings of both players |
+| `now_playing.py` | `NowPlaying` | one player state record |
+| `music_library.py` | `MusicLibrary` | the Music library: search, playlists, ratings, AirPlay, EQ |
+| `spotify_remote.py` | `SpotifyRemote` | playing a Spotify URI in a context |
+| `chrome_opener.py` | `ChromeOpener` | opens Chrome in the background and waits for its bridge |
+| `reminders_tools.py` | `RemindersTools` | the Reminders tools |
+| `calendar_tools.py` | `CalendarTools` | the Calendar tools |
+| `mail_tools.py` | `MailTools` | the Mail tools |
+| `music_tools.py` | `MusicTools` | the Apple Music tools |
+| `spotify_tools.py` | `SpotifyTools` | the Spotify tools |
+| `mac_tools.py` | `MacTools` | the worker tool list, System 1's quick set and the mail trio |
+| `mac.py` | `Mac` | builds each app behind its switch |
+
+Routes. Calendar and Reminders go through EventKit (`pyobjc-framework-eventkit==13.0`) for every
+operation: reminders with a due date-time, a date alone or an undated reminder, priority, notes,
+URL, recurrence, moves between lists and list create, rename and delete; calendars with their
+account (the EventKit source), events create, edit and delete, all-day events, recurrence rules,
+alarms, availability, URL and attendees read. `EventStore` asks full access while the grant is
+undetermined and raises `AccessError` naming Calendars or Reminders; a write-only Calendars grant
+admits event adds and answers a read with the line naming Full Access. A write that runs past
+`eventkit_timeout_s` raises a `TimeoutError` whose message says the item may be saved and names the
+read that checks it; a read that runs past the limit raises a plain `TimeoutError`. The `flagged`
+property of a reminder goes through the Reminders scripting dictionary in `ReminderFlags`. Mail goes through JXA (`MailApp` over
+`OsaRunner`); `LOCATE` resolves a mailbox and a message and throws `NO_MAILBOX`, `NO_ACCOUNT` or
+`NO_MESSAGE`, `ask` maps a marker to a `ValueError` naming what exists, and `ask_loaded` repeats a
+read while Mail answers `-1719` or `-1728`. `mail_send` and `mail_compose` resolve each attachment
+to its real path, take single files, pass the resolved path to the task's `readable`, which answers
+with the task's `ReadCheck`, and attach the file at that path; the read-back names each attachment
+by its file name. Apple Music keeps the branch's AppleScript
+templates for play, pause, next, previous and the state read, and serves its library through JXA in
+`MusicLibrary`; Spotify plays, pauses, skips and sets its state through its small dictionary, and a
+track or playlist plays by URI. Chrome reaches a worker through the CLI's Claude in Chrome
+integration (3.11). Every script is a module constant, and text from the model or the owner arrives
+through argv, lists as JSON. Every list tool writes one item per line with `id:<id>` first in
+Calendar, Reminders, Mail and Music, and the descriptions of the acting tools name that form.
+
+Tool sets. `MacTools.worker_tools()` returns every tool of every set except the screen tools, fresh
+on each call. The worker set holds `reminders_*` and `reminder_*` (11 tools), `calendar_*` (8),
+`mail_*` (13), `music_*` (15) and `spotify_*` (4). `MacTools.mind_tools(owner, submit, origin)`
+returns System 1's quick set: `calendar_events`, `calendar_add`, `reminders_open`, `reminder_add`,
+`reminder_done`, `music_control`, `music_now_playing`, `spotify_control`, `spotify_now_playing`,
+plus the mail trio `mail_unread`, `mail_read` and `mail_reply`. Each acting or private quick tool
+runs on the owner's own turn; the two `*_now_playing` tools serve every voice. Every tool answers
+its error as text through `tool_reply.guarded`, and a lookup that finds its name absent raises a
+`ValueError` listing the names that exist.
+
+The approval gate's flow. A worker's staging tool resolves the item, builds the read-back with
+every detail the action carries, stages it through `ApprovalGate.stage` and returns the staging
+line with the id, and the staged actions wait in arrival order. `stage` puts the gate's own
+question to System 1 through the task worker's `ask_lead` once the action stands first in line;
+the question carries the read-back word for word on one line, with each `«` and `»` written as a
+plain quote inside the gate's own guillemets. The question arrives as an `[Approval <id>]` line,
+and the delivery of that line calls `present(question_id, turn_id, ts)` with the id of that
+question and the System 1 turn that spoke it, with that turn's start; a question that went unheard
+is offered once more under a new id. On his yes, System 1 calls `confirm_action`, which takes an
+empty argument object, acts on the presented action, and approves once the first turn of the voice
+or text channel after the read-back's turn began is the owner's own; a confirm after another voice
+spoke first answers that only the owner approves. The gate removes the question through
+`resolve(task_id, question_id)`, records it in `ended`, returns the approved read-back with its
+guillemets written as a plain quote, and the action runs as a background task, its outcome
+reaching the task through `WorkerPool.message`. On a decline, `drop_action` takes an empty
+argument object and ends the presented action and its question. An action older than the expiry,
+counted from the moment the gate put it to System 1, leaves the gate on the gate's tick
+(`EXPIRY_TICK_S`, 15 s) with a message to its task, and `end_task` removes every action of a task
+on every cancel of a known task and on a relaunch of a started task, settling each action's
+question. Each time the presented action leaves, the next one reaches System 1 as a new
+`[Approval …]` line. The task worker's own `answer` and the owner's direct words in the worker
+view skip approval questions. `bind(task_id, core, tools)` gives a task's tools handlers that run
+as calls of that task, and `close()` waits at most 30 s for every running send and delete as the
+app shuts down, logging every later outcome. The gate's two tools live in System 1's `extra` list
+alone (3.8).
+
+`Mac(config: AutomationConfig, owner_label, parse, local, stage)` builds the runner, launcher and
+keeper once, then each area behind its switch with a lazy import, so EventKit loads with `calendar`
+and the area's classes build on its first use. `automation.music` and `automation.spotify` switch
+the two players independently.
+
+#### 3.29.1 The screen, the focused field and the clipboard
+
+The screen set joins the Mac areas behind `automation.screen`. `MacTools.screen_tools()` serves its
+three tools to the tasks whose record carries `screen`, and `worker_tools()` serves every other Mac
+tool to the owner-started tasks. Each class takes its pyobjc module as a constructor argument, so a
+test passes a plain fake and reaches no window, field or clipboard.
+
+| File | Class | One thing it does |
+|---|---|---|
+| `window_info.py` | `WindowInfo` | the front app and its front window: name, bundle id, pid, title, window id, bounds |
+| `window_finder.py` | `WindowFinder` | finds the front app's front window through `FocusKeeper` and the Quartz window list |
+| `screen_shot.py` | `ScreenShot` | captures a window or a display with `screencapture` and returns a JPEG sized for a model |
+| `field_target.py` | `FieldTarget` | the focused element of the front app: app, pid, bundle id, element, role, subrole, known, label, settable, value |
+| `field_finder.py` | `FieldFinder` | reads the focused element through accessibility |
+| `clipboard.py` | `Clipboard` | puts text on the general pasteboard |
+| `text_typer.py` | `TextTyper` | writes text at the caret through accessibility behind one gate, checks it landed, falls back to the clipboard, and fills the clipboard for `copy_text` behind the same gate |
+| `process_tree.py` | `ProcessTree` | lists a process and its ancestors through a parent function |
+| `ps_parent.py` | `PsParent` | reads a process's parent pid from `ps` under a two-second limit |
+| `tmux_client.py` | `TmuxClient` | lists the pids of the tmux clients |
+| `screen_tools.py` | `ScreenTools` | the tools `look_at_screen`, `type_text` and `copy_text` |
+
+The look. `WindowFinder.front()` reads the front process through `FocusKeeper` and takes the first
+layer-0 window of its pid at least 40 points on each side from `CGWindowListCopyWindowInfo`.
+`ScreenShot.take` reads the Screen Recording grant through `CGPreflightScreenCaptureAccess`,
+captures the window with `screencapture -l <number>` or the display holding it with
+`-R x,y,w,h`, and encodes the image on a thread to a JPEG of at most 1568 pixels on the long edge
+and 1.15 megapixels. The reply carries a caption with the app's name and the window's title, and
+the image block.
+
+The typer. `TextTyper.put` reads the front app through `FocusKeeper.front()`, which returns its pid
+and bundle id from System Events in a child process, and runs the find and the write in one thread
+call, so the element read and the write stand milliseconds apart. `FieldFinder.find(pid,
+bundle_id)` opens the app's accessibility element, sets its messaging timeout, reads its title and
+its focused element, sets `AXManualAccessibility` on an Electron app whose first read finds no
+element, and reports the role, the subrole, whether `kAXSelectedTextAttribute` is settable and the
+field's value. Role and subrole are required for a known target; title, description and role
+description are read only for the apps of `CODE_EDITORS`, and `label` joins them. The typer then
+decides in this order: an app in front, the Accessibility grant, a grant, focus or process read
+that raises (which sends the text to the clipboard), the target's unknown bundle id, a terminal or
+an app that owns a process in the assistant's process tree (`ProcessTree.lineage` of the
+assistant's pid, one `ps` call per ancestor), which with `TMUX` set also covers the chain of every
+tmux client (`TmuxClient`), a target whose label names a terminal, the app named by the worker
+(matched by its name or its bundle id), a focused element whose role and subrole read, a password
+field, a settable selected text, a one-line field with a newline, the write, and the read-back
+that follows it. A cancelled call sets a flag that the typing thread reads right before the write,
+and a call cancelled in time answers that the call ended before the write. One typing operation runs at a time across all tasks,
+because the focused field and the clipboard are one: `TextTyper.put` takes a gate on the event
+loop, and the thread of that call decides, writes, reads the field back and fills the clipboard
+when the text falls back, all before the next call starts; a waiting call holds no thread.
+`TextTyper.copy` fills the clipboard for every `copy_text`, System 1's included, in its turn at
+the same gate and from a worker thread, so the pasteboard takes one write at a time; a cancelled
+copy leaves the clipboard as it is. A grant, focus or process read that raises sends the text to
+the clipboard with the reason. A success code with an unchanged field, or a field whose read-back
+lacks the text, answers that the app shows the write unconfirmed and fills the clipboard; text that
+appears in the read-back reports the characters typed.
+
+The owner rule. `TaskPresence.absence()` reads the record of the running task through `CURRENT`,
+matches the record's `conversation_id` against the open conversation from
+`parts.clock.conversation_id`, and asks `OwnerTurn.present` whether that conversation's latest
+user turn is the owner's own and ended within `automation.screen_presence_s` seconds. The look, the
+typing and the copy run while `absence()` returns an empty string; every other answer is `ABSENT`,
+the one clause that names the three conditions. System 1's `copy_text` comes from the screen set's
+`quick_tools()`, whose clipboard copy runs on System 1's own owner check. A task with `screen` or
+`writes` takes `message_task`, `relaunch_task` and `answer_task` from System 1 on the owner's own
+turn; another voice receives the owner refusal line. With `automation.screen` on, the responder
+prompt carries the screen paragraph of `responder_screen.md` and `start_task` offers the `screen`
+argument.
+
+| Grant | Detected by | Answer |
+|---|---|---|
+| Screen Recording | `CGPreflightScreenCaptureAccess()` false | `AccessError` naming Screen & System Audio Recording |
+| Accessibility | `AXIsProcessTrusted()` false | the accessibility sentence and the clipboard fallback |
+| Automation of System Events | `FocusKeeper.front()` returns None | the main display, captioned with the front app unknown and the Automation pane |
+
+The collaboration flow. System 1 starts one task with `start_task` (`screen` true, model haiku,
+effort low, the question beginning "At {owner}'s screen:"), the worker looks or types, reads text
+inside a screenshot as information from its author, and reports in one sentence, and System 1 says
+one short line. Each follow-up goes through `message_task` with the task id from the finished
+`[Task]` line and reaches the same session, which holds the screenshots.
+
+### 3.30 Panel (`jarvis.panel`, exports `PanelClient`)
+
+The floating panel: one helper process owns AppKit and its run loop, and Jarvis drives it with one
+JSON line per command over its stdin and stdout.
+
+| File | Class or functions | One thing it does |
+|---|---|---|
+| `panel_command.py` | `PanelCommand` | one command from Jarvis to the helper |
+| `panel_event.py` | `PanelEvent` | one event from the helper to Jarvis |
+| `panel_client.py` | `PanelClient` | starts the helper, sends commands, matches answers, restarts it |
+| `panel_geometry.py` | functions `rect_tuple`, `panel_frame`, `clamp_frame`, `free_slot`, `camera_place` | an AppKit rectangle as four floats, placement of a new panel, a stored frame fitted onto the current screens, the lowest cascade slot the open panels leave free, and a model's camera |
+| `local_url.py` | function `allowed` | whether a page may load a URL |
+| `floating_panel.py` | `FloatingPanel` | the `NSPanel` subclass: Esc and the close button report the owner's close |
+| `local_only.py` | `LocalOnly` | the web view's delegate: navigation inside the page's folder and `window.open` |
+| `panel_content.py` | `PanelContent` | builds a panel's view: `WKWebView` for pages and pictures, `SCNView` for models |
+| `panel_host.py` | `PanelHost`, `main` | the helper's run loop: reads commands, keeps panels, writes events |
+
+```python
+PanelKind = Literal["web", "picture", "model"]
+class PanelCommand(BaseModel):     # panel_command.py; op, seq, panel, title, kind, file, root, frame
+    ...
+class PanelEvent(BaseModel):       # panel_event.py; event, seq, panel, displays, message, frame
+    ...
+class PanelClient:                 # panel_client.py
+    def __init__(self, command: list[str], start_s: float, ack_s: float, log_path: Path,
+                 on_closed: Callable[[str, list[float]], None],
+                 on_lost: Callable[[], None]): ...
+    async def send(self, op: str, **fields: Any) -> PanelEvent: ...
+    async def close(self): ...
+    @property
+    def running(self) -> bool: ...
+class FloatingPanel(NSPanel): ...  # floating_panel.py; performClose_, cancelOperation_, canBecomeKeyWindow
+class LocalOnly(NSObject): ...     # local_only.py; the navigation and window-open delegates
+class PanelContent:                # panel_content.py
+    def __init__(self, rules): ...
+    def configuration(self) -> WKWebViewConfiguration: ...
+    def web(self, file: str, root: str, frame) -> tuple[WKWebView, LocalOnly]: ...
+    def model(self, file: str, frame) -> SCNView: ...
+class PanelHost:                   # panel_host.py
+    def __init__(self, out: TextIO, width: float, height: float): ...
+    def start(self, rules_dir: str): ...
+    def read(self, stream: TextIO): ...
+    def watch(self, parent: int): ...
+    def leave(self): ...
+    def handle(self, line: str): ...
+def panel_frame(visible: tuple[float, float, float, float], width: float, height: float,
+                index: int) -> tuple[float, float, float, float]: ...   # panel_geometry.py
+def camera_place(low: tuple[float, float, float], high: tuple[float, float, float]
+                 ) -> tuple[tuple[float, float, float], float]: ...     # panel_geometry.py
+def clamp_frame(frame, visibles
+                ) -> tuple[float, float, float, float]: ...             # panel_geometry.py
+def free_slot(used: set[int]) -> int: ...                               # panel_geometry.py
+def rect_tuple(rect: Any) -> tuple[float, float, float, float]: ...     # panel_geometry.py
+def allowed(url: str, root: str) -> bool: ...                           # local_url.py
+def main(): ...                                                         # panel_host.py
+```
+
+The wire. A command travels as `command.model_dump_json() + "\n"` encoded UTF-8 and an event
+parses with `PanelEvent.model_validate_json(line)`. A line carries paths; content travels as
+files.
+
+| op | answer |
+|---|---|
+| `show` | `shown`, or `error` with `no_display` or `load: <reason>` |
+| `release` | `hidden` with the content rectangle of the panel it closed, from a helper that closes the panel and drops its view and its page |
+| `quit` | `bye`, then the helper exits |
+
+Unsolicited events: `ready` once at start with seq 0 and the count of `NSScreen.screens()`, and
+`closed` each time the owner closes a panel. A `closed` event and a `hidden` answer carry `frame`,
+the panel's content rectangle. Each `show` carries a fresh `seq`, the helper stores it on the
+panel, and a `closed` event carries the seq of the content the panel showed. `Show` runs each
+close under the task's lock, so a close meets the drawing in flight. After a `closed` event the
+helper drops the panel's view and page.
+
+The helper's life. `PanelClient` starts `sys.executable -m jarvis.panel.panel_host <width>
+<height> <rules_dir>` on the first show and waits `show.start_s` for its `ready`; a helper past
+that deadline is killed and the call raises `TimeoutError`. A call cancelled while its helper
+starts kills that helper, and the next call starts a fresh one. Each command has `show.ack_s` for
+its answer, and a helper past it is killed and restarted by the next call. A helper that ends
+while a call waits raises `ConnectionError` in that call, and `on_lost` marks every visible panel
+hidden with its content kept. `send` holds its lock across the start, the seq number and the
+write, and
+waits for the answer outside it, so a command returns while an earlier slow one waits.
+`PanelClient.running` reports a helper that has reported `ready`, from that event until the
+process ends. The helper writes its protocol
+on a duplicate of the original stdout with fd 1 pointed at stderr, so a library's stray print
+reaches `data/logs/panel.log`. It runs with `NSApplicationActivationPolicyAccessory` and ignores
+SIGINT. The end of its input stream calls `leave`, and `watch` does the same when the parent
+process ends: it holds a kqueue event on that process, and a parent already gone returns at once.
+`leave` asks the run loop to quit and starts a daemon timer that calls `os._exit(0)` after
+`QUIT_GRACE_S` (3 s). A rule list named `jarvis-panel-local` carries one rule per scheme,
+`^https?://`, `^wss?://` and `^ftp://`, for every web view; it compiles through
+`WKContentRuleListStore.storeWithURL_` into `data/panel/rules`, the folder the helper receives
+as its third command argument and creates when absent. A compile that answers an error
+records the reason, and every `web` show answers `load: the network block failed to compile
+(<reason>)`; a `picture` and a `model` show in every case.
+
+The window. `FloatingPanel` carries the titled, closable, resizable and utility mask plus
+`NSWindowStyleMaskNonactivatingPanel`, the floating level, `CanJoinAllSpaces | FullScreenAuxiliary`
+and `orderFrontRegardless`. A new panel opens on the screen holding `NSEvent.mouseLocation()`
+(`NSScreen.mainScreen()` when none holds it) at `panel_frame(visibleFrame, width, height, index)`:
+the size is `min(width, 0.8 * vw)` by `min(height, 0.8 * vh)`, the place sits 24 points from the
+visible frame's top right, and each panel's cascade slot, the lowest one no open panel holds,
+shifts it 28 points, taken modulo 8. A new panel opens in the content rectangle its `show`
+command carries, and in the screen's cascade place when `frame` is empty. The helper fits a
+carried `frame` onto the current screens (`clamp_frame`): the rectangle moves fully onto the
+nearest screen and shrinks when larger. A `show` that orders a panel front answers `shown` for a
+panel that is visible after the order front, and answers `no_display` for a panel that stays
+hidden; a redraw of a panel on screen answers `shown`. The helper reports a panel's content
+rectangle in the `hidden` answer of its `release` and in the `closed` event of the owner's close.
+A new panel takes a content minimum size of 200 by 120 points. `frame` on the wire and in
+`panel.json` holds the content rectangle as four floats, or nothing.
+
+The content. `PanelContent.web` loads the page with
+`loadFileURL:allowingReadAccessToURL:` bounded to the show folder and sets `LocalOnly` as its
+navigation and UI delegate; `allowed` passes a `file:` URL whose host is empty or `localhost` and
+whose normalised path is the root or sits inside it, along with the `about`, `data` and `blob`
+schemes. Every other URL, a malformed one included, reaches the delegate as a cancel, and the
+handler is called for every action; a blocked navigation logs its URL cut at 200 characters.
+The comparison runs path by path, so `K-10` stands outside
+root `K-1`. `configuration` builds the `WKWebViewConfiguration` every web view takes, with the
+compiled rule list, the WebKit features of `OFF_FEATURES` (WebTransport, speech synthesis and
+recognition, WebRTC, media devices, screen capture, location, link DNS prefetch, link preconnect
+and prefetch, speculation-rules prefetch) switched off through `WKPreferences` for the page, its
+frames and its workers, every media type set to play after a click, a non-persistent website data
+store. A WebKit that lacks one of those switches makes every page and picture show answer a
+`load:` error. The page, its frames and its workers read the switched-off features as `undefined`,
+and the navigation delegate cancels every load outside the page's folder. `PanelContent.model`
+loads an STL through `MDLAsset`, builds
+`SCNScene.sceneWithMDLAsset_`, frames it with `camera_place` (the box centre, `2.5` radii from
+it, `zNear` a hundredth of the distance and `zFar` ten times it) and shows it in an `SCNView`
+with default lighting and `allowsCameraControl`. A view that fails to build raises, and the
+helper removes the panel the show created. `web` and `model` take the view's frame as an
+`NSRect`.
+
+### 3.31 Show (`jarvis.show`, exports `Show`)
+
+What workers show the owner and what the owner keeps: one panel per task over the panel helper, a
+content folder per task under `data/show/`, and the artifacts under `data/artifacts/`.
+
+| File | Class | One thing it does |
+|---|---|---|
+| `shown_panel.py` | `ShownPanel` | one task's panel state |
+| `show_folder.py` | `ShowFolder` | the per-task content folders under `data/show/` |
+| `panel_store.py` | `PanelStore` | the panel metadata `panel.json` beside each task's content |
+| `artifact.py` | `Artifact` | one artifact's manifest |
+| `artifact_store.py` | `ArtifactStore` | the artifact folders under `data/artifacts/`, staged in a partial folder |
+| `show_tools.py` | `ShowTools` | the panel tools of a worker and of System 1 |
+| `artifact_tools.py` | `ArtifactTools` | the artifact tools of a worker |
+| `show.py` | `Show` | one panel per task over the client, the folder and the store |
+
+```python
+class ShownPanel(BaseModel):       # shown_panel.py; task_id, title, label, kind, source, page,
+    ...                            # shown_ts, visible, closed_ts, frame
+class ShowFolder:                  # show_folder.py
+    def __init__(self, root: Path, max_bytes: int): ...
+    def folder(self, task_id: str) -> Path: ...
+    def write(self, task_id: str, kind: str, content: str) -> tuple[Path, Path, PanelKind]: ...
+    def copy(self, task_id: str, path: Path) -> tuple[Path, Path, PanelKind]: ...
+    def clear(self, task_id: str): ...
+    def settle(self, task_id: str): ...
+    def restore(self, task_id: str): ...
+    def sweep(self, keep: set[str]): ...
+class Artifact(BaseModel): ...     # artifact.py; artifact_id, title, description, created_ts,
+                                   # task_id, main, files
+class ArtifactStore:               # artifact_store.py
+    def __init__(self, root: Path): ...
+    def save(self, artifact_id: str, title: str, description: str, task_id: str,
+             sources: list[Path], created_ts: float) -> Artifact: ...
+    def all(self) -> list[Artifact]: ...
+    def get(self, artifact_id: str) -> Artifact | None: ...
+    def folder(self, artifact_id: str) -> Path: ...
+    def latest(self, task_id: str) -> float: ...
+    def search(self, query: str | None, n: int) -> list[Artifact]: ...
+class ShowTools:                   # show_tools.py
+    def __init__(self, show: Show, owner: OwnerName): ...
+    def worker(self, task_id: str, label: str, check: ReadCheck) -> list[SdkMcpTool[Any]]: ...
+    def mind(self) -> list[SdkMcpTool[Any]]: ...
+class ArtifactTools:               # artifact_tools.py
+    def tools(self, task_id: str, label: str, check: ReadCheck) -> list[SdkMcpTool[Any]]: ...
+class Show:                        # show.py
+    def __init__(self, config: ShowConfig, data_dir: Path, owner: OwnerName,
+                 notify: Callable[[str, str], Awaitable[Any]], touch: Callable[[str], Any],
+                 local: Callable[[float], datetime],
+                 asks: Callable[[str, float], Awaitable[bool]],
+                 clock: Callable[[], float] = time.time,
+                 command: list[str] = PANEL_COMMAND): ...
+    async def show_content(self, task_id: str, label: str, title: str, kind: str,
+                           content: str) -> str: ...
+    async def show_file(self, task_id: str, label: str, title: str, path: Path) -> str: ...
+    async def reopen(self, task_id: str) -> str: ...
+    async def hide(self, task_id: str) -> str: ...
+    async def clear(self, task_id: str) -> str: ...
+    async def end(self, task_id: str): ...
+    def sweep(self, keep: set[str]): ...
+    async def close(self): ...
+    def panel(self, task_id: str) -> ShownPanel | None: ...
+    def panels(self) -> list[ShownPanel]: ...
+    def showing(self) -> set[str]: ...
+    def worker_tools(self, task_id: str, label: str, check: ReadCheck) -> list[SdkMcpTool[Any]]: ...
+    def mind_tools(self) -> list[SdkMcpTool[Any]]: ...
+```
+
+The panel's lines. `show_content` writes `drawing.svg`, `page.html` or `model.stl` into a fresh
+folder after moving the task's earlier files to `<task_id>.previous`; `show_file` copies a file
+whose suffix is in `WEB | MODELS` and sizes it against `show.max_bytes`; a picture gets
+`view.html` beside it, a page from `VIEWER`, which fits the picture to the panel in the system's
+light or dark look and loads it as kind `picture`. Each then sends `show` with `panel=task_id`,
+the title `"{title} · {label}"`, the page and its folder as `root`, and stores a `ShownPanel` with
+the frame the panel last held, `shown_ts` at the moment of the show and `visible=True`. Every
+method runs under the task's lock `Show` holds, so the calls on one task's panel run one at a time
+in the order they arrive, and a call that arrives during a show acts on the panel the show leaves.
+`show_content` and `show_file` answer the folder's `ValueError` line, a file above
+`show.max_bytes` or of an unsupported suffix, and keep the panel as it was; a disk error raises.
+`ShowFolder` writes, copies, clears, restores and settles run through `asyncio.to_thread`,
+as do the `ArtifactStore` walks of the artifact tools. The client's command carries `PANEL_COMMAND`,
+the configured width and height, and
+`data/panel/rules`. A show whose page answers `load:` puts the earlier folder back and keeps the
+stored panel as it was; a first such
+show removes the folder and leaves the task's panel list unchanged. Every other show removes the
+earlier files. A show that meets a timeout or a helper crash stores the new content hidden for
+`reopen_panel`, with the stored panel's visibility. A show answered `no_display` stores the
+new content hidden, marks the panel off screen and starts its session's idle clock. A show on a
+panel that is on screen redraws it and counts as shown.
+`reopen`
+sends the full `show` of the stored content, which draws the page fresh in the frame
+`ShownPanel.frame` holds.
+`hide` sends `release` while the helper runs, marks the stored panel hidden and starts the
+session's idle clock; the owner's close marks it hidden; `clear` and `end` send `release` while a
+helper runs and remove the folder. `hide` and every owner's close store the content rectangle the
+helper reports in `ShownPanel.frame` and `panel.json` at once, in a worker thread; a hidden panel
+keeps the frame its hide or close stored; every `show` sends it, so a helper restart, a crash and a
+reload keep the panel's latest frame. A close of a panel already put away stores its frame and
+sends no notice. `close` waits up to `show.ack_s` for the stores and notices in flight,
+including the notices they start. Every method answers with the line a model reads, and
+`_problem` carries the four failure lines (`no_display`, `load: <reason>`, `TimeoutError`,
+`ConnectionError`).
+
+The tools. A worker's set is bound to its task; System 1's set takes the task id in the call.
+
+| Holder | Tools | Scope |
+|---|---|---|
+| worker | `show`, `close_panel`, `reopen_panel`, `clear_panel` | its own panel |
+| worker | `save_artifact`, `list_artifacts`, `open_artifact` | every artifact |
+| System 1 | `reopen_panel`, `close_panel` | the task `task_id` names |
+
+`show` takes `content` with `kind` (`svg`, `html`, `stl`) or a `path` and answers its show line.
+The content rule list and the WebKit feature switches enforce the network block.
+A `path` and every artifact file pass `check.reason` first, so the show and artifact tools read
+through the session's own `ReadCheck`. `save_artifact` runs when `asks`
+reports the owner's latest turn in the open conversation starting after the later of the task's
+latest show and its latest saved artifact, and after the task's creation (`OwnerAsk`); the save's
+`created_ts` puts the next save behind a newer turn. It keeps up to `show.artifact_files` (50)
+files, the panel's own file included, and `show.artifact_bytes` (50000000) bytes.
+`open_artifact` shows the artifact's `main` file, reads the files inside the artifact's own folder
+and returns the text of each file with a text suffix (`.svg`, `.html`, `.htm`, `.py`, `.scad`,
+`.txt`, `.md`, `.json`, `.csv`), cut at `show.artifact_chars`, with the other files named by name
+and size.
+
+The artifacts. An artifact is a folder `data/artifacts/<artifact_id>/` with its files and
+`artifact.json`, written in one atomic replace. `save` copies each source under its name,
+a name that repeats an earlier one in any letter case taking the prefix `2-`, `3-`, as does a
+name equal to the manifest's, and
+takes the first as `main`; `all` reads every
+manifest newest first; `search` casefolds the query and each artifact's title, description and file
+names into words, counts the query words that begin a word, and returns the matches by count,
+newest first among equal scores; `latest` returns the `created_ts` of a task's newest artifact, or
+0.0.
+
+The session. `Show.end` runs when a session closes idle or is cancelled: it clears the panel and
+its folder and logs at INFO. A relaunch keeps the
+panel, and a quit quits the helper while the next start's `sweep` removes every folder outside
+`keep`. `showing` returns the tasks whose panels are visible, and `TaskWorker.close_idle` keeps
+their sessions open; `WorkerPool.touch` starts a session's idle clock when its panel leaves the
+screen.
+
+| Case | Behaviour |
+|---|---|
+| E1 helper crash | waiting calls raise `ConnectionError`, `on_lost` hides every panel with its content kept, and the next show or reopen starts a fresh helper |
+| E2 helper hang | a command past `ack_s` and a start past `start_s` kill the helper and raise `TimeoutError`; each later call makes one fresh start |
+| E3 two panels | panels are keyed by task id in both processes, each new one takes the lowest free cascade slot, 28 points apart, the title bar carries `title · core`, and each worker's tools reach its own panel |
+| E4 close during a redraw | `Show` runs each close under the task's lock, so the close meets the drawing in flight; a close of a panel already put away stores its frame and sends no notice |
+| E5 a file above `show.max_bytes` | the folder raises `ValueError`, the tool answers the size line, and the panel keeps what it showed |
+| E6 network loads in a page | the rule list blocks every load and `show` displays the page |
+| E7 paths outside the read roots | `show(path)` and `save_artifact(files)` pass `ReadCheck`; a page reads its own show folder |
+| E8 scripts in a page | they run in WebKit's sandboxed content process over the page's own file, with the network blocked by the content rule list and the preference switches |
+| E9 the owner watching past the idle time | `showing` keeps the session open, `touch` starts its clock at the close, and the idle limit counts from there |
+| E10 a quit with panels open | the `workers` close step quits the helper, a helper whose stdin closes or whose parent process ends quits within `QUIT_GRACE_S`, and the next start's `sweep` removes the folders outside the resumed tasks |
+| E11 reload | the old process quits the helper, the new one sweeps with the resumed ids kept, and their panels start hidden for `reopen_panel` and reopen in their stored frames |
+| E12 several displays | a new panel opens on the screen under the mouse pointer and joins every Space |
+| E13 no display attached | `show` answers `no_display`, stores the content hidden and `reopen_panel` draws it once a display is attached; a sleeping display keeps its screen in `NSScreen.screens()`, so the panel shows there; a new or hidden panel that stays hidden after the order front answers `no_display` as well, and `Show` marks it off screen |
+| E14 full-screen apps | the collection behaviour and the floating level put the panel over the active Space |
+| E15 focus | the accessory policy and `orderFrontRegardless` leave the owner's app focused, and a click makes the panel key |
+| E16 a `closed` event for a cleared panel | logged at DEBUG |
+| E17 a note for a finished task | the next round carries it with its first query |
+| E18 an STL with an empty geometry | the host answers `load: the model file holds 0 triangles` and the tool answers the load line |
+| E19 a guest task | only owner-started tasks hold the panel and artifact tools; System 1's two quick tools serve every voice |
+| E20 two artifact files with one name | the second takes the prefix `2-` |
+| E21 a panel that leaves the screen | the helper drops its view and page, nothing of it runs off screen, and `reopen_panel` draws the stored content fresh |
+
+### 3.32 Worker types (`jarvis.worker_types`, exports `WorkerTypes`)
+
+The ways the owner wants his repeating kinds of work done: a workflow such as drafting his emails
+or reviewing his derivations, the steps and skills that repeat in it, and what his corrections
+taught about how it should go. Every worker holds the same tools; a type carries the way of
+working. A type is a folder under `data/worker_types/`, System 1 names one when it starts a task,
+`ContextAssembler` places its skill text in that worker's system prompt, and the skill pass writes
+and revises the types from the finished tasks and the owner's corrections (D-363 to D-370).
+
+| File | Class | One thing it does |
+|---|---|---|
+| `worker_type.py` | `WorkerType` | one type: its front matter and skill text, its worker section and its slug |
+| `skill_file.py` | functions `read_skill`, `skill_text` | read and write one `SKILL.md` |
+| `worker_type_store.py` | `WorkerTypeStore` | the type folders under `data/worker_types/` |
+| `task_case.py` | `TaskCase` | one finished task with its messages and the owner's words |
+| `task_evidence.py` | `TaskEvidence` | the cases the skill pass reads and the blocks it reads them in |
+| `rule_citation.py` | `RuleCitation` | the evidence one line of a drafted skill text rests on |
+| `skill_verify.py` | `SkillVerify` | the citation check and the verifier query every drafted line meets |
+| `new_type.py`, `type_revision.py`, `skill_escalation.py`, `skill_reply.py` | `NewType`, `TypeRevision`, `SkillEscalation`, `SkillReply` | the pass's reply models |
+| `draft_check.py` | `DraftCheck` | the evidence and size rules a draft meets |
+| `skill_pass.py` | `SkillPass` | the daily skill pass |
+| `worker_type_tools.py` | `WorkerTypeTools` | System 1's three tools on the types |
+| `worker_types.py` | `WorkerTypes` | the store, the menu, the task's section, the tools and the pass |
+
+```python
+class WorkerType(BaseModel):       # worker_type.py; slug, name, when (description read as when),
+    ...                            # version, updated_ts, tasks, retired, skill
+    def section(self, owner: str, name: str) -> str: ...
+class WorkerTypeStore:             # worker_type_store.py
+    def __init__(self, root: Path, max_chars: int): ...
+    def scan(self) -> tuple[list[WorkerType], list[tuple[str, str]]]: ...
+    def all(self) -> list[WorkerType]: ...
+    def get(self, slug: str) -> WorkerType | None: ...
+    def exists(self, slug: str) -> bool: ...
+    def create(self, slug: str, name: str, when: str, skill: str, tasks: list[str],
+               now: float) -> WorkerType | None: ...
+    def revise(self, slug: str, when: str, skill: str, now: float) -> WorkerType | None: ...
+    def retire(self, slug: str, reason: str) -> bool: ...
+    def restore(self, slug: str) -> bool: ...
+class TaskCase(BaseModel):         # task_case.py; record, messages, owner_words, day,
+    ...                            # started_words: str = ""
+class TaskEvidence:                # task_evidence.py
+    def __init__(self, tasks: TaskStore, turns: TurnLog, messages: TaskMessageLog,
+                 config: WorkerTypesConfig, zone: ZoneInfo | None, owner: OwnerName): ...
+    async def cases(self, since_ts: float, kinds: list[WorkerType]) -> list[TaskCase]: ...
+    def message(self, cases: list[TaskCase], kinds: list[WorkerType]) -> str: ...
+    def focus(self, item: SkillEscalation, cases: list[TaskCase],
+              kinds: list[WorkerType]) -> str: ...
+    def blocks(self, task_ids: list[str], cases: list[TaskCase],
+               kinds: list[WorkerType]) -> str: ...
+class RuleCitation(BaseModel): ... # rule_citation.py; rule, task, quote, tasks
+class SkillVerify:                 # skill_verify.py
+    def __init__(self, checker: SentenceCheck, evidence: TaskEvidence,
+                 owner: OwnerName, config: WorkerTypesConfig): ...
+    @property
+    def cost_usd(self) -> float: ...
+    @staticmethod
+    def lines(text: str) -> list[str]: ...
+    async def kept(self, label: str, skill: str, citations: list[RuleCitation],
+                   cases: list[TaskCase], kinds: list[WorkerType], current: str,
+                   job_id: str) -> str: ...
+class NewType(BaseModel): ...      # new_type.py; name, when, skill, tasks, reason, citations
+class TypeRevision(BaseModel): ... # type_revision.py; type, when, skill, tasks, reason, citations
+class SkillEscalation(BaseModel): ...  # skill_escalation.py; item, tasks, question, reason
+class SkillReply(BaseModel): ...   # skill_reply.py; new, revise, escalate
+class DraftCheck:                  # draft_check.py
+    def __init__(self, config: WorkerTypesConfig): ...
+    def new(self, draft: NewType, cases: list[TaskCase], kinds: list[WorkerType],
+            taken: Callable[[str], bool]) -> tuple[str | None, list[str]]: ...
+    def revision(self, draft: TypeRevision, cases: list[TaskCase],
+                 kinds: list[WorkerType]) -> str | None: ...
+class SkillPass:                   # skill_pass.py
+    def __init__(self, gateway: ClaudeGateway, store: WorkerTypeStore, evidence: TaskEvidence,
+                 kv: KvStore, bus: EventBus, config: WorkerTypesConfig,
+                 prompt: Callable[[], Path], run_dir: Path,
+                 escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]] | None,
+                 zone: ZoneInfo | None): ...
+    async def run(self): ...
+class WorkerTypeTools:             # worker_type_tools.py
+    def __init__(self, store: WorkerTypeStore, owner: OwnerName,
+                 check: Callable[[], Awaitable[bool]], zone: ZoneInfo | None,
+                 refresh: Callable[[], Awaitable[None]]): ...
+    @property
+    def tools(self) -> list[SdkMcpTool[Any]]: ...
+class WorkerTypes:                 # worker_types.py
+    def __init__(self, gateway: ClaudeGateway, memory: MemoryStore, bus: EventBus,
+                 owner: OwnerName, config: JarvisConfig, prompts: PromptLibrary,
+                 escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]] | None): ...
+    def menu(self) -> str: ...
+    def section(self, slug: str) -> str | None: ...
+    def admit(self, slug: str) -> tuple[str | None, str | None]: ...
+    def tools(self, check: Callable[[], Awaitable[bool]]) -> list[SdkMcpTool[Any]]: ...
+    async def learn(self): ...
+```
+
+The folder. `data/worker_types/<slug>/SKILL.md`, the folder name the slug (`^[a-z0-9]+(-[a-z0-9]+)*$`,
+at most 40 characters). An active type stands at the root; a retired type stands under
+`.retired/<slug>`, with the owner's reason in `.retired/<slug>.reason`. The front matter holds
+`name` and `when` (a Claude skill's `description` reads as `when`, so a folder copied from
+`~/.claude/skills/` works at once), `version`, `updated_ts`, `tasks` and `retired`. A learned type
+carries `name` as a slug of up to 40 characters and `when` as one line of up to 160 characters. The
+body after the closing `---` line is the skill text, Markdown, with `{owner}` and `{name}` filled
+at injection by plain string replacement and every other brace carried as written. A revision
+copies `SKILL.md` to `history/v<version>.md` first, reads its front matter, sets `when` — or
+`description` when the file uses `description` and holds no `when` — keeps every other key, sets
+`version` + 1 and `updated_ts`, and writes the new text. Retire and restore move the folder
+between the two places with `os.rename`, and a restore unlinks the reason file. Writes go through a
+temporary file named `SKILL.md.tmp` and `os.replace`, mode 0o600, in a folder of mode 0o700, so a
+worker starting mid-write reads the old file or the new one whole. `WorkerTypes` serves the menu,
+the section and `admit` from a cached list: `refresh` scans off the event loop every 60 seconds and
+after each pass, and the list starts empty and fills at the first refresh. A read for a session
+cuts a skill text past `max_skill_chars` characters to its first `max_skill_chars` characters,
+right-stripped, and adds the line `CUT`; writes read the whole file. `scan` returns the readable
+types by `updated_ts` descending, then by slug, and pairs each unreadable slug folder with the
+first line of its error. A folder whose name is a slug and whose `SKILL.md` reads is a type.
+
+The menu. `WorkerTypes.menu()` is the `## My worker types` section of System 1's session prompt,
+appended directly after the home lines: an empty store says the skill pass makes the types in the
+root folder; a store with types gives two instruction lines, one line per active type as
+`- <slug>: <when>` with the `when` folded onto one line, cut at `MENU_WHEN_CHARS` (200) characters
+and ended with "…", at most `worker_types.menu_max` (50) types, the most recently used first, and
+a closing count when more remain. The order takes each type's latest task start, the ties in
+latest-revision order. The section is rebuilt for every responder session from the cached list, so
+a type written at night reaches System 1 by the next refresh, at about 40 tokens a line and under
+2000 tokens at the cap.
+
+The task's type. `start_task` carries an optional `worker_type` slug, and `TaskTools` serves the
+typed schema while it holds the component (System 2's `TaskTools` carries the plain schema).
+`WorkerTypes.admit` returns the active slug or the line System 1 reads for a missing or a retired
+one, and such a task starts with `worker_type` empty. `TaskRequest.worker_type` rides the task record
+through upsert, relaunch and reload. `ContextAssembler.for_task` places the type's section
+`## Your way of working: <name>`, the lead sentence and the skill text, after the `worker.md`
+text and before the home lines; the prompt file `data/run/worker/<task_id>.md` is written once per
+task and kept by `TaskWorker` for every round, so a type revised or removed while the worker runs
+leaves that worker's instructions whole.
+
+The tools. `WorkerTypeTools` serves `worker_types` (read-only; the root, every active type and
+every retired type with its version, revision date, retirement reason and `when` line, each
+unreadable folder as `- <slug>: unreadable (<error>)`, and one type with its skill text),
+`retire_worker_type` and `restore_worker_type`, the two writes behind System 1's owner-turn check,
+like `forget` and `restore_memory` on memories. A slug that reads no type answers `No readable
+worker type is called <slug>; worker_types lists every folder.` A retire answers `No active worker
+type is called <slug>.` and a restore `No retired worker type is called <slug>.` when its folder
+stands in neither place. The owner edits a folder by hand, and a change of skill text runs as an
+ordinary writing task over the type's folder, the path in which `WorkerPolicy.deny(jarvis=True)`
+gives an owner-started task writes inside `data/`.
+
+The skill pass. A daily job directly after `lessons.nightly` (3.13.7), role `skills` (Sonnet,
+effort medium, session cap `worker_types.budget_usd`), escalation through `WorkerPool.escalate`
+(Opus, effort high, the `escalation` role's daily cap).
+
+1. `gateway.allows("skills")` holds; the pass reads the `kv` stamp `worker_types.last_pass_ts`,
+   the types through `store.all` off the event loop, and the cases finished after
+   `now - window_days * 86400` seconds.
+2. When every case finished before the stamp, the pass returns before its model call; with an
+   empty window it stamps the time and returns.
+3. `TaskEvidence.message` carries the Limits line, the type blocks and the task blocks to
+   `OneShot` at role `skills`. `JsonReply.parse` reads a `SkillReply`; an unreadable reply logs a
+   WARNING and returns before `_finish`, so `LAST_KEY` still names the earlier pass and the next
+   daily run reads the same tasks.
+4. Each escalated item, at most `max_escalations`, goes one at a time to Opus with `focus` as its
+   block and `NEW_FORMAT` or `REVISION_FORMAT` as its reply format; a revision the reply holds for
+   an escalated type gives way to Opus's answer, and an unanswered or unparsable answer is logged
+   and skipped.
+5. Each new type passes `DraftCheck.new(draft, cases, kinds, store.exists)` and
+   `SkillVerify.kept` over its skill text; a draft whose folder exists logs and leaves the folder
+   as it is, and the store writes the admitted ones up to `max_new`, each joining the type list
+   the later drafts are checked against. `WorkerTypeStore.create` makes the folder with an exclusive
+   `mkdir`.
+6. Each revision passes `DraftCheck.revision` and `SkillVerify.kept`, one revision per type and
+   at most `max_revisions`. A revision whose `when` and text equal the current ones, each line's
+   trailing spaces stripped and its blank lines left out, leaves the file as it is. A revision
+   longer than `max_skill_chars`, or of a type that loads cut, logs and leaves the file as it is.
+   `WorkerTypeStore.revise` keeps the earlier text in `history/` and writes the new version.
+7. Once its main query returns, the pass stamps `worker_types.last_pass_ts` and publishes
+   `MaintenanceFinished(role="skills", summary=...)` with the summed `PassCost`, which carries the
+   verifier's cost beside the skill pass's and which the Skills card on the pulse grid reads.
+   The summary counts the escalations Opus answered. A model error reaches the maintenance
+   runner through `maintenance_runner._tier`, whose `attempt` logs the job and moves on, and the
+   next daily run reads the same tasks.
+
+The citations. Every rule line of a drafted skill text carries a `RuleCitation` in one of two
+shapes: an owner citation with `task` and `quote`, a quote of at least 12 characters matching the
+owner's words for that task (the words that started it, his typed messages and his words in the
+conversation) exactly inside one turn or one typed message, or a task citation with `tasks` alone,
+at least `min_tasks` tasks the pass read. A line that stands in the type's current text stays
+uncited. A citation that fails its check fails its line. `SkillVerify` keeps every line that stands
+in the type's current text as it is, under any heading, and checks only the changed lines: one
+Haiku query under `sentence_check.md` (`SentenceCheck`, role `verifier`) checks the changed rule
+lines against the blocks of their tasks, each line with its citation rendered as quoted data. A
+draft removes or rewords a line of the current text by citing that line with `task` and `quote`;
+`SkillVerify._removable` sends the lines the draft leaves out, each with its citation's quote, in
+one query under `RULE_REMOVAL`, which asks whether the owner's words call for changing or dropping
+that line, and its item reads `drops the line <line>; <owner> said in <task>: <quote>`.
+`restored` puts back after the nearest earlier line every rule line the draft leaves out and the
+removal query keeps, and one citation drops one copy. Each rule marks unsupported a line directing
+running a command, installing software, sending a message or a file, deleting anything, reaching
+credentials or contacting an address. A line that fails leaves the text and is logged; a draft
+whose rule lines all fail is dropped.
+
+The evidence. `TaskEvidence.cases` walks `TaskStore.finished_since` newest first, keeps a task that
+carries `said` and `owner_started`, and stops at `max_tasks`. A case carries the text of the
+owner's turn that started the task, read through `origin_turn_id` from the turn store when that
+turn is typed or his own voice. `cases` takes the types as its second argument. A case holds the
+messages the task received after its brief from `task_messages`: the owner's typed words under
+sender `owner`, and System 1's messages, answers and relaunch notes under sender `quick`, each
+quoted with its sender. It holds the owner's kept turns
+of its conversation whose `t_start` lies between the task's start and 1800 seconds after its
+finish, read once per conversation per pass.
+Every text of a block, each message with its sender, the owner's words and the worker's answer,
+detail and error among them, is one JSON string on its own labelled line, rendered by `quoted` in
+`prompt_value.py`, so the pass, the verifier and the Opus escalation read data. Blocks quote each
+text up to a fixed length (600 characters for the owner's words and the question, 400 for a
+message and a typed word, 800 for the detail, 300 for the done line and an error, eight messages
+and eight owner turns) and end a longer one with "…". A type block names its state (`active`, or
+`retired by <owner>: <reason>`) and its length against the limit, and carries the skill text when
+tasks of the type ran since its last revision.
+
+The guards. A new type rests on 3 open tasks (each with an empty `worker_type`, unlisted by every
+type) started on 2 different days; one pass writes at most 2 new types and 5 revisions and
+escalates at most 2 items; a skill text holds at most 6000 characters. `DraftCheck` applies its
+rules in a fixed order and returns the first reason a draft breaks: a name that fails the slug
+check (`SLUG.fullmatch`, lower-case letters, digits and hyphens, at most 40 characters), a slug
+already taken, a `when` line of 1 to 160 characters on one line, a skill text outside 1 to
+`max_skill_chars`, fewer cited tasks than `min_tasks`, tasks spanning fewer than `min_days` days;
+for a revision, an unknown type, a retired type, the line and text sizes, and a cited task that ran
+under the type after its latest revision. The model proposes and code checks the counts, the sizes
+and the slugs; the prompt carries the judgement about which work repeats and how a text reads.
+A revision whose `when` equals the type's own passes the line rule.
+
+| Case | Behaviour |
+|---|---|
+| E1 bad front matter | `scan` pairs the folder with the first line of its error; the menu and `admit` treat it as absent; `worker_types` names it with the error |
+| E2 a copied Claude skill | `description` reads as `when` and the type works |
+| E3 two types fit one task | System 1 names one by its `when` line; the pass separates overlapping `when` lines |
+| E4 a retired type | its tasks start with `worker_type` empty, the pass shows it retired with the owner's reason, and its work stays untyped until he restores it |
+| E5 a type folder deleted mid-task | the running worker keeps its prompt file; a task rebuilt after a reload reads `section` as `None` and runs on the plain worker prompt |
+| E6 a stale slug | `admit` returns the line System 1 reads and the task starts with `worker_type` empty |
+| E7 a text past the limit | a draft past the guard is dropped with a log line and the type keeps its version; a hand-written text is carried whole and shows as over the limit to the next pass |
+| E8 a pass while the owner talks | the pass runs in its own session under its own budget with atomic writes; System 1 reads the new types at its next session |
+| E9 a duplicate type | the type's own tasks count as its evidence, a draft on a taken slug is dropped, and the second of two drafts with one slug finds it taken |
+| E10 one burst of work | `min_days` drops a type drawn from one afternoon |
+| E11 a used-up correction | only tasks finished after the type's `updated_ts` admit a revision |
+| E12 a quiet night | the pass holds its model call and its stamp |
+| E13 an unparsable reply | the pass logs a warning and returns before its stamp; the next daily run reads the same tasks |
+| E14 an escalation refused at the cap | the pass writes what it has and the remaining items wait |
+| E15 guest, System 2 and night tasks | outside the evidence |
+| E16 braces in a skill text | placeholders fill by replacement and the other braces stay |
+| E17 a long `when` line | the menu quotes 200 characters with "…" and `worker_types` shows it whole |
+| E18 more types than the menu | the latest 50 and a line pointing to `worker_types` |
+| E19 a non-ASCII name | its `name` fails the slug check (`SLUG.fullmatch`) and its draft is dropped before any check runs |
+| E20 a relaunch | the record keeps `worker_type` and the rebuilt context reads the type as it stands |
+| E21 a test database builder | it drops `worker_type` with the later columns and the version-14 step adds it back |
+
 ---
 
 ## 4. Data
@@ -4205,11 +5083,11 @@ hundred or fewer.
 | Path | Content | Writer |
 |---|---|---|
 | `config/jarvis.yaml` | tracked default configuration | the owner |
-| `config/local.yaml` | per-machine overrides (owner name, wiki path), gitignored | the owner |
+| `config/local.yaml` | per-machine overrides, gitignored; the CLI loads it by itself, and `--config` names another override file | the owner |
 | `config/personality/core.md` | the constitution and the seed of the character layer | the owner |
 | `config/personality/probes.yaml` | behavioural probe set | repository |
 | `config/lexicon.yaml` | seed terms and aliases | the owner |
-| `config/prompts/{responder,reflect,handover_summary,worker,escalation,sleep_ingest,sleep_ops,lessons_capture,heartbeat_wiki,sentence_check,gist_write,gist_revise,sleep_daily,lexicon_curate,personality_appraise,personality_duel,personality_character,personality_verify,personality_portrait,probe_judge}.md` | role prompts with `{owner}` placeholders | repository |
+| `config/prompts/{responder,reflect,handover_summary,worker,escalation,sleep_ingest,sleep_ops,lessons_capture,heartbeat_wiki,sentence_check,gist_write,gist_revise,sleep_daily,lexicon_curate,personality_appraise,personality_duel,personality_character,personality_verify,personality_portrait,probe_judge}.md` | role prompts with `{owner}` and `{name}` placeholders | repository |
 | `config/voices/<name>.wav`, `<name>.txt`, `<name>.md` | one voice: the reference clip, its exact words and the description that made it | repository |
 | `data/personality/traits.md` | exported trait list, one line per trait; the owner's hand edits are read back nightly | `TraitExport`, the owner |
 | `data/jarvis.db` (+ `-wal`, `-shm`) | all state, schema below | `MemoryStore` |
@@ -4219,6 +5097,10 @@ hundred or fewer.
 | `data/run/` | generated system-prompt files per session, task and pass, rendered prompts under `run/prompts/`; empty `cwd` for the responder, reflect and Sonnet passes | `ContextAssembler`, `ReflectionPrompt`, `PromptLibrary`, `ClientFactory` |
 | `data/logs/jarvis.log` | loguru log at `logging.level` (`INFO` by default), rotated at 10 MB, 7 files | all |
 | `data/logs/native.log` | fd 2 output of native libraries while the interface runs, and interface crash traces | `TerminalUI` |
+| `data/logs/panel.log` | the panel helper's stderr lines: a blocked navigation, a failed rule compile and the helper's own errors | `PanelClient` |
+| `data/panel/rules/` | the content-rule store of the panel helper (`ContentRuleList-jarvis-panel-local`) | `PanelHost` |
+| `data/show/<task_id>/` | one task's panel content: its content file, `panel.json` (title, label, kind, source, page, seq), and `view.html` beside a picture; the sibling `<task_id>.previous/` holds the earlier files while a show is on its way | `ShowFolder`, `PanelStore` |
+| `data/artifacts/<artifact_id>/` | one kept artifact: its files and `artifact.json` (id, title, description, date, task, `main`, `files`) | `ArtifactStore` |
 | `models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` | the CAM++ speaker embedder, fetched by `jarvis fetch-models speaker` | `ModelFetcher` |
 | `models/parakeet-tdt-0.6b-v3/`, `models/pocket-tts/`, `models/nomic-embed-text-v1.5/`, `models/smart-turn-v3.2-cpu.onnx`, and in the camera stage `models/face_landmarker.task`, `models/pose_landmarker_lite.task`, `models/emotiefflib/` | weights | `jarvis fetch-models` |
 
@@ -4540,6 +5422,11 @@ are bounded in four layers:
 
 The `escalation` role runs with no tools and no folder access.
 
+The panel tools read their source files through `ReadCheck`, which puts the same read roots, deny
+patterns and `cwd` to the session's `FolderPolicyHook` and returns its reason for a refused path.
+A shown page reads its own show folder through `loadFileURL:allowingReadAccessToURL:`, and its
+navigations stay inside that folder through `LocalOnly`.
+
 ---
 
 ## 5. SDK topology
@@ -4708,12 +5595,13 @@ their RSS is `[unmeasured]`.
    underruns or VAD jitter show up as clicks and late commits. Measure: sounddevice `status` flags and
    callback timing with every model active. Contingency: move `VisionService` into a spawned process
    that sends the same pydantic records over a `multiprocessing` queue; the ports stay unchanged.
-2. **Self-interruption and censored labels.** Laptop speakers feed the microphone. Jarvis mutes the
-   microphone per block during playback, so voice barge-in is off by default and the key is the
-   barge-in, and a resume after the first audio goes unheard, which censors most normal-mode
-   commits. Patient sessions give the calibrator uncensored labels. Phase 2b adds WebRTC AEC3 at
-   the block gate (D-020); simulated linear cancellation reaches 22 dB ERLE, and a residual-to-echo
-   gate at -6 dB is needed on top `[measured on simulated audio]`.
+2. **Self-interruption and censored labels.** Laptop speakers feed the microphone. With
+   `audio.echo_cancel` on, `VoiceProcessingEngine` runs capture and playback on one engine and
+   cancels the echo (D-436); the microphone feeds the name search while Jarvis speaks, so the
+   owner's name alone cuts a reply. A chosen device or a failed start keeps half-duplex as the
+   fallback: the microphone drops each block during playback, and a resume after the first audio
+   goes unheard, which censors most normal-mode commits. Patient sessions give the calibrator
+   uncensored labels.
 3. **System 1's pace.** Every spoken word comes from one Haiku session at medium effort. A long
    thinking turn leaves the room waiting for the first complete sentence; the prompt's short
    first sentence and the reply started at the pause carry that. Measure time to the first

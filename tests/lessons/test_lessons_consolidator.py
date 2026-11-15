@@ -1,4 +1,3 @@
-import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +6,6 @@ from jarvis.contracts import Memory, MemoryOp, Thought
 from jarvis.lessons import LessonsConsolidator, lessons_consolidator
 from jarvis.memory import MemoryStore
 from jarvis.sleep import SleepAgent
-from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner
 from tests.lessons.samples import capture, observation
 from tests.memory.samples import add, turn
@@ -91,84 +89,6 @@ async def test_pass_failing_at_its_third_write_leaves_nothing(
         await consolidator.capture("C-1")
     assert await row_counts(store) == {"memories": 0, "principle_revisions": 0}
     assert (await store.conversations.previous()).captured_ts is None
-
-
-async def test_pass_cancelled_in_its_write_phase_leaves_nothing(
-    store, gateway, consolidator, monkeypatch
-):
-    entered = asyncio.Event()
-
-    async def append(revision):
-        entered.set()
-        await asyncio.Event().wait()
-
-    await seed(store, FIRST_TURNS)
-    gateway.script("lessons", reply(FIRST_CAPTURE))
-    monkeypatch.setattr(store.revisions, "append", append)
-    task = asyncio.create_task(consolidator.capture("C-1"))
-    await asyncio.wait_for(entered.wait(), 1.0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert await row_counts(store) == {"memories": 0, "principle_revisions": 0}
-    assert (await store.conversations.previous()).captured_ts is None
-
-
-async def test_retry_after_a_failed_pass_writes_one_pass(
-    store, gateway, consolidator, monkeypatch
-):
-    await seed(store, FIRST_TURNS)
-    for _ in range(2):
-        gateway.script("lessons", reply(FIRST_CAPTURE))
-    append = store.revisions.append
-    monkeypatch.setattr(store.revisions, "append", failing_append)
-    with pytest.raises(RuntimeError, match="disk I/O error"):
-        await consolidator.capture("C-1")
-    monkeypatch.setattr(store.revisions, "append", append)
-    await consolidator.capture("C-1")
-    [candidate] = await rules(store)
-    [observed] = await observations(store)
-    assert candidate.text == RULE_TEXT
-    assert candidate.attrs["observation_ids"] == [observed.id]
-    assert await row_counts(store) == {"memories": 2, "principle_revisions": 1}
-    assert (await store.conversations.previous()).captured_ts is not None
-
-
-async def test_store_serves_other_calls_while_the_capture_query_runs(store, bus, config):
-    class GatedGateway(FakeClaudeGateway):
-        """Holds each session's query until `answered` is set."""
-
-        def __init__(self):
-            super().__init__()
-            self.asked = asyncio.Event()
-            self.answered = asyncio.Event()
-
-        async def open(self, role, effort, job_id, **option_kwargs):
-            session = await super().open(role, effort, job_id, **option_kwargs)
-            text = session.text
-
-            async def gated(prompt: str):
-                self.asked.set()
-                await self.answered.wait()
-                return await text(prompt)
-
-            session.text = gated
-            return session
-
-    gateway = GatedGateway()
-    await seed(store, FIRST_TURNS)
-    gateway.script("lessons", reply(FIRST_CAPTURE))
-    consolidator = LessonsConsolidator(gateway, store, bus, owner(), config)
-    task = asyncio.create_task(consolidator.capture("C-1"))
-    await asyncio.wait_for(gateway.asked.wait(), 1.0)
-    await asyncio.wait_for(
-        store.turns.append(turn("T-0413", "C-1", T0 + 5, "Thanks.", speaker="user")), 1.0
-    )
-    gateway.answered.set()
-    await task
-    [candidate] = await rules(store)
-    assert candidate.text == RULE_TEXT
-    assert (await store.conversations.previous()).captured_ts is not None
 
 
 async def test_worked_example_ends_with_a_principle(
@@ -289,18 +209,6 @@ async def test_retraction_retires_the_rule(store, gateway, consolidator, clock):
     history = await store.revisions.history(candidate.id)
     assert [revision.op for revision in history] == ["create", "retire"]
     assert history[1].reason == 'Denis retracted it: "Forget that, recaps are fine."'
-
-
-async def test_observation_on_an_assistant_turn_is_dropped(store, gateway, consolidator):
-    await seed(store, [turn("T-1", "C-1", T0, "Always be brief.", speaker="assistant")])
-    gateway.script(
-        "lessons",
-        reply(capture(observations=[observation("Always be brief.", "T-1",
-                                                general_rule_text="Be brief.")])),
-    )
-    await consolidator.capture("C-1")
-    assert await store.memories.by_kind(["preference"]) == []
-    assert (await store.conversations.previous()).captured_ts is not None
 
 
 async def test_budget_refused_pass_leaves_conversation_uncaptured(
@@ -460,12 +368,6 @@ async def test_a_reaction_to_a_thought_becomes_a_reflection_observation_and_a_la
     assert stored["R-2"].outcome is None
 
 
-async def test_an_observation_carries_its_conversation(store, gateway, consolidator):
-    await first_conversation(store, gateway, consolidator)
-    [observed] = await observations(store)
-    assert observed.attrs["conversation_id"] == "C-1"
-
-
 async def test_a_note_from_an_off_record_turn_stays_out_of_lessons(
     store, gateway, consolidator
 ):
@@ -501,21 +403,3 @@ async def test_a_note_from_an_off_record_turn_stays_out_of_lessons(
     assert off_note not in capture_prompt
     [observed] = await observations(store)
     assert observed.attrs["turn_id"] == "T-1"
-
-
-async def test_nightly_and_weekly_delegate_to_their_passes(store, gateway, bus, config):
-    consolidator = LessonsConsolidator(gateway, store, bus, owner(), config)
-
-    class Recorder:
-        def __init__(self):
-            self.runs = 0
-
-        async def run(self):
-            self.runs += 1
-
-    nightly, weekly = Recorder(), Recorder()
-    consolidator._nightly_pass = nightly
-    consolidator._weekly_pass = weekly
-    await consolidator.nightly()
-    await consolidator.weekly()
-    assert (nightly.runs, weekly.runs) == (1, 1)

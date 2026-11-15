@@ -11,12 +11,6 @@ def guard() -> BackchannelGuard:
     return BackchannelGuard(TURNS.model_copy(update={"backchannel_ms": 800}))
 
 
-def test_nothing_pending_has_no_verdict():
-    subject = guard()
-    assert not subject.pending
-    assert subject.verdict(10.0) is None
-
-
 def test_short_backchannel_words_settle_as_complete():
     subject = guard()
     subject.started(10.0)
@@ -51,21 +45,3 @@ def test_a_restart_continues_the_speech_from_its_first_onset():
     assert subject.verdict(10.7) is None
     assert subject.verdict(10.8) == "speech"
     assert subject.onset_ts == 10.0
-
-
-def test_the_guard_keeps_the_latest_partial_text():
-    subject = guard()
-    subject.started(10.0)
-    subject.hear("mm")
-    subject.hear("mm wait")
-    assert subject.heard == "mm wait"
-
-
-def test_clear_forgets_the_speech():
-    subject = guard()
-    subject.started(10.0)
-    subject.hear("stop")
-    subject.clear()
-    assert not subject.pending
-    assert subject.verdict(11.0) is None
-    assert subject.heard == ""

@@ -1,0 +1,176 @@
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from jarvis.config.automation_config import AutomationConfig
+from jarvis.mac.app_launcher import AppLauncher
+from jarvis.mac.focus_keeper import FocusKeeper
+from jarvis.mac.mac_tools import MacTools
+from jarvis.mac.osa_runner import OsaRunner
+
+
+class Mac:
+    """Jarvis's hands on the Mac: the app classes, the Chrome opener and the tools.
+
+    `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None.
+    The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
+    `stage` stages a send or a delete for the owner's yes and returns the action's id.
+    `queue_name` and `queue_file` name the playlist that plays albums and the file that holds
+    its persistent id. With `screen`, the screen tools join the sets; a task's look, typing and
+    copy run while `absence` returns an empty string, and System 1's copy runs on System 1's own
+    owner check. Mail alerts of the calendar go to the addresses of Mail's accounts, read through
+    the Mail reader while `mail` is on. `readable` returns None for a readable path and the
+    policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment.
+    """
+
+    def __init__(
+        self,
+        config: AutomationConfig,
+        owner_label: str,
+        parse: Callable[[str], float],
+        local: Callable[[float], datetime],
+        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
+        queue_name: str,
+        queue_file: Path,
+        absence: Callable[[], Awaitable[str]],
+        readable: Callable[[str], Awaitable[str | None]],
+    ):
+        runner = OsaRunner(config.osa_timeout_s)
+        launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
+        keeper = FocusKeeper(runner)
+        sets: list[Any] = []
+        mail = player = None
+
+        async def addresses() -> set[str]:
+            return set() if mail is None else await mail.addresses()
+
+        if config.calendar:
+            from jarvis.mac.calendar_book import CalendarBook
+            from jarvis.mac.calendar_tools import CalendarTools
+            from jarvis.mac.event_store import EventStore
+            from jarvis.mac.reminder_book import ReminderBook
+            from jarvis.mac.reminder_flags import ReminderFlags
+            from jarvis.mac.reminders_tools import RemindersTools
+
+            store = EventStore(config.eventkit_timeout_s)
+            sets.append(
+                RemindersTools(
+                    ReminderBook(store, parse),
+                    ReminderFlags(runner, launcher, keeper),
+                    stage,
+                    owner_label,
+                    parse,
+                    local,
+                )
+            )
+            sets.append(
+                CalendarTools(
+                    CalendarBook(store, parse),
+                    stage,
+                    owner_label,
+                    parse,
+                    local,
+                    addresses,
+                )
+            )
+        if config.mail:
+            from jarvis.mac.mail_app import MailApp
+            from jarvis.mac.mail_editor import MailEditor
+            from jarvis.mac.mail_reader import MailReader
+            from jarvis.mac.mail_sender import MailSender
+            from jarvis.mac.mail_tools import MailTools
+
+            app = MailApp(runner, launcher, config.mail_timeout_s, config.poll_s)
+            mail = MailReader(
+                app,
+                keeper,
+                config.mail_guard,
+                config.poll_s,
+                config.osa_timeout_s,
+            )
+            sets.append(
+                MailTools(
+                    mail,
+                    MailEditor(app, keeper),
+                    MailSender(app, keeper, config.mail_timeout_s),
+                    stage,
+                    owner_label,
+                    local,
+                    readable,
+                )
+            )
+        if config.music or config.spotify:
+            from jarvis.mac.player_remote import PlayerRemote
+
+            player = PlayerRemote(
+                runner, launcher, keeper, config.poll_s, config.osa_timeout_s
+            )
+        if config.music:
+            from jarvis.mac.music_library import MusicLibrary
+            from jarvis.mac.music_tools import MusicTools
+
+            sets.append(
+                MusicTools(
+                    player,
+                    MusicLibrary(
+                        runner,
+                        launcher,
+                        keeper,
+                        config.library_timeout_s,
+                        queue_name,
+                        queue_file,
+                    ),
+                    stage,
+                    owner_label,
+                )
+            )
+        if config.spotify:
+            from jarvis.mac.spotify_remote import SpotifyRemote
+            from jarvis.mac.spotify_tools import SpotifyTools
+
+            sets.append(SpotifyTools(player, SpotifyRemote(runner, launcher, keeper)))
+        self.chrome = None
+        if config.chrome:
+            from jarvis.mac.chrome_opener import BRIDGE_DIR, ChromeOpener
+
+            self.chrome = ChromeOpener(
+                runner,
+                launcher,
+                keeper,
+                config.chrome_bundle,
+                config.poll_s,
+                config.chrome_ready_s,
+                bridge=BRIDGE_DIR,
+            )
+        if config.screen:
+            import AppKit
+            import ApplicationServices
+            import Quartz
+
+            from jarvis.mac.clipboard import Clipboard
+            from jarvis.mac.field_finder import FieldFinder
+            from jarvis.mac.process_tree import ProcessTree
+            from jarvis.mac.ps_parent import PsParent
+            from jarvis.mac.screen_shot import ScreenShot
+            from jarvis.mac.screen_tools import ScreenTools
+            from jarvis.mac.text_typer import TextTyper
+            from jarvis.mac.tmux_client import TmuxClient
+            from jarvis.mac.window_finder import WindowFinder
+
+            sets.append(
+                ScreenTools(
+                    WindowFinder(keeper, Quartz),
+                    ScreenShot(runner, Quartz),
+                    TextTyper(
+                        FieldFinder(ApplicationServices),
+                        Clipboard(AppKit.NSPasteboard.generalPasteboard()),
+                        ApplicationServices,
+                        ProcessTree(PsParent(), TmuxClient()),
+                        keeper,
+                    ),
+                    absence,
+                    owner_label,
+                )
+            )
+        self.tools = MacTools(config, owner_label, sets, mail)

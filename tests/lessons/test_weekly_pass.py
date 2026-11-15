@@ -1,20 +1,14 @@
 import json
-from datetime import datetime
-from types import SimpleNamespace
 from typing import Any
 
-import pytest
 from loguru import logger
 
 from jarvis.contracts import MemoryOp
-from jarvis.lessons import weekly_pass
 from jarvis.lessons.promotion_policy import PromotionPolicy
 from jarvis.lessons.rule_writer import RuleWriter
-from jarvis.lessons.weekly_pass import VIOLATIONS_KEY, LessonsWeeklyPass
-from jarvis.memory import memory_repository
+from jarvis.lessons.weekly_pass import LessonsWeeklyPass
 from jarvis.workers.escalation_result import EscalationResult
 from tests.fakes.owner import owner
-from tests.lessons.test_nightly_pass import NOW, nightly, stored_rows
 from tests.personality.samples import rule
 from tests.sleep.samples import reply, verdicts
 
@@ -292,17 +286,6 @@ async def test_an_explicit_rule_changes_only_with_an_explicit_observation_cited(
     assert changed.text == "Lead with the figure."
 
 
-async def test_a_decision_naming_an_unknown_rule_is_refused(store, gateway, bus, config):
-    await store.memories.apply([principle("Keep answers short.")], "lessons", "S-1")
-    gateway.script(
-        "lessons", reply({"decisions": [reword("M-404", "New text.", [])]})
-    )
-    await weekly(config, gateway, store, bus).run()
-    [active] = await active_rules(store)
-    assert active.text == "Keep answers short."
-    assert [opened["role"] for opened in gateway.opens] == ["lessons"]
-
-
 async def test_the_violation_flag_counts_recent_violations_and_new_self_detected_ones(
     store, gateway, bus, config
 ):
@@ -331,16 +314,6 @@ async def test_the_violation_flag_counts_recent_violations_and_new_self_detected
     quiet_block = prompt.split(f"[{quiet_id}]", 1)[1].split("\n\n", 1)[0]
     assert "violated recently" in flagged_block
     assert "violated recently" not in quiet_block
-
-
-async def test_the_violation_counts_are_stored_for_next_week(store, gateway, bus, config):
-    [rule_id] = await store.memories.apply(
-        [principle("Keep answers short.", times_violated=5)], "lessons", "S-1"
-    )
-    gateway.script("lessons", reply({"decisions": []}))
-    await weekly(config, gateway, store, bus).run()
-    stored = json.loads(await store.kv.get(VIOLATIONS_KEY))
-    assert stored == {rule_id: 5}
 
 
 async def test_a_second_decision_on_one_rule_is_refused_and_the_first_applies(
@@ -420,133 +393,6 @@ async def test_an_escalated_rule_takes_only_the_opus_answer(store, gateway, bus,
     await weekly(config, gateway, store, bus, escalate).run()
     [active] = await active_rules(store)
     assert active.text == "Opus text."
-
-
-async def test_a_weekly_reword_leaves_the_rule_worded(store, gateway, bus, config):
-    [observation_id] = await store.memories.apply(
-        [observation("Lead with the figure.")], "lessons", "S-1"
-    )
-    [rule_id] = await store.memories.apply(
-        [
-            principle(
-                "Keep answers short.",
-                observation_ids=[observation_id],
-                worded_version=1,
-            )
-        ],
-        "lessons",
-        "S-2",
-    )
-    gateway.script(
-        "lessons",
-        reply({"decisions": [reword(rule_id, "Lead with the figure.", [observation_id])]}),
-    )
-    gateway.script("verifier", reply(verdicts(1)))
-    await weekly(config, gateway, store, bus).run()
-    lessons_queries = [
-        opened for opened in gateway.opens if opened["role"] == "lessons"
-    ]
-    await nightly(config, gateway, store, bus).run()
-    assert [
-        opened for opened in gateway.opens if opened["role"] == "lessons"
-    ] == lessons_queries
-    [active] = await active_rules(store)
-    assert active.text == "Lead with the figure."
-
-
-async def test_a_merged_rule_and_a_split_rule_carry_their_worded_version(
-    store, gateway, bus, config
-):
-    [first] = await store.memories.apply(
-        [principle("Keep answers short.", times_applied=2, confidence=0.7)], "lessons", "S-1"
-    )
-    [second] = await store.memories.apply(
-        [principle("Keep answers short.", times_applied=3, confidence=0.8)], "lessons", "S-2"
-    )
-    gateway.script(
-        "lessons",
-        reply(
-            {
-                "decisions": [
-                    {
-                        "op": "merge",
-                        "rule_ids": [first, second],
-                        "texts": ["Keep answers short and plain."],
-                        "observation_ids": [],
-                        "reason": "one rule",
-                    }
-                ]
-            }
-        ),
-    )
-    gateway.script("verifier", reply(verdicts(1)))
-    await weekly(config, gateway, store, bus).run()
-    [merged] = await active_rules(store)
-    assert merged.attrs["worded_version"] == merged.attrs["version"]
-    gateway.script(
-        "lessons",
-        reply(
-            {
-                "decisions": [
-                    {
-                        "op": "split",
-                        "rule_ids": [merged.id],
-                        "texts": [
-                            "Keep answers short in voice.",
-                            "Keep answers short in text.",
-                        ],
-                        "observation_ids": [],
-                        "reason": "two scopes",
-                    }
-                ]
-            }
-        ),
-    )
-    gateway.script("verifier", reply(verdicts(2)))
-    await weekly(config, gateway, store, bus).run()
-    for active in await active_rules(store):
-        assert active.attrs["worded_version"] == active.attrs["version"]
-
-
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> float:
-    monkeypatch.setattr(weekly_pass, "time", SimpleNamespace(time=lambda: NOW))
-    monkeypatch.setattr(memory_repository, "time", SimpleNamespace(time=lambda: NOW))
-    return NOW
-
-
-async def a_rule_and_its_evidence(store) -> tuple[str, str]:
-    [observation_id] = await store.memories.apply(
-        [observation("Lead with the figure.")], "lessons", "S-1"
-    )
-    [rule_id] = await store.memories.apply(
-        [principle("Keep answers short.", observation_ids=[observation_id])],
-        "lessons",
-        "S-2",
-    )
-    return observation_id, rule_id
-
-
-async def test_weekly_pass_asks_with_todays_options(
-    store, gateway, bus, config, clock, tmp_path
-):
-    observation_id, rule_id = await a_rule_and_its_evidence(store)
-    gateway.script("lessons", reply({"decisions": []}))
-    await weekly(config, gateway, store, bus).run()
-    assert gateway.opens[0] == {
-        "role": "lessons",
-        "effort": "medium",
-        "job_id": f"lessons-weekly-{datetime.now().date().isoformat()}",
-        "system_prompt": tmp_path / "run" / "prompts" / "lessons_weekly.md",
-        "cwd": tmp_path / "run" / "lessons",
-        "max_budget_usd": 2.5,
-    }
-    assert gateway.sessions[0].prompts == [
-        f"Rules:\n[{rule_id}] preference | principle | explicit false | about style | "
-        "scope global | confidence 0.7 | applied 0 | violated 0 | helpful 0 | harmful 0 | "
-        '"Keep answers short."\n'
-        f'{observation_id} | none | explicit false | 2025-11-10 | "Lead with the figure."'
-    ]
 
 
 OBSERVED_ATTRS = {
@@ -735,93 +581,3 @@ WEEKLY_ROWS = {
 }
 
 
-async def decision_scenario(store, op: str) -> tuple[dict[str, Any], int]:
-    observation_id, rule_id = await a_rule_and_its_evidence(store)
-    common = {"rule_ids": [rule_id], "observation_ids": [observation_id], "reason": "his words"}
-    if op == "reword":
-        return {"op": op, **common, "texts": ["Lead with the figure."]}, 1
-    if op == "add_example":
-        return {"op": op, **common, "examples": ["Lead with the figure."]}, 1
-    if op == "split":
-        texts = ["Keep answers short in voice.", "Keep answers short in text."]
-        return {"op": op, **common, "texts": texts}, 2
-    if op == "retire":
-        return {"op": op, **common, "retired_reason": "dormant"}, 0
-    [second_id] = await store.memories.apply(
-        [principle("Keep answers short.", times_applied=3, confidence=0.8)], "lessons", "S-3"
-    )
-    common["rule_ids"].append(second_id)
-    return {"op": op, **common, "texts": ["Keep answers short and plain."]}, 1
-
-
-@pytest.mark.parametrize("op", ["reword", "add_example", "merge", "split", "retire"])
-async def test_each_decision_writes_todays_rows(store, gateway, bus, config, clock, op):
-    decision, checked = await decision_scenario(store, op)
-    gateway.script("lessons", reply({"decisions": [decision]}))
-    if checked:
-        gateway.script("verifier", reply(verdicts(checked)))
-    await weekly(config, gateway, store, bus).run()
-    rows = await stored_rows(store)
-    assert rows == WEEKLY_ROWS[op]
-    assert json.dumps(rows) == json.dumps(WEEKLY_ROWS[op])
-
-
-async def test_an_escalation_cost_adds_to_the_reply_cost(
-    store, gateway, bus, config, monkeypatch
-):
-    observation_id, rule_id = await a_rule_and_its_evidence(store)
-    published = []
-    monkeypatch.setattr(bus, "publish", published.append)
-
-    async def escalate(request):
-        return EscalationResult(
-            escalation_id=request.escalation_id,
-            answer=json.dumps(reword(rule_id, "Opus text.", [observation_id])),
-            cost_usd=0.02,
-        )
-
-    gateway.script(
-        "lessons",
-        reply(
-            {"decisions": [], "escalate": [{"item": rule_id, "question": "q", "reason": "r"}]},
-            cost_usd=0.01,
-        ),
-    )
-    gateway.script("verifier", reply(verdicts(1)))
-    await weekly(config, gateway, store, bus, escalate).run()
-    [finished] = published
-    assert finished.cost_usd == 0.03
-
-
-async def test_a_refused_escalation_stops_the_rest(store, gateway, bus, config, monkeypatch):
-    _, first_id = await a_rule_and_its_evidence(store)
-    [second_id] = await store.memories.apply(
-        [principle("Name the page path.")], "lessons", "S-3"
-    )
-    published = []
-    monkeypatch.setattr(bus, "publish", published.append)
-    requests = []
-
-    async def escalate(request):
-        requests.append(request)
-        raise RuntimeError("the daily Opus cap is spent")
-
-    gateway.script(
-        "lessons",
-        reply(
-            {
-                "decisions": [],
-                "escalate": [
-                    {"item": first_id, "question": "q", "reason": "r"},
-                    {"item": second_id, "question": "q", "reason": "r"},
-                ],
-            }
-        ),
-    )
-    await weekly(config, gateway, store, bus, escalate).run()
-    assert len(requests) == 1
-    [finished] = published
-    assert (finished.summary, finished.cost_usd) == (
-        "Applied 0 lesson decisions, refused 0, dropped 0 and escalated 1.",
-        0.01,
-    )

@@ -35,7 +35,10 @@ class CapturePass:
     ) -> None:
         self._store = store
         prompts = PromptLibrary(
-            config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
+            config.paths.config_dir / "prompts",
+            config.paths.data_dir / "run",
+            owner,
+            config.listen.name,
         )
         self._owner = owner
         self._transcripts = TranscriptRenderer(owner)
@@ -118,7 +121,7 @@ class CapturePass:
             "Thoughts System 2 passed:\n"
             + ("\n".join(_thought_line(thought) for thought in thoughts) or "none")
             + "\n\n"
-            f"Notes {self._owner.label} asked Jarvis to keep:\n{self._transcripts.notes(notes)}"
+            f"Notes {self._owner.label} asked to keep:\n{self._transcripts.notes(notes)}"
             "\n\nTranscript:\n" + "\n".join(transcript)
         )
 

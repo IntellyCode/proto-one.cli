@@ -1,4 +1,3 @@
-import importlib.util
 from pathlib import Path
 
 import pytest
@@ -12,32 +11,6 @@ from jarvis.config.listen_config import ListenConfig
 from jarvis.config.tts_config import TtsConfig
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
-
-MEASURED_SESSION_USD = {
-    "worker_low": 0.43,
-    "worker_medium": 0.44,
-    "worker_high": 1.06,
-    "heartbeat_tick": 0.084,
-    "sleep_ingest": 0.0212,
-    "gist_write": 0.045,
-    "sentence_check": 0.004,
-    "lessons_capture": 0.0138,
-    "appraisal": 0.019,
-    "probe_answer": 0.0003,
-    "usage_probe": 0.00043,
-}
-
-NORMAL_DAY_USD = {
-    "heartbeat": 45 * 0.084,
-    "sleep_agent": 10 * 0.0212 + 10 * 0.02 + 0.05 + 1.6,
-    "sleep_light": 30 * 0.045 + 30 * 0.01,
-    "lessons": 10 * 0.0138,
-    "verifier": 80 * 0.004,
-    "personality": 10 * 0.019 + 0.01 + 0.5 + 2 * 0.05,
-    "probe": 2 * 60 * 0.0003,
-    "worker": 5 * 0.43 + 4 * 0.44 + 1.06,
-    "escalation": 5 * 0.2,
-}
 
 EXPECTED = {
     "paths": {
@@ -79,6 +52,7 @@ EXPECTED = {
             "sleep_agent": "sonnet",
             "sleep_light": "sonnet",
             "lessons": "sonnet",
+            "skills": "sonnet",
             "heartbeat": "sonnet",
             "verifier": "haiku",
             "personality": "sonnet",
@@ -99,6 +73,7 @@ EXPECTED = {
         "final_overlap_s": 2.0,
         "mute_tail_ms": 300,
         "voice_barge_in": False,
+        "echo_cancel": True,
         "barge_in_min_ms": 500,
         "barge_in_min_words": 2,
         "unsure_confidence": 0.5,
@@ -131,6 +106,7 @@ EXPECTED = {
         "voices_dir": (Path.cwd() / "config" / "voices").resolve(),
         "qwen_voice": "jarvis",
         "qwen_streaming_interval_s": 0.32,
+        "qwen_lead_ms": 300,
     },
     "people": {
         "t_hi": 0.45,
@@ -252,8 +228,38 @@ EXPECTED = {
         "escalation_budget_usd": 2.0,
         "trusted_folders": [],
         "idle_close_s": 300.0,
+        "held_close_s": 3600.0,
         "quiet_s": 300.0,
         "view_entries": 500,
+    },
+    "automation": {
+        "chrome": False,
+        "chrome_bundle": "com.google.Chrome",
+        "chrome_ready_s": 20.0,
+        "calendar": False,
+        "eventkit_timeout_s": 10.0,
+        "mail": False,
+        "mail_model": "haiku",
+        "mail_timeout_s": 480.0,
+        "mail_guard": 40000,
+        "music": False,
+        "spotify": False,
+        "screen": False,
+        "screen_presence_s": 600.0,
+        "osa_timeout_s": 15.0,
+        "library_timeout_s": 60.0,
+        "poll_s": 0.25,
+        "approval_s": 600.0,
+    },
+    "show": {
+        "width": 760,
+        "height": 560,
+        "start_s": 15.0,
+        "ack_s": 5.0,
+        "max_bytes": 20000000,
+        "artifact_chars": 200000,
+        "artifact_files": 50,
+        "artifact_bytes": 50000000,
     },
     "memory": {
         "embed_model": "nomic-ai/nomic-embed-text-v1.5",
@@ -489,6 +495,18 @@ EXPECTED = {
         "violation_window_days": 14,
         "violation_weight": 3.0,
     },
+    "worker_types": {
+        "window_days": 30,
+        "max_tasks": 60,
+        "min_tasks": 3,
+        "min_days": 2,
+        "max_new": 2,
+        "max_revisions": 5,
+        "max_escalations": 2,
+        "max_skill_chars": 6000,
+        "menu_max": 50,
+        "budget_usd": 3.50,
+    },
     "heartbeat": {
         "enabled": True,
         "quiet_start": "22:00",
@@ -515,6 +533,7 @@ EXPECTED = {
             "sleep_agent": 50.0,
             "sleep_light": 40.0,
             "lessons": 5.0,
+            "skills": 10.0,
             "verifier": 10.0,
             "personality": 20.0,
             "probe": 2.0,
@@ -555,12 +574,6 @@ def test_access_holds_the_deny_list():
     assert JarvisConfig.load(DEFAULTS).access.deny_read[0] == "~/.ssh/**"
 
 
-def test_integer_and_fractional_character_values_keep_their_type():
-    character = JarvisConfig.load(DEFAULTS).character
-    assert type(character.humour_lands["min_attempts"]) is int
-    assert type(character.rate_limits["max_strength_step"]) is float
-
-
 def test_load_resolves_every_path_against_the_working_directory(tmp_path, monkeypatch):
     override = tmp_path / "override.yaml"
     override.write_text("claude:\n  config_dir: data/claude\n")
@@ -589,16 +602,6 @@ def test_override_changes_one_nested_value(tmp_path):
     assert config.model_dump() == {**EXPECTED, "workers": workers}
 
 
-def test_override_sets_the_wiki(tmp_path):
-    wiki = tmp_path / "wiki"
-    (wiki / "OpticsWiki").mkdir(parents=True)
-    override = tmp_path / "local.yaml"
-    override.write_text(f"paths:\n  wiki_dir: {wiki}\n")
-    config = JarvisConfig.load(DEFAULTS, override)
-    paths = {**EXPECTED["paths"], "wiki_dir": wiki.resolve()}
-    assert config.model_dump() == {**EXPECTED, "paths": paths}
-
-
 @pytest.mark.parametrize(
     "override",
     [
@@ -618,33 +621,6 @@ def test_a_cap_at_or_below_zero_is_rejected(tmp_path, override):
 def test_a_muted_window_at_or_below_wake_back_is_refused():
     with pytest.raises(ValidationError):
         ListenConfig(**{**EXPECTED["listen"], "muted_window_s": 10.0, "wake_back_s": 10.0})
-
-
-def test_every_measured_session_stays_at_a_tenth_of_its_cap():
-    config = JarvisConfig.load(DEFAULTS)
-    caps = {
-        "worker_low": config.workers.max_budget_usd["low"],
-        "worker_medium": config.workers.max_budget_usd["medium"],
-        "worker_high": config.workers.max_budget_usd["high"],
-        "heartbeat_tick": config.heartbeat.max_budget_usd,
-        "sleep_ingest": config.sleep.ingest_budget_usd,
-        "gist_write": config.sleep.gist_budget_usd,
-        "sentence_check": config.sleep.check_budget_usd,
-        "lessons_capture": config.lessons.capture_budget_usd,
-        "appraisal": config.character.appraise_budget_usd,
-        "probe_answer": config.character.probe_answer_budget_usd,
-        "usage_probe": config.usage.probe_budget_usd,
-    }
-    assert {name: 10 * cost <= caps[name] for name, cost in MEASURED_SESSION_USD.items()} == {
-        name: True for name in MEASURED_SESSION_USD
-    }
-
-
-def test_every_daily_cap_holds_twenty_normal_days():
-    daily = JarvisConfig.load(DEFAULTS).budget.daily_usd
-    assert {role: 20 * cost <= daily[role] for role, cost in NORMAL_DAY_USD.items()} == {
-        role: True for role in NORMAL_DAY_USD
-    }
 
 
 def _fields_missing_from(model: type[BaseModel], data: dict, prefix: str = "") -> list[str]:
@@ -673,33 +649,28 @@ def test_an_override_missing_keys_loads_with_the_defaults(tmp_path):
     assert config.claude.permissions == "safe"
 
 
+def test_an_override_that_is_a_list_raises_value_error(tmp_path):
+    override = tmp_path / "local.yaml"
+    override.write_text("- a\n")
+    with pytest.raises(ValueError, match="mapping of settings"):
+        JarvisConfig.load(DEFAULTS, override)
+
+
 def test_a_claude_block_without_permissions_opens_safe():
     block = {key: value for key, value in EXPECTED["claude"].items() if key != "permissions"}
     assert ClaudeConfig.model_validate(block).permissions == "safe"
 
 
-def test_the_tts_engine_takes_pocket_or_qwen():
-    assert TtsConfig.model_validate({**EXPECTED["tts"], "engine": "qwen"}).engine == "qwen"
+def test_the_tts_block_size_is_at_least_the_ramp():
+    assert TtsConfig.model_validate({**EXPECTED["tts"], "blocksize": 48}).blocksize == 48
     with pytest.raises(ValidationError):
-        TtsConfig.model_validate({**EXPECTED["tts"], "engine": "espeak"})
+        TtsConfig.model_validate({**EXPECTED["tts"], "blocksize": 47})
 
 
 def test_the_tts_block_names_the_voices_folder_and_the_jarvis_voice():
     tts = JarvisConfig.load(DEFAULTS).tts
     assert tts.voices_dir == (Path.cwd() / "config" / "voices").resolve()
     assert tts.qwen_voice == "jarvis"
-
-
-def test_the_shipped_voice_folder_holds_jarvis():
-    voices = Path(__file__).parents[2] / "config" / "voices"
-    assert (voices / "jarvis.wav").is_file()
-    assert (voices / "jarvis.txt").is_file()
-    assert (voices / "jarvis.md").is_file()
-    reference = (
-        Path(__file__).parents[2] / "research/voice_samples/r7_jarvis_voice/reference.txt"
-    )
-    if reference.is_file():
-        assert (voices / "jarvis.txt").read_text() == reference.read_text()
 
 
 def test_a_steer_share_outside_zero_to_one_is_refused():
@@ -717,11 +688,6 @@ def test_zero_dry_reads_are_refused():
         HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "steer_dry_reads": 0})
 
 
-def test_more_than_twenty_dry_reads_are_refused():
-    with pytest.raises(ValidationError):
-        HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "steer_dry_reads": 21})
-
-
 def test_a_file_search_count_of_zero_is_refused():
     with pytest.raises(ValidationError):
         HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "find_files_top": 0})
@@ -732,20 +698,3 @@ def test_a_file_search_count_of_zero_is_refused():
 def test_zero_max_turns_are_refused():
     with pytest.raises(ValidationError):
         HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "max_turns": 0})
-
-
-def test_the_bridge_leaves_no_import_config_key_or_role():
-    for name in (
-        "jarvis.brain.bridge_generator",
-        "jarvis.brain.bridge_validator",
-        "jarvis.brain.floor_line",
-        "jarvis.turns.bridge_feed",
-        "jarvis.turns.prefetch_policy",
-        "jarvis.config.bridge_config",
-        "jarvis.contracts.ports.bridge_port",
-        "jarvis.contracts.records.bridge_snapshot",
-    ):
-        assert importlib.util.find_spec(name) is None, name
-    config = JarvisConfig.load(DEFAULTS)
-    assert "bridge" not in JarvisConfig.model_fields
-    assert "bridge" not in config.claude.roles

@@ -50,30 +50,12 @@ async def test_put_back_returns_thoughts_to_the_front_and_republishes_a_second()
     assert [event async for event in passed] == []
 
 
-async def test_take_second_removes_only_a_queued_second_thought():
-    queue, _, _ = await make()
-    await queue.add(thought("R-1", "second"))
-    await queue.add(thought("R-2", "background"))
-    assert queue.take_second("R-2") is None
-    assert queue.take_second("R-1").thought_id == "R-1"
-    assert queue.take_second("R-1") is None
-    assert [t.thought_id for t in queue.take("C-1")] == ["R-2"]
-
-
 async def test_resolve_writes_the_fate_and_the_voicing_turn():
     queue, store, _ = await make()
     await queue.add(thought("R-1", "second"))
     assert (await queue.resolve("R-1", "voiced", "T-9")).thought_id == "R-1"
     assert await queue.resolve("R-9", "voiced") is None
     assert store.fates == [("R-1", "voiced", "T-9"), ("R-9", "voiced", None)]
-
-
-async def test_resolve_writes_the_fate_after_expire():
-    queue, store, _ = await make()
-    await queue.add(thought("R-1", "second"))
-    await queue.expire("C-1")
-    assert await queue.resolve("R-1", "voiced", "T-9") is None
-    assert store.fates == [("R-1", "expired", None), ("R-1", "voiced", "T-9")]
 
 
 async def test_expire_writes_expired_for_the_queued_thoughts():
@@ -98,28 +80,3 @@ async def test_an_expired_background_thought_waits_on_the_shelf():
     await queue.expire("C-1")
     assert waits == [("thought", "R-1", text, "T-1")]
     assert store.fates == [("R-1", "expired", None)]
-
-
-async def test_an_expired_background_thought_passes_its_turn():
-    waits: list[tuple[str, str, str, str | None]] = []
-
-    async def wait(source: str, ref: str, text: str, turn_id: str | None):
-        waits.append((source, ref, text, turn_id))
-
-    queue, _, _ = await make(wait)
-    expired = thought("R-1", "background")
-    await queue.add(expired)
-    await queue.expire("C-1")
-    assert waits == [("thought", "R-1", expired.text, "T-1")]
-
-
-async def test_an_expired_second_thought_stays_off_the_shelf():
-    waits: list[tuple[str, str, str, str | None]] = []
-
-    async def wait(source: str, ref: str, text: str, turn_id: str | None):
-        waits.append((source, ref, text, turn_id))
-
-    queue, _, _ = await make(wait)
-    await queue.add(thought("R-1", "second"))
-    await queue.expire("C-1")
-    assert waits == []

@@ -84,7 +84,7 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
     await owner.learn("Denis")
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     run_dir = config.paths.data_dir / "run"
-    prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner)
+    prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner, "Jarvis")
     tasks = FakeTasks()
     personality = Personality(config, memory, owner)
     context = ContextAssembler(

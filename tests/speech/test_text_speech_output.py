@@ -3,6 +3,8 @@ import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
+import pytest
+
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import PlaybackCut, SpeechOutputPort, SpokenClause
 from jarvis.speech.text_speech_output import TextSpeechOutput
@@ -110,3 +112,31 @@ async def test_a_written_reply_has_no_progress():
     queue.put_nowait(None)
     await asyncio.wait_for(say, 1.0)
     assert port.current_clause_progress() is None
+
+
+async def test_audio_started_reads_whether_a_reply_is_being_written():
+    port = TextSpeechOutput([].append, TTS, RecordingBus())
+    assert not port.audio_started()
+    queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
+    say = asyncio.create_task(port.say(queued(queue), "U-1"))
+    queue.put_nowait(spoken("Hello there."))
+    await until(port.audio_started)
+    queue.put_nowait(None)
+    await asyncio.wait_for(say, 1.0)
+    assert not port.audio_started()
+
+
+async def test_a_cancelled_say_closes_the_reply():
+    port: SpeechOutputPort = TextSpeechOutput([].append, TTS, RecordingBus())
+    queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
+    say = asyncio.create_task(port.say(queued(queue), "U-1"))
+    queue.put_nowait(spoken("Hello there."))
+    await until(port.audio_started)
+    say.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await say
+    assert not port.speaking()
+    assert port.current_clause_text() is None
+    queue.put_nowait(None)
+    await until(queue.empty)
+    await drain()

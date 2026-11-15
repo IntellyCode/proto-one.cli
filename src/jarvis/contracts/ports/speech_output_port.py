@@ -16,11 +16,30 @@ class SpeechOutputPort(Protocol):
         ...
 
     def stop(self) -> PlaybackCut | None:
-        """Stops playback and returns where it was cut, or None when nothing played."""
+        """Stops playback and returns where the utterance being spoken was cut.
+
+        Returns None when every clause of that utterance has played all its samples and its feed
+        has ended, and before its first sample plays.
+        """
         ...
 
     def is_playing(self) -> bool:
-        """Returns whether either lane is playing."""
+        """Returns whether either lane plays: samples reach the device now."""
+        ...
+
+    def speaking(self) -> bool:
+        """Returns whether an utterance is open.
+
+        The utterance is open from `say()` until its result, its error or its cancel. Every
+        decision whether Jarvis is speaking reads this answer.
+        """
+        ...
+
+    def audio_started(self) -> bool:
+        """Returns whether the open utterance has played its first sample.
+
+        The pause recorder's censor reads this answer.
+        """
         ...
 
     def current_clause_text(self) -> str | None:
@@ -30,6 +49,6 @@ class SpeechOutputPort(Protocol):
     def current_clause_progress(self) -> tuple[str, float] | None:
         """Returns the text of the clause being played and the fraction of it played.
 
-        Returns None between clauses.
+        Returns None between clauses and for a clause that waits for more audio.
         """
         ...

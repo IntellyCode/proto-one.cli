@@ -43,12 +43,3 @@ class PresenceStore:
             ).fetchall()
         )
         return [PresenceRollup(ts=row["window_start"], **row) for row in rows]
-
-    async def latest_rollup(self) -> PresenceRollup | None:
-        """Returns the latest rollup, with `ts` set to its `window_start`."""
-        row = await self._database.run(
-            lambda connection: connection.execute(
-                "SELECT * FROM presence_rollup ORDER BY window_start DESC LIMIT 1"
-            ).fetchone()
-        )
-        return None if row is None else PresenceRollup(ts=row["window_start"], **row)

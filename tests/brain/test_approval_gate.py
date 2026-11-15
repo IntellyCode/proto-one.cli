@@ -1,0 +1,386 @@
+import asyncio
+import contextvars
+from collections.abc import Awaitable, Callable
+
+import pytest
+
+from jarvis.brain.approval_gate import (
+    CURRENT,
+    EXPIRY_TICK_S,
+    UNBOUND,
+    ApprovalGate,
+)
+from tests.memory.samples import turn
+
+EXPIRY_S = 60.0
+OWNER = "Denis"
+
+
+class FakeClock:
+    """A clock a test moves by hand."""
+
+    def __init__(self, now: float):
+        self.now = now
+
+    def __call__(self) -> float:
+        """Returns the time the test set."""
+        return self.now
+
+
+class Ticks:
+    """A sleep that moves the clock by each jump and ends the loop when the jumps run out."""
+
+    def __init__(self, clock: FakeClock, jumps: list[float]):
+        self.clock = clock
+        self.jumps = jumps
+        self.seen: list[float] = []
+
+    async def __call__(self, seconds: float):
+        """Records the wait, moves the clock by the next jump, and ends the loop at the last."""
+        self.seen.append(seconds)
+        if not self.jumps:
+            raise asyncio.CancelledError
+        self.clock.now = self.jumps.pop(0)
+
+
+class FakeTurnLog:
+    """`TurnLog` stand-in holding the user turns after a timestamp, in start order."""
+
+    def __init__(self, *turns):
+        self.turns = list(turns)
+
+    async def since(self, ts: float, channel: str):
+        """Returns the held user turns of `channel` that start after `ts`, in start order."""
+        return sorted(
+            (one for one in self.turns if one.channel == channel and one.t_start > ts),
+            key=lambda one: one.t_start,
+        )
+
+
+class FakeOwner:
+    """`OwnerTurn` stand-in holding the turn ids the owner spoke."""
+
+    def __init__(self, *own: str):
+        self.own = set(own)
+
+    async def holds(self, turn_id: str | None) -> bool:
+        """Returns whether `turn_id` is among the owner's turns."""
+        return turn_id in self.own
+
+
+class FakeReport:
+    """A report that records each outcome and signals its arrival."""
+
+    def __init__(self):
+        self.lines: list[tuple[str, str]] = []
+        self.arrived = asyncio.Event()
+
+    async def __call__(self, task_id: str, line: str) -> str:
+        """Records the outcome, signals it, and returns a fixed reply."""
+        self.lines.append((task_id, line))
+        self.arrived.set()
+        return "Sent to K-1."
+
+
+class FakeAsk:
+    """Records each question the gate puts to System 1 and signals its arrival."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, str | None, str, str, str]] = []
+        self.arrived = asyncio.Event()
+
+    async def __call__(
+        self, task_id: str, core: str | None, text: str, question_id: str, action_id: str
+    ) -> str:
+        """Records the question, signals it, and returns a fixed reply."""
+        self.calls.append((task_id, core, text, question_id, action_id))
+        self.arrived.set()
+        return "asked"
+
+
+class FakeResolve:
+    """Records each question the gate removes from its task."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(self, task_id: str, question_id: str) -> bool:
+        """Records the removal and reports the question as open."""
+        self.calls.append((task_id, question_id))
+        return True
+
+
+class Runner:
+    """A staged call recording its runs and returning a fixed line."""
+
+    def __init__(self, result: str = "sent", error: Exception | None = None):
+        self.result = result
+        self.error = error
+        self.calls = 0
+
+    async def __call__(self) -> str:
+        """Records the run and returns the fixed line, or raises the fixed error."""
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def make_gate(
+    turns: FakeTurnLog,
+    *own: str,
+    clock: FakeClock | None = None,
+    report: FakeReport | None = None,
+    ask: FakeAsk | None = None,
+    resolve: FakeResolve | None = None,
+    sleep: Ticks | None = None,
+) -> ApprovalGate:
+    """Returns a gate over the fakes with a hand-moved clock, a recording ask and report."""
+    return ApprovalGate(
+        turns,
+        FakeOwner(*own),
+        OWNER,
+        expiry_s=EXPIRY_S,
+        report=report or FakeReport(),
+        ask=ask or FakeAsk(),
+        resolve=resolve or FakeResolve(),
+        clock=clock or FakeClock(0.0),
+        **({} if sleep is None else {"sleep": sleep}),
+    )
+
+
+def stage(gate: ApprovalGate, readback: str, runner: Callable[[], Awaitable[str]]) -> str:
+    """Stages `runner` for `readback` as a call of task K-1."""
+    CURRENT.set(("K-1", "Core 2"))
+    return gate.stage(readback, runner)
+
+
+def question_of(gate: ApprovalGate, action_id: str) -> str:
+    """Returns the id of the question the gate put for `action_id`."""
+    return gate._staged[action_id].question_id
+
+
+def user_turn(turn_id: str, t_start: float, channel: str = "text"):
+    """Returns a user turn of `channel` that starts at `t_start`."""
+    return turn(turn_id, "C-1", t_start, "Yes.", speaker="user", channel=channel)
+
+
+async def call(gate: ApprovalGate, name: str, args: dict | None = None) -> str:
+    handler = next(definition.handler for definition in gate.tools() if definition.name == name)
+    result = await handler(args or {})
+    return result["content"][0]["text"]
+
+
+NOTHING = (
+    "No staged action waits for Denis's yes now; a staged send or delete reaches you as an "
+    "[Approval] line."
+)
+UNBOUND_LINE = UNBOUND.format(owner=OWNER)
+
+
+def approved(readback: str) -> str:
+    return (
+        f"Approved: «{readback}» runs now. Its outcome comes back to you as the task's next "
+        "result."
+    )
+
+
+async def test_the_owners_first_turn_after_the_read_back_approves():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("T-2", 113.0, channel="voice"))
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    reply = await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert reply == approved("Send to Anna: the slides.")
+    assert report.lines == [("K-1", f"{action_id} done: sent")]
+    assert runner.calls == 1
+
+
+async def test_a_guest_turn_after_the_read_back_refuses():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("G-1", 120.0))
+    report = FakeReport()
+    gate = make_gate(turns, "T-5", clock=clock, report=report)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    reply = await call(gate, "confirm_action")
+
+    assert reply == (
+        "The first words after the read-back came from another voice; only Denis approves."
+    )
+    assert action_id in gate._staged
+    assert runner.calls == 0
+
+
+async def test_a_confirm_before_the_read_back_waits():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("T-2", 120.0))
+    gate = make_gate(turns, "T-2", clock=clock)
+    runner = Runner()
+    stage(gate, "Send to Anna: the slides.", runner)
+    clock.now = 130.0
+
+    reply = await call(gate, "confirm_action")
+
+    assert reply == UNBOUND_LINE
+    assert runner.calls == 0
+    assert await call(gate, "confirm_action") == reply
+
+
+async def test_two_staged_actions_are_presented_one_at_a_time():
+    ask = FakeAsk()
+    gate = make_gate(FakeTurnLog(), ask=ask)
+    first = stage(gate, "Delete the 3 pm meeting.", Runner())
+    second = stage(gate, "Send to Anna: the slides.", Runner())
+    await asyncio.wait_for(ask.arrived.wait(), 1)
+
+    assert [call_[4] for call_ in ask.calls] == [first]
+    assert gate._staged[second].put_ts is None
+
+    ask.arrived.clear()
+    await call(gate, "drop_action")
+    await asyncio.wait_for(ask.arrived.wait(), 1)
+
+    assert [call_[4] for call_ in ask.calls] == [first, second]
+
+
+async def test_a_confirm_names_the_action_from_the_gates_record():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("T-2", 120.0))
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    reply = await call(gate, "confirm_action", {"action_id": "A-01ARZ3NDEKTSV4RRFFQ69G5FAV"})
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert reply == approved("Send to Anna: the slides.")
+    assert runner.calls == 1
+
+
+async def test_the_clock_ends_an_expired_action():
+    clock = FakeClock(100.0)
+    ticks = Ticks(clock, [100.0 + EXPIRY_S + 1.0])
+    report = FakeReport()
+    resolve = FakeResolve()
+    gate = make_gate(FakeTurnLog(), clock=clock, report=report, resolve=resolve, sleep=ticks)
+    action_id = stage(gate, "Delete the 3 pm meeting.", Runner())
+    qid = question_of(gate, action_id)
+
+    with pytest.raises(asyncio.CancelledError):
+        await gate.run()
+    await asyncio.wait_for(report.arrived.wait(), 1)
+    await gate.close()
+
+    assert ticks.seen == [EXPIRY_TICK_S, EXPIRY_TICK_S]
+    assert resolve.calls == [("K-1", qid)]
+    assert action_id not in gate._staged
+    assert report.lines[0][1].startswith(f"{action_id} expired")
+
+
+async def test_drop_action_removes_it():
+    report = FakeReport()
+    gate = make_gate(FakeTurnLog(), report=report)
+    runner = Runner()
+    stage(gate, "Send to Anna: the slides.", runner)
+
+    assert await call(gate, "drop_action") == (
+        "Dropped «Send to Anna: the slides.»; the task hears it."
+    )
+    await asyncio.wait_for(report.arrived.wait(), 1)
+    assert await call(gate, "drop_action") == NOTHING
+    assert runner.calls == 0
+
+
+async def test_a_failing_run_reports_the_error():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("T-2", 120.0))
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    runner = Runner(error=RuntimeError("boom"))
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert report.lines == [("K-1", f"{action_id} failed: boom")]
+
+
+async def test_a_timed_out_run_reports_that_it_may_have_run():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("T-2", 120.0))
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    runner = Runner(error=TimeoutError())
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    line = report.lines[0][1]
+    assert "timed out, and the action may have run" in line
+    assert "Sent mailbox" in line
+    assert "list or search tool" in line
+
+
+async def test_end_task_removes_the_actions_of_that_task_alone():
+    report = FakeReport()
+    resolve = FakeResolve()
+    gate = make_gate(FakeTurnLog(), report=report, resolve=resolve)
+    first_id = stage(gate, "Send to Anna: the slides.", Runner())
+    qid = question_of(gate, first_id)
+    CURRENT.set(("K-2", None))
+    second_id = gate.stage("Send to Anna.", Runner())
+
+    assert gate.end_task("K-1") == 1
+    assert first_id not in gate._staged
+    assert second_id in gate._staged
+    assert resolve.calls == [("K-1", qid)]
+
+    await gate.close()
+
+    assert report.lines == []
+
+
+async def test_staging_outside_a_bound_call_raises():
+    gate = make_gate(FakeTurnLog())
+
+    with pytest.raises(RuntimeError):
+        contextvars.Context().run(gate.stage, "x", Runner())
+
+
+async def test_an_unheard_question_is_offered_once_more():
+    ask = FakeAsk()
+    gate = make_gate(FakeTurnLog(), ask=ask)
+    action_id = stage(gate, "Send to Anna: the slides.", Runner())
+    await asyncio.wait_for(ask.arrived.wait(), 1)
+    first = question_of(gate, action_id)
+    ask.arrived.clear()
+
+    gate.unpresented(first)
+    await asyncio.wait_for(ask.arrived.wait(), 1)
+    second = question_of(gate, action_id)
+    ask.arrived.clear()
+    gate.unpresented(second)
+    await asyncio.sleep(0)
+
+    assert len(ask.calls) == 2
+    assert second != first
+    assert ask.calls[1][3] == second

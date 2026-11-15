@@ -68,7 +68,7 @@ def reader(wiki: Path) -> WikiReader:
 
 @pytest.fixture
 def prompts(tmp_path: Path) -> PromptLibrary:
-    return PromptLibrary(PROMPTS, tmp_path / "run", owner())
+    return PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis")
 
 
 @pytest.fixture

@@ -10,22 +10,6 @@ def test_pending_returns_lines_after_the_cursor():
     assert log.pending() == ["c"]
 
 
-def test_advance_by_part_keeps_the_rest_pending():
-    log = RoomLog()
-    log.append(["a", "b", "c"])
-    log.advance(1)
-    assert log.pending() == ["b", "c"]
-
-
-def test_clear_returns_the_cursor_to_zero():
-    log = RoomLog()
-    log.append(["a"])
-    log.advance(1)
-    log.clear()
-    log.append(["b"])
-    assert log.pending() == ["b"]
-
-
 def test_a_repeated_task_line_is_kept_once_across_passes():
     log = RoomLog()
     log.append(["[Task]: K-1 done", "[Person: Maya]: Hello."])

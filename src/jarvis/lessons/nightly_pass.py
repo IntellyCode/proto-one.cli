@@ -82,10 +82,13 @@ class LessonsNightlyPass:
         self._owner = owner
         self._config = config
         self._writer = writer
-        self._opus = OpusEscalation(escalate, "nightly", "night")
+        self._opus = OpusEscalation(escalate, "lessons", "nightly", "night")
         self._groups = ObservationGroups(config.lessons)
         prompts = PromptLibrary(
-            config.paths.config_dir / "prompts", config.paths.data_dir / "run", owner
+            config.paths.config_dir / "prompts",
+            config.paths.data_dir / "run",
+            owner,
+            config.listen.name,
         )
         self._checker = SentenceCheck(gateway, prompts, config.sleep.check_budget_usd)
         self._nightly = OneShot(

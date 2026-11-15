@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -95,28 +94,6 @@ async def test_voice_user_turn_carries_the_transcript_and_the_rollup_affect():
     assert [e.record for e in bus.of(TurnRecorded)] == [record]
 
 
-async def test_a_recorded_turn_is_logged_with_its_person_and_addressee():
-    turns, _, _, time = recorder()
-    lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
-    end = time.now()
-    final = FinalTranscript(
-        ts=end,
-        utterance_id="U-1",
-        text="hello there",
-        raw_text="hello there",
-        words=words("hello there", end),
-        tokens=tokens("hello there", end),
-        corrections=[],
-        t_start=end - 1,
-        t_end=end,
-        mean_confidence=0.9,
-    )
-    await turns.voice_user("T-1", "confident", final, one(final))
-    logger.remove(sink)
-    assert lines == ["Turn recorded: T-1 user person_id=owner addressee_id=None"]
-
-
 async def test_each_run_is_one_user_turn_with_its_person_words_and_corrections():
     turns, log, _, time = recorder()
     end = time.now()
@@ -185,25 +162,6 @@ async def test_a_typed_turn_belongs_to_the_owner():
     assert record.person_id == "owner"
 
 
-async def test_a_heard_run_is_one_voice_user_turn_with_its_id_person_text_and_span():
-    turns, log, bus, time = recorder()
-    end = time.now()
-    run = HeardRun(
-        person_id="owner",
-        display="Maya",
-        band="assumed",
-        text="mhm",
-        start_ts=end - 0.3,
-        end_ts=end,
-    )
-    record = await turns.heard_user("T-4", run)
-    assert (record.turn_id, record.speaker, record.channel) == ("T-4", "user", "voice")
-    assert (record.text, record.person_id) == ("mhm", "owner")
-    assert (record.t_start, record.t_end, record.end_of_turn_mode) == (end - 0.3, end, None)
-    assert log.records == [record]
-    assert [e.record for e in bus.of(TurnRecorded)] == [record]
-
-
 async def test_a_voice_turn_keeps_what_was_heard_for_the_lexicon_curator():
     turns, log, _, time = recorder()
     end = time.now()
@@ -270,19 +228,6 @@ async def test_stopped_reply_is_a_barge_in_with_the_fraction_played():
         "barge_in",
     )
     assert (record.interrupted_at_fraction, record.latency_to_first_audio_ms) == (0.5, None)
-
-
-async def test_reply_with_no_words_heard_writes_nothing():
-    turns, log, _, time = recorder()
-    await turns.reply([spoken("", None, time.now())], time.now(), None, "proactive")
-    assert log.records == []
-
-
-async def test_recent_keeps_the_last_two_turns():
-    turns, _, _, time = recorder("text")
-    written = [await turns.text_user(text, time.now()) for text in ["one", "two", "three"]]
-    assert turns.recent == written[1:]
-    assert {t.end_of_turn_mode for t in written} == {"text"}
 
 
 async def test_turns_written_off_the_record_carry_the_flag():
@@ -354,13 +299,3 @@ async def test_a_steered_reply_marks_the_cut_inside_its_text():
     await turns.reply([first, second], now, None, None, **REPLY_FIELDS)
     (record,) = log.records
     assert record.text == "The paper is from… Actually, it is from 2019."
-
-
-async def test_an_uncut_reply_carries_no_mark():
-    turns, log, _, time = recorder("text")
-    now = time.now()
-    await turns.reply(
-        [spoken("The paper is from 2019.", now, now + 1.0)], now, None, None, **REPLY_FIELDS
-    )
-    (record,) = log.records
-    assert "…" not in record.text

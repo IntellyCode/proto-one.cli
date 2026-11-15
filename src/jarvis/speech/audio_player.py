@@ -11,10 +11,15 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import ClauseStarted, Lane, PlaybackChanged
+from jarvis.speech.clause_state import ClauseState
 
 SAMPLE_RATE = 24_000
 LANE_ORDER: tuple[Lane, ...] = ("bridge", "answer")
 PROGRESS_KEPT = 1024
+RAMP = 48
+FADE_IN = np.linspace(0.0, 1.0, RAMP, endpoint=False, dtype=np.float32)
+FADE_OUT = np.linspace(1.0, 0.0, RAMP, dtype=np.float32)
+OPEN_PROGRESS = 0.95
 
 Notice = tuple[str, str | None, str, float, float | None]
 
@@ -25,9 +30,23 @@ class AudioPlayer:
     Each lane is a FIFO of clauses. The stream callback plays one clause to its end before it
     picks the next, taking the head of the bridge lane first and the head of the answer lane
     when the bridge lane is empty. A clause whose remaining audio is still being synthesised
-    plays silence until more samples or its final marker arrive. Progress of the last
-    `PROGRESS_KEPT` clauses is kept as the fraction of their received samples that reached the
-    callback; a finished clause reads 1.0.
+    plays silence until more samples or its final marker arrive. The progress of the most
+    recently seen clauses, at most `PROGRESS_KEPT`, is kept as the fraction played, and an ended
+    clause's entry reads 1.0 until the cap evicts it. A sealed clause reads its played samples
+    over its received samples. An unsealed clause reads its played samples over its received
+    samples, at most `OPEN_PROGRESS`. `progress()` and `states()` report the same value for a
+    clause at every instant. A finished clause reads 1.0.
+
+    A clause starts playing once it holds the larger of `lead` and `2 * RAMP` samples, or its
+    final marker. Its first `RAMP` samples fade in and its last `RAMP` samples fade out, across
+    as many chunks as those samples span. A playing clause keeps its last `RAMP` samples in
+    reserve; when nothing more is queued it plays the reserve as a fade-out and waits until it
+    holds the larger of `lead` and `2 * RAMP` samples, or its final marker. It then fades back
+    in over its next `RAMP` samples, across as many chunks as those samples span. A fade-out
+    that has begun plays to its end before the clause plays on, and a final marker's end ramp
+    covers the samples queued after it. `starved()` names the clauses that wait for more audio
+    after a fade-out, and `states()` reports each tracked clause's fraction played, whether its
+    final marker arrived and whether it has played every sample.
 
     The callback hands one batch of notices per block to the loop thread, which logs the start
     and end of each clause with its utterance id and publishes `PlaybackChanged`: `playing` when
@@ -44,7 +63,10 @@ class AudioPlayer:
         bus: EventBus,
         loop: asyncio.AbstractEventLoop,
         stream_factory: Callable[..., Any] = sounddevice.OutputStream,
+        *,
+        lead: int,
     ):
+        self._lead = lead
         self._bus = bus
         self._loop = loop
         self._lock = threading.Lock()
@@ -55,12 +77,15 @@ class AudioPlayer:
         self._utterances: dict[str, str] = {}
         self._started: set[str] = set()
         self._sealed: set[str] = set()
+        self._starved: set[str] = set()
         self._texts: dict[str, str] = {}
         self._open: set[str] = set()
         self._playing: str | None = None
         self._received: dict[str, int] = {}
         self._played: dict[str, int] = {}
         self._progress: dict[str, float] = {}
+        self._queued: dict[str, int] = {}
+        self._fading: dict[str, int] = {}
         self._stream = stream_factory(
             samplerate=SAMPLE_RATE,
             blocksize=blocksize,
@@ -110,27 +135,46 @@ class AudioPlayer:
                 self._received[clause_id] = 0
                 self._played[clause_id] = 0
                 self._progress[clause_id] = 0.0
+                self._queued[clause_id] = 0
                 if len(self._progress) > PROGRESS_KEPT:
                     del self._progress[next(iter(self._progress))]
             if len(samples):
+                done = self._received[clause_id]
+                if done < RAMP:
+                    k = min(RAMP - done, len(samples))
+                    samples = samples.copy()
+                    samples[:k] *= FADE_IN[done : done + k]
                 self._lanes[lane].append((clause_id, samples))
                 self._received[clause_id] += len(samples)
+                self._queued[clause_id] += len(samples)
             if final:
+                queue = self._lanes[lane]
+                span = min(RAMP, self._queued[clause_id] - self._fading.get(clause_id, 0))
+                floor = RAMP - span
+                remaining = RAMP
+                index = len(queue) - 1
+                while remaining > floor and index >= 0:
+                    owner, item = queue[index]
+                    if owner != clause_id or item is None:
+                        break
+                    k = min(remaining - floor, len(item))
+                    faded = item.copy()
+                    faded[len(item) - k :] *= FADE_OUT[remaining - k : remaining]
+                    queue[index] = (clause_id, faded)
+                    remaining -= k
+                    index -= 1
                 self._sealed.add(clause_id)
-                self._lanes[lane].append((clause_id, None))
+                queue.append((clause_id, None))
 
-    def stop(self) -> tuple[str, float] | None:
-        """Empties both lanes and returns the clause id and fraction played of the cut clause.
+    def stop(self) -> dict[str, ClauseState]:
+        """Empties both lanes and returns the state of each tracked clause at that instant.
 
         Returns:
-            The clause that was playing and its fraction played, or None when both lanes were
-            idle.
+            The value `states()` reports, keyed by clause id, read under the same lock that
+            empties the lanes.
         """
         with self._lock:
-            cut = None
-            if self._current is not None:
-                clause_id = self._current[1]
-                cut = (clause_id, self._progress[clause_id])
+            states = {clause_id: self._state(clause_id) for clause_id in self._progress}
             for queue in self._lanes.values():
                 queue.clear()
             self._current = None
@@ -140,11 +184,14 @@ class AudioPlayer:
             self._utterances.clear()
             self._started.clear()
             self._sealed.clear()
+            self._starved.clear()
+            self._queued.clear()
+            self._fading.clear()
             self._open.clear()
             if self._playing is not None:
                 self._announce([("idle", None, self._playing, time.time(), None)])
                 self._playing = None
-            return cut
+            return states
 
     def active(self) -> bool:
         """Returns whether a clause is playing or waiting in either lane."""
@@ -154,7 +201,20 @@ class AudioPlayer:
     def progress(self) -> dict[str, float]:
         """Returns the fraction played of each tracked clause, keyed by clause id."""
         with self._lock:
-            return dict(self._progress)
+            return {
+                clause_id: self._fraction(clause_id) if clause_id in self._played else value
+                for clause_id, value in self._progress.items()
+            }
+
+    def starved(self) -> set[str]:
+        """Returns the clauses that ran dry and wait for more audio."""
+        with self._lock:
+            return set(self._starved)
+
+    def states(self) -> dict[str, ClauseState]:
+        """Returns the state of each tracked clause, keyed by clause id."""
+        with self._lock:
+            return {clause_id: self._state(clause_id) for clause_id in self._progress}
 
     def close(self) -> None:
         """Closes the output stream."""
@@ -203,29 +263,64 @@ class AudioPlayer:
                     del self._utterances[clause_id]
                     self._started.discard(clause_id)
                     self._sealed.discard(clause_id)
+                    self._starved.discard(clause_id)
+                    self._queued.pop(clause_id, None)
                     self._current = None
                     notices.append(("end", clause_id, utterance_id, time.time(), None))
                     continue
+                waiting = clause_id not in self._started or clause_id in self._starved
+                if waiting and not self._ready(clause_id):
+                    break
                 self._current = (lane, clause_id)
-                n = min(frames - filled, len(samples))
-                outdata[filled : filled + n, 0] = samples[:n]
-                filled += n
+                unsealed = clause_id not in self._sealed
+                room = self._queued[clause_id] - RAMP if unsealed else len(samples)
+                ran_dry = False
+                if clause_id in self._fading or (unsealed and room <= 0):
+                    left = self._fading.get(clause_id, self._queued[clause_id])
+                    block = self._take(queue, clause_id, min(left, frames - filled))
+                    start = RAMP - left
+                    block *= FADE_OUT[start : start + len(block)]
+                    self._queued[clause_id] -= len(block)
+                    left -= len(block)
+                    ran_dry = left == 0
+                    if ran_dry:
+                        self._fading.pop(clause_id, None)
+                    else:
+                        self._fading[clause_id] = left
+                else:
+                    if clause_id in self._starved:
+                        limit = self._queued[clause_id] - (RAMP if unsealed else 0)
+                    else:
+                        limit = min(len(samples), room)
+                    block = self._take(queue, clause_id, min(frames - filled, limit))
+                    self._queued[clause_id] -= len(block)
+                    if clause_id in self._starved:
+                        k = min(RAMP, len(block))
+                        block[:k] *= FADE_IN[:k]
+                        self._starved.discard(clause_id)
+                outdata[filled : filled + len(block), 0] = block
+                filled += len(block)
                 if clause_id not in self._started:
                     self._started.add(clause_id)
                     seconds = self._received[clause_id] / SAMPLE_RATE
                     sealed = clause_id in self._sealed
                     notices.append(
-                        ("start", clause_id, utterance_id, time.time(), seconds if sealed else None)
+                        (
+                            "start",
+                            clause_id,
+                            utterance_id,
+                            time.time(),
+                            seconds if sealed else None,
+                        )
                     )
-                if self._playing is None and samples[:n].any():
+                if self._playing is None and block.any():
                     self._playing = utterance_id
                     notices.append(("playing", None, utterance_id, time.time(), None))
-                if n == len(samples):
-                    queue.popleft()
-                else:
-                    queue[0] = (clause_id, samples[n:])
-                self._played[clause_id] += n
-                self._progress[clause_id] = self._played[clause_id] / self._received[clause_id]
+                self._played[clause_id] += len(block)
+                self._progress[clause_id] = self._fraction(clause_id)
+                if ran_dry:
+                    self._starved.add(clause_id)
+                    break
             outdata[filled:] = 0
             drained = filled == 0 and self._current is None and not self._open
             if drained and self._playing is not None and not any(self._lanes.values()):
@@ -233,6 +328,45 @@ class AudioPlayer:
                 self._playing = None
         if notices:
             self._announce(notices)
+
+    def _fraction(self, clause_id: str) -> float:
+        played = self._played[clause_id]
+        if not played:
+            return 0.0
+        fraction = played / self._received[clause_id]
+        return fraction if clause_id in self._sealed else min(fraction, OPEN_PROGRESS)
+
+    def _state(self, clause_id: str) -> ClauseState:
+        if clause_id not in self._played:
+            return ClauseState(1.0, True, True)
+        sealed = clause_id in self._sealed
+        if sealed and self._played[clause_id] == self._received[clause_id]:
+            return ClauseState(1.0, True, True)
+        return ClauseState(self._fraction(clause_id), sealed, False)
+
+    def _ready(self, clause_id: str) -> bool:
+        return clause_id in self._sealed or self._queued[clause_id] >= max(self._lead, 2 * RAMP)
+
+    def _take(
+        self,
+        queue: deque[tuple[str, np.ndarray | None]],
+        clause_id: str,
+        limit: int,
+    ) -> np.ndarray:
+        parts: list[np.ndarray] = []
+        taken = 0
+        while taken < limit and queue and queue[0][0] == clause_id and queue[0][1] is not None:
+            samples = queue[0][1]
+            n = min(limit - taken, len(samples))
+            parts.append(samples[:n])
+            taken += n
+            if n == len(samples):
+                queue.popleft()
+            else:
+                queue[0] = (clause_id, samples[n:])
+        if not parts:
+            return np.zeros(0, np.float32)
+        return np.concatenate(parts)
 
     def _next_lane(self) -> Lane | None:
         return next((lane for lane in LANE_ORDER if self._lanes[lane]), None)

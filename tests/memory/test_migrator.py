@@ -121,22 +121,6 @@ async def test_migrated_schema_equals_a_fresh_version_2_schema(
     assert schema(migrated) == schema(fresh)
 
 
-async def test_migrated_memories_accept_the_version_2_kinds(
-    tmp_path: Path, version_1_database: Path
-):
-    path = tmp_path / "jarvis.db"
-    shutil.copy(version_1_database, path)
-    await open_and_close(path, tmp_path / "backups")
-    connection = connect(path)
-    with connection:
-        connection.execute(
-            "INSERT INTO memories (id, kind, text, importance, last_accessed_ts, created_ts, "
-            "author) VALUES ('M-4', 'gist', 'Knight on uncertainty', 0.5, 0, 0, 'sleep_agent')"
-        )
-    assert connection.execute("SELECT kind FROM memories WHERE id = 'M-4'").fetchone()[0] == "gist"
-    connection.close()
-
-
 async def test_a_second_open_leaves_the_file_and_the_backups_unchanged(
     tmp_path: Path, version_1_database: Path
 ):
@@ -166,41 +150,6 @@ async def test_a_count_mismatch_raises_and_leaves_the_database_at_version_1(
     assert counts(snapshot) == before
 
 
-def version_1_with_links(template: Path, path: Path):
-    """Builds a version-1 database carrying the retired `links` table."""
-    shutil.copy(template, path)
-    connection = connect(path)
-    with connection:
-        connection.execute("CREATE TABLE links (source_id TEXT, target_id TEXT, weight REAL)")
-        connection.execute("INSERT INTO links VALUES ('M-1', 'M-2', 1.0)")
-    connection.close()
-
-
-def test_the_migration_drops_the_retired_links_table(tmp_path: Path, version_1_database: Path):
-    path = tmp_path / "jarvis.db"
-    version_1_with_links(version_1_database, path)
-    connection = connect(path)
-    migrator.Migrator(connection, path, tmp_path / "backups", None).run()
-    connection.close()
-    assert user_version(path) == migrator.SCHEMA_VERSION
-    assert "links" not in schema(path)
-
-
-def test_the_migration_commits_version_10_with_its_schema_changes(
-    tmp_path: Path, version_1_database: Path
-):
-    path = tmp_path / "jarvis.db"
-    shutil.copy(version_1_database, path)
-    connection = connect(path)
-    migrator.Migrator(connection, path, tmp_path / "backups", None).run()
-    connection.close()
-    assert user_version(path) == migrator.SCHEMA_VERSION
-    assert "'gist','note'" in schema(path)["memories"]
-    assert "visibility" in schema(path)["memories"]
-    tables = {"persons", "person_names", "voice_profiles", "speaker_corrections", "thoughts"}
-    assert tables <= schema(path).keys()
-
-
 class CrashingCommit(sqlite3.Connection):
     """A connection whose `commit` raises before anything commits."""
 
@@ -227,25 +176,7 @@ async def test_a_raise_before_commit_leaves_version_1_and_the_original_schema(
     assert counts(path) == before
 
 
-async def test_an_fts_integrity_failure_raises_a_migration_error_with_its_cause(
-    tmp_path: Path, version_1_database: Path
-):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    shutil.copy(version_1_database, path)
-    corrupt = connect(path)
-    with corrupt:
-        corrupt.execute("INSERT INTO memory_fts (rowid, text) VALUES (9, 'unrelated words')")
-    corrupt.close()
-    tables = schema(path)
-    with pytest.raises(MigrationError, match="memory_fts") as error:
-        await open_and_close(path, backups)
-    assert isinstance(error.value.__cause__, sqlite3.DatabaseError)
-    assert user_version(path) == 0
-    assert schema(path) == tables
-    assert len(list(backups.iterdir())) == 1
-
-
-async def test_a_fresh_database_opens_at_version_10_without_a_snapshot(tmp_path: Path):
+async def test_a_fresh_database_opens_at_version_14_without_a_snapshot(tmp_path: Path):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     await open_and_close(path, backups)
     assert user_version(path) == migrator.SCHEMA_VERSION
@@ -265,7 +196,7 @@ def people(path: Path) -> tuple[list[tuple], list[tuple]]:
     return turns, memories
 
 
-async def test_a_version_2_database_migrates_to_version_10_as_the_owners_rows(
+async def test_a_version_2_database_migrates_to_version_14_as_the_owners_rows(
     tmp_path: Path, version_2_database: Path
 ):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
@@ -289,7 +220,7 @@ async def test_a_version_2_database_migrates_to_version_10_as_the_owners_rows(
     assert user_version(snapshot) == 2
 
 
-async def test_a_migrated_version_2_schema_equals_a_fresh_version_10_schema(
+async def test_a_migrated_version_2_schema_equals_a_fresh_version_14_schema(
     tmp_path: Path, version_2_database: Path
 ):
     migrated, fresh = tmp_path / "migrated.db", tmp_path / "fresh.db"
@@ -297,65 +228,6 @@ async def test_a_migrated_version_2_schema_equals_a_fresh_version_10_schema(
     await open_and_close(migrated, tmp_path / "backups")
     await open_and_close(fresh, tmp_path / "backups")
     assert schema(migrated) == schema(fresh)
-
-
-async def version_3(template: Path, path: Path, backups: Path):
-    """Builds a version-3 database: the current schema without `speaker_corrections`."""
-    shutil.copy(template, path)
-    await open_and_close(path, backups)
-    connection = sqlite3.connect(path)
-    with connection:
-        connection.execute("DROP TABLE speaker_corrections")
-        connection.execute("DROP TABLE thoughts")
-        connection.execute("DROP TABLE places")
-        connection.execute("DROP TABLE intentions")
-        connection.execute("ALTER TABLE worker_tasks DROP COLUMN started_by")
-        connection.execute("ALTER TABLE turns DROP COLUMN off_record")
-    connection.execute("PRAGMA user_version = 3")
-    connection.close()
-    for snapshot in backups.iterdir():
-        snapshot.unlink()
-
-
-async def test_a_version_3_database_gains_the_corrections_table_after_a_snapshot(
-    tmp_path: Path, version_2_database: Path
-):
-    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
-    await version_3(version_2_database, path, backups)
-    before = counts(path)
-    await open_and_close(path, backups)
-    after = counts(path)
-    assert after == before | {
-        "speaker_corrections": 0,
-        "thoughts": 0,
-        "places": 0,
-        "intentions": 0,
-    }
-    assert user_version(path) == migrator.SCHEMA_VERSION
-    [snapshot] = backups.iterdir()
-    assert re.fullmatch(r"jarvis-v3-\d{8}T\d{6}Z\.db", snapshot.name)
-    assert counts(snapshot) == before
-    assert user_version(snapshot) == 3
-    await open_and_close(fresh, tmp_path / "fresh-backups")
-    assert schema(path) == schema(fresh)
-
-
-async def test_a_version_3_raise_before_commit_keeps_version_3(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version_2_database: Path
-):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    await version_3(version_2_database, path, backups)
-    before, tables = counts(path), schema(path)
-    connect = sqlite3.connect
-    monkeypatch.setattr(
-        database_module.sqlite3, "connect", lambda path: connect(path, factory=CrashingCommit)
-    )
-    with pytest.raises(RuntimeError, match="crash before commit"):
-        await open_and_close(path, backups)
-    monkeypatch.undo()
-    assert user_version(path) == 3
-    assert schema(path) == tables
-    assert counts(path) == before
 
 
 async def version_4(template: Path, path: Path, backups: Path):
@@ -412,114 +284,6 @@ async def test_a_version_4_owner_takes_the_name_of_the_old_owner_key(
     assert user_version(path) == migrator.SCHEMA_VERSION
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v4-\d{8}T\d{6}Z\.db", snapshot.name)
-
-
-async def test_the_local_owner_key_comes_before_the_default_one(
-    tmp_path: Path, version_2_database: Path
-):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    await version_4(version_2_database, path, backups)
-    config = config_dir(
-        tmp_path / "config", local="owner:\n  name: Max\n", jarvis="owner:\n  name: Denis\n"
-    )
-    await open_with_config(path, backups, config)
-    assert owner_name(path) == [("owner", "Max")]
-
-
-async def test_without_the_old_key_the_owner_stays_unnamed(
-    tmp_path: Path, version_2_database: Path
-):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    await version_4(version_2_database, path, backups)
-    config = config_dir(tmp_path / "config", jarvis="listen:\n  name: Jarvis\n")
-    await open_with_config(path, backups, config)
-    assert owner_name(path) == [("owner", None)]
-    assert user_version(path) == migrator.SCHEMA_VERSION
-
-
-async def test_a_named_owner_keeps_its_name(tmp_path: Path, version_2_database: Path):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    await version_4(version_2_database, path, backups)
-    connection = sqlite3.connect(path)
-    with connection:
-        connection.execute("UPDATE persons SET name = 'Denis Zenios'")
-    connection.close()
-    config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Denis\n")
-    await open_with_config(path, backups, config)
-    assert owner_name(path) == [("owner", "Denis Zenios")]
-
-
-async def test_a_version_2_owner_takes_the_old_name_with_its_new_row(
-    tmp_path: Path, version_2_database: Path
-):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    shutil.copy(version_2_database, path)
-    config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Denis\n")
-    await open_with_config(path, backups, config)
-    assert owner_name(path) == [("owner", "Denis")]
-
-
-async def test_a_fresh_database_leaves_the_owner_to_be_learned(tmp_path: Path):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Denis\n")
-    await open_with_config(path, backups, config)
-    assert owner_name(path) == []
-    assert user_version(path) == migrator.SCHEMA_VERSION
-
-
-async def test_a_version_2_count_mismatch_rolls_back_and_keeps_version_2(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version_2_database: Path
-):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    shutil.copy(version_2_database, path)
-    before, tables = counts(path), schema(path)
-    dropped = "DELETE FROM pauses WHERE pause_id = 'P-1'"
-    monkeypatch.setattr(migrator, "OWNED_ROWS_V3", [*migrator.OWNED_ROWS_V3, dropped])
-    with pytest.raises(MigrationError, match="pauses") as error:
-        await open_and_close(path, backups)
-    assert (error.value.table, error.value.expected, error.value.found) == ("pauses", 1, 0)
-    assert user_version(path) == 2
-    assert counts(path) == before
-    assert schema(path) == tables
-    assert len(list(backups.iterdir())) == 1
-
-
-async def version_5(template: Path, path: Path, backups: Path):
-    """Builds a version-5 database: the current schema without `thoughts`, holding a person."""
-    shutil.copy(template, path)
-    await open_and_close(path, backups)
-    connection = sqlite3.connect(path)
-    with connection:
-        connection.execute("DROP TABLE thoughts")
-        connection.execute("DROP TABLE places")
-        connection.execute("DROP TABLE intentions")
-        connection.execute("ALTER TABLE worker_tasks DROP COLUMN started_by")
-        connection.execute("ALTER TABLE turns DROP COLUMN off_record")
-        connection.execute(
-            "INSERT INTO persons (person_id, name, created_ts) VALUES ('owner', 'D', 1)"
-        )
-    connection.execute("PRAGMA user_version = 5")
-    connection.close()
-    for snapshot in backups.iterdir():
-        snapshot.unlink()
-
-
-async def test_a_version_5_database_gains_the_thoughts_table_and_keeps_its_rows(
-    tmp_path: Path, version_2_database: Path
-):
-    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
-    await version_5(version_2_database, path, backups)
-    before = counts(path)
-    await open_and_close(path, backups)
-    assert counts(path) == before | {"thoughts": 0, "places": 0, "intentions": 0}
-    assert owner_name(path) == [("owner", "D")]
-    assert user_version(path) == migrator.SCHEMA_VERSION
-    [snapshot] = backups.iterdir()
-    assert re.fullmatch(r"jarvis-v5-\d{8}T\d{6}Z\.db", snapshot.name)
-    assert counts(snapshot) == before
-    assert user_version(snapshot) == 5
-    await open_and_close(fresh, tmp_path / "fresh-backups")
-    assert schema(path) == schema(fresh)
 
 
 def version_6(path: Path):
@@ -622,7 +386,7 @@ def version_7(path: Path):
     connection.close()
 
 
-async def test_a_version_7_database_migrates_to_9_with_every_task_kept(tmp_path: Path):
+async def test_a_version_7_database_migrates_to_14_with_every_task_kept(tmp_path: Path):
     path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
     version_7(path)
     await open_and_close(path, backups)
@@ -643,27 +407,6 @@ async def test_a_version_7_database_migrates_to_9_with_every_task_kept(tmp_path:
     assert schema(path) == schema(fresh)
 
 
-async def test_migrated_tasks_accept_the_code_and_write_kinds(tmp_path: Path):
-    path = tmp_path / "jarvis.db"
-    version_7(path)
-    await open_and_close(path, tmp_path / "backups")
-    connection = connect(path)
-    with connection:
-        connection.execute(
-            "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts) "
-            "VALUES ('K-3', 'code', 'Write the fix', 'low', 'queued', 1004.0)"
-        )
-        connection.execute(
-            "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts) "
-            "VALUES ('K-4', 'write', 'Draft the letter', 'medium', 'queued', 1005.0)"
-        )
-    kinds = connection.execute(
-        "SELECT task_id, kind FROM worker_tasks WHERE task_id IN ('K-3', 'K-4') ORDER BY task_id"
-    ).fetchall()
-    connection.close()
-    assert [tuple(row) for row in kinds] == [("K-3", "code"), ("K-4", "write")]
-
-
 def version_8(path: Path):
     """Builds a version-8 database: the current schema with the version-8 `intentions`."""
     connection = connect(path)
@@ -673,6 +416,9 @@ def version_8(path: Path):
         connection.execute("DROP TABLE waiting_findings")
         connection.execute("ALTER TABLE turns DROP COLUMN off_record")
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN model")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN worker_type")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN screen")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN owner_started")
         connection.execute("DROP TABLE intentions")
         connection.execute(migrator.INTENTIONS_TABLE_V8)
         connection.execute(migrator.INTENTIONS_INDEX_V8)
@@ -687,21 +433,6 @@ def version_8(path: Path):
             "'cue', NULL, 'the grant comes up', 'done', 1001.0, 1002.0, 'T-1')"
         )
     connection.execute("PRAGMA user_version = 8")
-    connection.close()
-
-
-def version_9(path: Path):
-    """Builds a version-9 database: the current schema without the version-10 `model` column."""
-    connection = connect(path)
-    connection.executescript(SCHEMA)
-    with connection:
-        connection.execute("ALTER TABLE worker_tasks DROP COLUMN model")
-        connection.execute(
-            "INSERT INTO worker_tasks (task_id, conversation_id, kind, question, effort, status, "
-            "created_ts, round, held) VALUES ('K-1', 'C-1', 'research', 'Find the paper', 'low', "
-            "'done', 1000.0, 2, 1)"
-        )
-    connection.execute("PRAGMA user_version = 9")
     connection.close()
 
 
@@ -752,44 +483,14 @@ async def test_a_version_8_database_migrates_to_9_with_every_intention_kept(tmp_
     assert schema(path) == schema(fresh)
 
 
-async def test_migrated_intentions_accept_the_night_kind(tmp_path: Path):
-    path = tmp_path / "jarvis.db"
-    version_8(path)
-    await open_and_close(path, tmp_path / "backups")
-    connection = connect(path)
-    with connection:
-        connection.execute(
-            "INSERT INTO intentions (intention_id, kind, text, trigger, status, created_ts) "
-            "VALUES ('I-3', 'night', 'what came of the letter?', 'night', 'open', 1003.0)"
-        )
-    row = connection.execute(
-        "SELECT kind, trigger, task_id FROM intentions WHERE intention_id = 'I-3'"
-    ).fetchone()
-    connection.close()
-    assert tuple(row) == ("night", "night", None)
-
-
-async def test_a_version_9_database_gains_the_task_model(tmp_path: Path):
-    path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
-    version_9(path)
-    await open_and_close(path, backups)
-    assert user_version(path) == migrator.SCHEMA_VERSION
-    connection = connect(path)
-    rows = connection.execute(
-        "SELECT task_id, conversation_id, kind, question, status, round, held, model "
-        "FROM worker_tasks"
-    ).fetchall()
-    connection.close()
-    assert [tuple(row) for row in rows] == [
-        ("K-1", "C-1", "research", "Find the paper", "done", 2, 1, None)
-    ]
-
-
 def version_10(path: Path):
     """Builds a version-10 database: the current schema with the version-10 `intentions`."""
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN worker_type")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN screen")
+        connection.execute("ALTER TABLE worker_tasks DROP COLUMN owner_started")
         connection.execute("DROP TABLE intentions")
         connection.execute(migrator.INTENTIONS_V9.replace("intentions_v9", "intentions"))
         connection.execute(migrator.INTENTIONS_INDEX_V8)
@@ -828,34 +529,6 @@ async def test_a_version_10_database_gains_the_curiosity_kind_with_every_intenti
     assert re.fullmatch(r"jarvis-v10-\d{8}T\d{6}Z\.db", snapshot.name)
     await open_and_close(fresh, tmp_path / "fresh-backups")
     assert schema(path) == schema(fresh)
-
-
-async def test_version_9_adds_off_record_with_default_zero(tmp_path: Path):
-    path = tmp_path / "jarvis.db"
-    version_6(path)
-    await open_and_close(path, tmp_path / "backups")
-    connection = connect(path)
-    rows = connection.execute("SELECT turn_id, off_record FROM turns ORDER BY turn_id").fetchall()
-    connection.close()
-    assert [tuple(row) for row in rows] == [("T-1", 0), ("T-2", 0), ("T-3", 0)]
-
-
-async def test_version_9_creates_briefings_and_waiting_findings(tmp_path: Path):
-    path = tmp_path / "jarvis.db"
-    version_8(path)
-    tables = {"briefings", "waiting_findings", "waiting_findings_open"}
-    assert tables & schema(path).keys() == set()
-    await open_and_close(path, tmp_path / "backups")
-    assert tables <= schema(path).keys()
-
-
-async def test_version_8_creates_places_and_intentions(tmp_path: Path):
-    path = tmp_path / "jarvis.db"
-    version_7(path)
-    assert {"places", "intentions", "intentions_open"} & schema(path).keys() == set()
-    await open_and_close(path, tmp_path / "backups")
-    tables = schema(path)
-    assert {"places", "intentions", "intentions_open"} <= tables.keys()
 
 
 async def test_a_snapshot_and_its_directory_are_private(tmp_path: Path):

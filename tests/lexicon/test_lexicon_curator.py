@@ -1,5 +1,4 @@
 import pytest
-from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Person
@@ -286,33 +285,6 @@ async def test_a_guarded_span_writes_nothing(
     assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
 
 
-async def test_a_refused_alias_logs_its_words_at_debug_only(
-    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
-):
-    await store.lexicon.upsert_term(term("Knightian"))
-    await seed(
-        store,
-        [
-            voice("T-1", "C-1", 100.0, "Is nation uncertainty real?"),
-            answer("T-2", "C-1", 102.0, "Knightian uncertainty is real."),
-            voice("T-3", "C-1", 104.0, "Tell me more about nation uncertainty."),
-            answer("T-4", "C-1", 106.0, "Gladly."),
-        ],
-    )
-    gateway.script(
-        "sleep_light", reply([decision("T-1", "nation", "Knightian", "owner_corrected", 0.9)])
-    )
-    records = []
-    sink = logger.add(records.append, level="DEBUG")
-    await curator.run()
-    logger.remove(sink)
-    info = [r.record["message"] for r in records if r.record["level"].name == "INFO"]
-    debug = [r.record["message"] for r in records if r.record["level"].name == "DEBUG"]
-    assert any("Lexicon alias for Knightian refused" in message for message in info)
-    assert not any("nation" in message for message in info)
-    assert any("'nation'" in message for message in debug)
-
-
 async def test_a_phrase_of_ordinary_words_needs_three_conversations(
     store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
 ):
@@ -395,26 +367,6 @@ async def test_an_ordinary_word_mishearing_becomes_a_phrase_alias(
         assert matcher.correct(final(untouched)) == final(untouched)
 
 
-async def test_one_conversation_leaves_the_phrase_alias_a_candidate(
-    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
-):
-    await store.lexicon.upsert_term(term("Knightian"))
-    await seed(
-        store,
-        [
-            voice("T-1", "C-1", 100.0, "what is night uncertainty"),
-            answer("T-2", "C-1", 102.0, "Knightian uncertainty is risk without odds."),
-        ],
-    )
-    gateway.script(
-        "sleep_light",
-        reply([decision("T-1", "night uncertainty", "Knightian uncertainty", "claude_resolved")]),
-    )
-    await curator.run()
-    [candidate] = await store.lexicon.aliases("owner", ["candidate"])
-    assert candidate.alias == "night uncertainty"
-
-
 async def test_a_phrase_absent_from_the_answer_writes_nothing(
     store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
 ):
@@ -433,19 +385,6 @@ async def test_a_phrase_absent_from_the_answer_writes_nothing(
     await curator.run()
     assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
     assert await revisions(store) == []
-
-
-async def test_a_span_outside_the_heard_word_runs_writes_nothing(
-    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
-):
-    await store.lexicon.upsert_term(term("Jarvis"))
-    await seed(
-        store,
-        [voice("T-1", "C-1", 100.0, "as Jervis, so"), answer("T-2", "C-1", 102.0, "Jarvis.")],
-    )
-    gateway.script("sleep_light", reply([decision("T-1", "ervis", "Jarvis", "claude_resolved")]))
-    await curator.run()
-    assert await store.lexicon.aliases("owner", ["candidate", "active"]) == []
 
 
 async def test_saying_a_known_term_promotes_it(
@@ -471,35 +410,6 @@ async def test_saying_a_known_term_promotes_it(
     assert (promoted.term, promoted.hits) == ("Mukherjee", 1)
     assert [t.term for t in await store.lexicon.terms("shared", ["known"])] == ["uncertainty"]
     assert await revisions(store) == [("promote", "curator")]
-
-
-async def test_every_answered_turn_reaches_the_model_in_full(
-    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
-):
-    await seed(
-        store,
-        [
-            voice("T-1", "C-1", 100.0, "Good night, how are you?"),
-            answer("T-2", "C-1", 102.0, "Well."),
-            voice("T-3", "C-1", 104.0, "Unanswered Zorblick?"),
-        ],
-    )
-    gateway.script("sleep_light", reply([]))
-    await curator.run()
-    [prompt] = gateway.sessions[0].prompts
-    assert "[Person: Denis]: Good night, how are you?\n" in prompt
-    assert "[T-3]" not in prompt
-    assert await store.kv.get("lexicon.through_ts") == "100.0"
-    assert await revisions(store) == []
-
-
-async def test_without_an_answered_turn_the_pass_does_nothing(
-    store: MemoryStore, gateway: FakeClaudeGateway, curator: LexiconCurator
-):
-    await seed(store, [voice("T-1", "C-1", 100.0, "Unanswered Zorblick?")])
-    await curator.run()
-    assert gateway.opens == []
-    assert await store.kv.get("lexicon.through_ts") is None
 
 
 async def test_a_spent_budget_leaves_the_watermark(

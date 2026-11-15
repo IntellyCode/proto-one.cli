@@ -44,6 +44,7 @@ from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.contracts.records.spoken_clause import SpokenClause
 from jarvis.contracts.records.spoken_result import SpokenResult
 from jarvis.contracts.records.system_status import SystemStatus
+from jarvis.contracts.records.task_message import TaskMessage
 from jarvis.contracts.records.task_request import TaskRequest
 from jarvis.contracts.records.thought import Thought
 from jarvis.contracts.records.token import Token
@@ -108,6 +109,7 @@ __all__ = [
     "SpokenClause",
     "SpokenResult",
     "SystemStatus",
+    "TaskMessage",
     "TaskRequest",
     "Thought",
     "Token",

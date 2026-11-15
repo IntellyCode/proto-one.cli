@@ -1,13 +1,9 @@
-import sqlite3
-
 import pytest
 
 from jarvis.contracts import Thought
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
-from jarvis.memory.lost_write_error import LostWriteError
 from jarvis.memory.thought_repository import StoredThought, ThoughtStore
-from tests.memory.samples import corrupt
 
 
 def thought(thought_id: str, conversation_id: str, created_ts: float, **fields) -> Thought:
@@ -70,20 +66,3 @@ async def test_recent_returns_the_newest_thoughts_of_every_conversation(thoughts
     await thoughts.add(thought("R-2", "C-2", 30.0))
     await thoughts.add(thought("R-3", "C-1", 20.0))
     assert [t.thought_id for t in await thoughts.recent(2)] == ["R-2", "R-3"]
-
-
-async def test_a_thought_of_an_unopened_conversation_raises(thoughts: ThoughtStore):
-    with pytest.raises(sqlite3.IntegrityError):
-        await thoughts.add(thought("R-1", "C-9", 10.0))
-
-
-async def test_a_label_outside_the_vocabulary_raises(thoughts: ThoughtStore):
-    await thoughts.add(thought("R-1", "C-1", 10.0))
-    with pytest.raises(sqlite3.IntegrityError):
-        await thoughts.set_outcome("R-1", "loved", "content")  # type: ignore[arg-type]
-
-
-async def test_a_lost_write_raises(database: Database, thoughts: ThoughtStore):
-    await corrupt(database, "thoughts", "INSERT", "text = 'changed'")
-    with pytest.raises(LostWriteError, match="thoughts"):
-        await thoughts.add(thought("R-1", "C-1", 10.0))

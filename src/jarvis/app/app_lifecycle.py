@@ -111,11 +111,13 @@ class AppLifecycle:
                 parts.bus, parts.memory.turns, parts.memory.personality
             ).run(),
             "workers_idle": parts.pool.run_idle_close(),
+            "approvals": parts.gate.run(),
             "places": parts.places.follow(),
             "wikis": parts.wikis.run(),
             "intentions": parts.intentions.run(),
             "off_record": parts.off_record.follow(),
             "night": parts.night.run(),
+            "worker_types": parts.worker_types.run(),
             "workers_watch": WorkerSupervisor(
                 parts.worker, parts.bus, config.workers.quiet_s
             ).run(),
@@ -262,13 +264,18 @@ class AppLifecycle:
     async def _close_workers(self):
         pool = self._parts.pool
         if self._reloading:
+            running = {record.task_id for record in pool.running()}
             self._pending_tasks.extend(
                 TaskRequest.model_validate(
                     record.model_dump(include=set(TaskRequest.model_fields))
                 )
                 for record in pool.running()
             )
-            self._task_cores.update(self._parts.cores.snapshot())
+            self._task_cores = {
+                task_id: number
+                for task_id, number in self._parts.cores.snapshot().items()
+                if task_id in running
+            }
         else:
             deadline = time.monotonic() + WORKER_GRACE_S
             while pool.running() and time.monotonic() < deadline:
@@ -280,6 +287,7 @@ class AppLifecycle:
         parts.shutdown.register("maintenance", self._end_conversation)
         parts.shutdown.register("mind", parts.brain.close)
         parts.shutdown.register("workers", self._close_workers)
+        parts.shutdown.register("workers", parts.gate.close)
         return await parts.brain.start()
 
     def _start_heartbeat(self):

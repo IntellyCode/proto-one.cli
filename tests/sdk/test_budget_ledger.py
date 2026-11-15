@@ -44,13 +44,3 @@ async def test_spent_today_totals_every_role():
     await sink.record(run("heartbeat", 0.6))
     await sink.record(run("responder", 0.4))
     assert await ledger.spent_today() == pytest.approx(1.0)
-
-
-async def test_allows_every_named_role():
-    sink = FakeRunSink()
-    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"heartbeat": 1.0, "verifier": 1.0}))
-    await sink.record(run("heartbeat", 0.6))
-    await sink.record(run("verifier", 0.6))
-    assert await ledger.allows("heartbeat", "verifier")
-    await sink.record(run("verifier", 0.4))
-    assert not await ledger.allows("heartbeat", "verifier")

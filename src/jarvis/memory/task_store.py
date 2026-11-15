@@ -38,6 +38,9 @@ TASK_COLUMNS = (
     "evidence_misses",
     "places",
     "held",
+    "owner_started",
+    "screen",
+    "worker_type",
 )
 
 _UPDATED_COLUMNS = ", ".join(
@@ -74,6 +77,8 @@ class TaskStore:
                     "evidence_misses": json.dumps(record.evidence_misses),
                     "places": json.dumps([place.model_dump() for place in record.places]),
                     "held": int(record.held),
+                    "owner_started": int(record.owner_started),
+                    "screen": int(record.screen),
                 },
             )
         )
@@ -106,6 +111,16 @@ class TaskStore:
     async def finished_since(self, ts: float) -> list[WorkerTaskRecord]:
         """Returns the tasks finished after `ts`, in finishing order."""
         return await self._select("finished_ts > ? ORDER BY finished_ts", (ts,))
+
+    async def type_uses(self) -> dict[str, float]:
+        """Returns the latest task start of each worker type, by slug."""
+        rows = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT worker_type, MAX(created_ts) AS used FROM worker_tasks "
+                "WHERE worker_type IS NOT NULL GROUP BY worker_type"
+            ).fetchall()
+        )
+        return {row["worker_type"]: row["used"] for row in rows}
 
     async def ungisted_done(self) -> list[WorkerTaskRecord]:
         """Returns the done tasks whose `gisted_ts` is unset, in finishing order."""
@@ -152,5 +167,7 @@ def _task(row: sqlite3.Row) -> WorkerTaskRecord:
             "evidence_misses": json.loads(row["evidence_misses"]),
             "places": json.loads(row["places"]),
             "held": bool(row["held"]),
+            "owner_started": bool(row["owner_started"]),
+            "screen": bool(row["screen"]),
         }
     )

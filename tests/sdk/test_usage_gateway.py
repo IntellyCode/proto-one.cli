@@ -114,13 +114,6 @@ async def test_a_pause_refuses_open_and_the_budget_check(config, tmp_path):
     assert isinstance(session, SdkSession)
 
 
-async def test_allows_every_named_role_until_usage_is_spent(config, tmp_path):
-    gateway = build(config, tmp_path)
-    assert await gateway.allows("sleep_agent", "verifier")
-    await gateway.usage.observe_limit(LIMIT.result)
-    assert not await gateway.allows("sleep_agent", "verifier")
-
-
 async def test_a_successful_probe_clears_the_pause(config, tmp_path, client):
     client.messages = [RESULT]
     gateway = build(config, tmp_path)

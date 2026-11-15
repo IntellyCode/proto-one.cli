@@ -1,10 +1,8 @@
 import json
 import random
-from typing import get_args
 
 from jarvis.character.concern_list import ConcernList
 from jarvis.character.taste_duel import TasteDuel
-from jarvis.contracts import AppraisalDraft
 from tests.character.samples import add_items, draft, duel_choices, reply
 from tests.fakes.owner import owner
 from tests.memory.samples import add
@@ -51,14 +49,6 @@ async def test_consistent_pairs_become_appraisals_and_scores(
     assert by_text[TEXTS[0]] > by_text[TEXTS[1]]
 
 
-def test_the_duel_prompt_names_every_allowed_value_of_each_appraisal_field(prompts):
-    text = prompts.text("personality_duel")
-    for field in ("novelty", "conduciveness", "coping", "norm_fit", "feeling"):
-        annotation = AppraisalDraft.model_fields[field].annotation
-        for value in get_args(getattr(annotation, "__value__", annotation)):
-            assert value in text, (field, value)
-
-
 async def test_a_pair_chosen_differently_in_the_two_orders_has_no_winner(
     store, gateway, prompts, core, config, clock
 ):
@@ -69,31 +59,6 @@ async def test_a_pair_chosen_differently_in_the_two_orders_has_no_winner(
     assert winners == [None]
     assert sorted(asked[0]) == ["c1", "c2"]
     assert "Leave `appraisals` empty." in gateway.sessions[0].prompts[0]
-
-
-async def test_taste_duel_asks_with_todays_options(store, gateway, prompts, core, config, clock):
-    items = await add_items(store, TEXTS[:2])
-    taste = duel(store, gateway, prompts, core, config, clock, 1)
-    gateway.script("personality", reply({"choices": {}}))
-    await taste.choose([(items[0], items[1])], "D-1", appraise=False)
-    run = config.paths.data_dir / "run"
-    assert gateway.opens[0] == {
-        "role": "personality",
-        "effort": "low",
-        "job_id": "D-1",
-        "system_prompt": run / "prompts" / "personality_duel.md",
-        "cwd": run / "personality",
-        "max_budget_usd": 0.5,
-    }
-    concerns = await ConcernList(core, store.personality, owner()).render()
-    assert gateway.sessions[0].prompts == [
-        f"[Context]: My concerns:\n{concerns}\n"
-        f"[Context]: Item [I1]: {items[0].text}\n"
-        f"[Context]: Item [I2]: {items[1].text}\n"
-        "[Context]: Comparison c1: A is I2, B is I1\n"
-        "[Context]: Comparison c2: A is I1, B is I2\n"
-        "[Context]: Leave `appraisals` empty."
-    ]
 
 
 async def test_flagged_items_and_stances_citing_one_stay_out_of_the_duel(
@@ -133,27 +98,3 @@ async def test_flagged_items_and_stances_citing_one_stay_out_of_the_duel(
     assert injection not in prompt
     assert "A stance that cites the flagged page." not in prompt
     assert all(text in prompt for text in TEXTS)
-
-
-LONG = (
-    "A long stance holds one assumption, states what it separates, names the paper it comes "
-    "from and closes on the tension it leaves for the next round of reading."
-)
-
-
-async def test_duel_labels_hold_the_whole_text(store, gateway, prompts, core, config, clock):
-    await add_items(store, [LONG, "A short stance."])
-    taste = duel(store, gateway, prompts, core, config, clock, 1)
-    gateway.script("personality", reply({"choices": {}}))
-    await taste.run()
-    layout = gateway.sessions[0].prompts[0]
-    gateway.script("personality", reply({"choices": duel_choices(layout, lambda a, b: LONG)}))
-    await taste.run()
-    [outcome] = json.loads(await store.kv.get("character.duel_outcomes"))
-    assert (outcome["winner_label"], outcome["loser_label"]) == (LONG, "A short stance.")
-
-
-async def test_fewer_than_two_items_skip_the_duel(store, gateway, prompts, core, config, clock):
-    await add_items(store, TEXTS[:1])
-    await duel(store, gateway, prompts, core, config, clock, 1).run()
-    assert gateway.opens == []

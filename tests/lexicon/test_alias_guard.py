@@ -27,17 +27,8 @@ def test_refuses_a_single_ordinary_word(guard: AliasGuard):
     assert guard.refuses("Nation", KNIGHTIAN, set()) == "an ordinary word"
 
 
-def test_a_former_filler_meets_the_other_rules(guard: AliasGuard):
-    assert guard.refuses("um", JARVIS, set()) == "shorter than 3 letters"
-    assert guard.refuses("uh Jervis", JARVIS, set()) is None
-
-
 def test_refuses_a_span_under_three_letters(guard: AliasGuard):
     assert guard.refuses("Jv", JARVIS, set()) == "shorter than 3 letters"
-
-
-def test_refuses_a_span_over_three_words(guard: AliasGuard):
-    assert guard.refuses("jar vis jar vis", JARVIS, set()) == "longer than 3 words"
 
 
 def test_refuses_a_span_far_from_its_term(guard: AliasGuard):

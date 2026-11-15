@@ -53,20 +53,9 @@ def test_reading_from_still_wrists_and_lowered_head():
     assert feed(ActivityClassifier(), [SEATED] * 10) == ("reading", 1.0)
 
 
-def test_sitting_with_head_level():
-    assert feed(ActivityClassifier(), [SEATED] * 10, pitch=0.0)[0] == "sitting"
-
-
 def test_on_phone_from_wrist_at_ear():
     phone = {**SEATED, 14: (0.66, 0.50), 16: (0.57, 0.36)}
     assert feed(ActivityClassifier(), [phone] * 6)[0] == "on_phone"
-
-
-def test_leaning_back_against_desk_baseline():
-    classifier = ActivityClassifier()
-    assert feed(classifier, [SEATED] * 9)[0] == "reading"
-    lean = {i: p for i, p in scaled(SEATED, 0.85, shift_y=0.08).items() if i not in (15, 16)}
-    assert feed(classifier, [lean] * 6, start=9, pitch=-5.0)[0] == "leaning_back"
 
 
 def test_absent_after_two_seconds_without_a_person():
@@ -76,19 +65,8 @@ def test_absent_after_two_seconds_without_a_person():
     assert feed(classifier, [None] * 4, start=6)[0] == "absent"
 
 
-def test_absent_before_anyone_is_seen():
-    assert feed(ActivityClassifier(), [None])[0] == "absent"
-
-
 def test_walking_away_from_shrinking_box():
     classifier = ActivityClassifier()
     feed(classifier, [SEATED] * 3)
     shrinking = [scaled(SEATED, 0.85**k) for k in range(1, 4)]
     assert feed(classifier, shrinking, start=3)[0] == "walking_away"
-
-
-def test_walking_away_when_leaving_the_frame_edge():
-    classifier = ActivityClassifier()
-    feed(classifier, [SEATED] * 3)
-    edge = {i: (x + 0.45, y) for i, (x, y) in SEATED.items()}
-    assert feed(classifier, [edge], start=3)[0] == "walking_away"

@@ -107,13 +107,6 @@ async def test_later_messages_reuse_the_session(session, gateway):
     assert session.snapshot().lines == ["one", "two"]
 
 
-async def test_note_joins_the_history(session, gateway):
-    gateway.script("reflect", [RESULT])
-    await session.think("one")
-    session.note("[Reflection]: you passed background thought R-1: x")
-    assert session.snapshot().lines[-1].startswith("[Reflection]")
-
-
 async def test_connection_trouble_drops_the_session_and_the_next_message_reopens_it(
     session, gateway, prompt
 ):

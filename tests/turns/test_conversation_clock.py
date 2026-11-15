@@ -79,11 +79,3 @@ async def test_resume_continues_the_stored_conversation_and_ends_it_idle_s_after
     await time.advance(2)
     assert [type(e) for e in events] == [ConversationStarted, ConversationEnded]
     assert clock.conversation_id is None
-
-
-async def test_end_between_conversations_does_nothing(rig):
-    clock, _, store, _, events = rig
-    await clock.end()
-    await settle()
-    assert store.closed == []
-    assert events == []

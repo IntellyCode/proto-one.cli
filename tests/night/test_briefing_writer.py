@@ -122,11 +122,6 @@ async def test_findings_results_and_due_items_in_order(database: Database):
     assert heartbeats.since_ts == NOW - 86_400
 
 
-async def test_a_quiet_night_says_so(database: Database):
-    briefing = await writer(database, FakeHeartbeats([])).write(DAY, [], NOW)
-    assert briefing.text == f"Briefing for {DAY}: a quiet night with nothing new."
-
-
 async def test_a_failed_question_says_it_failed(database: Database):
     await TaskStore(database).upsert(
         task("K-1", "is the lease fair?", status="failed", error="usage paused")

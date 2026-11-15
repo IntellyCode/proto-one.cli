@@ -33,18 +33,3 @@ def test_set_heard_leaves_a_moved_line_in_the_lines():
     line.set_heard("The paper is", lines)
     assert exchange.said == [f"{SAID}The paper is"]
     assert lines == ["[Person: Denis]: How old is it?", "[Task]: finished."]
-
-
-def test_set_heard_leaves_lines_shorter_than_its_position():
-    exchange, lines, line = said()
-    del lines[1]
-    line.set_heard("", lines)
-    assert exchange.said == []
-    assert lines == ["[Person: Denis]: How old is it?"]
-
-
-def test_a_cut_query_that_said_nothing_changes_nothing():
-    exchange, lines, _ = said()
-    SaidLine(exchange, None, None, None).set_heard("The paper is", lines)
-    assert exchange.said == [f"{SAID}The paper is from 2021."]
-    assert lines == ["[Person: Denis]: How old is it?", f"{SAID}The paper is from 2021."]

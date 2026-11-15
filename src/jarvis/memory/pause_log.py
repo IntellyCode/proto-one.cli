@@ -23,15 +23,6 @@ class PauseLog:
             )
         )
 
-    async def mark_resumed(self, pause_id: str) -> None:
-        """Sets the outcome of a committed pause to `committed_then_resumed`."""
-        await self._database.run(
-            lambda connection: connection.execute(
-                "UPDATE pauses SET outcome = 'committed_then_resumed' WHERE pause_id = ?",
-                (pause_id,),
-            )
-        )
-
     async def all(self, mode: EotMode | None = None) -> list[PauseRecord]:
         """Returns every pause, of `mode` when set, in start order."""
         rows = await self._database.run(

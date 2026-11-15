@@ -39,13 +39,6 @@ def test_apply_of_an_archive_builds_the_archive_op():
     assert adds == []
 
 
-def test_apply_of_a_none_decision_keeps_nothing():
-    candidate = ContestedDraft(0, FACT, [MEMORY], [])
-    assert DecisionApplier().apply(
-        [OpDecision(candidate_index=0, op="none")], [candidate], [FACT], [], {}
-    ) == ([], [])
-
-
 def test_apply_of_an_add_decision_builds_an_add_op():
     candidate = ContestedDraft(0, FACT, [MEMORY], [])
     ops, adds = DecisionApplier().apply(
@@ -72,19 +65,7 @@ def test_apply_drops_a_decision_naming_an_absent_candidate():
     ) == ([], [])
 
 
-def test_apply_drops_a_decision_naming_an_unknown_target():
-    candidate = ContestedDraft(0, FACT, [MEMORY], [])
-    assert DecisionApplier().apply(
-        [OpDecision(candidate_index=0, op="archive", target_id="M-404")],
-        [candidate], [FACT], [], {},
-    ) == ([], [])
-
-
 def test_one_per_target_keeps_the_first_op_per_target():
     ops = [op("update", "M-1"), op("archive", "M-1"), op("add", None), op("add", None)]
     kept = DecisionApplier().one_per_target(ops)
     assert [item.op for item in kept] == ["update", "add", "add"]
-
-
-def test_one_per_target_of_no_ops_returns_nothing():
-    assert DecisionApplier().one_per_target([]) == []

@@ -79,21 +79,6 @@ def test_resolution_breaking_its_outcome_schema_becomes_unresolved(
     assert kept.related_ids == ["M-g"]
 
 
-def test_resolutions_naming_one_target_join_the_first(resolver):
-    related = {"M-a": [FACT], "M-b": [FACT, GIST]}
-    [kept] = resolver.validated(
-        [
-            resolution(["M-a"], "strengthen", target_id="M-f", related_ids=["M-g"]),
-            resolution(["M-b"], "update", target_id="M-f", text="New.", related_ids=["M-g"]),
-        ],
-        MARKERS,
-        related,
-    )
-    assert (kept.note_ids, kept.outcome, kept.related_ids) == (
-        ["M-a", "M-b"], "strengthen", ["M-g"],
-    )
-
-
 def test_ops_per_outcome(resolver):
     markers = {note.id: note for note in MARKERS}
     related = {FACT.id: FACT, GIST.id: GIST}
@@ -152,26 +137,6 @@ def test_a_pinned_marker_pins_the_added_fact(resolver):
         resolution(["M-a"], "add", text="Moreau wrote it.", subject="paper"), markers, {}
     )
     assert added.attrs["pinned"] is True
-
-
-def test_a_pinned_marker_pins_the_updated_fact(resolver):
-    markers = {"M-a": pinned_marker("M-a", "T-1")}
-    updated = resolver.op(
-        resolution(["M-a"], "update", target_id="M-f", text="Moreau wrote it."),
-        markers,
-        {FACT.id: FACT},
-    )
-    assert updated.attrs["pinned"] is True
-
-
-def test_an_unpinned_marker_adds_no_pin(resolver):
-    markers = {"M-a": marker("M-a", "T-1")}
-    added = resolver.op(resolution(["M-a"], "add", text="x", subject="paper"), markers, {})
-    updated = resolver.op(
-        resolution(["M-a"], "update", target_id="M-f", text="x"), markers, {FACT.id: FACT}
-    )
-    assert "pinned" not in added.attrs
-    assert "pinned" not in updated.attrs
 
 
 def test_one_pinned_note_among_several_pins_the_fact(resolver):

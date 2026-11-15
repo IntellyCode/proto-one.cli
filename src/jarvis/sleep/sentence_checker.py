@@ -5,6 +5,7 @@ from loguru import logger
 from jarvis.contracts import SignalLine
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.one_shot import OneShot
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.sleep.sentence_verdict import SentenceVerdict
@@ -20,6 +21,9 @@ class SentenceCheck:
     `max_budget_usd`, through `OneShot`, on the rendered prompt named by
     `rule_prompt`. Its working directory is `verifier/` inside the run directory of `prompts`.
 
+    `cost_usd` holds the summed USD cost of the queries the object ran, a query
+    whose reply fails to parse included.
+
     Args:
         gateway: The Claude gateway.
         prompts: The prompt library.
@@ -32,6 +36,7 @@ class SentenceCheck:
         self._gateway = gateway
         self._prompts = prompts
         self._max_budget_usd = max_budget_usd
+        self.cost_usd = 0.0
 
     async def check(
         self,
@@ -60,14 +65,16 @@ class SentenceCheck:
         if not items:
             return []
         system_prompt = self._prompts.file(rule_prompt)
-        reply, _ = await OneShot(
+        text, result = await OneShot(
             self._gateway,
             "verifier",
             lambda: system_prompt,
             system_prompt.parents[1] / "verifier",
             self._max_budget_usd,
             "low",
-        ).ask(_prompt(items, context, rule), SentenceVerdicts, job_id)
+        ).text(_prompt(items, context, rule), job_id)
+        self.cost_usd += result.cost_usd or 0.0
+        reply = JsonReply.parse(text, SentenceVerdicts)
         verdicts = {verdict.index: verdict for verdict in reply.verdicts}
         missing = [index for index in range(len(items)) if index not in verdicts]
         if missing:

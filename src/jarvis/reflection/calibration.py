@@ -19,10 +19,11 @@ class Calibration:
     holds the bar line and the worked cases. The bar line counts the last `reflection.bar_window`
     second thoughts that were voiced or declined: those the owner welcomed or took up, those he
     waved off as unneeded, and the wrong ones, which are the thoughts he rejected and the thoughts
-    the quick self declined; it ends with the number of times he corrected Jarvis in the same
-    stretch where System 2 passed nothing. The cases are the most recent good thoughts (welcomed
-    or taken up), bad thoughts (waved off or rejected) and missed corrections, `max_cases` in
-    all, each with the thought, the words Jarvis spoke and the owner's reaction.
+    the quick self declined; it ends with the number of times he corrected the quick self in the
+    same stretch where System 2 passed nothing. The cases are the most recent good thoughts
+    (welcomed or taken up), bad thoughts (waved off or rejected) and missed corrections,
+    `max_cases` in all, each with the thought, the words the quick self spoke and the owner's
+    reaction.
     """
 
     def __init__(
@@ -84,8 +85,8 @@ class Calibration:
         owner = self._owner.label
         newest = sorted(missed, key=lambda memory: memory.created_ts, reverse=True)[:each]
         cases += [
-            f'- Missed: {owner} corrected Jarvis with "{memory.attrs["quote"]}" and you passed '
-            "nothing."
+            f'- Missed: {owner} corrected the quick self with "{memory.attrs["quote"]}" and '
+            "you passed nothing."
             for memory in newest
         ]
         return [case for case in cases if case is not None]
@@ -97,7 +98,7 @@ class Calibration:
         if spoken is None or quote is None:
             return None
         return (
-            f'- {label}: you passed "{thought.text}"; Jarvis said "{spoken.text}"; '
+            f'- {label}: you passed "{thought.text}"; the quick self said "{spoken.text}"; '
             f'{self._owner.label} answered "{quote}" ({thought.outcome}, about {thought.target}).'
         )
 
@@ -126,7 +127,7 @@ def bar_line(counted: list[StoredThought], missed: int, owner: str) -> str:
         f"Of your last {len(counted)} thoughts, {owner} welcomed or took up {good} and waved off "
         f"{waved} as unneeded; {rejected + declined} were wrong ({rejected} rejected by {owner}, "
         f"{declined} declined by the quick self); {silent} drew no clear reaction. In the same "
-        f"stretch {owner} corrected Jarvis {missed} times where you passed nothing."
+        f"stretch {owner} corrected the quick self {missed} times where you passed nothing."
     )
 
 

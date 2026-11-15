@@ -27,15 +27,6 @@ class HeartbeatLog:
             )
         )
 
-    async def last_read(self, page: str) -> float | None:
-        """Returns the time of the latest tick on `page`, or None for an unread page."""
-        row = await self._database.run(
-            lambda connection: connection.execute(
-                "SELECT MAX(ts) AS ts FROM heartbeat_log WHERE page = ?", (page,)
-            ).fetchone()
-        )
-        return row["ts"]
-
     async def last_reads(self, pages: list[str]) -> dict[str, float]:
         """Returns the time of the latest tick on each read page of `pages`, by page."""
         rows = await self._database.run(

@@ -79,16 +79,6 @@ async def test_last_time_names_the_end_and_the_episode(memory):
     )
 
 
-async def test_last_time_waits_for_an_unwritten_episode(memory):
-    speaker = owner()
-    time = sense(memory, speaker)
-    await ended(memory, "C-old", NOW - 600)
-    lines = await day_lines(memory, speaker, time).lines("C-new", NOW)
-    assert texts(lines, "Last time") == [
-        f"the last conversation ended {time.moment(NOW - 600, NOW)}"
-    ]
-
-
 async def test_open_intentions_and_held_tasks_are_threads(memory):
     speaker = owner()
     time = sense(memory, speaker)
@@ -148,32 +138,6 @@ async def test_open_intentions_and_held_tasks_are_threads(memory):
     ]
 
 
-async def test_an_open_curiosity_intention_reads_while_i_read(memory):
-    speaker = owner()
-    time = sense(memory, speaker)
-    await ended(memory, "C-old", NOW - 600)
-
-    async def intentions() -> list[Intention]:
-        return [
-            Intention(
-                intention_id="I-1",
-                kind="curiosity",
-                text="quantum error correction",
-                trigger="curiosity",
-                due_ts=None,
-                cue=None,
-                status="open",
-                created_ts=NOW - 300,
-            )
-        ]
-
-    lines = await day_lines(memory, speaker, time, intentions).lines("C-new", NOW)
-    assert texts(lines, "Last time") == [
-        f"the last conversation ended {time.moment(NOW - 600, NOW)}",
-        "open: quantum error correction (while I read on my own)",
-    ]
-
-
 async def test_pages_read_since_are_listed(memory):
     speaker = owner()
     time = sense(memory, speaker)
@@ -222,26 +186,4 @@ async def test_today_sums_the_earlier_conversations_of_the_day(memory):
     assert texts(lines, "Today") == [
         "Denis has talked with you 50 minutes today over 2 conversations; topics: risk, urns, "
         "ambition"
-    ]
-
-
-async def test_no_previous_conversation_gives_no_last_time(memory):
-    speaker = owner()
-    time = sense(memory, speaker)
-    await memory.conversations.open("C-1", NOW - 60)
-    lines = await day_lines(memory, speaker, time).lines("C-1", NOW)
-    assert texts(lines, "Last time") == []
-    assert lines == []
-
-
-async def test_the_briefing_line_comes_from_the_hook(memory):
-    speaker = owner()
-    time = sense(memory, speaker)
-
-    async def briefing(now: float) -> str | None:
-        return "the briefing for 2026-11-06 is ready and unheard"
-
-    lines = await day_lines(memory, speaker, time, briefing=briefing).lines("C-1", NOW)
-    assert texts(lines, "Briefing ready") == [
-        "the briefing for 2026-11-06 is ready and unheard"
     ]

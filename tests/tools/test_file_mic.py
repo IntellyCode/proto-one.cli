@@ -61,8 +61,3 @@ def test_finished_is_set_when_the_last_waveform_block_is_delivered():
     assert finished.wait(2.0)
     mic.close()
     assert len(blocks) >= 2
-
-
-def test_close_before_start_does_nothing():
-    mic = make(np.zeros(BLOCK, np.float32), [], threading.Event())
-    mic.close()

@@ -32,6 +32,7 @@ from jarvis.places.place_store import PlaceStore
 from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
 from jarvis.vision import VisionService
+from jarvis.worker_types import WorkerTypes
 
 
 class MindBuilder:
@@ -39,8 +40,9 @@ class MindBuilder:
 
     It sets the place book, the intentions, the reload trigger, the reading switch, the steers,
     the shutdown trigger, the camera when vision runs, the voice-mode `Listening` gate, the
-    finding shelf, the `Reflector`, the quiet hours, the night, the brain with every tool of the
-    mind, the restore of the brain and the reflection from the saved state, and the `Character`.
+    finding shelf, the `Reflector`, the quiet hours, the night, the worker types, the brain with
+    every tool of the mind, the restore of the brain and the reflection from the saved state, and
+    the `Character`.
     It reads the parts of `CoreBuilder` and `WorkerBuilder`; its wiring lambdas read the brain,
     the turn controller, the terminal UI and the speech parts at call time.
     """
@@ -117,7 +119,7 @@ class MindBuilder:
             parts.listening = Listening(
                 config.listen,
                 parts.bus,
-                lambda: parts.speech_out.is_playing(),
+                lambda: parts.speech_out.speaking(),
                 lambda muted: parts.speech_in.set_user_muted(muted),
                 drop_listening_utterance,
             )
@@ -197,6 +199,15 @@ class MindBuilder:
             parts.intentions.open,
             parts.night.ready,
         )
+        parts.worker_types = WorkerTypes(
+            parts.gateway,
+            memory,
+            parts.bus,
+            parts.owner,
+            config,
+            parts.prompts,
+            parts.pool.escalate,
+        )
         parts.brain = Brain(
             config,
             parts.gateway,
@@ -212,6 +223,7 @@ class MindBuilder:
             people=parts.people,
             speakers=parts.runs,
             thoughts=parts.reflector.thoughts,
+            worker_types=parts.worker_types,
             extra=[
                 *parts.places.tools(),
                 *FileSearchTools(parts.file_search).tools,
@@ -221,6 +233,12 @@ class MindBuilder:
                 *memory_tools.tools,
                 *parts.night.tools(),
                 *parts.shelf.tools(),
+                *parts.mac.tools.mind_tools(
+                    owner, parts.pool.submit, lambda: parts.brain.responder.origin
+                ),
+                *parts.gate.tools(),
+                *parts.show.mind_tools(),
+                *parts.worker_types.tools(owner),
             ],
             places=parts.places.brief,
             day=day_lines.lines,

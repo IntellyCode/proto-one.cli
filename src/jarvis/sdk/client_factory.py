@@ -6,6 +6,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
 
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role
+from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.repeat_breaker_hook import RepeatBreakerHook
 
@@ -15,6 +16,7 @@ MIND_ROLE: Role = "responder"
 REFLECT_ROLE: Role = "reflect"
 WORKER_ROLE: Role = "worker"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
+CHROME_TOOLS = "mcp__claude-in-chrome"
 
 
 class ClientFactory:
@@ -56,6 +58,11 @@ class ClientFactory:
     `max_turns`, given for the heartbeat's read sessions alone, caps the turns of each query.
 
     Thinking, when on, leaves `display` unset for every role.
+
+    `chrome` starts the session with the Claude in Chrome integration (`extra_args["chrome"]`)
+    and, in `safe` mode, allows the server rule `mcp__claude-in-chrome`; in `auto` mode the
+    permission classifier judges each browser call and the rule stays out of `allowed_tools`.
+    Chrome opens through `ChromeHook` on the first browser call.
     """
 
     def __init__(self, config: ClaudeConfig):
@@ -79,6 +86,7 @@ class ClientFactory:
         settings: Path | None = None,
         writes: bool = False,
         trusted: bool = False,
+        chrome: Callable[[], Awaitable[bool]] | None = None,
         session_id: str | None = None,
         resume: str | None = None,
         persist: bool = False,
@@ -112,6 +120,8 @@ class ClientFactory:
             writes: Whether the auto worker holds the mutating built-ins.
             trusted: Whether the auto worker loads its folder's project settings and CLAUDE.md
                 files.
+            chrome: The readiness check that opens Chrome on the first browser call; None opens
+                the session without the browser.
             session_id: The id of the session on disk.
             resume: The id of the session to reopen.
             persist: Whether the session stays on disk after it closes.
@@ -162,6 +172,8 @@ class ClientFactory:
             if auto
             else [*session_tools, *mcp_names]
         )
+        if chrome is not None and not auto:
+            allowed_tools.append(CHROME_TOOLS)
         hooks: dict[Any, list[HookMatcher]] = {}
         if read_roots is not None:
             hooks.setdefault("PreToolUse", []).append(
@@ -174,6 +186,14 @@ class ClientFactory:
         if loop_guard:
             hooks.setdefault("PreToolUse", []).append(
                 HookMatcher(hooks=[RepeatBreakerHook()], on_failure="block")
+            )
+        if chrome is not None:
+            hooks.setdefault("PreToolUse", []).append(
+                HookMatcher(
+                    matcher="mcp__claude-in-chrome__.*",
+                    hooks=[ChromeHook(chrome)],
+                    on_failure="block",
+                )
             )
         if prompt_context is not None:
 
@@ -191,6 +211,8 @@ class ClientFactory:
             extra_args["no-session-persistence"] = None
         if replay:
             extra_args["replay-user-messages"] = None
+        if chrome is not None:
+            extra_args["chrome"] = None
         return ClaudeAgentOptions(
             model=model or self._config.roles[role],
             effort=effort,

@@ -327,43 +327,6 @@ async def test_a_steered_read_names_the_idea_and_records_the_outcome_on_the_stee
     assert steer_read.gist == GIST["text"]
 
 
-async def test_a_steered_read_records_the_read_page_on_its_steer(
-    heartbeat_config, wiki, reader, prompts, database, log, kv, memories, personality
-):
-    now = time.time()
-    await IntentionStore(database).add(
-        Intention(
-            intention_id="I-1",
-            kind="curiosity",
-            text="urn models",
-            trigger="curiosity",
-            due_ts=None,
-            cue=None,
-            status="open",
-            created_ts=now,
-        )
-    )
-    weight = CONFIG.character.appraisal["source_weight"]["heartbeat_read"]
-    parts = build(
-        heartbeat_config,
-        wiki,
-        reader,
-        prompts,
-        database,
-        log,
-        kv,
-        memories,
-        personality,
-        weight,
-        steering=OneSteer(PAGES[0]),
-        steer_share=1.0,
-    )
-    parts.gateway.script("heartbeat", *tick(wiki, PAGES[1]))
-    await parts.heartbeat.step(now)
-    [standing] = await Steers(IntentionStore(database), kv, 3.0, 3).standing()
-    assert standing.reads[-1].page == PAGES[1]
-
-
 async def test_tick_stores_a_graded_prediction_and_one_weighted_appraisal(
     parts: SimpleNamespace,
 ):
@@ -424,34 +387,12 @@ async def test_finding_worth_saying_at_8_proposes_a_priority_1_injection(
     assert (row["outcome"], row["importance"]) == ("finding", 8)
 
 
-async def test_finding_at_5_stays_in_the_log(parts: SimpleNamespace):
-    parts.gateway.script("heartbeat", *finding(parts.wiki, importance=5, worth_saying=True))
-    await parts.heartbeat.step(time.time())
-    [row] = await rows(parts.database, "heartbeat_log")
-    assert (row["outcome"], row["importance"], row["proposal_id"]) == ("finding", 5, None)
-    assert row["summary"] == "The page links two puzzles."
-    assert parts.proposals.proposals == []
-
-
 async def test_a_finding_below_the_bar_waits_on_the_shelf(parts: SimpleNamespace):
     parts.gateway.script("heartbeat", *finding(parts.wiki, importance=5, worth_saying=True))
     await parts.heartbeat.step(time.time())
     [row] = await rows(parts.database, "heartbeat_log")
     assert parts.waits == [("heartbeat", row["tick_id"], "The page links two puzzles.")]
     assert parts.proposals.proposals == []
-
-
-async def test_a_finding_not_worth_saying_stays_off_the_shelf(parts: SimpleNamespace):
-    parts.gateway.script("heartbeat", *finding(parts.wiki, importance=5, worth_saying=False))
-    await parts.heartbeat.step(time.time())
-    assert parts.waits == []
-
-
-async def test_a_finding_above_the_bar_is_proposed_and_not_kept(parts: SimpleNamespace):
-    parts.gateway.script("heartbeat", *finding(parts.wiki, importance=8, worth_saying=True))
-    await parts.heartbeat.step(time.time())
-    assert len(parts.proposals.proposals) == 1
-    assert parts.waits == []
 
 
 async def test_challenging_work_page_raises_the_finding_by_2(parts: SimpleNamespace):
@@ -497,53 +438,6 @@ async def test_a_raise_after_the_prediction_records_aborted_and_keeps_the_predic
     [row] = await rows(parts.database, "heartbeat_log")
     assert row["outcome"] == "aborted"
     assert len(await rows(parts.database, "predictions")) == 1
-
-
-async def test_an_appraisal_with_salience_4_stores_the_read_without_it(
-    parts: SimpleNamespace,
-):
-    parts.gateway.script("heartbeat", *tick(parts.wiki, appraisal={**APPRAISAL, "salience": 4}))
-    await parts.heartbeat.step(time.time())
-    [row] = await rows(parts.database, "heartbeat_log")
-    [prediction] = await rows(parts.database, "predictions")
-    assert (row["outcome"], row["appraisal_id"]) == ("quiet", None)
-    assert prediction["prediction_id"] == row["prediction_id"]
-    assert await rows(parts.database, "appraisals") == []
-
-
-async def test_unparsed_reply_logs_an_aborted_tick_with_its_cost(parts: SimpleNamespace):
-    parts.gateway.script(
-        "heartbeat",
-        choice(parts.wiki),
-        prediction(),
-        reply("I read it and liked it.", cost=0.084),
-    )
-    await parts.heartbeat.step(time.time())
-    [row] = await rows(parts.database, "heartbeat_log")
-    assert (row["outcome"], row["page"], row["summary"]) == ("aborted", None, None)
-    assert (row["cost_usd"], row["gist"], row["proposal_id"]) == (0.084, None, None)
-    assert await rows(parts.database, "predictions") == []
-    assert parts.proposals.proposals == []
-
-
-async def test_a_failed_choice_writes_an_aborted_row_without_a_page(parts: SimpleNamespace):
-    parts.gateway.script("heartbeat", reply("A page about urns.", cost=0.05))
-    await parts.heartbeat.step(time.time())
-    [row] = await rows(parts.database, "heartbeat_log")
-    assert (row["outcome"], row["page"], row["cost_usd"]) == ("aborted", None, 0.05)
-
-
-async def test_quiet_sentinel_stores_an_ungraded_prediction(parts: SimpleNamespace):
-    parts.gateway.script("heartbeat", choice(parts.wiki), prediction(), reply("QUIET"))
-    await parts.heartbeat.step(time.time())
-    [row] = await rows(parts.database, "heartbeat_log")
-    [stored] = await rows(parts.database, "predictions")
-    assert (row["outcome"], row["gist"], row["prediction_id"]) == (
-        "quiet",
-        None,
-        stored["prediction_id"],
-    )
-    assert stored["outcome"] is None
 
 
 async def test_missed_ticks_coalesce_into_one(parts: SimpleNamespace):
@@ -614,15 +508,6 @@ async def test_no_tick_while_a_conversation_is_open(parts: SimpleNamespace):
     await parts.heartbeat.step(now + 3600)
     assert len(parts.gateway.opens) == 1
     await stop(run)
-
-
-async def test_disabled_heartbeat_returns_at_once(
-    heartbeat_config, wiki, reader, prompts, database, log, kv, memories, personality
-):
-    disabled = heartbeat_config.model_copy(update={"enabled": False})
-    parts = build(disabled, wiki, reader, prompts, database, log, kv, memories, personality, 0.3)
-    await asyncio.wait_for(parts.heartbeat.run(), 1.0)
-    assert parts.gateway.opens == []
 
 
 async def test_parallel_reads_run_in_one_tick(

@@ -38,11 +38,12 @@ def test_plan_c_literals_are_exported():
     assert get_args(TaskDelivery) == ("now", "on_ask")
     assert get_args(IntentionStatus) == ("open", "done", "dropped")
     assert get_args(WorkerNoticeKind) == ("quiet", "question", "owner_message")
-    assert get_args(SignalTag)[-4:] == (
+    assert get_args(SignalTag)[-5:] == (
         "Worker question",
         "Last time",
         "Today",
         "Briefing ready",
+        "Approval",
     )
 
 

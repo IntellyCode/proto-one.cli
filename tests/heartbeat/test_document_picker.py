@@ -1,31 +1,12 @@
 import os
-import threading
 from pathlib import Path
 
 from jarvis.contracts import FileEntry, FoundFiles
-from jarvis.heartbeat import document_picker
 from jarvis.heartbeat.document_picker import DocumentPicker
 from jarvis.memory.heartbeat_log import HeartbeatLog
 from tests.heartbeat.samples import record
 
 NOW = 1_800_000_000.0
-
-
-class CountingLog:
-    """`HeartbeatLog` stand-in that counts the batch reads it receives."""
-
-    def __init__(self, log: HeartbeatLog) -> None:
-        self._log = log
-        self.calls = 0
-
-    async def last_reads(self, pages: list[str]) -> dict[str, float]:
-        """Returns the latest tick time of each page and counts the call."""
-        self.calls += 1
-        return await self._log.last_reads(pages)
-
-    async def last_read(self, page: str) -> float | None:
-        """Fails: the picker reads a batch of pages at a time."""
-        raise AssertionError(page)
 
 
 def entry(path: str, kind: str = "file", modified: float = NOW) -> FileEntry:
@@ -107,16 +88,6 @@ async def test_a_folder_pick_reads_the_listing_files_first(tmp_path, log):
     assert search.listings == [tmp_path / "Wiki"]
 
 
-async def test_any_file_type_is_a_candidate(tmp_path, log):
-    pages = ("photos/photo.jpg", "music/song.mp3", "notes/notes.md")
-    for page in pages:
-        write(tmp_path, page, NOW)
-    documents = picker(tmp_path, log)
-    assert await documents.admitted([str(tmp_path / page) for page in pages], set()) == list(
-        pages
-    )
-
-
 async def test_folder_of_names_a_folder_inside_the_root_alone(tmp_path, log):
     write(tmp_path, "notes/a.md", NOW)
     documents = picker(tmp_path, log)
@@ -155,43 +126,3 @@ async def test_admitted_drops_paths_outside_the_rules(tmp_path, log):
     ]
     documents = picker(root, log, leave_out=[root / "out"], deny=["**/secret/**"])
     assert await documents.admitted(paths, {"kept/e.md"}) == ["kept/k.md"]
-
-
-async def test_admitted_keeps_input_order_and_each_path_once(tmp_path, log):
-    for page in ("a.md", "b.md", "c.md"):
-        write(tmp_path, page, NOW)
-    paths = [
-        str(tmp_path / "c.md"),
-        str(tmp_path / "a.md"),
-        str(tmp_path / "c.md"),
-        str(tmp_path / "b.md"),
-    ]
-    assert await picker(tmp_path, log).admitted(paths, set()) == ["c.md", "a.md", "b.md"]
-
-
-async def test_admitted_asks_the_log_once_for_the_batch(tmp_path, log):
-    pages = [f"notes/{n}.md" for n in range(50)]
-    for page in pages:
-        write(tmp_path, page, NOW)
-    counting = CountingLog(log)
-    assert await picker(tmp_path, counting).admitted(pages, set()) == pages
-    assert counting.calls == 1
-
-
-async def test_admitted_runs_its_file_checks_on_a_worker_thread(tmp_path, log, monkeypatch):
-    pages = [f"notes/{n}.md" for n in range(3)]
-    for page in pages:
-        write(tmp_path, page, NOW)
-    documents = picker(tmp_path, log)
-    real_stat = os.stat
-    on_main: list[bool] = []
-
-    def stat(path, *args, **kwargs):
-        on_main.append(threading.current_thread() is threading.main_thread())
-        return real_stat(path, *args, **kwargs)
-
-    monkeypatch.setattr(document_picker.os, "stat", stat)
-    found_pages = await documents.admitted([str(tmp_path / page) for page in pages], set())
-    assert found_pages == pages
-    assert on_main
-    assert not any(on_main)

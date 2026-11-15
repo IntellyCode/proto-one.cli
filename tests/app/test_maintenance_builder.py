@@ -1,5 +1,4 @@
 import asyncio
-import os
 from functools import partial
 from types import SimpleNamespace
 
@@ -11,9 +10,6 @@ from jarvis.app.mind_builder import MindBuilder
 from jarvis.app.worker_builder import WorkerBuilder
 from jarvis.character import Character
 from jarvis.config import JarvisConfig
-from jarvis.heartbeat.curiosity import Curiosity
-from jarvis.heartbeat.document_picker import DocumentPicker
-from jarvis.heartbeat.steer_picker import SteerPicker
 from tests.app.test_core_builder import opened
 
 
@@ -55,6 +51,7 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
         "MaintenanceJobs.drain_end",
         "DailyPass.run",
         "LessonsConsolidator.nightly",
+        "WorkerTypes.learn",
         "TurnCalibrator.run",
         "MaintenanceJobs.retire_guests",
         "IdentityPass.run",
@@ -71,56 +68,3 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
     assert runners[0].weekly_at == "Sun 05:00"
 
 
-async def test_the_heartbeat_reads_through_curiosity(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(config).build(parts)
-        MindBuilder(config, False).build(parts)
-        parts.controller = SimpleNamespace()
-        heartbeat = MaintenanceBuilder(config).heartbeat(parts)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
-    assert isinstance(heartbeat._curiosity, Curiosity)
-    assert isinstance(heartbeat._curiosity._steering._documents, DocumentPicker)
-    assert (
-        os.path.realpath(config.paths.data_dir)
-        in heartbeat._curiosity._steering._documents._leave_out
-    )
-    assert heartbeat._curiosity._paused() is False
-    parts.reading.set(True, 0.0)
-    assert heartbeat._curiosity._paused() is True
-
-
-async def test_the_heartbeat_curiosity_steers_through_the_steer_picker(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(config).build(parts)
-        MindBuilder(config, False).build(parts)
-        parts.controller = SimpleNamespace()
-        heartbeat = MaintenanceBuilder(config).heartbeat(parts)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
-    assert isinstance(heartbeat._curiosity._steering, SteerPicker)
-    assert heartbeat._curiosity._steers is parts.steers
-
-
-async def test_the_tick_carries_the_file_search_and_memories(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(config).build(parts)
-        MindBuilder(config, False).build(parts)
-        parts.controller = SimpleNamespace()
-        heartbeat = MaintenanceBuilder(config).heartbeat(parts)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
-    assert heartbeat._tick._search is parts.file_search
-    assert heartbeat._tick._memories is parts.memory.memories

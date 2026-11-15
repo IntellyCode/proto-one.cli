@@ -8,7 +8,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 14
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -256,7 +256,7 @@ LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-10 database to schema version 11 on the db thread.
+    """Migrates a version-1 to version-13 database to schema version 14 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -279,9 +279,13 @@ class Migrator:
     and gains the `briefings` and `waiting_findings` tables and the `waiting_findings_open`
     index; a version-1 to version-9 database gains the version-10 `model` column on
     `worker_tasks`; a version-1 to version-10 database rebuilds `intentions` with the
-    `curiosity` kind and trigger, every row and rowid kept; every table keeps its row count, and
-    `user_version` becomes 11. A fresh database starts at version 11 with its owner unnamed. The
-    backups directory is created with mode 0o700 and each snapshot file with mode 0o600.
+    `curiosity` kind and trigger, every row and rowid kept; a version-1 to version-11 database
+    gains the version-12 `owner_started` column on `worker_tasks`; a version-1 to version-12
+    database gains the version-13 `screen` column on `worker_tasks`; a version-1 to version-13
+    database gains the version-14 `worker_type` column on `worker_tasks`; every table keeps its
+    row count, and `user_version` becomes 14. A fresh database starts at version 14 with its
+    owner unnamed. The backups directory is created with mode 0o700 and each snapshot file with
+    mode 0o600.
     """
 
     def __init__(
@@ -297,10 +301,11 @@ class Migrator:
         self._config_dir = config_dir
 
     def run(self) -> None:
-        """Migrates a version-1 to version-10 database to schema version 11.
+        """Migrates a version-1 to version-13 database to schema version 14.
 
         A fresh or current database stays as it is. The schema changes, including the worker's
-        model on `worker_tasks`, and `PRAGMA user_version = 11` commit in one transaction.
+        model and `owner_started`, `screen` and `worker_type` on `worker_tasks`, and
+        `PRAGMA user_version = 14` commit in one transaction.
 
         Raises:
             MigrationError: A row count of the snapshot or of the migrated database differs from
@@ -384,6 +389,17 @@ class Migrator:
                 _rebuild_intentions(
                     connection, INTENTIONS_V11, COPY_INTENTIONS_V11, "intentions_v11"
                 )
+            if version < 12:
+                connection.execute(
+                    "ALTER TABLE worker_tasks ADD COLUMN owner_started INTEGER NOT NULL "
+                    "DEFAULT 0"
+                )
+            if version < 13:
+                connection.execute(
+                    "ALTER TABLE worker_tasks ADD COLUMN screen INTEGER NOT NULL DEFAULT 0"
+                )
+            if version < 14:
+                connection.execute("ALTER TABLE worker_tasks ADD COLUMN worker_type TEXT")
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})

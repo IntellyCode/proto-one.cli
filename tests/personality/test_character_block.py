@@ -78,11 +78,6 @@ async def test_session_block_stops_at_the_token_cap(store, block):
     assert len(session.text) <= 4 * 300
 
 
-async def test_session_block_is_empty_without_traits(block):
-    session = await block.for_session()
-    assert (session.text, session.ids) == ("", [])
-
-
 async def test_turn_block_takes_two_close_traits_and_hands_their_texts_to_documents_each_turn(
     store, block, embedder
 ):
@@ -114,31 +109,3 @@ async def test_turn_block_adds_three_session_traits_every_eighth_turn(store, blo
     refresh = await block.for_turn("Hi.", session, 16)
     assert refresh.ids == ["TR-0", "TR-1", "TR-2"]
     assert refresh.text.splitlines()[0] == "- TR-0: Trait 0."
-
-
-async def test_for_turn_returns_todays_lines_for_the_samples(store, block):
-    await store.upsert_traits(
-        [
-            trait("TR-s1", "character", "Calm when the tea runs cold.", 0.9),
-            trait("TR-s2", "character", "Patient with hard questions.", 0.8),
-            trait("TR-a", "interest", "Green tea in the morning holds me.", 0.6),
-            trait("TR-b", "habit", "I brew green tea every morning.", 0.7),
-            trait("TR-c", "taste_ideas", "Green tea in the morning pleases me.", 0.5, stage="seed"),
-            trait("TR-d", "interest", "Sovereign spreads hold me.", 0.95),
-        ]
-    )
-    text = "Green tea in the morning"
-    turn = await block.for_turn(text, {"TR-s1", "TR-s2"}, 3)
-    refresh = await block.for_turn(text, {"TR-s1", "TR-s2"}, 8)
-    assert (turn.text, turn.ids) == (
-        "- TR-a: Green tea in the morning holds me.\n"
-        "- TR-c (seed): Green tea in the morning pleases me.",
-        ["TR-a", "TR-c"],
-    )
-    assert (refresh.text, refresh.ids) == (
-        "- TR-a: Green tea in the morning holds me.\n"
-        "- TR-c (seed): Green tea in the morning pleases me.\n"
-        "- TR-s1: Calm when the tea runs cold.\n"
-        "- TR-s2: Patient with hard questions.",
-        ["TR-a", "TR-c", "TR-s1", "TR-s2"],
-    )

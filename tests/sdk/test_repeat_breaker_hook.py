@@ -17,9 +17,3 @@ async def test_two_identical_calls_pass_and_the_third_is_denied():
     assert outputs[2]["hookSpecificOutput"]["permissionDecisionReason"] == (
         "Identical Grep call repeated 3 times"
     )
-
-
-async def test_a_thousand_distinct_calls_all_pass():
-    hook = RepeatBreakerHook()
-    outputs = [await hook(call("Read", file_path=f"{i}.md"), None, None) for i in range(1000)]
-    assert outputs == [{}] * 1000

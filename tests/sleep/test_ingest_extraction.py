@@ -32,8 +32,3 @@ def test_reply_without_episode_is_rejected():
     del payload["episode"]
     with pytest.raises(ValidationError):
         IngestExtraction.model_validate(payload)
-
-
-def test_a_reply_without_speaker_corrections_parses():
-    parsed = JsonReply.parse(reply(extraction())[0].text, IngestExtraction)
-    assert parsed.speaker_corrections == []

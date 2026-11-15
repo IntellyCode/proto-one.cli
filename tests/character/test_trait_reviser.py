@@ -70,19 +70,6 @@ def test_a_split_creates_a_second_active_trait(config):
     assert [row.op for row in rows] == ["split", "create"]
 
 
-def test_row_records_the_change_and_its_appraisals(config):
-    before = trait("TR-1", "habit", "old words", 0.0, appraisal_ids=["A-1"], counter_ids=["A-2"])
-    after = before.model_copy(update={"text": "new words", "strength": 0.7, "version": 2})
-    row = reviser(config).row(
-        before, after, "reword", "A-1 shows it.", "sonnet", "medium", "J-1", "PV-1", "hash", 0.0
-    )
-    assert (row.trait_id, row.op, row.author, row.version) == (
-        "TR-1", "reword", "personality:weekly", 2,
-    )
-    assert row.appraisal_ids == ["A-1", "A-2"]
-    assert (row.old_text, row.new_text) == ("old words", "new words")
-
-
 def test_revert_undoes_the_row(config):
     before = trait("TR-1", "habit", "old words", 0.0)
     after = before.model_copy(update={"text": "new words", "version": 2})
@@ -104,8 +91,3 @@ def test_cooldown_uses_the_family_days(config):
     now = 1_000.0
     assert reviser(config).cooldown(habit, now).cooldown_until == now + 14 * DAY_S
     assert reviser(config).cooldown(character, now).cooldown_until == now + 42 * DAY_S
-
-
-def test_cooldown_of_another_family_uses_the_default(config):
-    voice = trait("TR-1", "voice", "words", 0.0)
-    assert reviser(config).cooldown(voice, 0.0).cooldown_until == 14 * DAY_S

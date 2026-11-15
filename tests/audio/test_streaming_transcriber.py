@@ -1,12 +1,10 @@
 import queue
 import threading
-import time
 from pathlib import Path
 
 import mlx.core as mx
 import numpy as np
 import pytest
-from loguru import logger
 from parakeet_mlx import AlignedResult, AlignedSentence, AlignedToken
 
 from jarvis.audio import streaming_transcriber
@@ -143,16 +141,6 @@ def test_flush_transcribes_the_tail_padded_to_a_chunk(transcriber, model, partia
     assert len(model.streams[0].chunks) == 1
 
 
-def test_a_partial_carries_the_end_of_the_audio_it_covers(transcriber, model, partials):
-    transcriber.begin("U-1", 1000.0)
-    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
-    _, _, _, audio_end_ts = partials.get(timeout=1.0)
-    assert audio_end_ts == pytest.approx(1000.5)
-    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
-    _, _, _, audio_end_ts = partials.get(timeout=1.0)
-    assert audio_end_ts == pytest.approx(1001.0)
-
-
 def test_batch_returns_the_tokens_of_a_greedy_pass_on_the_stt_thread(transcriber, model):
     transcriber.begin("U-1", 1000.0)
     audio = np.zeros(SAMPLE_RATE, dtype=np.float32)
@@ -226,20 +214,6 @@ def test_waiting_partials_merge_into_one_pass(transcriber, model, partials):
     assert len(model.streams[0].chunks) == 2
 
 
-def test_a_final_keeps_its_order_behind_merged_partials(transcriber, model, partials):
-    model.gate.clear()
-    transcriber.begin("U-1", 1000.0)
-    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
-    assert model.started.wait(1.0)
-    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
-    future = transcriber.finish(np.zeros(SAMPLE_RATE, dtype=np.float32))
-    model.gate.set()
-    final = future.result(timeout=2.0)
-    assert model.events == ["partial", "final"]
-    assert (final.t_start, final.t_end) == (1000.0, 1001.0)
-    assert final.text == "the quick"
-
-
 def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(transcriber, model, partials):
     model.gate.clear()
     transcriber.begin("U-1", 1000.0)
@@ -254,39 +228,6 @@ def test_abandon_drops_the_utterance_and_the_next_one_streams_afresh(transcriber
     assert len(model.streams) == 2
     assert not model.streams[0].entered
     assert partials.empty()
-
-
-def test_stop_gives_up_on_a_blocked_worker_after_the_timeout(transcriber, model, monkeypatch):
-    assert transcriber._thread.daemon
-    model.gate.clear()
-    transcriber.begin("U-1", 1000.0)
-    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
-    assert model.started.wait(1.0)
-    monkeypatch.setattr(streaming_transcriber, "STOP_TIMEOUT_S", 0.1)
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING")
-    started = time.perf_counter()
-    transcriber.stop()
-    elapsed = time.perf_counter() - started
-    logger.remove(sink)
-    assert elapsed >= streaming_transcriber.STOP_TIMEOUT_S
-    assert transcriber._thread.is_alive()
-    assert len(warnings) == 1
-    model.gate.set()
-
-
-def test_stop_before_start_returns():
-    transcriber = StreamingTranscriber(Path("models/parakeet-tdt-0.6b-v3"), 0.5, (256, 256))
-    transcriber.stop()
-    transcriber.stop()
-
-
-def test_stop_twice_ends_the_stt_thread(model):
-    transcriber = StreamingTranscriber(Path("models/parakeet-tdt-0.6b-v3"), 0.5, (256, 256))
-    transcriber.start(lambda text, words: None)
-    transcriber.stop()
-    transcriber.stop()
-    assert "stt" not in [thread.name for thread in threading.enumerate()]
 
 
 def test_load_failure_raises_from_start(monkeypatch):

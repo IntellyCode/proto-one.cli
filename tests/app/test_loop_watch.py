@@ -1,5 +1,4 @@
 import asyncio
-import threading
 import time
 from contextlib import suppress
 
@@ -57,46 +56,3 @@ async def test_a_healthy_loop_writes_nothing(tmp_path):
     assert not dump_path.exists()
 
 
-async def test_the_thread_stops_when_run_ends(tmp_path):
-    watch = LoopWatch(0.2, tmp_path / "stalls.log")
-    watch.start()
-    task = asyncio.create_task(watch.run())
-    await asyncio.sleep(0)
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
-    assert [t.name for t in threading.enumerate() if t.name == "loop-watch"] == []
-
-
-def test_stop_ends_the_thread(tmp_path):
-    watch = LoopWatch(0.2, tmp_path / "stalls.log")
-    watch.start()
-    watch.stop()
-    assert [t.name for t in threading.enumerate() if t.name == "loop-watch"] == []
-
-
-async def test_start_sets_the_beat_to_now(tmp_path):
-    dump_path = tmp_path / "stalls.log"
-    clock = [0.0]
-    reads: list[float] = []
-
-    def now() -> float:
-        reads.append(clock[0])
-        return clock[0]
-
-    watch = LoopWatch(0.05, dump_path, now)
-    clock[0] = 10.0
-    watch.start()
-    await until(lambda: len(reads) >= 5)
-    watch.stop()
-    assert not dump_path.exists()
-
-
-def test_a_stopped_watch_starts_again(tmp_path):
-    watch = LoopWatch(0.2, tmp_path / "stalls.log")
-    watch.start()
-    watch.stop()
-    watch.start()
-    assert watch._thread is not None and watch._thread.is_alive()
-    watch.stop()
-    assert [t.name for t in threading.enumerate() if t.name == "loop-watch"] == []

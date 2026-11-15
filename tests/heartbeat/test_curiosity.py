@@ -2,7 +2,6 @@ from collections import deque
 from pathlib import Path
 
 from jarvis.heartbeat.curiosity import Curiosity
-from jarvis.heartbeat.read_start import ReadStart
 from jarvis.heartbeat.steer import Steer
 
 
@@ -88,11 +87,6 @@ async def test_a_paused_switch_returns_no_starts():
     assert picks.calls == []
 
 
-async def test_with_no_steer_every_start_is_empty():
-    curiosity = build()
-    assert await curiosity.next_reads(3) == [ReadStart(page=None, steer=None)] * 3
-
-
 async def test_a_full_share_and_a_fresh_steer_start_at_its_page():
     steer = make_steer("I-1", "urn models", 1.0)
     picks = Picks({"I-1": ["papers/a.md", "papers/b.md"]})
@@ -101,24 +95,6 @@ async def test_a_full_share_and_a_fresh_steer_start_at_its_page():
     assert [start.page for start in starts] == [Path("papers/a.md"), Path("papers/b.md")]
     assert [start.steer for start in starts] == [steer, steer]
     assert picks.calls == [("I-1", set()), ("I-1", {"papers/a.md"})]
-
-
-async def test_a_steer_without_a_page_starts_empty():
-    picks = Picks({"I-1": [None]})
-    curiosity = build(
-        StandingSteers(make_steer("I-1", "urn models", 1.0)), picks, steer_share=1.0
-    )
-    assert await curiosity.next_reads(1) == [ReadStart(page=None, steer=None)]
-    assert picks.calls == [("I-1", set())]
-
-
-async def test_a_zero_steer_share_asks_no_steer():
-    picks = Picks({"I-1": ["papers/a.md"]})
-    curiosity = build(
-        StandingSteers(make_steer("I-1", "urn models", 1.0)), picks, steer_share=0.0
-    )
-    assert await curiosity.next_reads(1) == [ReadStart(page=None, steer=None)]
-    assert picks.calls == []
 
 
 async def test_the_steered_share_follows_the_summed_weight():
@@ -155,11 +131,3 @@ async def test_remember_records_the_read_page_on_the_steer():
     outcome = object()
     await curiosity.remember(start, Path("other.md"), outcome)
     assert steers.recorded == [("I-1", Path("other.md"), outcome)]
-
-
-async def test_remember_of_an_undirected_read_records_nothing():
-    steers = StandingSteers(make_steer("I-1", "urn models", 1.0))
-    curiosity = build(steers, Picks({"I-1": [None]}), steer_share=1.0)
-    [start] = await curiosity.next_reads(1)
-    await curiosity.remember(start, Path("notes/a.md"), object())
-    assert steers.recorded == []

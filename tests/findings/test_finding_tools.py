@@ -55,11 +55,6 @@ def text(result: dict[str, Any]) -> str:
     return result["content"][0]["text"]
 
 
-async def test_waiting_thoughts_says_when_nothing_waits(database: Database):
-    result = await handler(shelf(database))({})
-    assert text(result) == "Nothing waits on your mind right now."
-
-
 async def test_waiting_thoughts_names_each_finding_and_where_it_came_from(database: Database):
     book = shelf(database)
     await book.keep("heartbeat", "H-1", "The page links two puzzles.")

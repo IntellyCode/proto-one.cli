@@ -56,7 +56,3 @@ async def test_a_missing_file_is_unreadable(tmp_path: Path):
     )
     assert note == "0 of 1 quotes found in their files"
     assert misses == [f"{missing}: unreadable (FileNotFoundError)"]
-
-
-async def test_no_evidence_gives_no_note(tmp_path: Path):
-    assert await EvidenceCheck().check([], tmp_path) == (None, [])

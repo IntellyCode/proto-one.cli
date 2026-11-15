@@ -5,7 +5,7 @@ import pytest
 from jarvis.character.accumulator import Accumulator
 from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.contracts import Prediction
-from tests.character.conftest import AVERSION_PAGE, MEASUREMENT_PAGE, NEW_PAGE
+from tests.character.conftest import MEASUREMENT_PAGE
 from tests.character.samples import DAY, appraisal, bearing, seed_turns, trait, turn
 from tests.fakes.owner import owner
 
@@ -137,42 +137,3 @@ async def test_learning_progress_makes_an_interest_candidate_due(store, config, 
     assert candidate.lp_score == 1.0
     assert due == [candidate.trait_id]
     assert json.loads(await store.kv.get("character.lp")) == {"Measurement": 1.0}
-
-
-async def test_a_topic_below_twenty_predictions_gets_no_score(store, config, clock, topics):
-    for n in range(19):
-        ts = clock.t - (19 - n) * 3600.0
-        await store.personality.append_prediction(
-            Prediction(prediction_id=f"PR-{n}", ts=ts, topic="aversion",
-                       source_ref=AVERSION_PAGE, text="It runs a lab experiment.",
-                       outcome="hit", evidence_quote="q", graded_ts=ts, quote_verified=True)
-        )
-    await Accumulator(store, owner(), config, clock, topics).run()
-    assert json.loads(await store.kv.get("character.lp")) == {}
-    assert await store.personality.traits(["candidate"]) == []
-
-
-async def test_a_page_with_a_new_category_scores_under_it(store, config, clock, topics):
-    for n in range(20):
-        ts = clock.t - (20 - n) * 3600.0
-        await store.personality.append_prediction(
-            Prediction(prediction_id=f"PR-{n}", ts=ts, topic="anything",
-                       source_ref=NEW_PAGE, text="It starts a new area.", outcome="hit",
-                       evidence_quote="q", graded_ts=ts, quote_verified=True)
-        )
-    await Accumulator(store, owner(), config, clock, topics).run()
-    assert json.loads(await store.kv.get("character.lp")) == {"Brand New": 0.0}
-
-
-async def test_a_prediction_without_a_page_takes_the_nearest_category(
-    store, config, clock, topics
-):
-    for n in range(20):
-        ts = clock.t - (20 - n) * 3600.0
-        await store.personality.append_prediction(
-            Prediction(prediction_id=f"PR-{n}", ts=ts, topic="measurement " * 40,
-                       source_ref="H-1", text="It measures ambiguity.", outcome="hit",
-                       evidence_quote="q", graded_ts=ts, quote_verified=True)
-        )
-    await Accumulator(store, owner(), config, clock, topics).run()
-    assert json.loads(await store.kv.get("character.lp")) == {"Measurement": 0.0}

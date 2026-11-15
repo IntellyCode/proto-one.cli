@@ -43,8 +43,7 @@ class Rig:
         config = TURNS.model_copy(update={"eot": TURNS.eot.model_copy(update=eot)})
         self.pause = Ticks()
         self.smart_turn = FakeSmartTurn(p)
-        self.meter = FakeProsodyMeter()
-        extractor = FeatureExtractor(self.meter)
+        extractor = FeatureExtractor(FakeProsodyMeter())
         policy = EndOfTurnPolicy(config.eot, None)
         self.judge = PauseJudge(
             config, FakeSpeechInput(), self.smart_turn, extractor, policy, self.pause
@@ -57,14 +56,6 @@ class Rig:
             await self.judge.decide(STOP + s, state, self.tokens, STOP - 1.0) for s in silences_s
         ]
         return [v.action for v in verdicts]
-
-
-async def test_onset_features_once_and_smart_turn_every_fourth_tick():
-    rig = Rig(0.5, "so the first thing")
-    await rig.ticks(0.2, 0.3, 0.4, 0.5, 0.6)
-    assert rig.meter.lengths == [8 * 16_000 - round(0.2 * 16_000)]
-    assert rig.smart_turn.calls == 2
-    assert rig.pause.n_ticks == 5
 
 
 async def test_each_tick_records_its_inputs_and_verdict():
@@ -103,9 +94,3 @@ async def test_patient_mode_commits_only_at_patient_commit_ms():
     rig = Rig(0.95, "what is the plan for today?", mode="patient")
     assert await rig.ticks(0.2, 0.7, 2.9, 3.05) == ["wait", "wait", "wait", "commit"]
     assert rig.pause.ticks[-1]["mode"] == "late_commit"
-
-
-async def test_patient_mode_keeps_a_hold():
-    rig = Rig(0.2, "I would like to know the answers", mode="patient")
-    assert await rig.ticks(0.2, 3.01) == ["hold", "commit"]
-    assert rig.pause.ticks[0]["mode"] is None

@@ -1,12 +1,13 @@
 import asyncio
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import (
     Lane,
@@ -16,7 +17,9 @@ from jarvis.contracts import (
     SpokenResult,
 )
 from jarvis.speech import SpeechOutput, speech_output
-from jarvis.speech.audio_player import AudioPlayer
+from jarvis.speech.audio_player import RAMP, AudioPlayer
+from jarvis.turns.barge_in_detector import BargeInDetector
+from jarvis.turns.word_cut import WordCut
 from tests.speech.fakes import (
     CHUNK,
     SINE,
@@ -26,6 +29,8 @@ from tests.speech.fakes import (
     pull,
     recording_factory,
 )
+
+AUDIO = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").audio
 
 TTS = TtsConfig(
     engine="pocket",
@@ -61,8 +66,23 @@ async def speech(
         engines.append(fake_engine(config))
         return engines[-1]
 
-    def player(device: str | int | None, blocksize: int, bus, loop, factory) -> AudioPlayer:
-        return AudioPlayer(device, blocksize, bus, loop, recording_factory(streams))
+    def player(
+        device: str | int | None,
+        blocksize: int,
+        bus,
+        loop,
+        factory,
+        *,
+        lead: int,
+    ) -> AudioPlayer:
+        return AudioPlayer(
+            device,
+            blocksize,
+            bus,
+            loop,
+            recording_factory(streams),
+            lead=lead,
+        )
 
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": engine, "qwen": engine})
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
@@ -131,6 +151,27 @@ async def test_say_returns_spoken_text_and_first_audio_ts(speech):
     assert all(name.startswith("tts") for name in engine.threads)
 
 
+def all_sealed(output: SpeechOutput) -> bool:
+    return all(state.sealed for state in output._player.states().values())
+
+
+def sealed(output: SpeechOutput, clause_id: str) -> bool:
+    state = output._player.states().get(clause_id)
+    return state is not None and state.sealed
+
+
+def holding(engine: FakeEngine, text: str, gate: threading.Event, chunks: int):
+    original = engine.synthesize
+
+    def synthesize(clause: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        for index, samples in enumerate(original(clause, stop)):
+            if clause == text and index == chunks:
+                gate.wait(5.0)
+            yield samples
+
+    engine.synthesize = synthesize
+
+
 async def clauses(*items: SpokenClause):
     for item in items:
         yield item
@@ -176,6 +217,17 @@ async def test_the_qwen_engine_is_built_from_the_config(base_config, monkeypatch
     output = SpeechOutput(config, RecordingBus())
     assert built == [config]
     await output.close()
+
+
+async def test_a_qwen_player_buffers_the_configured_lead(speech):
+    config = TTS.model_copy(update={"engine": "qwen"})
+    output, _, _ = await speech(False, config)
+    assert output._player._lead == round(config.qwen_lead_ms * 24)
+
+
+async def test_a_pocket_player_starts_on_its_first_samples(speech):
+    output, _, _ = await speech(False)
+    assert output._player._lead == 0
 
 
 async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
@@ -315,8 +367,8 @@ async def test_zero_decibels_plays_the_engine_samples_unchanged(speech):
     output, _, stream = await speech(False)
     blocks, _ = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
     assert len(blocks) == 2
-    for block in blocks:
-        assert np.array_equal(block, SINE)
+    assert np.array_equal(blocks[0][RAMP:], SINE[RAMP:])
+    assert np.array_equal(blocks[1][:-RAMP], SINE[:-RAMP])
 
 
 async def test_the_pocket_volume_scales_every_chunk(speech, monkeypatch):
@@ -332,8 +384,9 @@ async def test_the_pocket_volume_scales_every_chunk(speech, monkeypatch):
     monkeypatch.setattr(output._player, "enqueue", record)
     blocks, result = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
     assert len(blocks) == 2
-    for block in blocks:
-        assert np.allclose(block, SINE * 10 ** (12 / 20))
+    scaled = SINE * 10 ** (12 / 20)
+    assert np.allclose(blocks[0][RAMP:], scaled[RAMP:])
+    assert np.allclose(blocks[1][:-RAMP], scaled[:-RAMP])
     for samples in recorded:
         if samples.size:
             assert samples.dtype == np.float32
@@ -347,8 +400,9 @@ async def test_the_qwen_engine_plays_at_the_qwen_volume(speech):
     output, _, stream = await speech(False, config)
     blocks, _ = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
     assert len(blocks) == 2
-    for block in blocks:
-        assert np.allclose(block, SINE * 10 ** (-6 / 20))
+    scaled = SINE * 10 ** (-6 / 20)
+    assert np.allclose(blocks[0][RAMP:], scaled[RAMP:])
+    assert np.allclose(blocks[1][:-RAMP], scaled[:-RAMP])
 
 
 async def test_samples_past_full_scale_clip_at_one(speech):
@@ -380,3 +434,212 @@ async def test_the_volume_keeps_the_playing_edge_and_progress(speech):
     await asyncio.sleep(0)
     assert bus.edges() == [True, False]
     assert result.text_spoken == "Hello there."
+
+
+class GatedEngine:
+    """Yields one sine chunk, waits for `gate`, then yields a second chunk."""
+
+    def __init__(self, gate: threading.Event):
+        self.gate = gate
+
+    def load(self):
+        """Returns at once."""
+
+    def synthesize(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        """Yields a chunk, waits for the gate and yields another."""
+        yield SINE
+        self.gate.wait(5.0)
+        yield SINE
+
+
+async def refuse_sleep(seconds: float):
+    raise AssertionError("the word cut waited")
+
+
+async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
+    gate = threading.Event()
+    streams: list[FakeStream] = []
+
+    def player(
+        device: str | int | None,
+        blocksize: int,
+        bus,
+        loop,
+        factory,
+        *,
+        lead: int,
+    ) -> AudioPlayer:
+        return AudioPlayer(
+            device,
+            blocksize,
+            bus,
+            loop,
+            recording_factory(streams),
+            lead=lead,
+        )
+
+    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": lambda config: GatedEngine(gate)})
+    monkeypatch.setattr(speech_output, "AudioPlayer", player)
+    output = SpeechOutput(TTS, RecordingBus())
+    await output.start()
+    try:
+        say = asyncio.create_task(output.say(clauses(spoken("Hello there.", "answer")), "U-1"))
+        await until(output.is_playing)
+        pull(streams[0], CHUNK)
+        pull(streams[0], CHUNK)
+        assert output.current_clause_text() == "Hello there."
+        detector = BargeInDetector(AUDIO)
+        assert not any(
+            detector.update(0.9, tick * 0.032, ["hello", "there"], output.current_clause_text())
+            for tick in range(30)
+        )
+        assert output.current_clause_progress() is None
+        cut = WordCut(output, refuse_sleep)
+        assert cut.point() is None
+        await cut.wait()
+        assert 0.0 < output._player.progress()["U-1-0"] < 1.0
+        assert not say.done()
+        gate.set()
+        pumping = asyncio.create_task(pump(streams[0]))
+        result = await asyncio.wait_for(say, 2.0)
+        pumping.cancel()
+        assert result.text_spoken == "Hello there."
+        assert not result.was_stopped
+    finally:
+        gate.set()
+        await output.close()
+
+
+async def test_a_stop_after_the_last_sample_played_returns_none(speech):
+    output, engine, stream = await speech(False)
+    say = asyncio.create_task(output.say(clauses(spoken("Hello", "answer")), "U-1"))
+    await until(lambda: engine.finished == 1 and all_sealed(output))
+    pull(stream, CHUNK)
+    result = await asyncio.wait_for(say, 2.0)
+    assert result.text_spoken == "Hello"
+    assert output.is_playing()
+    assert output.stop() is None
+    assert not output.is_playing()
+
+
+async def test_a_stop_with_the_first_clause_played_cuts_before_the_queued_second_clause(speech):
+    output, engine, stream = await speech(False)
+    say = asyncio.create_task(
+        output.say(clauses(spoken("Hello", "answer"), spoken("World", "answer")), "U-1")
+    )
+    await until(lambda: engine.finished == 2 and all_sealed(output))
+    pull(stream, CHUNK)
+    cut = output.stop()
+    assert cut is not None
+    assert cut.clause_index == 1
+    assert cut.clause_text == "World"
+    assert cut.fraction_played == 0.0
+    assert cut.spoken_prefix == "Hello"
+    assert cut.heard_words == ""
+    result = await asyncio.wait_for(say, 2.0)
+    assert result.text_spoken == "Hello"
+    assert result.was_stopped
+    assert result.cut == cut
+
+
+async def test_a_stop_during_the_synthesis_of_a_later_clause_cuts_inside_it(speech):
+    output, engine, stream = await speech(False)
+    gate = threading.Event()
+    holding(engine, "World again", gate, 1)
+    say = asyncio.create_task(
+        output.say(
+            clauses(spoken("Hello there", "answer"), spoken("World again", "answer")), "U-1"
+        )
+    )
+    try:
+        await until(lambda: "U-1-1" in output._player.states())
+        pull(stream, 2 * CHUNK + 140)
+        cut = output.stop()
+        assert cut is not None
+        assert cut.clause_index == 1
+        assert cut.unsealed is True
+        assert 0.0 < cut.fraction_played < 0.95
+        assert cut.spoken_prefix == "Hello there"
+        result = await asyncio.wait_for(say, 2.0)
+        assert result.was_stopped
+        assert result.cut == cut
+    finally:
+        gate.set()
+        await until(lambda: not output._feeds)
+
+
+async def test_speaking_holds_from_say_until_its_result(speech):
+    output, engine, stream = await speech(False)
+    assert not output.speaking()
+    say = asyncio.create_task(output.say(clauses(spoken("Hello", "answer")), "U-1"))
+    await until(lambda: sealed(output, "U-1-0"))
+    assert output.speaking()
+    while not say.done():
+        pull(stream, CHUNK)
+        await asyncio.sleep(0)
+    await say
+    assert not output.speaking()
+
+
+async def test_an_engine_error_ends_the_utterance(speech):
+    output, engine, stream = await speech(False)
+
+    def synthesize(clause: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        raise RuntimeError("engine failed")
+
+    engine.synthesize = synthesize
+    with pytest.raises(RuntimeError, match="engine failed"):
+        await asyncio.wait_for(output.say(clauses(spoken("Hello there", "answer")), "U-1"), 2.0)
+    assert not output.speaking()
+    assert not output.audio_started()
+    assert output._clauses == {}
+    assert output._jobs == {}
+    assert output.stop() is None
+
+
+async def test_a_feed_error_ends_the_utterance_and_its_audio(speech):
+    output, engine, stream = await speech(False)
+
+    async def broken() -> AsyncIterator[SpokenClause]:
+        yield spoken("Hello there", "answer")
+        raise RuntimeError("stream failed")
+
+    with pytest.raises(RuntimeError, match="stream failed"):
+        await asyncio.wait_for(output.say(broken(), "U-1"), 2.0)
+    assert not output.speaking()
+    assert not output.is_playing()
+    assert output._texts == {}
+
+
+async def test_audio_started_holds_from_the_first_sample_until_the_result(speech):
+    output, engine, stream = await speech(False)
+    say = asyncio.create_task(output.say(clauses(spoken("Hello there", "answer")), "U-1"))
+    await until(lambda: sealed(output, "U-1-0"))
+    assert output.speaking()
+    assert not output.audio_started()
+    pull(stream, CHUNK)
+    await until(output.audio_started)
+    while not say.done():
+        pull(stream, CHUNK)
+        await asyncio.sleep(0)
+    await say
+    assert not output.audio_started()
+    assert not output.speaking()
+
+
+async def test_a_cancelled_say_stops_the_audio_and_closes_the_utterance(speech):
+    output, engine, stream = await speech(False)
+    say = asyncio.create_task(
+        output.say(clauses(spoken("one two three four five six", "answer")), "U-1")
+    )
+    await until(lambda: sealed(output, "U-1-0"))
+    pull(stream, CHUNK)
+    assert output.is_playing()
+    say.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await say
+    assert not output.speaking()
+    assert not output.audio_started()
+    assert not output.is_playing()
+    assert output._clauses == {}
+    assert output._jobs == {}

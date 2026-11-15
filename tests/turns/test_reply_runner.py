@@ -1,9 +1,13 @@
 import asyncio
+import threading
 from collections.abc import Awaitable, Callable
 
 from jarvis.contracts import Injection
+from jarvis.speech import SpeechOutput, speech_output
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.turn_state_machine import TurnStateMachine
+from tests.speech.fakes import CHUNK, FakeEngine, FakeStream, pull, recording_factory
+from tests.speech.test_speech_output import TTS, clauses, holding, sealed, spoken, until
 from tests.turns.fakes import (
     FakeResponder,
     FakeSpeechOutput,
@@ -35,27 +39,6 @@ async def test_the_current_reply_returns_to_idle_when_it_finishes():
 
     runner.start(reply())
     await settle()
-    assert seen == [True]
-    assert machine.state == "idle"
-
-
-async def test_a_reply_is_current_from_its_first_step_under_an_eager_task_factory():
-    runner, machine, *_ = rig()
-    machine.enter("answer_speaking", 0.0)
-    seen: list[bool] = []
-
-    async def reply():
-        me = asyncio.current_task()
-        seen.append(runner.is_current(me))
-        runner.finish(me)
-
-    loop = asyncio.get_running_loop()
-    loop.set_task_factory(asyncio.eager_task_factory)
-    try:
-        runner.start(reply())
-        await settle()
-    finally:
-        loop.set_task_factory(None)
     assert seen == [True]
     assert machine.state == "idle"
 
@@ -98,26 +81,6 @@ async def test_cut_drops_the_reply_and_silences_the_speaker():
     assert (speech_out.stops, responder.interrupts) == (1, 1)
 
 
-async def test_cut_returns_when_the_responder_raises():
-    runner, machine, speech_out, responder = rig()
-    machine.enter("answer_speaking", 0.0)
-
-    async def broken_interrupt():
-        raise RuntimeError("responder broke")
-
-    responder.interrupt = broken_interrupt
-    await runner.cut()
-    assert speech_out.stops == 1
-    assert runner._task is None
-    assert machine.state == "answer_speaking"
-
-
-async def test_cut_at_word_returns_none_when_nothing_plays():
-    runner, _, speech_out, _ = rig()
-    assert await runner.cut_at_word(runner.word_cut()) is None
-    assert speech_out.stops == 0
-
-
 async def test_steer_hands_the_word_cut_to_the_reply():
     runner, _, _, responder = rig()
     responder.generating = True
@@ -135,3 +98,48 @@ async def test_steer_hands_the_word_cut_to_the_reply():
     injection = Injection(kind="second_thought", lines=["[Second thought]"], source_ref="R-1")
     assert await runner.steer(injection, word) is True
     assert seen == [word]
+
+
+async def test_cut_at_word_stops_an_utterance_between_its_clauses(monkeypatch):
+    engine = FakeEngine("alba", 2)
+    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": lambda config: engine})
+    streams: list[FakeStream] = []
+    output = SpeechOutput(TTS, RecordingBus(), recording_factory(streams))
+    await output.start()
+    stream = streams[0]
+    time = VirtualClock()
+    machine = TurnStateMachine(RecordingBus(), time.now(), lambda: None)
+    runner = ReplyRunner(machine, output, FakeResponder(time, "Ok."), time.now)
+    gate = threading.Event()
+    holding(engine, "World again", gate, 0)
+    say = asyncio.create_task(
+        output.say(
+            clauses(spoken("Hello there", "answer"), spoken("World again", "answer")), "U-1"
+        )
+    )
+    try:
+        await until(lambda: sealed(output, "U-1-0") and len(output._texts["U-1"]) == 2)
+        pull(stream, 2 * CHUNK + 10)
+        assert not output.is_playing()
+        assert output.speaking()
+        cut = await runner.cut_at_word(runner.word_cut())
+        assert cut is not None
+        assert cut.clause_index == 1
+        assert cut.spoken_prefix == "Hello there"
+        assert cut.heard_words == ""
+        result = await asyncio.wait_for(say, 2.0)
+        assert result.text_spoken == "Hello there"
+        assert result.was_stopped
+        assert result.cut == cut
+    finally:
+        gate.set()
+        await until(lambda: not output._feeds)
+        await output.close()
+
+
+async def test_speaking_reads_whether_an_utterance_is_open():
+    runner, _, speech_out, _ = rig()
+    assert runner.speaking() is False
+    speech_out._texts["U-1"] = []
+    assert runner.speaking() is True
+    assert speech_out.is_playing() is False

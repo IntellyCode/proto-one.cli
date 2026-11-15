@@ -29,17 +29,16 @@ POLL_S = 1.0
 class Listening:
     """The one listening gate of the microphone.
 
-    The gate is open at the start. It closes `idle_s` seconds after the last user turn's end,
-    at the owner's M key, or at the end of a reply acknowledging a requested mute (the assistant
-    turn of a spoken reply, the return to `idle` of a silent one). It opens at the owner's name
-    or at the M key, and an opening clears a requested mute. The idle deadline that falls while a
-    lane plays waits for the reply's assistant
-    `TurnRecorded`; the deadline that falls while the owner speaks waits for his turn to end. A
-    name hit and an owner unmute restart the idle deadline at that moment. `woken_by_name` holds
-    from a name that opens the closed gate until the next assistant turn or the next change of
-    the gate. Every change
-    publishes `ListeningChanged`, logs its reason at INFO and calls `set_user_muted`; a close
-    calls `drop_utterance`. Time comes from `now` and waits from `sleep`.
+    The gate is open at the start. It closes `idle_s` seconds after the last user turn's end, at
+    the owner's M key, or at the end of a reply acknowledging a requested mute (the assistant turn
+    of a spoken reply, the return to `idle` of a silent one). It opens at the owner's name or at
+    the M key, and an opening clears a requested mute. The idle deadline that falls while an
+    utterance is open waits for the reply's assistant `TurnRecorded`; the deadline that falls
+    while the owner speaks waits for his turn to end. A name hit and an owner unmute restart the
+    idle deadline at that moment. `woken_by_name` holds from a name that opens the closed gate
+    until the next assistant turn or the next change of the gate. Every change publishes
+    `ListeningChanged`, logs its reason at INFO and calls `set_user_muted`; a close calls
+    `drop_utterance`. Time comes from `now` and waits from `sleep`.
     """
 
     def __init__(

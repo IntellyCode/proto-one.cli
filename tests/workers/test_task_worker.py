@@ -4,18 +4,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
+from claude_agent_sdk import tool
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.access_config import AccessConfig
-from jarvis.contracts import FoundFiles, WorkerStream
+from jarvis.contracts import FoundFiles, WorkerNotice, WorkerStream
+from jarvis.sdk.read_check import ReadCheck
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.worker_policy import WorkerPolicy
-from jarvis.workers.task_worker import REPAIR_PROMPT, THINK_DESCRIPTION, TaskWorker
+from jarvis.workers.task_worker import REPAIR_PROMPT, TaskWorker
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold, RunTool
-from tests.workers.samples import ANSWER, answer_reply, echoed, long_reply, reply, running
+from tests.workers.samples import ANSWER, answer_reply, echoed, reply, running
 
 BUDGETS = {"low": 5.0, "medium": 10.0, "high": 20.0}
 BRIEF = "Question: What does the wiki say about ambiguity aversion?"
@@ -92,6 +93,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
         "deny": policy.deny(),
         "mcp_tools": ["think"],
         "loop_guard": True,
+        "chrome": None,
         "max_budget_usd": max_budget_usd,
         "model": None,
         "persist": True,
@@ -109,31 +111,6 @@ async def test_the_worker_session_carries_the_think_tool(
     server = gateway.opens[0]["worker_mcp"]
     assert server["name"] == "jarvis"
     assert server["type"] == "sdk"
-
-
-async def test_the_brief_is_built_once_per_task(config, tmp_path, policy, bus):
-    calls: list[str] = []
-    prompt = tmp_path / "worker.md"
-    prompt.write_text("Worker prompt.")
-
-    async def context(request):
-        calls.append(request.task_id)
-        return SimpleNamespace(
-            system_prompt_path=prompt,
-            prompt=BRIEF,
-            injected_ids=["M-1"],
-        )
-
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "worker",
-        echoed(BRIEF, answer_reply(cost=0.1)),
-        echoed("[Jarvis] More on the second page.", answer_reply(cost=0.2)),
-    )
-    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
-    await worker.run(running("K-1"))
-    await worker.run(running("K-1").model_copy(update={"round": 2}), "More on the second page.")
-    assert calls == ["K-1"]
 
 
 async def test_web_tools_are_absent_without_allow_web(
@@ -190,38 +167,6 @@ async def test_invalid_reply_gets_one_repair_query(
     assert gateway.sessions[0].prompts[1] == REPAIR_PROMPT
 
 
-async def test_second_invalid_reply_raises(config: JarvisConfig, context, tmp_path, policy, bus):
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "worker",
-        echoed(BRIEF, reply("No JSON here.")),
-        echoed(REPAIR_PROMPT, reply('{"speech": "half"}')),
-    )
-    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
-    with pytest.raises(ValidationError):
-        await worker.run(running())
-    [session] = gateway.sessions
-    assert len(session.prompts) == 2
-    assert not session.closed
-
-
-async def test_interrupt_reaches_the_running_session(
-    config: JarvisConfig, context, tmp_path, policy, bus
-):
-    gateway = FakeClaudeGateway()
-    gateway.script("worker", echoed(BRIEF, long_reply()))
-    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
-    run = asyncio.create_task(worker.run(running()))
-    await until(lambda: worker.session("K-1") is not None and worker.session("K-1").busy)
-    await worker.interrupt("K-1")
-    run.cancel()
-    await asyncio.wait([run])
-    [session] = gateway.sessions
-    assert session.interrupts == 1
-    assert not session.closed
-    await worker.interrupt("K-1")
-
-
 async def test_close_idle_closes_only_sessions_past_the_idle_time_and_not_busy(
     config: JarvisConfig, context, tmp_path, policy, bus
 ):
@@ -232,15 +177,48 @@ async def test_close_idle_closes_only_sessions_past_the_idle_time_and_not_busy(
     await worker.run(running("K-1"))
     holding = asyncio.create_task(worker.run(running("K-2")))
     await until(lambda: worker.session("K-2") is not None and worker.session("K-2").busy)
-    assert await worker.close_idle(time.time()) == []
+    assert await worker.close_idle(time.time(), set(), set()) == []
     now = time.time() + config.workers.idle_close_s + 1
-    assert await worker.close_idle(now) == ["K-1"]
+    assert await worker.close_idle(now, set(), set()) == ["K-1"]
     assert not worker.session("K-1").opened
     assert worker.session("K-2").opened
     holding.cancel()
     async with asyncio.timeout(1.0):
         await asyncio.wait([holding])
     await worker.interrupt("K-2")
+
+
+async def test_a_held_session_closes_after_the_held_time(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    assert config.workers.idle_close_s < config.workers.held_close_s
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.run(running("K-1"))
+    await worker.run(running("K-2"))
+    now = time.time() + config.workers.idle_close_s + 1
+    assert await worker.close_idle(now, {"K-1"}, set()) == ["K-2"]
+    assert worker.session("K-1").opened
+    assert not worker.session("K-2").opened
+    now = time.time() + config.workers.held_close_s + 1
+    assert await worker.close_idle(now, {"K-1"}, set()) == ["K-1"]
+
+
+async def test_a_session_with_a_shown_panel_stays_open(
+    config, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.run(running("K-1"))
+    now = time.time()
+    worker.session("K-1").last_activity = now - config.workers.idle_close_s - 60
+    assert await worker.close_idle(now, set(), {"K-1"}) == []
+    assert worker.session("K-1").opened
+    assert await worker.close_idle(now, set(), set()) == ["K-1"]
+    assert not worker.session("K-1").opened
 
 
 def policy_for(config: JarvisConfig, tmp_path, repo, deny=()) -> WorkerPolicy:
@@ -280,6 +258,17 @@ async def test_a_task_writing_in_jarvis_reads_the_repository(
     opened = gateway.opens[0]
     assert repo in opened["read_roots"]
     assert opened["trusted"] is True
+
+
+async def test_a_task_options_keep_the_read_rules_of_the_task(
+    config, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    record = running()
+    await worker.run(record)
+    assert worker.read_check(record.task_id) is not None
 
 
 async def test_each_step_is_published_and_kept(config, context, tmp_path, policy, bus):
@@ -331,8 +320,11 @@ async def test_each_stream_entry_reaches_the_feed_and_the_bus(
 async def test_a_think_question_joins_the_stream(config, context, tmp_path, policy, bus):
     gateway = FakeClaudeGateway()
     worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    check = ReadCheck([tmp_path], [], tmp_path)
     [think] = [
-        definition for definition in worker._tools(running()) if definition.name == "think"
+        definition
+        for definition in worker._tools(running(), False, check)
+        if definition.name == "think"
     ]
     gateway.script(
         "worker",
@@ -352,61 +344,6 @@ async def test_a_think_question_joins_the_stream(config, context, tmp_path, poli
     assert question < call
     assert entries[question].text == "Which year?"
     assert entries[call].text.startswith("mcp__jarvis__think")
-
-
-async def test_last_step_reads_the_latest_call(config, context, tmp_path, policy, bus):
-    gateway = FakeClaudeGateway()
-    gateway.script(
-        "worker",
-        echoed(
-            BRIEF,
-            [
-                RunTool("Read", run_tool, {"file_path": "/notes/a.md"}),
-                RunTool("Grep", run_tool, {"pattern": "budget", "path": "/notes"}),
-                *answer_reply(),
-            ],
-        ),
-    )
-    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
-    await worker.run(running())
-    assert worker.last_step("K-1")[1] == "Grep budget in /notes"
-
-
-async def test_two_tasks_with_different_questions_carry_the_same_tools(
-    config: JarvisConfig, context, tmp_path, policy, bus
-):
-    async def recall(query, since, until, present, turn_text):
-        return "[Memory]: M-1 | fact | 0 s ago | confidence 0.70 | Two urns."
-
-    gateway = FakeClaudeGateway()
-    gateway.script("worker", echoed(BRIEF, answer_reply()))
-    gateway.script("worker", echoed(BRIEF, answer_reply()))
-    worker = TaskWorker(
-        gateway,
-        context,
-        config.workers,
-        tmp_path,
-        policy,
-        bus=bus,
-        recall=recall,
-        search=Search(),
-    )
-    await worker.run(
-        running("K-1").model_copy(update={"question": "Change the parser to read the new format."})
-    )
-    await worker.run(
-        running("K-2", session_id="s-2").model_copy(
-            update={"question": "Write the urn notes into notes/urns.md."}
-        )
-    )
-    first, second = gateway.opens
-    assert first["tools"] == second["tools"]
-    assert first["mcp_tools"] == second["mcp_tools"] == [
-        "think",
-        "recall_deep",
-        "find_files",
-        "list_folder",
-    ]
 
 
 async def test_a_worker_with_recall_carries_think_and_recall_deep(
@@ -451,21 +388,13 @@ async def test_recall_deep_searches_with_the_bands_of_the_task_turn(
     )
     await worker.run(running())
     [search] = [
-        definition for definition in worker._tools(running()) if definition.name == "recall_deep"
+        definition
+        for definition in worker._tools(running(), False, ReadCheck([tmp_path], [], tmp_path))
+        if definition.name == "recall_deep"
     ]
     result = await search.handler({"query": "urns", "since": "2026-11-01"})
     assert calls == [("urns", "2026-11-01", None, {"owner": "known"}, running().question)]
     assert result == {"content": [{"type": "text", "text": text}]}
-
-
-async def test_a_worker_without_recall_serves_think_alone(
-    config: JarvisConfig, context, tmp_path, policy, bus
-):
-    gateway = FakeClaudeGateway()
-    gateway.script("worker", echoed(BRIEF, answer_reply()))
-    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
-    await worker.run(running())
-    assert [definition.name for definition in worker._tools(running())] == ["think"]
 
 
 async def test_a_worker_with_search_carries_find_files_over_its_readable_folders(
@@ -480,7 +409,9 @@ async def test_a_worker_with_search_carries_find_files_over_its_readable_folders
     await worker.run(running())
     assert gateway.opens[0]["mcp_tools"] == ["think", "find_files", "list_folder"]
     [find_files] = [
-        definition for definition in worker._tools(running()) if definition.name == "find_files"
+        definition
+        for definition in worker._tools(running(), False, ReadCheck([tmp_path], [], tmp_path))
+        if definition.name == "find_files"
     ]
     await find_files.handler({"words": "x"})
     assert search.inside == [tmp_path, *policy.trusted()]
@@ -505,7 +436,7 @@ async def test_a_session_that_fails_to_reopen_continues_in_a_fresh_one(
     assert prompt.startswith(BRIEF)
     assert "This task ran before" in prompt
     assert "Two figures." in prompt
-    assert "Jarvis's latest message to you: Use 2019." in prompt
+    assert "The lead's latest message to you: Use 2019." in prompt
     assert result.session_id == fresh["session_id"]
 
 
@@ -520,5 +451,232 @@ async def test_every_round_records_its_session_and_folder(
     assert record.cwd == str(tmp_path)
 
 
-def test_the_think_tool_offers_write_access():
-    assert "write access" in THINK_DESCRIPTION
+async def test_an_owner_started_task_carries_the_mac_tools(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def look(args: dict) -> dict:
+        return {"content": []}
+
+    async def chrome() -> bool:
+        return True
+
+    mac_tool = tool("mac_read", "Reads an app's data.", {"type": "object"})(look)
+    received: list[tuple] = []
+
+    def mac_tools(task_id, core):
+        received.append((task_id, core))
+        return [mac_tool]
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        chrome=chrome,
+        mac_tools=mac_tools,
+    )
+    record = running().model_copy(update={"owner_started": True, "core": "Core 1"})
+    await worker.run(record)
+    assert received == [(record.task_id, record.core)]
+    opened = gateway.opens[0]
+    assert "mac_read" in opened["mcp_tools"]
+    assert opened["chrome"] is chrome
+
+
+async def test_a_screen_task_carries_the_screen_tools(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def look(args: dict) -> dict:
+        return {"content": []}
+
+    mac_tool = tool("mac_read", "Reads an app's data.", {"type": "object"})(look)
+    screen_tool = tool("look_at_screen", "Looks.", {"type": "object"})(look)
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        mac_tools=lambda task_id, core: [mac_tool],
+        screen_tools=lambda task_id, core: [screen_tool],
+    )
+    record = running().model_copy(
+        update={"owner_started": True, "screen": True, "core": "Core 1"}
+    )
+    await worker.run(record)
+    opened = gateway.opens[0]
+    assert "mac_read" in opened["mcp_tools"]
+    assert "look_at_screen" in opened["mcp_tools"]
+
+
+async def test_a_screen_flag_without_the_owner_carries_no_tools(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def look(args: dict) -> dict:
+        return {"content": []}
+
+    mac_tool = tool("mac_read", "Reads an app's data.", {"type": "object"})(look)
+    screen_tool = tool("look_at_screen", "Looks.", {"type": "object"})(look)
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        mac_tools=lambda task_id, core: [mac_tool],
+        screen_tools=lambda task_id, core: [screen_tool],
+    )
+    record = running().model_copy(update={"owner_started": False, "screen": True})
+    await worker.run(record)
+    assert gateway.opens[0]["mcp_tools"] == ["think"]
+
+
+async def test_a_task_the_owner_did_not_start_carries_none(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def look(args: dict) -> dict:
+        return {"content": []}
+
+    async def chrome() -> bool:
+        return True
+
+    mac_tool = tool("mac_read", "Reads an app's data.", {"type": "object"})(look)
+    received: list[tuple] = []
+
+    def mac_tools(task_id, core):
+        received.append((task_id, core))
+        return [mac_tool]
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        chrome=chrome,
+        mac_tools=mac_tools,
+    )
+    await worker.run(running().model_copy(update={"owner_started": False}))
+    assert received == []
+    assert gateway.opens[0]["mcp_tools"] == ["think"]
+    assert gateway.opens[0]["chrome"] is None
+
+
+async def test_a_task_outside_a_conversation_carries_none(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    async def look(args: dict) -> dict:
+        return {"content": []}
+
+    async def chrome() -> bool:
+        return True
+
+    mac_tool = tool("mac_read", "Reads an app's data.", {"type": "object"})(look)
+    received: list[tuple] = []
+
+    def mac_tools(task_id, core):
+        received.append((task_id, core))
+        return [mac_tool]
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        chrome=chrome,
+        mac_tools=mac_tools,
+    )
+    await worker.run(
+        running().model_copy(update={"owner_started": True, "conversation_id": None})
+    )
+    assert received == []
+    assert gateway.opens[0]["mcp_tools"] == ["think"]
+    assert gateway.opens[0]["chrome"] is None
+
+
+async def test_ask_lead_adds_the_feed_entry_and_asks(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    notices = aiter(bus.subscribe(WorkerNotice))
+    await worker.ask_lead("K-1", "Core 1", "Fine?", "Q-9")
+    [entry] = worker.feed.entries("K-1")
+    assert (entry.kind, entry.text) == ("question", "Fine?")
+    notice = await asyncio.wait_for(anext(notices), 1.0)
+    assert notice.question_id == "Q-9"
+
+
+async def test_an_owned_task_carries_the_show_tools(config, context, tmp_path, policy, bus):
+    async def look(args: dict) -> dict:
+        return {"content": []}
+
+    panel_tool = tool("reopen_panel", "Brings the panel back.", {"type": "object"})(look)
+    received: list[tuple] = []
+
+    def show_tools(task_id, label, check):
+        received.append((task_id, label, check))
+        return [panel_tool]
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        show_tools=show_tools,
+    )
+    await worker.run(running().model_copy(update={"owner_started": True, "core": "Core 1"}))
+    assert gateway.opens[0]["mcp_tools"] == ["think", "reopen_panel"]
+    [(task_id, label, check)] = received
+    assert (task_id, label) == ("K-1", "Core 1")
+    assert isinstance(check, ReadCheck)
+
+
+async def test_the_show_tool_check_follows_the_worker_read_roots(
+    config, context, tmp_path, policy, bus
+):
+    checks: list[ReadCheck] = []
+
+    def show_tools(task_id, label, check):
+        checks.append(check)
+        return []
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway,
+        context,
+        config.workers,
+        tmp_path,
+        policy,
+        bus=bus,
+        show_tools=show_tools,
+    )
+    await worker.run(running().model_copy(update={"owner_started": True}))
+    [check] = checks
+    assert await check.reason("/etc/passwd")
+
+

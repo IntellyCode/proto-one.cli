@@ -62,7 +62,8 @@ class ReflectionTools:
     System 1 task start a pass, and `recall_deep` searches every saved memory and past turn
     through `recall`. `extra` tools are served beside these. `begin`
     opens a pass for a conversation, with `as_of_turn_id` the latest assistant turn System 2 has
-    read; `passed` holds the thoughts of the current pass.
+    read; `passed` holds the thoughts of the current pass. The thought's text passes through
+    `neutral`.
     """
 
     def __init__(

@@ -2,6 +2,7 @@
 # `aliases` are misheard forms that map to it; `blocked` spellings stay as heard. Loaded at every
 # start as source `seed`, state `active`. The owner's name comes from `owner.name` in
 # config/jarvis.yaml.
+# The first term is the assistant's name and matches listen.name in config/jarvis.yaml.
 - term: Jarvis
   kind: name
   aliases: [Jarba]

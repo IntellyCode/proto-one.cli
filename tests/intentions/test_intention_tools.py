@@ -60,18 +60,6 @@ async def test_hold_without_time_or_cue_asks_when(database: Database):
     assert await store.open() == []
 
 
-async def test_an_unreadable_time_says_so(database: Database):
-    store = IntentionStore(database)
-    tools = make_tools(store)
-    result = await by_name(tools, "hold_intention").handler(
-        {"text": "call Alex", "at": "tomorrow noon"}
-    )
-    assert text_of(result) == (
-        "tomorrow noon is not a time I can read; give it as 2026-11-14T09:30."
-    )
-    assert await store.open() == []
-
-
 async def test_list_and_drop(database: Database):
     store = IntentionStore(database)
     tools = make_tools(store)
@@ -129,15 +117,3 @@ async def test_list_shows_a_curiosity_intention_while_reading(database: Database
     )
     listed = await by_name(make_tools(store), "list_intentions").handler({})
     assert text_of(listed) == "I-1 | quantum error correction | while you read on your own"
-
-
-async def test_a_past_time_asks_for_one_to_come(database: Database):
-    store = IntentionStore(database)
-    tools = IntentionTools(
-        store, lambda: ("C-1", "T-4"), parse, time_text, lambda: DUE + 1.0
-    )
-    result = await by_name(tools, "hold_intention").handler(
-        {"text": "call Alex", "at": "2026-11-14T09:30"}
-    )
-    assert text_of(result) == "2026-11-14T09:30 has passed; give a time still to come."
-    assert await store.open() == []

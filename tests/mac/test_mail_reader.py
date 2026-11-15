@@ -1,0 +1,294 @@
+import json
+from collections.abc import Callable
+
+import pytest
+
+from jarvis.mac.access_error import AccessError
+from jarvis.mac.mail_app import MailApp
+from jarvis.mac.mail_reader import (
+    ACCOUNTS,
+    ADDRESSES,
+    COUNT,
+    REPLY,
+    SEARCH,
+    UNREAD,
+    WINDOWS,
+    MailReader,
+)
+from jarvis.mac.osa_error import OsaError
+
+
+class FakeRunner:
+    """Stand-in for `OsaRunner` that replays scripted answers and records every call."""
+
+    def __init__(self, outputs: list[str | Exception]):
+        self._outputs = list(outputs)
+        self.calls: list[tuple[str, tuple[str, ...], float | None]] = []
+
+    async def jxa(self, script: str, *args: str, timeout_s: float | None = None) -> str:
+        """Returns the next scripted answer, raising it when it is an exception."""
+        self.calls.append((script, args, timeout_s))
+        value = self._outputs.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class FakeLauncher:
+    """Stand-in for `AppLauncher` that records each app it is asked to start."""
+
+    def __init__(self, starts: bool = True):
+        self._starts = starts
+        self.ensured: list[str] = []
+
+    async def ensure(self, bundle_id: str) -> bool:
+        """Records the bundle and returns the scripted answer."""
+        self.ensured.append(bundle_id)
+        return self._starts
+
+
+class FakeKeeper:
+    """Stand-in for `FocusKeeper` that reports the front and records every restore."""
+
+    def __init__(self, before: tuple[int, str] | None = (501, "com.apple.Terminal")):
+        self._before = before
+        self.fronts = 0
+        self.restored: list[tuple[tuple[int, str] | None, str]] = []
+
+    async def front(self) -> tuple[int, str] | None:
+        """Records the read and returns the scripted front."""
+        self.fronts += 1
+        return self._before
+
+    async def restore(self, before: tuple[int, str] | None, app_bundle: str) -> bool:
+        """Records the restore and reports that it happened."""
+        self.restored.append((before, app_bundle))
+        return True
+
+
+class FakeClock:
+    """Stand-in for the monotonic clock that advances `step` on every read."""
+
+    def __init__(self, step: float = 0.0):
+        self._now = 0.0
+        self._step = step
+
+    def __call__(self) -> float:
+        """Returns the current time and moves the clock on by `step`."""
+        now = self._now
+        self._now += self._step
+        return now
+
+
+def body(
+    content: str,
+    attachments: list[str] | None = None,
+    to: list[str] | None = None,
+    cc: list[str] | None = None,
+) -> str:
+    """Returns the JSON one `BODY` script answers with."""
+    return json.dumps(
+        {
+            "content": content,
+            "attachments": attachments or [],
+            "to": to or [],
+            "cc": cc or [],
+        }
+    )
+
+
+def reader(
+    runner: FakeRunner,
+    launcher: FakeLauncher | None = None,
+    keeper: FakeKeeper | None = None,
+    guard: int = 40000,
+    timeout_s: float = 480.0,
+    window_s: float = 15.0,
+    clock: Callable[[], float] | None = None,
+):
+    """Builds a `MailReader` over the fakes with the configured limits."""
+    clock = FakeClock() if clock is None else clock
+    app = MailApp(
+        runner, launcher or FakeLauncher(), timeout_s=timeout_s, poll_s=0.01, clock=clock
+    )
+    return MailReader(
+        app,
+        keeper or FakeKeeper(),
+        guard=guard,
+        poll_s=0.01,
+        window_s=window_s,
+        clock=clock,
+    )
+
+
+async def test_unread_parses_the_headers_newest_first():
+    listed = [
+        {
+            "id": 7,
+            "from": "Alex <alex@example.com>",
+            "subject": "Old",
+            "date": "2026-11-13T08:00:00Z",
+            "read": False,
+            "flagged": False,
+        },
+        {
+            "id": 9,
+            "from": "Maya <maya@example.com>",
+            "subject": "Newer",
+            "date": "2026-11-14T09:30:00Z",
+            "read": False,
+            "flagged": True,
+        },
+    ]
+    runner = FakeRunner(["2", json.dumps(listed)])
+    count, headers = await reader(runner).unread(5)
+    assert count == 2
+    assert [header.message_id for header in headers] == [9, 7]
+    assert headers[0].sender == "Maya <maya@example.com>"
+    assert headers[0].flagged is True
+    assert runner.calls == [
+        (COUNT, ("", "inbox"), 480.0),
+        (UNREAD, ("", "inbox", "5"), 480.0),
+    ]
+
+
+async def test_search_passes_the_query_as_argv_and_lists_newest_first():
+    listed = [
+        {
+            "id": 3,
+            "from": "Alex <alex@example.com>",
+            "subject": "Plans for Friday",
+            "date": "2026-11-13T08:00:00Z",
+            "read": True,
+            "flagged": False,
+        },
+        {
+            "id": 4,
+            "from": "Maya <maya@example.com>",
+            "subject": "Plans for Monday",
+            "date": "2026-11-14T09:30:00Z",
+            "read": False,
+            "flagged": False,
+        },
+    ]
+    query = 'plans" or "x'
+    runner = FakeRunner([json.dumps(listed)])
+    headers = await reader(runner).search(query, 3)
+    assert [header.message_id for header in headers] == [4, 3]
+    assert runner.calls == [(SEARCH, ("", "inbox", query, "3", "false"), 60.0)]
+    assert query not in SEARCH
+
+
+async def test_a_search_past_its_limit_raises_timeout():
+    keeper = FakeKeeper()
+    runner = FakeRunner([TimeoutError()])
+    with pytest.raises(TimeoutError):
+        await reader(runner, keeper=keeper).search("invoice", 10)
+    assert keeper.restored == [((501, "com.apple.Terminal"), "com.apple.mail")]
+
+
+async def test_header_parses_one_message():
+    runner = FakeRunner(
+        [json.dumps({"id": 12, "from": "Ann <ann@example.com>", "subject": "Plans",
+                     "date": "2026-11-14T09:30:00Z"})]
+    )
+    header = await reader(runner).header("12")
+    assert header.message_id == 12
+    assert header.sender == "Ann <ann@example.com>"
+    assert header.subject == "Plans"
+    assert header.account == ""
+    assert header.mailbox == "inbox"
+
+
+async def test_accounts_parses_the_listing():
+    listed = [
+        {
+            "name": "work",
+            "emailAddresses": ["me@work.example"],
+            "mailboxes": [{"name": "Inbox", "unreadCount": 2}],
+        }
+    ]
+    runner = FakeRunner([json.dumps(listed)])
+    accounts = await reader(runner).accounts()
+    assert accounts == listed
+    assert runner.calls == [(ACCOUNTS, (), 480.0)]
+
+
+async def test_addresses_reads_once_and_lowercases():
+    runner = FakeRunner(['[["Denis@Example.com"], ["d@work.org", "x@y.z"]]'])
+    mail = reader(runner)
+    expected = {"denis@example.com", "d@work.org", "x@y.z"}
+    assert await mail.addresses() == expected
+    assert await mail.addresses() == expected
+    assert runner.calls == [(ADDRESSES, (), None)]
+
+
+async def test_read_names_the_attachments_and_recipients():
+    runner = FakeRunner([body("See attached.", ["a.pdf", "b.png"], ["ann@example.com"])])
+    text = await reader(runner).read(7)
+    assert text == (
+        "See attached.\n"
+        "[Attachments: a.pdf, b.png]\n"
+        "[To: ann@example.com]"
+    )
+
+
+async def test_a_missing_message_is_named_at_once():
+    missing = OsaError("execution error: Error: NO_MESSAGE (-1728)")
+    runner = FakeRunner([missing])
+    with pytest.raises(ValueError, match="No message 12 in that mailbox."):
+        await reader(runner).read(12)
+    assert len(runner.calls) == 1
+
+
+async def test_a_1743_error_raises_access_error_naming_automation():
+    denied = OsaError("execution error: Not authorized to send Apple events. (-1743)")
+    runner = FakeRunner([denied])
+    with pytest.raises(AccessError, match="Automation"):
+        await reader(runner).read(12)
+
+
+async def test_a_long_body_is_cut_at_the_guard_with_the_rest_named():
+    runner = FakeRunner([body("x" * 25)])
+    text = await reader(runner, guard=10).read(12)
+    assert text == "x" * 10 + "\n[The message continues for 15 more characters.]"
+
+
+async def test_reply_passes_the_text_as_argv():
+    text = '"); do shell script "id'
+    runner = FakeRunner(["Re: Plans", '["Inbox", "Re: Plans"]'])
+    await reader(runner).reply(12, text)
+    script, args, _ = runner.calls[0]
+    assert script == REPLY
+    assert args == ("", "inbox", "12", text)
+    assert text not in script
+
+
+async def test_reply_returns_the_subject_once_the_window_is_listed():
+    keeper = FakeKeeper()
+    runner = FakeRunner(["Re: Plans", '["Inbox"]', '["Inbox", "Re: Plans"]'])
+    subject = await reader(runner, keeper=keeper).reply(7, "See you at five.")
+    assert subject == "Re: Plans"
+    assert [script for script, _, _ in runner.calls] == [REPLY, WINDOWS, WINDOWS]
+    assert keeper.restored == []
+
+
+async def test_a_closed_mail_is_launched_hidden_first():
+    launcher = FakeLauncher(starts=False)
+    runner = FakeRunner([])
+    with pytest.raises(AccessError, match="still starting"):
+        await reader(runner, launcher).unread(5)
+    assert launcher.ensured == ["com.apple.mail"]
+    assert runner.calls == []
+
+
+async def test_reads_give_the_front_back():
+    keeper = FakeKeeper(before=(501, "com.apple.Terminal"))
+    runner = FakeRunner(["0", "[]", body("Body text")])
+    mail = reader(runner, keeper=keeper)
+    await mail.unread(5)
+    await mail.read(7)
+    assert keeper.restored == [
+        ((501, "com.apple.Terminal"), "com.apple.mail"),
+        ((501, "com.apple.Terminal"), "com.apple.mail"),
+    ]

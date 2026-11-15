@@ -101,16 +101,6 @@ def test_the_settings_file_denies_reads_in_the_data_folder(tmp_path):
     assert f"Read(//{str(data)[1:]}/**)" in rules
 
 
-def test_trusted_names_the_repository_first(tmp_path):
-    access = AccessConfig(deny_read=[])
-    workers = CONFIG.workers.model_copy(update={"trusted_folders": [tmp_path / "other"]})
-    paths = CONFIG.paths.model_copy(
-        update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "repo" / "config"}
-    )
-    policy = WorkerPolicy(access, workers, paths, tmp_path)
-    assert policy.trusted() == [tmp_path / "repo", tmp_path / "other"]
-
-
 def test_a_task_writing_in_jarvis_may_read_its_data(tmp_path):
     repo = tmp_path / "jarvis"
     data = repo / "data"

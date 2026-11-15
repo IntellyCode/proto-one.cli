@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from claude_agent_sdk import SdkMcpTool
@@ -36,6 +36,9 @@ from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.reply_reader import ReplyReader
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.voice import Voice
+
+if TYPE_CHECKING:
+    from jarvis.worker_types import WorkerTypes
 
 
 class Brain:
@@ -82,9 +85,12 @@ class Brain:
         day: Callable[[str, float], Awaitable[list[SignalLine]]] | None = None,
         waiting: Callable[[str, str], Awaitable[list[SignalLine]]] | None = None,
         off_record: Callable[[], bool] = lambda: False,
+        worker_types: "WorkerTypes | None" = None,
     ):
         run_dir = config.paths.data_dir / "run"
-        prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner)
+        prompts = PromptLibrary(
+            config.paths.config_dir / "prompts", run_dir, owner, config.listen.name
+        )
         self.personality = Personality(config, memory, owner)
         self.context = ContextAssembler(
             self.personality,
@@ -107,6 +113,7 @@ class Brain:
             day=day,
             waiting=waiting,
             present=speakers.bands if speakers is not None else dict,
+            worker_types=worker_types,
         )
         async def origin() -> TaskOrigin:
             conversation_id, turn_id = self.responder.origin
@@ -127,6 +134,8 @@ class Brain:
             origin,
             "quick",
             owner_label=owner.label,
+            types=worker_types,
+            screen=config.automation.screen,
         )
         self.tools = JarvisTools(
             tasks,

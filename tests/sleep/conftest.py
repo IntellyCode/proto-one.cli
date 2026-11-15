@@ -68,7 +68,9 @@ def reader(wiki: Path) -> WikiReader:
 
 @pytest.fixture
 def prompts(config: JarvisConfig) -> PromptLibrary:
-    return PromptLibrary(ROOT / "config" / "prompts", config.paths.data_dir / "run", owner())
+    return PromptLibrary(
+        ROOT / "config" / "prompts", config.paths.data_dir / "run", owner(), "Jarvis"
+    )
 
 
 @pytest.fixture

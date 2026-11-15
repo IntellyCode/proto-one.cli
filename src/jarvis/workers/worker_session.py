@@ -162,7 +162,7 @@ class WorkerSession:
         while self._live and self._inbox:
             text = self._inbox.pop(0)
             self._sent += 1
-            await self._session.send(f"[Jarvis] {text}")
+            await self._session.send(f"[Lead] {text}")
 
     async def interrupt(self) -> None:
         """Interrupts the round in flight and marks it cut."""

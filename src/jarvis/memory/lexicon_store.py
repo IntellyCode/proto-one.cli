@@ -112,15 +112,6 @@ class LexiconStore:
         """
         await self._database.run(lambda connection: _hits(connection, term_ids, alias_ids, ts))
 
-    async def mark_undone(self, event_ids: list[str]) -> None:
-        """Sets the outcome of the applied corrections with `event_ids` to `undone`.
-
-        Raises:
-            ValueError: A correction of `event_ids` is absent.
-            LostWriteError: A marked correction holds another outcome on read-back.
-        """
-        await self._database.run(lambda connection: _undo(connection, event_ids))
-
     async def forget_person(self, person_id: str) -> int:
         """Deletes every lexicon row of `person_id` and returns the number of rows deleted."""
         return await self._database.run(lambda connection: _forget_person(connection, person_id))
@@ -185,20 +176,5 @@ def _forget_person(connection: sqlite3.Connection, person_id: str) -> int:
         cursor = connection.execute(f"DELETE FROM {table} WHERE person_id = ?", (person_id,))
         deleted += cursor.rowcount
     return deleted
-
-
-def _undo(connection: sqlite3.Connection, event_ids: list[str]) -> None:
-    require(connection, "lexicon_events", "event_id", event_ids)
-    connection.execute(
-        "UPDATE lexicon_events SET outcome = 'undone' "
-        "WHERE event_id IN (SELECT value FROM json_each(?))",
-        (json.dumps(event_ids),),
-    )
-    verify(
-        connection,
-        "lexicon_events",
-        ("event_id",),
-        [{"event_id": event_id, "outcome": "undone"} for event_id in event_ids],
-    )
 
 

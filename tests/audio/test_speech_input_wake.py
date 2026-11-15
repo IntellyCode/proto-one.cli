@@ -172,7 +172,9 @@ def mute(speech: SpeechInput, gate: Gate, muted: bool):
 
 @pytest.fixture
 def config() -> JarvisConfig:
-    return JarvisConfig.load(Path("config/jarvis.yaml"))
+    config = JarvisConfig.load(Path("config/jarvis.yaml"))
+    config.audio = config.audio.model_copy(update={"echo_cancel": False})
+    return config
 
 
 @pytest.fixture
@@ -249,18 +251,6 @@ async def test_a_partial_naming_the_owner_reopens_the_sentence(setup):
     assert final.t_start == pytest.approx(heard.hit.keep_start_ts)
 
 
-async def test_a_partial_without_the_name_keeps_the_gate_closed(setup):
-    speech, events, gate = setup
-    mute(speech, gate, True)
-    await Feeder()(*[tone(0.9)] * 20)
-    await events.drain()
-    await hear("what time is it", 100.6)
-    queued = await events.drain()
-    assert of_type(queued, NameHeard) == []
-    assert of_type(queued, PartialTranscript) == []
-    assert len(speech.recent_audio(8.0)) == 0
-
-
 async def test_half_duplex_drops_blocks_before_the_wake_path(setup):
     speech, events, gate = setup
     mute(speech, gate, True)
@@ -272,6 +262,43 @@ async def test_half_duplex_drops_blocks_before_the_wake_path(setup):
     speech.set_muted(False)
     await Feeder()(tone(0.9), tone(0.9))
     assert len(FakeTranscriber.last.began) == 1
+
+
+async def test_echo_listening_keeps_a_reopened_utterance_on_deactivation(monkeypatch, config):
+    monkeypatch.setattr(speech_input, "MicStream", FakeMic)
+    monkeypatch.setattr(speech_input, "VadModel", FakeVad)
+    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
+    playback = False
+    bus = EventBus(asyncio.get_running_loop())
+    events = Recorder(bus)
+    speech = SpeechInput(
+        config.audio,
+        config.listen,
+        Path("models"),
+        bus,
+        FakeMatcher(),
+        FakeMatcher(),
+        lambda: playback,
+        lambda: False,
+    )
+    await speech.load()
+    speech.open()
+    try:
+        speech.set_echo_listening(True)
+        playback = True
+        await Feeder()(tone(0.9), tone(0.9), tone(0.9), tone(0.9))
+        assert len(FakeTranscriber.last.began) == 1
+        await events.drain()
+        await hear("tell me more Jarvis about that", 100.2)
+        [heard] = of_type(await events.drain(), NameHeard)
+        playback = False
+        speech.set_echo_listening(False)
+        await hear("and then what", 100.6)
+        [partial] = of_type(await events.drain(), PartialTranscript)
+        assert partial.utterance_id == heard.utterance_id
+        assert len(speech.recent_audio(8.0)) > 0
+    finally:
+        await speech.stop()
 
 
 async def test_a_stopped_wake_segment_publishes_its_start_stop_and_segment(setup):

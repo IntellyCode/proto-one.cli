@@ -12,6 +12,7 @@ from jarvis.app.startup import Startup
 from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
 from jarvis.brain import Brain
+from jarvis.brain.approval_gate import ApprovalGate
 from jarvis.bus import EventBus
 from jarvis.character import Character
 from jarvis.contracts import TypedMode
@@ -24,6 +25,7 @@ from jarvis.heartbeat.steers import Steers
 from jarvis.heartbeat.wiki_list import WikiList
 from jarvis.intentions import Intentions
 from jarvis.lexicon import Lexicon
+from jarvis.mac import Mac
 from jarvis.memory import MemoryStore
 from jarvis.memory.embedder import Embedder
 from jarvis.night import Night
@@ -37,6 +39,7 @@ from jarvis.places.file_search import FileSearch
 from jarvis.reflection import Reflector
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.show import Show
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
@@ -49,6 +52,7 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.ui import TerminalUI
 from jarvis.vision import VisionService
 from jarvis.wiki import WikiReader
+from jarvis.worker_types import WorkerTypes
 from jarvis.workers import WorkerPool
 from jarvis.workers.task_worker import TaskWorker
 
@@ -85,8 +89,11 @@ class AppParts:
     people: People
     runs: SpeakerRuns
     cores: CoreNames
+    mac: Mac
+    gate: ApprovalGate
     worker: TaskWorker
     pool: WorkerPool
+    show: Show
     places: PlaceBook
     intentions: Intentions
     trigger: ReloadTrigger
@@ -99,6 +106,7 @@ class AppParts:
     reflector: Reflector
     quiet: QuietHours
     night: Night
+    worker_types: WorkerTypes
     brain: Brain
     character: Character
     typed: TypedMode

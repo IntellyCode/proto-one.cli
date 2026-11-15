@@ -22,9 +22,10 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence` and whose punctuation addresses the name: a comma directly follows it, a
-    comma directly precedes it, or it forms a whole sentence with its own sentence mark. Its
-    sentence starts at the first word after a sentence mark or
+    `name_confidence`; with `vocative_only` true, whose punctuation also addresses the name: a
+    comma directly follows it, a comma directly precedes it, or it forms a whole sentence with its
+    own sentence mark. With `vocative_only` false, every window at the confidence floor is a
+    hit. Its sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
     punctuation before and after it, the deciding pass and the decision, and one DEBUG line with
@@ -43,6 +44,7 @@ class NameGate:
         self._back_s = config.wake_back_s
         self._searched = 0
         self._judged_ts: float | None = None
+        self.vocative_only = True
 
     def reset(self):
         """Returns the searched position to the start of a muted segment."""
@@ -110,7 +112,7 @@ class NameGate:
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
                 continue
-            if not _vocative(spans, start, size):
+            if self.vocative_only and not _vocative(spans, start, size):
                 continue
             _log_decision(source, spans, start, size, woke=True)
             return self._hit(spans, start, window), window[-1][2]

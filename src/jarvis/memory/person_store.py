@@ -101,26 +101,6 @@ class PersonStore:
         """
         await self._update(person_id, {"last_spoken_ts": ts})
 
-    async def add_name(self, person_id: str, name: str) -> None:
-        """Adds `name` to the aliases and learned names of `person_id`; a stored name stays.
-
-        Raises:
-            ValueError: `person_id` names no stored person.
-            LostWriteError: The name is absent on read-back.
-        """
-        row = {"person_id": person_id, "name": name}
-
-        def write(connection: sqlite3.Connection) -> None:
-            require(connection, "persons", "person_id", [person_id])
-            connection.execute(
-                "INSERT OR IGNORE INTO person_names (person_id, name, created_ts) "
-                "VALUES (:person_id, :name, :created_ts)",
-                {**row, "created_ts": time.time()},
-            )
-            verify(connection, "person_names", ("person_id", "name"), [row])
-
-        await self._database.run(write)
-
     async def names(self, person_id: str) -> list[str]:
         """Returns the names of `person_id`, or no name for an absent person.
 

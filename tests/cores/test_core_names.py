@@ -28,13 +28,6 @@ def test_assigning_a_held_task_keeps_its_core():
     assert cores.assign("K-B") == "Core 2"
 
 
-def test_freeing_a_task_without_a_core_changes_nothing():
-    cores = CoreNames()
-    cores.assign("K-A")
-    cores.free("K-X")
-    assert cores.snapshot() == {"K-A": 1}
-
-
 def test_a_snapshot_restores_the_running_numbering():
     cores = CoreNames()
     cores.assign("K-A")

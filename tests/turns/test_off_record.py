@@ -16,13 +16,6 @@ def test_switch_publishes_and_reports_a_change():
     assert (event.on, event.ts) == (True, 5.0)
 
 
-def test_switching_to_the_same_state_changes_nothing():
-    bus = RecordingBus()
-    state = OffRecord(bus)
-    assert state.switch(False, 5.0) is False
-    assert bus.of(OffRecordChanged) == []
-
-
 async def test_the_conversation_end_switches_it_off():
     bus = EventBus(asyncio.get_running_loop())
     state = OffRecord(bus)

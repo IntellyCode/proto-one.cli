@@ -22,8 +22,9 @@ class TaskRouting:
     the room log as one `[Task]` line with its full result, and `consume` returns True. `notice`
     takes a `WorkerNotice`; a quiet or question notice enters the room log and returns True, and
     an owner-message notice enters and returns False. `subscribe` adds a task to the subscribed
-    ones. `tally` renders the `[Tasks]` lines of the queued and running tasks, a snapshot of the
-    moment with the latest step of each running task when `last_step` is given, and `listing` one
+    ones. `tally` renders the `[Tasks]`
+    lines of the queued and running tasks, a snapshot of the moment with the latest step of each
+    running task when `last_step` is given, and `listing` one
     line per task of the run. `clear` drops the subscriptions; `subscribed` lists them and
     `restore` sets them.
     """

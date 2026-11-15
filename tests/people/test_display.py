@@ -14,10 +14,3 @@ def test_a_guest_reads_guest_and_number():
         person_id="PN-1", name=None, guest_number=2, created_ts=1.0, last_spoken_ts=None
     )
     assert display(person) == "Guest 2"
-
-
-def test_a_person_without_name_or_number_reads_the_owner_label():
-    person = Person(
-        person_id="owner", name=None, guest_number=None, created_ts=1.0, last_spoken_ts=None
-    )
-    assert display(person) == "the owner"

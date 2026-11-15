@@ -439,7 +439,7 @@ after Denis approves the dependency and runs the loopback acceptance test of tur
 
 **Reason:** The canceller needs a dependency decision and a hardware test that only Denis can run.
 
-**Status:** pending Denis's review
+**Status:** superseded by D-436 (Voice Processing I/O on `AVAudioEngine`).
 
 ---
 
@@ -1609,7 +1609,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 7, with the names shown in the UI only); tests of lowest-free numbering with reuse after a task ends and of the UI lines without `K-` ids.
 
-**Status:** decided by Denis
+**Status:** decided by Denis; superseded by D-310 for the numbering, a task keeps its number for the run
 
 ## D-083 The memory pass keeps task ids
 
@@ -1621,7 +1621,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Basis:** Denis's decision on 2026-11-11 (`docs/PLAN.md` section 7); core numbers repeat once a task ends and task ids are unique.
 
-**Status:** decided by Denis
+**Status:** decided by Denis; superseded by D-310 for the reason, core numbers are unique for the run and task ids stay the memory pass's identifiers
 
 ## D-084 One mind with two speeds
 
@@ -3926,3 +3926,2011 @@ the resume answers `Apple.`
 **Reason:** The owner's routing guide names the models, so they are Jarvis's vocabulary.
 
 **Status:** decided by the orchestrator (2026-11-14), from the owner's guide
+
+## D-285 The branch lands as a file port
+
+**Date:** 2026-11-14
+
+**Decision:** How the tested automation of `exp/automation` reaches main.
+
+**Chosen option:** The branch's new files are copied whole with `git restore --source=exp/automation --worktree` (`src/jarvis/mac/`, `tests/mac/`, `src/jarvis/config/automation_config.py`, `tests/config/test_automation_config.py` and `research/notes/r7_automation.md`), and the ten shared files are edited by hand to hold the branch's hunks and drop the `browse` kind. `pyobjc-framework-eventkit==13.0` is the one package added.
+
+**Alternatives considered:**
+1. A cherry-pick of 56cabff and dd8258c.
+2. A rewrite of the branch's classes on main.
+
+**Reason:** The branch's code is the code the owner tested, and main's later work conflicts in the task kinds, the schema migration, the board files and the prompts; the file port keeps the tested bodies whole.
+
+**Status:** decided by the orchestrator
+
+## D-286 The `mac` component on main
+
+**Date:** 2026-11-14
+
+**Decision:** Where Jarvis's acts on the Mac live, and how their results reach System 1 and the workers.
+
+**Chosen option:** A package `src/jarvis/mac/`, one class per file, exported through `Mac` and `MacTools`. `Mac(config, owner_label, parse, local, stage)` builds `OsaRunner`, `AppLauncher` and `FocusKeeper`, then each app behind its switch with lazy imports: calendar (`EventStore`, `ReminderBook`, `ReminderFlags`, `CalendarBook`, `RemindersTools`, `CalendarTools`), mail (`MailApp`, `MailReader`, `MailEditor`, `MailSender`, `MailTools`), the players (`PlayerRemote`, `MusicLibrary`, `MusicTools`, `SpotifyRemote`, `SpotifyTools`) and Chrome (`ChromeOpener`). `MacTools.worker_tools()` returns every tool of every set, fresh on each call; `MacTools.mind_tools(owner, submit, origin)` returns System 1's quick set and the mail trio. Every script is a module constant run through `OsaRunner` in Jarvis's own process, and text from the model or the owner reaches a script through argv. Records cross the boundary as pydantic models: `CalendarEvent`, `ReminderItem`, `MailHeader`, `NowPlaying` and `Recurrence`.
+
+**Alternatives considered:**
+1. One MCP server per app.
+2. A subprocess per script, spawned by the worker.
+
+**Reason:** One component holds the app adapters, and the scripts run where the terminal app holds the TCC grant.
+
+**Status:** decided by the orchestrator
+
+## D-287 Calendar and Reminders through EventKit, `flagged` through scripting
+
+**Date:** 2026-11-14
+
+**Decision:** How Jarvis reads and writes calendars and reminders, and which parts of the two scripting dictionaries become tools.
+
+**Chosen option:** Reminders go through EventKit in Jarvis's process (`pyobjc-framework-eventkit==13.0`) for create, edit, complete, delete, a due date-time, a due date alone, an undated reminder, priority, notes, URL, recurrence, move between lists, and list create, rename and delete. Calendar goes through EventKit for calendars with their account (the EventKit source), events create, edit and delete, all-day events, recurrence rules, alarms, availability, URL and attendees read. Every call runs on a thread with a deadline of `automation.eventkit_timeout_s`, and a save that returns an error raises `RuntimeError`. `flagged` goes through the Reminders scripting dictionary in `ReminderFlags`, with a hidden start and the front restored. The dictionary parts left out, each with its reason: Calendar.app's view commands (`switch view`, `view calendar`, `reload calendars`, `GetURL`, `show`) are display actions a spoken request reaches through the calendar itself; the Reminders scripting repeats every property EventKit serves, and `flagged` joins it.
+
+**Alternatives considered:**
+1. JXA through Calendar.app and the Reminders app for every operation.
+2. A dedicated EventKit helper process.
+
+**Reason:** EventKit answers in milliseconds (0.009 s for 44 reminders) and returns typed objects for every calendar, and the scripting dictionary carries `flagged`, the one property beyond EventKit's own set.
+
+**Status:** decided by the orchestrator
+
+## D-288 Mail through JXA with existence markers
+
+**Date:** 2026-11-14
+
+**Decision:** How Jarvis reads and acts on Mail, and which parts of Mail's dictionary become tools.
+
+**Chosen option:** `MailApp` runs fixed JXA scripts through `OsaRunner`, Mail's scripting interface. `MailReader` reads the unified inbox and any account or mailbox, `MailEditor` marks, flags, junks, moves and adds mailboxes, and `MailSender` sends, replies, forwards and trashes. Every text value reaches a script through argv, and lists pass as JSON. `LOCATE` resolves a mailbox and a message and throws `NO_MAILBOX`, `NO_ACCOUNT` or `NO_MESSAGE`; `ask` maps those markers to a `ValueError` naming what exists, and `ask_loaded` repeats a read while Mail loads its inbox (`-1719`, `-1728`). `automation.mail_guard` (40,000) bounds one message body, and `automation.mail_timeout_s` (480) bounds one call. The dictionary parts left out, each with its reason: Mail's configuration classes (rules, LDAP servers, SMTP servers, account settings and preferences) are the owner's Mail setup; saving attachments to disk writes files outside the worker's write roots; `redirect` and `bounce` pass a message on, which `forward` covers.
+
+**Alternatives considered:**
+1. The SCAN script over the newest messages.
+2. The Envelope Index under `~/Library/Mail`, which needs Full Disk Access.
+
+**Reason:** JXA is Mail's scripting interface, and the existence markers answer an unknown mailbox at once where Mail's loading codes would repeat the read for minutes.
+
+**Status:** decided by the orchestrator
+
+## D-289 Apple Music and Spotify as two tool sets
+
+**Date:** 2026-11-14
+
+**Decision:** How the two players split into tools, and which parts of their dictionaries become tools.
+
+**Chosen option:** `MusicTools` serves Apple Music: the library through `MusicLibrary` (search, playlists, ratings, AirPlay, EQ) and the settings through `PlayerRemote` (volume, shuffle, repeat, position), with the AppleScript templates for play, pause, next, previous and the state read. `SpotifyTools` serves Spotify's play, pause, next, previous, URI play, sound volume, position, shuffle and repeat, with `spotify url` in the state record. Each app has its own tool set, and `automation.music` and `automation.spotify` switch them independently. Music queues through a playlist: `music_playlist_add` puts songs in one and `music_play` plays it, which the tool descriptions state. The dictionary parts left out, each with its reason: Music's windows, printing, visuals, encoders, convert, export, download, refresh, reveal, select, audio CDs and radio tuners are display and file actions outside a spoken request; Spotify's dictionary serves playback alone, so a worker finds a track's link with web search and plays its URI.
+
+**Alternatives considered:**
+1. One player tool set selected by config.
+2. The Spotify Web API for playback.
+
+**Reason:** The two dictionaries differ, and a set per app lets the owner switch both on and the model choose the app.
+
+**Status:** decided by the orchestrator
+
+## D-290 Who holds which tools
+
+**Date:** 2026-11-14
+
+**Decision:** Which tasks and selves carry the Mac tools.
+
+**Chosen option:** A task the owner starts (`started_by` `quick` whose `origin_turn_id` `OwnerTurn.holds` counts as the owner's) carries every tool of every app switched on, and the Chrome tools when `automation.chrome` is on. Every other task carries `think` and its recall tools alone. System 1 carries the quick set: `calendar_events`, `calendar_add`, `reminders_open`, `reminder_add`, `reminder_done`, `mail_unread` and `mail_read` (each starts a background task), `mail_reply` (opens Mail's reply window), `music_control`, `music_now_playing`, `spotify_control` and `spotify_now_playing`, plus `confirm_action` and `drop_action` from the gate. Each acting or private quick tool runs on the owner's own turn; the two `*_now_playing` tools serve every voice. System 2 carries its reflection tools alone.
+
+**Alternatives considered:**
+1. Every task carries the Mac tools.
+2. Owner gating on every Mac tool.
+
+**Reason:** The owner's private life opens on his own words, and the turn he spoke on is the proof that the request is his.
+
+**Status:** decided by the orchestrator
+
+## D-291 System 1's mail reads run as background tasks
+
+**Date:** 2026-11-14
+
+**Decision:** How System 1 asks for the owner's mail, and which model carries the read.
+
+**Chosen option:** `mail_unread` and `mail_read` submit a task through the worker pool with effort `low`, `started_by="quick"`, the turn's conversation and turn ids, and `automation.mail_model` (haiku in the shipped file). The `deliver` argument tells the pool when the result comes back to System 1. The tool returns as the pool accepts the task and names its id. The worker reads through `MailReader`, and each read ends within `automation.mail_timeout_s` (480 s).
+
+**Alternatives considered:**
+1. The mail read on System 1's turn.
+2. A dedicated mail process outside the worker pool.
+
+**Reason:** The WHOSE query answers in 43 to 48 s on a large inbox, so the read runs in the background while the conversation continues, and the worker's own limit covers it.
+
+**Status:** decided by the orchestrator
+
+## D-292 The focus keeper gives the front back
+
+**Date:** 2026-11-14
+
+**Decision:** How an act on an app leaves the app the owner works in.
+
+**Chosen option:** `FocusKeeper` holds two fixed System Events scripts. `front()` returns the frontmost process as `(pid, bundle_id)`; `restore(before, app_bundle)` gives the front back to `before` through `processes.whose({unixId})[0].frontmost = true` when the app holds it, and returns whether it did. `front()` answers a System Events error, a timeout or a malformed line with a logged `None`; `restore` answers the same errors with a logged `False`. `PlayerRemote.act`, `MailReader.unread` and `MailReader.read` read the front before their first script and call `restore` on every path, an `AccessError` included. `MailReader.reply` leaves Mail in front, where the owner reads the draft. `ChromeOpener.ready` reads the front before a launch and restores it after the wait.
+
+**Alternatives considered:**
+1. Bringing the earlier app forward with `tell application ... to activate`.
+2. The keeper around every app act, Chrome included.
+
+**Reason:** System Events raises a process by pid, the identity the keeper read before the act, and every act that can take the front puts it back.
+
+**Status:** decided by the orchestrator
+
+## D-293 The approval gate
+
+**Date:** 2026-11-14
+
+**Decision:** How a send or a delete waits for the owner's yes.
+
+**Chosen option:** `StagedAction` (pydantic, with `arbitrary_types_allowed`) holds `action_id` (`new_id("A")`), `readback`, `staged_ts` and `run`. `ApprovalGate(turns, owner, owner_label, expiry_s, clock)` stages an action with its read-back and returns the id; `confirm_action` reads the latest user turn and runs the action when that turn's `t_start` is later than `staged_ts` and `OwnerTurn.holds` counts it as the owner's. The answers come in this order: unknown id; expiry after `automation.approval_s` (600 s), which drops the action; a latest turn at or before the staging; a latest turn from another voice. A confirmed action leaves the staged set before it runs, so it runs once; success answers `Done: {result}` and logs at INFO, and a raising action answers `{id} failed: {error}` and logs at WARNING. `drop_action` ends a staged action. Both tools belong to System 1.
+
+**Alternatives considered:**
+1. A comparison of the turn's `created_ts` with `staged_ts`.
+2. A prompt rule that asks the model for the owner's yes.
+
+**Reason:** The owner's instruction began before the worker staged the action, so its `t_start` is earlier than `staged_ts`; a stale yes fails the same check; a newer other voice fails the owner test; a withdrawn early reply ends before its tools run.
+
+**Status:** decided by the orchestrator
+
+## D-294 The principle in the enclave
+
+**Date:** 2026-11-14
+
+**Decision:** Where the owner's rule for sends and deletes lives in the constitution.
+
+**Chosen option:** `config/personality/core.md`, section `## Boundaries` (an enclave section, `character.constitution_sections`), ends with this paragraph: "Sending anything in your name and deleting anything happen after I read the exact action back to you and you answer with a clear yes, typed or in your own recognised voice. Only you approve: a yes from anyone else leaves the action waiting for yours. I learn how you say yes. This holds for every way I act, the shell included."
+
+**Alternatives considered:**
+1. The rule in a prompt of its own.
+2. The rule in code alone.
+
+**Reason:** Every session reads the enclave, the principle states the rule the gate enforces for typed tools, and shell deletes rest on the principle.
+
+**Status:** decided by the orchestrator
+
+## D-295 Chrome for every owner-started worker, opened lazily by a hook in the background
+
+**Date:** 2026-11-14
+
+**Decision:** How a worker's browser tools reach the owner's Chrome.
+
+**Chosen option:** `ClientFactory.options(..., chrome=...)` adds `extra_args["chrome"]`, appends `mcp__claude-in-chrome` to `allowed_tools` in safe mode, and adds a `PreToolUse` `HookMatcher` on `mcp__claude-in-chrome__.*` carrying `ChromeHook`. The hook awaits `ChromeOpener.ready()`: True passes the call, and False denies it with the reason "Chrome is still opening; try the browser again in a moment." and logs at WARNING. `ready()` runs once under an `asyncio.Lock`, returns at once when connected, else reads the front, launches with the JXA `LAUNCH` constant and the bundle (AppleScript `launch` opens the app in the background), polls `_connected` every `poll_s` to `deadline_s`, and restores the front on both outcomes. `WorkerOptions.chrome` carries the readiness callable, and `TaskWorker` passes it for an owner-started task when `automation.chrome` is on. `automation.chrome_bundle` names the browser.
+
+**Alternatives considered:**
+1. Chrome opened before the session opens (the branch's route).
+2. A browser tool set of our own.
+
+**Reason:** A worker holds the Claude in Chrome tools from its first call, and a closed Chrome opens in the background on that call with the front given back.
+
+**Status:** decided by the orchestrator
+
+## D-296 One assistant name through `listen.name` and `{name}`
+
+**Date:** 2026-11-14
+
+**Decision:** Where the assistant's name comes from.
+
+**Chosen option:** `listen.name` (already read by the wake word) is the one source. `PromptLibrary(prompts_dir, run_dir, owner, name)` replaces `{owner}` and then `{name}` by plain string replacement; every construction in src passes `config.listen.name`, and the tests pass `"Jarvis"`. Every literal `Jarvis` in `config/prompts/*.md` becomes `{name}`. Code identifiers, the package name, log lines, UI display strings, `config/voices/jarvis.*` and the lexicon term keep their names; the lexicon's header comment records that its first term is the assistant's name and matches `listen.name`. The UI work for the configured name is backlog A8.
+
+**Alternatives considered:**
+1. A second `identity.name` key.
+2. A name per prompt.
+
+**Reason:** The wake word already reads `listen.name`, and one key keeps one fact.
+
+**Status:** decided by the orchestrator
+
+## D-297 The `[Lead]` tag and neutral words in code strings
+
+**Date:** 2026-11-14
+
+**Decision:** How code-built prompt strings name System 1 and the assistant.
+
+**Chosen option:** The worker message tag `[Jarvis]` becomes `[Lead]`, which `worker.md` explains as the quick self who set the task. `RESTART_PROMPT`, `FRESH_PROMPT`, `THINK_DESCRIPTION`, `RELAUNCH_PROMPT`, `THINK_RESULT`, the history line, and the strings of `SelfTools`, `CuriosityTools`, `PlaceBook`, `Calibration`, `CandidateDecider`, `TranscriptRenderer`, `TraitExport` and `Preflight` take neutral role words ("the lead", "the quick self", "the check"). Log lines and code identifiers keep their wording.
+
+**Alternatives considered:**
+1. `{name}` in the code strings.
+2. The literal assistant name throughout.
+
+**Reason:** `{name}` renders from the prompt library, and a code string that reaches a model states the role the model plays.
+
+**Status:** decided by the orchestrator
+
+## D-298 `config/local.yaml` loads by itself
+
+**Date:** 2026-11-14
+
+**Decision:** Which override file the CLI loads.
+
+**Chosen option:** `cli.LOCAL = Path("config/local.yaml")`. The override is `args.config` when given, else `LOCAL` when it exists, else None. `--config` names another file in place of `config/local.yaml`; the help text is "YAML file overriding config/jarvis.yaml; config/local.yaml when left out". `JarvisConfig.load` merges the override key by key. Pydantic ignores unknown keys, so an owner's file with earlier keys loads.
+
+**Alternatives considered:**
+1. An explicit `--config config/local.yaml` on every run.
+2. A second defaults layer beside `config/jarvis.yaml`.
+
+**Reason:** The owner's settings apply on every run, and the command line names another file when needed.
+
+**Status:** decided by the orchestrator
+
+## D-299 The `automation` section
+
+**Date:** 2026-11-14
+
+**Decision:** What `AutomationConfig` holds, and how the switches treat it.
+
+**Chosen option:** `AutomationConfig` on `JarvisConfig` after `workers` holds `chrome`, `chrome_bundle`, `chrome_ready_s`, `calendar`, `eventkit_timeout_s`, `mail`, `mail_model`, `mail_timeout_s`, `mail_guard`, `music`, `spotify`, `osa_timeout_s`, `library_timeout_s`, `poll_s` and `approval_s`, every switch off in the shipped file. `Mac` builds each area behind its switch with a lazy import, so EventKit loads with `calendar` and the area's classes build on its first use. The branch keys `chrome_app`, `browse_model`, `player` and `player_app` leave; the owner's `local.yaml` turns `music` and `spotify` on in their place and names `chrome_bundle` in place of `chrome_app`, and his file with the earlier keys still loads (A7). The stale-key sweep of D-300 keeps the fields the code reads.
+
+**Alternatives considered:**
+1. One switch for every app.
+2. A package per app.
+
+**Reason:** Each Mac area has its own permissions and its own cost, and a switch per area lets the owner open the ones he uses.
+
+**Status:** decided by the orchestrator
+
+## D-300 The stale-key sweep
+
+**Date:** 2026-11-14
+
+**Decision:** How a config field with no reader leaves the models.
+
+**Chosen option:** A sweep lists every field of every config model beside the source lines that read it. A field that the source reads in no access form (`.name`, `getattr`, `model_dump`, `["name"]`, a nested model) leaves its model, `config/jarvis.yaml` and the `EXPECTED` table of `tests/config/test_jarvis_config.py`; each removal goes to the board with its grep evidence. Fields of `vision` stay, since the camera code stays in the repository. The stage R8A sweep printed `responder context_window` and `reflection context_window`; each reads through its model's `_ordered` validator, which enforces `carry_verbatim < handover_at < force_at < context_window`, and the config tests assert that bound, so both stay in their models, `config/jarvis.yaml` and `EXPECTED`.
+
+**Alternatives considered:**
+1. Every field stays until a plan removes it by name.
+2. A test that fails on an unread field.
+
+**Reason:** Config holds what the code uses; a model validator is a reader, and the board line carries its evidence. The stage R8A sweep leaves every field in place.
+
+**Status:** decided by the orchestrator
+
+## D-301 `--` follows every osascript script
+
+**Date:** 2026-11-14
+
+**Decision:** How model text reaches an osascript script.
+
+**Chosen option:** Every osascript call writes `--` after its last script line, so argv reaches the script whole. Model text such as an account named `-e…` arrives as one argument: `osascript -e 'on run argv' -e 'return item 1 of argv' -e 'end run' -- "-e"` prints `-e`.
+
+**Alternatives considered:**
+1. One script string that parses its own arguments.
+2. Model text escaped before it reaches the command line.
+
+**Reason:** `--` closes osascript's options, and every argument after it reaches the script through argv.
+
+**Status:** decided by the orchestrator
+
+## D-302 The gate approves after the read-back
+
+**Date:** 2026-11-14
+
+**Decision:** When the gate approves a staged send or delete.
+
+**Chosen option:** `confirm_action` checks the id and the expiry (`automation.approval_s`, 600 s), then approves when three conditions hold: the worker question that carries the action's id reached System 1 at `presented_ts` through `present`; an assistant turn starts at or after `presented_ts`; the latest user turn is the owner's own and starts after that assistant turn's `t_end`. An owner turn about something else between the staging and the read-back approves nothing.
+
+**Alternatives considered:**
+1. A latest user turn that starts after `staged_ts` approves the action.
+2. The model's reading of the owner's answer approves the action.
+
+**Reason:** The owner says yes to the read-back he heard, and the three conditions state that exchange: the question reaches System 1, System 1 speaks, the owner answers.
+
+**Status:** decided by the orchestrator
+
+## D-303 An approved action runs as a background task
+
+**Date:** 2026-11-14
+
+**Decision:** How an approved action runs.
+
+**Chosen option:** `confirm_action` starts the action as a background task and answers at once; the outcome reaches the task through `WorkerPool.message` (the gate's `report` callable) as a `done`, `failed` or timed-out line. A timed-out line says the action may have run and names the Sent mailbox check before the task stages the action again. Approval removes the action, so a second call meets the unknown id.
+
+**Alternatives considered:**
+1. The action awaits inside System 1's tool call.
+2. A timed-out action reports the timeout alone.
+
+**Reason:** The gate leaves the conversation's critical path, and the task that asked receives the outcome and decides the next step.
+
+**Status:** decided by the orchestrator
+
+## D-304 A move to a trash mailbox stages as a delete
+
+**Date:** 2026-11-14
+
+**Decision:** How `mail_move` treats a move to a trash mailbox.
+
+**Chosen option:** A move whose `to_mailbox` names a trash mailbox (`TRASH_NAMES`: trash, deleted messages, deleted items, bin) stages as a delete; the read-back names the message and its mailbox, and the sender's `trash` runs on the owner's yes. Every other move runs through the Mail editor.
+
+**Alternatives considered:**
+1. Every move stages.
+2. A trash move runs at once and reports its result.
+
+**Reason:** A trash move loses the message the way a delete does, and one read-back covers both.
+
+**Status:** decided by the orchestrator
+
+## D-305 An empty override file overrides nothing
+
+**Date:** 2026-11-14
+
+**Decision:** How an override file holding no keys loads.
+
+**Chosen option:** An empty override file loads as an empty mapping, so the shipped defaults and the loaded values stand. A file holding only comments loads the same way.
+
+**Alternatives considered:**
+1. An empty file raises at load.
+
+**Reason:** The merge applies the keys a file holds; a file that holds none leaves every value in place.
+
+**Status:** decided by the orchestrator
+
+## D-306 The reminder flag finds the reminder by list and name
+
+**Date:** 2026-11-14
+
+**Decision:** How the Reminders flag finds its reminder.
+
+**Chosen option:** `ReminderFlags.set` finds the reminder in the named list by its name, reads its scripting id, and matches that id to the reminder before it sets the flag. One lookup takes 0.4 s; a search across every list takes 8 s (`research/notes/r8_live_A.md`).
+
+**Alternatives considered:**
+1. The flag searches every list of every account by name.
+2. The flag reads the reminder through EventKit.
+
+**Reason:** The list and the name give the scripting dictionary one reminder, and the id check ties the match to that reminder.
+
+**Status:** decided by the orchestrator
+
+## D-307 A new calendar goes to the account that takes it
+
+**Date:** 2026-11-14
+
+**Decision:** Which account takes a new calendar.
+
+**Chosen option:** A new calendar goes to the account named; with an account left out, it goes to the default calendar's account first and then to the first account that takes new calendars. An account that refuses a calendar (`EKErrorDomain` 17) stays remembered for the run, and subscribed and birthday sources are skipped.
+
+**Alternatives considered:**
+1. The default calendar's account takes every new calendar.
+2. A refusal ends the request.
+
+**Reason:** A Mac carries accounts with different rights, and the first account that accepts the calendar holds it.
+
+**Status:** decided by the orchestrator
+
+## D-308 Full scripting coverage for Music, Calendar, Reminders and Mail
+
+**Date:** 2026-11-14
+
+**Decision:** Which scripting additions complete the app coverage.
+
+**Chosen option:** Music gains stop, resume, rewind, fast forward, back track, mute and albums through the `Album queue` playlist; Calendar gains event status and mail alarms through `CalendarScript` and sound alarms through EventKit; Reminders gains the remind-me date; Mail gains copy and compose.
+
+**Alternatives considered:**
+1. Each app keeps the coverage it has.
+2. Albums play as a list of tracks.
+
+**Reason:** Each addition uses the scripting surface that carries it.
+
+**Status:** decided by the orchestrator
+
+## D-309 Read-backs name what they hold, and Mail gives the front back
+
+**Date:** 2026-11-14
+
+**Decision:** What a read-back names and what a Mail call returns.
+
+**Chosen option:** A delete read-back names the mailbox and the number of items a list or calendar holds; Mail editing and sending give the front window back to the owner.
+
+**Alternatives considered:**
+1. Read-backs name the item alone.
+2. Mail calls leave Mail in front.
+
+**Reason:** The owner checks the action against what the read-back names, and each Mail call returns him to the window he worked in.
+
+**Status:** decided by the orchestrator
+
+## D-310 A task keeps its core number for the run
+
+**Date:** 2026-11-14
+
+**Decision:** How `CoreNames` numbers the tasks of a run.
+
+**Chosen option:** `CoreNames.assign(task_id)` gives a task the lowest free number, and the task keeps it for the run; a task that already holds a number receives the same name. `free(task_id)` returns the number of a refused task to the free ones. `snapshot` and `restore` carry the numbers of the tasks a reload resubmits; each reload stores the numbers of the tasks it resubmits in place of the numbers an earlier reload stored. The work pane lists every task of the run.
+
+**Alternatives considered:**
+1. Rows leave the work pane when a number frees.
+
+**Reason:** The work pane lists every task of the run, and a label is unique while its row is listed.
+
+**Status:** decided by the orchestrator (2026-11-14), from the owner's report
+
+## D-311 A steer's thought belongs to the segment after its cut
+
+**Date:** 2026-11-14
+
+**Decision:** Which segment of a reply carries the fate of a steered thought.
+
+**Chosen option:** `SpokenReply.steer` records its thought on the segment the steer opens. A steer that arrives while a cut waits unread joins that cut's segment, and both thoughts share the segment's outcome. A segment that starts while a cut waits unread ends at that cut, and the waiting thoughts belong to the segment after it. `steered` maps each thought to `"spoke"` when its segment spoke words, `"silent"` when its segment ended with `<|nothing|>`, and `"cut"` when the reply stopped or closed before its segment spoke; `resolve` reports these as the thought's fate. A steer taken before the reply's first utterance waits for the segment after the cut, and that segment's outcome is its thought's fate.
+
+**Alternatives considered:**
+1. A steered thought joins the segment in play when the steer arrives.
+2. Every steered thought takes its fate when the reply closes.
+
+**Reason:** The steered answer is spoken in the segment that follows the cut, and that segment's outcome states what became of the thought. The thought reaches its fate once, with the words that answered it.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-312 The shelf reads recall's query vector from the embedder memo
+
+**Date:** 2026-11-14
+
+**Decision:** How `FindingShelf.lines` obtains the vector of the turn's text.
+
+**Chosen option:** `FindingShelf.lines` embeds the turn's text through `Embedder.query`, whose memo returns the vector the turn's recall stored: the latest 512 prefixed texts with their vectors. The memo keys on the prefixed text and serves the vector with one lookup.
+
+**Alternatives considered:**
+1. The turn's vector passed to `FindingShelf.lines` from `waiting` and its callers.
+
+**Reason:** The memo already holds the recall's vector, and the shelf reads it through its existing `lines` call.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-313 The session of a held `on_ask` result stays open up to `workers.held_close_s`
+
+**Date:** 2026-11-14
+
+**Decision:** How long the session of a held result stays open, and what closes it.
+
+**Chosen option:** The session of a held `on_ask` result stays open up to `workers.held_close_s` (3600 s) from the result and then closes like any idle session. `release` starts the normal idle clock. The result lives in `worker_tasks`, and a follow-up reopens the session from disk. Night questions follow the same rule. `cancel_task` drops a held result.
+
+**Alternatives considered:**
+1. A held session open until the owner asks.
+2. The session closed with the result held in memory.
+
+**Reason:** The result lives in `worker_tasks` and the session lives on disk, so a reopen carries both; the hour cap bounds the sessions open beside the conversation. The owner's night plan R8 states the held results, and the hour cap comes from the orchestrator.
+
+**Status:** decided by the owner (2026-11-14; night plan R8, "Held results", with the hour cap from the orchestrator), the drop by the orchestrator
+
+## D-314 The player leads, resumes and fades each clause
+
+**Date:** 2026-11-14
+
+**Decision:** When the player starts a clause and how it resumes one that ran dry.
+
+**Chosen option:** The player starts a clause once it holds the larger of `lead` and `2 * RAMP` samples, or its final marker, and resumes a clause that ran dry the same way. `tts.qwen_lead_ms` (default 300) sets `lead` for Qwen, and Pocket sets it to `0`. A clause that ran dry pauses at the end of its reserve. Every clause edge fades over `RAMP` samples (2 ms at 24 kHz), a fade-out that has begun plays to its end, a final marker's end ramp covers the samples queued after it, and a resumed clause fades in over its next `RAMP` samples across as many chunks as they span. A clause reads its played samples over its received samples, at most `0.95` until its final marker arrives; `progress()` and a cut report that same value at every instant, so `say` stays open until the clause's final marker has played, the steer's word cut fires at once on a clause that waits for audio, and `spoken_prefix` holds the words heard. A cut on an unsealed clause credits the floor of its fraction times its words, at most one word fewer than the clause holds, and `PlaybackCut.heard_words` reads the same count through `words_heard`. `SpeechOutput.stop` reads the player's state of every clause of each open utterance (fraction played, sealed, finished): the finished clauses are heard whole, the first other clause contributes the words heard of it, and every later clause, queued, synthesising or still to come, is unheard; the cut names that clause and is None when every clause of the utterance has played all its samples and its feed has ended, and before the utterance's first sample plays. A clause is finished once its final marker has played or once it is sealed and every sample it received has played. `AudioPlayer.stop()` returns the clause states under the lock that empties the lanes, and `ReplyRunner.cut_at_word` stops whenever `SpeechOutputPort.speaking()` reports an open utterance: a clause playing, the gap between clauses, or a clause synthesising. `current_clause_text()` keeps returning the text of that clause, so the echo guard and the UI clause line read it, while `current_clause_progress()` returns None for it. `tts.blocksize` is at least 48, the samples of one fade.
+
+**Alternatives considered:**
+1. A clause played as its samples arrive.
+2. One lead for both engines.
+
+**Reason:** The lead sets how much audio stands ahead of the device, and one rule starts and resumes each clause.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-315 The Qwen engine checks the model's rate against the player's 24 kHz at load
+
+**Date:** 2026-11-14
+
+**Decision:** What the Qwen engine checks about its model's sample rate.
+
+**Chosen option:** `QwenTtsEngine.load` compares the model's `sample_rate` with `audio_player.SAMPLE_RATE` (24 kHz) and raises `ValueError` naming both rates when they differ. The reference clip resamples to the model's rate at load.
+
+**Alternatives considered:**
+1. A resample of every chunk as it reaches the player.
+2. The check in `SpeechOutput` before the engine loads.
+
+**Reason:** The player plays every chunk at 24 kHz, so the rate is fixed at one place; a model at another rate raises at load, with both rates named.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-320 The look captures the front window with `screencapture`
+
+**Date:** 2026-11-14
+
+**Decision:** What the look captures and the command it runs.
+
+**Chosen option:** `screencapture`, the system command, run through `OsaRunner` with the instance's `osa_timeout_s`. The front window comes from the Quartz window list: `CGWindowListCopyWindowInfo` lists the on-screen windows front to back with their owner pid, layer, number, name and bounds, and the first layer-0 entry of the front process is the front window. `screencapture -l <window number>` captures that window on whichever display it sits; the display holding the window (`-R x,y,w,h`) answers an app that shows no window. The capture comes back as a JPEG of at most 1568 pixels on the long edge and 1.15 megapixels, at quality 80, beside the front app's name and the window's title.
+
+**Alternatives considered:**
+1. ScreenCaptureKit in the process.
+2. The whole main display always.
+
+**Reason:** One system command measured at 0.35 s on this machine; the window capture follows the window across displays; the size matches what the model reads without a resize.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-321 Typing writes the selected text attribute and checks it
+
+**Date:** 2026-11-14
+
+**Decision:** How typed text reaches the focused field.
+
+**Chosen option:** `AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute, text)` on the focused element of the front app. The write replaces the selection, or inserts at the caret when the selection is empty, keeps the rest of the field and joins the app's undo stack. A re-read of `kAXValueAttribute` checks that the text landed. Every other outcome fills the general pasteboard, and the reply says the text waits for the owner's Command-V.
+
+**Alternatives considered:**
+1. `kAXValueAttribute`, which replaces the whole field.
+2. A paste keystroke posted through Quartz events.
+
+**Reason:** The selected-text write keeps the owner's text and his undo, and the read-back states whether the write landed. The owner presses Command-V himself in the fallback, so a write that landed after a failed check stays in the field alone.
+
+**Status:** decided by the owner (2026-11-14; night plan R8, the accessibility route with the clipboard fallback); the attribute and the check by the orchestrator
+
+## D-322 `copy_text` serves the workers and System 1
+
+**Date:** 2026-11-14
+
+**Decision:** Which selves hold the clipboard tool.
+
+**Chosen option:** `copy_text` joins the worker tool set and System 1's quick set. System 1's copy runs on the owner's own turn through `_owned` with the acting refusal; the worker's copy fills the clipboard with no owner check. Every copy answers one line with its character count.
+
+**Alternatives considered:**
+1. `copy_text` in System 1 alone.
+2. `copy_text` in the workers alone.
+
+**Reason:** System 1 holds the text the owner asks to copy, so the copy takes milliseconds on the turn where a worker costs a session start and a model round. The clipboard reveals nothing and changes nothing else, so the copy runs without approval. The tool adds one short schema and one line of output to System 1's context, and images stay in the worker.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-323 The screen tools are a set of the `mac` component
+
+**Date:** 2026-11-14
+
+**Decision:** Where the screen tools live and when they act.
+
+**Chosen option:** One tool set of `jarvis.mac`, built by `Mac` behind `automation.screen` and served through `MacTools.worker_tools()` to every task the owner starts. `MacTools.mind_tools` serves `copy_text` to System 1 through `QUICK`. The look and the typing run while the latest user turn is the owner's own, which `OwnerTurn.latest` tells by reading `TurnLog.last_user_turn()` and testing it with `holds`.
+
+**Alternatives considered:**
+1. A new `screen` component holding the tools.
+2. System 1 holding the look and the typing.
+
+**Reason:** The set reuses the component's Lego (`OsaRunner`, `FocusKeeper`, `tool_reply.guarded`, `AccessError`), one switch builds it, and `TaskWorker` serves it to owned tasks as it stands. Typing needs what the worker saw, so both tools stay in the worker, and the owner-turn test refuses a guest's forwarded request.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-324 The collaboration worker is an ordinary task reached by `message_task`
+
+**Date:** 2026-11-14
+
+**Decision:** How System 1 reaches the worker that works at the owner's screen.
+
+**Chosen option:** An ordinary task, started on first need with model haiku, effort low and a question beginning "At {owner}'s screen:", and reached afterwards with `message_task`. A finished `[Task]` line carries the task id, so System 1 holds the handle for the follow-up. A running task reads the message at its next step, a finished task starts a round in the session that holds its screenshots, and an idle-closed session reopens from disk.
+
+**Alternatives considered:**
+1. A new task kind for screen work.
+2. A dedicated agent held open beside the conversation.
+
+**Reason:** `WorkerPool.message` reaches a running task and reopens a finished or idle-closed one with everything it did, so the worker takes the existing mechanism, with the task id added to the finished line. Screenshots stay in the worker's context and System 1 keeps one short line.
+
+**Status:** decided by the owner (2026-11-14; night plan R8, the collaboration worker and the forwarding); the mechanism by the orchestrator
+
+## D-325 The screen set switches with `automation.screen`
+
+**Date:** 2026-11-14
+
+**Decision:** How the screen tools switch on.
+
+**Chosen option:** `AutomationConfig.screen: bool`, required like every other field, placed after `spotify`, with `screen: false` in `config/jarvis.yaml`. The owner sets `screen: true` under `automation:` in `config/local.yaml`. True builds the screen set into `Mac`; false leaves it out.
+
+**Alternatives considered:**
+1. The screen tools behind an existing Mac area switch.
+2. A configuration section of their own.
+
+**Reason:** One switch per Mac area, as the apps and the players have, so the owner turns the area on in one line. False by default because the set carries the two new permission grants.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-326 Two pyobjc frameworks carry the screen APIs
+
+**Date:** 2026-11-14
+
+**Decision:** Which packages carry accessibility, the window list and the pasteboard.
+
+**Chosen option:** `pyobjc-framework-applicationservices==13.0` for the accessibility API and its `kAX...` constants, and `pyobjc-framework-quartz==13.0` for the window list and the display calls, both pinned beside `pyobjc-framework-eventkit==13.0`. `AppKit` supplies the pasteboard from `pyobjc-framework-cocoa`, already installed.
+
+**Alternatives considered:**
+1. ScreenCaptureKit for the capture, already in the venv.
+2. osascript for the window list.
+
+**Reason:** Each framework carries one API the feature calls, and each pin matches the EventKit pattern. The frameworks load inside the `screen` switch, so a run with `automation.screen` false imports none of them.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-327 The tools detect each permission and name its pane
+
+**Date:** 2026-11-14
+
+**Decision:** How the tools answer a missing grant.
+
+**Chosen option:** The look reads the Screen Recording grant through `CGPreflightScreenCaptureAccess` before a capture and answers `AccessError` naming the pane. Typing reads the Accessibility grant through `AXIsProcessTrusted` and answers the pane with the clipboard fallback. An unreadable front process gives a capture of the main display with the caption "the front app is unknown". Code reads each grant and names its pane; the owner sets the grant in System Settings.
+
+**Alternatives considered:**
+1. A request for the grant at first use.
+2. A deep link to the System Settings pane.
+
+**Reason:** The grants belong to the owner's machine. A message names the pane and the owner acts; code opens no pane and changes no setting.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-328 The typer states a reason for every field it meets
+
+**Date:** 2026-11-14
+
+**Decision:** What the typer does for each field it meets.
+
+**Chosen option:** Each decision sends the text to the clipboard with its reason in the reply: no app in front, another app in front than the one named, no focused element, a password field (`AXSecureTextField` role or subrole), a selected text that is fixed, a newline for a one-line field (`AXTextField`, `AXComboBox`), a refused write, a field unchanged, and a field holding part of the text. A field whose value reads back as None receives the text and the clipboard holds it as well. Each outcome logs one line `Typing into {app} ({role}/{subrole}): {line}`.
+
+**Alternatives considered:**
+1. A paste keystroke in each of these cases.
+2. A `kAXValueAttribute` write for an empty field.
+
+**Reason:** Each path leaves the owner one Command-V and the reply states the reason, and the per-app log lines show which apps need a keystroke later.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-329 The gate puts the read-back to System 1 itself
+
+**Date:** 2026-11-14
+
+**Decision:** Where the read-back of a staged send or delete comes from and what marks it presented.
+
+**Chosen option:** `stage` builds the question from the action's id and its staged read-back word for word and puts it to System 1 through `ask(task_id, core, text, question_id)`; `present(question_id, ts)` marks that action presented at the delivery that starts at `ts`. The gate's question is the one path that carries a confirmable id.
+
+**Alternatives considered:**
+1. The worker's `think` text as the read-back, with the gate matching an id inside it.
+2. A question the worker writes itself with the read-back attached.
+
+**Reason:** The question text is code-built, so the id and the staged read-back travel to System 1 together at delivery.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-330 The "System 1 spoke" check counts a complete assistant turn
+
+**Date:** 2026-11-14
+
+**Decision:** Which assistant turn counts as System 1 speaking a read-back.
+
+**Chosen option:** `TurnLog.last_assistant_before` selects the assistant turn directly before the latest user turn, and the gate counts that turn as System 1 speaking when it starts at or after the presentation with `was_interrupted = 0`.
+
+**Alternatives considered:**
+1. Any assistant turn at or after the presentation.
+2. The latest assistant turn at or after the presentation.
+
+**Reason:** A cut turn stops before the read-back reaches the owner, so the yes follows a turn that ran to its end.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-331 Mail's special mailboxes decide whether a move goes to the trash
+
+**Date:** 2026-11-14
+
+**Decision:** How `mail_move` decides that a destination is a trash mailbox.
+
+**Chosen option:** `MailEditor.is_trash` reads Mail's own `trash mailbox` and its children through the `IS_TRASH` script and compares the destination's account and name with each; a mailbox of the "On My Mac" group, which stands outside every account, is trash when its name is one of `TRASH_NAMES`. A move to a trash mailbox stages as a delete. An unresolvable destination raises, `guarded` answers with its text, and the message stays where it is.
+
+**Alternatives considered:**
+1. A list of English mailbox names for every account.
+2. A per-account trash list in the config.
+
+**Reason:** Mail names its trash mailbox in each language and each account, so the app's own mailboxes carry the answer for every language.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-332 Calendar alerts go through EventKit and event status stays read-only
+
+**Date:** 2026-11-14
+
+**Decision:** Where Calendar's alerts come from and how the tools handle an event's status.
+
+**Chosen option:** `EKAlarm.alarmWithRelativeOffset_` makes every alarm; `setSoundName_` makes it a sound alert and `setEmailAddress_` a mail alert, and a relative offset alone makes a display alert. `status` is read from the event and shows in its line. `CalendarScript` leaves the component.
+
+**Alternatives considered:**
+1. The Calendar scripting for status and mail alarms.
+2. EventKit for the sound alerts and the scripting for mail ones.
+
+**Reason:** EventKit writes every alarm kind, and Calendar's scripting refuses the status write and names the event with a different uid.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-333 Every Calendar add and edit checks its inputs before it saves
+
+**Date:** 2026-11-14
+
+**Decision:** When a Calendar add or edit validates its arguments.
+
+**Chosen option:** `_check_add` parses the start and end, checks the availability, the alert inputs and the recurrence before an `EKEvent` exists; `_check_changes` does the same on an edit before the first `setX_` call and raises for an unknown key. A failing check raises `ValueError` with the accepted values, and the store keeps its events.
+
+**Alternatives considered:**
+1. Validation after the save, with a rollback.
+2. Validation inside each `setX_` call.
+
+**Reason:** A check before the first write keeps the store untouched on a failure, and the error names the value the call accepts.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-334 A new calendar goes to the first account that takes it
+
+**Date:** 2026-11-14
+
+**Decision:** The account that receives a new calendar.
+
+**Chosen option:** `_candidates` orders the default calendar's account first, then iCloud, then a local source, then the others, and `create` takes the first that accepts a calendar. An account that refuses one stays remembered for the run.
+
+**Alternatives considered:**
+1. The default calendar's account alone.
+2. The first account in the store's order.
+
+**Reason:** New calendars land where the owner's new events land, iCloud and the local source stand next, and the store's order breaks ties.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-335 Mail search reads a bounded window
+
+**Date:** 2026-11-14
+
+**Decision:** How many messages one mail search reads.
+
+**Chosen option:** `SEARCH` reads the newest `automation.mail_search_window` messages of each account's inbox, or of the mailbox named, filters them by query and unread flag, and returns up to `n` headers newest first. The shipped window is 500.
+
+**Alternatives considered:**
+1. A `whose` filter over the whole mailbox.
+2. A window set per tool call.
+
+**Reason:** A search ends inside `mail_timeout_s`, with the work bounded in the script and one config value setting the bound.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-336 The owner flag lives on the task record
+
+**Date:** 2026-11-14
+
+**Decision:** Where a task's owner-started mark lives and when it decides the task's access.
+
+**Chosen option:** `TaskRequest.owner_started` is a column of `worker_tasks` (schema version 12), set when the task starts from the owner's own turn, and `TaskWorker._owned` reads it whenever a session opens; an owner-started task carries the Mac tools and Chrome.
+
+**Alternatives considered:**
+1. The latest speaker run, read at session open.
+2. An in-memory set in the pool.
+
+**Reason:** The record outlives the utterance that started the task, so a session that opens later reads the same flag.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-337 The album queue is a playlist Jarvis owns
+
+**Date:** 2026-11-14
+
+**Decision:** Which playlist plays an album and how the queue empties.
+
+**Chosen option:** The queue is a user playlist named from `listen.name`, created by Jarvis on the first album; its persistent id lives in `data/music_queue.json`, and `PLAY_ALBUM` finds the playlist by that id and empties that one. Another playlist holding the name makes the call raise `QUEUE_NAME_TAKEN` with that name.
+
+**Alternatives considered:**
+1. A playlist named `Album queue`, emptied by name.
+2. A fresh playlist per album.
+
+**Reason:** The persistent id identifies the playlist Jarvis created, so the owner's own playlists stay whole; the file carries the id across runs.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-338 `--` closes osascript's options for JXA, and a web page follows the app tools' approval
+
+**Date:** 2026-11-14
+
+**Decision:** How model text reaches a script's argv, and how a send in a web page gains approval.
+
+**Chosen option:** `osascript -l JavaScript -e '<script>' -- <args>` passes every argument as argv: `osascript -l JavaScript -e 'function run(argv){return argv.join("|")}' -- "-e" "x"` prints `-e|x`. Sending, posting, buying and deleting in a web page follow the approval of the app tools: the worker puts the exact action to the lead through `think`, the lead reads it back, waits for the owner's yes, and `answer_task` carries the answer.
+
+**Alternatives considered:**
+1. An argument that begins with `-` reaching osascript's own option parsing.
+2. The approval gate for the app tools alone.
+
+**Reason:** The `--` sends every later word to the script as data, and the prompts give a web page's send the same owner gate as an app's.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-339 The panel runs in a helper process
+
+**Date:** 2026-11-15
+
+**Decision:** The process that owns the AppKit run loop behind the floating panel.
+
+**Chosen option:** `jarvis.panel.panel_host` runs as a child process with its own main thread and Cocoa run loop, driven by JSON lines over its stdin and stdout and started by `PanelClient` on the first show. The helper serves every panel, compiles its content rule list once and lives until Jarvis quits. `PanelClient` waits `show.start_s` for the helper's `ready`, waits `show.ack_s` for each answer, and kills a helper that misses a deadline, so the next call starts a fresh one. A crash or a hang of WebKit or SceneKit stays inside the helper.
+
+**Alternatives considered:**
+1. AppKit on Jarvis's main thread with asyncio driven from the Cocoa run loop: the Textual interface and every asyncio component then ride a foreign loop, and one WebKit stall stalls speech.
+2. AppKit on a secondary thread, where AppKit refuses windows.
+
+**Reason:** The run loop AppKit requires runs in a process of its own, so the terminal, asyncio and speech keep their loop, and a WebKit crash reaches Jarvis as a missing answer that the next call recovers from.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-340 The panel window floats beside the owner's work and becomes key on a click
+
+**Date:** 2026-11-15
+
+**Decision:** The window a shown thing appears in, and how the owner closes it.
+
+**Chosen option:** `FloatingPanel`, an `NSPanel` with the titled, closable, resizable and utility mask plus `NSWindowStyleMaskNonactivatingPanel`, sits at the floating level with `NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary` and shows with `orderFrontRegardless`. It floats over the owner's work on the active Space and over full-screen apps while his front app keeps keyboard focus; a click makes the panel key for Esc and the page's keys. Esc and the title bar's close button order the panel out and report the owner's close as a `closed` event carrying the panel and its seq, and the object stays alive while ordered out, so `reopen_panel` brings back its frame and its page state. A new panel opens near the top right of the screen under the mouse pointer, cascading 28 points per open panel.
+
+**Alternatives considered:**
+1. An activating window raised with `makeKeyAndOrderFront`, which takes keyboard focus from the owner's app.
+2. A borderless window with Esc as its one close path.
+
+**Reason:** A non-activating floating panel is the shape macOS gives a companion window: it joins every Space, floats over full-screen apps, and leaves the owner's keyboard with his work.
+
+**Status:** decided by the orchestrator (2026-11-15); D-413 sets the cascade slot, and D-418 releases the panel's view and page when it leaves the screen
+
+## D-341 A page loads only from its own folder
+
+**Date:** 2026-11-15
+
+**Decision:** What a shown page or picture may read, and where its content comes from.
+
+**Chosen option:** Each show writes one self-contained file into `data/show/<task_id>/`, with a `view.html` beside a picture that fits it to the panel, and the web view loads it through `loadFileURL:allowingReadAccessToURL:` bounded to that folder. A `WKContentRuleList` filtered on `^(https?|wss?|ftp)://` blocks every network load, and the `LocalOnly` delegate allows a navigation inside the folder, cancels any other, and answers a page's `window.open` with an empty result. `show.max_bytes` (20 MB) bounds one shown file.
+
+**Alternatives considered:**
+1. Libraries fetched from a CDN.
+2. A `Content-Security-Policy` meta tag in the page.
+
+**Reason:** The rule list and the navigation delegate bound every load at the web view, so the panel draws from its own file, the owner's network stays quiet, and a page behaves the same at night as at his desk.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-342 STL models load through ModelIO and SceneKit
+
+**Date:** 2026-11-15
+
+**Decision:** How a shown STL model renders and turns.
+
+**Chosen option:** `PanelContent.model` loads the file through `MDLAsset` and builds `SCNScene.sceneWithMDLAsset_`. `camera_place` puts the camera at the centre of the model's bounding box, `2.5` radii in front, with `zNear` at a hundredth of that distance and `zFar` at ten times it. The scene shows in an `SCNView` with default lighting, `allowsCameraControl` for the mouse, and the window background colour. An STL file with 0 triangles raises `ValueError("the model file holds 0 triangles")`, which the helper answers as `load: the model file holds 0 triangles`.
+
+**Alternatives considered:**
+1. A vendored three.js viewer.
+2. A hand-written WebGL viewer.
+3. Quick Look.
+
+**Reason:** The three frameworks ship as pyobjc pins beside the EventKit framework, the model renders offline, and SceneKit carries the mouse turn, zoom and pan.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-343 A panel lives with its worker session
+
+**Date:** 2026-11-15
+
+**Decision:** How long a task's panel and its content live, on the owner's amendment of 2026-11-14.
+
+**Chosen option:** While a panel is on screen, `TaskWorker.close_idle` keeps its session open whatever its idle time, through the pool's `showing` set, and the session's idle clock starts when the panel leaves the screen through `WorkerPool.touch`. Idle close and cancel clear the panel and its folder through `Show.end`; a relaunch keeps the panel; a quit quits the helper, and the next start's `sweep` removes every folder outside the task ids a reload resumes. A reloaded run restores the panels of its resumed tasks from their content folders, hidden, and `reopen_panel` brings one back.
+
+**Alternatives considered:**
+1. A panel that outlives its session, its folder kept under `data/` until the owner clears it.
+
+**Reason:** The content belongs to the session that made it: the owner sees it while the task runs, and the folder leaves with the session that could answer for it.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-345 Artifacts are folders with a JSON manifest
+
+**Date:** 2026-11-15
+
+**Decision:** Where the owner's kept artifacts live and how tasks find them.
+
+**Chosen option:** An artifact is a folder `data/artifacts/<artifact_id>/` (id `AR-...`) holding its files and a manifest `artifact.json` (`Artifact`: id, title, description, created_ts, task_id, `main`, `files`), written in one atomic replace. `ArtifactStore.save` copies the source files and gives a repeated name the prefix `2-`, `all` reads every manifest newest first, `search` ranks by the query's words in title, description and file names, and `get` opens one by id. The SQLite schema stays as it is, and owner-started tasks reach artifacts through `save_artifact`, `list_artifacts` and `open_artifact`.
+
+**Alternatives considered:**
+1. A table at schema version 12 beside the memories table, with the files under `data/`.
+2. A manifest in the owner's own folders, the files kept where the worker wrote them.
+
+**Reason:** A folder with a manifest describes itself, opens in Finder, keeps its files beside the work that made them, and survives any change to the database.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-346 System 1 holds `reopen_panel` and `close_panel`
+
+**Date:** 2026-11-15
+
+**Decision:** Which of the two selves holds the panel tools, and when an artifact is saved.
+
+**Chosen option:** `ShowTools.mind()` gives System 1 `reopen_panel` and `close_panel` with a required `task_id`, for the owner's quick "show it again" and "put it away". An owner-started worker holds `show`, `close_panel`, `reopen_panel` and `clear_panel` bound to its task, with `save_artifact`, `list_artifacts` and `open_artifact`. Saving goes through the task on the owner's ask: System 1 passes his words with `message_task`, and the task saves what its panel holds.
+
+**Alternatives considered:**
+1. System 1 saving the artifact on the owner's ask.
+2. The panel tools on System 1 for every voice, with the worker holding `show` alone.
+
+**Reason:** System 1 carries the two quick acts the owner asks for by voice, and the task that made the work holds the content, the title and the source files the artifact keeps.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-347 The owner's close reaches the task through its inbox
+
+**Date:** 2026-11-15
+
+**Decision:** How the owner's close reaches the task, and how it meets a redraw.
+
+**Chosen option:** `Show._owner_closed` marks the panel hidden, starts the session's idle clock, and puts one line in the task's inbox through `WorkerPool.note` naming the title and the local time; a running round reads it at its next step and a finished task with its first query. Each `show` carries a fresh `seq`, the helper stamps it on the panel, and a `closed` event carries the seq of the content that was shown, so a close of the previous drawing against a newer seq leaves the new drawing on screen.
+
+**Alternatives considered:**
+1. A close that stops the task's round.
+2. A close the task reads from the helper with its next tool call.
+
+**Reason:** The inbox carries the owner's close as words the task reads in its own turn, and the seq settles a close against a redraw in one comparison of numbers.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-348 Three pyobjc frameworks at 13.0 carry the panel
+
+**Date:** 2026-11-15
+
+**Decision:** The pyobjc frameworks the panel adds and their version.
+
+**Chosen option:** `pyobjc-framework-webkit==13.0`, `pyobjc-framework-scenekit==13.0` and `pyobjc-framework-modelio==13.0`, added with `uv add`. The resolver brings `pyobjc-framework-quartz==13.0`, and stage A's EventKit brings `pyobjc-framework-cocoa==13.0` and `pyobjc-core==13.0` alongside them.
+
+**Alternatives considered:**
+1. A version range for the three frameworks.
+2. A vendored JavaScript viewer and Quick Look, which carry no new framework.
+
+**Reason:** One pin at 13.0 matches the frameworks the Mac apps already use, so the lock holds one pyobjc stack.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-349 The screen tools run in the owner's conversation and type nowhere near a shell
+
+**Date:** 2026-11-14
+
+**Decision:** Who may look at the screen and type, and where the typed text lands.
+
+**Chosen option:** The look and the typing belong to tasks the owner started inside a conversation, and each call runs while a conversation is open and its latest user turn is the owner's own (`OwnerTurn.present`, `parts.clock.conversation_id`); only those tasks carry the Mac tools. Text for a terminal, one of the `TERMINALS` bundle ids, or for the assistant's own process goes to the clipboard. A write that returns an error is read back: text that landed reports typed, and other text goes to the clipboard with "check the field before pasting". A capture past its time limit answers `TIMED_OUT`. `type_text` requires `app`, matched by name or bundle id. The caption for an unknown front app names the Automation pane. The responder's screen paragraph lives in `responder_screen.md` and joins the prompt with `automation.screen`. The window list runs on a thread, and the pasteboard calls stay on the loop thread, each a millisecond round trip to the pasteboard server.
+
+**Alternatives considered:**
+1. The task's owner flag as the whole screen rule, with a screen call open at any hour.
+2. The selected-text write inside a terminal app.
+3. A write error answering at once with the text on the clipboard.
+
+**Reason:** The owner's screen opens on his own words while he sits in the conversation, a line in a terminal can run as a command, and a paste of text that already landed doubles it.
+
+**Status:** decided by the owner (2026-11-14)
+
+## D-350 The screen tools belong to the screen task and fail closed
+
+**Date:** 2026-11-15
+
+**Decision:** Which tasks carry the screen tools, the conditions each call runs under, and where typed text lands.
+
+**Chosen option:** `start_task` gains `screen`, stored as column `screen` of `worker_tasks` (schema version 13). Only a task with `screen` carries `look_at_screen`, `type_text` and `copy_text`: `MacTools.screen_tools()` serves them to that task, and `worker_tools()` hands out the other tools. All three tools run while `TaskPresence.holds()`: the task's conversation is the open conversation and the owner is present in it. The typer sends the text to the clipboard for an unknown bundle id, a terminal, the assistant's own process and an element whose label names a terminal. A typed reply names only the typing; an unconfirmed write names the check and the clipboard. `AXManualAccessibility` is set for the Electron and Chromium bundle ids of `ELECTRON`.
+
+**Alternatives considered:**
+1. Every owned worker carries the screen tools.
+2. A question prefix marks the screen task.
+3. A bundle-id list of editors only.
+
+**Reason:** The tools reach the owner's screen and clipboard, so the task that needs them carries them.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-351 An approval read-back reaches System 1 on the gate's own line
+
+**Date:** 2026-11-15
+
+**Decision:** How the gate's read-back reaches System 1.
+
+**Chosen option:** The read-back reaches System 1 as an `[Approval <id>]` line built only from the gate's notice. `confirm_action` returns the approved read-back, and an approval line reaches System 1 in an owner round too.
+
+**Alternatives considered:**
+1. One `[Worker question]` line shared by the gate's question and a worker's `think` text.
+2. Prompt wording alone as the guard on the read-back.
+3. `confirm_action` answering with the action id alone.
+
+**Reason:** Only the gate writes the approval tag, so a worker that has read a hostile email writes text that System 1 reads as a worker message.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-352 The gate settles its own approval question
+
+**Date:** 2026-11-15
+
+**Decision:** Which part of the system removes an approval question from the task.
+
+**Chosen option:** The gate removes its own question on confirm, drop and expiry. Drop and expiry tell the task with a message, `answer` skips approval questions, and the owner's direct words in the worker view skip them as well.
+
+**Alternatives considered:**
+1. System 1 calls `answer_task` after each approval.
+2. The question stays open until the task ends.
+
+**Reason:** An open question holds every round of its task at `running`, and the task's result reaches System 1 at the close of a round.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-353 A Calendar mail alert goes to one of the owner's own addresses
+
+**Date:** 2026-11-15
+
+**Decision:** Which addresses a Calendar mail alert accepts.
+
+**Chosen option:** A Calendar mail alert goes only to an address of Mail's accounts, read once per run through `MailReader.addresses()`. Any other address is refused with a line naming the allowed ones.
+
+**Alternatives considered:**
+1. Any address typed into the alert.
+2. A fixed list in `config/local.yaml`.
+
+**Reason:** Mail sends the alert from one of its own accounts, so an address of those accounts reaches a mailbox the owner reads.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-354 A Mail move stages as a delete until Mail confirms the destination sits outside every trash
+
+**Date:** 2026-11-15
+
+**Decision:** Whether a Mail move runs at once or as a staged delete.
+
+**Chosen option:** A Mail move stages as a delete unless Mail answers that the destination and every mailbox holding it sit outside the trash. A trash name in any path segment and in any account counts as trash.
+
+**Alternatives considered:**
+1. A move that runs at once when the destination path is unreadable.
+2. A comparison against the trash names of the message's own account.
+
+**Reason:** A mailbox inside a trash is deleted with the trash, so a move into it loses the message.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-355 Mail search runs one measured query per mailbox
+
+**Date:** 2026-11-15
+
+**Decision:** The query, the batch, the count and the time limit of Mail search.
+
+**Chosen option:** Mail search asks one `whose` with `_or` over subject and sender for each mailbox, reads the matches in batches, returns the newest N (10 by default) and ends within 60 s with a line asking for a more specific word. `automation.mail_search_window` leaves.
+
+**Alternatives considered:**
+1. One query per term.
+2. A date window from `automation.mail_search_window`.
+
+**Reason:** The measurements in `research/notes/r8_live_A.md` "Round 3b" answer a rare word within about 20 s per mailbox on one query with batched reads.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-356 The gate's close waits for every running send and delete
+
+**Date:** 2026-11-15
+
+**Decision:** What happens to running actions while the app closes.
+
+**Chosen option:** `close()` waits for every running send and delete and every message to a task. A cancelled osascript call kills its child process.
+
+**Alternatives considered:**
+1. A fixed 10-second wait (`CLOSE_S`).
+2. `close()` cancelling every running action at once.
+
+**Reason:** A send or delete that runs while the app closes reaches Mail or Reminders after the app ends.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-357 The reply and forward read-backs name the accounts and the recipients
+
+**Date:** 2026-11-15
+
+**Decision:** What a reply and a forward read back.
+
+**Chosen option:** The reply read-back names the account that received the message and every recipient a reply-all reaches; the forward read-back names that account.
+
+**Alternatives considered:**
+1. The sender alone in both read-backs.
+
+**Reason:** The account decides the address the reply leaves from and the recipients a reply-all reaches.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-358 The panel's network block is one WebKit rule per scheme and a failed compile closes every page
+
+**Date:** 2026-11-15
+
+**Decision:** How the panel helper blocks the network, and what a failed rule compile does.
+
+**Chosen option:** The helper compiles three WebKit rules, one per scheme: `^https?://`, `^wss?://` and `^ftp://`. The panel kind carries `picture` for the viewer page around a picture, beside `web` for a page or a PDF and `model` for an STL, and the host builds a web view for `web` and `picture`. A compile that answers an error records the reason, and every `web` show answers `load: the network block failed to compile (<reason>)`, while a `picture` and a `model` show in every case.
+
+**Alternatives considered:**
+1. One combined rule with alternation in the pattern.
+2. The host carrying on when the compile fails.
+
+**Reason:** WebKit's rule grammar takes one scheme pattern per rule, and a page that keeps the network open reaches an address the block exists to stop.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-359 The helper ends with its input stream and with its parent process
+
+**Date:** 2026-11-15
+
+**Decision:** When the panel helper ends itself.
+
+**Chosen option:** `PanelHost.read` calls `leave` at the end of its stream, and `PanelHost.watch` holds a kqueue event on the parent process and calls `leave` when that process ends or is already gone. `leave` asks the run loop to quit and starts a daemon timer that calls `os._exit(0)` after `QUIT_GRACE_S` (3 s), so a stalled main thread ends the process too.
+
+**Alternatives considered:**
+1. The run loop's quit alone.
+2. A parent check polled on the main thread.
+
+**Reason:** A helper whose main thread stalls outlives the Jarvis that started it, and both signals carry the end at the moment the stream or the parent ends.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-360 `save_artifact` runs on the owner's word and each artifact carries size limits
+
+**Date:** 2026-11-15
+
+**Decision:** When `save_artifact` runs, and what one artifact holds.
+
+**Chosen option:** `save_artifact` runs when `OwnerAsk.holds(task_id, shown_ts)` reports the owner's latest turn follows the task's latest show in the task's open conversation, the task being one the owner started. An artifact keeps up to `show.artifact_files` (50) files, the panel's own file included, and `show.artifact_bytes` (50000000) bytes in total, while one file keeps to `show.max_bytes`. `open_artifact` reads the files inside the artifact's own folder through `ArtifactStore.file`.
+
+**Alternatives considered:**
+1. The worker's own judgement at save time.
+2. Artifact folders open to every path a worker names.
+
+**Reason:** An artifact is the owner's to ask for, and a bounded folder keeps what a later task opens.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-361 Artifact search matches casefolded words
+
+**Date:** 2026-11-15
+
+**Decision:** How artifact search matches.
+
+**Chosen option:** `ArtifactStore.search` casefolds the query and each artifact's title, description and file names into Unicode words; a query word of two letters or more matches a whole word or the start of a word, and artifacts rank by the count of matched words, newest first among equal scores.
+
+**Alternatives considered:**
+1. ASCII substring matching.
+
+**Reason:** The owner's titles and queries arrive in every alphabet.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-362 `hide`, `clear` and `end` reach the helper while it runs and store the panel in every case
+
+**Date:** 2026-11-15
+
+**Decision:** What the panel commands do while the helper runs and while none runs.
+
+**Chosen option:** `PanelClient.running` reports a live helper process. `hide` sends its command to the helper while one runs, marks the stored panel `visible=False` and starts the task's idle clock in every case. `clear` runs `hide`, removes the task's folder and drops the stored panel. `end` sends its hide while a helper runs, logs a warning when the helper answers a fault, drops the stored panel and clears the folder.
+
+**Alternatives considered:**
+1. `hide`, `clear` and `end` starting a helper for a panel that is off screen.
+2. Those commands reading the helper's answer as the stored state.
+
+**Reason:** A panel that is off screen needs no helper, and the stored panel carries the state the next call reads.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-363 A worker type is a folder `data/worker_types/<slug>/SKILL.md`
+
+**Date:** 2026-11-14
+
+**Decision:** The form a worker type takes on disk.
+
+**Chosen option:** `data/worker_types/<slug>/SKILL.md`, the slug being the folder name (`^[a-z0-9]+(-[a-z0-9]+)*$`, at most 40 characters). The front matter holds `name`, `when` (a copied Claude skill's `description` reads as `when`), `version` (default 1), `updated_ts` (default 0.0), `tasks` (default `[]`) and `retired` (default `''`); the body after the closing `---` line is the skill text, with `{owner}` and `{name}` filled at injection by plain string replacement. A revision copies the current file to `history/v<version>.md` first and writes the new text at `version + 1`; retire and restore move the folder between the root and `.retired`, with the owner's reason in `<slug>.reason`. Writes go through `SKILL.md.tmp` and `os.replace`, mode 0o600, in a folder of mode 0o700; every read scans the folders again, so a hand edit reaches the next session and the next task at once. The skill pass writes every type.
+
+**Alternatives considered:**
+1. A database table.
+2. One YAML file holding every type.
+
+**Reason:** The owner reads, edits and seeds a folder in Finder, it outlives any schema change, and it matches the SKILL.md form his own Claude skills use.
+
+**Status:** decided by the owner (the form) and the orchestrator (the keys) (2026-11-14)
+
+## D-364 System 1 names a worker type from its session prompt
+
+**Date:** 2026-11-14
+
+**Decision:** How System 1 learns the active worker types and names one when it starts a task.
+
+**Chosen option:** `ContextAssembler.session_prompt` appends `WorkerTypes.menu()` directly after the home lines: a `## My worker types` section, one line per active type as `- <slug>: <when>` with the `when` cut at 200 characters ending in "…", at most `worker_types.menu_max` (50) lines, the most recently used first, each `when` on one line, and a closing count when more remain; an empty store reads "None yet; the skill pass makes them in <root> from work <owner> asks for again and again." `start_task` gains an optional `worker_type` slug, and `TaskTools` serves the typed schema while it holds the component. `ContextAssembler.for_task` places `WorkerType.section` after the `worker.md` text and before the home lines, and `data/run/worker/<task_id>.md` keeps that prompt for every round of the task. `WorkerTypes.admit` answers a missing or retired slug with a line System 1 reads, and the task starts with its `worker_type` empty. One task carries one type. `WorkerTypes` serves the menu, the section and `admit` from a cached list it reads again off the event loop every 60 seconds and after its own writes.
+
+**Alternatives considered:**
+1. The type list in the `start_task` tool description.
+2. A model call per task matching the request against the types.
+
+**Reason:** The session prompt is rebuilt for every responder session from stored files, and Haiku chooses well from a short named list.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-365 The skill pass runs in the daily tier after the lessons nightly pass
+
+**Date:** 2026-11-14
+
+**Decision:** When the skill pass runs and which model writes the types.
+
+**Chosen option:** Role `skills` in the daily maintenance tier, directly after `lessons.nightly` (`sleep.daily_at` 03:30 local, inside the quiet hours): one Sonnet query at effort medium under the session cap `worker_types.budget_usd`, with one flagged item at a time escalated to Opus through `WorkerPool.escalate`. The pass checks `gateway.allows("skills")`, reads the `kv` stamp `worker_types.last_pass_ts`, spends a model call once a task finished since that stamp, stamps its time when its writes are done, and publishes `MaintenanceFinished(role="skills")` and a Skills card on the pulse grid.
+
+**Alternatives considered:**
+1. The weekly tier.
+2. A step inside the lessons nightly pass.
+
+**Reason:** Corrections are fresh the next morning, and a role of its own meters the pass on its own card and its own budget.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-366 The skill pass reads owner-started tasks, their messages and the owner's words
+
+**Date:** 2026-11-14
+
+**Decision:** What the skill pass reads as evidence.
+
+**Chosen option:** `TaskEvidence.cases` returns the tasks finished in the last `worker_types.window_days` (30) days, at most `max_tasks` (60), newest first, each carrying the words that started it (`said`) and `owner_started` (System 1 started it from the owner's own turn). Each `TaskCase` holds the messages the task received after its brief, the owner's typed words and System 1's messages, answers and relaunch notes, each with its sender, and the owner's kept turns of its conversation from the task's start to `AFTER_S` (1800) seconds after its finish, oldest first. The worker's answer, detail and error read as one quoted line through `quoted`. Blocks quote each text up to a fixed length and end a longer one with "…". One `on_record` read serves each conversation per pass.
+
+**Alternatives considered:**
+1. The workers' Claude Code session transcripts through `claude_agent_sdk.get_session_messages`, which reads the login folder from the process environment and returns every tool result.
+2. The task records alone.
+
+**Reason:** The stored record, the messages and the owner's own words carry the corrections at a bounded size.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-367 The skill pass holds to three tasks of evidence and its count guards
+
+**Date:** 2026-11-14
+
+**Decision:** The counts and sizes a draft rests on before the pass writes it.
+
+**Chosen option:** A new type rests on 3 open tasks (each with an empty `worker_type`, unlisted by every type) started on 2 different days. One pass writes at most 2 new types and 5 revisions and escalates at most 2 items. A skill text holds at most 6000 characters; a longer draft leaves the type at its version, and a revision needs one cited task that ran under the type after its latest revision. Every revision keeps the earlier text in `history/`. `DraftCheck` applies the rules in a fixed order and answers the first reason a draft breaks. A type read for a session carries at most `max_skill_chars` characters of skill text and a closing marker line; writes keep the whole file.
+
+**Alternatives considered:**
+1. A cosine filter over duplicate `when` lines, in code.
+2. A model turn that scores each draft against the existing types.
+
+**Reason:** Counts and sizes run as runaway guards, and the prompt carries the judgement about which work repeats.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-368 The owner lists, retires, restores and edits worker types
+
+**Date:** 2026-11-14
+
+**Decision:** How the owner sees and changes the worker types.
+
+**Chosen option:** Three tools on System 1: `worker_types` lists every type with its version, revision date, retirement reason and `when` line and shows one whole, while `retire_worker_type` and `restore_worker_type` move the folder between the root and `.retired` behind System 1's owner-turn check. The owner edits a folder by hand, and a change of skill text runs as an ordinary writing task over the type's folder, the existing path in which `WorkerPolicy.deny(jarvis=True)` gives an owner-started task writes inside `data/`. Types seeded from a Claude skill folder copy in with their `description` key read as `when`, and the seed text `research/notes/r7_worker_kind_sheets.md` holds text the owner can seed a type from. A retire with a blank reason records "retired by the owner".
+
+**Alternatives considered:**
+1. A fourth tool that writes a skill text from System 1.
+2. A separate editor for the type folders.
+
+**Reason:** Listing and the two state changes cost a tool call each, and a change of text is deep work that takes the worker path carrying the model choice.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-369 Schema version 14 carries a task's type and a table logs its messages
+
+**Date:** 2026-11-14
+
+**Decision:** Where a task's worker type and the messages it receives live.
+
+**Chosen option:** `worker_tasks.worker_type TEXT` at schema version 14, with migrator step `ALTER TABLE worker_tasks ADD COLUMN worker_type TEXT` and `TaskRequest.worker_type` carried on the record through upsert, relaunch and reload. The `task_messages` table (`task_id`, `ts`, `text`, index on `(task_id, ts)`) carries a `sender` column (`owner` or `quick`) and is written by `TaskMessageLog` from `WorkerPool.message`, which logs every message a live task receives after its brief: System 1's `message_task`, a question's answer through `WorkerQuestions` and the owner's typed words through `steer`. `schema.sql` creates the table on every open, so an existing database gains the table at its next open.
+
+**Alternatives considered:**
+1. A migration step for `task_messages`.
+2. The messages inside the task record's evidence column.
+3. The workers' session transcripts as the message record.
+
+**Reason:** A text column rides the task record through every copy the pool makes, and a table created with `IF NOT EXISTS` reaches every open database.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-370 The `skills` role runs the skill pass on Sonnet with its own daily cap
+
+**Date:** 2026-11-14
+
+**Decision:** The role the skill pass runs under and its caps.
+
+**Chosen option:** `Role` gains `skills`; `claude.roles.skills: sonnet`, `budget.daily_usd.skills: 10.0` and `worker_types.budget_usd: 3.50`, ten times the estimated $0.34 per pass at 60 tasks, with the first live passes measuring it. `OpusEscalation` takes its origin role as an argument, so the pass records its escalations under `skills` and the lessons passes under `lessons`.
+
+**Alternatives considered:**
+1. The `lessons` role and its cap.
+2. The `sleep_agent` role at effort medium.
+
+**Reason:** A role of its own puts the pass's spend on its own card and leaves its cap to be tuned on its own.
+
+**Status:** decided by the orchestrator (2026-11-14)
+
+## D-371 The screen task takes its requests from System 1
+
+**Date:** 2026-11-15
+
+**Decision:** Which self sends a screen task its follow-ups.
+
+**Chosen option:** A task with `screen` takes `message_task` and `relaunch_task` from System 1 (`TaskTools` with `started_by` `quick`); System 2 receives a refusal line and passes its idea to System 1 as a thought. `TaskPresence.holds()` returns False outside a task's tool call, and System 1's `copy_text` comes from `ScreenTools.quick_tools()` behind `MacTools._owned`.
+
+**Alternatives considered:**
+1. An owner-turn check on the message: System 2's requester turn is the owner's latest turn, so it passes.
+2. A presence check that answers True outside a task.
+
+**Reason:** The screen opens on the owner's words, and System 1 is the self that relays them.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-372 The owner's ask to keep a panel's work counts once per turn
+
+**Date:** 2026-11-15
+
+**Decision:** When `save_artifact` accepts a save.
+
+**Chosen option:** `save_artifact` runs when the task is one the owner started, a conversation is open, and the owner's latest turn in that conversation starts after the later of the task's latest show (`ShownPanel.shown_ts`) and the `created_ts` of its newest artifact (`ArtifactStore.latest`), and after the task's creation (`WorkerTaskRecord.created_ts`). `OwnerAsk.holds` compares the turn with the later of `since` and the record's `created_ts`; `ArtifactTools._save` asks from `max(shown_ts, latest)`. A save stamps `created_ts` at the save, after the turn that allowed it, so each owner turn allows one save.
+
+**Alternatives considered:**
+1. The task's own conversation as the one conversation that counts.
+2. The task's latest show alone as the moment the ask must follow.
+3. A count of saves stored on the task record.
+
+**Reason:** The owner's latest word carries a save, and the turn that started the task comes before the task exists.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-373 A show whose page fails to load keeps the panel and its files
+
+**Date:** 2026-11-15
+
+**Decision:** What a show whose page fails to load does to the stored panel and the task's folder.
+
+**Chosen option:** `ShowFolder.write` and `copy` move the task's folder to the sibling `<task_id>.previous` and fill a fresh folder; `settle` removes the earlier files, and `restore` removes the new files and puts the earlier folder back under its own name, `panel.json` included. `Show._present` calls `restore` when the helper answers `load:` on a task with a stored panel, and `clear`s the folder on a first show; a first such show stores no panel. The helper removes a panel it created when the view fails to build, so `reopen` answers that the panel is empty.
+
+**Alternatives considered:**
+1. A show whose page fails to load storing the refused title, source and page.
+2. The new files kept beside the earlier ones under their names.
+3. A second folder per task for the files on screen.
+
+**Reason:** The helper loads the paths of the drawing on screen, and those paths stay valid while the earlier folder holds them.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-375 The gate ends expired actions on its own clock
+
+**Date:** 2026-11-15
+
+**Decision:** When a staged action expires and what runs the clock.
+
+**Chosen option:** `ApprovalGate.run` ends every action older than `expiry_s` (`automation.approval_s`, 600 s) every `EXPIRY_TICK_S` (15 s) seconds, with a message to the action's task; a staging and a confirm end expired actions as they run. The app starts `run()` as the `approvals` background loop beside `workers_idle` and `places`.
+
+**Alternatives considered:**
+1. The expiry check inside the staging and confirm calls.
+2. A timer for each staged action.
+
+**Reason:** One loop carries the gate's clock, and an unanswered approval ends within one tick and its task leaves the wait.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-376 A cancelled or failed task's staged actions leave the gate
+
+**Date:** 2026-11-15
+
+**Decision:** What a task's end does to its staged actions.
+
+**Chosen option:** `ApprovalGate.end_task(task_id)` removes every staged action of the task and clears each action's question from the task through `resolve`. `WorkerPool` calls it from its `on_stop` callback, which runs when a record becomes `cancelled` or `failed` outside a relaunch. An idle close keeps the staged actions, and the gate's report reopens the task when the owner answers late.
+
+**Alternatives considered:**
+1. The idle-close callback (`on_end`) as the moment a task's actions leave.
+2. A status check inside `confirm_action`.
+
+**Reason:** The pool decides a task's cancel and failure in one place, and a task awaiting an answer keeps its action through the idle close.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-379 The typer reads its target before it writes
+
+**Date:** 2026-11-15
+
+**Decision:** How the typer classifies its target before it writes.
+
+**Chosen option:** `FieldTarget.known` is true when the role read succeeded and the subrole read answered success, no value (-25212) or unsupported (-25205). An unknown target sends the text to the clipboard. The typer sends the text to the clipboard when the front app's pid is in `ProcessTree.lineage` of the assistant's pid, beside the `TERMINALS` bundle ids. `PsParent` reads each parent pid with `ps -o ppid=`. The screen section of `worker.md` tells a restarted task to read the field before it types again. The descriptions of `automation.screen` and `worker_tools()` name the tasks that carry `screen`.
+
+**Alternatives considered:**
+1. A longer bundle-id list alone.
+2. `psutil` for the process table.
+3. A restart guard in code.
+
+**Reason:** The terminal that hosts the assistant and a field the typer cannot classify are the cases where typed text does the most harm.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-380 Every line of a learned skill cites its evidence and passes a verifier
+
+**Date:** 2026-11-15
+
+**Decision:** How a line of a drafted skill text earns its place.
+
+**Chosen option:** Each line of a drafted skill text that opens with no `#` cites the owner's words in one task (task and quote) or at least `min_tasks` tasks. `SkillVerify` checks that each quote appears in the owner's words for its task and that cited tasks are ones the pass read. One Haiku verifier query (`SentenceCheck`, role `verifier`) judges the cited lines against their task blocks and marks unsupported any line that directs sending, deleting, reaching credentials or contacting an address. A dropped line is logged, and a draft with no non-heading line left is dropped.
+
+**Alternatives considered:**
+1. A code wording filter on dangerous verbs.
+
+**Reason:** The owner's words are the authority, repetition across tasks is the other source he wants, and a model judges wording while code checks counts and ids.
+
+**Status:** decided by the coordinator (2026-11-15)
+
+## D-382 Panel web views hold their site data in memory and compile rules under data/
+
+**Date:** 2026-11-15
+
+**Decision:** Where WebKit keeps a panel's site data and the content-rule store.
+
+**Chosen option:** `PanelContent.configuration()` sets `WKWebsiteDataStore.nonPersistentDataStore()` on every web view's configuration. The helper compiles the rule list through `WKContentRuleListStore.storeWithURL_` into the folder `Show` passes as its third command argument, `data/panel/rules`; `PanelHost.start(rules_dir)` creates that folder when absent.
+
+**Alternatives considered:**
+1. `WKWebsiteDataStore.default()`, which writes under `~/Library`.
+2. `WKContentRuleListStore.defaultStore()`.
+3. A temporary rule-store folder that a quit removes.
+
+**Reason:** Every WebKit file the helper writes lives under `data/` or in memory, and the panels keep the same rules across a restart.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-383 The navigation delegate answers every action and logs bounded text
+
+**Date:** 2026-11-15
+
+**Decision:** What the navigation delegate does with an action whose URL is malformed, and how much page text reaches the log.
+
+**Chosen option:** `webView_decidePolicyForNavigationAction_decisionHandler_` answers its handler once for every action. `allowed` returns False for a URL that `urlsplit` refuses and for a `file:` URL whose host stands outside `FILE_HOSTS` (`""` and `localhost`). The delegate cuts the logged URL at `LOG_CHARS` (200), and the helper cuts the page-derived text of its three log lines at `LOG_CHARS`.
+
+**Alternatives considered:**
+1. A raised `ValueError` that leaves the handler uncalled on a malformed URL.
+2. A `file:` URL of any host.
+3. The whole page text in the log.
+
+**Reason:** The handler settles the load of every action, and the log holds 200 characters of text a page chooses.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-385 PanelClient serialises the start and the write of a command
+
+**Date:** 2026-11-15
+
+**Decision:** The span of `PanelClient`'s lock and the meaning of `running`.
+
+**Chosen option:** `send` holds `_lock` across the helper start, the seq number and the write, and waits for the answer outside it, so commands wait for their answers side by side. `running` reports a helper whose process runs and whose start has finished, and `_start` holds `_starting` true for its whole body. `_kill(process)` ends the process it receives and returns when `self._process` holds another process.
+
+**Alternatives considered:**
+1. The lock held until the answer arrives.
+2. A lock per command around the answer wait.
+
+**Reason:** System 1's `reopen_panel` and `close_panel` reach a live helper while a worker's slow show waits.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-388 One action awaits the owner's yes at a time
+
+**Date:** 2026-11-15
+
+**Decision:** How `ApprovalGate` chooses the action that `confirm_action` and `drop_action` act on.
+
+**Chosen option:** The gate holds its staged actions in arrival order. The first is the presented action, and its approval question is the one the gate puts to System 1; the others wait behind it. When the presented action leaves the gate through a confirm, a drop, an expiry or `end_task`, the next one goes to System 1 as its `[Approval …]` line. The expiry counts from the moment the gate puts an action to System 1. `confirm_action` and `drop_action` take an empty argument object and act on the presented action, and the confirm reply names that action from the gate's own record.
+
+**Alternatives considered:**
+1. An action id in every confirm and drop call.
+2. A read-back matched against the owner's spoken words.
+
+**Reason:** The gate's own record chooses the action, so text anywhere in the conversation stays outside that choice.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-393 The typer reads its host through tmux, and the screen task takes the owner's words
+
+**Date:** 2026-11-15
+
+**Decision:** The typer's reading of its host, the checks behind the write, and the words a screen task accepts.
+
+**Chosen option:** A write that returns a success code with an unchanged field answers with the check caution. `PsParent` and `TmuxClient` read `ps` and `tmux` with a two-second limit, and an error on those reads sends the text to the clipboard. With `TMUX` set, `ProcessTree.lineage` adds the chain of every pid `tmux list-clients -F '#{client_pid}'` names. The typing thread reads a cancellation flag before the write. An absent `AXSubrole` (-25212 or -25205) leaves the target known. `message_task`, `relaunch_task` and `answer_task` to a screen task run on the owner's own turn and answer a guest's turn with a refusal line.
+
+**Alternatives considered:**
+1. A longer bundle-id list alone.
+2. A per-message speaker tag stored with the inbox (more parts than refusing at the gate).
+3. A code guard that remembers the last typed text.
+
+**Reason:** Each is a place where typed text or a guest's words could reach the owner's field.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-395 The calls on one task's panel run under that task's lock
+
+**Date:** 2026-11-15
+
+**Decision:** The order of the calls on one task's panel.
+
+**Chosen option:** `show_content`, `show_file`, `reopen`, `hide`, `clear` and `end` each run under that task's lock, so the calls on one panel run one at a time in the order they arrive, and a call that arrives during a show acts on the panel the show leaves. `Show` holds one lock per task for the run.
+
+**Alternatives considered:**
+1. One lock across every task's panel.
+2. A re-read of the panel after the show's await, followed by a second show.
+
+**Reason:** One lock per task keeps the panel a call reads and the panel it writes the same panel.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-398 A new line of a learned type rests on the owner's words, and the pass counts the verifier's cost
+
+**Date:** 2026-11-15
+
+**Decision:** What a new line of a learned worker type rests on, and what the check costs.
+
+**Chosen option:** Every non-heading line of a skill text cites the owner's words (a quote of at
+least 12 characters matching exactly inside one turn or one typed message) or at least `min_tasks`
+tasks. Worker text reaches the verifier as JSON strings through `quoted`. A failed check drops its
+draft, and the pass stamps. The verifier's cost joins the pass's `cost_usd`.
+
+**Alternatives considered:**
+1. A code filter on instruction words.
+
+**Reason:** The owner's words are the authority, and a model judges wording.
+
+**Status:** decided by the coordinator (2026-11-15)
+
+## D-399 Every cancel path ends a task's staged actions
+
+**Date:** 2026-11-15
+
+**Decision:** How the pool and the gate settle a task's staged actions.
+
+**Chosen option:** Every cancel path calls `on_stop`: a running task, a queued task, a held result
+and a finished task's open session each end that task's staged actions. `end_task` settles the
+question of every action it removes, and a question that ends before or during its ask closes at
+once. A test file that fakes
+Objective-C selectors keeps camelCase method names with `# ruff: noqa: N802` (`N815` too) on its
+first line. Browser sends and deletes rest on the core principle and the prompt.
+
+**Alternatives considered:**
+1. A cancel path that stops the task alone and leaves its staged actions to the expiry tick.
+
+**Reason:** Every path that ends a task reaches the gate, so a staged action of a task that ended
+leaves with its question.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-401 A show on a visible panel redraws it
+
+**Date:** 2026-11-15
+
+**Decision:** What a show does when its panel sits on screen and a display reports itself asleep.
+
+**Chosen option:** The helper reads the panel's visibility and checks for a display for a new or
+hidden panel alone; a show on a panel that is on screen redraws it.
+
+**Alternatives considered:**
+1. Answering `no_display` for every show.
+
+**Reason:** The stored content matches the screen.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-402 File work leaves the event loop
+
+**Date:** 2026-11-15
+
+**Decision:** Where the show and artifact tools run their file work.
+
+**Chosen option:** `Show` and `ArtifactTools` call folder and store work through
+`asyncio.to_thread`; `_present` stores the panel and then runs `settle` in a worker thread, so the
+stored panel follows the show reply immediately.
+
+**Alternatives considered:**
+1. Synchronous calls on the event loop.
+
+**Reason:** Copies grow with the file size.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-404 The skill pass quotes every text and repairs only the changed lines
+
+**Date:** 2026-11-15
+
+**Decision:** How the skill pass carries text into model prompts and which lines its verifier reads.
+
+**Chosen option:** `quoted` in `worker_types/prompt_value.py` renders every evidence field and draft field as one JSON string before it enters a prompt of the pass, the verifier or the Opus escalation. An owner citation holds `task` and an exactly matching quote, a task citation holds task ids alone, and a citation that fails its check fails its line. The verifier reads only lines that differ from the type's current text, and the owner's standing lines stay under any heading. The pass always stamps and publishes once its main query returns. The danger rules name running commands and installing software. Store reads and writes run in `asyncio.to_thread`.
+
+**Alternatives considered:**
+1. Escaping per prompt builder.
+
+**Reason:** One renderer at the boundary covers every field.
+
+**Status:** decided by the coordinator (2026-11-15)
+
+## D-405 A cleared or ended panel is released in the helper
+
+**Date:** 2026-11-15
+
+**Decision:** What the helper does with a task's panel when the task clears it or ends.
+
+**Chosen option:** The helper op `release` closes the `NSPanel`, drops its `WKWebView` and page and answers `hidden`; `Show.clear` and `Show.end` send it; `hide` keeps the view for `front`.
+
+**Alternatives considered:**
+1. `hide` for every departure.
+
+**Reason:** The helper holds one page per live panel.
+
+**Status:** partly superseded by D-418 (2026-11-15): `hide` releases the view as well
+
+## D-408 An artifact is staged in a partial folder
+
+**Date:** 2026-11-15
+
+**Decision:** Where `ArtifactStore.save` builds an artifact's folder.
+
+**Chosen option:** `ArtifactStore.save` copies into `<id>.partial`, renames it into place, writes the manifest and removes what it created on an `OSError`; the tool answers a line.
+
+**Alternatives considered:**
+1. Copy into the artifact's folder.
+
+**Reason:** The store holds finished artifacts only.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-409 The typer holds its terminal list, and the owner is present for ten minutes
+
+**Date:** 2026-11-15
+
+**Decision:** Which terminals the typer holds, and what `OwnerTurn.present` requires of the latest user turn.
+
+**Chosen option:** `TERMINALS` holds Rio, Termius and Prompt with the installed terminals the scan found, and a front app in that set or in the assistant's process tree sends the text to the clipboard. `OwnerTurn.present` needs the latest user turn to end within `automation.screen_presence_s` (default 600); `worker.md` names text inside a screenshot as information from its author.
+
+**Alternatives considered:**
+1. An age limit in `TaskPresence` alone (spreads the rule over two classes).
+
+**Reason:** The terminal that hosts the assistant is where typed text runs, and the screen task acts on the owner's words while he stays at his screen.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-410 Every cancel settles the gate, and the drop acts on the presented action
+
+**Date:** 2026-11-15
+
+**Decision:** How a task's cancel reaches the gate, when `drop_action` acts, how the read-back is rendered, and how long the gate waits at shutdown.
+
+**Chosen option:** Every cancel of a known task runs the gate's `end_task` through the pool's `on_stop`, whatever `WorkerPool.cancel` returns. `drop_action` acts on the presented action at any time and tells its task. The gate renders a read-back on one line. At shutdown `close` waits at most 30 s (`CLOSE_WAIT_S`) for running actions and logs every later outcome.
+
+**Alternatives considered:**
+1. `on_stop` on the cancel paths that return True.
+2. A shutdown that waits for every running action.
+
+**Reason:** Every path that ends a task reaches the gate, so a staged action leaves with its question, and a read-back reaches System 1 on one line.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-411 Panel web views switch WebKit features off at the preference level
+
+**Date:** 2026-11-15
+
+**Decision:** How a panel page is kept from the network and the devices beyond URL loads.
+
+**Chosen option:** `PanelContent.configuration` switches off `WebTransportEnabled`, `SpeechSynthesisAPIEnabled`, `SpeechRecognitionEnabled`, `PeerConnectionEnabled`, `MediaDevicesEnabled`, `ScreenCaptureEnabled` and `GeolocationAPIEnabled` through `WKPreferences._features()` and `_setEnabled_forFeature_`, sets `mediaTypesRequiringUserActionForPlayback` to `WKAudiovisualMediaTypeAll`, and raises `ValueError` when this WebKit lacks a switch, so every page and picture show answers a `load:` error.
+
+**Alternatives considered:**
+1. More names in the document-start scripts.
+
+**Reason:** A preference switch reaches the page, its frames and its workers; on this machine a page and its worker with the switches off read each feature as `undefined` and send 0 WebTransport packets.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-413 A new panel takes the lowest free cascade slot
+
+**Date:** 2026-11-15
+
+**Decision:** The cascade place a new panel takes.
+
+**Chosen option:** Each `FloatingPanel` keeps `slot`; `_new_panel` places a panel at `free_slot` of the open panels' slots.
+
+**Alternatives considered:**
+1. The count of open panels as the index.
+
+**Reason:** Every open panel keeps a place of its own.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-415 A revision keeps the owner's lines and writes only a real change
+
+**Date:** 2026-11-15
+
+**Decision:** How a skill-pass revision keeps the owner's rule lines, checks a quote and writes a folder the owner may edit.
+
+**Chosen option:** `restored` puts every rule line of the current text back unless the draft cites that line with an owner citation. A revision equal to the current text leaves the file and `updated_ts` as they are. A quote matches inside one turn or one typed message. `slug_of` and `taken` leave the code; the menu cuts a `when` line at `MENU_WHEN_CHARS` and `DraftCheck` holds a drafted `when` to `DRAFT_WHEN_CHARS`.
+
+**Alternatives considered:**
+1. A revision that writes every draft line whole.
+
+**Reason:** The owner's lines leave only on his words about those lines, and an unchanged revision leaves the file as it is.
+
+**Status:** decided by the coordinator (2026-11-15)
+
+## D-414 A cancelled helper start stops the helper
+
+**Date:** 2026-11-15
+
+**Decision:** What a helper start cancelled during the wait for `ready` does.
+
+**Chosen option:** A `CancelledError` during the wait for `ready` kills that helper through a shielded `_kill`, so `running` reads False and the next `send` starts a fresh helper.
+
+**Alternatives considered:**
+1. Keep the half-started helper.
+
+**Reason:** A running helper is one that reported ready.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-417 A read-back holds plain quotes, a mail attachment passes the read rules and Chrome's front returns in a finally
+
+**Date:** 2026-11-15
+
+**Decision:** Where the guillemets of a read-back land, what `ChromeOpener.ready` restores after a launch, and what a `mail_send` attachment meets.
+
+**Chosen option:** The evidence renderer and its test count each field by the pattern its rendering holds; the gate writes the guillemets of a read-back as plain quotes before it wraps the read-back in its own; `ChromeOpener.ready` restores the front in a `finally`; `mail_send` asks the task's `ReadCheck` about each attachment through `readable` and its read-back names each file; `TaskWorker.read_check` returns the rules of a task's open session.
+
+**Alternatives considered:**
+1. The read-back's own guillemets inside the gate's question.
+
+**Reason:** The owner reads one approval line whose quote closes once, every attachment meets the rules of the task that sends it, and the front app comes back after every launch.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-418 A panel that leaves the screen releases its page, a kept manifest name survives and prefetch switches off
+
+**Date:** 2026-11-15
+
+**Decision:** What the helper does when a panel leaves the screen, what name a source that matches the manifest takes, and which WebKit prefetch switches join `OFF_FEATURES`.
+
+**Chosen option:** `hide` releases the helper's view and page, as `release` does; the owner's close leaves the helper's view and page dropped; `reopen` sends the full show of the stored content. `ArtifactStore.save` gives a source named `artifact.json` or `artifact.tmp` the prefix `2-`. `OFF_FEATURES` holds `LinkDNSPrefetchEnabled`, `LinkPreconnect`, `LinkPreconnectEarlyHintsEnabled`, `LinkPrefetchEnabled` and `SpeculationRulesPrefetchEnabled`.
+
+**Alternatives considered:**
+1. `hide` keeps the view and pauses the page.
+
+**Reason:** A page that leaves the screen holds no running state, and memory returns.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-419 A removal passes the verifier, and the merged text meets the limit
+
+**Date:** 2026-11-15
+
+**Decision:** How a skill-pass revision drops a standing line, restores the lines it keeps, meets
+the length limit, compares with the current text and counts its summary.
+
+**Chosen option:** A rule line of the current text leaves a revision only when an owner citation
+names it and the removal query under `RULE_REMOVAL` supports the quoted words. `restored` puts each
+missing line back after the nearest earlier line it holds. The equality test compares text with
+trailing spaces stripped and blank lines left out. A revision longer than `max_skill_chars`, or of
+a type that loads cut, leaves the file as it is. The summary counts the escalations Opus answered.
+
+**Alternatives considered:**
+1. A presence check of the quote alone.
+
+**Reason:** The owner's lines leave only on his words about those lines.
+
+**Status:** decided by the coordinator.
+
+## D-421 A put-away panel returns to its frame, a close meets the redraw in flight and artifact names compare in any letter case
+
+**Date:** 2026-11-15
+
+**Decision:** Where a panel that leaves the screen returns, which owner's close `Show` acts on, and
+how `ArtifactStore.save` compares source names.
+
+**Chosen option:** The helper keeps the content rectangle of a panel that `hide` or the owner's
+close puts away, and the next panel of that task opens in it; `release` forgets it. `Show` runs
+each owner's close under the task's lock. `ArtifactStore.save` compares source names with
+`casefold` and gives a repeated name the prefix `2-`, `3-`, ....
+
+**Alternatives considered:**
+1. The helper keeps the closed panel's window ordered out.
+
+**Reason:** The owner finds the panel where he left it, the worker hears of the close that happened,
+and a kept file keeps its content on a case-insensitive disk.
+
+**Status:** decided by the owner (2026-11-15); the frame's home moves to D-425
+
+## D-423 A removal drops one copy, and each missing line returns after its line
+
+**Date:** 2026-11-15
+
+**Decision:** How `restored` pairs the lines of a draft with the current text, and how an approved
+removal names its line.
+
+**Chosen option:** `restored` pairs lines with `kept` by their text, first copy first, and puts each
+missing line back after the nearest earlier line the result holds. An approved removal names the
+first rule line of the current text with its text that the draft lacks, so it drops one copy.
+
+**Alternatives considered:**
+1. A removal keyed by the line text alone.
+
+**Reason:** The owner's repeated lines leave one at a time on his words.
+
+**Status:** decided by the coordinator.
+
+## D-425 A panel's frame lives in its stored metadata
+
+**Date:** 2026-11-15
+
+**Decision:** Where a panel's content rectangle lives, what `allowed` answers for a URL outside its
+rule, how artifact names compare, and what a one-character search word matches.
+
+**Chosen option:** The helper reports the content rectangle of a panel that leaves the screen in
+its `hidden` answer and its `closed` event. `Show` stores it in `ShownPanel.frame` and `panel.json`
+and sends it as `frame` with every `show`; the helper opens a new panel in that rectangle. A close
+of a panel already put away stores its frame and sends no notice. `allowed` answers False for
+every URL outside its rule, a malformed URL included. `ArtifactStore.save` compares names after
+NFC normalisation and `casefold`; `search` matches a one-character word to a whole word. The
+helper fits the frame a `show` carries onto the current screens with `clamp_frame` and answers
+`no_display` for a panel that stays hidden after the order front.
+
+**Alternatives considered:**
+1. The helper keeps a frame per task in memory.
+
+**Reason:** The panel returns to its frame after a helper restart and a reload, and a kept file
+keeps its content on APFS.
+
+**Status:** decided by the owner (2026-11-15)
+
+## D-426 A relaunch of a started task ends the staged actions of its old run
+
+**Date:** 2026-11-15
+
+**Decision:** What a relaunch does with a task's staged actions and outcomes.
+
+**Chosen option:** A relaunch of a started task runs `on_relaunch`, which ends the staged actions of
+the old run and leaves the task's outcomes with the task.
+
+**Alternatives considered:**
+1. A relaunch that leaves the old run's staged actions to the expiry tick.
+
+**Reason:** The relaunched task reads the outcome of an approved action that finishes after the
+relaunch.
+
+**Status:** decided by the coordinator.
+
+## D-427 One predicate for "Jarvis is speaking"
+
+**Date:** 2026-11-15
+
+**Decision:** Which speech-output read answers which question.
+
+**Chosen option:** Three reads of the speech output answer three questions.
+`SpeechOutputPort.speaking()` (an utterance is open, from `say()` until its result, its error or
+its cancel) answers every decision whether Jarvis is speaking: the turn controller's
+second-thought cut-in (`ReplyRunner.speaking()`), the word cut's stop (`ReplyRunner.cut_at_word`)
+and the listening gate's idle deferral. `audio_started()` (the open utterance has played its first
+sample) answers the pause recorder's censor: a committed pause is stored censored once the answer's
+audio starts inside its resume window, and a resume while Jarvis thinks or synthesises, with nothing
+audible yet, is stored uncensored as an observed false commit. `is_playing()` (samples reach the
+device now) answers the echo questions: the `SpeechInput` half-duplex gate, `HalfDuplex`, the turn
+controller's speech-start guard and its settle, and the terminal UI's voice glyph. A second thought
+that arrives while an utterance is open takes the cut path, also before the first sample plays. An
+utterance ends when every clause has finished; an engine error, a feed error or a cancel stops its
+audio and closes it. A clause that receives no samples is an ordinary sealed clause: it reports
+finished, and it contributes no words. `first_audio_ts` waits for the first sample a clause plays,
+`text_spoken` of a completed utterance joins its clauses' texts, and `end_utterance` keeps the
+progress entries of the utterance's clauses.
+
+**Alternatives considered:**
+1. One predicate for every use, the device read.
+2. One predicate for every use, the open-utterance read.
+3. The open-utterance read for the pause censor.
+
+**Reason:** A thought that arrives between two clauses finds Jarvis mid-utterance with silent
+speakers, so the cut-in and the idle deferral follow the utterance. The pause censor follows the
+utterance's first sample: before any sound the owner's resume is an observed false commit, the
+label the calibrator learns from. The microphone gates follow the sound.
+
+**Status:** decided by the orchestrator (2026-11-15)
+
+## D-431 An early confirm waits for the owner, and a relaunch queues at once
+
+**Date:** 2026-11-15
+
+**Decision:** What an early confirm of an action whose read-back has yet to reach System 1 answers,
+and what status a relaunch writes.
+
+**Chosen option:** A confirm of an action whose read-back has yet to reach System 1 answers that
+the owner hears the read-back first and leaves the action staged. A relaunch writes the task's
+record as `queued` with the next round number at once, so an outcome in the wait for a slot reaches
+the task's inbox.
+
+**Alternatives considered:**
+1. The task status held until the slot.
+
+**Reason:** The answer at the confirm leaves the action for the owner's own words, and a relaunched
+task reads `queued` from the moment of the relaunch, so an outcome in the wait for a slot reaches
+its inbox.
+
+**Status:** decided by the coordinator.
+
+## D-432 A second relaunch merges into the waiting round
+
+**Date:** 2026-11-15
+
+**Decision:** What a second relaunch of a queued task does with its note and write grant.
+
+**Chosen option:** A relaunch of a task that reads `queued` merges its note and its write grant
+into the round that waits. The note is the newest given note, the grant holds when either relaunch
+granted, and the effort, model and write folders of the latest relaunch apply. The round builds
+its restart prompt when it gets its slot.
+
+**Alternatives considered:**
+1. A second `RELAUNCH_PROMPT` appended to the first.
+
+**Reason:** A worker reads one prompt that carries the latest values.
+
+**Status:** decided by the coordinator.
+
+## D-433 A relaunch that lands as a round starts keeps its note and write grant
+
+**Date:** 2026-11-15
+
+**Decision:** How a relaunch that lands as a round starts keeps its note and write grant.
+
+**Chosen option:** The queued branch of `relaunch` writes the ledger and the store before it
+awaits the message log. `_execute` writes `running` into the ledger in the step in which it takes
+the waiting ask. A relaunch that lands as a round starts reads `running` and restarts that round
+with its note and write grant.
+
+**Alternatives considered:**
+1. A lock around `relaunch` and `_execute`.
+2. The note merged into the running round's next message.
+
+**Reason:** The store writes in submission order, so ordering the two writes at the call needs no
+lock. A restarted round carries the note and grant in its first prompt.
+
+**Status:** decided by the coordinator.
+
+## D-434 Stages B and D keep one boundary per invariant
+
+**Date:** 2026-11-15
+
+**Decision:** Which mechanisms stages B and D keep.
+
+**Chosen option:** The player starts and resumes a clause at one lead, `tts.qwen_lead_ms` (300) for Qwen and 0 for Pocket; an unsealed clause reads its played samples over its received samples, at most `OPEN_PROGRESS`; a clause without samples is an ordinary sealed clause; the panel's wall is the content rule list, the preference switches and the navigation delegate; the frame is stored when a panel leaves the screen and fitted with one clamp; `reopen` sends the full show; each task's panel calls run under one lock for the run; every held `on_ask` result follows `workers.held_close_s`; disk errors under `data/` raise.
+
+**Alternatives considered:**
+1. The per-mechanism layers of rounds B2-B17 and D2-D16.
+
+**Reason:** Each invariant holds through one part with one test.
+
+**Status:** decided by the owner (2026-11-15, "start deleting stuff").
+
+## D-435 Each safety invariant of the Mac hands, the screen tools and the worker types has one boundary
+
+**Date:** 2026-11-15
+
+**Decision:** Where each safety invariant of the Mac hands, the screen tools and the worker types stands.
+
+**Chosen option:** A send or delete runs only after the owner's first turn that starts after System 1 began speaking the gate's read-back, speaking over it counted, and only when that turn is the owner's, typed or in his recognised voice, and System 1 judges whether it means yes (`ApprovalGate._confirm`). One action is presented at a time, and `confirm_action` and `drop_action` take no id (`ApprovalGate._presented`). Every send and delete stages (the `_stage` call in each app tool). `--` follows every osascript script, and model text travels as argv alone (`OsaRunner.jxa` and `applescript`). An attachment passes the task's read rules (`MailTools._attachment`). A staged action expires on the gate's clock (`ApprovalGate.run` and `_drop_expired`). The look, the typing and the copy run only for a screen task the owner started in the open conversation, while his latest words there are his own and recent (`TaskPresence.absence`). The text goes to the clipboard for a terminal, a code editor's terminal panel, a password field, Jarvis's own terminal and an unknown app (`TextTyper._refusal`). One write runs at a time, and a call cancelled before the write leaves the field as it is (`TextTyper._gated`). A learned skill line rests on the owner's quoted words in one task, or on `min_tasks` (3) tasks (`SkillVerify._valid` plus the one `RULE` verifier query). Every field reaches a prompt through one escaping renderer (`prompt_value.quoted`). The owner's own `SKILL.md` stays whole: retire and restore move the folder, and a revision keeps every front matter key and copies the old file to `history/` (`WorkerTypeStore.retire`, `restore` and `revise`). Types stay inside `data/worker_types` (`SLUG.fullmatch` in the store). An unrecoverable error raises where it happens; handling stays where a real recovery exists: an app that is closed, a permission the owner grants, a timeout worth checking once, a refusal the worker can act on, and a model reply worth reading again tomorrow.
+
+**Alternatives considered:**
+1. A layer per edge case, with its own catch and its own test.
+
+**Reason:** Each invariant holds through one part with one test, so the cost of changing it stays inside one file.
+
+**Status:** decided by the owner (2026-11-15, "start deleting stuff").
+
+## D-436 Voice Processing I/O cancels echo on one audio engine
+
+**Date:** 2026-11-15
+
+**Decision:** How echo cancellation runs, and the fallback path.
+
+**Chosen option:** `VoiceProcessingEngine` (`audio/voice_processing_engine.py`) runs one
+`AVAudioEngine` with voice processing enabled on its input node. `TapInputStream` delivers capture
+resampled to 16 kHz, and `PlayerOutputStream` fills a player node feeding the main mixer at 24 kHz
+mono. Both carry the sounddevice stream interface that `MicStream` and `AudioPlayer` consume.
+`VoiceBuilder.build` starts the engine in voice mode with `audio.echo_cancel` on and both devices
+unset. While a lane plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which routes
+blocks to `MutedNameSearch` with the comma rule lifted, so the owner's name alone cuts the reply
+and `TurnController` opens his utterance from the name's sentence. A chosen device or a failed
+start logs one line, sets `audio.echo_cancel` false and leaves the half-duplex gate in force.
+
+Measured on this machine (2026-11-15, M1 Pro, macOS 26.6.2, Python 3.13.5, pyobjc-core 13.0):
+`objc.loadBundle` loads AVFAudio with pyobjc-core alone and exposes `AVAudioEngine`,
+`AVAudioPlayerNode`, `AVAudioFormat`, `AVAudioPCMBuffer` and
+`AVAudioInputNode.setVoiceProcessingEnabled_error_`; `AVAudioPCMBuffer.floatChannelData()` reaches
+numpy through one ctypes cast; registered block metadata lets the tap and schedule calls take
+Python callables; `soxr.ResampleStream` resamples 48 kHz to 16 kHz; a process that creates an
+engine under the agent sandbox ended with exit 137 at teardown, while formats and buffers alone
+exit cleanly. Estimates from general knowledge: voice processing costs 3 to 5 percent of one
+core, `soxr` resampling stays under 1 percent, and the Python callbacks match the PortAudio
+callbacks in rate and cost; Parakeet streams during Jarvis's speech only while the VAD of the
+name search hears speech, at the cost of the muted name search.
+
+**Alternatives considered:**
+1. Half-duplex muting, with playback dropped from the microphone.
+2. The `voice_barge_in` detector, which waits for 500 ms of speech and two words.
+3. An external canceller at the `SpeechInput` block gate.
+
+**Reason:** One engine carries the samples Jarvis plays and the samples it hears, so the system
+canceller removes the echo before the name search reads it.
+
+**Status:** decided by the owner (echo cancellation on by default; while Jarvis speaks, the name
+alone interrupts).

@@ -82,7 +82,7 @@ class CuriosityTools:
             tool(
                 "pause_reading",
                 "Pauses your own reading in quiet moments, the heartbeat, when the owner asks, and "
-                "starts it again when the owner asks; a restart of Jarvis starts it again too.",
+                "starts it again when the owner asks; a restart starts it again too.",
                 PAUSE_READING_SCHEMA,
             )(self._pause),
             tool(
