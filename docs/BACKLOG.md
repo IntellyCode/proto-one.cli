@@ -177,4 +177,3 @@ M8. **A one-hour prompt cache for companion sessions.** A companion session's pr
 
 B11. **Yes after a send read-back.** Denis reports (2026-11-15 evening) that confirming a mail send with yes after the read-back still misbehaves; reproduce from data/logs/jarvis.log of that run and fix in a later round.
 
-F. **Work started from intent alone (prompt).** Denis describes what he wants and never names workers: Jarvis reads collaboration, working together, or any request beyond one tool call as work to start, picks the kind of work from his words, and speaks of it in the first person without the word worker. The first-person rule in the responder prompt gets slightly stronger: Jarvis speaks of all work as its own ("I'm drafting it") and leaves out worker, task and core.
