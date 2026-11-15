@@ -114,7 +114,8 @@ class PauseRecorder:
     async def watch(self, now: float, playing: bool):
         """Writes the committed pause once its window and the answer's start have passed.
 
-        Censors it while `playing`.
+        Censors it while `playing`, and logs the time from the commit to the first tick that
+        finds the answer playing.
         """
         record = self._committed
         if record is None:
@@ -123,6 +124,10 @@ class PauseRecorder:
             self._committed = None
             await self._pauses.append(record)
         elif playing:
+            if not record.censored:
+                logger.info(
+                    "Reply audio {:.2f} s after the owner's turn ended", now - record.ended_ts
+                )
             record.censored = True
 
     async def resume(self, now: float) -> bool:

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from loguru import logger
+
 from jarvis.config import JarvisConfig
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.pause_audio_store import PauseAudioStore
@@ -61,6 +63,20 @@ async def test_a_committed_pause_waits_for_its_window_and_the_answer_and_is_cens
     (record,) = log.records
     assert (record.outcome, record.turn_id, record.censored) == ("committed", "T-1", True)
     assert not await pauses.resume(START + 2.4)
+
+
+async def test_the_first_playing_tick_logs_the_reply_latency_once():
+    pauses, _ = recorder()
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    await commit(pauses, START + 0.6)
+    await pauses.watch(START + 1.0, False)
+    await pauses.watch(START + 1.8, True)
+    await pauses.watch(START + 1.9, True)
+    logger.remove(sink)
+    assert [line for line in lines if line.startswith("Reply audio")] == [
+        "Reply audio 1.20 s after the owner's turn ended"
+    ]
 
 
 async def test_an_uncensored_end_and_a_resume_inside_the_window():

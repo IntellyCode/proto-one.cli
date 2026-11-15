@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.jarvis_tools import JarvisTools
@@ -124,6 +125,15 @@ async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_too
     assert session.result == RESULT
     assert gateway.sessions[0].prompts == ["Anything running?"]
     assert await gateway.opens[0]["prompt_context"]() == context.text
+
+
+async def test_the_first_text_logs_the_first_token_time_once(session):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    context = TurnContext(text="", injected_ids=[])
+    [event async for event in session.stream("Anything running?", context)]
+    logger.remove(sink)
+    assert len([line for line in lines if line.startswith("Responder first token in")]) == 1
 
 
 async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(

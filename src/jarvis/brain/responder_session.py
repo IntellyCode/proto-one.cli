@@ -25,8 +25,9 @@ class ResponderSession:
     folder-policy hook bounds them. The session runs as role `responder` at the configured effort
     and thinking mode, with the CLI's auto-compaction off. Each query's `UserPromptSubmit` hook
     returns the context set by the latest `stream()` call. `stream()` yields the answer as
-    complete sentences; the start of a tool call releases the sentence written before it, and
-    each tool outcome logs its time since the tool call started.
+    complete sentences; the start of a tool call releases the sentence written before it. The
+    first text logs its time since the query started, and each tool outcome its time since the
+    tool call started.
     `interrupt()` interrupts the running query and drains it to its result; the cut query's
     stream yields no further sentence and ends early. `result` holds the `RunResult` of the
     latest completed query.
@@ -81,12 +82,18 @@ class ResponderSession:
         self._pending = context.text
         self._cut = False
         answer = Sentences()
-        started_ts = time.monotonic()
+        started_ts = asked_ts = time.monotonic()
+        first = True
         async for message in self._session.ask(text):
             if self._cut:
                 continue
             match message:
                 case TextDelta():
+                    if first:
+                        first = False
+                        logger.info(
+                            "Responder first token in {:.2f} s", time.monotonic() - asked_ts
+                        )
                     for unit in answer.feed(message.text):
                         yield AnswerUnit(text=unit)
                 case ToolStarted():
