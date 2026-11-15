@@ -35,6 +35,9 @@ def state(saved_ts: float = 100.0) -> ReloadState:
             )
         ],
         cores={"K-1": 1},
+        companions={
+            "K-2": HandoverState(summary="the slide so far", lines=["[You] moved it"], pending=[])
+        },
         typed=True,
     )
 

@@ -64,7 +64,7 @@ class VoiceBuilder:
             if config.audio.input_device is None and config.tts.output_device is None:
                 from jarvis.audio.voice_processing_engine import VoiceProcessingEngine
 
-                engine = VoiceProcessingEngine()
+                engine = VoiceProcessingEngine(config.audio.ducking, config.audio.advanced_ducking)
                 try:
                     engine.start()
                 except Exception as error:

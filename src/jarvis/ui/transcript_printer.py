@@ -23,8 +23,9 @@ class TranscriptPrinter:
     A `SpeakerLabelled` event records the display name of the utterance's speaker; voice turns
     print under that name, `You` when the utterance has no label, and Jarvis's turns under
     `Jarvis`, each corrected span in the `corrected` class. Text turns print as typed and as
-    written by the text speech output. A finished worker task prints its detail and every source
-    in full. `revealed` returns the words of Jarvis's reply spoken so far. `partial_segments`
+    written by the text speech output. A worker task that ends a round prints its detail and every
+    source in full; a quiet event prints its head line alone. `revealed` returns the words of
+    Jarvis's reply spoken so far. `partial_segments`
     cuts the live partial to one line of the terminal width and `partial_rows` wraps it over the
     latest rows.
     """
@@ -169,9 +170,11 @@ def _tail(segments: list[tuple[str, str]], length: int) -> list[tuple[str, str]]
 
 def _worker(event: WorkerEvent) -> str:
     lines = [f"[task] {event.core} {event.summary}"]
+    if event.quiet:
+        return lines[0]
     if event.status == "failed":
         lines.append(f"  error: {event.error}")
-    if event.status == "done":
+    if event.status in ("done", "waiting"):
         lines.append(event.detail or "")
         lines.extend(f"  source: {source}" for source in event.sources)
     return "\n".join(lines)

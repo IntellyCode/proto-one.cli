@@ -117,6 +117,25 @@ async def test_follow_stores_the_places_of_a_done_event(database: Database, tmp_
     assert place.what == "the papers folder"
 
 
+async def test_follow_stores_the_places_of_a_waiting_event(database: Database, tmp_path: Path):
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    embedder = FixedEmbedder()
+    embedder.vectors[f"{papers} the papers folder"] = np.array([1.0, 0.0], dtype=np.float32)
+    bus = EventBus(asyncio.get_running_loop())
+    places = book(database, embedder, tmp_path, bus)
+    follower = asyncio.create_task(places.follow())
+    await asyncio.sleep(0)
+    bus.publish(event("waiting", [PlaceNote(path=str(papers), what="the papers folder")]))
+    try:
+        await asyncio.wait_for(_wait_for_a_place(database), 1)
+    finally:
+        follower.cancel()
+    [(place, _)] = await PlaceStore(database).all()
+    assert place.path == str(papers)
+    assert place.what == "the papers folder"
+
+
 async def test_survey_starts_only_when_the_store_is_empty(
     database: Database, tmp_path: Path
 ):

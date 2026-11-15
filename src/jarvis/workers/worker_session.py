@@ -36,7 +36,8 @@ class WorkerSession:
     the round at that turn's one result, and a query it runs as its own turn ends the round at
     that turn's result. Each query taken up, each text block, each tool call as its step line
     and each tool result in its compact form (`ResultLine`) goes to `on_stream` with its kind,
-    and every message stamps `last_activity`. `interrupt()` cuts the round in flight, and `cut`
+    and every message stamps `last_activity`. The owner may replace `on_stream`; the reader
+    calls the current one. `interrupt()` cuts the round in flight, and `cut`
     reports it after `run` returns. `close()` disconnects and leaves the session on disk. `busy`
     is true while a round runs or a question waits. `options` returns the options the session
     opened with.
@@ -53,7 +54,7 @@ class WorkerSession:
         self._gateway = gateway
         self._options = options
         self.session_id = session_id
-        self._on_stream = on_stream
+        self.on_stream = on_stream
         self._clock = clock
         self._session: SdkSession | None = None
         self._reader: asyncio.Task[None] | None = None
@@ -190,18 +191,18 @@ class WorkerSession:
                 match message:
                     case PromptEcho():
                         self._taken += 1
-                        self._on_stream("prompt", message.text, False)
+                        self.on_stream("prompt", message.text, False)
                     case ToolCall():
                         self._calls[message.id] = message.name
-                        self._on_stream("call", StepLine.of(message), False)
+                        self.on_stream("call", StepLine.of(message), False)
                     case ToolOutcome():
                         name = self._calls.pop(message.tool_use_id, "tool")
-                        self._on_stream(
+                        self.on_stream(
                             "result", ResultLine.of(name, message), message.is_error
                         )
                     case AssistantText():
                         self._text(message)
-                        self._on_stream("text", message.text, False)
+                        self.on_stream("text", message.text, False)
                     case TextDelta():
                         self._text(message)
                     case RunResult():

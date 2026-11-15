@@ -12,9 +12,8 @@ from tests.reflection.fakes import FakeTurns
 
 NOW = 1_000.0
 QUICK_STARTED = (
-    "You are now working on this in the background ({task_id}, Core 1, effort medium, sonnet); "
-    "the result comes back to you. The person heard your announcement, so add only what is left "
-    "of what they asked and finish."
+    "Started ({task_id}) on {model}; its result comes back to you. You already said so; the "
+    "reply ends here unless more was asked."
 )
 
 
@@ -179,7 +178,7 @@ async def test_start_task_carries_the_brief_fields_and_the_model(
     assert (made.conversation_id, made.origin_turn_id) == ("C-1", "T-1")
     assert made.started_by == started_by
     if started_by == "quick":
-        assert reply == QUICK_STARTED.format(task_id=made.task_id)
+        assert reply == QUICK_STARTED.format(task_id=made.task_id, model=made.model)
     else:
         assert reply == (
             f"Task {made.task_id} is queued; its full result starts your next pass."
@@ -233,6 +232,36 @@ async def test_a_screen_task_from_a_guest_turn_drops_the_flag(tasks, guest_turns
     await call(tools, "start_task", {**BRIEF, "screen": True})
     [made] = tasks.records
     assert made.screen is False
+    assert made.persistent is False
+
+
+async def test_a_screen_task_stays_with_the_owner(tasks, owner_turns, tmp_path):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    [made] = tasks.records
+    assert made.persistent is True
+
+
+async def test_a_persistent_request_stays_with_the_owner(tasks, owner_turns, tmp_path):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "persistent": True})
+    [made] = tasks.records
+    assert made.persistent is True
+
+
+async def test_a_reflection_task_starts_no_companion(tasks, owner_turns, tmp_path):
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "persistent": True})
+    [made] = tasks.records
+    assert made.persistent is False
+
+
+def test_start_task_offers_persistent_to_system_one_alone(tasks, owner_turns, tmp_path):
+    quick = make_tools("quick", tasks, owner_turns, tmp_path)
+    assert "persistent" in schema_of(quick)["properties"]
+    reflection = make_tools("reflection", tasks, owner_turns, tmp_path)
+    assert "persistent" not in schema_of(reflection)["properties"]
+    assert START_TASK_SCHEMA["properties"]["persistent"]["type"] == "boolean"
 
 
 def test_start_task_offers_the_screen_argument():
@@ -290,7 +319,7 @@ async def test_a_named_type_reaches_the_request(tasks, owner_turns, tmp_path):
     [made] = tasks.records
     assert made.worker_type == "email-drafts"
     assert types.slugs == ["email-drafts"]
-    assert reply == QUICK_STARTED.format(task_id=made.task_id)
+    assert reply == QUICK_STARTED.format(task_id=made.task_id, model=made.model)
 
 
 async def test_a_refused_type_leaves_the_task_without_one(tasks, owner_turns, tmp_path):

@@ -15,6 +15,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.brain.fakes import FakeTasks, make_task_tools
 from tests.fakes import FakeClaudeGateway
@@ -148,3 +149,29 @@ async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
     empty = TurnContext(text="", injected_ids=[])
     again = [event async for event in session.stream("Next.", empty)]
     assert again == [AnswerUnit(text="Again.")]
+
+
+async def test_text_before_a_later_tool_call_drops_and_the_answer_speaks(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [
+            TextDelta(text="I'll check both."),
+            ToolStarted(name="mcp__jarvis__calendar_events"),
+            ToolOutcome(tool_use_id="t-1", text="Two events.", is_error=False),
+            TextDelta(text="Now the reminders."),
+            ToolStarted(name="mcp__jarvis__reminders_open"),
+            ToolOutcome(tool_use_id="t-2", text="One reminder.", is_error=False),
+            TextDelta(text="Two meetings "),
+            TextDelta(text="and one reminder."),
+            RESULT,
+        ],
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    empty = TurnContext(text="", injected_ids=[])
+    events = [event async for event in session.stream("What's tomorrow?", empty)]
+    assert events == [
+        AnswerUnit(text="I'll check both. "),
+        AnswerUnit(text="Two meetings and one reminder."),
+    ]

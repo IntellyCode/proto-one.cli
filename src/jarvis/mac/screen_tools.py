@@ -41,9 +41,8 @@ TYPE_TEXT = (
     "type_text",
     "Writes text at the caret of the field {owner} is typing in, in the front app, as if he "
     "had typed it; text he selected in that field is replaced. Pass app with the front app's "
-    "name from your latest look, so the text lands only in that app. The reply says where the "
-    "text went: typed into the app, or on the clipboard with the reason, for him to paste with "
-    "Command-V.",
+    "name from your latest look, so the text lands only in that app. The reply says whether "
+    "the text was typed or pasted into the app, or why it stayed out.",
     {
         "type": "object",
         "properties": {

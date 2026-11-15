@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from jarvis.panel.local_only import LocalOnly
 
 DECISION = "webView_decidePolicyForNavigationAction_decisionHandler_"
+FINISHED = "webView_didFinishNavigation_"
 
 
 def action(url: str) -> SimpleNamespace:
@@ -59,3 +60,40 @@ def test_a_blocked_navigation_logs_its_url(capsys):
     getattr(delegate, DECISION)(None, action("file:x/a"), answers.append)
     assert answers == [0]
     assert "file:x/a" in capsys.readouterr().err
+
+
+def measuring_web(answer: object, error: object = None) -> SimpleNamespace:
+    """Returns a stand-in web view that answers the `MEASURE` script with `answer`."""
+    return SimpleNamespace(
+        evaluateJavaScript_completionHandler_=lambda script, handler: handler(answer, error)
+    )
+
+
+def test_the_navigation_delegate_carries_a_void_signature():
+    assert getattr(LocalOnly, FINISHED).__metadata__()["full_signature"] == b"v@:@@"
+
+
+def test_a_finished_navigation_hands_the_page_size_to_on_size():
+    sizes = []
+    delegate = guard()
+    delegate.on_size = lambda width, height: sizes.append((width, height))
+    getattr(delegate, FINISHED)(measuring_web([900, 1200]), None)
+    assert sizes == [(900, 1200)]
+
+
+def test_a_failed_measurement_hands_nothing():
+    sizes = []
+    delegate = guard()
+    delegate.on_size = lambda width, height: sizes.append((width, height))
+    getattr(delegate, FINISHED)(measuring_web(None, object()), None)
+    assert sizes == []
+
+
+def test_two_finished_navigations_measure_once():
+    sizes = []
+    delegate = guard()
+    delegate.on_size = lambda width, height: sizes.append((width, height))
+    web = measuring_web([900, 1200])
+    getattr(delegate, FINISHED)(web, None)
+    getattr(delegate, FINISHED)(web, None)
+    assert sizes == [(900, 1200)]

@@ -84,7 +84,8 @@ class TurnController:
     again. The reply that carried a thought reports its fate, and the controller publishes the fate
     of each thought it delivered as `ThoughtResolved` or puts the thought back. Worker events of
     System 1's tasks become proposals; a result or failure the owner asked to hear later stays with
-    the pool until it is read. A worker's question becomes a proposal for System 1, and the
+    the pool until it is read, and a result with no speech, which the owner sees for himself,
+    proposes nothing. A worker's question becomes a proposal for System 1, and the
     questions and results of a round the owner started stay with the owner.
     The pause recorder's resume window is the policy's. A
     speech start
@@ -287,8 +288,12 @@ class TurnController:
                 await self._submit_text(event.text, now)
             case StopRequested():
                 await self._interruption.barge_in("key", now)
-            case WorkerEvent(status="done" | "failed", started_by="quick"):
-                if event.deliver == "on_ask" or event.by_owner:
+            case WorkerEvent(
+                status="done" | "waiting" | "failed", started_by="quick", quiet=False
+            ):
+                if event.deliver == "on_ask" or event.by_owner or (
+                    event.status in ("done", "waiting") and not event.speech
+                ):
                     return
                 await self._propose(self._queue.from_worker(event, now), now)
             case WorkerNotice(kind="question", by_owner=False):

@@ -103,17 +103,20 @@ class ProposalQueue:
         self._resolve(proposal, "delivered", now)
 
     def from_worker(self, event: WorkerEvent, now: float) -> SpeechProposal:
-        """Returns the proposal for a done or failed worker event, expiring in 30 min.
+        """Returns the proposal for a done, waiting or failed worker event, expiring in 30 min.
 
         The injection is one `[Task]` line holding the summary, the evidence note, the worker's
-        speech and detail whole, or its error. The proposal's source ref is the task id for the
-        first round and `<task_id>#<round>` for a later one; the injection carries the task id.
+        speech and detail whole, or its error. A done round is headed `finished "<summary>"`; a
+        waiting round of a companion is headed `answered and stays with you "<summary>"` and
+        holds the same lines. The proposal's source ref is the task id for the first round and
+        `<task_id>#<round>` for a later one; the injection carries the task id.
         """
-        if event.status == "done":
+        if event.status == "done" or event.status == "waiting":
+            head = "finished" if event.status == "done" else "answered and stays with you"
             text = "\n".join(
                 part
                 for part in (
-                    f'finished "{event.summary}"',
+                    f'{head} "{event.summary}"',
                     event.evidence_note if event.evidence_note else None,
                     event.speech if event.speech else None,
                     event.detail if event.detail else None,

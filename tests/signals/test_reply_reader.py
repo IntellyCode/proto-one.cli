@@ -57,3 +57,15 @@ def test_unknown_humour_types_leave_the_text_and_the_list(reader):
     reply = reader.read("A fine result. ⟨h: slapstick⟩ ⟨h: callback⟩")
     assert reply.text == "A fine result."
     assert reply.humour == ["callback"]
+
+
+def test_a_quote_inside_a_sentence_stays_with_the_full_stop_it_holds(reader):
+    assert reader.read('I signed it "best, Denis."').text == 'I signed it "best, Denis."'
+
+
+def test_a_sentence_wrapped_in_one_quote_pair_loses_that_pair(reader):
+    assert reader.read("'Hello.'").text == "Hello."
+
+
+def test_an_apostrophe_stays(reader):
+    assert reader.read("the Joneses'").text == "the Joneses'."

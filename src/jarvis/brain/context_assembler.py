@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from jarvis.worker_types import WorkerTypes
 
 FINISHED_WINDOW_S = 86_400
-OPEN_TASK_STATES = frozenset({"queued", "running"})
+OPEN_TASK_STATES = frozenset({"queued", "running", "waiting"})
 UNTOLD_ITEMS = 10
 GUEST = re.compile(r"Guest (\d+)")
 UNKNOWN_OWNER = "The owner's name is unknown."
@@ -396,7 +396,8 @@ class ContextAssembler:
         and the time block. The user prompt is paradigm lines: the owner's words as the
         first `[Intent]` when the request carries them, the task as the next `[Intent]`,
         what done looks like as the `[Intent]` after it when the request carries it, the
-        folder and write scope as `[Context]`, the places the `places` source returns for
+        folder and write scope as `[Context]`, the stay line of a persistent request after it,
+        the places the `places` source returns for
         the question after that line, the last 6 turns of its conversation as speech and
         `[Said aloud]` lines, and the memories recalled for it outside the core and the
         scoped principles as `[Memory]` lines after the recall header as `[Context]`. The
@@ -432,6 +433,8 @@ class ContextAssembler:
                 RENDERER.render([_line("Intent", f"Done when: {request.done_when}")])
             )
         prompt.append(self._work_line(request))
+        if request.persistent:
+            prompt.append(self._stay_line())
         if self._places is not None and (places := await self._places(request.question)):
             prompt.append("\n".join(places))
         if request.conversation_id is not None:
@@ -470,6 +473,14 @@ class ContextAssembler:
             text = f"Work in {folder}. This task reads only."
         return RENDERER.render([_line("Context", text)])
 
+    def _stay_line(self) -> str:
+        """Returns the `[Context]` line that keeps a companion with the owner across answers."""
+        text = (
+            f"You stay with {self._owner.label} through this work: after each answer you wait "
+            "for his next words. Answer with `speech` alone unless he asks for detail."
+        )
+        return RENDERER.render([_line("Context", text)])
+
     async def recall_deep(
         self,
         query: str,
@@ -501,9 +512,11 @@ class ContextAssembler:
         return RENDERER.render([self._item_line(item, now) for item in items])
 
     def tasks(self, now: float, held: Sequence[WorkerTaskRecord] = ()) -> list[str]:
-        """Returns one line per queued or running task System 1 started and per held result.
+        """Returns one line per running task System 1 started, per companion and per held result.
 
-        A running line holds the id, status, age, effort and question. A held line reads
+        A running line holds the id, status, age, effort and question. A companion's line reads
+        `<id> | with you, <status> | <duration> old | <model> | <question>`, its model the
+        record's or "default". A held line reads
         `<id> finished, held until <owner> asks: <question>`.
         """
         lines = [
@@ -511,6 +524,13 @@ class ContextAssembler:
             f"{self._personality.time.duration(now - record.created_ts)} old | "
             f"effort {record.effort} | {record.question}"
             for record in self._tasks.running()
+            if record.started_by == "quick" and not record.persistent
+        ]
+        lines += [
+            f"{record.task_id} | with you, {record.status} | "
+            f"{self._personality.time.duration(now - record.created_ts)} old | "
+            f"{record.model or 'default'} | {record.question}"
+            for record in self._tasks.companions()
             if record.started_by == "quick"
         ]
         lines += [
@@ -539,6 +559,7 @@ class ContextAssembler:
         for record in await self._task_records.finished_since(now - FINISHED_WINDOW_S):
             if (
                 record.conversation_id != conversation_id
+                or record.status in OPEN_TASK_STATES
                 or record.started_by != "quick"
                 or record.held
             ):

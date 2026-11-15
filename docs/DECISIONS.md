@@ -5934,3 +5934,168 @@ canceller removes the echo before the name search reads it.
 
 **Status:** decided by the owner (echo cancellation on by default; while Jarvis speaks, the name
 alone interrupts).
+
+---
+
+## D-437 Sends and deletes keep the gate's read-back as their one question
+
+**Date:** 2026-11-15
+
+**Decision:** How an advance "send it" relates to the gate's read-back for sends and deletes.
+
+**Chosen option:** The read-back stays, as the single question of a send. The gate binds the
+owner's yes to the exact action it put to him, and an advance "send it" approves content outside
+the read-back. The owner's test carries the risk: the work can stage a second send
+outside his words, and an advance "send it" covers whichever action reached the gate
+first. A Mail compose window shows a draft while the staged send is a separate object whose
+account, recipients and body can differ. Decision 11 allows an advance yes where it can be made
+safe, and that needs the gate's own read-back. System 1 asks the read-back as its single question
+("… Send it?"), the owner's "send it" after the read-back approves, System 1 confirms silently, and
+the outcome is one short line.
+
+**Alternatives considered:**
+1. An advance "send it" approves whichever action reaches the gate first.
+2. The read-back as the single question, with System 1 silent after the owner's yes.
+
+**Reason:** The read-back is the gate's own identification of the action it staged, so the owner's
+yes binds to the account, recipients and body he was shown.
+
+**Status:** decided by the orchestrator.
+
+## D-438 System 1 starts work for every app action outside its quick set
+
+**Date:** 2026-11-15
+
+**Decision:** Which route System 1 takes for app actions outside its quick set.
+
+**Chosen option:** System 1 starts work for every act outside its quick set, and the quick set
+stays as it is. Edits and deletes need a lookup first (the event or reminder id), deletes need the
+gate's staging, and both live in the workers' tool sets with that staging. The long tail (mail
+search, flags and moves, lists, calendars, Chrome) needs the same route, so the instinct to start
+work exists regardless and one route is the fewest parts. Growing the quick set adds large schemas
+to every System 1 turn, slowing Haiku and widening its context for acts the owner makes a few
+times a day; the extra hop costs seconds on acts whose delete waits for a read-back anyway. The
+frame now carries the route, and the new prompt states it.
+
+**Alternatives considered:**
+1. Grow the quick set to cover edits, deletes and the long tail.
+2. System 1 starts work for acts outside its quick set, with the quick set as it stands.
+
+**Reason:** One route carries the long tail as well, so the instinct to start work lives in one
+place at the fewest parts; large tool schemas cost every System 1 turn, and the extra hop costs
+seconds on acts that wait for a read-back.
+
+**Status:** decided by the orchestrator.
+
+## D-439 Hands reach the Mac by one route each, for every app and every screen
+
+**Date:** 2026-11-15
+
+**Decision:** How `type_text` reaches the front app's field, how echo cancellation starts, how
+the Qwen model folder is chosen, and what size a page or picture panel takes.
+
+**Chosen option:** Typing writes through Accessibility into the focused field of the app in
+front. A successful set with a readable value before and the text inside the value after types
+the text; every other outcome pastes the text with Command-V into the same app. The route holds
+for every app, terminals and password fields included (Denis, 2026-11-15). Voice processing
+starts after the engine's output node and main mixer exist, with the out-parameter metadata
+registered on `startAndReturnError:` and `setVoiceProcessingEnabled:error:` so both calls return
+`(ok, error)`; a failed start reports the error's domain and code and leaves Jarvis on the
+half-duplex path. `tts.qwen_size` selects the Qwen model folder, `small` the 0.6B model and
+`large` the 1.7B model. A page or picture panel takes the size of its content within the visible
+frame, keeping its top-right corner and the minimum width and height.
+
+**Alternatives considered:**
+1. Per-app typing rules, with the clipboard holding the text for the owner's Command-V.
+2. Voice processing enabled on the input node before the output graph exists.
+3. One config key per Qwen model folder, and a fixed panel frame.
+
+**Reason:** Each route follows what the Mac answers: the field's own value confirms the write,
+the engine's output graph carries voice processing, one setting names the model, and the
+content's size is the panel's size.
+
+**Status:** decided by the owner (the typing route and the Qwen setting) and the orchestrator
+(the voice-processing order and the panel fit).
+
+---
+
+## D-440 Worker lifetimes: temporary and persistent companions
+
+**Date:** 2026-11-15
+
+**Decision:** How a task's lifetime is chosen, what a companion keeps between the owner's
+messages, how it ends, and how the next round answers faster.
+
+**Chosen option:** Lifetime is one field on the task, `persistent`, set by System 1 on the
+owner's own turn: a temporary task answers and ends; a persistent task is a companion that
+answers, then waits, keeping its session open, its memory rolling and its place across a reload
+until System 1 ends it with `cancel_task`, it rests quiet for `workers.persistent_idle_s`
+(1800 s), or the full shutdown takes it. A task with `screen` is persistent. A companion's round
+ends in status `waiting` and delivers its answer as a `done` round does; the task reaches `done`
+through an end. Every end is quiet: the event carries `quiet=True` with empty speech, detail,
+sources, evidence and places, and System 1's context lists the task among finished tasks. A
+started companion appears in System 1's context as
+`<id> | with you, <status> | <duration> old | <model> | <question>`.
+
+A companion's session rolls like System 1's and System 2's: `RollingHandover` with
+`carry_verbatim` 128000, `handover_at` 500000, `force_at` 800000 and `context_window` 1000000,
+mirrored from D-039. The live session serves every round while the next one is built. A reload
+carries every living companion with its rolling state and warms it on adopt; the full shutdown
+ends every companion. A companion started with model `opus` runs on `workers.persistent_model`
+(sonnet). Its session takes `workers.persistent_budget_usd` ($40): a Haiku session to 500k
+tokens costs about $2-3 at D-039's measured $0.023 per warm reply at 454k, and a Sonnet one an
+estimated $15, unmeasured. The CLI's `max_budget_usd` counting one connected process across its
+queries (A7) stands unverified; each handover opens a new process and a new cap.
+
+The speed choice (section 6.7 of the round 9 plan): a warm companion from the first request
+stays connected through 30 minutes of quiet and a reload, which saves the reopen (1-3 s) and
+the cold first call (3-13 s) on every follow-up more than 300 s after the last, within the
+prompt cache's lifetime; `WorkerAnswer` accepts speech alone and a companion's brief asks for
+it, saving about 300-600 output tokens per round, roughly 1.5-4 s at 150-200 tokens per second
+(rates from general knowledge, unmeasured), and the relay is one line. Direct routing of the
+owner's words to a living companion waits in `docs/BACKLOG.md`: it saves System 1's time to the
+tool call (about 1-2 s) and costs a second actor on the same words, since System 1 also messages
+the companion and the companion then acts twice; a classifier that decides the target is the
+open work, and decision 7 makes routing understanding. The warm companion and the short replies
+carry the larger share of the gain.
+
+**Alternatives considered:**
+1. A companion closed between rounds like a temporary task and reopened on the next message.
+2. The CLI's auto-compaction for companion sessions, which runs inside the live query.
+3. Direct routing of the owner's words in parallel with System 1 (the backlog item).
+
+**Reason:** The work sets the lifetime: work that stays with the owner keeps its session, its
+memory and its place, and a one-off task answers and ends.
+
+**Status:** decided by Denis (companions that stay, and the speed of decision 12) and the
+orchestrator (the field, the rolling numbers, the guards and the speed choice).
+
+---
+
+## D-441 One acknowledgement per System 1 turn
+
+**Date:** 2026-11-15
+
+**Decision:** What the owner hears across a System 1 turn that calls tools, and where the
+behaviour lives.
+
+**Chosen option:** The sentence System 1 writes before a tool call stays and is spoken as it
+completes, within about 0.1 s of being written; the fix lives in code. Within one query, text
+before a tool call is spoken as it completes while nothing else has been spoken, text before a
+later tool call drops, and the answer after the last tool call is spoken. A worker round that
+ends `done` or `waiting` with empty speech ends its turn in silence. Each tool result logs
+`Tool answered in {:.2f} s`. The responder prompt asks the answer after a result to carry on
+from the acknowledgement sentence and give the outcome in a few words ("Done, at noon."); a
+step the owner watches speaks for itself, and the reply ends with the sentence before the call.
+
+**Alternatives considered:**
+1. Dropping the text before the first tool call as well, so a tool turn opens with the answer.
+2. Carrying the behaviour in the prompt alone, with `stream()` unchanged.
+3. A `waiting` round with empty speech proposing its status line to System 1.
+
+**Reason:** The owner hears one acknowledgement and then the answer: the sentence he asked to
+keep comes out at once, and the text a second tool call would repeat stays with the query.
+
+**Status:** decided by Denis (the acknowledgement sentence before a tool call stays, is spoken at
+once, and the fix lives in code) and the orchestrator (text before a later tool call drops, the
+waiting-round silence, and the tool timing log).

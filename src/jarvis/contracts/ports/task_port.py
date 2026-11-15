@@ -20,6 +20,13 @@ class TaskPort(Protocol):
         """Returns the records of every task accepted this run, queued, running and ended."""
         ...
 
+    def companions(self) -> list[WorkerTaskRecord]:
+        """Returns the living persistent tasks of this run, oldest first.
+
+        A living task is queued, running or waiting.
+        """
+        ...
+
     async def cancel(self, task_id: str) -> bool:
         """Cancels the task and returns whether it was still active."""
         ...

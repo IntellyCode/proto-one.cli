@@ -11,7 +11,9 @@ class WorkerEvent(Event):
     `round`, `deliver`, `evidence_note`, `evidence_misses` and `places` carry the task record's
     fields of the same names. `model` is the model alias the task's worker runs with. `by_owner`
     marks the end of a round the owner started from the worker view; System 1 holds its result,
-    and no self wakes for it.
+    and no self wakes for it. `quiet` marks a status change that carries no result: a companion's
+    end or its return after a reload; such an event holds no speech, detail, sources, evidence or
+    places.
     """
 
     task_id: str
@@ -35,3 +37,4 @@ class WorkerEvent(Event):
     evidence_misses: list[str] = []
     places: list[PlaceNote] = []
     by_owner: bool = False
+    quiet: bool = False

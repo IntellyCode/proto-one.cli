@@ -3,8 +3,10 @@ from types import SimpleNamespace
 
 from jarvis.panel.panel_geometry import (
     MIN_HEIGHT,
+    MIN_WIDTH,
     camera_place,
     clamp_frame,
+    fit_frame,
     free_slot,
     panel_frame,
     rect_tuple,
@@ -85,6 +87,42 @@ def test_a_collapsed_frame_opens_at_the_minimum_size():
     x, y, w, h = clamp_frame((10.0, 10.0, 300.0, 0.0), [SCREEN])
     assert (x, y, w) == (10.0, 10.0, 300.0)
     assert h == MIN_HEIGHT
+
+
+def test_fit_frame_grows_the_panel_to_its_content():
+    assert fit_frame((100.0, 100.0, 400.0, 300.0), (700.0, 500.0), [SCREEN]) == (
+        0.0,
+        0.0,
+        700.0,
+        500.0,
+    )
+
+
+def test_fit_frame_keeps_the_top_right_corner():
+    assert fit_frame((200.0, 200.0, 400.0, 300.0), (300.0, 250.0), [SCREEN]) == (
+        300.0,
+        250.0,
+        300.0,
+        250.0,
+    )
+
+
+def test_fit_frame_caps_at_eighty_percent_of_the_visible_frame():
+    x, y, w, h = fit_frame((100.0, 100.0, 300.0, 200.0), (2000.0, 1500.0), [SCREEN])
+    assert (x, y, w, h) == (0.0, 0.0, 1152.0, 720.0)
+
+
+def test_fit_frame_caps_a_screenshot_at_eighty_percent_of_the_screen():
+    _, _, w, h = fit_frame(
+        (900.0, 400.0, 560.0, 400.0), (2940.0, 1912.0), [(0.0, 0.0, 1512.0, 944.0)]
+    )
+    assert w <= 0.8 * 1512.0
+    assert h <= 0.8 * 944.0
+
+
+def test_fit_frame_keeps_the_minimum_size():
+    _, _, w, h = fit_frame((100.0, 100.0, 400.0, 300.0), (0.0, 0.0), [SCREEN])
+    assert (w, h) == (MIN_WIDTH, MIN_HEIGHT)
 
 
 def test_camera_place_frames_a_box_from_its_center():

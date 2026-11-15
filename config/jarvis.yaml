@@ -51,6 +51,11 @@ audio:
   voice_barge_in: false
   # Voice processing on the default devices; while Jarvis speaks, only the name interrupts.
   echo_cancel: true
+  # How far voice processing lowers other audio, such as music: min, mid, max or default (the
+  # voice-chat level); advanced ducking lowers it only while someone speaks. min with advanced
+  # ducking is the least.
+  ducking: min
+  advanced_ducking: true
   barge_in_min_ms: 500
   barge_in_min_words: 2
   unsure_confidence: 0.5
@@ -80,9 +85,12 @@ tts:
   # The folder of voices: <name>.wav (the clip), <name>.txt (its exact words), <name>.md (the
   # description that made it).
   voices_dir: config/voices
-  # Qwen3-TTS, used when engine is qwen: the model folder, the voice it clones from voices_dir,
-  # and the audio seconds per streamed chunk.
-  qwen_model: models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7
+  # Qwen3-TTS, used when engine is qwen: the size, small or large, selects one of the two model
+  # folders, together with the voice it clones from voices_dir and the audio seconds per streamed
+  # chunk.
+  qwen_size: small
+  qwen_small_model: models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7
+  qwen_large_model: models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots/e7dd0585652209fa0d7783659aad4e8a324de11c
   qwen_voice: jarvis
   qwen_streaming_interval_s: 0.32
   qwen_lead_ms: 300
@@ -217,6 +225,18 @@ workers:
   quiet_s: 300
   # Entries of each worker's stream that the worker view keeps; display state only.
   view_entries: 500
+  # Seconds a companion stays after its last message; `never` keeps it until it is ended.
+  persistent_idle_s: 1800
+  # The model a companion runs on when its start names opus.
+  persistent_model: sonnet
+  # Runaway guard per companion session, USD.
+  persistent_budget_usd: 40.0
+  # A companion's rolling context, in tokens: the lines kept verbatim, the context that hands
+  # over in the background, the context that forces a handover, and its model's window.
+  carry_verbatim: 128000
+  handover_at: 500000
+  force_at: 800000
+  context_window: 1000000
 
 automation:
   # Claude in Chrome for every task the owner starts; Chrome opens in the background on the first

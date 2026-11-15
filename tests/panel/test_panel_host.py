@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +14,7 @@ from WebKit import WKContentRuleListStore
 
 from jarvis.panel.panel_command import PanelCommand
 from jarvis.panel.panel_event import PanelEvent
-from jarvis.panel.panel_geometry import MIN_HEIGHT, MIN_WIDTH, panel_frame
+from jarvis.panel.panel_geometry import MIN_HEIGHT, MIN_WIDTH, fit_frame, panel_frame, rect_tuple
 from jarvis.panel.panel_host import BLOCK_RULES, PanelHost
 
 WEBKIT_UNSUPPORTED = re.compile(r"[|{}]|\\[dDwWsSbB]|\(\?")
@@ -132,8 +133,8 @@ class WorkingContent:
     """Builds a stand-in view for every show."""
 
     def web(self, file: str, root: str, frame: object) -> tuple[object, object]:
-        """Returns a stand-in view and guard."""
-        return object(), object()
+        """Returns a stand-in view and a guard that takes the fit callback."""
+        return SimpleNamespace(), SimpleNamespace()
 
     def model(self, file: str, frame: object) -> object:
         """Returns a stand-in view."""
@@ -147,7 +148,26 @@ def visible_panel(visible: bool, seq: int = 4) -> SimpleNamespace:
     panel.setContentView_ = lambda view: None
     panel.setTitle_ = lambda title: None
     panel.orderFrontRegardless = lambda: None
+    panel.stamp = None
     return panel
+
+
+def shown_page(tmp_path: Path) -> str:
+    """Writes a page in `tmp_path` and returns its path."""
+    page = tmp_path / "page.html"
+    page.write_text("<p>x</p>")
+    return str(page)
+
+
+def screen_host(monkeypatch: pytest.MonkeyPatch, panel: SimpleNamespace) -> PanelHost:
+    """Returns a host on one stand-in screen that opens `panel` for every task."""
+    monkeypatch.setattr(
+        "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
+    )
+    host = PanelHost(io.StringIO(), 760, 560)
+    host._content = WorkingContent()
+    host._new_panel = lambda task, frame: host._panels.setdefault(task, panel)
+    return host
 
 
 def rectangle(x: float, y: float, w: float, h: float) -> SimpleNamespace:
@@ -167,13 +187,14 @@ def display_less_host(monkeypatch: pytest.MonkeyPatch) -> tuple[PanelHost, io.St
 
 
 def test_a_show_on_a_visible_panel_redraws_it_without_a_display(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
     host, out = display_less_host(monkeypatch)
     panel = visible_panel(True)
     host._panels["K-1"] = panel
     command = PanelCommand(
-        op="show", seq=5, panel="K-1", title="t", kind="web", file="/x/page.html", root="/x"
+        op="show", seq=5, panel="K-1", title="t", kind="web", file=shown_page(tmp_path),
+        root=str(tmp_path),
     )
     host.handle(command.model_dump_json() + "\n")
     events = [PanelEvent.model_validate_json(line) for line in out.getvalue().splitlines()]
@@ -182,13 +203,14 @@ def test_a_show_on_a_visible_panel_redraws_it_without_a_display(
 
 
 def test_a_show_on_a_hidden_panel_without_a_display_answers_no_display(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
     host, out = display_less_host(monkeypatch)
     panel = visible_panel(False)
     host._panels["K-1"] = panel
     command = PanelCommand(
-        op="show", seq=5, panel="K-1", title="t", kind="web", file="/x/page.html", root="/x"
+        op="show", seq=5, panel="K-1", title="t", kind="web", file=shown_page(tmp_path),
+        root=str(tmp_path),
     )
     host.handle(command.model_dump_json() + "\n")
     events = [PanelEvent.model_validate_json(line) for line in out.getvalue().splitlines()]
@@ -196,7 +218,9 @@ def test_a_show_on_a_hidden_panel_without_a_display_answers_no_display(
     assert panel.seq == 4
 
 
-def test_a_show_whose_panel_stays_hidden_answers_no_display(monkeypatch: pytest.MonkeyPatch):
+def test_a_show_whose_panel_stays_hidden_answers_no_display(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
     monkeypatch.setattr(
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
     )
@@ -211,7 +235,8 @@ def test_a_show_whose_panel_stays_hidden_answers_no_display(monkeypatch: pytest.
     panel.contentRectForFrameRect_ = lambda frame: rectangle(10.0, 20.0, 300.0, 200.0)
     host._new_panel = lambda task, frame: host._panels.setdefault(task, panel)
     command = PanelCommand(
-        op="show", seq=1, panel="K-1", title="t", kind="web", file="/x/page.html", root="/x"
+        op="show", seq=1, panel="K-1", title="t", kind="web", file=shown_page(tmp_path),
+        root=str(tmp_path),
     )
     host.handle(command.model_dump_json() + "\n")
     events = [PanelEvent.model_validate_json(line) for line in out.getvalue().splitlines()]
@@ -219,7 +244,9 @@ def test_a_show_whose_panel_stays_hidden_answers_no_display(monkeypatch: pytest.
     assert host._panels == {}
 
 
-def test_a_show_whose_panel_is_visible_answers_shown(monkeypatch: pytest.MonkeyPatch):
+def test_a_show_whose_panel_is_visible_answers_shown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
     monkeypatch.setattr(
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
     )
@@ -234,12 +261,46 @@ def test_a_show_whose_panel_is_visible_answers_shown(monkeypatch: pytest.MonkeyP
     panel.contentRectForFrameRect_ = lambda frame: rectangle(10.0, 20.0, 300.0, 200.0)
     host._new_panel = lambda task, frame: host._panels.setdefault(task, panel)
     command = PanelCommand(
-        op="show", seq=1, panel="K-1", title="t", kind="web", file="/x/page.html", root="/x"
+        op="show", seq=1, panel="K-1", title="t", kind="web", file=shown_page(tmp_path),
+        root=str(tmp_path),
     )
     host.handle(command.model_dump_json() + "\n")
     events = [PanelEvent.model_validate_json(line) for line in out.getvalue().splitlines()]
     assert [(event.event, event.seq) for event in events] == [("shown", 1)]
     assert host._panels == {"K-1": panel}
+
+
+def test_a_web_show_fits_the_panel_to_its_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
+    screen = SimpleNamespace(visibleFrame=lambda: rectangle(0.0, 0.0, 1440.0, 900.0))
+    monkeypatch.setattr(
+        "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [screen])
+    )
+    out = io.StringIO()
+    host = PanelHost(out, 760, 560)
+    host._content = WorkingContent()
+    applied: list[tuple[float, float, float, float]] = []
+    panel = visible_panel(True)
+    panel.orderOut_ = lambda sender: None
+    panel.close = lambda: None
+    panel.guard = None
+    panel.frame = lambda: "FRAME"
+    panel.contentRectForFrameRect_ = lambda frame: rectangle(100.0, 100.0, 400.0, 300.0)
+    panel.frameRectForContentRect_ = lambda frame: frame
+    panel.setFrame_display_ = lambda frame, display: applied.append(rect_tuple(frame))
+    host._new_panel = lambda task, frame: host._panels.setdefault(task, panel)
+    command = PanelCommand(
+        op="show", seq=1, panel="K-1", title="t", kind="web", file=shown_page(tmp_path),
+        root=str(tmp_path),
+    )
+    host.handle(command.model_dump_json() + "\n")
+    panel.guard.on_size(900.0, 1200.0)
+    expected = fit_frame(
+        (100.0, 100.0, 400.0, 300.0), (900.0, 1200.0), [(0.0, 0.0, 1440.0, 900.0)]
+    )
+    assert applied == [expected]
+    assert "Panel K-1 fitted to 900 x 720" in capsys.readouterr().err
 
 
 def test_a_first_show_whose_view_fails_leaves_no_panel(monkeypatch: pytest.MonkeyPatch):
@@ -468,3 +529,35 @@ def test_a_new_panel_takes_a_content_minimum_size():
         assert (size.width, size.height) == (MIN_WIDTH, MIN_HEIGHT)
     finally:
         panel.close()
+
+
+def test_a_show_of_the_same_file_keeps_the_panel_size(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    page = shown_page(tmp_path)
+    panel = visible_panel(True)
+    host = screen_host(monkeypatch, panel)
+    command = PanelCommand(
+        op="show", seq=1, panel="K-1", title="t", kind="web", file=page, root=str(tmp_path)
+    )
+    host.handle(command.model_dump_json() + "\n")
+    assert panel.guard.on_size is not None
+    host.handle(command.model_dump_json() + "\n")
+    assert panel.guard.on_size is None
+
+
+def test_a_show_of_a_changed_file_fits_the_panel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    page = tmp_path / "page.html"
+    page.write_text("<p>x</p>")
+    panel = visible_panel(True)
+    host = screen_host(monkeypatch, panel)
+    command = PanelCommand(
+        op="show", seq=1, panel="K-1", title="t", kind="web", file=str(page),
+        root=str(tmp_path),
+    )
+    host.handle(command.model_dump_json() + "\n")
+    page.write_text("<p>a wider page</p>")
+    host.handle(command.model_dump_json() + "\n")
+    assert panel.guard.on_size is not None

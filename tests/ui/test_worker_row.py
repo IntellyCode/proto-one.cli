@@ -33,6 +33,16 @@ async def test_a_done_row_shows_the_spoken_result_and_the_word_done_once():
         assert row.count("done") == 1
 
 
+async def test_a_waiting_row_reads_with_you():
+    async with running() as (bus, app, pilot):
+        bus.publish(worker("K-1", status="waiting", speech="The slide is tidy."))
+        app.show_view("work")
+        await relayout(pilot)
+        row = text_of(app.query_one(WorkerRow))
+        assert "The slide is tidy." in row
+        assert "with you" in row
+
+
 async def test_the_detail_is_folded_until_the_status_column_is_clicked():
     async with running() as (bus, app, pilot):
         bus.publish(worker("K-1", status="done", speech="The grant is due Friday.",

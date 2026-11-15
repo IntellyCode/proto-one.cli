@@ -284,12 +284,12 @@ def worker_event(ts: float, status="done", priority=3) -> WorkerEvent:
         status=status,
         effort="low",
         summary="Find the plan",
-        speech="The plan is on page four." if status == "done" else None,
+        speech="The plan is on page four." if status in ("done", "waiting") else None,
         detail=None,
         sources=[],
         priority=priority,
         cost_usd=None,
-        error=None if status == "done" else "timeout",
+        error=None if status in ("done", "waiting") else "timeout",
     )
 
 
@@ -739,6 +739,29 @@ async def test_worker_failure_reaches_the_responder_as_a_task_line(make):
     assert rig.speech_out.said == [("answer", "The research failed.")]
 
 
+async def test_a_waiting_round_is_proposed_like_a_done_one(make):
+    rig = await make()
+    rig.responder.inject_reply = "The plan is on page four."
+    await rig.time.advance(1.0)
+    rig.publish(worker_event(rig.time.now(), status="waiting"))
+    await rig.time.advance(1.0)
+    (injected,) = rig.responder.injected
+    assert injected.lines == [
+        '[Task]: answered and stays with you "Find the plan"\nThe plan is on page four.'
+    ]
+    assert rig.speech_out.said == [("answer", "The plan is on page four.")]
+
+
+async def test_a_quiet_event_raises_no_proposal(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(
+        worker_event(rig.time.now()).model_copy(update={"quiet": True, "speech": None})
+    )
+    await rig.time.advance(1.0)
+    assert rig.responder.injected == []
+
+
 async def test_a_worker_question_is_proposed(make):
     rig = await make()
     rig.responder.inject_reply = "It is in the notes."
@@ -785,6 +808,17 @@ async def test_an_on_ask_result_is_not_proposed(make):
     await rig.time.advance(1.0)
     rig.publish(worker_event(rig.time.now()).model_copy(update={"deliver": "on_ask"}))
     await rig.time.advance(3.0)
+    assert rig.of(ProposalResolved) == []
+    assert rig.responder.injected == []
+    assert rig.speech_out.said == []
+
+
+@pytest.mark.parametrize("status", ("done", "waiting"))
+async def test_a_worker_result_with_no_speech_stays_silent(make, status):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(worker_event(rig.time.now(), status=status).model_copy(update={"speech": ""}))
+    await rig.time.advance(2.0)
     assert rig.of(ProposalResolved) == []
     assert rig.responder.injected == []
     assert rig.speech_out.said == []

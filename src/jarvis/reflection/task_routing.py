@@ -18,8 +18,10 @@ STARTERS = {"reflection": "you", "quick": "the quick self"}
 class TaskRouting:
     """Sends the results of System 2's tasks and of the System 1 tasks it subscribed to into a pass.
 
-    `consume` takes a `WorkerEvent`; an ended task that System 2 started or subscribed to enters
-    the room log as one `[Task]` line with its full result, and `consume` returns True. `notice`
+    `consume` takes a `WorkerEvent`; a round of a task System 2 started or subscribed to enters
+    the room log as one `[Task]` line with its full result, and `consume` returns True. A waiting
+    round keeps its subscription, so its later rounds enter too; an ended task drops it. A quiet
+    event enters nothing and returns False. `notice`
     takes a `WorkerNotice`; a quiet or question notice enters the room log and returns True, and
     an owner-message notice enters and returns False. `subscribe` adds a task to the subscribed
     ones. `tally` renders the `[Tasks]`
@@ -58,15 +60,17 @@ class TaskRouting:
         self._subscribed.clear()
 
     def consume(self, event: WorkerEvent) -> bool:
-        """Logs the result of an ended task of System 2 and returns whether a pass should start.
+        """Logs the result of a round of System 2 and returns whether a pass should start.
 
-        The end of a round the owner started is logged and starts none.
+        A waiting round keeps its subscription and an ended task drops it. A quiet event returns
+        False. The end of a round the owner started is logged and starts none.
         """
-        if event.status not in ENDED:
+        if event.quiet or (event.status != "waiting" and event.status not in ENDED):
             return False
         if event.started_by != "reflection" and event.task_id not in self._subscribed:
             return False
-        self._subscribed.discard(event.task_id)
+        if event.status != "waiting":
+            self._subscribed.discard(event.task_id)
         head = (
             f"{event.task_id} {event.status} "
             f"(effort {event.effort}, model {event.model or 'default'}): "

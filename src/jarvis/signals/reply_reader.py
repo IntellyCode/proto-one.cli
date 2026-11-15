@@ -5,6 +5,8 @@ from jarvis.contracts import HumourType, Reply
 
 NOTHING = "<|nothing|>"
 CLOSING = ".!?…"
+OPENING_QUOTES = "\"“'‘"
+CLOSING_QUOTES = "\"”'’"
 MARKDOWN = re.compile(
     r"\[(?P<link>[^\]]*)\]\([^)]*\)|_{2,}|`+|^[ \t]*#+[ \t]*|^[ \t]*[-+*][ \t]+", re.MULTILINE
 )
@@ -22,8 +24,9 @@ class ReplyReader:
     the whole reply stays unsaid; markdown
     leaves the text, a link keeping its words, paired emphasis stars leave their words, and a
     lone `*` stays; humour tags `⟨h: type⟩` leave the text and give
-    their known `HumourType`s; whitespace collapses and surrounding quotes leave; as the last
-    step, text that ends without closing punctuation gains a full stop.
+    their known `HumourType`s; whitespace collapses and a sentence wrapped in one pair of quotes
+    loses that pair; as the last step, text that ends without closing punctuation gains a full
+    stop.
     """
 
     def read(self, reply: str) -> Reply:
@@ -33,7 +36,13 @@ class ReplyReader:
         text = MARKDOWN.sub(lambda match: match["link"] or "", reply)
         text = EMPHASIS.sub(lambda match: match["text"], text)
         humour = [kind for kind in HUMOUR_TAG.findall(text) if kind in HUMOUR_TYPES]
-        text = " ".join(HUMOUR_TAG.sub("", text).split()).strip("\"“”'")
-        if text and text[-1] not in CLOSING:
-            text += "."
+        text = " ".join(HUMOUR_TAG.sub("", text).split())
+        if len(text) > 1 and text[0] in OPENING_QUOTES and text[-1] in CLOSING_QUOTES:
+            text = text[1:-1].strip()
+        if text:
+            last = text[-1]
+            if last in CLOSING_QUOTES and len(text) > 1:
+                last = text[-2]
+            if last not in CLOSING:
+                text += "."
         return Reply(text=text, humour=humour, nothing=False)

@@ -34,6 +34,29 @@ def panel_frame(
     return (x, y, w, h)
 
 
+def nearest_visible(
+    cx: float,
+    cy: float,
+    visibles: list[tuple[float, float, float, float]],
+) -> tuple[float, float, float, float]:
+    """Returns the visible frame nearest a point.
+
+    Args:
+        cx: The point's horizontal coordinate.
+        cy: The point's vertical coordinate.
+        visibles: The visible frame of every screen, each as `(x, y, width, height)`.
+
+    Returns:
+        The visible frame with the smallest distance from the point to its edge.
+    """
+
+    def gap(visible: tuple[float, float, float, float]) -> float:
+        vx, vy, vw, vh = visible
+        return math.hypot(max(vx - cx, 0.0, cx - (vx + vw)), max(vy - cy, 0.0, cy - (vy + vh)))
+
+    return min(visibles, key=gap)
+
+
 def clamp_frame(
     frame: tuple[float, float, float, float],
     visibles: list[tuple[float, float, float, float]],
@@ -51,18 +74,37 @@ def clamp_frame(
         visible frame comes back unchanged.
     """
     x, y, w, h = frame
-    cx, cy = x + w / 2, y + h / 2
-
-    def gap(visible: tuple[float, float, float, float]) -> float:
-        vx, vy, vw, vh = visible
-        return math.hypot(max(vx - cx, 0.0, cx - (vx + vw)), max(vy - cy, 0.0, cy - (vy + vh)))
-
-    vx, vy, vw, vh = min(visibles, key=gap)
+    vx, vy, vw, vh = nearest_visible(x + w / 2, y + h / 2, visibles)
     w = min(max(w, MIN_WIDTH), vw)
     h = min(max(h, MIN_HEIGHT), vh - TITLE_BAR)
     x = min(max(x, vx), vx + vw - w)
     y = min(max(y, vy), vy + vh - TITLE_BAR - h)
     return (x, y, w, h)
+
+
+def fit_frame(
+    content: tuple[float, float, float, float],
+    size: tuple[float, float],
+    visibles: list[tuple[float, float, float, float]],
+) -> tuple[float, float, float, float]:
+    """Returns a content rectangle resized to a page's own size.
+
+    Args:
+        content: The panel's content rectangle `(x, y, width, height)`.
+        size: The content's width and height.
+        visibles: The visible frame of every screen, each as `(x, y, width, height)`.
+
+    Returns:
+        The content rectangle at `size`, capped at 0.8 of the width and height of the visible
+        frame nearest its center, with a width and height of at least `MIN_WIDTH` and
+        `MIN_HEIGHT`, its top-right corner kept, and fitted onto the visible frames with
+        `clamp_frame`.
+    """
+    x, y, w, h = content
+    _, _, vw, vh = nearest_visible(x + w / 2, y + h / 2, visibles)
+    width = max(min(size[0], 0.8 * vw), MIN_WIDTH)
+    height = max(min(size[1], 0.8 * vh), MIN_HEIGHT)
+    return clamp_frame((x + w - width, y + h - height, width, height), visibles)
 
 
 def free_slot(used: set[int]) -> int:

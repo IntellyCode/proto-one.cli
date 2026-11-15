@@ -3,8 +3,10 @@
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
 import sounddevice
 import soxr
+from loguru import logger
 
 from jarvis.audio.avfaudio import channel
 
@@ -17,7 +19,8 @@ class TapInputStream:
 
     `start` installs a tap of `TAP_BUFFER_SIZE` frames on bus 0 of `node`, maps channel 0
     through a resampler from `rate` to 16 kHz, and hands each non-empty chunk to `callback` as
-    `(chunk, len(chunk), None, CallbackFlags())`. `stop` removes the tap.
+    `(chunk, len(chunk), None, CallbackFlags())`. The first tap buffer logs the node's channel
+    count, rate and channel 0 RMS. `stop` removes the tap.
     """
 
     def __init__(self, node: Any, rate: float, callback: Callable[..., None]):
@@ -25,6 +28,7 @@ class TapInputStream:
         self._rate = rate
         self._callback = callback
         self._resampler: soxr.ResampleStream | None = None
+        self._logged = False
 
     def start(self):
         """Installs the tap and starts delivering blocks."""
@@ -41,6 +45,16 @@ class TapInputStream:
         """Closes the stream; `stop` has removed the tap."""
 
     def _tap(self, buffer: Any, when: Any):
-        chunk = self._resampler.resample_chunk(channel(buffer).copy())
+        samples = channel(buffer)
+        if not self._logged:
+            self._logged = True
+            rms = float(np.sqrt(np.mean(samples**2)))
+            logger.info(
+                "Microphone tap: {} channels at {} Hz, channel 0 RMS {:.4f}",
+                buffer.format().channelCount(),
+                self._rate,
+                rms,
+            )
+        chunk = self._resampler.resample_chunk(samples.copy())
         if chunk.size:
             self._callback(chunk.reshape(-1, 1), len(chunk), None, sounddevice.CallbackFlags())

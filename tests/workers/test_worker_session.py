@@ -199,6 +199,16 @@ async def test_a_second_run_during_a_round_raises():
         await round_
 
 
+async def test_the_owner_may_replace_on_stream_and_the_reader_uses_it():
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", [PromptEcho(text="brief"), *answer_reply()])
+    kinds: list[str] = []
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+    session.on_stream = lambda kind, text, is_error: kinds.append(kind)
+    await session.run("brief", [])
+    assert kinds == ["prompt", "text"]
+
+
 async def test_a_failed_resume_raises_session_lost_with_its_cause():
     session = WorkerSession(ResumeFails(), OPTIONS, "s-1", noop)
     session.started = True

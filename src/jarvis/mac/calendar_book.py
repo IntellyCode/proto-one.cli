@@ -19,6 +19,7 @@ SPANS = {"this": EventKit.EKSpanThisEvent, "future": EventKit.EKSpanFutureEvents
 DEFAULT_SOUND = "Basso"
 SOURCE_REFUSES = EventKit.EKErrorSourceDoesNotAllowCalendarAddDelete
 CLOSED_SOURCES = (EventKit.EKSourceTypeSubscribed, EventKit.EKSourceTypeBirthdays)
+MAIN_CALENDARS = ("calendar", "home", "personal")
 CHANGE_KEYS = {
     "title",
     "start",
@@ -80,7 +81,10 @@ class CalendarBook:
         alarm_email: str = "",
         recurrence: Recurrence | None = None,
     ) -> CalendarEvent:
-        """Saves one event in the default calendar or the calendar named, and returns it."""
+        """Saves one event in the calendar named, else in the account's default calendar.
+
+        A call with only `title` and `start` uses the default calendar.
+        """
         return await self._save_new(
             title, start, end, all_day, calendar, account, location, notes, url,
             availability, alarms_min, alarm_kind, alarm_sound, alarm_email, recurrence,
@@ -154,6 +158,22 @@ class CalendarBook:
                 "calendar_calendars lists them."
             )
         return default
+
+    def _account_default(self, account: str) -> Any:
+        calendars = self._filter_calendars(None, account)
+        default = self._door.store.defaultCalendarForNewEvents()
+        if default is not None and _account(default) == account:
+            return default
+        writable = [item for item in calendars if item.allowsContentModifications()]
+        for title in MAIN_CALENDARS:
+            match = next((item for item in writable if item.title().casefold() == title), None)
+            if match is not None:
+                return match
+        names = ", ".join(item.title() for item in writable) or "none"
+        raise ValueError(
+            f"{account} has no main calendar; its writable calendars are {names}. "
+            "Ask which one and pass it as calendar."
+        )
 
     def _events(
         self,
@@ -251,11 +271,12 @@ class CalendarBook:
         self._check_add(
             start, end, all_day, availability, alarms_min, alarm_kind, alarm_email, recurrence
         )
-        target = (
-            self._default()
-            if calendar is None
-            else self._calendar(calendar, account)
-        )
+        if calendar is not None:
+            target = self._calendar(calendar, account)
+        elif account is not None:
+            target = self._account_default(account)
+        else:
+            target = self._default()
         self._writable(target)
         start_ts = self._parse(start)
         event = EventKit.EKEvent.eventWithEventStore_(self._door.store)

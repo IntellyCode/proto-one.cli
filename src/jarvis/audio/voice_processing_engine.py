@@ -10,20 +10,22 @@ from jarvis.audio.player_output_stream import PlayerOutputStream
 from jarvis.audio.tap_input_stream import TapInputStream
 
 OUTPUT_SAMPLE_RATE = 24000.0
-DUCKING = (True, 10)
+DUCKING_LEVELS = {"default": 0, "min": 10, "mid": 20, "max": 30}
 
 
 class VoiceProcessingEngine:
     """An `AVAudioEngine` whose input and output carry voice processing.
 
-    `start` enables voice processing on the input node, runs the engine's player node into the
-    main mixer as 24 kHz mono, and starts the engine. `input_stream` returns a `TapInputStream`
-    on the input node at its output rate; `output_stream` returns a `PlayerOutputStream` on the
-    player node whose close stops the engine. A raise from `start` stops the engine and disables
-    voice processing before the exception propagates.
+    `start` touches the output node and the main mixer, enables voice processing on the input
+    node, runs the engine's player node into the main mixer as 24 kHz mono, and starts the
+    engine. `input_stream` returns a `TapInputStream` on the input node at its output rate;
+    `output_stream` returns a `PlayerOutputStream` on the player node whose close stops the
+    engine. A raise from `start` stops the engine and disables voice processing before the
+    exception propagates.
     """
 
-    def __init__(self):
+    def __init__(self, ducking: str, advanced: bool):
+        self._ducking: tuple[bool, int] = (advanced, DUCKING_LEVELS[ducking])
         self._engine: Any = None
         self._node: Any = None
         self._player: Any = None
@@ -35,11 +37,16 @@ class VoiceProcessingEngine:
         engine = AVAudioEngine.alloc().init()
         enabled = False
         try:
+            engine.outputNode()
+            engine.mainMixerNode()
             node = engine.inputNode()
-            if not node.setVoiceProcessingEnabled_error_(True, None):
-                raise RuntimeError("voice processing failed to start")
+            ok, error = node.setVoiceProcessingEnabled_error_(True, None)
+            if not ok:
+                raise RuntimeError(
+                    f"voice processing failed to start: {error.domain()} {error.code()}"
+                )
             enabled = True
-            node.setVoiceProcessingOtherAudioDuckingConfiguration_(DUCKING)
+            node.setVoiceProcessingOtherAudioDuckingConfiguration_(self._ducking)
             player = AVAudioPlayerNode.alloc().init()
             engine.attachNode_(player)
             format = AVAudioFormat.alloc().initStandardFormatWithSampleRate_channels_(
@@ -47,8 +54,11 @@ class VoiceProcessingEngine:
             )
             engine.connect_to_format_(player, engine.mainMixerNode(), format)
             engine.prepare()
-            if not engine.startAndReturnError_(None):
-                raise RuntimeError("audio engine failed to start")
+            ok, error = engine.startAndReturnError_(None)
+            if not ok:
+                raise RuntimeError(
+                    f"audio engine failed to start: {error.domain()} {error.code()}"
+                )
             output = node.outputFormatForBus_(0)
         except Exception:
             engine.stop()

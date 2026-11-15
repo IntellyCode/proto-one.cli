@@ -3,10 +3,20 @@ import threading
 import mlx.core as mx
 import mlx_audio.tts.utils
 import numpy as np
+import pytest
 import soundfile
+from loguru import logger
 
 from jarvis.config.tts_config import TtsConfig
 from jarvis.speech.qwen_tts_engine import LANGUAGE, WARM_TEXT, QwenTtsEngine
+
+
+@pytest.fixture(autouse=True)
+def mlx_memory(monkeypatch: pytest.MonkeyPatch):
+    """Answers the MLX memory reads with fixed values."""
+    active = iter([1_000_000_000, 2_500_000_000])
+    monkeypatch.setattr(mx, "get_active_memory", lambda: next(active))
+    monkeypatch.setattr(mx, "get_peak_memory", lambda: 3_000_000_000)
 
 
 class FakeResult:
@@ -61,6 +71,49 @@ def test_load_prepares_the_reference_once_and_warms_up(base_config, tmp_path, mo
     assert call["ref_text"] == "Reference words."
 
 
+def test_load_logs_the_memory_the_peak_and_the_warm_up_factor(
+    base_config, tmp_path, monkeypatch
+):
+    model = FakeModel()
+    monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
+    config = qwen_config(base_config, tmp_path)
+    engine = QwenTtsEngine(config)
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        engine.load()
+        list(engine.synthesize("Another line.", threading.Event()))
+    finally:
+        logger.remove(sink)
+
+    loaded = [line for line in messages if line.startswith("Qwen3-TTS small loaded from")]
+    assert len(loaded) == 1
+    assert "1.50 GB of MLX memory" in loaded[0]
+    assert "peak 3.00 GB" in loaded[0]
+    assert "warm-up real-time factor" in loaded[0]
+    first = [line for line in messages if line.startswith("Qwen3-TTS first clause:")]
+    assert len(first) == 1
+
+
+def test_the_first_clause_after_load_logs_once(base_config, tmp_path, monkeypatch):
+    model = FakeModel()
+    monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
+    config = qwen_config(base_config, tmp_path)
+    engine = QwenTtsEngine(config)
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        engine.load()
+        after_load = [line for line in messages if line.startswith("Qwen3-TTS first clause")]
+        list(engine.synthesize("Another line.", threading.Event()))
+    finally:
+        logger.remove(sink)
+
+    assert after_load == []
+    first = [line for line in messages if line.startswith("Qwen3-TTS first clause")]
+    assert len(first) == 1
+
+
 def test_load_reads_the_named_voice_from_the_folder(base_config, tmp_path, monkeypatch):
     model = FakeModel()
     monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
@@ -99,6 +152,30 @@ def test_synthesize_streams_float32_mono_chunks(base_config, tmp_path, monkeypat
     assert call["stream"] is True
     assert call["streaming_interval"] == 0.32
     assert call["lang_code"] == LANGUAGE
+
+
+def test_a_clause_with_no_audio_logs_nothing(base_config, tmp_path, monkeypatch):
+    model = FakeModel((480,))
+    monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
+    engine = QwenTtsEngine(qwen_config(base_config, tmp_path))
+    engine.load()
+    model.chunks = ()
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        assert list(engine.synthesize("A line.", threading.Event())) == []
+    finally:
+        logger.remove(sink)
+    assert messages == []
+
+
+def test_a_warm_up_with_no_audio_raises(base_config, tmp_path, monkeypatch):
+    model = FakeModel(())
+    monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
+    config = qwen_config(base_config, tmp_path)
+
+    with pytest.raises(ValueError, match="the Qwen warm-up produced no audio"):
+        QwenTtsEngine(config).load()
 
 
 def test_a_set_stop_ends_at_the_next_chunk_and_closes_the_stream(

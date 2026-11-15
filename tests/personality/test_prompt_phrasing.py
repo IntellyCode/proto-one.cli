@@ -14,6 +14,11 @@ REVIEWED = {
         '{owner} marked it general ("always", "from now on", "remember", "never") or stated a '
         "standing like",
     ): "quoted speech",
+    (
+        "responder.md",
+        "the work with `message_task`. A staged action he never asked for, you drop with "
+        "`drop_action` and",
+    ): "directive on an unrequested staged action",
 }
 
 

@@ -1,16 +1,13 @@
 from collections import deque
 
-from rich.text import Text
+from rich.console import RenderableType
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, RichLog, Static
 
 from jarvis.contracts import WorkerEvent, WorkerStream
-from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, WARM
-
-LABEL_WIDTH = 10
-LABELS = {"prompt": "to worker", "text": "worker", "call": "tool", "result": "result",
-          "question": "asks"}
+from jarvis.ui.feed_row import JARVIS, FeedRow
+from jarvis.ui.palette import BG, INK_DIM, WARM
 
 
 class WorkerFeedView(Vertical):
@@ -19,9 +16,9 @@ class WorkerFeedView(Vertical):
     A Back button and a header line with the task's core, model, effort and status sit
     above a log of the stream. `open` shows a task's kept entries; `add` appends each later
     entry of that task once, in `seq` order; `note` appends a line from Jarvis about the
-    owner's message. Each entry is a label column and its text: the queries the worker took
-    up, its text, its tool calls, its tool results in compact form and its questions. The log
-    keeps its latest `max_lines` lines.
+    owner's message. The log reads as a conversation of two columns, name and text: the queries
+    the worker took up and its replies as Jarvis, the owner's messages as You, and each tool
+    call as a grey line with the tool's short name. The log keeps its latest `max_lines` lines.
     """
 
     DEFAULT_CSS = f"""
@@ -38,7 +35,7 @@ class WorkerFeedView(Vertical):
         self._max_lines = max_lines
         self.task_id: str | None = None
         self._seq = 0
-        self._rows: deque[Text] = deque(maxlen=max_lines)
+        self._rows: deque[RenderableType] = deque(maxlen=max_lines)
         self._filled = False
 
     def compose(self) -> ComposeResult:
@@ -57,7 +54,7 @@ class WorkerFeedView(Vertical):
         """
         self.task_id = task_id
         self._rows.clear()
-        self._rows.extend(_line(entry) for entry in entries)
+        self._rows.extend(row for row in map(_line, entries) if row is not None)
         self._seq = entries[-1].seq if entries else 0
         self._filled = False
         self.call_after_refresh(self._fill)
@@ -67,18 +64,20 @@ class WorkerFeedView(Vertical):
         if entry.task_id != self.task_id or entry.seq <= self._seq:
             return
         self._seq = entry.seq
-        self._append(_line(entry))
+        row = _line(entry)
+        if row is not None:
+            self._append(row)
 
-    def note(self, text: str) -> None:
-        """Appends a line from Jarvis about the owner's message."""
-        self._append(_row("jarvis", text, INK_FAINT))
+    def note(self, text: str, name: str = JARVIS) -> None:
+        """Appends a row of `name`: the owner's message as `You`, Jarvis's answer to it."""
+        self._append(FeedRow(name, text).render())
 
     def on_resize(self) -> None:
         """Draws the log again at the new width."""
         if self.task_id is not None:
             self.call_after_refresh(self._fill)
 
-    def _append(self, row: Text) -> None:
+    def _append(self, row: RenderableType) -> None:
         self._rows.append(row)
         if self._filled:
             self._write(row)
@@ -90,7 +89,7 @@ class WorkerFeedView(Vertical):
             self._write(row)
         self._filled = True
 
-    def _write(self, row: Text) -> None:
+    def _write(self, row: RenderableType) -> None:
         log = self.query_one(RichLog)
         log.write(row, width=log.scrollable_content_region.width)
 
@@ -102,12 +101,6 @@ class WorkerFeedView(Vertical):
         self.query_one("#worker-head", Static).update(text)
 
 
-def _line(entry: WorkerStream) -> Text:
-    ink = WARM if entry.is_error else INK_DIM if entry.kind == "result" else INK
-    return _row(LABELS[entry.kind], entry.text, ink)
-
-
-def _row(label: str, text: str, ink: str) -> Text:
-    row = Text(f"{label:<{LABEL_WIDTH}}", style=BRASS)
-    row.append(text, style=ink)
-    return row
+def _line(entry: WorkerStream) -> RenderableType | None:
+    row = FeedRow.of(entry)
+    return None if row is None else row.render()

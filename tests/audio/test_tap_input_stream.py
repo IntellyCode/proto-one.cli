@@ -2,6 +2,7 @@
 
 import numpy as np
 import sounddevice
+from loguru import logger
 
 from jarvis.audio import avfaudio
 from jarvis.audio.tap_input_stream import TapInputStream
@@ -78,6 +79,21 @@ def test_a_chunk_delivers_an_indata_frames_status_callback():
         assert indata.dtype == np.float32
         assert time_info is None
         assert isinstance(status, sounddevice.CallbackFlags)
+
+
+def test_two_buffers_log_the_microphone_tap_line_once():
+    node = FakeNode()
+    messages: list[str] = []
+    sink = logger.add(messages.append, level="INFO", format="{message}")
+    try:
+        TapInputStream(node, RATE, lambda *args: None).start()
+        block = node.tap[3]
+        block(source_buffer(0.5), None)
+        block(source_buffer(0.5), None)
+    finally:
+        logger.remove(sink)
+    taps = [line.strip() for line in messages if line.startswith("Microphone tap:")]
+    assert taps == ["Microphone tap: 1 channels at 48000.0 Hz, channel 0 RMS 0.5000"]
 
 
 def test_the_first_chunk_resamples_to_nothing_and_delivers_nothing():

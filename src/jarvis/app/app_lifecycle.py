@@ -12,7 +12,7 @@ from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
-from jarvis.contracts import ConversationEnded, SpeakerLabelled, TaskRequest
+from jarvis.contracts import ConversationEnded, HandoverState, SpeakerLabelled, TaskRequest
 from jarvis.sleep.maintenance_jobs import attempt
 from jarvis.speech.speech_output import SYSTEMS
 from jarvis.vision.model_files import VisionModelFiles
@@ -49,6 +49,7 @@ class AppLifecycle:
         self._shutdown_watch: asyncio.Task[Any] | None = None
         self._pending_tasks: list[TaskRequest] = []
         self._task_cores: dict[str, int] = {}
+        self._companions: dict[str, HandoverState] = {}
 
     async def start(self):
         """Starts the run's tasks, runs the third startup round and resumes a saved state."""
@@ -133,14 +134,17 @@ class AppLifecycle:
             if parts.listening is not None and resume.muted:
                 parts.listening.set_owner_muted(True)
             parts.typed.on = resume.typed
+            self._restore_companions(resume)
             for request in resume.tasks:
                 await parts.pool.submit(request)
+            await self._adopt_companions(resume)
             if resume.conversation_id is not None:
                 parts.ui.show_history(await parts.memory.turns.conversation(resume.conversation_id))
             logger.info(
-                "Resumed conversation {} with {} tasks",
+                "Resumed conversation {} with {} tasks and {} companions",
                 resume.conversation_id,
                 len(resume.tasks),
+                len(resume.companions),
             )
         logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
 
@@ -225,6 +229,18 @@ class AppLifecycle:
         await asyncio.to_thread(VisionModelFiles(self._config.paths.models_dir).ensure)
         await self._parts.vision.start()
 
+    def _restore_companions(self, resume: ReloadState):
+        parts = self._parts
+        for task_id, state in resume.companions.items():
+            parts.worker.restore(task_id, state)
+
+    async def _adopt_companions(self, resume: ReloadState):
+        parts = self._parts
+        carried = {request.task_id for request in resume.tasks}
+        for task_id in resume.companions:
+            if task_id not in carried:
+                await parts.pool.adopt(task_id)
+
     def _save_reload_state(self):
         parts = self._parts
         parts.reload_store.save(
@@ -239,6 +255,7 @@ class AppLifecycle:
                 people=parts.people.snapshot(),
                 tasks=self._pending_tasks,
                 cores=self._task_cores,
+                companions=self._companions,
                 typed=parts.typed.on,
             )
         )
@@ -265,22 +282,28 @@ class AppLifecycle:
         pool = self._parts.pool
         if self._reloading:
             running = {record.task_id for record in pool.running()}
+            companions = pool.companions()
+            living = running | {record.task_id for record in companions}
             self._pending_tasks.extend(
                 TaskRequest.model_validate(
                     record.model_dump(include=set(TaskRequest.model_fields))
                 )
                 for record in pool.running()
             )
+            self._companions = {
+                record.task_id: self._parts.worker.snapshot(record.task_id)
+                for record in companions
+            }
             self._task_cores = {
                 task_id: number
                 for task_id, number in self._parts.cores.snapshot().items()
-                if task_id in running
+                if task_id in living
             }
         else:
             deadline = time.monotonic() + WORKER_GRACE_S
             while pool.running() and time.monotonic() < deadline:
                 await asyncio.sleep(0.1)
-        await pool.close()
+        await pool.close(end=not self._reloading)
 
     async def _start_mind(self):
         parts = self._parts

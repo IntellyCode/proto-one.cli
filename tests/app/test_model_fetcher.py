@@ -73,12 +73,31 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
             "snapshot_download",
             "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
             {
-                "revision": model_fetcher.QWEN_REVISION,
+                "revision": model_fetcher.QWEN["small"][1],
                 "cache_dir": models,
             },
         ),
         ("VisionModelFiles", models),
         ("ensure",),
+    ]
+
+
+def test_qwen_size_large_fetches_the_larger_snapshot(
+    base_config: JarvisConfig, calls: list[tuple]
+):
+    config = base_config.model_copy(
+        update={"tts": base_config.tts.model_copy(update={"qwen_size": "large"})}
+    )
+    ModelFetcher(config).fetch(["qwen"])
+    assert calls == [
+        (
+            "snapshot_download",
+            "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+            {
+                "revision": "e7dd0585652209fa0d7783659aad4e8a324de11c",
+                "cache_dir": config.paths.models_dir,
+            },
+        )
     ]
 
 

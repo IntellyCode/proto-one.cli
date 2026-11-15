@@ -9,6 +9,7 @@ from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.config.tts_config import TtsConfig
+from jarvis.config.workers_config import WorkersConfig
 
 DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 
@@ -74,6 +75,8 @@ EXPECTED = {
         "mute_tail_ms": 300,
         "voice_barge_in": False,
         "echo_cancel": True,
+        "ducking": "min",
+        "advanced_ducking": True,
         "barge_in_min_ms": 500,
         "barge_in_min_words": 2,
         "unsure_confidence": 0.5,
@@ -98,10 +101,16 @@ EXPECTED = {
         "frames_after_eos": 2,
         "pocket_volume_db": 12.0,
         "qwen_volume_db": 0.0,
-        "qwen_model": (
+        "qwen_size": "small",
+        "qwen_small_model": (
             Path.cwd()
             / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
             "/50f45ef0047cde7e84c2ef04326acb8ada2436a7"
+        ).resolve(),
+        "qwen_large_model": (
+            Path.cwd()
+            / "models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots"
+            "/e7dd0585652209fa0d7783659aad4e8a324de11c"
         ).resolve(),
         "voices_dir": (Path.cwd() / "config" / "voices").resolve(),
         "qwen_voice": "jarvis",
@@ -231,6 +240,13 @@ EXPECTED = {
         "held_close_s": 3600.0,
         "quiet_s": 300.0,
         "view_entries": 500,
+        "persistent_idle_s": 1800.0,
+        "persistent_model": "sonnet",
+        "persistent_budget_usd": 40.0,
+        "carry_verbatim": 128000,
+        "handover_at": 500000,
+        "force_at": 800000,
+        "context_window": 1000000,
     },
     "automation": {
         "chrome": False,
@@ -602,12 +618,23 @@ def test_override_changes_one_nested_value(tmp_path):
     assert config.model_dump() == {**EXPECTED, "workers": workers}
 
 
+def test_a_companion_that_never_ends_loads():
+    workers = {**EXPECTED["workers"], "persistent_idle_s": "never"}
+    assert WorkersConfig.model_validate(workers).persistent_idle_s == "never"
+
+
+def test_an_unordered_rolling_quartet_is_refused():
+    with pytest.raises(ValidationError):
+        WorkersConfig.model_validate({**EXPECTED["workers"], "handover_at": 100000})
+
+
 @pytest.mark.parametrize(
     "override",
     [
         "sleep:\n  gist_budget_usd: 0\n",
         "heartbeat:\n  max_budget_usd: -1\n",
         "workers:\n  max_budget_usd:\n    low: 0\n",
+        "workers:\n  persistent_budget_usd: 0\n",
         "budget:\n  daily_usd:\n    worker: 0\n",
     ],
 )
@@ -671,6 +698,13 @@ def test_the_tts_block_names_the_voices_folder_and_the_jarvis_voice():
     tts = JarvisConfig.load(DEFAULTS).tts
     assert tts.voices_dir == (Path.cwd() / "config" / "voices").resolve()
     assert tts.qwen_voice == "jarvis"
+
+
+def test_the_qwen_model_follows_the_size_setting():
+    small = TtsConfig.model_validate({**EXPECTED["tts"], "qwen_size": "small"})
+    large = TtsConfig.model_validate({**EXPECTED["tts"], "qwen_size": "large"})
+    assert small.qwen_model == EXPECTED["tts"]["qwen_small_model"]
+    assert large.qwen_model == EXPECTED["tts"]["qwen_large_model"]
 
 
 def test_a_steer_share_outside_zero_to_one_is_refused():

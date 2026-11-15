@@ -176,7 +176,7 @@ async def test_a_raise_before_commit_leaves_version_1_and_the_original_schema(
     assert counts(path) == before
 
 
-async def test_a_fresh_database_opens_at_version_14_without_a_snapshot(tmp_path: Path):
+async def test_a_fresh_database_opens_at_version_15_without_a_snapshot(tmp_path: Path):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     await open_and_close(path, backups)
     assert user_version(path) == migrator.SCHEMA_VERSION
@@ -196,7 +196,7 @@ def people(path: Path) -> tuple[list[tuple], list[tuple]]:
     return turns, memories
 
 
-async def test_a_version_2_database_migrates_to_version_14_as_the_owners_rows(
+async def test_a_version_2_database_migrates_to_version_15_as_the_owners_rows(
     tmp_path: Path, version_2_database: Path
 ):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
@@ -220,7 +220,7 @@ async def test_a_version_2_database_migrates_to_version_14_as_the_owners_rows(
     assert user_version(snapshot) == 2
 
 
-async def test_a_migrated_version_2_schema_equals_a_fresh_version_14_schema(
+async def test_a_migrated_version_2_schema_equals_a_fresh_version_15_schema(
     tmp_path: Path, version_2_database: Path
 ):
     migrated, fresh = tmp_path / "migrated.db", tmp_path / "fresh.db"
@@ -386,7 +386,7 @@ def version_7(path: Path):
     connection.close()
 
 
-async def test_a_version_7_database_migrates_to_14_with_every_task_kept(tmp_path: Path):
+async def test_a_version_7_database_migrates_to_15_with_every_task_kept(tmp_path: Path):
     path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
     version_7(path)
     await open_and_close(path, backups)
@@ -527,6 +527,83 @@ async def test_a_version_10_database_gains_the_curiosity_kind_with_every_intenti
     assert tuple(found) == ("curiosity", "curiosity")
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v10-\d{8}T\d{6}Z\.db", snapshot.name)
+    await open_and_close(fresh, tmp_path / "fresh-backups")
+    assert schema(path) == schema(fresh)
+
+
+WORKER_TASKS_V14 = """CREATE TABLE worker_tasks (
+  task_id TEXT PRIMARY KEY, conversation_id TEXT, origin_turn_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('answer','research','code','write')), question TEXT NOT NULL,
+  effort TEXT NOT NULL CHECK (effort IN ('low','medium','high')),
+  status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed','cancelled')),
+  created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
+  speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
+  injected_ids TEXT NOT NULL DEFAULT '[]',
+  gisted_ts REAL,
+  started_by TEXT NOT NULL DEFAULT 'quick',
+  said TEXT NOT NULL DEFAULT '', done_when TEXT NOT NULL DEFAULT '', cwd TEXT,
+  writes TEXT NOT NULL DEFAULT '[]',
+  deliver TEXT NOT NULL DEFAULT 'now' CHECK (deliver IN ('now','on_ask')),
+  session_id TEXT, round INTEGER NOT NULL DEFAULT 1,
+  evidence TEXT NOT NULL DEFAULT '[]', evidence_note TEXT,
+  evidence_misses TEXT NOT NULL DEFAULT '[]', places TEXT NOT NULL DEFAULT '[]',
+  held INTEGER NOT NULL DEFAULT 0, model TEXT,
+  owner_started INTEGER NOT NULL DEFAULT 0,
+  screen INTEGER NOT NULL DEFAULT 0,
+  worker_type TEXT
+)"""
+
+
+def version_14(path: Path):
+    """Builds a version-14 database: the version-14 `worker_tasks` with two rows."""
+    connection = connect(path)
+    connection.executescript(SCHEMA)
+    with connection:
+        connection.execute("DROP TABLE worker_tasks")
+        connection.execute(WORKER_TASKS_V14)
+        connection.execute(
+            "INSERT INTO worker_tasks (rowid, task_id, conversation_id, kind, question, effort, "
+            "status, created_ts) VALUES (3, 'K-1', 'C-1', 'answer', 'Where is Berlin?', 'low', "
+            "'done', 1000.0)"
+        )
+        connection.execute(
+            "INSERT INTO worker_tasks (rowid, task_id, conversation_id, kind, question, effort, "
+            "status, created_ts) VALUES (7, 'K-2', 'C-1', 'research', 'Find the paper', 'medium', "
+            "'failed', 1001.0)"
+        )
+    connection.execute("PRAGMA user_version = 14")
+    connection.close()
+
+
+async def test_a_version_14_database_migrates_to_15_with_every_task_kept(tmp_path: Path):
+    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
+    version_14(path)
+    before = counts(path)
+    await open_and_close(path, backups)
+    assert user_version(path) == migrator.SCHEMA_VERSION
+    after = counts(path)
+    assert {table: after[table] for table in before} == before
+    connection = connect(path)
+    rows = connection.execute(
+        "SELECT rowid, task_id, status, persistent FROM worker_tasks ORDER BY task_id"
+    ).fetchall()
+    with connection:
+        connection.execute(
+            "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts, "
+            "persistent) VALUES ('K-3', 'answer', 'Plan the garden.', 'medium', 'waiting', "
+            "1002.0, 1)"
+        )
+    waiting = connection.execute(
+        "SELECT status, persistent FROM worker_tasks WHERE task_id = 'K-3'"
+    ).fetchone()
+    connection.close()
+    assert [tuple(row) for row in rows] == [
+        (3, "K-1", "done", 0),
+        (7, "K-2", "failed", 0),
+    ]
+    assert tuple(waiting) == ("waiting", 1)
+    [snapshot] = backups.iterdir()
+    assert re.fullmatch(r"jarvis-v14-\d{8}T\d{6}Z\.db", snapshot.name)
     await open_and_close(fresh, tmp_path / "fresh-backups")
     assert schema(path) == schema(fresh)
 

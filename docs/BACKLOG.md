@@ -13,6 +13,9 @@ B2. **The Qwen crackle's root cause.** The cause is read from the live per-claus
 B3. **A patient-mode test that waits on real time.**
     `test_patient_mode_commits_at_patient_commit_ms_and_stores_the_audio` waits on real time and
     fails at times under full-suite load.
+B10. **The large Qwen voice.** The 1.7B model loads at 3.18 GB of MLX memory with a 4.72 GB peak
+    and runs at real-time factor 1.11 on this Mac (HANDS live check, 2026-11-15); `tts.qwen_size:
+    small` stays the setting while live speech needs real time and the 6 GB local ceiling holds.
 
 ### Vision and presence
 
@@ -61,6 +64,12 @@ C7. **The gate's kept turns off the record.** Off the record the gate reads kept
     read-back's action expires.
 C8. **Full Disk Access for Mail search.** Full Disk Access makes Mail search faster; the owner's
     choice. Denis (2026-11-15).
+C9. **Direct routing to a living companion.** Denis's words reach the companion they concern in
+    parallel with System 1, which saves System 1's time to the tool call (about 1-2 s, round 9
+    plan section 6.7). The open cost is a second actor on the same words: System 1 also messages
+    the companion, so the companion acts twice; a classifier that decides the target is the work,
+    and decision 7 makes routing understanding. The warm companion and the short replies carry
+    the larger share of the gain. Denis (2026-11-15).
 
 ### Self-learning and memory
 
@@ -131,6 +140,8 @@ M7. **The reply-only tests.** These tests assert a reply line as their only chec
     `tests/worker_types/test_draft_check.py::test_a_when_line_outside_its_shape_is_dropped`,
     `tests/worker_types/test_draft_check.py::test_a_skill_text_outside_its_length_is_dropped` and
     `tests/worker_types/test_draft_check.py::test_a_new_type_with_too_few_open_tasks_is_dropped`.
+M8. **A one-hour prompt cache for companion sessions.** A companion session's prompt cache lives
+    one hour, once its availability on the subscription is checked. Round 9 plan, section 5.16.
 
 ## Adopted
 

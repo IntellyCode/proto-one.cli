@@ -155,12 +155,13 @@ async def test_the_view_shows_the_kept_entries_and_then_each_new_one_once():
         bus.publish(WorkerStream(ts=TS, task_id="K-1", core="Core 1", seq=3, kind="call",
                                  text="Grep budget in /grant"))
         bus.publish(WorkerStream(ts=TS, task_id="K-2", core="Core 1", seq=1, kind="call",
-                                 text="Read /other.md"))
+                                 text="Glob /other.md"))
         await relayout(pilot)
         lines = log_text(app)
-        for text in ("Read /grant.md", "The grant is due Friday.", "Grep budget in /grant"):
+        for text in ("Read", "The grant is due Friday.", "Grep"):
             assert sum(text in line for line in lines) == 1
-        assert "Read /other.md" not in "".join(lines)
+        assert "/grant" not in "".join(lines)
+        assert "Glob" not in "".join(lines)
 
 
 async def test_typed_text_goes_to_the_worker_and_its_line_shows():
@@ -173,7 +174,7 @@ async def test_typed_text_goes_to_the_worker_and_its_line_shows():
         await asyncio.wait_for(wait_for_log(pilot, app, SENT), 5)
         assert calls == [("K-1", "use the 2024 figures")]
         text = "".join(log_text(app))
-        assert "you: use the 2024 figures" in text
+        assert "You" in text and "use the 2024 figures" in text
         assert SENT in text
         assert drained(published) == []
 
@@ -203,5 +204,5 @@ async def test_a_question_of_the_owner_round_shows_in_the_view():
         await relayout(pilot)
         lines = log_text(app)
         hits = [line for line in lines
-                if "asks" in line and "Which grant folder holds the budget?" in line]
+                if "Jarvis" in line and "Which grant folder holds the budget?" in line]
         assert len(hits) == 1

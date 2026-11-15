@@ -158,7 +158,7 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
                 "model": "sonnet",
             }
         )
-        assert "effort low" in result["content"][0]["text"]
+        assert "Started (" in result["content"][0]["text"]
         await until(lambda: len(of_type(events, TurnRecorded)) == 3, app=run)
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0

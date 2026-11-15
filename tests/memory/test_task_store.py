@@ -120,6 +120,15 @@ async def test_the_brief_and_session_fields_round_trip(database: Database):
     ) == ("sonnet", 2, True, True, "email-drafts")
 
 
+async def test_a_persistent_record_reads_back_persistent(database: Database):
+    store = TaskStore(database)
+    record = WORKER_TASK_RECORD.model_copy(update={"status": "waiting", "persistent": True})
+    await store.upsert(record)
+    stored = await store.get("K-1")
+    assert stored.persistent is True
+    assert stored.status == "waiting"
+
+
 async def test_type_uses_give_each_types_latest_start(database: Database):
     store = TaskStore(database)
     records = (

@@ -491,6 +491,25 @@ async def test_add_sets_the_url_availability_alarm_and_repeat():
     assert record.recurring is True
 
 
+async def test_add_with_an_account_goes_to_that_accounts_calendar():
+    work = FakeCalendar("IntellyCode", account="IntellyCode")
+    home = FakeCalendar("Home")
+    store = FakeStore(calendars=(work, home), default=work)
+    book, _ = make_book(store)
+    record = await book.add("Coffee with Anna", "2026-11-20T15:00", account="iCloud")
+    assert record.calendar == "Home"
+
+
+async def test_an_account_add_finds_its_main_calendar():
+    family = FakeCalendar("Family events", account="iCloud")
+    personal = FakeCalendar("Personal", account="iCloud")
+    work = FakeCalendar("Work", account="Work")
+    store = FakeStore(calendars=(family, personal, work), default=work)
+    book, _ = make_book(store)
+    record = await book.add("Lunch", "2026-11-20T12:00", account="iCloud")
+    assert record.calendar == "Personal"
+
+
 async def test_a_read_only_calendar_refuses_the_add():
     home = FakeCalendar("Home")
     work = FakeCalendar("Work", writable=False)

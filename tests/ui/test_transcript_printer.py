@@ -74,6 +74,32 @@ def test_finished_task_prints_detail_and_every_source():
     ]
 
 
+def test_a_waiting_round_prints_detail_and_every_source():
+    event = worker_event().model_copy(
+        update={"status": "waiting", "summary": "waiting: What is due?"}
+    )
+    lines = PRINTER.format(event).splitlines()
+    assert lines[0] == "[task] Core 1 waiting: What is due?"
+    assert lines[1:] == [
+        "Long form detail.",
+        "  source: AmbiguityWiki/aversion.md",
+        "  source: https://example.org/paper",
+    ]
+
+
+def test_a_quiet_event_prints_its_head_line_alone():
+    event = worker_event().model_copy(
+        update={
+            "quiet": True,
+            "summary": "waiting: the slide work",
+            "speech": None,
+            "detail": None,
+            "sources": [],
+        }
+    )
+    assert PRINTER.format(event) == "[task] Core 1 waiting: the slide work"
+
+
 def test_failed_task_prints_its_error():
     event = worker_event().model_copy(
         update={"status": "failed", "error": "TimeoutError: slow", "cost_usd": None}

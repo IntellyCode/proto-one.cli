@@ -5,6 +5,7 @@ import select
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -38,6 +39,7 @@ from jarvis.panel.panel_geometry import (
     MIN_HEIGHT,
     MIN_WIDTH,
     clamp_frame,
+    fit_frame,
     free_slot,
     panel_frame,
     rect_tuple,
@@ -73,11 +75,15 @@ class PanelHost:
     key for Esc and the page's keys. A new panel opens in the content rectangle its `show`
     carries, fitted onto the screens with `clamp_frame`, or near the top right of the screen under
     the mouse pointer in the lowest free cascade slot. Its content takes a minimum size of
-    `MIN_WIDTH` by `MIN_HEIGHT`. A `show` that orders a panel front answers `shown` for a
-    panel that is visible after the order front, and answers `no_display` and drops the panel when
-    it stays hidden; a redraw of a panel on screen answers `shown`. A rule list that fails to
-    compile makes every `web` show answer a `load:` error; pictures and models show. A panel
-    created for a show whose view fails to build leaves the helper with the failure. `release` and
+    `MIN_WIDTH` by `MIN_HEIGHT`. A page or picture panel fits its content within the visible frame
+    at the show that creates it with an empty frame and at each show whose file carries a new
+    `(st_mtime_ns, st_size)` stamp; a panel created from a stored frame keeps that frame, and an
+    in-page navigation keeps the size the panel holds. A `show` that orders a panel front answers
+    `shown` for a panel that is visible after the order front, and answers `no_display` and
+    drops the panel when it stays hidden; a redraw of a panel on screen answers `shown`. A rule
+    list that fails to compile makes every `web` show answer a `load:` error; pictures and models
+    show. A panel created for a show whose view fails to build leaves the helper with the failure.
+    `release` and
     the owner's close drop a panel's view and its page and report its content rectangle in a
     `hidden` or a `closed` event. The end of the input stream or of the parent process quits the
     helper, and the process ends `QUIT_GRACE_S` later even when its run loop is stalled. The
@@ -207,6 +213,11 @@ class PanelHost:
             if command.kind in ("web", "picture"):
                 view, guard = self._content.web(command.file, command.root, frame)
                 panel.guard = guard
+                info = os.stat(command.file)
+                stamp = (info.st_mtime_ns, info.st_size)
+                fits = (created and not command.frame) or (not created and stamp != panel.stamp)
+                guard.on_size = self._fitter(command.panel, panel) if fits else None
+                panel.stamp = stamp
             else:
                 view = self._content.model(command.file, frame)
         except Exception:
@@ -226,6 +237,19 @@ class PanelHost:
             )
             return
         self.emit(PanelEvent(event="shown", seq=command.seq, panel=command.panel))
+
+    def _fitter(self, task: str, panel: FloatingPanel) -> Callable[[float, float], None]:
+        def fit(width: float, height: float):
+            visibles = [rect_tuple(item.visibleFrame()) for item in NSScreen.screens()]
+            x, y, w, h = fit_frame(
+                rect_tuple(panel.contentRectForFrameRect_(panel.frame())),
+                (width, height),
+                visibles,
+            )
+            panel.setFrame_display_(panel.frameRectForContentRect_(NSMakeRect(x, y, w, h)), True)
+            print(f"Panel {task} fitted to {w:.0f} x {h:.0f}", file=sys.stderr, flush=True)
+
+        return fit
 
     def _new_panel(self, task: str, frame: list[float]) -> FloatingPanel:
         location = NSEvent.mouseLocation()
@@ -249,6 +273,7 @@ class PanelHost:
         panel.task = task
         panel.seq = 0
         panel.slot = slot
+        panel.stamp = None
         panel.on_close = self.owner_closed
         self._panels[task] = panel
         return panel

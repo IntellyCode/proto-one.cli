@@ -41,12 +41,12 @@ def worker_event(status: str = "done", **overrides) -> WorkerEvent:
         status=status,
         effort="low",
         summary="Find the plan",
-        speech="Page four." if status == "done" else None,
-        detail="Table 2." if status == "done" else None,
+        speech="Page four." if status in ("done", "waiting") else None,
+        detail="Table 2." if status in ("done", "waiting") else None,
         sources=[],
-        priority=3 if status == "done" else 2,
+        priority=3 if status in ("done", "waiting") else 2,
         cost_usd=None,
-        error=None if status == "done" else "timeout",
+        error=None if status in ("done", "waiting") else "timeout",
     )
     return event.model_copy(update=overrides)
 
@@ -163,6 +163,14 @@ def test_the_evidence_note_is_its_own_line_after_the_summary():
         '[Task]: finished "Find the plan"\n'
         "3 of 4 quotes found in their files\n"
         "Page four.\nTable 2."
+    ]
+
+
+def test_a_waiting_round_is_headed_as_answered_and_stays_with_you():
+    proposals, *_ = queue()
+    made = proposals.from_worker(worker_event(status="waiting"), NOW)
+    assert made.injection.lines == [
+        '[Task]: answered and stays with you "Find the plan"\nPage four.\nTable 2.'
     ]
 
 

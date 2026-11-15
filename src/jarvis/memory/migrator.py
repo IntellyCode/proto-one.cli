@@ -8,7 +8,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -176,6 +176,43 @@ COPY_WORKER_TASKS = (
     f"{WORKER_TASK_COLUMNS_V7} FROM worker_tasks"
 )
 
+WORKER_TASKS_V15 = """CREATE TABLE worker_tasks_v15 (
+  task_id TEXT PRIMARY KEY, conversation_id TEXT, origin_turn_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('answer','research','code','write')), question TEXT NOT NULL,
+  effort TEXT NOT NULL CHECK (effort IN ('low','medium','high')),
+  status TEXT NOT NULL CHECK (status IN
+    ('queued','running','waiting','done','failed','cancelled')),
+  created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
+  speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
+  injected_ids TEXT NOT NULL DEFAULT '[]',
+  gisted_ts REAL,
+  started_by TEXT NOT NULL DEFAULT 'quick',
+  said TEXT NOT NULL DEFAULT '', done_when TEXT NOT NULL DEFAULT '', cwd TEXT,
+  writes TEXT NOT NULL DEFAULT '[]',
+  deliver TEXT NOT NULL DEFAULT 'now' CHECK (deliver IN ('now','on_ask')),
+  session_id TEXT, round INTEGER NOT NULL DEFAULT 1,
+  evidence TEXT NOT NULL DEFAULT '[]', evidence_note TEXT,
+  evidence_misses TEXT NOT NULL DEFAULT '[]', places TEXT NOT NULL DEFAULT '[]',
+  held INTEGER NOT NULL DEFAULT 0, model TEXT,
+  owner_started INTEGER NOT NULL DEFAULT 0,
+  screen INTEGER NOT NULL DEFAULT 0,
+  worker_type TEXT,
+  persistent INTEGER NOT NULL DEFAULT 0
+)"""
+
+WORKER_TASK_COLUMNS_V14 = (
+    "task_id, conversation_id, origin_turn_id, kind, question, effort, status, created_ts, "
+    "started_ts, finished_ts, speech, detail, sources, cost_usd, error, injected_ids, "
+    "gisted_ts, started_by, said, done_when, cwd, writes, deliver, session_id, round, "
+    "evidence, evidence_note, evidence_misses, places, held, model, owner_started, screen, "
+    "worker_type"
+)
+
+COPY_WORKER_TASKS_V15 = (
+    f"INSERT INTO worker_tasks_v15 (rowid, {WORKER_TASK_COLUMNS_V14}) SELECT rowid, "
+    f"{WORKER_TASK_COLUMNS_V14} FROM worker_tasks"
+)
+
 PLACES_TABLE_V8 = """CREATE TABLE IF NOT EXISTS places (
   path TEXT PRIMARY KEY, what TEXT NOT NULL, vector BLOB,
   last_used_ts REAL NOT NULL, uses INTEGER NOT NULL DEFAULT 0, created_ts REAL NOT NULL,
@@ -256,7 +293,7 @@ LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-13 database to schema version 14 on the db thread.
+    """Migrates a version-1 to version-14 database to schema version 15 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -282,10 +319,11 @@ class Migrator:
     `curiosity` kind and trigger, every row and rowid kept; a version-1 to version-11 database
     gains the version-12 `owner_started` column on `worker_tasks`; a version-1 to version-12
     database gains the version-13 `screen` column on `worker_tasks`; a version-1 to version-13
-    database gains the version-14 `worker_type` column on `worker_tasks`; every table keeps its
-    row count, and `user_version` becomes 14. A fresh database starts at version 14 with its
-    owner unnamed. The backups directory is created with mode 0o700 and each snapshot file with
-    mode 0o600.
+    database gains the version-14 `worker_type` column on `worker_tasks`; a version-1 to
+    version-14 database rebuilds `worker_tasks` with the version-15 `waiting` status and
+    `persistent` column, every row and rowid kept; every table keeps its row count, and
+    `user_version` becomes 15. A fresh database starts at version 15 with its owner unnamed. The
+    backups directory is created with mode 0o700 and each snapshot file with mode 0o600.
     """
 
     def __init__(
@@ -301,11 +339,11 @@ class Migrator:
         self._config_dir = config_dir
 
     def run(self) -> None:
-        """Migrates a version-1 to version-13 database to schema version 14.
+        """Migrates a version-1 to version-14 database to schema version 15.
 
         A fresh or current database stays as it is. The schema changes, including the worker's
-        model and `owner_started`, `screen` and `worker_type` on `worker_tasks`, and
-        `PRAGMA user_version = 14` commit in one transaction.
+        model, `owner_started`, `screen` and `worker_type` on `worker_tasks`, its `persistent`
+        column and `waiting` status, and `PRAGMA user_version = 15` commit in one transaction.
 
         Raises:
             MigrationError: A row count of the snapshot or of the migrated database differs from
@@ -400,6 +438,8 @@ class Migrator:
                 )
             if version < 14:
                 connection.execute("ALTER TABLE worker_tasks ADD COLUMN worker_type TEXT")
+            if version < 15:
+                _rebuild_worker_tasks_v15(connection)
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})
@@ -482,6 +522,20 @@ def _rebuild_worker_tasks(connection: sqlite3.Connection) -> None:
         raise MigrationError("worker_tasks", source, copied)
     connection.execute("DROP TABLE worker_tasks")
     connection.execute("ALTER TABLE worker_tasks_v8 RENAME TO worker_tasks")
+    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise MigrationError(violations[0][0], 0, len(violations))
+
+
+def _rebuild_worker_tasks_v15(connection: sqlite3.Connection) -> None:
+    connection.execute(WORKER_TASKS_V15)
+    connection.execute(COPY_WORKER_TASKS_V15)
+    source = _count(connection, "worker_tasks")
+    copied = _count(connection, "worker_tasks_v15")
+    if copied != source:
+        raise MigrationError("worker_tasks", source, copied)
+    connection.execute("DROP TABLE worker_tasks")
+    connection.execute("ALTER TABLE worker_tasks_v15 RENAME TO worker_tasks")
     violations = connection.execute("PRAGMA foreign_key_check").fetchall()
     if violations:
         raise MigrationError(violations[0][0], 0, len(violations))

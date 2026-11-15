@@ -59,6 +59,26 @@ def test_a_task_of_the_quick_self_stays_out_until_subscribed():
     assert not routing.consume(worker_event(started_by="quick"))
 
 
+def test_a_waiting_round_of_a_subscribed_task_logs_and_keeps_the_subscription():
+    routing, log, _ = make()
+    routing.subscribe("K-1")
+    assert routing.consume(worker_event(started_by="quick", status="waiting"))
+    [line] = log.pending()
+    assert line.startswith("[Task]: K-1 waiting")
+    assert routing.subscribed == ["K-1"]
+    assert routing.consume(worker_event(started_by="quick"))
+    assert routing.subscribed == []
+
+
+def test_a_quiet_event_logs_nothing_and_starts_no_pass():
+    routing, log, _ = make()
+    routing.subscribe("K-1")
+    quiet = worker_event(started_by="quick").model_copy(update={"quiet": True})
+    assert not routing.consume(quiet)
+    assert log.pending() == []
+    assert routing.subscribed == ["K-1"]
+
+
 def test_a_task_that_has_not_ended_starts_no_pass():
     routing, log, _ = make()
     assert not routing.consume(worker_event(status="running"))

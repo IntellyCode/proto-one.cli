@@ -10,8 +10,9 @@ class ReloadState(BaseModel):
     `conversation_id` None when none is open. `mind` and `reflection` are the carried histories
     of the responder and the reflective self, the latter with its queued thoughts, `muted` is the
     microphone gate, `people` holds the voice tracks, temporary guests and people present,
-    `tasks` are the requests of the queued and running tasks with `cores` their numbers, and
-    `typed` is the typed-mode flag.
+    `tasks` are the requests of the queued and running tasks with `cores` their numbers,
+    `companions` holds the rolling state of every living persistent task by task id, and `typed`
+    is the typed-mode flag.
     """
 
     saved_ts: float
@@ -24,4 +25,5 @@ class ReloadState(BaseModel):
     people: PeopleState
     tasks: list[TaskRequest]
     cores: dict[str, int]
+    companions: dict[str, HandoverState] = {}
     typed: bool = False

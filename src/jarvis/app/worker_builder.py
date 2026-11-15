@@ -2,6 +2,7 @@ from jarvis.app.app_parts import AppParts
 from jarvis.app.owner_ask import OwnerAsk
 from jarvis.app.task_presence import TaskPresence
 from jarvis.brain.approval_gate import CURRENT, ApprovalGate
+from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.config import JarvisConfig
 from jarvis.mac import Mac
@@ -89,9 +90,12 @@ class WorkerBuilder:
                 lambda: parts.clock.conversation_id,
             ).holds,
         )
-        parts.show.sweep(
-            set() if parts.resume is None else {request.task_id for request in parts.resume.tasks}
-        )
+        keep: set[str] = set()
+        if parts.resume is not None:
+            keep = {request.task_id for request in parts.resume.tasks} | set(
+                parts.resume.companions
+            )
+        parts.show.sweep(keep)
         parts.worker = TaskWorker(
             parts.gateway,
             lambda request: parts.brain.context.for_task(request),
@@ -113,6 +117,9 @@ class WorkerBuilder:
                 task_id, core, parts.mac.tools.screen_tools()
             ),
             show_tools=parts.show.worker_tools,
+            summarise=ConversationSummarizer(
+                parts.gateway, parts.prompts, config.responder.summary_budget_usd
+            ).summarize,
         )
         parts.pool = WorkerPool(
             parts.worker,

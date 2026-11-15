@@ -149,13 +149,9 @@ class Mac:
             import Quartz
 
             from jarvis.mac.clipboard import Clipboard
-            from jarvis.mac.field_finder import FieldFinder
-            from jarvis.mac.process_tree import ProcessTree
-            from jarvis.mac.ps_parent import PsParent
             from jarvis.mac.screen_shot import ScreenShot
             from jarvis.mac.screen_tools import ScreenTools
             from jarvis.mac.text_typer import TextTyper
-            from jarvis.mac.tmux_client import TmuxClient
             from jarvis.mac.window_finder import WindowFinder
 
             sets.append(
@@ -163,11 +159,11 @@ class Mac:
                     WindowFinder(keeper, Quartz),
                     ScreenShot(runner, Quartz),
                     TextTyper(
-                        FieldFinder(ApplicationServices),
-                        Clipboard(AppKit.NSPasteboard.generalPasteboard()),
                         ApplicationServices,
-                        ProcessTree(PsParent(), TmuxClient()),
+                        AppKit,
+                        Clipboard(AppKit.NSPasteboard.generalPasteboard()),
                         keeper,
+                        runner,
                     ),
                     absence,
                     owner_label,

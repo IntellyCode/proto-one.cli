@@ -102,11 +102,11 @@ class PlaceBook:
         ]
 
     async def follow(self) -> None:
-        """Stores the places of every finished worker answer until cancelled."""
+        """Stores the places of every worker answer that ends a round, until cancelled."""
         subscription = self._bus.subscribe(WorkerEvent)
         try:
             async for event in subscription:
-                if event.status == "done":
+                if event.status in ("done", "waiting"):
                     await self._follow(event)
         finally:
             subscription.close()

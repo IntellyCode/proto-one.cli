@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS worker_tasks (
   task_id TEXT PRIMARY KEY, conversation_id TEXT, origin_turn_id TEXT,
   kind TEXT NOT NULL CHECK (kind IN ('answer','research','code','write')), question TEXT NOT NULL,
   effort TEXT NOT NULL CHECK (effort IN ('low','medium','high')),
-  status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed','cancelled')),
+  status TEXT NOT NULL CHECK (status IN
+    ('queued','running','waiting','done','failed','cancelled')),
   created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
   speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
   injected_ids TEXT NOT NULL DEFAULT '[]',
@@ -90,7 +91,8 @@ CREATE TABLE IF NOT EXISTS worker_tasks (
   held INTEGER NOT NULL DEFAULT 0, model TEXT,
   owner_started INTEGER NOT NULL DEFAULT 0,
   screen INTEGER NOT NULL DEFAULT 0,
-  worker_type TEXT
+  worker_type TEXT,
+  persistent INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS task_messages (

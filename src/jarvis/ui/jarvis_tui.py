@@ -425,7 +425,7 @@ class JarvisTui(App[None]):
         if self.query_one(ContentSwitcher).current == "worker" and event.value.strip():
             text = event.value.strip()
             event.input.clear()
-            self.worker.note(f"you: {text}")
+            self.worker.note(text, "You")
             self.run_worker(self._steer(self.worker.task_id, text), group="steer")
             return
         self.transcript.add_turn(USER_LABEL, PROMPT + event.value)

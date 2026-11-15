@@ -37,7 +37,10 @@ class TaskTools:
     task was started by System 1 from the owner's own turn and the folders pass `TaskAdmission`.
     With `screen` set on the tools, `start_task` offers a `screen` argument that marks a task
     that works at the owner's screen; it takes effect for System 1's tasks started from the
-    owner's own turn. A task with `screen` takes `message_task`, `relaunch_task` and
+    owner's own turn. System 1's `start_task` offers a `persistent` argument for work that stays
+    with the owner: the task keeps its session and waits for his next words after each answer,
+    and a task with `screen` is always persistent. A task with `screen` takes `message_task`,
+    `relaunch_task` and
     `answer_task` from System 1 on the owner's own turn; System 2 and a guest's turn receive a
     refusal line. With `types`, System 1's `start_task` takes a `worker_type`, which
     `WorkerTypes.admit` resolves to an active type.
@@ -69,9 +72,10 @@ class TaskTools:
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns the task tools, in the order they are served."""
         start = (
-            "Starts a background task of yours that one of your cores carries out while you "
-            "keep talking: reading and research, code, or writing documents. Choose its model "
-            "and effort by the task's stakes and difficulty. The result comes back to you."
+            "Starts a piece of your own work that runs while you keep talking: reading and "
+            f"research, code, documents, and every action in {self._owner_label}'s apps and "
+            "Chrome beyond your quick tools. Choose its model and effort by the work's "
+            "stakes and difficulty. Its result comes back to you."
             if self._started_by == "quick"
             else "Starts a background task of your own; its result starts your next pass. `said` "
             "holds the words of the person the task serves."
@@ -86,6 +90,15 @@ class TaskTools:
                     name: value
                     for name, value in start_schema["properties"].items()
                     if name != "screen"
+                },
+            }
+        if self._started_by == "reflection":
+            start_schema = {
+                **start_schema,
+                "properties": {
+                    name: value
+                    for name, value in start_schema["properties"].items()
+                    if name != "persistent"
                 },
             }
         tools = [
@@ -144,6 +157,17 @@ class TaskTools:
         worker_type, type_line = None, None
         if self._types is not None and args.get("worker_type"):
             worker_type, type_line = self._types.admit(args["worker_type"])
+        screen = (
+            self._screen
+            and bool(args.get("screen"))
+            and self._started_by == "quick"
+            and owner_turn
+        )
+        persistent = (
+            self._started_by == "quick"
+            and owner_turn
+            and (bool(args.get("persistent")) or screen)
+        )
         request = TaskRequest(
             task_id=new_id("K"),
             conversation_id=origin.conversation_id,
@@ -159,10 +183,8 @@ class TaskTools:
             deliver=args.get("deliver", "now"),
             model=args["model"],
             owner_started=self._started_by == "quick" and owner_turn,
-            screen=self._screen
-            and bool(args.get("screen"))
-            and self._started_by == "quick"
-            and owner_turn,
+            screen=screen,
+            persistent=persistent,
             worker_type=worker_type,
         )
         record = await self._tasks.submit(request)
@@ -170,10 +192,8 @@ class TaskTools:
             return _text(f"Task {record.task_id} stopped before it started: {record.error}.")
         if self._started_by == "quick":
             started = (
-                f"You are now working on this in the background ({record.task_id}, {record.core}, "
-                f"effort {record.effort}, {args['model']}); the result comes back to you. The "
-                "person heard your announcement, so add only what is left of what they asked and "
-                "finish."
+                f"Started ({record.task_id}) on {record.model}; its result comes back to you. "
+                "You already said so; the reply ends here unless more was asked."
             )
         else:
             started = (

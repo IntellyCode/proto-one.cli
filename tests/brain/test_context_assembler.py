@@ -321,6 +321,40 @@ async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
     assert "[Task]: finished" not in block.text
 
 
+async def test_a_companion_line_reads_with_you_and_its_model(config, memory, tasks):
+    now = time.time()
+    await tasks.submit(
+        TASK_REQUEST.model_copy(
+            update={
+                "task_id": "K-3",
+                "question": "Tidy the slide.",
+                "created_ts": now - 60.0,
+                "persistent": True,
+                "model": "sonnet",
+            }
+        )
+    )
+    tasks.records[0] = tasks.records[0].model_copy(update={"status": "waiting"})
+    lines = assembler(config, memory, tasks).tasks(now)
+    assert lines == ["K-3 | with you, waiting | 1 min old | sonnet | Tidy the slide."]
+
+
+async def test_a_waiting_companion_stays_out_of_the_finished_lines(config, memory, tasks):
+    now = time.time()
+    await memory.tasks.upsert(
+        WORKER_TASK_RECORD.model_copy(
+            update={
+                "task_id": "K-4",
+                "status": "waiting",
+                "persistent": True,
+                "finished_ts": now - 60,
+            }
+        )
+    )
+    lines = await assembler(config, memory, tasks)._finished(now, "C-1", [])
+    assert lines == []
+
+
 async def test_memories_are_trimmed_first_at_the_budget(config, memory, tasks):
     ids = await memory.memories.apply(
         [memory_op("fact", f"Ellsberg urn fact number {i}: " + "detail " * 60) for i in range(5)],
@@ -600,6 +634,29 @@ async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):
     assert (
         f"[Context]: Work in {config.paths.wiki_dir}. This task reads only." in task.prompt
     )
+
+
+async def test_a_companion_brief_carries_the_stay_line_after_the_work_line(
+    config, memory, tasks
+):
+    request = TaskRequest(
+        task_id="K-11",
+        conversation_id=None,
+        origin_turn_id="T-1",
+        question="Tidy the slide with me.",
+        effort="medium",
+        created_ts=time.time(),
+        started_by="quick",
+        persistent=True,
+    )
+    task = await assembler(config, memory, tasks).for_task(request)
+    work = f"[Context]: Work in {config.paths.wiki_dir}. This task reads only."
+    stay = (
+        "[Context]: You stay with Denis through this work: after each answer you wait for his "
+        "next words. Answer with `speech` alone unless he asks for detail."
+    )
+    assert stay in task.prompt
+    assert task.prompt.index(work) < task.prompt.index(stay)
 
 
 async def test_the_screen_paragraph_joins_with_the_screen_switch(config, memory, tasks):

@@ -22,8 +22,8 @@ class BodyFacts:
         lines = [
             f"I think here, on this computer, at {config.responder.effort} effort.",
             "I speak my thoughts as I form them, sentence by sentence.",
-            "My background research runs as separate work, and my memories are consolidated "
-            "after we talk.",
+            "My hands carry longer work alongside our conversation, and my memories are "
+            "consolidated after we talk.",
             f"I hear you through {_engine(config.audio.stt_engine)}, a speech recogniser running "
             f"on this computer, and I speak with the {_engine(config.tts.engine)} voice "
             f"{config.tts.voice}, also on this computer.",

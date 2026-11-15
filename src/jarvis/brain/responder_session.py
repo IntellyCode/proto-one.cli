@@ -1,5 +1,8 @@
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
+
+from loguru import logger
 
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.sentences import Sentences
@@ -11,6 +14,7 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 
 
@@ -21,7 +25,10 @@ class ResponderSession:
     folder-policy hook bounds them. The session runs as role `responder` at the configured effort
     and thinking mode, with the CLI's auto-compaction off. Each query's `UserPromptSubmit` hook
     returns the context set by the latest `stream()` call. `stream()` yields the answer as
-    complete sentences; the start of a tool call releases the sentence written before it.
+    complete sentences. Text before a tool call is spoken as it completes while the query has
+    spoken nothing else; text written before a later tool call drops, and the text after the
+    last tool call, the answer, is spoken at the end of the query. Each tool outcome logs its
+    time since the tool call started.
     `interrupt()` interrupts the running query and drains it to its result; the cut query's
     stream yields no further sentence and ends early. `result` holds the `RunResult` of the
     latest completed query.
@@ -76,20 +83,35 @@ class ResponderSession:
         self._pending = context.text
         self._cut = False
         answer = Sentences()
+        spoken = False
+        held: list[str] | None = None
+        started_ts = time.monotonic()
         async for message in self._session.ask(text):
             if self._cut:
                 continue
             match message:
                 case TextDelta():
-                    for unit in answer.feed(message.text):
-                        yield AnswerUnit(text=unit)
+                    units = answer.feed(message.text)
+                    if held is None:
+                        for unit in units:
+                            yield AnswerUnit(text=unit)
+                        spoken |= any(unit.strip() for unit in units)
+                    else:
+                        held.extend(units)
                 case ToolStarted():
-                    for unit in answer.flush():
-                        yield AnswerUnit(text=unit + " ")
+                    units = (held or []) + [unit + " " for unit in answer.flush()]
+                    if held is None or not spoken:
+                        for unit in units:
+                            yield AnswerUnit(text=unit)
+                        spoken |= any(unit.strip() for unit in units)
+                    held = []
+                    started_ts = time.monotonic()
+                case ToolOutcome():
+                    logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
                 case RunResult():
                     self.result = message
         if not self._cut:
-            for unit in answer.flush():
+            for unit in (held or []) + answer.flush():
                 yield AnswerUnit(text=unit)
 
     async def interrupt(self):

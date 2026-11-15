@@ -176,7 +176,11 @@ CALENDAR_ADD = (
                 "description": "True makes the event all day; false keeps the times.",
             },
             "calendar": {"type": "string", "description": "The calendar's name."},
-            "account": ACCOUNT,
+            "account": {
+                "type": "string",
+                "description": "The account the event goes to; with `calendar` left out, the "
+                "event goes to that account's default calendar.",
+            },
             "location": {"type": "string", "description": "Where it happens."},
             "notes": {"type": "string", "description": "What to keep about the event."},
             "url": {

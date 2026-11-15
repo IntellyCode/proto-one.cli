@@ -573,7 +573,7 @@ async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text
     assert exchange.lines[0:2] == ["[Context]: Channel: spoken.", f"{DENIS}How are you?"]
     action = next(line for line in exchange.lines if line.startswith("[Action]: start_task("))
     assert "What is ambiguity aversion?" in action
-    assert "-> You are now working on this in the background" in action
+    assert "-> Started (" in action
     assert exchange.lines[-1] == f"{SAID}I'll look. On it."
     assert not any(line.startswith("[Style]") for line in exchange.lines)
     assert [record.started_by for record in tasks.records] == ["quick"]

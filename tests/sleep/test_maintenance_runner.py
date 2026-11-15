@@ -223,6 +223,20 @@ async def test_finished_worker_task_brings_the_light_job_to_60_seconds(database,
     await asyncio.wait([run])
 
 
+async def test_a_waiting_round_brings_the_light_job_to_60_seconds(database, sleep_config):
+    parts = await build(database, sleep_config)
+    await drain(parts.runner)
+    run = asyncio.create_task(parts.runner.run())
+    await drain(parts.runner)
+    parts.bus.publish(worker_done("waiting"))
+    await until(
+        lambda: parts.runner._light_at - parts.clock.t
+        == pytest.approx(sleep_config.light_after_worker_s)
+    )
+    run.cancel()
+    await asyncio.wait([run])
+
+
 async def test_long_job_runs_90_minutes_after_the_last(database, sleep_config):
     parts = await build(database, sleep_config)
     parts.clock.t += 89 * MIN
@@ -313,13 +327,13 @@ async def test_a_paused_gate_holds_every_tier_and_stamps_nothing(database, sleep
     assert "long" in parts.jobs.calls
 
 
-def worker_done() -> WorkerEvent:
+def worker_done(status: str = "done") -> WorkerEvent:
     return WorkerEvent(
         ts=0.0,
         task_id="K-1",
         conversation_id="C-1",
         origin_turn_id="T-1",
-        status="done",
+        status=status,
         effort="low",
         summary="done",
         speech="The answer.",

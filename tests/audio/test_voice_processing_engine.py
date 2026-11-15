@@ -11,6 +11,7 @@ CHANNELS = 2
 
 SELECTORS = {
     "AVAudioEngine": [
+        "outputNode",
         "inputNode",
         "attachNode:",
         "connect:to:format:",
@@ -52,15 +53,17 @@ class FakeOutputFormat:
 class FakeInputNode:
     """An input node that records each enable call and answers bus 0 with a fixed format."""
 
-    def __init__(self):
+    def __init__(self, order: list[str]):
+        self.order = order
         self.enabled: list[bool] = []
         self.ducking: list[object] = []
         self.error: Exception | None = None
 
     def setVoiceProcessingEnabled_error_(self, enabled, error):
-        """Records the enable call and reports it as granted."""
+        """Records the enable call and reports it as PyObjC does: a success flag and an error."""
+        self.order.append("setVoiceProcessingEnabled:error:")
         self.enabled.append(enabled)
-        return enabled
+        return True, None
 
     def setVoiceProcessingOtherAudioDuckingConfiguration_(self, configuration):
         """Records the ducking configuration."""
@@ -101,11 +104,24 @@ class FakeFormat:
         return self
 
 
+class FakeError:
+    """An `NSError` from the audio engine's failed start."""
+
+    def domain(self):
+        """Returns the error domain."""
+        return "com.apple.coreaudio.avfaudio"
+
+    def code(self):
+        """Returns the error code."""
+        return -10875
+
+
 class FakeEngine:
     """An engine that records each setup call and reports the configured start result."""
 
     def __init__(self):
-        self.node = FakeInputNode()
+        self.order: list[str] = []
+        self.node = FakeInputNode(self.order)
         self.mixer = object()
         self.attached: list[object] = []
         self.connections: list[tuple[object, object, object]] = []
@@ -117,8 +133,13 @@ class FakeEngine:
         """Returns the engine."""
         return self
 
+    def outputNode(self):
+        """Records the output node touch."""
+        self.order.append("outputNode")
+
     def inputNode(self):
         """Returns the input node."""
+        self.order.append("inputNode")
         return self.node
 
     def attachNode_(self, node):
@@ -127,6 +148,7 @@ class FakeEngine:
 
     def mainMixerNode(self):
         """Returns the main mixer."""
+        self.order.append("mainMixerNode")
         return self.mixer
 
     def connect_to_format_(self, node, destination, format):
@@ -138,8 +160,10 @@ class FakeEngine:
         self.prepared += 1
 
     def startAndReturnError_(self, error):
-        """Reports the configured start result."""
-        return self.start_result
+        """Reports the start result as PyObjC does: a success flag and an error."""
+        if self.start_result:
+            return True, None
+        return False, FakeError()
 
     def stop(self):
         """Records the stop."""
@@ -200,7 +224,7 @@ def test_a_started_engine_logs_its_format_and_input_stream_matches_it(monkeypatc
     engine = FakeEngine()
     install_fakes(monkeypatch, engine)
     made = install_stream(monkeypatch)
-    processing = VoiceProcessingEngine()
+    processing = VoiceProcessingEngine("min", True)
     processing.start()
     assert [line.strip() for line in lines] == [
         "Voice processing at 48000.0 Hz across 2 channels"
@@ -209,12 +233,29 @@ def test_a_started_engine_logs_its_format_and_input_stream_matches_it(monkeypatc
     assert made == [(engine.node, RATE)]
 
 
+def test_voice_processing_is_enabled_after_the_output_node_and_the_main_mixer(monkeypatch):
+    engine = FakeEngine()
+    install_fakes(monkeypatch, engine)
+    VoiceProcessingEngine("min", True).start()
+    enabled = engine.order.index("setVoiceProcessingEnabled:error:")
+    assert engine.order.index("outputNode") < enabled
+    assert engine.order.index("mainMixerNode") < enabled
+
+
+def test_the_engine_hands_the_configured_ducking_to_the_node(monkeypatch):
+    engine = FakeEngine()
+    install_fakes(monkeypatch, engine)
+    VoiceProcessingEngine("mid", True).start()
+    assert engine.node.ducking == [(True, 20)]
+
+
 def test_a_failed_start_stops_the_engine_and_disables_voice_processing(monkeypatch):
     engine = FakeEngine()
     engine.start_result = False
     install_fakes(monkeypatch, engine)
-    with pytest.raises(RuntimeError, match="audio engine failed to start"):
-        VoiceProcessingEngine().start()
+    with pytest.raises(RuntimeError, match="audio engine failed to start") as raised:
+        VoiceProcessingEngine("min", True).start()
+    assert "com.apple.coreaudio.avfaudio -10875" in str(raised.value)
     assert engine.stops == 1
     assert engine.node.enabled == [True, False]
 
@@ -225,7 +266,7 @@ def test_a_format_error_propagates_after_the_engine_is_stopped(monkeypatch):
     engine.node.error = failure
     install_fakes(monkeypatch, engine)
     with pytest.raises(RuntimeError) as raised:
-        VoiceProcessingEngine().start()
+        VoiceProcessingEngine("min", True).start()
     assert raised.value is failure
     assert engine.stops == 1
     assert engine.node.enabled == [True, False]

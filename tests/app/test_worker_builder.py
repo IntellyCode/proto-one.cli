@@ -319,7 +319,7 @@ async def test_the_show_keeps_the_folders_of_the_resumed_tasks(
     show_dir = config.paths.data_dir / "show"
     (show_dir / "K-9").mkdir(parents=True)
     (show_dir / "K-8").mkdir()
-    resume = SimpleNamespace(tasks=[SimpleNamespace(task_id="K-9")])
+    resume = SimpleNamespace(tasks=[SimpleNamespace(task_id="K-9")], companions={})
     parts = await _parts(config, tmp_path, resume)
     try:
         assert (show_dir / "K-9").is_dir()

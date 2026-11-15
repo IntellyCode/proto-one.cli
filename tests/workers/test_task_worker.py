@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,11 +10,12 @@ from claude_agent_sdk import tool
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.access_config import AccessConfig
-from jarvis.contracts import FoundFiles, WorkerNotice, WorkerStream
+from jarvis.contracts import FoundFiles, HandoverState, WorkerNotice, WorkerStream
 from jarvis.sdk.read_check import ReadCheck
+from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.worker_policy import WorkerPolicy
-from jarvis.workers.task_worker import REPAIR_PROMPT, TaskWorker
+from jarvis.workers.task_worker import REPAIR_PROMPT, SEED_PROMPT, TaskWorker
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold, RunTool
 from tests.workers.samples import ANSWER, answer_reply, echoed, reply, running
@@ -35,6 +37,18 @@ async def until(condition):
 
 async def run_tool(data: dict) -> None:
     """Does nothing for the tool call."""
+
+
+def answered(tokens: int, cost: float = 0.1) -> list[SdkMessage]:
+    """`answer_reply` whose final result reports `tokens` of context."""
+    messages = answer_reply(cost)
+    messages[-1] = messages[-1].model_copy(update={"context_tokens": tokens})
+    return messages
+
+
+async def notes(summary, lines, job_id):
+    """A summary the companion's handover folds the earlier lines into."""
+    return "notes"
 
 
 class ResumeFails(FakeClaudeGateway):
@@ -96,6 +110,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
         "chrome": None,
         "max_budget_usd": max_budget_usd,
         "model": None,
+        "auto_compact": True,
         "persist": True,
         "session_id": "s-1",
         "replay": True,
@@ -678,5 +693,153 @@ async def test_the_show_tool_check_follows_the_worker_read_roots(
     await worker.run(running().model_copy(update={"owner_started": True}))
     [check] = checks
     assert await check.reason("/etc/passwd")
+
+
+async def test_a_companion_hands_over_and_the_next_round_carries_the_missed_lines(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def summarise(summary, lines, job_id):
+        started.set()
+        await release.wait()
+        return "notes"
+
+    workers = config.workers.model_copy(
+        update={"carry_verbatim": 70, "handover_at": 100, "force_at": 200, "context_window": 400}
+    )
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker", echoed(BRIEF, answered(100)), echoed("[Lead] More.", answer_reply())
+    )
+    gateway.script("worker", answer_reply(), answer_reply())
+    worker = TaskWorker(
+        gateway, context, workers, tmp_path, policy, bus=bus, summarise=summarise
+    )
+    record = running().model_copy(update={"persistent": True})
+    await worker.run(record)
+    await until(started.is_set)
+    second = asyncio.create_task(worker.run(record.model_copy(update={"round": 2}), "More.", []))
+    await until(lambda: gateway.sessions[0].prompts[-1] == "[Lead] More.")
+    async with asyncio.timeout(1.0):
+        await second
+    release.set()
+    old = worker.session("K-1")
+    await until(lambda: worker.session("K-1") is not old)
+    await until(lambda: gateway.sessions[0].closed)
+    seeded = gateway.sessions[1]
+    assert seeded.prompts == [
+        SEED_PROMPT.format(
+            brief=BRIEF, summary="notes", lines=f"[You] {json.dumps(ANSWER)}"
+        )
+    ]
+    await worker.run(record.model_copy(update={"round": 3}), "And another.", [])
+    prompt = seeded.prompts[1]
+    assert prompt.startswith(
+        "[Lead] The latest stretch of your work, which this session lacks:\n"
+    )
+    assert "[Lead] More." in prompt
+    assert f"[You] {json.dumps(ANSWER)}" in prompt
+    assert prompt.endswith("\n\n[Lead] And another.")
+    await worker.close("K-1")
+
+
+async def test_a_companion_keeps_its_session_past_the_idle_time(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    assert config.workers.idle_close_s < config.workers.persistent_idle_s
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, summarise=notes
+    )
+    await worker.run(running("K-1").model_copy(update={"persistent": True}))
+    await worker.run(running("K-2"))
+    now = time.time() + config.workers.idle_close_s + 1
+    assert await worker.close_idle(now, set(), set(), {"K-1"}) == ["K-2"]
+    assert worker.session("K-1").opened
+    now = time.time() + config.workers.persistent_idle_s + 1
+    assert await worker.close_idle(now, set(), set(), {"K-1"}) == ["K-1"]
+    assert not worker.session("K-1").opened
+
+
+async def test_a_companion_with_never_stays_open(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    workers = config.workers.model_copy(update={"persistent_idle_s": "never"})
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, workers, tmp_path, policy, bus=bus, summarise=notes)
+    await worker.run(running().model_copy(update={"persistent": True}))
+    now = time.time() + 1_000_000
+    assert await worker.close_idle(now, set(), set(), {"K-1"}) == []
+    assert worker.session("K-1").opened
+
+
+async def test_a_snapshot_returns_the_state_a_restore_kept(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    worker = TaskWorker(
+        FakeClaudeGateway(), context, config.workers, tmp_path, policy, bus=bus,
+        summarise=notes,
+    )
+    state = HandoverState(
+        summary="earlier", lines=["[Person] hi"], pending=["[You] late"]
+    )
+    worker.restore("K-1", state)
+    assert worker.snapshot("K-1") == state
+
+
+async def test_a_companion_session_turns_auto_compaction_off_and_takes_its_budget(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, summarise=notes
+    )
+    await worker.run(running().model_copy(update={"persistent": True}))
+    opened = gateway.opens[0]
+    assert opened["auto_compact"] is False
+    assert opened["max_budget_usd"] == config.workers.persistent_budget_usd
+
+
+async def test_warm_opens_the_companions_recorded_session(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", answer_reply())
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.warm(running().model_copy(update={"round": 2}))
+    [opened] = gateway.opens
+    assert opened["resume"] == "s-1"
+    assert worker.session("K-1").opened
+
+
+async def test_a_warm_up_error_leaves_the_session_for_the_next_round(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.available = False
+    worker = TaskWorker(gateway, context, config.workers, tmp_path, policy, bus=bus)
+    await worker.warm(running())
+    assert not worker.session("K-1").opened
+
+
+async def test_drop_closes_the_companions_handover_and_forgets_it(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, summarise=notes
+    )
+    await worker.run(running().model_copy(update={"persistent": True}))
+    await worker.drop("K-1")
+    assert worker.session("K-1") is None
+    assert worker.snapshot("K-1") == HandoverState(summary=None, lines=[], pending=[])
+    assert gateway.sessions[0].closed
 
 

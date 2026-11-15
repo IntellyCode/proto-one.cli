@@ -2,7 +2,9 @@
 
 Import loads `AVFAudio.framework` into a module namespace and registers the block signatures of
 `installTapOnBus:bufferSize:format:block:` and `scheduleBuffer:completionHandler:`, so each
-selector takes a Python callable.
+selector takes a Python callable. It also marks the trailing `NSError**` of
+`startAndReturnError:` and `setVoiceProcessingEnabled:error:` as an out-parameter, so each call
+returns `(ok, error)`.
 """
 
 import ctypes
@@ -53,6 +55,21 @@ objc.registerMetaDataForSelector(
             }
         }
     },
+)
+objc.registerMetaDataForSelector(
+    b"AVAudioEngine",
+    b"startAndReturnError:",
+    {"arguments": {2: {"type_modifier": b"o"}}},
+)
+objc.registerMetaDataForSelector(
+    b"AVAudioIONode",
+    b"setVoiceProcessingEnabled:error:",
+    {"arguments": {3: {"type_modifier": b"o"}}},
+)
+objc.registerMetaDataForSelector(
+    b"AVAudioInputNode",
+    b"setVoiceProcessingEnabled:error:",
+    {"arguments": {3: {"type_modifier": b"o"}}},
 )
 
 

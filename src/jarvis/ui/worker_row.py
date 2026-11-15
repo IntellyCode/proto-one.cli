@@ -15,6 +15,7 @@ SELECTED = "#211d15"
 LOOKS = {
     "queued": ("○", INK_DIM, "waiting"),
     "running": ("●", STEEL, "running"),
+    "waiting": ("◐", BRASS, "with you"),
     "done": ("✓", BRASS, "done"),
     "failed": ("✕", "#b88a8a", "failed"),
     "cancelled": ("–", INK_DIM, "cancelled"),

@@ -170,7 +170,7 @@ class MaintenanceRunner:
             match event:
                 case ConversationEnded():
                     self._end_pending = True
-                case WorkerEvent(status="done", sources=[_, *_]):
+                case WorkerEvent(status="done" | "waiting", sources=[_, *_]):
                     self._light_pending = True
                     self._light_at = min(
                         self._light_at, self._now() + self._config.light_after_worker_s

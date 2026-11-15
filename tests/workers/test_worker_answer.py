@@ -14,3 +14,13 @@ def test_fenced_reply_parses_into_an_answer():
     assert answer.speech == "The page calls it a preference for known risks."
     assert answer.sources == ["AmbiguityWiki/wiki/concepts/ambiguity-aversion.md"]
     assert answer.confidence == 0.9
+
+
+def test_a_speech_only_reply_parses():
+    answer = JsonReply.parse('{"speech": "Moved."}', WorkerAnswer)
+    assert (answer.speech, answer.detail, answer.sources, answer.confidence) == (
+        "Moved.",
+        "",
+        [],
+        None,
+    )

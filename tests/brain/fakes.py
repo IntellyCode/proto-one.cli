@@ -115,6 +115,14 @@ class FakeTasks:
         """Returns every stored record."""
         return list(self.records)
 
+    def companions(self) -> list[WorkerTaskRecord]:
+        """Returns the living persistent records, oldest first."""
+        return [
+            record
+            for record in [*self.earlier, *self.records]
+            if record.persistent and record.status in ("queued", "running", "waiting")
+        ]
+
     async def cancel(self, task_id: str) -> bool:
         """Records the cancel and returns whether the task was active."""
         self.cancelled.append(task_id)

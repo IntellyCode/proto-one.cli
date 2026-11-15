@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 from collections import defaultdict
+from collections.abc import Collection
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -52,6 +53,8 @@ class GatedWorker:
         self.gates: defaultdict[str, asyncio.Event] = defaultdict(asyncio.Event)
         self.started: list[str] = []
         self.failing: set[str] = set()
+        self.warmed: list[str] = []
+        self.dropped: list[str] = []
         self.questions = None
 
     def bind(self, questions):
@@ -81,8 +84,37 @@ class GatedWorker:
     async def close(self, task_id: str):
         """Does nothing."""
 
+    async def warm(self, record: WorkerTaskRecord):
+        """Records the task whose session warms."""
+        self.warmed.append(record.task_id)
+
+    async def drop(self, task_id: str):
+        """Records the dropped task."""
+        self.dropped.append(task_id)
+
     def forget(self, task_id: str):
         """Does nothing."""
+
+
+class UnopenedWorker(GatedWorker):
+    """`GatedWorker` whose idle close reports no closed session, then ends the loop."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    async def close_idle(
+        self,
+        now: float,
+        held: set[str],
+        showing: set[str],
+        companions: Collection[str] = (),
+    ) -> list[str]:
+        """Reports no closed session once, then raises `CancelledError`."""
+        self.calls += 1
+        if self.calls > 1:
+            raise asyncio.CancelledError
+        return []
 
 
 class PromptWorker(GatedWorker):
@@ -243,6 +275,22 @@ async def test_an_on_ask_result_is_held(config, tasks: TaskStore, gateway, bus, 
     await pool.release("K-1")
     assert (await tasks.get("K-1")).held is False
     assert await tasks.held() == []
+
+
+async def test_a_persistent_on_ask_round_ends_waiting_held(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    await pool.submit(
+        request().model_copy(update={"persistent": True, "deliver": "on_ask"})
+    )
+    await until(lambda: "K-1" not in pool._active)
+    stored = await tasks.get("K-1")
+    assert (stored.status, stored.held) == ("waiting", True)
+    assert [record.task_id for record in await tasks.held()] == ["K-1"]
+    await pool.close()
 
 
 async def test_release_restarts_the_idle_clock_of_the_session(
@@ -1254,9 +1302,15 @@ async def test_run_idle_close_ends_each_closed_task(
             super().__init__()
             self.calls: list[tuple] = []
 
-        async def close_idle(self, now: float, held: set[str], showing: set[str]) -> list[str]:
+        async def close_idle(
+            self,
+            now: float,
+            held: set[str],
+            showing: set[str],
+            companions: Collection[str] = (),
+        ) -> list[str]:
             """Records its arguments, reports K-1 once, and raises on the next call."""
-            self.calls.append((now, held, showing))
+            self.calls.append((now, held, showing, set(companions)))
             if len(self.calls) > 1:
                 raise asyncio.CancelledError
             return ["K-1"]
@@ -1479,5 +1533,249 @@ async def test_a_cancel_drops_the_pending_relaunch_ask(
     assert await pool.cancel("K-1")
 
     assert pool._relaunch_asks == {}
+
+
+async def test_a_persistent_round_ends_waiting_and_a_message_runs_the_next_round(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    events = await take(stream, 3)
+    assert [e.status for e in events] == ["queued", "running", "waiting"]
+    assert (await tasks.get("K-1")).status == "waiting"
+    await until(lambda: "K-1" not in pool._active)
+    assert await pool.message("K-1", "More.") == (
+        "Sent to K-1; its reply comes back like a result."
+    )
+    events += await take(stream, 2)
+    assert [e.status for e in events] == [
+        "queued",
+        "running",
+        "waiting",
+        "running",
+        "waiting",
+    ]
+    assert [e.round for e in events] == [1, 1, 1, 2, 2]
+    stored = await tasks.get("K-1")
+    assert (stored.status, stored.round) == ("waiting", 2)
+    assert (stored.speech, stored.detail) == ("Done.", "d")
+    await pool.close()
+
+
+async def test_an_opus_companion_runs_on_the_persistent_model(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    record = await pool.submit(
+        request().model_copy(update={"persistent": True, "model": "opus"})
+    )
+    assert record.model == config.workers.persistent_model
+    events = await take(stream, 3)
+    assert [event.model for event in events] == [config.workers.persistent_model] * 3
+    assert (await tasks.get("K-1")).model == config.workers.persistent_model
+    await pool.close()
+
+
+async def test_cancel_of_a_waiting_companion_stores_done_and_publishes_one_quiet_event(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    events = bus.subscribe(WorkerEvent)
+    stream = aiter(events)
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    assert await pool.cancel("K-1") is True
+    [ended] = await take(stream, 1)
+    assert (ended.status, ended.quiet) == ("done", True)
+    assert (ended.speech, ended.detail, ended.sources, ended.places) == (None, None, [], [])
+    stored = await tasks.get("K-1")
+    assert stored.status == "done"
+    assert stored.finished_ts is not None
+    assert (stored.speech, stored.detail) == ("Done.", "d")
+    assert pool.companions() == []
+    assert worker.dropped == ["K-1"]
+    events.close()
+    assert [event async for event in stream] == []
+
+
+async def test_the_idle_tick_retires_a_closed_companion_quietly(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class IdleWorker(GatedWorker):
+        """`GatedWorker` whose idle close reports one companion, then ends the loop."""
+
+        def __init__(self):
+            super().__init__()
+            self.calls: list[tuple] = []
+
+        async def close_idle(
+            self,
+            now: float,
+            held: set[str],
+            showing: set[str],
+            companions: Collection[str] = (),
+        ) -> list[str]:
+            """Records its arguments, reports K-1 once, and raises on the next call."""
+            self.calls.append((now, held, showing, set(companions)))
+            if len(self.calls) > 1:
+                raise asyncio.CancelledError
+            return ["K-1"]
+
+    async def tick(_: float):
+        await asyncio.sleep(0)
+
+    worker = IdleWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    pool._sleep = tick
+    with pytest.raises(asyncio.CancelledError):
+        await pool.run_idle_close()
+    assert worker.calls[0][3] == {"K-1"}
+    [ended] = await take(stream, 1)
+    assert (ended.status, ended.quiet) == ("done", True)
+    stored = await tasks.get("K-1")
+    assert (stored.status, stored.speech) == ("done", "Done.")
+    assert worker.dropped == ["K-1"]
+
+
+async def test_a_companion_with_never_stays_waiting_across_the_idle_tick(
+    config, context, tasks: TaskStore, gateway, bus, escalations, policy
+):
+    workers = config.workers.model_copy(update={"persistent_idle_s": "never"})
+    single = config.model_copy(update={"workers": workers})
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(gateway, context, workers, config.paths.wiki_dir, policy, bus=bus)
+    pool = pool_of(worker, escalations, tasks, gateway, bus, single)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+
+    calls = 0
+
+    async def tick(_: float):
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise asyncio.CancelledError
+        await asyncio.sleep(0)
+
+    pool._sleep = tick
+    with pytest.raises(asyncio.CancelledError):
+        await pool.run_idle_close()
+    stored = await tasks.get("K-1")
+    assert stored.status == "waiting"
+    assert worker.session("K-1").opened
+
+
+async def test_cancel_of_a_running_companion_drops_its_handover(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await until(lambda: worker.started == ["K-1"])
+    assert await pool.cancel("K-1") is True
+    assert worker.dropped == ["K-1"]
+    assert (await tasks.get("K-1")).status == "cancelled"
+
+
+async def test_the_idle_tick_retires_a_companion_whose_session_never_opened(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    async def tick(_: float):
+        await asyncio.sleep(0)
+
+    worker = UnopenedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    pool._clock = lambda: time.time() + config.workers.persistent_idle_s + 1
+    pool._sleep = tick
+    with pytest.raises(asyncio.CancelledError):
+        await pool.run_idle_close()
+    [ended] = await take(stream, 1)
+    assert (ended.status, ended.quiet) == ("done", True)
+    assert (await tasks.get("K-1")).status == "done"
+    assert pool.companions() == []
+    assert worker.dropped == ["K-1"]
+
+
+async def test_a_companion_whose_session_never_opened_stays_with_never(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    async def tick(_: float):
+        await asyncio.sleep(0)
+
+    workers = config.workers.model_copy(update={"persistent_idle_s": "never"})
+    single = config.model_copy(update={"workers": workers})
+    worker = UnopenedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, single)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    pool._clock = lambda: time.time() + 10_000.0
+    pool._sleep = tick
+    with pytest.raises(asyncio.CancelledError):
+        await pool.run_idle_close()
+    assert (await tasks.get("K-1")).status == "waiting"
+    assert [record.task_id for record in pool.companions()] == ["K-1"]
+    assert worker.dropped == []
+
+
+async def test_close_keeps_companions_for_a_reload_and_ends_them_on_a_shutdown(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    worker = GatedWorker()
+    worker.gates["K-1"].set()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request().model_copy(update={"persistent": True}))
+    await take(stream, 3)
+    await until(lambda: "K-1" not in pool._active)
+    await pool.close(end=False)
+    assert (await tasks.get("K-1")).status == "waiting"
+    assert worker.dropped == []
+    await pool.close(end=True)
+    stored = await tasks.get("K-1")
+    assert stored.status == "done"
+    assert worker.dropped == ["K-1"]
+    [ended] = await take(stream, 1)
+    assert (ended.status, ended.quiet) == ("done", True)
+
+
+async def test_adopt_keeps_a_stored_companion_and_warms_it(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    await tasks.upsert(
+        running("K-1").model_copy(update={"status": "waiting", "persistent": True})
+    )
+    worker = GatedWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.adopt("K-1")
+    [adopted] = await take(stream, 1)
+    assert (adopted.status, adopted.quiet, adopted.core) == ("waiting", True, "Core 1")
+    assert pool._ledger["K-1"].core == "Core 1"
+    await until(lambda: worker.warmed == ["K-1"])
+    assert [record.task_id for record in pool.companions()] == ["K-1"]
 
 

@@ -33,8 +33,9 @@ START_TASK_SCHEMA = {
             "type": "string",
             "enum": ["haiku", "sonnet", "opus"],
             "description": (
-                "The worker's model: haiku for quick and simple work, sonnet for moderate work, "
-                "opus for hard work where speed matters less."
+                "The model this work runs on: haiku for quick and simple work and for actions "
+                "in the owner's apps, sonnet for moderate work, opus for hard work where speed "
+                "matters less."
             ),
         },
         "cwd": {
@@ -65,6 +66,15 @@ START_TASK_SCHEMA = {
                 "true for a task that works at the owner's screen: it looks at his front window, "
                 "types into the field he is in and fills his clipboard. Leave it out for every "
                 "other task."
+            ),
+        },
+        "persistent": {
+            "type": "boolean",
+            "description": (
+                "true for work that stays with the owner while he works on it, such as his "
+                "screen, a design session or a long collaboration: it keeps its session and "
+                "waits for his next words after each answer, until you end it with cancel_task "
+                "or it rests quiet for a while. A screen task is always persistent."
             ),
         },
     },

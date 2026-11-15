@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -7,7 +9,8 @@ class AudioConfig(BaseModel):
     An unset `input_device` uses the system default input. A heard word with a token confidence
     below `unsure_confidence` is flagged to the mind as heard poorly. With `echo_cancel` on,
     voice processing runs capture and playback on one engine on the system default devices, and
-    while Jarvis speaks only the name interrupts.
+    while Jarvis speaks only the name interrupts. `ducking` is the level voice processing ducks
+    other audio to, and `advanced_ducking` ducks other audio only while voice is present.
     """
 
     input_device: int | str | None
@@ -24,6 +27,8 @@ class AudioConfig(BaseModel):
     mute_tail_ms: int
     voice_barge_in: bool
     echo_cancel: bool
+    ducking: Literal["min", "mid", "max", "default"]
+    advanced_ducking: bool
     barge_in_min_ms: int
     barge_in_min_words: int
     unsure_confidence: float

@@ -1,87 +1,85 @@
 import asyncio
-import os
 import threading
-import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from loguru import logger
 
 from jarvis.mac.clipboard import Clipboard
-from jarvis.mac.field_finder import AX_ACCESS, FieldFinder
-from jarvis.mac.field_target import FieldTarget
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.process_tree import ProcessTree
+from jarvis.mac.osa_error import OsaError
+from jarvis.mac.osa_runner import OsaRunner
 
-ON_CLIPBOARD = "The text is on the clipboard, ready for Command-V."
-ONE_LINE_ROLES = frozenset({"AXTextField", "AXComboBox"})
-SECURE = "AXSecureTextField"
-TERMINALS = frozenset(
-    {
-        "com.apple.Terminal",
-        "com.googlecode.iterm2",
-        "dev.warp.Warp-Stable",
-        "dev.warp.Warp",
-        "com.mitchellh.ghostty",
-        "net.kovidgoyal.kitty",
-        "org.alacritty",
-        "io.alacritty",
-        "com.github.wez.wezterm",
-        "co.zeit.hyper",
-        "org.tabby",
-        "com.raphaelamorim.rio",
-        "com.termius-dmg.mac",
-        "com.panic.Prompt3",
-    }
+AX_TIMEOUT_S = 2.0
+PASTE_TIMEOUT_S = 3.0
+PASTE = (
+    'function run(a){Application("System Events").keystroke("v", '
+    '{using:"command down"});return "ok"}'
 )
-TERMINAL_WORD = "terminal"
-CALL_ENDED = "The call ended before the write, so the field stays as it was."
+AX_ACCESS = (
+    "Accessibility is off for the terminal app that runs the assistant; the owner turns it on in "
+    "System Settings, Privacy & Security, Accessibility."
+)
 
 
 class TextTyper:
-    """Writes text at the caret of the focused field of the front app through accessibility.
+    """Writes text at the caret of the front app's focused field and reports where it went.
 
-    The front app comes from `keeper`, its focused element from `finder`, and the write is
-    checked by reading the field back. The text goes to the clipboard for a terminal, a code
-    editor's terminal panel, an app in the assistant's own process tree, an unknown app, another
-    app than the one named, a password field, an element that takes no typed text, a newline for
-    a one-line field, a read that raises, and a write the read-back leaves unconfirmed. One
-    typing or copy runs at a time; a call cancelled before its write writes nothing.
+    The front app comes from `keeper`, and its field takes the write through accessibility. A
+    write that changes the field's value types the text; an unconfirmed write pastes the text
+    with Command-V into the app that holds the front. One typing or copy runs at a time, and a
+    call cancelled before its write writes nothing and pastes nothing.
     """
 
     def __init__(
         self,
-        finder: FieldFinder,
-        clipboard: Clipboard,
         ax: Any,
-        tree: ProcessTree,
+        apps: Any,
+        clipboard: Clipboard,
         keeper: FocusKeeper,
+        runner: OsaRunner,
     ):
-        self._finder = finder
-        self._clipboard = clipboard
         self._ax = ax
-        self._tree = tree
+        self._apps = apps
+        self._clipboard = clipboard
         self._keeper = keeper
+        self._runner = runner
         self._gate = asyncio.Lock()
 
     async def put(self, text: str, app: str) -> str:
-        """Types `text` into the focused field of `app` and returns where the text went."""
+        """Types or pastes `text` into `app` and returns one line saying where it went."""
         front = await self._keeper.front()
-        return await self._gated(lambda cancelled: self._insert(text, app, front, cancelled))
+        if front is None:
+            return self._answer(app, "No app is in front, so nothing went in.")
+        name = self._name(front[0])
+        named = (name.casefold(), front[1].casefold())
+        if app.strip().casefold() not in named:
+            return self._answer(
+                name,
+                f"The front app is now {name}, and the text was meant for {app}; "
+                "nothing went in.",
+            )
+        if not self._ax.AXIsProcessTrusted():
+            return self._answer(name, AX_ACCESS)
+        return await self._gated(lambda cancelled: self._insert(text, name, front, cancelled))
 
     async def copy(self, text: str):
         """Puts `text` on the clipboard in its turn at the gate."""
-        await self._gated(lambda cancelled: cancelled.is_set() or self._clipboard.put(text))
+        await self._gated(lambda cancelled: self._copy(text, cancelled))
 
-    async def _gated(self, work: Callable[[threading.Event], Any]) -> Any:
+    async def _copy(self, text: str, cancelled: threading.Event):
+        if not cancelled.is_set():
+            self._clipboard.put(text)
+
+    async def _gated(self, work: Callable[[threading.Event], Awaitable[Any]]) -> Any:
         await self._gate.acquire()
         cancelled = threading.Event()
-        future = asyncio.ensure_future(asyncio.to_thread(work, cancelled))
+        task = asyncio.ensure_future(work(cancelled))
         try:
-            result = await asyncio.shield(future)
+            result = await asyncio.shield(task)
         except asyncio.CancelledError:
             cancelled.set()
-            future.add_done_callback(self._release)
+            task.add_done_callback(self._release)
             raise
         except BaseException:
             self._gate.release()
@@ -94,74 +92,59 @@ class TextTyper:
             work.exception()
         self._gate.release()
 
-    def _insert(
-        self, text: str, app: str, front: tuple[int, str] | None, cancelled: threading.Event
+    async def _insert(
+        self, text: str, name: str, front: tuple[int, str], cancelled: threading.Event
     ) -> str:
-        line, fallback = self._write(text, app, front, cancelled)
-        if fallback and not cancelled.is_set():
-            self._clipboard.put(text)
-            line = f"{line} {ON_CLIPBOARD}"
-        return line
-
-    def _write(
-        self, text: str, app: str, front: tuple[int, str] | None, cancelled: threading.Event
-    ) -> tuple[str, bool]:
-        if front is None:
-            return "No app is in front.", True
-        try:
-            if not self._finder.trusted():
-                return AX_ACCESS, True
-            target = self._finder.find(*front)
-            hosts = self._tree.lineage(os.getpid())
-        except Exception as failure:
-            return f"The focused field is unreadable ({failure}).", True
-        refusal = self._refusal(target, app, text, hosts)
-        if refusal is not None:
-            return self._answer(target, refusal, True)
+        typed = False
+        if not cancelled.is_set():
+            typed = await asyncio.to_thread(self._write, front[0], text)
         if cancelled.is_set():
-            return self._answer(target, CALL_ENDED, False)
-        error = self._ax.AXUIElementSetAttributeValue(
-            target.element, self._ax.kAXSelectedTextAttribute, text
-        )
-        after = self._finder.value(target.element)
-        typed = after is not None and _plain(text) in _plain(after)
-        if error == self._ax.kAXErrorSuccess and typed:
-            return self._answer(target, f"Typed {len(text)} characters into {target.app}.", False)
-        return self._answer(
-            target, f"{target.app} shows the write unconfirmed; check the field before pasting.",
-            True,
-        )
+            return ""
+        if typed:
+            return self._answer(name, f"Typed {len(text)} characters into {name}.")
+        self._clipboard.put(text)
+        now = await self._keeper.front()
+        if now is None:
+            return self._answer(name, "No app is in front, so nothing went in.")
+        if now[0] != front[0]:
+            changed = self._name(now[0])
+            return self._answer(
+                name, f"The front app changed to {changed} before the paste; nothing went in."
+            )
+        try:
+            await self._runner.jxa(PASTE, timeout_s=PASTE_TIMEOUT_S)
+        except (OsaError, TimeoutError) as error:
+            return self._answer(name, f"The Command-V into {name} failed ({error}).")
+        return self._answer(name, f"Pasted {len(text)} characters into {name}.")
 
-    def _refusal(
-        self, target: FieldTarget, app: str, text: str, hosts: list[int]
-    ) -> str | None:
-        if not target.bundle_id:
-            return f"{target.app or 'The front app'} has an unknown bundle id."
-        if (
-            target.bundle_id in TERMINALS
-            or TERMINAL_WORD in target.label.casefold()
-            or target.pid in hosts
-        ):
-            return f"{target.app} is a terminal or runs the assistant, where typed text runs."
-        named = (target.app.strip().casefold(), target.bundle_id.casefold())
-        if app.strip().casefold() not in named:
-            return f"The front app is now {target.app}, and the text was meant for {app}."
-        if not target.known:
-            return f"The focused element in {target.app} has an unreadable role."
-        if SECURE in (target.role, target.subrole):
-            return f"The focused field in {target.app} is a password field."
-        if (
-            target.element is None
-            or not target.settable
-            or (target.role in ONE_LINE_ROLES and "\n" in text)
-        ):
-            return f"The focused element in {target.app} takes this text by paste."
-        return None
+    def _write(self, pid: int, text: str) -> bool:
+        """Sets the selected text of the app's focused field and confirms the value changed."""
+        ax = self._ax
+        try:
+            app = ax.AXUIElementCreateApplication(pid)
+            ax.AXUIElementSetMessagingTimeout(app, AX_TIMEOUT_S)
+            error, field = ax.AXUIElementCopyAttributeValue(
+                app, ax.kAXFocusedUIElementAttribute, None
+            )
+            if error != ax.kAXErrorSuccess or field is None:
+                return False
+            error, before = ax.AXUIElementCopyAttributeValue(field, ax.kAXValueAttribute, None)
+            if error != ax.kAXErrorSuccess or not isinstance(before, str):
+                return False
+            error = ax.AXUIElementSetAttributeValue(field, ax.kAXSelectedTextAttribute, text)
+            if error != ax.kAXErrorSuccess:
+                return False
+            error, after = ax.AXUIElementCopyAttributeValue(field, ax.kAXValueAttribute, None)
+            return error == ax.kAXErrorSuccess and isinstance(after, str) and after != before
+        except Exception:
+            return False
 
-    def _answer(self, target: FieldTarget, line: str, fallback: bool) -> tuple[str, bool]:
-        logger.info("Typing into {} ({}/{}): {}", target.app, target.role, target.subrole, line)
-        return line, fallback
+    def _name(self, pid: int) -> str:
+        """Returns the display name of the running app `pid`."""
+        return self._apps.NSRunningApplication.runningApplicationWithProcessIdentifier_(
+            pid
+        ).localizedName()
 
-
-def _plain(text: str) -> str:
-    return unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
+    def _answer(self, name: str, line: str) -> str:
+        logger.info("Typing into {}: {}", name, line)
+        return line

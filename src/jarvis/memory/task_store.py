@@ -41,6 +41,7 @@ TASK_COLUMNS = (
     "owner_started",
     "screen",
     "worker_type",
+    "persistent",
 )
 
 _UPDATED_COLUMNS = ", ".join(
@@ -79,6 +80,7 @@ class TaskStore:
                     "held": int(record.held),
                     "owner_started": int(record.owner_started),
                     "screen": int(record.screen),
+                    "persistent": int(record.persistent),
                 },
             )
         )
@@ -169,5 +171,6 @@ def _task(row: sqlite3.Row) -> WorkerTaskRecord:
             "held": bool(row["held"]),
             "owner_started": bool(row["owner_started"]),
             "screen": bool(row["screen"]),
+            "persistent": bool(row["persistent"]),
         }
     )

@@ -13,6 +13,14 @@ def pcm_buffer(frames: int = 16) -> object:
     return buffer
 
 
+def test_the_error_arguments_are_registered_as_out_parameters():
+    engine = avfaudio.AVAudioEngine.startAndReturnError_.__metadata__()
+    assert engine["arguments"][2]["type"].startswith(b"o")
+    for name in ("AVAudioIONode", "AVAudioInputNode"):
+        node = avfaudio._NAMESPACE[name].setVoiceProcessingEnabled_error_.__metadata__()
+        assert node["arguments"][3]["type"].startswith(b"o")
+
+
 def test_channel_is_a_float32_view_of_the_frame_length():
     values = avfaudio.channel(pcm_buffer(16))
     assert values.shape == (16,)

@@ -78,6 +78,15 @@ class WorkerPool:
     a later round with its first query. With `messages`, the messages a known, live task
     receives from the owner or System 1 are logged in arrival order: his typed words, and
     System 1's messages, answers and relaunch notes.
+
+    A record with `persistent` is a companion: each round ends `waiting`, its session stays
+    open, and it lives until `cancel` ends it, `persistent_idle_s` passes without a message, or
+    the full shutdown. `companions` lists the living companions oldest first. `adopt` brings a
+    stored companion into this run, gives it a core and warms its session. An end stores the
+    record `done` with `finished_ts` and publishes one quiet event; the event carries the status
+    change with speech, detail, sources and places empty, and the stored record keeps its
+    result. `close(end=False)` keeps the companions for a reload, and `close(end=True)` ends
+    them.
     """
 
     def __init__(
@@ -101,6 +110,7 @@ class WorkerPool:
         on_stop: Callable[[str], Any] | None = None,
         on_relaunch: Callable[[str], Any] | None = None,
     ):
+        self._config = config
         self._cores = cores
         self._worker = worker
         self._escalations = escalations
@@ -122,6 +132,7 @@ class WorkerPool:
         self._records: dict[str, WorkerTaskRecord] = {}
         self._ledger: dict[str, WorkerTaskRecord] = {}
         self._active: dict[str, asyncio.Task] = {}
+        self._warming: set[asyncio.Task] = set()
         self._inbox: dict[str, list[str]] = {}
         self._restored: set[str] = set()
         self._relaunching: set[str] = set()
@@ -143,8 +154,11 @@ class WorkerPool:
 
         A task submitted while usage is spent yields a failed record with the error
         `usage paused`. A worker role at its daily cap yields a failed record with the error
-        `daily worker budget reached`.
+        `daily worker budget reached`. A companion whose start names `opus` runs on
+        `persistent_model`.
         """
+        if request.persistent and request.model == "opus":
+            request = request.model_copy(update={"model": self._config.persistent_model})
         record = WorkerTaskRecord(
             **request.model_dump(exclude={"session_id"}),
             session_id=request.session_id or str(uuid.uuid4()),
@@ -188,6 +202,17 @@ class WorkerPool:
     def all(self) -> list[WorkerTaskRecord]:
         """Returns the latest record of every task accepted this run, oldest first."""
         return list(self._ledger.values())
+
+    def companions(self) -> list[WorkerTaskRecord]:
+        """Returns the living persistent tasks of this run, oldest first.
+
+        A living task is queued, running or waiting.
+        """
+        return [
+            record
+            for record in self._ledger.values()
+            if record.persistent and record.status in ("queued", "running", "waiting")
+        ]
 
     async def message(
         self, task_id: str, text: str, sender: TaskMessageSender | None = None
@@ -234,7 +259,7 @@ class WorkerPool:
     async def steer(self, task_id: str, text: str, owner: str) -> str:
         """Sends the owner's own words to the task and returns the line the caller reads.
 
-        For a known task, publishes `WorkerNotice(kind="owner_message")`. A running or
+        For a known task, publishes `WorkerNotice(kind="owner_message")`. A running, waiting or
         finished task's running or next round becomes the owner's round. When the task has an open
         question, the words answer it; at every other time they go through `message`, headed
         so the worker reads them as `owner`'s. With `messages`, the owner's words to a live task
@@ -254,7 +279,7 @@ class WorkerPool:
                 text=f"{owner} wrote to {core}: {text}",
             )
         )
-        if record.status in ("running", "done"):
+        if record.status in ("running", "waiting", "done"):
             self._owner_rounds.add(task_id)
         if self._messages is not None and record.status not in ("cancelled", "failed"):
             await self._messages.append(task_id, self._clock(), "owner", text)
@@ -284,8 +309,8 @@ class WorkerPool:
             end: Whether the task's session end runs `on_end`.
 
         Returns:
-            Whether the task was queued or running, a held result was dropped, or a finished
-            task's open session closed.
+            Whether the task was queued or running, a held result was dropped, a waiting
+            companion ended, or a finished task's open session closed.
         """
         self._inbox.pop(task_id, None)
         self._relaunch_asks.pop(task_id, None)
@@ -298,10 +323,15 @@ class WorkerPool:
             await asyncio.wait([active])
             record = self._ledger.get(task_id)
             await self._worker.close(task_id)
+            if record is not None and record.persistent:
+                await self._worker.drop(task_id)
             if record is not None and record.status in ACTIVE:
                 await self._change(record, status="cancelled", finished_ts=time.time())
             if end:
                 await self._end(task_id)
+            return True
+        if record is not None and record.status == "waiting":
+            await self._retire(task_id)
             return True
         if record is not None and record.status in ACTIVE:
             await self._worker.close(task_id)
@@ -368,6 +398,21 @@ class WorkerPool:
         if record is not None:
             return record
         return await self._tasks.get(task_id)
+
+    async def adopt(self, task_id: str):
+        """Brings a stored companion into this run and warms its session.
+
+        Reads the task's stored record, gives it a core and keeps it in the ledger through a
+        quiet change; `warm` opens its session in the background.
+        """
+        record = await self._tasks.get(task_id)
+        if record is None:
+            return
+        core = self._cores.assign(task_id)
+        record = await self._change(record, quiet=True, core=core)
+        task = asyncio.create_task(self._worker.warm(record))
+        self._warming.add(task)
+        task.add_done_callback(self._warming.discard)
 
     async def relaunch(
         self,
@@ -448,14 +493,49 @@ class WorkerPool:
         )
 
     async def run_idle_close(self):
-        """Closes the idle worker sessions on a fixed tick, forever."""
+        """Closes the idle worker sessions on a fixed tick, forever.
+
+        A waiting companion whose session closes retires; every other closed session runs
+        `on_end`. A waiting companion whose session never opened retires once
+        `persistent_idle_s` passes from the end of its last round.
+        """
         while True:
             await self._sleep(IDLE_TICK_S)
+            companions = {
+                record.task_id for record in self.companions() if record.status == "waiting"
+            }
             closed = await self._worker.close_idle(
-                self._clock(), self._held_on_ask(), self._showing()
+                self._clock(), self._held_on_ask(), self._showing(), companions
             )
             for task_id in closed:
-                await self._end(task_id)
+                if task_id in companions:
+                    await self._retire(task_id)
+                else:
+                    await self._end(task_id)
+            limit = self._config.persistent_idle_s
+            if isinstance(limit, float):
+                now = self._clock()
+                for task_id in companions.difference(closed):
+                    record = self._ledger[task_id]
+                    session = self._worker.session(task_id)
+                    if session is not None and session.opened:
+                        continue
+                    if now - (record.finished_ts or record.created_ts) > limit:
+                        await self._retire(task_id)
+
+    async def _retire(self, task_id: str):
+        """Ends a companion: closes its session, drops its handover and stores it done."""
+        record = self._ledger.get(task_id)
+        if record is None:
+            record = await self._tasks.get(task_id)
+            if record is None:
+                return
+        await self._worker.close(task_id)
+        await self._worker.drop(task_id)
+        await self._change(record, quiet=True, status="done", finished_ts=time.time())
+        self._stop(task_id)
+        await self._end(task_id)
+        logger.info("Task {} ended", task_id)
 
     async def _end(self, task_id: str):
         """Runs `on_end` for the task when it is set."""
@@ -541,11 +621,19 @@ class WorkerPool:
         )
         return result
 
-    async def close(self):
-        """Cancels every queued and running task and closes every open session."""
+    async def close(self, *, end: bool = True):
+        """Cancels every queued and running task and closes every open session.
+
+        With `end`, every waiting companion retires; `close(end=False)` keeps them in the store
+        for a reload.
+        """
         for record in list(self._ledger.values()):
             if record.status in ACTIVE:
                 await self.cancel(record.task_id, end=False)
+        if end:
+            for record in self.companions():
+                if record.status == "waiting":
+                    await self._retire(record.task_id)
         for task_id in list(self._ledger):
             await self._worker.close(task_id)
 
@@ -587,7 +675,8 @@ class WorkerPool:
                     await self._change(record, status="running")
                 else:
                     owner = task_id in self._owner_rounds
-                    update = {"status": "done", "finished_ts": time.time()}
+                    status = "waiting" if record.persistent else "done"
+                    update = {"status": status, "finished_ts": time.time()}
                     if owner:
                         update["held"] = True
                     await self._change(record, by_owner=owner, **update)
@@ -625,7 +714,11 @@ class WorkerPool:
                 self._owner_rounds.discard(task_id)
                 record = self._ledger.get(task_id)
                 inbox = self._inbox.get(task_id)
-                if record is not None and record.status in ("done", "running") and inbox:
+                if (
+                    record is not None
+                    and record.status in ("done", "waiting", "running")
+                    and inbox
+                ):
                     text = inbox.pop(0)
                     if owner:
                         self._owner_rounds.add(task_id)
@@ -668,15 +761,25 @@ class WorkerPool:
         }
 
     async def _change(
-        self, record: WorkerTaskRecord, by_owner: bool = False, **update
+        self,
+        record: WorkerTaskRecord,
+        by_owner: bool = False,
+        quiet: bool = False,
+        **update,
     ) -> WorkerTaskRecord:
         """Stores `record` with `update`, keeps it in the ledger and publishes its `WorkerEvent`.
 
-        A `done` record of an `on_ask` task is stored held. `by_owner` marks the event of an
-        owner round's end.
+        A `done` or `waiting` record of an `on_ask` task is stored held. `by_owner` marks the
+        event of an owner round's end. A quiet change publishes an event carrying the status
+        change alone, with speech, detail, sources, places, evidence and its note empty; the
+        stored record keeps its fields.
         """
         record = record.model_copy(update=update)
-        if record.status == "done" and record.deliver == "on_ask" and "held" not in update:
+        if (
+            record.status in ("done", "waiting")
+            and record.deliver == "on_ask"
+            and "held" not in update
+        ):
             record = record.model_copy(update={"held": True})
         await self._tasks.upsert(record)
         self._ledger[record.task_id] = record
@@ -696,9 +799,9 @@ class WorkerPool:
                 status=record.status,
                 effort=record.effort,
                 summary=f"{record.status}: {' '.join(record.question.split())}",
-                speech=record.speech,
-                detail=record.detail,
-                sources=record.sources,
+                speech=None if quiet else record.speech,
+                detail=None if quiet else record.detail,
+                sources=[] if quiet else record.sources,
                 priority=3 if record.status == "done" else 2,
                 cost_usd=record.cost_usd,
                 error=record.error,
@@ -707,10 +810,11 @@ class WorkerPool:
                 started_by=record.started_by,
                 round=record.round,
                 deliver=record.deliver,
-                evidence_note=record.evidence_note,
-                evidence_misses=record.evidence_misses,
-                places=record.places,
+                evidence_note=None if quiet else record.evidence_note,
+                evidence_misses=[] if quiet else record.evidence_misses,
+                places=[] if quiet else record.places,
                 by_owner=by_owner,
+                quiet=quiet,
             )
         )
         return record

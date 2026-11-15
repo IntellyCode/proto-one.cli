@@ -233,9 +233,8 @@ class MacTools:
         if record.status == "failed":
             return text(f"The mail read stopped before it started: {record.error}.")
         return text(
-            f"The mail is being read in the background ({record.task_id}); the result comes "
-            "back to you as a task result. The person heard your announcement, so add only "
-            "what is left of what they asked and finish."
+            f"Reading the mail ({record.task_id}); its result comes back to you. You already "
+            "said so; the reply ends here unless more was asked."
         )
 
     async def _reply_mail(self, args: dict[str, Any]) -> dict[str, Any]:
