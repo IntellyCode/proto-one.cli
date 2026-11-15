@@ -100,6 +100,16 @@ class ApprovalGate:
             for definition in tools
         ]
 
+    async def call_as(
+        self, task_id: str, core: str | None, work: Callable[[], Awaitable[Any]]
+    ) -> Any:
+        """Returns the result of `work`, run as a call of `task_id`."""
+        token = CURRENT.set((task_id, core))
+        try:
+            return await work()
+        finally:
+            CURRENT.reset(token)
+
     def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
         """Stages `run` with its `readback` for the task of the running tool call."""
         try:

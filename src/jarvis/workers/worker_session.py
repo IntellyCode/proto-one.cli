@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from loguru import logger
@@ -30,12 +30,13 @@ class WorkerSession:
     to disk. `run(prompt, inbox)` sends a new round and returns the round's
     final text, its final result and every result it produced; a second call while a round
     runs raises `RuntimeError`. The round keeps `inbox`, and `flush()` sends each message
-    waiting in it as its own query while the round is live; a message that arrives outside a
-    round waits in the inbox and the next round sends it. The reader counts each `PromptEcho`
-    the CLI streams as one query taken up, so a query the CLI folds into the running turn ends
-    the round at that turn's one result, and a query it runs as its own turn ends the round at
-    that turn's result. Each query taken up, each text block, each tool call as its step line
-    and each tool result in its compact form (`ResultLine`) goes to `on_stream` with its kind,
+    waiting in it as its own query while the round is live, through `view` when it is set; a
+    message that arrives outside a round waits in the inbox and the next round sends it. The
+    reader counts each `PromptEcho` the CLI streams as one query taken up, so a query the CLI
+    folds into the running turn ends the round at that turn's one result, and a query it runs as
+    its own turn ends the round at that turn's result. Each query taken up, each text block,
+    each tool call as its step line and each tool result in its compact form (`ResultLine`)
+    goes to `on_stream` with its kind,
     and every message stamps `last_activity`. The owner may replace `on_stream`; the reader
     calls the current one. `interrupt()` cuts the round in flight, and `cut`
     reports it after `run` returns. `close()` disconnects and leaves the session on disk. `busy`
@@ -72,6 +73,7 @@ class WorkerSession:
         self.last_activity = clock()
         self.opened = False
         self.started = False
+        self.view: Callable[[str], Awaitable[str | list[dict[str, Any]]]] | None = None
 
     @property
     def busy(self) -> bool:
@@ -127,8 +129,10 @@ class WorkerSession:
         self.opened = True
         self.started = True
 
-    async def run(self, prompt: str, inbox: list[str]) -> tuple[str, RunResult, list[RunResult]]:
-        """Sends `prompt` as a new round and keeps `inbox` as the round's inbox.
+    async def run(
+        self, prompt: str | list[dict[str, Any]], inbox: list[str]
+    ) -> tuple[str, RunResult, list[RunResult]]:
+        """Sends `prompt`, text or content blocks, as a new round and keeps `inbox` as its inbox.
 
         Returns the round's final text, its final result and every result the round produced.
         """
@@ -163,7 +167,8 @@ class WorkerSession:
         while self._live and self._inbox:
             text = self._inbox.pop(0)
             self._sent += 1
-            await self._session.send(f"[Lead] {text}")
+            prompt = f"[Lead] {text}"
+            await self._session.send(prompt if self.view is None else await self.view(prompt))
 
     async def interrupt(self) -> None:
         """Interrupts the round in flight and marks it cut."""

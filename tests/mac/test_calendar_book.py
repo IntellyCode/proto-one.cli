@@ -457,7 +457,7 @@ async def test_add_without_end_is_one_hour():
     home = FakeCalendar("Home")
     store = FakeStore(calendars=(home,), default=home)
     book, door = make_book(store)
-    record = await book.add("Dentist", "2026-11-15T09:00")
+    record = await book.add("Dentist", "2026-11-15T09:00", "Home")
     saved, span = store.saved[0]
     assert span == 0
     elapsed = saved.endDate().timeIntervalSince1970() - saved.startDate().timeIntervalSince1970()
@@ -475,6 +475,7 @@ async def test_add_sets_the_url_availability_alarm_and_repeat():
     record = await book.add(
         "Standup",
         "2026-11-16T09:00",
+        "Home",
         url="https://example.com/standup",
         availability="free",
         alarms_min=[10],
@@ -491,23 +492,17 @@ async def test_add_sets_the_url_availability_alarm_and_repeat():
     assert record.recurring is True
 
 
-async def test_add_with_an_account_goes_to_that_accounts_calendar():
-    work = FakeCalendar("IntellyCode", account="IntellyCode")
+async def test_an_add_to_an_unknown_account_names_every_calendar():
     home = FakeCalendar("Home")
-    store = FakeStore(calendars=(work, home), default=work)
-    book, _ = make_book(store)
-    record = await book.add("Coffee with Anna", "2026-11-20T15:00", account="iCloud")
-    assert record.calendar == "Home"
-
-
-async def test_an_account_add_finds_its_main_calendar():
-    family = FakeCalendar("Family events", account="iCloud")
-    personal = FakeCalendar("Personal", account="iCloud")
     work = FakeCalendar("Work", account="Work")
-    store = FakeStore(calendars=(family, personal, work), default=work)
+    store = FakeStore(calendars=(home, work), default=work)
     book, _ = make_book(store)
-    record = await book.add("Lunch", "2026-11-20T12:00", account="iCloud")
-    assert record.calendar == "Personal"
+    with pytest.raises(
+        ValueError,
+        match=r"No calendar is Home in Gmail; the calendars are Home \(iCloud\), Work \(Work\).",
+    ):
+        await book.add("Lunch", "2026-11-20T12:00", "Home", account="Gmail")
+    assert store.saved == []
 
 
 async def test_a_read_only_calendar_refuses_the_add():
@@ -518,7 +513,7 @@ async def test_a_read_only_calendar_refuses_the_add():
     with pytest.raises(
         ValueError, match="The calendar Work is read-only; the writable calendars are Home."
     ):
-        await book.add("Standup", "2026-11-16T09:00", calendar="Work")
+        await book.add("Standup", "2026-11-16T09:00", "Work")
 
 
 async def test_edit_changes_the_fields_named():
@@ -627,6 +622,7 @@ async def test_a_sound_alarm_carries_its_sound():
     await book.add(
         "Standup",
         "2026-11-16T09:00",
+        "Home",
         alarms_min=[10],
         alarm_kind="sound",
         alarm_sound="Glass",
@@ -643,6 +639,7 @@ async def test_a_mail_alarm_carries_the_address():
     await book.add(
         "Standup",
         "2026-11-16T09:00",
+        "Home",
         alarms_min=[10],
         alarm_kind="mail",
         alarm_email="denis@example.com",
@@ -668,4 +665,4 @@ async def test_a_failed_save_raises_the_stores_error():
     store.save_ok = False
     book, _ = make_book(store)
     with pytest.raises(RuntimeError, match="the calendar refused the write"):
-        await book.add("Dentist", "2026-11-15T09:00")
+        await book.add("Dentist", "2026-11-15T09:00", "Home")

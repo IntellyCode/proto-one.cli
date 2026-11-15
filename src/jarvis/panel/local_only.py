@@ -11,16 +11,25 @@ from WebKit import (
 from jarvis.panel.local_url import allowed
 
 LOG_CHARS = 200
-MEASURE = (
-    "(()=>{const i=document.images,b=document.body;"
-    "if(i.length===1&&b&&b.children.length===1)"
-    "return[i[0].naturalWidth/(window.devicePixelRatio||1),"
-    "i[0].naturalHeight/(window.devicePixelRatio||1)];"
-    "const e=document.documentElement,r=[...b.children].map(c=>c.getBoundingClientRect());"
-    "const w=e.scrollWidth>e.clientWidth?e.scrollWidth:Math.max(...r.map(c=>c.right));"
-    "const m=parseFloat(getComputedStyle(b).marginBottom)||0;"
-    "return[Math.ceil(w+window.scrollX),"
-    "Math.ceil(Math.max(...r.map(c=>c.bottom))+m+window.scrollY)]})()"
+MIN_ZOOM = 0.5
+SCALE = (
+    "(()=>{const e=document.documentElement,b=document.body;"
+    "if(e.tagName.toLowerCase()==='svg'){const v=e.viewBox&&e.viewBox.baseVal;"
+    "const r=v&&v.width?v.width/v.height:(e.width.baseVal.value/e.height.baseVal.value)||0;"
+    "if(!(v&&v.width)&&r)e.setAttribute('viewBox',"
+    "'0 0 '+e.width.baseVal.value+' '+e.height.baseVal.value);"
+    "e.setAttribute('width','100%');e.setAttribute('height','100%');return r}"
+    "if(!b)return 0;"
+    "const one=b.children.length===1?b.children[0]:null;"
+    "if(one&&(one.tagName==='IMG'||one.tagName.toLowerCase()==='svg')){"
+    "e.style.height=b.style.height='100%';b.style.margin='0';"
+    "one.style.cssText+=';display:block;width:100%;height:100%;object-fit:contain';"
+    "if(one.tagName==='IMG')return one.naturalWidth/one.naturalHeight;"
+    "const v=one.viewBox&&one.viewBox.baseVal;return v&&v.width?v.width/v.height:0}"
+    "e.style.zoom=1;const w=Math.max(e.scrollWidth,1),h=Math.max(e.scrollHeight,1);"
+    "const fit=()=>{const z=Math.min(innerWidth/w,innerHeight/h);"
+    f"e.style.zoom=z<{MIN_ZOOM}?Math.min(innerWidth/w,1):z}};"
+    "fit();addEventListener('resize',fit);return 0})()"
 )
 
 
@@ -29,9 +38,10 @@ class LocalOnly(NSObject):
 
     It loads URLs inside `root`; a navigation outside `root` is cancelled and logged, cut at
     `LOG_CHARS` characters. The decision handler is a block that takes one `NSInteger`, and
-    `window.open` returns an object. The first finished navigation of a guard measures its page
-    with `MEASURE` and hands the two numbers to `on_size`; a later navigation keeps the size the
-    panel holds.
+    `window.open` returns an object. Every finished navigation runs `SCALE`: a lone picture or SVG
+    fills the window at its own aspect ratio, and a page zooms to fit the window as it resizes,
+    fitting its width and scrolling once the fit would shrink it below `MIN_ZOOM`. The first
+    finished navigation of a guard hands a picture's aspect ratio to `on_size`.
     """
 
     @objc.typedSelector(b"v@:@@@?<v@?q>")
@@ -62,20 +72,13 @@ class LocalOnly(NSObject):
 
     @objc.typedSelector(b"v@:@@")
     def webView_didFinishNavigation_(self, web, navigation):
-        """Measures the loaded page once and hands its size to `on_size`."""
+        """Scales the loaded page to its window and hands a picture's ratio to `on_size` once."""
         on_size = getattr(self, "on_size", None)
-        if on_size is None:
-            return
         self.on_size = None
 
-        def measured(result, error):
-            if error is not None or result is None:
-                return
-            try:
-                width, height = (float(value) for value in result)
-            except (TypeError, ValueError):
-                return
-            if width > 0 and height > 0:
-                on_size(width, height)
+        def scaled(result, error):
+            if on_size is not None and error is None and isinstance(result, (int, float)):
+                if result > 0:
+                    on_size(float(result))
 
-        web.evaluateJavaScript_completionHandler_(MEASURE, measured)
+        web.evaluateJavaScript_completionHandler_(SCALE, scaled)

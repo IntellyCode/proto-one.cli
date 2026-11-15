@@ -532,6 +532,28 @@ async def test_a_screen_task_carries_the_screen_tools(
     assert "look_at_screen" in opened["mcp_tools"]
 
 
+async def test_a_screen_task_round_carries_the_owners_screen(
+    config: JarvisConfig, context, tmp_path, policy, bus
+):
+    view = [{"type": "text", "text": "The screen."}, {"type": "image", "source": {}}]
+
+    async def screen_view(task_id: str, core: str | None) -> list[dict]:
+        return view
+
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", answer_reply())
+    worker = TaskWorker(
+        gateway, context, config.workers, tmp_path, policy, bus=bus, screen_view=screen_view
+    )
+    record = running().model_copy(
+        update={"owner_started": True, "screen": True, "core": "Core 1"}
+    )
+    await worker.run(record)
+    prompt = gateway.sessions[0].prompts[0]
+    assert prompt[1:] == view
+    assert prompt[0]["type"] == "text"
+
+
 async def test_a_screen_flag_without_the_owner_carries_no_tools(
     config: JarvisConfig, context, tmp_path, policy, bus
 ):

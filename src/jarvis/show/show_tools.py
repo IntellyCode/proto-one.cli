@@ -37,8 +37,8 @@ SHOW_SCHEMA = {
         },
         "content": {
             "type": "string",
-            "description": "The SVG, the whole self-contained HTML page, or the ASCII STL you "
-            "wrote.",
+            "description": "The SVG, the whole self-contained HTML page laid out at 100% of "
+            "the window's width and height, or the ASCII STL you wrote.",
         },
         "path": {
             "type": "string",
@@ -53,7 +53,8 @@ SHOW_DESCRIPTION = (
     "his screen while his keyboard stays with his work. Give `content` with `kind` for "
     "something you write, or `path` for a file you can read. Pages run offline, and the "
     "panel blocks every network load, so pages are self-contained: scripts, styles and data "
-    "go inline, so plotting code goes inline in the page, or the plot goes in as SVG. Each "
+    "go inline, so plotting code goes inline in the page, or the plot goes in as SVG. A page "
+    "fills 100% of the window's width and height, and the panel scales it with the window. Each "
     "call replaces what the panel holds and brings it front."
 )
 CLOSE_DESCRIPTION = (

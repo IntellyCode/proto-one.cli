@@ -74,8 +74,8 @@ def tools_for(
     total: int = 50_000_000,
 ) -> list:
     config = ShowConfig(
-        width=760,
-        height=560,
+        aspect="16:9",
+        area=0.2,
         start_s=15.0,
         ack_s=5.0,
         max_bytes=20_000_000,

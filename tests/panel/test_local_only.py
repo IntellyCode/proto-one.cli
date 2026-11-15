@@ -62,38 +62,36 @@ def test_a_blocked_navigation_logs_its_url(capsys):
     assert "file:x/a" in capsys.readouterr().err
 
 
-def measuring_web(answer: object, error: object = None) -> SimpleNamespace:
-    """Returns a stand-in web view that answers the `MEASURE` script with `answer`."""
-    return SimpleNamespace(
-        evaluateJavaScript_completionHandler_=lambda script, handler: handler(answer, error)
-    )
+class ScalingWeb:
+    """A stand-in web view that counts the `SCALE` scripts and answers each with `answer`."""
+
+    def __init__(self, answer: object):
+        self.answer = answer
+        self.scripts = 0
+
+    def evaluateJavaScript_completionHandler_(self, script, handler):  # noqa: N802
+        """Counts the script and answers it."""
+        self.scripts += 1
+        handler(self.answer, None)
 
 
 def test_the_navigation_delegate_carries_a_void_signature():
     assert getattr(LocalOnly, FINISHED).__metadata__()["full_signature"] == b"v@:@@"
 
 
-def test_a_finished_navigation_hands_the_page_size_to_on_size():
-    sizes = []
+def test_every_navigation_scales_and_the_first_hands_a_picture_ratio_once():
+    ratios = []
     delegate = guard()
-    delegate.on_size = lambda width, height: sizes.append((width, height))
-    getattr(delegate, FINISHED)(measuring_web([900, 1200]), None)
-    assert sizes == [(900, 1200)]
-
-
-def test_a_failed_measurement_hands_nothing():
-    sizes = []
-    delegate = guard()
-    delegate.on_size = lambda width, height: sizes.append((width, height))
-    getattr(delegate, FINISHED)(measuring_web(None, object()), None)
-    assert sizes == []
-
-
-def test_two_finished_navigations_measure_once():
-    sizes = []
-    delegate = guard()
-    delegate.on_size = lambda width, height: sizes.append((width, height))
-    web = measuring_web([900, 1200])
+    delegate.on_size = ratios.append
+    web = ScalingWeb(1.5)
     getattr(delegate, FINISHED)(web, None)
     getattr(delegate, FINISHED)(web, None)
-    assert sizes == [(900, 1200)]
+    assert (web.scripts, ratios) == (2, [1.5])
+
+
+def test_a_page_without_a_ratio_hands_nothing():
+    ratios = []
+    delegate = guard()
+    delegate.on_size = ratios.append
+    getattr(delegate, FINISHED)(ScalingWeb(0), None)
+    assert ratios == []

@@ -92,7 +92,9 @@ class TaskWorker:
     request. A task the owner started inside a conversation, `owner_started` on its record with a
     conversation id, also carries the Mac tools `mac_tools` returns for the task and, with
     `chrome`, the Claude in Chrome tools, Chrome opening on the first browser call. A task with
-    `screen` on its record also carries the screen tools `screen_tools` returns for the task. A
+    `screen` on its record also carries the screen tools `screen_tools` returns for the task, and
+    each round's query carries the owner's screen as the content blocks `screen_view` returns for
+    the task. A
     task the owner started also carries, with `show_tools`, the panel and artifact tools, whose
     file reads follow the session's read rules.
     `workspace` returns a replacement working folder for a task, which becomes its `cwd` and its
@@ -129,6 +131,7 @@ class TaskWorker:
         chrome: Callable[[], Awaitable[bool]] | None = None,
         mac_tools: Callable[[str, str | None], list[SdkMcpTool[Any]]] = lambda task_id, core: [],
         screen_tools: Callable[[str, str | None], list[SdkMcpTool[Any]]] = lambda task_id, core: [],
+        screen_view: Callable[[str, str | None], Awaitable[list[dict[str, Any]]]] | None = None,
         show_tools: Callable[[str, str, ReadCheck], list[SdkMcpTool[Any]]] | None = None,
         summarise: Callable[[str | None, list[str], str], Awaitable[str]] | None = None,
     ):
@@ -146,6 +149,7 @@ class TaskWorker:
         self._chrome = chrome
         self._mac_tools = mac_tools
         self._screen_tools = screen_tools
+        self._screen_view = screen_view
         self._show_tools = show_tools
         self._summarise = summarise
         self._builtin_tools = READ_TOOLS + WEB_TOOLS if config.allow_web else READ_TOOLS
@@ -281,9 +285,11 @@ class TaskWorker:
         session lacks.
         """
         if handover is None:
-            return session, *await session.run(query, inbox)
+            session.view = self._view_for(record)
+            return session, *await session.run(await self._viewed(record, query), inbox)
         async with self._locks[record.task_id]:
             session = self._sessions[record.task_id]
+            session.view = self._view_for(record)
             if handover.session is not session:
                 handover.attach(session, session.session_id)
             caught_up = self._caught_up.pop(record.task_id, [])
@@ -294,7 +300,24 @@ class TaskWorker:
                     + "\n\n"
                     + query
                 )
-            return session, *await session.run(query, inbox)
+            return session, *await session.run(await self._viewed(record, query), inbox)
+
+    def _view_for(
+        self, record: WorkerTaskRecord
+    ) -> Callable[[str], Awaitable[str | list[dict[str, Any]]]] | None:
+        """Returns the step that attaches the owner's screen to a screen task's messages."""
+        if not record.screen or self._screen_view is None:
+            return None
+        return lambda text: self._viewed(record, text)
+
+    async def _viewed(
+        self, record: WorkerTaskRecord, query: str
+    ) -> str | list[dict[str, Any]]:
+        """Returns a screen task's query with the owner's screen attached, else the query."""
+        if not record.screen or self._screen_view is None:
+            return query
+        view = await self._screen_view(record.task_id, record.core)
+        return [{"type": "text", "text": query}, *view] if view else query
 
     async def flush(self, task_id: str):
         """Sends the task's waiting messages into its live round."""

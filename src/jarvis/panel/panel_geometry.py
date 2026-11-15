@@ -8,26 +8,45 @@ MIN_WIDTH = 200.0
 MIN_HEIGHT = 120.0
 
 
+def shaped(
+    area: float, ratio: float, visible: tuple[float, float, float, float]
+) -> tuple[float, float]:
+    """Returns the width and height of `area` square points at `ratio`, within a visible frame.
+
+    Args:
+        area: The rectangle's area in square points.
+        ratio: The rectangle's width over its height.
+        visible: The visible frame as `(x, y, width, height)`.
+
+    Returns:
+        The width and height, scaled down together to fit 0.8 of the frame's width and height.
+    """
+    _, _, vw, vh = visible
+    w = math.sqrt(area * ratio)
+    h = w / ratio
+    scale = min(1.0, 0.8 * vw / w, 0.8 * vh / h)
+    return (w * scale, h * scale)
+
+
 def panel_frame(
     visible: tuple[float, float, float, float],
-    width: float,
-    height: float,
+    ratio: float,
+    area: float,
     index: int,
 ) -> tuple[float, float, float, float]:
     """Returns the frame a new panel takes inside a screen's visible frame.
 
     Args:
         visible: The visible frame as `(x, y, width, height)`, with AppKit's bottom-left origin.
-        width: The preferred panel width.
-        height: The preferred panel height.
+        ratio: The panel's width over its height.
+        area: The share of the visible frame's area the panel covers.
         index: The panel's cascade slot, counted from the frame's top right.
 
     Returns:
         The frame `(x, y, width, height)` the panel takes.
     """
     vx, vy, vw, vh = visible
-    w = min(width, 0.8 * vw)
-    h = min(height, 0.8 * vh)
+    w, h = shaped(area * vw * vh, ratio, visible)
     offset = 28 * (index % 8)
     x = max(vx, vx + vw - w - 24 - offset)
     y = max(vy, vy + vh - h - 24 - offset)
@@ -84,26 +103,23 @@ def clamp_frame(
 
 def fit_frame(
     content: tuple[float, float, float, float],
-    size: tuple[float, float],
+    ratio: float,
     visibles: list[tuple[float, float, float, float]],
 ) -> tuple[float, float, float, float]:
-    """Returns a content rectangle resized to a page's own size.
+    """Returns a content rectangle reshaped to a picture's aspect ratio at the same area.
 
     Args:
         content: The panel's content rectangle `(x, y, width, height)`.
-        size: The content's width and height.
+        ratio: The picture's width over its height.
         visibles: The visible frame of every screen, each as `(x, y, width, height)`.
 
     Returns:
-        The content rectangle at `size`, capped at 0.8 of the width and height of the visible
-        frame nearest its center, with a width and height of at least `MIN_WIDTH` and
-        `MIN_HEIGHT`, its top-right corner kept, and fitted onto the visible frames with
-        `clamp_frame`.
+        The content rectangle at `ratio` with the area it had, within 0.8 of the width and height
+        of the visible frame nearest its center, its top-right corner kept, and fitted onto the
+        visible frames with `clamp_frame`.
     """
     x, y, w, h = content
-    _, _, vw, vh = nearest_visible(x + w / 2, y + h / 2, visibles)
-    width = max(min(size[0], 0.8 * vw), MIN_WIDTH)
-    height = max(min(size[1], 0.8 * vh), MIN_HEIGHT)
+    width, height = shaped(w * h, ratio, nearest_visible(x + w / 2, y + h / 2, visibles))
     return clamp_frame((x + w - width, y + h - height, width, height), visibles)
 
 

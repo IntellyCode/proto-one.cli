@@ -145,6 +145,8 @@ class FakeSdkSession:
                 prompt, script = self._scripts.get_nowait()
             except asyncio.QueueEmpty:
                 return
+            if isinstance(prompt, list):
+                prompt = next(block["text"] for block in prompt if block["type"] == "text")
             if not any(
                 isinstance(message, PromptEcho) and message.text == prompt for message in script
             ):

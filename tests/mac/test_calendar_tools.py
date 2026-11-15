@@ -80,9 +80,9 @@ class FakeBook:
         self,
         title: str,
         start: str,
+        calendar: str,
         end: str | None = None,
         all_day: bool = False,
-        calendar: str | None = None,
         account: str | None = None,
         location: str = "",
         notes: str = "",
@@ -325,6 +325,7 @@ async def test_a_mail_alert_to_the_owners_address_reaches_the_book():
         {
             "title": "Dentist",
             "start": "2026-11-15T09:00",
+            "calendar": "Home",
             "alarms_min": [10],
             "alarm_kind": "mail",
             "alarm_email": "Denis@Example.com",

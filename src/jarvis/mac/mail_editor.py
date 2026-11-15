@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mail_app import BUNDLE, LOCATE, OUTGOING, MailApp
@@ -43,7 +44,15 @@ const m=message(box(mail,a[0],a[1]),a[2]);
 mail.duplicate(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
 
 COMPOSE = OUTGOING + """function run(a){const mail=Application("com.apple.mail");
-outgoing(mail,a,true);mail.activate();return "ok"}"""
+const msg=outgoing(mail,a,true);mail.activate();return String(msg.id())}"""
+
+DRAFTS = """function run(a){const mail=Application("com.apple.mail");
+return JSON.stringify(mail.outgoingMessages().map(function(m){return {id:m.id(),
+subject:m.subject(),to:m.toRecipients().map(function(r){return r.address()})}}))}"""
+
+DISCARD = """function run(a){const mail=Application("com.apple.mail");
+const m=mail.outgoingMessages.byId(parseInt(a[0]));if(!m.exists())throw new Error("NO_DRAFT");
+m.close({saving:"no"});return "ok"}"""
 
 CHECK = 'function run(a){Application("com.apple.mail").checkForNewMail();return "ok"}'
 
@@ -73,7 +82,8 @@ class MailEditor:
     tells whether a destination is a trash mailbox. `check()` asks Mail for new mail.
     `add_mailbox(account, name)` creates a mailbox in an account. `compose(to, cc, bcc, subject,
     body, sender, attachments, signature)` opens a new message in a Mail window, filled in, for
-    the owner to send himself; Mail comes to the front.
+    the owner to send himself, and names its draft id; Mail comes to the front. `drafts()` lists
+    the open drafts and `discard(draft_id)` closes one without saving it.
     """
 
     def __init__(self, app: MailApp, keeper: FocusKeeper):
@@ -176,9 +186,9 @@ class MailEditor:
         attachments: list[str] | None = None,
         signature: str = "",
     ) -> str:
-        """Opens a filled-in draft in a Mail window and returns a line naming it."""
+        """Opens a filled-in draft in a Mail window and returns a line naming it and its id."""
         await self._app.start()
-        await self._app.ask(
+        draft_id = await self._app.ask(
             COMPOSE,
             json.dumps(to),
             json.dumps(cc),
@@ -190,9 +200,20 @@ class MailEditor:
             signature,
         )
         return (
-            f"The draft «{subject}» to {', '.join(to)} is open in Mail "
+            f"The draft draft:{draft_id} «{subject}» to {', '.join(to)} is open in Mail "
             "for the owner to read and send."
         )
+
+    async def drafts(self) -> list[dict[str, Any]]:
+        """Returns the open drafts, each with its `id`, `subject` and `to` addresses."""
+        await self._app.start()
+        return json.loads(await self._app.ask(DRAFTS))
+
+    async def discard(self, draft_id: int) -> str:
+        """Closes the open draft without saving it and returns a line naming it."""
+        await self._app.start()
+        await self._app.ask(DISCARD, str(draft_id))
+        return f"Discarded the draft draft:{draft_id}."
 
     async def _ask(self, script: str, *args: str) -> str:
         before = await self._keeper.front()

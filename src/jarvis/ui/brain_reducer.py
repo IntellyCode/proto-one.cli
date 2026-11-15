@@ -94,7 +94,10 @@ class BrainReducer:
             case TurnRecorded(record=record):
                 _turn(state, record, now)
             case WorkerEvent():
-                state.workers[event.task_id] = event
+                if event.status == "cancelled" or (event.quiet and event.status == "done"):
+                    state.workers.pop(event.task_id, None)
+                else:
+                    state.workers[event.task_id] = event
                 state.pulses["hands"] = now
             case HeartbeatTicked(record=record):
                 state.beats.append(record)

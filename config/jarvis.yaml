@@ -269,9 +269,11 @@ automation:
   approval_s: 600.0
 
 show:
-  # A new floating panel's size in points; the owner resizes it and a reopened panel keeps it.
-  width: 760
-  height: 560
+  # A new floating panel covers this share of the screen's visible area; a picture keeps its own
+  # aspect ratio and a page takes this one. The content scales with the window as the owner
+  # resizes it, and a reopened panel keeps its frame.
+  aspect: "16:9"
+  area: 0.2
   # Seconds the panel helper has to start and report ready, and one command has for its answer.
   start_s: 15.0
   ack_s: 5.0

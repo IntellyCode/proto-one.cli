@@ -18,6 +18,8 @@ from jarvis.panel.panel_geometry import MIN_HEIGHT, MIN_WIDTH, fit_frame, panel_
 from jarvis.panel.panel_host import BLOCK_RULES, PanelHost
 
 WEBKIT_UNSUPPORTED = re.compile(r"[|{}]|\\[dDwWsSbB]|\(\?")
+WIDE = 16 / 9
+AREA = 0.2
 
 
 def test_each_rule_blocks_one_network_scheme_in_webkits_grammar():
@@ -50,7 +52,7 @@ def test_the_rule_list_compiles_in_webkit(tmp_path):
 
 def test_a_failed_rule_compile_refuses_every_web_show():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host._compiled(None, "boom")
     command = PanelCommand(
         op="show", seq=1, panel="K-1", title="t", kind="web", file="/x/page.html", root="/x"
@@ -64,7 +66,7 @@ def test_a_failed_rule_compile_refuses_every_web_show():
 
 
 def test_the_end_of_the_input_stream_leaves():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     left = threading.Event()
     host.leave = left.set
     host.read(io.StringIO(""))
@@ -72,7 +74,7 @@ def test_the_end_of_the_input_stream_leaves():
 
 
 def test_the_end_of_the_parent_leaves():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     left = threading.Event()
     host.leave = left.set
     child = subprocess.Popen(
@@ -85,7 +87,7 @@ def test_the_end_of_the_parent_leaves():
 
 
 def test_a_parent_already_gone_leaves_at_once():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     left = threading.Event()
     host.leave = left.set
     child = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -117,7 +119,7 @@ def failing_host(monkeypatch: pytest.MonkeyPatch) -> tuple[PanelHost, io.StringI
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
     )
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host._content = FailingContent()
 
     def new_panel(task: str, frame: list[float]) -> SimpleNamespace:
@@ -164,7 +166,7 @@ def screen_host(monkeypatch: pytest.MonkeyPatch, panel: SimpleNamespace) -> Pane
     monkeypatch.setattr(
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
     )
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     host._content = WorkingContent()
     host._new_panel = lambda task, frame: host._panels.setdefault(task, panel)
     return host
@@ -181,7 +183,7 @@ def display_less_host(monkeypatch: pytest.MonkeyPatch) -> tuple[PanelHost, io.St
     """Returns a host with no screen and content that builds."""
     monkeypatch.setattr("jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: []))
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host._content = WorkingContent()
     return host, out
 
@@ -225,7 +227,7 @@ def test_a_show_whose_panel_stays_hidden_answers_no_display(
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
     )
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host._content = WorkingContent()
     panel = visible_panel(False)
     panel.orderOut_ = lambda sender: None
@@ -251,7 +253,7 @@ def test_a_show_whose_panel_is_visible_answers_shown(
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [object()])
     )
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host._content = WorkingContent()
     panel = visible_panel(True)
     panel.orderOut_ = lambda sender: None
@@ -270,7 +272,7 @@ def test_a_show_whose_panel_is_visible_answers_shown(
     assert host._panels == {"K-1": panel}
 
 
-def test_a_web_show_fits_the_panel_to_its_page(
+def test_a_picture_show_takes_the_picture_ratio(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ):
     screen = SimpleNamespace(visibleFrame=lambda: rectangle(0.0, 0.0, 1440.0, 900.0))
@@ -278,7 +280,7 @@ def test_a_web_show_fits_the_panel_to_its_page(
         "jarvis.panel.panel_host.NSScreen", SimpleNamespace(screens=lambda: [screen])
     )
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host._content = WorkingContent()
     applied: list[tuple[float, float, float, float]] = []
     panel = visible_panel(True)
@@ -295,12 +297,10 @@ def test_a_web_show_fits_the_panel_to_its_page(
         root=str(tmp_path),
     )
     host.handle(command.model_dump_json() + "\n")
-    panel.guard.on_size(900.0, 1200.0)
-    expected = fit_frame(
-        (100.0, 100.0, 400.0, 300.0), (900.0, 1200.0), [(0.0, 0.0, 1440.0, 900.0)]
-    )
+    panel.guard.on_size(2.0)
+    expected = fit_frame((100.0, 100.0, 400.0, 300.0), 2.0, [(0.0, 0.0, 1440.0, 900.0)])
     assert applied == [expected]
-    assert "Panel K-1 fitted to 900 x 720" in capsys.readouterr().err
+    assert f"Panel K-1 fitted to {expected[2]:.0f} x {expected[3]:.0f}" in capsys.readouterr().err
 
 
 def test_a_first_show_whose_view_fails_leaves_no_panel(monkeypatch: pytest.MonkeyPatch):
@@ -330,7 +330,7 @@ def test_a_redraw_whose_view_fails_keeps_the_panel(monkeypatch: pytest.MonkeyPat
 
 def test_a_release_closes_the_panel_and_drops_it():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     calls: list[str] = []
     panel = SimpleNamespace(
         orderOut_=lambda sender: calls.append("out"),
@@ -351,7 +351,7 @@ def test_a_release_closes_the_panel_and_drops_it():
 
 def test_the_owners_close_reports_and_releases_the_panel():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     calls: list[str] = []
     panel = SimpleNamespace(
         task="K-1", seq=7, slot=0, guard=object(),
@@ -371,7 +371,7 @@ def test_the_owners_close_reports_and_releases_the_panel():
 
 def test_a_close_of_a_replaced_panel_leaves_the_new_one():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     calls: list[str] = []
     old = SimpleNamespace(
         task="K-1", seq=7, slot=0, guard=object(),
@@ -393,7 +393,7 @@ def test_a_close_of_a_replaced_panel_leaves_the_new_one():
 
 def test_a_release_answers_with_the_panels_content_frame():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     panel = SimpleNamespace(
         orderOut_=lambda sender: None,
         close=lambda: None,
@@ -413,7 +413,7 @@ def test_a_release_answers_with_the_panels_content_frame():
 
 def test_a_release_of_an_unknown_panel_answers_with_an_empty_frame():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     host.handle(PanelCommand(op="release", seq=2, panel="K-9").model_dump_json() + "\n")
     event = PanelEvent.model_validate_json(out.getvalue().splitlines()[0])
     assert event.event == "hidden"
@@ -422,7 +422,7 @@ def test_a_release_of_an_unknown_panel_answers_with_an_empty_frame():
 
 def test_the_owners_close_reports_the_frame_in_the_closed_event():
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     panel = SimpleNamespace(
         task="K-1",
         seq=3,
@@ -445,7 +445,7 @@ def test_the_owners_close_reports_the_frame_in_the_closed_event():
 
 
 def test_a_new_panel_takes_the_frame_of_its_command():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     visible = (0.0, 0.0, 1000.0, 800.0)
     assert host._frame([1.0, 2.0, 400.0, 300.0], visible, 0, [visible]) == (
         1.0,
@@ -453,11 +453,11 @@ def test_a_new_panel_takes_the_frame_of_its_command():
         400.0,
         300.0,
     )
-    assert host._frame([], visible, 1, [visible]) == panel_frame(visible, 760, 560, 1)
+    assert host._frame([], visible, 1, [visible]) == panel_frame(visible, WIDE, AREA, 1)
 
 
 def test_a_stored_frame_off_every_screen_opens_on_the_nearest_screen():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     visible = (0.0, 0.0, 1000.0, 800.0)
     assert host._frame([5000.0, 5000.0, 760.0, 560.0], visible, 0, [visible]) == (
         240.0,
@@ -468,7 +468,7 @@ def test_a_stored_frame_off_every_screen_opens_on_the_nearest_screen():
 
 
 def test_a_new_panel_takes_the_lowest_free_slot():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     host._panels = {"K-1": SimpleNamespace(slot=0), "K-3": SimpleNamespace(slot=2)}
     assert host._slot() == 1
     host._panels["K-2"] = SimpleNamespace(slot=1)
@@ -476,7 +476,7 @@ def test_a_new_panel_takes_the_lowest_free_slot():
 
 
 def test_a_release_frees_its_slot():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     host._panels = {
         "K-1": SimpleNamespace(
             slot=0,
@@ -511,7 +511,7 @@ def test_a_quit_orders_every_panel_out_and_stops_the_loop(monkeypatch: pytest.Mo
         ),
     )
     out = io.StringIO()
-    host = PanelHost(out, 760, 560)
+    host = PanelHost(out, WIDE, AREA)
     ordered: list[str] = []
     panel = moving_panel()
     panel.orderOut_ = lambda target: ordered.append("K-1")
@@ -522,7 +522,7 @@ def test_a_quit_orders_every_panel_out_and_stops_the_loop(monkeypatch: pytest.Mo
 
 
 def test_a_new_panel_takes_a_content_minimum_size():
-    host = PanelHost(io.StringIO(), 760, 560)
+    host = PanelHost(io.StringIO(), WIDE, AREA)
     panel = host._new_panel("K-1", [100.0, 100.0, 400.0, 300.0])
     try:
         size = panel.contentMinSize()

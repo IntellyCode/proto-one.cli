@@ -27,7 +27,8 @@ class BrainState(BaseModel):
     holds the utterances a final closed. `clause` is the clause written
     in text mode. `reply` holds the clauses of the utterance `reply_utterance` whose playback
     started, each as its text, the monotonic time it started and its seconds when known.
-    `workers` holds the latest event of every task of the session. `recalled`
+    `workers` holds the latest event of every living or finished task of the session; a
+    cancelled task and an ended companion leave it. `recalled`
     holds the memory ids injected into the last turn at `recall_ts`; `beat_ts` is the time of
     the last heartbeat tick. `pulses` maps a function to the time an event last entered it.
     `spent_today` is the pulled spend of the day. `closing` is set while Jarvis shuts down; the

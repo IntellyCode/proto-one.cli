@@ -3,6 +3,7 @@ from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
 from jarvis.contracts import WorkerStream
+from jarvis.ui.feed_row import FeedRow
 
 DIGEST_STEPS = 3
 FILE_VERBS = {"Read": "reading", "Edit": "editing", "Write": "writing"}
@@ -11,10 +12,11 @@ FILE_VERBS = {"Read": "reading", "Edit": "editing", "Write": "writing"}
 class WorkerDigest:
     """The readable sentence a worker row shows: what the worker is doing now.
 
-    `add` takes the task's stream entries in order. `text` returns the worker's latest text
-    followed by the latest `DIGEST_STEPS` calls made since that text, each as a phrase such as
-    `reading budget.md`; while a question put through `think` waits for the worker's next
-    message, the sentence is that question. Before any entry the sentence is empty.
+    `add` takes the task's stream entries in order. `text` returns the worker's latest text, read
+    as the worker view's `FeedRow` reads it, followed by the latest `DIGEST_STEPS` calls made
+    since that text, each as a phrase such as `reading budget.md`; while a question put through
+    `think` waits for the worker's next message, the sentence is that question. Before any entry
+    the sentence is empty.
     """
 
     def __init__(self) -> None:
@@ -26,7 +28,8 @@ class WorkerDigest:
         """Takes one entry of the task's stream."""
         match entry.kind:
             case "text":
-                self._text = entry.text
+                row = FeedRow.of(entry)
+                self._text = row.text if row else ""
                 self._steps.clear()
             case "call":
                 self._steps.append(_phrase(entry.text))

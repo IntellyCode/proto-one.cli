@@ -19,7 +19,6 @@ SPANS = {"this": EventKit.EKSpanThisEvent, "future": EventKit.EKSpanFutureEvents
 DEFAULT_SOUND = "Basso"
 SOURCE_REFUSES = EventKit.EKErrorSourceDoesNotAllowCalendarAddDelete
 CLOSED_SOURCES = (EventKit.EKSourceTypeSubscribed, EventKit.EKSourceTypeBirthdays)
-MAIN_CALENDARS = ("calendar", "home", "personal")
 CHANGE_KEYS = {
     "title",
     "start",
@@ -67,9 +66,9 @@ class CalendarBook:
         self,
         title: str,
         start: str,
+        calendar: str,
         end: str | None = None,
         all_day: bool = False,
-        calendar: str | None = None,
         account: str | None = None,
         location: str = "",
         notes: str = "",
@@ -81,10 +80,7 @@ class CalendarBook:
         alarm_email: str = "",
         recurrence: Recurrence | None = None,
     ) -> CalendarEvent:
-        """Saves one event in the calendar named, else in the account's default calendar.
-
-        A call with only `title` and `start` uses the default calendar.
-        """
+        """Saves one event in the calendar named, of `account` when two calendars share the name."""
         return await self._save_new(
             title, start, end, all_day, calendar, account, location, notes, url,
             availability, alarms_min, alarm_kind, alarm_sound, alarm_email, recurrence,
@@ -159,22 +155,6 @@ class CalendarBook:
             )
         return default
 
-    def _account_default(self, account: str) -> Any:
-        calendars = self._filter_calendars(None, account)
-        default = self._door.store.defaultCalendarForNewEvents()
-        if default is not None and _account(default) == account:
-            return default
-        writable = [item for item in calendars if item.allowsContentModifications()]
-        for title in MAIN_CALENDARS:
-            match = next((item for item in writable if item.title().casefold() == title), None)
-            if match is not None:
-                return match
-        names = ", ".join(item.title() for item in writable) or "none"
-        raise ValueError(
-            f"{account} has no main calendar; its writable calendars are {names}. "
-            "Ask which one and pass it as calendar."
-        )
-
     def _events(
         self,
         start_ts: float,
@@ -216,7 +196,7 @@ class CalendarBook:
         start: str,
         end: str | None,
         all_day: bool,
-        calendar: str | None,
+        calendar: str,
         account: str | None,
         location: str,
         notes: str,
@@ -256,7 +236,7 @@ class CalendarBook:
         start: str,
         end: str | None,
         all_day: bool,
-        calendar: str | None,
+        calendar: str,
         account: str | None,
         location: str,
         notes: str,
@@ -271,12 +251,7 @@ class CalendarBook:
         self._check_add(
             start, end, all_day, availability, alarms_min, alarm_kind, alarm_email, recurrence
         )
-        if calendar is not None:
-            target = self._calendar(calendar, account)
-        elif account is not None:
-            target = self._account_default(account)
-        else:
-            target = self._default()
+        target = self._calendar(calendar, account)
         self._writable(target)
         start_ts = self._parse(start)
         event = EventKit.EKEvent.eventWithEventStore_(self._door.store)
@@ -500,10 +475,12 @@ class CalendarBook:
             if item.title() == name and (account is None or _account(item) == account)
         ]
         if not matches:
-            titles = ", ".join(
-                item.title() for item in self._door.store.calendarsForEntityType_(EVENT)
+            place = name if account is None else f"{name} in {account}"
+            pairs = ", ".join(
+                f"{item.title()} ({_account(item)})"
+                for item in self._door.store.calendarsForEntityType_(EVENT)
             )
-            raise ValueError(f"No calendar is named {name}; the calendars are {titles or 'none'}.")
+            raise ValueError(f"No calendar is {place}; the calendars are {pairs or 'none'}.")
         return matches
 
     def _source(self, account: str) -> Any:

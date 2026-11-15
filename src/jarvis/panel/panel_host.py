@@ -74,9 +74,10 @@ class PanelHost:
     front with `orderFrontRegardless`, so the owner's front app keeps its focus; a click makes it
     key for Esc and the page's keys. A new panel opens in the content rectangle its `show`
     carries, fitted onto the screens with `clamp_frame`, or near the top right of the screen under
-    the mouse pointer in the lowest free cascade slot. Its content takes a minimum size of
-    `MIN_WIDTH` by `MIN_HEIGHT`. A page or picture panel fits its content within the visible frame
-    at the show that creates it with an empty frame and at each show whose file carries a new
+    the mouse pointer in the lowest free cascade slot, covering `area` of that screen's visible
+    area at `ratio`. Its content takes a minimum size of `MIN_WIDTH` by `MIN_HEIGHT`, and pages
+    and pictures scale with the window. A picture panel takes the picture's aspect ratio at the
+    show that creates it with an empty frame and at each show whose file carries a new
     `(st_mtime_ns, st_size)` stamp; a panel created from a stored frame keeps that frame, and an
     in-page navigation keeps the size the panel holds. A `show` that orders a panel front answers
     `shown` for a panel that is visible after the order front, and answers `no_display` and
@@ -90,10 +91,10 @@ class PanelHost:
     content-rule store lives in the folder `start` receives.
     """
 
-    def __init__(self, out: TextIO, width: float, height: float):
+    def __init__(self, out: TextIO, ratio: float, area: float):
         self._out = out
-        self._width = width
-        self._height = height
+        self._ratio = ratio
+        self._area = area
         self._panels: dict[str, FloatingPanel] = {}
         self._content: PanelContent | None = None
         self._rules_error = ""
@@ -238,13 +239,11 @@ class PanelHost:
             return
         self.emit(PanelEvent(event="shown", seq=command.seq, panel=command.panel))
 
-    def _fitter(self, task: str, panel: FloatingPanel) -> Callable[[float, float], None]:
-        def fit(width: float, height: float):
+    def _fitter(self, task: str, panel: FloatingPanel) -> Callable[[float], None]:
+        def fit(ratio: float):
             visibles = [rect_tuple(item.visibleFrame()) for item in NSScreen.screens()]
             x, y, w, h = fit_frame(
-                rect_tuple(panel.contentRectForFrameRect_(panel.frame())),
-                (width, height),
-                visibles,
+                rect_tuple(panel.contentRectForFrameRect_(panel.frame())), ratio, visibles
             )
             panel.setFrame_display_(panel.frameRectForContentRect_(NSMakeRect(x, y, w, h)), True)
             print(f"Panel {task} fitted to {w:.0f} x {h:.0f}", file=sys.stderr, flush=True)
@@ -288,7 +287,7 @@ class PanelHost:
         if frame:
             x, y, w, h = frame
             return clamp_frame((x, y, w, h), visibles)
-        return panel_frame(visible, self._width, self._height, slot)
+        return panel_frame(visible, self._ratio, self._area, slot)
 
     def _slot(self) -> int:
         return free_slot({panel.slot for panel in self._panels.values()})
@@ -319,10 +318,10 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     out = os.fdopen(os.dup(1), "w", buffering=1)
     os.dup2(2, 1)
-    width, height = float(sys.argv[1]), float(sys.argv[2])
+    ratio, area = float(sys.argv[1]), float(sys.argv[2])
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
-    host = PanelHost(out, width, height)
+    host = PanelHost(out, ratio, area)
     threading.Thread(target=host.read, args=(sys.stdin,), daemon=True).start()
     threading.Thread(target=host.watch, args=(os.getppid(),), daemon=True).start()
     host.start(sys.argv[3])

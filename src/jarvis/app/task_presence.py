@@ -17,8 +17,8 @@ class TaskPresence:
     The owner is present when the task's conversation is the open conversation and his latest
     words there ended within `within_s` seconds of `clock()`; `owner` answers for the turn, `tasks`
     holds the record, and `conversation` returns the open conversation's id, or None between
-    conversations. `absence` answers for a tool call bound to a task through `ApprovalGate.bind`:
-    an empty string while the owner is present, else `ABSENT`.
+    conversations. `absence` answers for the task a call runs as, through `ApprovalGate.bind` or
+    `ApprovalGate.call_as`: an empty string while the owner is present, else `ABSENT`.
     """
 
     def __init__(

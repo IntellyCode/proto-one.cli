@@ -22,6 +22,7 @@ ZONE = ZoneInfo("Europe/Berlin")
 
 QUICK_NAMES = {
     "calendar_events",
+    "calendar_calendars",
     "calendar_add",
     "reminders_open",
     "reminder_add",

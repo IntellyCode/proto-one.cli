@@ -19,6 +19,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
+from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.text_delta import TextDelta
@@ -291,6 +292,15 @@ async def test_a_tool_result_becomes_a_tool_outcome():
         ToolOutcome(tool_use_id="t1", text="1\tline 1", is_error=False),
         RUN_RESULT,
     ]
+
+
+async def test_a_prompt_of_blocks_echoes_its_query_text_alone():
+    echo = UserMessage(
+        content=[TextBlock(text="[Lead] Write it there."), TextBlock(text="This image is...")]
+    )
+    client = StubClient(False, [echo, RESULT])
+    messages = [message async for message in session(client).ask("hi")]
+    assert messages == [PromptEcho(text="[Lead] Write it there."), RUN_RESULT]
 
 
 async def test_an_error_result_says_so():

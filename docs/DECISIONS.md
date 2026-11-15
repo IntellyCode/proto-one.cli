@@ -6072,30 +6072,23 @@ orchestrator (the field, the rolling numbers, the guards and the speed choice).
 
 ---
 
-## D-441 One acknowledgement per System 1 turn
+## D-441 Tool narration shaped by the prompt
 
 **Date:** 2026-11-15
 
 **Decision:** What the owner hears across a System 1 turn that calls tools, and where the
 behaviour lives.
 
-**Chosen option:** The sentence System 1 writes before a tool call stays and is spoken as it
-completes, within about 0.1 s of being written; the fix lives in code. Within one query, text
-before a tool call is spoken as it completes while nothing else has been spoken, text before a
-later tool call drops, and the answer after the last tool call is spoken. A worker round that
-ends `done` or `waiting` with empty speech ends its turn in silence. Each tool result logs
-`Tool answered in {:.2f} s`. The responder prompt asks the answer after a result to carry on
-from the acknowledgement sentence and give the outcome in a few words ("Done, at noon."); a
-step the owner watches speaks for itself, and the reply ends with the sentence before the call.
+**Chosen option:** Every sentence System 1 writes is spoken as it completes. The sentence before
+a tool call is the acknowledgement; once it states the act, System 1 ends the turn with
+`<|nothing|>` after the tool, and speaks again only for something the owner cannot see or must
+decide. A worker round that ends `done` or `waiting` with empty speech ends its turn in silence.
+Each tool result logs `Tool answered in {:.2f} s`.
 
 **Alternatives considered:**
-1. Dropping the text before the first tool call as well, so a tool turn opens with the answer.
-2. Carrying the behaviour in the prompt alone, with `stream()` unchanged.
-3. A `waiting` round with empty speech proposing its status line to System 1.
+1. A rule in `stream()` that holds or drops sentences written around tool calls.
 
-**Reason:** The owner hears one acknowledgement and then the answer: the sentence he asked to
-keep comes out at once, and the text a second tool call would repeat stays with the query.
+**Reason:** Model output reaches speech whole; code is the guardrail and the prompt shapes what
+the model says.
 
-**Status:** decided by Denis (the acknowledgement sentence before a tool call stays, is spoken at
-once, and the fix lives in code) and the orchestrator (text before a later tool call drops, the
-waiting-round silence, and the tool timing log).
+**Status:** decided by Denis.

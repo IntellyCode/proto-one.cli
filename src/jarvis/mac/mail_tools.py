@@ -314,6 +314,30 @@ MAIL_COMPOSE = (
     MAIL_SEND[2],
 )
 
+MAIL_DRAFTS = (
+    "mail_drafts",
+    "Lists the drafts open in Mail windows, one per line with `draft:<id>`, the subject and the "
+    "recipients. A draft saved in the Drafts mailbox is a message; mail_unread and mail_search "
+    "reach it.",
+    {"type": "object", "properties": {}},
+    READ_ONLY,
+)
+
+MAIL_DISCARD = (
+    "mail_discard",
+    "Closes a draft open in a Mail window without saving it, after the owner says yes. "
+    "`draft_id` is the number after `draft:` that mail_compose or mail_drafts wrote. The call "
+    "returns an id and a read-back naming the draft; the gate reads it to the owner, and the "
+    "draft closes after his yes.",
+    {
+        "type": "object",
+        "properties": {
+            "draft_id": {"type": "integer", "description": "The number after `draft:`."},
+        },
+        "required": ["draft_id"],
+    },
+)
+
 MAIL_REPLY_SEND = (
     "mail_reply_send",
     "Sends a reply in the owner's name, after he says yes. `message_id` is the number after "
@@ -369,7 +393,8 @@ class MailTools:
     Reading tools return one message per line, `id:<message id>` first. `mail_read` heads the
     body with the sender the last listing gave. Acting tools call the reader, the editor or the
     sender with the arguments they take; `mail_copy` copies one message into another mailbox and
-    `mail_compose` opens a filled-in draft for the owner to send himself. Staging tools read the
+    `mail_compose` opens a filled-in draft for the owner to send himself, `mail_drafts` lists the
+    open drafts and `mail_discard` stages closing one without saving. Staging tools read the
     message's header, call `stage` once with a read-back naming the message, and return the
     staging reply; the send or delete runs when the owner says yes to the read-back. `mail_send`
     and `mail_compose` attach each file at its real path once `readable` accepts it. The
@@ -411,6 +436,8 @@ class MailTools:
             tool(*MAIL_MAILBOX_DELETE)(guarded(self._mailbox_delete)),
             tool(*MAIL_SEND)(guarded(self._send)),
             tool(*MAIL_COMPOSE)(guarded(self._compose)),
+            tool(*MAIL_DRAFTS)(guarded(self._drafts)),
+            tool(*MAIL_DISCARD)(guarded(self._discard)),
             tool(*MAIL_REPLY_SEND)(guarded(self._reply_send)),
             tool(*MAIL_FORWARD)(guarded(self._forward)),
         ]
@@ -577,6 +604,26 @@ class MailTools:
         )
         return text(line)
 
+    async def _drafts(self, args: dict[str, Any]) -> dict[str, Any]:
+        drafts = await self._editor.drafts()
+        if not drafts:
+            return text("No draft is open in Mail.")
+        return text("\n".join(map(_draft_line, drafts)))
+
+    async def _discard(self, args: dict[str, Any]) -> dict[str, Any]:
+        draft_id = args["draft_id"]
+        draft = next(
+            (item for item in await self._editor.drafts() if item["id"] == draft_id), None
+        )
+        if draft is None:
+            return text(f"No draft draft:{draft_id} is open in Mail; mail_drafts lists them.")
+        readback = f"Discard the unsaved draft {_draft_line(draft)}."
+
+        async def run() -> str:
+            return await self._editor.discard(draft_id)
+
+        return self._staged(readback, run)
+
     async def _reply_send(self, args: dict[str, Any]) -> dict[str, Any]:
         header = await self._header(args)
         reply_all = args.get("reply_all", False)
@@ -658,6 +705,10 @@ def _mailbox(args: dict[str, Any]) -> str:
 
 def _names(values: list[str]) -> str:
     return ", ".join(values) if values else "none"
+
+
+def _draft_line(draft: dict[str, Any]) -> str:
+    return f"draft:{draft['id']} «{draft['subject']}» to {_names(draft['to'])}"
 
 
 def _account_line(account: dict) -> str:

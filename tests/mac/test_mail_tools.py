@@ -2,6 +2,7 @@ import datetime
 import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_tools import MailTools
@@ -139,6 +140,15 @@ class FakeEditor:
             f"The draft «{subject}» to {', '.join(to)} is open in Mail "
             "for the owner to read and send."
         )
+
+    async def drafts(self) -> list[dict[str, Any]]:
+        """Returns one open draft."""
+        return [{"id": 7, "subject": "Test", "to": ["anna@example.com"]}]
+
+    async def discard(self, draft_id: int) -> str:
+        """Records the discard and returns a line naming the draft."""
+        self.discarded = draft_id
+        return f"Discarded the draft draft:{draft_id}."
 
     async def check(self) -> str:
         """Records the call and returns a line saying Mail is checking."""
@@ -295,6 +305,8 @@ def test_tools_returns_every_mail_tool():
         "mail_mailbox_delete",
         "mail_send",
         "mail_compose",
+        "mail_drafts",
+        "mail_discard",
         "mail_reply_send",
         "mail_forward",
     ]
@@ -657,3 +669,16 @@ async def test_mail_mailbox_delete_stages_the_mailbox():
     assert result["content"][0]["text"] == staged_line(readback)
     assert await stage.runs[0]() == "Deleted the mailbox Later from work."
     assert sender.delete_calls == [("work", "Later")]
+
+
+async def test_mail_discard_stages_the_open_draft_and_closes_it_on_the_run():
+    editor = FakeEditor()
+    stage = FakeStage()
+    result = await find(mail_tools(editor=editor, stage=stage), "mail_discard").handler(
+        {"draft_id": 7}
+    )
+    readback = "Discard the unsaved draft draft:7 «Test» to anna@example.com."
+    assert result["content"][0]["text"] == staged_line(readback)
+    assert not hasattr(editor, "discarded")
+    assert await stage.runs[0]() == "Discarded the draft draft:7."
+    assert editor.discarded == 7

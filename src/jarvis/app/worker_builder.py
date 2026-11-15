@@ -116,6 +116,9 @@ class WorkerBuilder:
             screen_tools=lambda task_id, core: parts.gate.bind(
                 task_id, core, parts.mac.tools.screen_tools()
             ),
+            screen_view=lambda task_id, core: parts.gate.call_as(
+                task_id, core, parts.mac.tools.screen_view
+            ),
             show_tools=parts.show.worker_tools,
             summarise=ConversationSummarizer(
                 parts.gateway, parts.prompts, config.responder.summary_budget_usd

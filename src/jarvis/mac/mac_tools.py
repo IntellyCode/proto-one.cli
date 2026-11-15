@@ -17,6 +17,7 @@ _REFUSAL = "That act follows {owner}'s own request; this one came from another v
 _PRIVATE = "{owner}'s mail and calendar open at his own request; this one came from another voice."
 QUICK = {
     "calendar_events",
+    "calendar_calendars",
     "calendar_add",
     "reminders_open",
     "reminder_add",
@@ -98,7 +99,8 @@ class MacTools:
     """The Mac tools of System 1 and of the workers, composed from the app tool sets.
 
     `worker_tools()` returns a fresh list of every tool of every set except the screen tools;
-    `screen_tools()` returns a fresh list of those, which only the screen task carries.
+    `screen_tools()` returns a fresh list of those, which only the screen task carries, and
+    `screen_view()` the owner's front window for the screen task's next message.
     `mind_tools(owner, submit, origin)` returns a fresh list of System 1's quick tools taken by
     name from each set's `quick_tools()` when the set has one, else from its `tools()`, `copy_text`
     among them, each running once `owner()` holds and answering another voice with a refusal line;
@@ -136,6 +138,13 @@ class MacTools:
             for definition in tools_set.tools()
             if definition.name in SCREEN
         ]
+
+    async def screen_view(self) -> list[dict[str, Any]]:
+        """Returns the owner's front window as content blocks, or an empty list without a screen."""
+        for tools_set in self._sets:
+            if hasattr(tools_set, "view"):
+                return await tools_set.view()
+        return []
 
     def mind_tools(
         self,

@@ -21,8 +21,8 @@ FAKE = Path(__file__).parents[1] / "fakes" / "fake_panel_host.py"
 def config() -> ShowConfig:
     """Returns the panel config the tests run with."""
     return ShowConfig(
-        width=760,
-        height=560,
+        aspect="16:9",
+        area=0.2,
         start_s=5.0,
         ack_s=0.3,
         max_bytes=1_000_000,

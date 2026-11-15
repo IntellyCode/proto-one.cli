@@ -160,10 +160,16 @@ class SdkSession:
         if failed and not self._cut:
             raise ConnectionTroubleError("The Claude query ended in an error result")
 
-    async def send(self, prompt: str) -> None:
-        """Sends `prompt` on the live client and leaves every query in flight running."""
+    async def send(self, prompt: str | list[dict[str, Any]]) -> None:
+        """Sends `prompt` on the live client and leaves every query in flight running.
+
+        A list prompt is the content blocks of one user message, such as text and an image.
+        """
         self._started_ts = time.time()
-        await self._client.query(prompt)
+        if isinstance(prompt, str):
+            await self._client.query(prompt)
+        else:
+            await self._client.query(_message(prompt))
 
     async def receive(self) -> AsyncIterator[SdkMessage]:
         """Yields the live stream's messages, one `RunResult` per query sent, until it ends.
@@ -285,6 +291,12 @@ class SdkSession:
                 )
             case UserMessage(content=str() as text):
                 yield PromptEcho(text=text)
+            case UserMessage(content=list() as blocks) if blocks and not any(
+                isinstance(block, ToolResultBlock) for block in blocks
+            ):
+                yield PromptEcho(
+                    text=next((b.text for b in blocks if isinstance(b, TextBlock)), "")
+                )
             case UserMessage(content=list() as blocks):
                 for block in blocks:
                     if isinstance(block, ToolResultBlock):
@@ -382,6 +394,14 @@ def _limit_payload(data: dict[str, Any] | None) -> str | None:
         if any(prose in folded for prose in LIMIT_PROSE):
             return " ".join(text.split())
     return None
+
+
+async def _message(blocks: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+    yield {
+        "type": "user",
+        "message": {"role": "user", "content": blocks},
+        "parent_tool_use_id": None,
+    }
 
 
 def _result_text(content: str | list[dict[str, Any]] | None) -> str:

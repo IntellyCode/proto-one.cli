@@ -161,8 +161,8 @@ class Mac:
                     TextTyper(
                         ApplicationServices,
                         AppKit,
+                        Quartz,
                         Clipboard(AppKit.NSPasteboard.generalPasteboard()),
-                        keeper,
                         runner,
                     ),
                     absence,

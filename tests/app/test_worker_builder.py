@@ -197,6 +197,7 @@ async def test_the_worker_binds_screen_tools_per_task(
                 screen_tools=lambda: [
                     tool("look_at_screen", "Looks.", {"type": "object"})(handler)
                 ],
+                screen_view=None,
             )
 
     monkeypatch.setattr("jarvis.app.worker_builder.Mac", Recorder)
@@ -223,6 +224,35 @@ async def test_the_worker_carries_the_chrome_ready_callable(config: JarvisConfig
         await parts.memory.close()
 
 
+async def test_the_screen_view_runs_as_its_task_outside_a_tool_call(
+    config: JarvisConfig, tmp_path: Path, monkeypatch
+):
+    recorded: dict[str, Any] = {}
+
+    class Recorder:
+        """A `Mac` stand-in whose screen view asks the task absence, as `ScreenTools.view` does."""
+
+        def __init__(self, *args, **kwargs):
+            self.chrome = None
+
+            async def screen_view() -> list[dict]:
+                recorded["absence"] = await kwargs["absence"]()
+                return []
+
+            self.tools = SimpleNamespace(
+                worker_tools=lambda: [], screen_tools=lambda: [], screen_view=screen_view
+            )
+
+    monkeypatch.setattr("jarvis.app.worker_builder.Mac", Recorder)
+    parts = await _parts(config, tmp_path)
+    try:
+        assert await parts.worker._screen_view("K-unknown", "Core 1") == []
+    finally:
+        await parts.pool.close()
+        await parts.memory.close()
+    assert recorded["absence"] != ""
+
+
 async def test_the_mac_part_receives_the_task_absence(
     config: JarvisConfig, tmp_path: Path, monkeypatch
 ):
@@ -235,7 +265,9 @@ async def test_the_mac_part_receives_the_task_absence(
             recorded["args"] = args
             recorded["kwargs"] = kwargs
             self.chrome = None
-            self.tools = SimpleNamespace(worker_tools=lambda: [], screen_tools=lambda: [])
+            self.tools = SimpleNamespace(
+                worker_tools=lambda: [], screen_tools=lambda: [], screen_view=None
+            )
 
     monkeypatch.setattr("jarvis.app.worker_builder.Mac", Recorder)
     parts = await _parts(config, tmp_path)
@@ -259,7 +291,9 @@ async def test_the_mail_attachment_check_refuses_a_path_of_a_task_without_rules(
         def __init__(self, *args, **kwargs):
             recorded["kwargs"] = kwargs
             self.chrome = None
-            self.tools = SimpleNamespace(worker_tools=lambda: [], screen_tools=lambda: [])
+            self.tools = SimpleNamespace(
+                worker_tools=lambda: [], screen_tools=lambda: [], screen_view=None
+            )
 
     monkeypatch.setattr("jarvis.app.worker_builder.Mac", Recorder)
     parts = await _parts(config, tmp_path)

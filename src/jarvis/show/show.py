@@ -78,8 +78,8 @@ class Show:
         self._client = PanelClient(
             [
                 *command,
-                str(config.width),
-                str(config.height),
+                str(config.ratio),
+                str(config.area),
                 str(data_dir / "panel" / "rules"),
             ],
             config.start_s,

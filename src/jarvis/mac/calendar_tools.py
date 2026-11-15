@@ -147,11 +147,14 @@ CALENDAR_EVENTS = (
 
 CALENDAR_ADD = (
     "calendar_add",
-    "Adds an event to the default calendar when the owner asks for it, or to the calendar "
-    "named. `start` and `end` are ISO local date-times, for example '2026-11-15T09:00'; an "
+    "Adds an event to the calendar named when the owner asks for it. `calendar` is a name from "
+    "calendar_calendars, which lists each calendar with its account; when the owner names no "
+    "calendar, read that list first and choose the one his words and your memory point to, and "
+    "ask him once when they leave it open. `account` tells two calendars of one name apart. "
+    "`start` and `end` are ISO local date-times, for example '2026-11-15T09:00'; an "
     "event with no `end` lasts an hour. `all_day` makes `start` and `end` ISO dates, for "
     "example '2026-11-15', with `end` the last day of the event and `start` the only day when "
-    "`end` is left out. `calendar` and `account` choose the calendar; `location`, `notes` and "
+    "`end` is left out. `location`, `notes` and "
     "`url` keep what the owner needs; `availability` says busy, free, tentative or "
     "unavailable; `alarms_min` holds the minutes before the start of each alert, for example "
     "[10]; `recurrence` repeats it. `alarm_kind` makes the alerts display, sound or mail "
@@ -175,11 +178,13 @@ CALENDAR_ADD = (
                 "type": "boolean",
                 "description": "True makes the event all day; false keeps the times.",
             },
-            "calendar": {"type": "string", "description": "The calendar's name."},
+            "calendar": {
+                "type": "string",
+                "description": "The calendar's name, from calendar_calendars.",
+            },
             "account": {
                 "type": "string",
-                "description": "The account the event goes to; with `calendar` left out, the "
-                "event goes to that account's default calendar.",
+                "description": "The calendar's account, for two calendars of one name.",
             },
             "location": {"type": "string", "description": "Where it happens."},
             "notes": {"type": "string", "description": "What to keep about the event."},
@@ -195,7 +200,7 @@ CALENDAR_ADD = (
             "alarm_email": ALARM_EMAIL,
             "recurrence": RECURRENCE,
         },
-        "required": ["title", "start"],
+        "required": ["title", "start", "calendar"],
     },
 )
 
@@ -394,9 +399,9 @@ class CalendarTools:
         record = await self._book.add(
             args["title"],
             args["start"],
+            args["calendar"],
             end=args.get("end"),
             all_day=args.get("all_day", False),
-            calendar=args.get("calendar"),
             account=args.get("account"),
             location=args.get("location", ""),
             notes=args.get("notes", ""),

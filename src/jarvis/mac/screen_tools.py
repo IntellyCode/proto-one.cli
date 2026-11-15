@@ -1,9 +1,11 @@
 """The screen tools of the tasks the owner starts."""
 
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from loguru import logger
 
 from jarvis.mac.screen_shot import ScreenShot
 from jarvis.mac.text_typer import TextTyper
@@ -18,31 +20,44 @@ AUTOMATION = (
 )
 LOOK_AT_SCREEN = (
     "look_at_screen",
-    "Shows {owner}'s screen as he sees it now: his front window, or with scope screen the "
-    "whole display that window is on, with the front app's name and the window's title. Look "
-    "when his words refer to something on his screen, such as this email, this page or look at "
-    "this, or when he asks you to look; look again for each new request about the screen, since "
-    "the screen changes between messages.",
+    "Shows {owner}'s screen as it is now: his front window, or with scope screen the whole "
+    "display that window is on, with the front app's name and the window's title. Each message "
+    "you receive carries his screen as it was when he finished speaking, and that view is "
+    "usually all you need; look only when it is insufficient for your objective, such as after "
+    "you pasted or changed something and need to confirm it, or when the screen has changed.",
     {
         "type": "object",
         "properties": {
+            "reason": {
+                "type": "string",
+                "description": "Why the view you hold is insufficient, in a few words.",
+            },
             "scope": {
                 "type": "string",
                 "enum": ["window", "screen"],
                 "description": "window for his front window, the default; screen for the whole "
                 "display that window is on.",
-            }
+            },
         },
+        "required": ["reason"],
     },
     READ_ONLY,
 )
 
+VIEW_NOTE = (
+    "This image is {owner}'s screen at the moment he finished speaking, captured for this "
+    "message. It is your current view, and it is usually all you need. Look again only when this "
+    "view is insufficient for your objective: after you have pasted or changed something and need "
+    "to confirm it, when he says the screen changed, or when you strongly suspect it did. That is "
+    "rarely the case; look sparingly."
+)
+
 TYPE_TEXT = (
     "type_text",
-    "Writes text at the caret of the field {owner} is typing in, in the front app, as if he "
-    "had typed it; text he selected in that field is replaced. Pass app with the front app's "
-    "name from your latest look, so the text lands only in that app. The reply says whether "
-    "the text was typed or pasted into the app, or why it stayed out.",
+    "Pastes text at the caret of the field {owner} is typing in, in the front app, with "
+    "Command-V; text he selected in that field is replaced, and his clipboard keeps the text. "
+    "Pass app with the front app's name from the screen you hold, so the text lands only in that "
+    "app. The reply says whether the text was pasted, or why it stayed out.",
     {
         "type": "object",
         "properties": {
@@ -54,7 +69,7 @@ TYPE_TEXT = (
             },
             "app": {
                 "type": "string",
-                "description": "The front app's name from your latest look, for example Mail.",
+                "description": "The front app's name from the screen you hold, for example Mail.",
             },
         },
         "required": ["text", "app"],
@@ -83,11 +98,13 @@ class ScreenTools:
     """The screen tools of the tasks the owner starts.
 
     `look_at_screen` shows his front window or its display with the app's name and the window's
-    title, `type_text` writes at his caret, and `copy_text` fills his clipboard through
+    title and logs each look with its reason and time, `type_text` pastes at his caret, and
+    `copy_text` fills his clipboard through
     `TextTyper.copy`, in its turn at the typing gate. The look, the typing and the copy run while
     `absence` returns an empty string; any other answer is the clause that names the cause, and
     the refusal states it. `tools()` builds fresh tool objects on each call. `quick_tools()`
-    builds System 1's `copy_text`, which System 1's own owner check gates.
+    builds System 1's `copy_text`, which System 1's own owner check gates. `view()` returns the
+    front window with a note for the screen task's next message.
     """
 
     def __init__(
@@ -129,13 +146,39 @@ class ScreenTools:
             )
         ]
 
+    async def view(self) -> list[dict[str, Any]]:
+        """Returns the owner's front window as message content blocks: the note and the image.
+
+        The list is empty while `absence` names a cause.
+        """
+        if await self._absence():
+            return []
+        window = await self._windows.front()
+        jpeg, width, height = await self._shot.take(window, "window")
+        caption = self._caption(window, "window", width, height)
+        note = VIEW_NOTE.format(owner=self._owner_label)
+        return [
+            {"type": "text", "text": f"{note} {caption}"},
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/jpeg", "data": jpeg},
+            },
+        ]
+
     async def _look(self, args: dict[str, Any]) -> dict[str, Any]:
         reason = await self._absence()
         if reason:
             return text(self._refusal(reason))
+        started_ts = time.monotonic()
         window = await self._windows.front()
         scope = args.get("scope", "window")
         jpeg, width, height = await self._shot.take(window, scope)
+        logger.info(
+            "Screen look ({}) in {:.2f} s: {}",
+            scope,
+            time.monotonic() - started_ts,
+            args.get("reason", ""),
+        )
         return {
             "content": [
                 {"type": "text", "text": self._caption(window, scope, width, height)},

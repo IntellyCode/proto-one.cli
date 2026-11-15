@@ -43,6 +43,18 @@ def partial(utterance_id: str, text: str) -> PartialTranscript:
     return PartialTranscript(ts=TS, utterance_id=utterance_id, text=text, words=[])
 
 
+def test_a_cancelled_task_and_an_ended_companion_leave_the_work_list():
+    state = BrainState()
+    REDUCER.apply(state, worker("running"), 1.0)
+    REDUCER.apply(state, worker("cancelled"), 2.0)
+    assert state.workers == {}
+    REDUCER.apply(state, worker("waiting"), 3.0)
+    REDUCER.apply(state, worker("done").model_copy(update={"quiet": True}), 4.0)
+    assert state.workers == {}
+    REDUCER.apply(state, worker("done"), 5.0)
+    assert list(state.workers) == [WORKER_TASK_RECORD.task_id]
+
+
 def test_microphone_levels_enter_the_wave_on_a_decibel_scale():
     state = BrainState()
     for rms in (0.0, 0.001, 0.0316, 1.0):

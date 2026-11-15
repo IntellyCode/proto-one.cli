@@ -68,8 +68,15 @@ class WorkerPicker(VerticalScroll):
     def show(self, workers: dict[str, WorkerEvent], digests: dict[str, WorkerDigest]) -> None:
         """Draws a row for every task of `workers` from its event and its `digests` sentence.
 
-        A task seen for the first time takes the top row; the selection stays on its task.
+        A task seen for the first time takes the top row, and the row of a task gone from
+        `workers` leaves the list; the selection stays on its task while the task stays.
         """
+        for task_id in [task_id for task_id in self._order if task_id not in workers]:
+            self._rows.pop(task_id).remove()
+            self._order.remove(task_id)
+            if self._selected == task_id:
+                self._selected = None
+                self._chosen = False
         ascending = sorted(workers.items(), key=lambda item: item[1].ts)
         fresh = [task_id for task_id, _ in reversed(ascending) if task_id not in self._rows]
         if fresh:

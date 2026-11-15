@@ -242,6 +242,17 @@ async def test_a_screen_task_stays_with_the_owner(tasks, owner_turns, tmp_path):
     assert made.persistent is True
 
 
+async def test_a_second_screen_start_goes_to_the_living_screen_task(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    await call(tools, "start_task", {**BRIEF, "screen": True})
+    [made] = tasks.records
+    assert [task_id for task_id, _ in tasks.messages] == [made.task_id]
+    assert f'"{BRIEF["said"]}"' in tasks.messages[0][1]
+
+
 async def test_a_persistent_request_stays_with_the_owner(tasks, owner_turns, tmp_path):
     tools = make_tools("quick", tasks, owner_turns, tmp_path)
     await call(tools, "start_task", {**BRIEF, "persistent": True})

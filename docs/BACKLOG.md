@@ -172,3 +172,5 @@ M8. **A one-hour prompt cache for companion sessions.** A companion session's pr
   steer queue, held results, one embedding per text, personality and a fluid voice, the literature
   review on feeling alive, several voices in a segment and character with several people (D-289,
   D-293, D-295, D-298, D-363 to D-370).
+
+? Narration by code. Prompting shapes tool narration in round 9b; when prompts and learning leave it narrating, Denis weighs a code rule against the principle that model output reaches speech whole.

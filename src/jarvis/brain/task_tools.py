@@ -39,7 +39,9 @@ class TaskTools:
     that works at the owner's screen; it takes effect for System 1's tasks started from the
     owner's own turn. System 1's `start_task` offers a `persistent` argument for work that stays
     with the owner: the task keeps its session and waits for his next words after each answer,
-    and a task with `screen` is always persistent. A task with `screen` takes `message_task`,
+    and a task with `screen` is always persistent. One screen task lives at a time: a screen start
+    while one lives goes to it as a message carrying the owner's words and the request. A task
+    with `screen` takes `message_task`,
     `relaunch_task` and
     `answer_task` from System 1 on the owner's own turn; System 2 and a guest's turn receive a
     refusal line. With `types`, System 1's `start_task` takes a `worker_type`, which
@@ -168,6 +170,11 @@ class TaskTools:
             and owner_turn
             and (bool(args.get("persistent")) or screen)
         )
+        living = next((task for task in self._tasks.companions() if task.screen), None)
+        if screen and living is not None:
+            text = f'{self._owner_label} said: "{args["said"]}" {args["question"]}'
+            line = await self._tasks.message(living.task_id, text, sender=self._sender)
+            return _text(f"The screen work {living.task_id} takes it: {line}")
         request = TaskRequest(
             task_id=new_id("K"),
             conversation_id=origin.conversation_id,

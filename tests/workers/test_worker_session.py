@@ -172,6 +172,26 @@ async def test_a_message_waiting_before_the_round_is_live_goes_after_the_prompt(
     assert result is results[-1]
 
 
+async def test_a_waiting_message_goes_through_the_view():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        echoed("Go.", reply("one", cost=0.1)),
+        echoed("[Lead] First.", reply("two", cost=0.2)),
+    )
+    session = WorkerSession(gateway, OPTIONS, "s-1", noop)
+    image = {"type": "image", "source": {}}
+
+    async def view(text: str) -> list[dict]:
+        return [{"type": "text", "text": text}, image]
+
+    session.view = view
+    async with asyncio.timeout(1.0):
+        await session.run("Go.", ["First."])
+    [opened] = gateway.sessions
+    assert opened.prompts[1] == [{"type": "text", "text": "[Lead] First."}, image]
+
+
 async def test_a_second_run_during_a_round_raises():
     reached = asyncio.Event()
     go = asyncio.Event()
