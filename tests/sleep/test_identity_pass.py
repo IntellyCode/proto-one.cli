@@ -67,10 +67,17 @@ async def corrections(database: Database, gallery: VoiceGallery) -> SpeakerCorre
 
 
 async def test_a_corrected_segment_moves_to_the_right_gallery(
-    gallery: VoiceGallery, corrections: SpeakerCorrectionStore, base_config
+    gallery: VoiceGallery, corrections: SpeakerCorrectionStore, database: Database, base_config
 ):
     before = gallery.scores(voice(DENIS))[OWNER]
-    await IdentityPass(corrections, gallery, base_config.people, now=lambda: 30.0).run()
+    await IdentityPass(
+        corrections,
+        gallery,
+        PersonStore(database),
+        lambda: [],
+        base_config.people,
+        now=lambda: 30.0,
+    ).run()
     assert len(gallery.embeddings(OWNER)) == len(OWNER_VOICES)
     assert len(gallery.embeddings("PN-L")) == len(VARGA_VOICES) + 1
     assert max(MISHEARD @ e for e in gallery.embeddings("PN-L")) == pytest.approx(1.0)
@@ -83,7 +90,9 @@ async def test_a_corrected_segment_moves_to_the_right_gallery(
 async def test_the_refit_bands_separate_same_and_different_speaker_scores(
     gallery: VoiceGallery, corrections: SpeakerCorrectionStore, database: Database, base_config
 ):
-    bands = await IdentityPass(corrections, gallery, base_config.people).run()
+    bands = await IdentityPass(
+        corrections, gallery, PersonStore(database), lambda: [], base_config.people
+    ).run()
     same = [gallery.scores(e)[p] for p in (OWNER, "PN-L") for e in gallery.embeddings(p)]
     different = [
         gallery.scores(e)[q]
@@ -116,7 +125,9 @@ async def test_a_lead_of_a_misattribution_widens_the_tie_margin(
     )
     await store.add([correction])
     prior = base_config.people.tie_margin
-    bands = await IdentityPass(store, gallery, base_config.people).run()
+    bands = await IdentityPass(
+        store, gallery, PersonStore(database), lambda: [], base_config.people
+    ).run()
     scores = gallery.scores(alike)
     lead = scores[OWNER] - scores["PN-L"]
     assert lead > prior
@@ -127,7 +138,11 @@ async def test_each_person_with_five_embeddings_gets_an_unshrunk_band(
     gallery: VoiceGallery, database: Database, base_config
 ):
     bands = IdentityPass(
-        SpeakerCorrectionStore(database), gallery, base_config.people
+        SpeakerCorrectionStore(database),
+        gallery,
+        PersonStore(database),
+        lambda: [],
+        base_config.people,
     ).person_bands()
     assert set(bands) == {OWNER, "PN-L"}
     assert all(-1.0 <= value <= 1.0 for value in bands.values())
@@ -144,8 +159,42 @@ async def test_run_stores_the_per_person_bands(
     database: Database,
     base_config,
 ):
-    bands = await IdentityPass(corrections, gallery, base_config.people).run()
+    bands = await IdentityPass(
+        corrections, gallery, PersonStore(database), lambda: [], base_config.people
+    ).run()
     assert set(bands.per_person) == {OWNER, "PN-L"}
     reloaded = VoiceGallery(VoiceProfileStore(database), KvStore(database), base_config.people)
     await reloaded.load()
     assert reloaded.bands.per_person == bands.per_person
+
+
+async def test_run_deletes_every_unnamed_person_with_their_profile_and_keeps_the_named(
+    gallery: VoiceGallery, database: Database, base_config
+):
+    persons = PersonStore(database)
+    await persons.add(
+        Person(person_id="PN-G", name=None, guest_number=4, created_ts=2.0, last_spoken_ts=None)
+    )
+    await gallery.enrol("PN-G", [voice(STRANGER)])
+    await IdentityPass(
+        SpeakerCorrectionStore(database), gallery, persons, lambda: [], base_config.people
+    ).run()
+    assert await persons.get("PN-G") is None
+    assert not gallery.knows("PN-G")
+    assert await VoiceProfileStore(database).get("PN-G") is None
+    assert sorted(p.person_id for p in await persons.persons()) == ["PN-L", OWNER]
+    assert gallery.knows("PN-L") and gallery.knows(OWNER)
+
+
+async def test_run_keeps_an_unnamed_person_present_in_the_live_conversation(
+    gallery: VoiceGallery, database: Database, base_config
+):
+    persons = PersonStore(database)
+    guest = Person(person_id="PN-G", name=None, guest_number=4, created_ts=2.0, last_spoken_ts=None)
+    await persons.add(guest)
+    await gallery.enrol("PN-G", [voice(STRANGER)])
+    await IdentityPass(
+        SpeakerCorrectionStore(database), gallery, persons, lambda: [guest], base_config.people
+    ).run()
+    assert await persons.get("PN-G") == guest
+    assert gallery.knows("PN-G")

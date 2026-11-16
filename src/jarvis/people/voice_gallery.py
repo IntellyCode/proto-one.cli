@@ -10,7 +10,7 @@ from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.track_assigner import MIN_EVIDENCE_S
 
-GALLERY_SIZE = 10
+GALLERY_SIZE = 40
 BANDS_KEY = "speaker_bands"
 SAME_SEGMENT_COS = 0.999
 
@@ -139,9 +139,10 @@ class VoiceGallery:
     async def move(self, vector: np.ndarray, from_id: str | None, to_id: str) -> None:
         """Moves the unit `vector` of one segment from the profile of `from_id` to `to_id`.
 
-        The profile of `from_id` drops its embedding of that segment when it holds one, and
-        loses its profile with its last embedding. The profile of `to_id` gains the vector, and
-        a person without a profile enrols with it. `from_id` is None for a temporary guest.
+        The profile of `from_id` drops its embedding of that segment when it holds one; a
+        profile whose last embedding moves leaves, and its person stays without a voice until
+        new clips arrive. The profile of `to_id` gains the vector, and a person without a
+        profile enrols with it. `from_id` is None for a temporary guest.
         """
         if from_id is not None and self.knows(from_id):
             embeddings = np.asarray(self._profiles[from_id].embeddings, dtype=np.float32)

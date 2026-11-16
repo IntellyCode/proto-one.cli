@@ -628,7 +628,6 @@ async def test_the_runner_gets_every_tier_s_jobs(
         "LessonsConsolidator.nightly",
         "WorkerTypes.learn",
         "TurnCalibrator.run",
-        "MaintenanceJobs.retire_guests",
         "IdentityPass.run",
         "Lexicon.harvest",
         "Character.duel",

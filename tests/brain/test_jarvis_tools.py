@@ -292,10 +292,11 @@ async def test_introduce_and_forget_person_reach_people(
     assert tools.names[-3:] == ["introduce", "correct_speaker", "forget_person"]
     introduced = await by_name(tools, "introduce").handler({"label": "Guest 1", "name": "Varga"})
     assert text_of(introduced) == (
-        "Guest 1 is Varga from now on. "
+        "You know Varga from now on. "
         "You already said so; the reply ends here unless more was asked."
     )
-    assert people.introduced == [("Guest 1", "Varga")]
+    await by_name(tools, "introduce").handler({"name": "Z"})
+    assert people.introduced == [("Varga", "Guest 1"), ("Z", None)]
     forgotten = await by_name(tools, "forget_person").handler({"name": "Denis"})
     assert text_of(forgotten) == (
         "Denis and their voice are forgotten. "
@@ -369,7 +370,11 @@ async def test_correct_speaker_records_this_the_previous_or_every_turn_of_a_labe
     )
     await correct.handler({"said_by": "Denis", "turn": "previous"})
     unknown = await correct.handler({"said_by": "Angela", "turn": "previous"})
-    assert text_of(unknown) == "You know nobody named Angela; introduce them first."
+    assert text_of(unknown) == (
+        "You know nobody named Angela yet. Call introduce with name Angela alone, then "
+        "correct_speaker again."
+    )
+    await correct.handler({"said_by": "Denis", "turn": "previous", "count": 5})
     every = await correct.handler(
         {"said_by": "Denis", "turn": "every_turn_of", "heard_as": "guest 3"}
     )
@@ -381,10 +386,15 @@ async def test_correct_speaker_records_this_the_previous_or_every_turn_of_a_labe
         {"said_by": "Denis", "turn": "every_turn_of", "heard_as": "Guest 7"}
     )
     assert text_of(absent) == "No turn of this conversation carried Guest 7."
+    named = await correct.handler(
+        {"said_by": "Angela", "turn": "every_turn_of", "heard_as": "denis"}
+    )
+    assert text_of(named) == "Name the turns with previous and count."
     assert people.corrected == [
         ("Denis", ["T-4"]),
         ("Denis", ["T-2"]),
         ("Angela", ["T-2"]),
+        ("Denis", ["T-1", "T-2"]),
         ("Denis", ["T-2", "T-4"]),
     ]
 

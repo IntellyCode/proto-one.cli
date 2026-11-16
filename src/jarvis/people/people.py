@@ -4,7 +4,6 @@ from jarvis.contracts import PeopleState, Person, SpeakerEmbedderPort, SpeakerLa
 from jarvis.memory import MemoryStore
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.people.enrolment import Enrolment
-from jarvis.people.guest_retention import GuestRetention
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.roster import Roster
 from jarvis.people.segment_splitter import SegmentSplitter
@@ -20,9 +19,9 @@ class People:
     `SpeakerLabeller` labels every speech segment from the voice gallery, the conversation's
     tracks and the temporary guests of `Enrolment`, and the roster holds the labels; a segment
     with several voices gets one label per run, cut by `SegmentSplitter`. With
-    `embedder` absent, every segment labels as the owner with band `assumed`. `retention` is the
-    `GuestRetention` the nightly consolidation runs, and `gallery` the `VoiceGallery` that
-    `IdentityPass` teaches from the corrections `correct_speaker` records.
+    `embedder` absent, every segment labels as the owner with band `assumed`. `gallery` is the
+    `VoiceGallery` that `correct_speaker` teaches at once and whose bands `IdentityPass` fits
+    from the recorded corrections.
     """
 
     def __init__(
@@ -44,14 +43,13 @@ class People:
             owner,
             config.people,
             store.lexicon,
-            store.turns,
             store.database,
         )
-        self.retention = GuestRetention(store.persons, self.gallery, config.people)
         self._corrector = SpeakerCorrector(
             SpeakerCorrectionStore(store.database),
             self._roster,
             self._enrolment,
+            self.gallery,
             store.turns,
             bus,
         )
@@ -92,13 +90,17 @@ class People:
         self._enrolment.restore(state.guests)
         self._roster.restore(state.present, state.labels, state.vectors, state.last)
 
-    async def introduce(self, label: str, name: str) -> Person:
-        """Gives the voice labelled `label` the name `name` and keeps it as a permanent guest.
+    async def introduce(self, name: str, label: str | None = None) -> Person:
+        """Gives the new name `name` to a new person, or to the unnamed voice labelled `label`.
 
         Returns:
             The named person.
+
+        Raises:
+            ValueError: `name` is already known, `label` already has a name, or no voice carries
+                `label`; the message names the call that fits.
         """
-        person = await self._enrolment.introduce(label, name)
+        person = await self._enrolment.introduce(name, label)
         self._roster.update(person)
         return person
 
@@ -111,7 +113,7 @@ class People:
         return await self._enrolment.forget(name)
 
     async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
-        """Records that the person named `said_by` spoke each of the voiced `turns`.
+        """Moves the voiced `turns` and their clips to the stored person named `said_by`.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.

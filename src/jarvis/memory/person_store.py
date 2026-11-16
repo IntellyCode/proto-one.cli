@@ -13,10 +13,10 @@ PERSON_COLUMNS = ("person_id", "name", "guest_number", "created_ts", "last_spoke
 class PersonStore:
     """The `persons` and `person_names` tables: the people Jarvis knows and their names.
 
-    The owner is person `owner`, its name empty until learned. A permanent guest carries its
-    `guest_number`, unique among the stored guests, and keeps it once its name is learned.
-    `person_names` holds a person's aliases and the names learned for them. Every write reads back
-    its rows before the commit.
+    The owner is person `owner`, its name empty until learned. A stored person with a
+    `guest_number` and no name renders as `Guest N`; temporary guests are numbered after the
+    largest stored number. `person_names` holds a person's aliases and the names learned for
+    them. Every write reads back its rows before the commit.
     """
 
     def __init__(self, database: Database) -> None:

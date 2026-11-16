@@ -2,13 +2,12 @@ from pydantic import BaseModel, PositiveFloat, PositiveInt
 
 
 class PeopleConfig(BaseModel):
-    """Speaker identity bands, owner enrolment and guest retention.
+    """Speaker identity bands, owner enrolment and segment splitting.
 
     A segment scores `known` at a cosine to a profile above `t_hi`, `tentative` between `t_lo`
     and `t_hi` when the runner-up trails by at least `tie_margin`, and `unknown` below `t_lo`.
     While the owner has no voice profile, the first unassigned voice track of a conversation
-    that holds `owner_enrol_s` seconds of speech enrols as the owner. A permanent guest nobody
-    spoke with for `guest_retention_days` is deleted by the nightly consolidation.
+    that holds `owner_enrol_s` seconds of speech enrols as the owner.
 
     The starting bands sit inside the measured scores of CAM++ on this machine: segments of the
     same voice pool at a 5th percentile of 0.46 to 0.72 against the profile, segments of
@@ -28,7 +27,6 @@ class PeopleConfig(BaseModel):
     t_lo: float
     tie_margin: float
     owner_enrol_s: PositiveFloat
-    guest_retention_days: PositiveInt
     split_min_s: PositiveFloat
     split_window_s: PositiveFloat
     split_hop_s: PositiveFloat

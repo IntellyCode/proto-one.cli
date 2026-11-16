@@ -112,6 +112,10 @@ H12. **The engine follows a device change.** Jarvis restarts the engine on
 H13. **The tap buffer size.** The tap buffer size, about 100 ms by general knowledge, is measured.
 H14. **Playback headroom.** Three 20 ms buffers of headroom are checked for crackle in a long
     answer while a worker runs.
+H15. **Echo cancellation with music at full level.** Jarvis cancels its own echo with the WebRTC
+    canceller (AEC3) on a plain input, so other apps play unducked while echo cancellation runs;
+    Apple's voice processing ducks other audio at least to its min level
+    (research/notes/r10_ducking.md).
 
 ### Maintenance
 
@@ -169,3 +173,5 @@ M7. **The reply-only tests.** These tests assert a reply line as their only chec
 
 B11. **Yes after a send read-back.** Denis reports (2026-11-15 evening) that confirming a mail send with yes after the read-back still misbehaves; reproduce from data/logs/jarvis.log of that run and fix in a later round.
 
+
+C10. **Call audio (study in research/notes/r11_call_audio.md).** Jarvis listens to a call app (Zoom, Teams, WhatsApp) as a second input through ScreenCaptureKit or a process tap, kept apart from the room microphone and labelled by source; its voice reaches the call acoustically through the speakers; a live call test decides whether a virtual microphone driver is ever needed.

@@ -13,11 +13,15 @@ class PeoplePort(Protocol):
         """Returns the people present in the current conversation."""
         ...
 
-    async def introduce(self, label: str, name: str) -> Person:
-        """Gives the voice labelled `label` the name `name` and keeps it as a permanent guest.
+    async def introduce(self, name: str, label: str | None = None) -> Person:
+        """Gives the new name `name` to a new person, or to the unnamed voice labelled `label`.
 
         Returns:
             The named person.
+
+        Raises:
+            ValueError: `name` is already known, `label` already has a name, or no voice carries
+                `label`; the message names the call that fits.
         """
         ...
 
@@ -30,7 +34,7 @@ class PeoplePort(Protocol):
         ...
 
     async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
-        """Records that the person named `said_by` spoke each of the voiced `turns`.
+        """Moves the voiced `turns` and their clips to the stored person named `said_by`.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.

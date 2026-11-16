@@ -131,7 +131,6 @@ EXPECTED = {
         "t_lo": 0.25,
         "tie_margin": 0.03,
         "owner_enrol_s": 6.0,
-        "guest_retention_days": 30,
         "split_min_s": 3.0,
         "split_window_s": 1.0,
         "split_hop_s": 0.5,

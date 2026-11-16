@@ -5,18 +5,6 @@ from jarvis.sleep.maintenance_jobs import MaintenanceJobs
 from tests.contracts.samples import CONVERSATION_RECORD
 
 
-class Retention:
-    """Records the time of each `run`."""
-
-    def __init__(self):
-        self.runs: list[float] = []
-
-    async def run(self, now: float) -> list[str]:
-        """Records `now`."""
-        self.runs.append(now)
-        return []
-
-
 def conversation(conversation_id: str) -> ConversationRecord:
     return CONVERSATION_RECORD.model_copy(update={"conversation_id": conversation_id})
 
@@ -42,7 +30,7 @@ async def test_drain_end_runs_each_job_over_each_pending_conversation():
 
     jobs = MaintenanceJobs(
         end=[(pending, job("ingest", calls))],
-        light=[], long=[], daily=[], weekly=[], retention=Retention(),
+        light=[], long=[], daily=[], weekly=[],
     )
     await jobs.drain_end()
     assert calls == ["ingest C-1", "ingest C-2"]
@@ -59,7 +47,7 @@ async def test_a_failing_job_is_logged_and_the_drain_continues():
 
     jobs = MaintenanceJobs(
         end=[(pending, job("ingest", calls, fail=True)), (pending, job("capture", calls))],
-        light=[], long=[], daily=[], weekly=[], retention=Retention(),
+        light=[], long=[], daily=[], weekly=[],
     )
     try:
         await jobs.drain_end()

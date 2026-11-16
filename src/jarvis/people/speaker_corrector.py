@@ -1,6 +1,7 @@
 import time
 from collections.abc import Callable
 
+import numpy as np
 from loguru import logger
 
 from jarvis.bus import EventBus
@@ -10,17 +11,21 @@ from jarvis.memory.turn_log import TurnLog
 from jarvis.people.display import display
 from jarvis.people.enrolment import Enrolment
 from jarvis.people.roster import Roster
+from jarvis.people.voice_gallery import VoiceGallery
 
 
 class SpeakerCorrector:
-    """Records people's corrections of who spoke turns.
+    """Moves turns, and the voice clips in them, to the stored person who really spoke them.
 
-    `correct` names the stored person who spoke voiced turns and records one
-    `SpeakerCorrection` for each segment of each turn's utterance that carries an embedding and
-    a label of someone else: the segment's span, embedding and score, the attributed person
-    (None for a temporary guest) and the corrected one. Time comes from `now`. The stored turns
-    move to the corrected person at once, and one `SpeakerCorrected` carries their ids and the
-    person's display. The log line names the turns and the new person.
+    `correct` takes the stored person who spoke voiced turns and records one `SpeakerCorrection`
+    for each segment of each turn's utterance that carries an embedding and a label of someone
+    else: the segment's span, embedding and score, the attributed person (None for a temporary
+    guest) and the corrected one. Each segment's clip moves at once through `VoiceGallery.move`,
+    and its correction is stored as applied; the roster labels the segment as the corrected
+    person, so a later correction moves the clip from there. The stored turns move to the
+    corrected person, and one `SpeakerCorrected` carries their ids and the person's display. The
+    person the turns were heard as keeps their name, their other turns and their other clips;
+    a person whose last clip moves stays without a voice. Time comes from `now`.
     """
 
     def __init__(
@@ -28,6 +33,7 @@ class SpeakerCorrector:
         store: SpeakerCorrectionStore,
         roster: Roster,
         enrolment: Enrolment,
+        gallery: VoiceGallery,
         turns: TurnLog,
         bus: EventBus,
         now: Callable[[], float] = time.time,
@@ -35,12 +41,13 @@ class SpeakerCorrector:
         self._store = store
         self._roster = roster
         self._enrolment = enrolment
+        self._gallery = gallery
         self._turns = turns
         self._bus = bus
         self._now = now
 
     async def correct(self, said_by: str, turns: list[TurnRecord]) -> int | None:
-        """Records that the person named `said_by` spoke each of `turns`.
+        """Moves `turns` and their clips to the stored person named `said_by`.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.
@@ -48,6 +55,7 @@ class SpeakerCorrector:
         person = await self._enrolment.named(said_by)
         if person is None:
             return None
+        now = self._now()
         corrections = [
             SpeakerCorrection(
                 segment_id=label.segment_id,
@@ -56,10 +64,10 @@ class SpeakerCorrector:
                 attributed_id=label.person_id,
                 corrected_id=person.person_id,
                 turn_id=turn.turn_id,
-                ts=self._now(),
+                ts=now,
                 score=label.score,
                 embedding=vector.tolist(),
-                applied_ts=None,
+                applied_ts=now,
             )
             for turn in turns
             for label in (self._roster.labels(turn.utterance_id) if turn.utterance_id else [])
@@ -67,22 +75,29 @@ class SpeakerCorrector:
             and (vector := self._roster.vector(label.segment_id)) is not None
         ]
         await self._store.add(corrections)
+        for correction in corrections:
+            await self._gallery.move(
+                np.asarray(correction.embedding, dtype=np.float32),
+                correction.attributed_id,
+                correction.corrected_id,
+            )
         moved = {
             turn.turn_id: person.person_id for turn in turns if turn.person_id != person.person_id
         }
         if moved:
             await self._turns.correct_persons(moved)
+        self._roster.relabel({correction.segment_id for correction in corrections}, person)
         turn_ids = [turn.turn_id for turn in turns]
         self._bus.publish(
             SpeakerCorrected(
-                ts=self._now(),
+                ts=now,
                 turn_ids=turn_ids,
                 person_id=person.person_id,
                 display=display(person),
             )
         )
         logger.info(
-            "Recorded {} speaker corrections of turns {} to {}",
+            "Moved {} speaker clips and turns {} to {}",
             len(corrections),
             turn_ids,
             person.person_id,

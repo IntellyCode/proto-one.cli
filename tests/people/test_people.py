@@ -159,27 +159,23 @@ async def test_a_tentative_voice_updates_nothing(room: Room, voices: VoiceProfil
     assert await voices.get(OWNER) == before
 
 
-async def test_a_guest_held_in_conversation_is_kept_and_renamed(
+async def test_a_guest_stays_temporary_through_the_conversation(
     room: Room, persons: PersonStore, voices: VoiceProfileStore
 ):
     guest = await room.say("U-1", voice(STRANGER))
     room.turn("user", "U-1")
     room.turn("assistant", None)
-    kept = await room.say("U-2", voice(STRANGER, 0.9))
-    assert (kept.display, kept.band) == ("Guest 2", "known")
-    stored = await persons.get(kept.person_id)
-    assert (stored.name, stored.guest_number) == (None, 2)
-    assert await voices.get(kept.person_id) is not None
-    named = await room.people.introduce(guest.display, "Sam")
-    assert (named.person_id, named.name) == (kept.person_id, "Sam")
-    assert (await room.say("U-3", voice(STRANGER))).display == "Sam"
+    again = await room.say("U-2", voice(STRANGER, 0.9))
+    assert (again.person_id, again.display) == (None, guest.display)
+    assert sorted(p.person_id for p in await persons.persons()) == ["PN-L", OWNER]
     room.end()
-    assert (await room.say("U-4", voice(STRANGER))).person_id == kept.person_id
+    later = await room.say("U-3", voice(STRANGER))
+    assert later.person_id is None
 
 
 async def test_a_guest_that_gives_a_name_is_kept(room: Room, persons: PersonStore):
     await room.say("U-1", voice(STRANGER))
-    named = await room.people.introduce("Guest 2", "Sam")
+    named = await room.people.introduce("Sam", "Guest 2")
     assert [p.name for p in room.people.roster] == ["Sam"]
     label = await room.say("U-2", voice(STRANGER))
     assert (label.person_id, label.display) == (named.person_id, "Sam")
@@ -252,7 +248,8 @@ async def test_a_correction_records_each_misattributed_segment(
     varga = record("user", "U-1").model_copy(update={"turn_id": "T-9"})
     assert await room.people.correct_speaker("Nobody", [varga]) is None
     assert await room.people.correct_speaker("varga", [varga]) == 1
-    [correction] = await store.pending()
+    assert await store.pending() == []
+    [correction] = await store.corrections()
     assert (correction.segment_id, correction.attributed_id, correction.corrected_id) == (
         "SG-1",
         OWNER,

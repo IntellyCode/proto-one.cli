@@ -11,7 +11,6 @@ from jarvis.contracts import (
     SpeakerLabel,
     SpeakerLabelled,
     SpeechSegment,
-    TurnRecorded,
 )
 from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.people.display import display
@@ -43,10 +42,7 @@ class SpeakerLabeller:
     unassigned track labels as the track's temporary guest, band `unknown`, with the best score
     of the track. With the splitter absent, every segment labels as the owner with band
     `assumed`. Each label carries its run's span and enters the roster with the run's
-    embedding.
-
-    An assistant turn keeps every temporary guest heard in the utterance of the latest voiced
-    user turn. `ConversationEnded` clears the tracks, the temporary guests and the roster.
+    embedding. `ConversationEnded` clears the tracks, the temporary guests and the roster.
     """
 
     def __init__(
@@ -66,20 +62,15 @@ class SpeakerLabeller:
         self._tracks = tracks
         self._roster = roster
         self._enrolment = enrolment
-        self._utterance_id: str | None = None
 
     async def run(self) -> None:
-        """Labels segments and follows turns and conversation ends until cancelled."""
-        subscription = self._bus.subscribe(SpeechSegment, TurnRecorded, ConversationEnded)
+        """Labels segments and follows conversation ends until cancelled."""
+        subscription = self._bus.subscribe(SpeechSegment, ConversationEnded)
         try:
             async for event in subscription:
                 match event:
                     case SpeechSegment():
                         await self._label(event)
-                    case TurnRecorded(record=record) if record.speaker == "user":
-                        self._utterance_id = record.utterance_id
-                    case TurnRecorded(record=record) if record.speaker == "assistant":
-                        await self._keep_heard()
                     case ConversationEnded():
                         self._end()
         finally:
@@ -221,15 +212,7 @@ class SpeakerLabeller:
         if merged is not None:
             self._enrolment.merge(*merged)
 
-    async def _keep_heard(self) -> None:
-        if self._utterance_id is None:
-            return
-        for label in self._roster.labels(self._utterance_id):
-            if label.person_id is None and self._enrolment.temporary(label.display):
-                self._roster.update(await self._enrolment.keep(label.display))
-
     def _end(self) -> None:
         self._tracks.clear()
         self._enrolment.end()
         self._roster.clear()
-        self._utterance_id = None

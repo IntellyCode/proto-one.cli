@@ -61,13 +61,17 @@ MUTE_SCHEMA = {"type": "object", "properties": {}}
 INTRODUCE_SCHEMA = {
     "type": "object",
     "properties": {
+        "name": {"type": "string", "description": "The new person's name, for example 'Varga'."},
         "label": {
             "type": "string",
-            "description": "The label the voice carries in your lines now, for example 'Guest 1'.",
+            "description": (
+                "Only for a voice heard now as a guest, or a person still without a name: the "
+                "label it carries in your lines, for example 'Guest 7' or 'the owner'. Give the "
+                "name alone for a person whose words came under another person's label."
+            ),
         },
-        "name": {"type": "string", "description": "The person's name, for example 'Varga'."},
     },
-    "required": ["label", "name"],
+    "required": ["name"],
 }
 
 CORRECT_SPEAKER_SCHEMA = {
@@ -81,16 +85,22 @@ CORRECT_SPEAKER_SCHEMA = {
             "type": "string",
             "enum": ["this", "previous", "every_turn_of"],
             "description": (
-                "this for the turn you are answering, previous for the spoken turn before it, "
-                "every_turn_of for every turn of this conversation that carried the label "
-                "heard_as."
+                "this for the turn you are answering, previous for the spoken turns just before "
+                "it (count of them), every_turn_of for every turn of this conversation that "
+                "carried the guest or unnamed label heard_as."
             ),
+        },
+        "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "With previous, how many spoken turns before this one; 1 by default.",
         },
         "heard_as": {
             "type": "string",
             "description": (
-                "With every_turn_of, the label those turns carried in your lines, for example "
-                "'Guest 3'."
+                "With every_turn_of, the guest or unnamed label those turns carried in your "
+                "lines, for example 'Guest 3'. Turns heard under a named person you name with "
+                "previous and count."
             ),
         },
     },
@@ -148,12 +158,11 @@ class JarvisTools:
     closes the listening gate after a false wake or at a request to stop listening;
     `lexicon_correct`, present with a lexicon, records the owner's correction of a heard
     name or term; `introduce`, `correct_speaker` and `forget_person`, present with `people`,
-    name a voice and keep it, record who really spoke a turn or every turn of the conversation
-    under one label, and delete a person with their
-    voice profile; `look`, present with a frame provider,
-    returns recent camera frames as JPEG images. `conversation` returns the conversation id and
-    turn id of the turn being answered, `frames(n)` returns up to `n` recent frames as
-    `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
+    create a new named person or name a guest's voice, move turns and their clips to the known
+    person who spoke them, and delete a person with their voice profile; `look`, present with a
+    frame provider, returns recent camera frames as JPEG images. `conversation` returns the
+    conversation id and turn id of the turn being answered, `frames(n)` returns up to `n` recent
+    frames as `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
     responder session. `extra` tools are served beside these under the same hold and the
     same `on_action` report. `remember` writes its note only while the conversation is on the
     record.
@@ -242,16 +251,20 @@ class JarvisTools:
             self.tools += [
                 tool(
                     "introduce",
-                    "Names a voice when someone introduces a person or gives their own name, as "
-                    'in "this is my colleague, Varga"; the voice is kept under that name from now on.',
+                    "Creates a new person when someone gives a name you know nobody by, as in "
+                    '"I\'m Z" or "this is my colleague, Varga". With label, the voice you hear now '
+                    "as a guest, or a person still without a name, takes that name and keeps its "
+                    "voice. Every person who already has a name keeps it; words heard under the "
+                    "wrong person go to correct_speaker.",
                     INTRODUCE_SCHEMA,
                 )(self._introduce),
                 tool(
                     "correct_speaker",
-                    "Records who really spoke a turn, or every turn under one label, when "
-                    'someone corrects whose words they were, as in "that was me, Angela", '
-                    '"that wasn\'t me, it was Sam" or "Guest 3 was me all along"; the voices '
-                    "learn from it overnight.",
+                    "Moves turns, with their voice clips, to the known person who really spoke "
+                    'them, when someone corrects whose words they were, as in "that was me, '
+                    'Angela", "it was Sam" or "Guest 3 was me all along". The person they were '
+                    "heard as keeps their name, their voice and their other turns. A speaker "
+                    "new to you gets introduce with their name first.",
                     CORRECT_SPEAKER_SCHEMA,
                 )(self._correct_speaker),
                 tool(
@@ -344,9 +357,12 @@ class JarvisTools:
         return _text("Listening stops when this reply ends; the reply ends here.")
 
     async def _introduce(self, args: dict[str, Any]) -> dict[str, Any]:
-        person = await self._people.introduce(args["label"], args["name"])
+        try:
+            person = await self._people.introduce(args["name"], args.get("label"))
+        except ValueError as refusal:
+            return _text(str(refusal))
         return _text(
-            f"{args['label']} is {person.name} from now on. "
+            f"You know {person.name} from now on. "
             "You already said so; the reply ends here unless more was asked."
         )
 
@@ -362,11 +378,14 @@ class JarvisTools:
             case "this":
                 turns = [current]
             case "previous":
-                turns = [record for record in spoken if record.t_start < current.t_start][-1:]
+                count = args.get("count", 1)
+                turns = [record for record in spoken if record.t_start < current.t_start][-count:]
                 if not turns:
                     return _text("This is the first turn of the conversation.")
             case "every_turn_of":
                 label = args["heard_as"].casefold()
+                if any(p.name and p.name.casefold() == label for p in self._people.roster):
+                    return _text("Name the turns with previous and count.")
                 turns = [
                     record
                     for record in spoken
@@ -379,7 +398,10 @@ class JarvisTools:
                 if not turns:
                     return _text(f"No turn of this conversation carried {args['heard_as']}.")
         if await self._people.correct_speaker(args["said_by"], turns) is None:
-            return _text(f"You know nobody named {args['said_by']}; introduce them first.")
+            return _text(
+                f"You know nobody named {args['said_by']} yet. Call introduce with name "
+                f"{args['said_by']} alone, then correct_speaker again."
+            )
         spoke = "that turn" if len(turns) == 1 else f"those {len(turns)} turns"
         return _text(
             f"Recorded: {args['said_by']} spoke {spoke}. "

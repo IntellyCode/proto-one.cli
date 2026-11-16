@@ -44,12 +44,12 @@ class FakePeople:
     def __init__(self, roster: list[Person] | None = None):
         self.roster = roster or []
         self.by_utterance: dict[str, list[SpeakerLabel]] = {}
-        self.introduced: list[tuple[str, str]] = []
+        self.introduced: list[tuple[str, str | None]] = []
         self.forgotten: list[str] = []
 
-    async def introduce(self, label: str, name: str) -> Person:
+    async def introduce(self, name: str, label: str | None = None) -> Person:
         """Records the call and returns the named person."""
-        self.introduced.append((label, name))
+        self.introduced.append((name, label))
         return Person(
             person_id="PN-1", name=name, guest_number=1, created_ts=0.0, last_spoken_ts=None
         )

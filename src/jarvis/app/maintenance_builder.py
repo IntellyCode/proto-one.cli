@@ -85,7 +85,6 @@ class MaintenanceBuilder:
             long=[],
             daily=[],
             weekly=[partial(_after, parts.seeding, parts.character.weekly), lessons.weekly],
-            retention=parts.people.retention,
         )
         jobs.long.extend([jobs.drain_end, gist_long.run])
         jobs.daily.extend(
@@ -97,9 +96,12 @@ class MaintenanceBuilder:
                 TurnCalibrator(
                     memory.pauses, memory.turns, config.turns.eot, parts.calibration
                 ).run,
-                jobs.retire_guests,
                 IdentityPass(
-                    SpeakerCorrectionStore(memory.database), parts.people.gallery, config.people
+                    SpeakerCorrectionStore(memory.database),
+                    parts.people.gallery,
+                    memory.persons,
+                    lambda: parts.people.roster,
+                    config.people,
                 ).run,
                 parts.lexicon.harvest,
                 parts.character.duel,

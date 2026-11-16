@@ -1,6 +1,7 @@
 import numpy as np
 
 from jarvis.contracts import Person, SpeakerLabel
+from jarvis.people.display import display
 
 
 class Roster:
@@ -8,8 +9,8 @@ class Roster:
 
     `present` lists each person once, in order of first speech. `labels` returns an utterance's
     segment labels in segment order, and `vector` a segment's unit speaker embedding. `last` is
-    the latest label, and `change` the displays of the previous and the latest speaker when the
-    latest segment changed speaker.
+    the latest label, `relabel` sets the speaker of corrected segments, and `change` the displays
+    of the previous and the latest speaker when the latest segment changed speaker.
     """
 
     def __init__(self) -> None:
@@ -53,6 +54,19 @@ class Roster:
             self.change = (previous.display, label.display)
         else:
             self.change = None
+
+    def relabel(self, segment_ids: set[str], person: Person) -> None:
+        """Labels the segments `segment_ids` as spoken by `person` and marks them present."""
+        self._present.setdefault(person.person_id, person)
+        self._labels = {
+            utterance_id: [
+                label.model_copy(update={"person_id": person.person_id, "display": display(person)})
+                if label.segment_id in segment_ids
+                else label
+                for label in items
+            ]
+            for utterance_id, items in self._labels.items()
+        }
 
     def update(self, person: Person) -> None:
         """Replaces the present person with the id of `person` by `person`."""

@@ -1,5 +1,4 @@
 import asyncio
-import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,31 +22,6 @@ from jarvis.sleep.maintenance_runner import (
 
 WEDNESDAY_NOON = datetime(2026, 11, 4, 12, 0)
 MIN = 60.0
-
-
-class Retention:
-    """Records the time of each `run`."""
-
-    def __init__(self):
-        self.runs: list[float] = []
-
-    async def run(self, now: float) -> list[str]:
-        """Records `now`."""
-        self.runs.append(now)
-        return []
-
-
-RETENTION = Retention()
-
-
-async def test_retire_guests_runs_the_guest_retention_at_the_current_time():
-    retention = Retention()
-    jobs = MaintenanceJobs(
-        end=[], light=[], long=[], daily=[], weekly=[], retention=retention
-    )
-    await jobs.retire_guests()
-    assert len(retention.runs) == 1
-    assert abs(retention.runs[0] - time.time()) < 5.0
 
 
 class Clock:
@@ -97,7 +71,6 @@ class Jobs:
             long=[self.job("long")],
             daily=[self.job("daily")],
             weekly=[self.job("weekly")],
-            retention=RETENTION,
         )
 
 
@@ -302,7 +275,7 @@ async def test_two_jobs_never_run_at_once(database, sleep_config):
 
     end = [(parts.conversations.pending_ingest, slow)]
     tiers = MaintenanceJobs(
-        end=end, light=[slow], long=[slow], daily=[slow], weekly=[slow], retention=RETENTION
+        end=end, light=[slow], long=[slow], daily=[slow], weekly=[slow]
     )
     runner = MaintenanceRunner(
         sleep_config, parts.bus, parts.kv, tiers, parts.clock, "Sun 05:00", lambda: True

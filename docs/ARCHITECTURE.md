@@ -146,7 +146,7 @@ flowchart LR
   MRN --> LC[LessonsConsolidator<br/>Sonnet capture]
   MRN --> CH[Character<br/>appraise, duel, accumulate,<br/>weekly character pass, probes]
   MRN --> LX
-  MRN --> CP[CorePass, IdentityPass,<br/>GuestRetention]
+  MRN --> CP[CorePass, IdentityPass]
   MRN --> CAL[TurnCalibrator<br/>code]
   SA -- episode, fact, stance, gist --> MR
   LC -- preference, lesson --> MR
@@ -209,7 +209,7 @@ flowchart LR
    `ConversationClock` publishes `ConversationEnded`; the responder rotates to a clean session,
    and the `MaintenanceRunner` runs the sleep ingest, the lessons capture and the character
    appraisal over the conversation. Light passes run every 5 minutes while gist or lexicon work
-   waits, a long pass every 90 minutes, a daily pass at 03:30 (with the guest retention job; the core pass and the identity pass
+   waits, a long pass every 90 minutes, a daily pass at 03:30 (the core pass and the identity pass
    join the daily list through the wave-4 wiring, 3.17) and a weekly character pass on Sunday 05:00. The pending queue of ended conversations drains at startup, after each
    `ConversationEnded`, and as the first step of the long and daily passes.
 
@@ -442,12 +442,12 @@ stay `safe`. In both modes `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVER
 9. `PlaybackChanged(playing=True)` switches the status bar from THINKING to SPEAKING; the
    drained lanes switch it back.
 10. The assistant turn records `addressee_id` as the person of the run it answers. When {owner}
-    says "this is my sister, Maya", the mind calls `introduce("Guest 1", "Maya")`; the guest
-    becomes permanent with its gallery stored, and later lines read `[Person: Maya]`. When a
-    person says "that was me", the mind calls `correct_speaker`, and the nightly identity pass
-    moves the segment to the right gallery.
-11. At conversation end a temporary guest that neither gave a name nor held a conversation with
-    Jarvis is forgotten. The sleep ingest reads the transcript and writes each memory with its
+    says "this is my sister, Maya", the mind calls `introduce("Maya", "Guest 1")`; the guest
+    is stored as Maya with its gallery, and later lines read `[Person: Maya]`. When a
+    person says "that was me", the mind calls `correct_speaker`, and `correct_speaker` moves the turns and
+    their clips to that person (`turn` is `this`, `previous` with a `count`, or `every_turn_of` a
+    heard label).
+11. At conversation end the temporary guests are forgotten. The sleep ingest reads the transcript and writes each memory with its
     speaker, subject and visibility; later recall follows 2.6.
 
 ---
@@ -672,7 +672,8 @@ class SpeakerEmbedderPort(Protocol):
 class PeoplePort(Protocol):
     @property
     def roster(self) -> list[Person]: ...                        # the people present
-    async def introduce(self, label: str, name: str) -> Person: ...   # names a voice, keeps it as a permanent guest
+    async def introduce(self, name: str, label: str | None = None) -> Person: ...   # creates a person, or names a temporary guest or an unnamed person
+    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None: ...   # moves turns and clips to an existing person
     async def forget_person(self, name: str) -> bool: ...        # deletes the person and their voice profile
     def labels(self, utterance_id: str) -> list[SpeakerLabel]: ...
 
@@ -722,7 +723,7 @@ the YAML defaults):
 | `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"` |
 | `AccessConfig` | `deny_read` (the per-Mac patterns of D-275: `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.zprofile`) |
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
-| `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `guest_retention_days=30`, `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
+| `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `echo_cancel=True`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
@@ -1489,8 +1490,8 @@ class JarvisTools:                     # jarvis_tools.py; create_sdk_mcp_server(
     def names(self) -> list[str]: ...
     # tools: task_tools.tools(), task_status(),
     #        recall_deep(query, since, until), remember(about, hint), mute() with a listening port,
-    #        lexicon_correct(heard, meant) with a lexicon, introduce(label, name),
-    #        correct_speaker(said_by, turn) and forget_person(name) with people,
+    #        lexicon_correct(heard, meant) with a lexicon, introduce(name, label?),
+    #        correct_speaker(said_by, turn, count?, heard_as?) and forget_person(name) with people,
     #        look(n) when frames exist, and the extra tools
     # `on_action` records each tool call and its result in the running exchange
 
@@ -3356,7 +3357,7 @@ heartbeat tick with `concerns=character.concerns` and the `TurnSignalDetector` a
 tasks, and
 `MaintenanceRunner` with `end=[(pending_ingest, sleep.ingest), (pending_capture, lessons.capture),
 (appraisals.pending, character.appraise)]`, `light=[gist_light.run, lexicon.curate]`,
-`long=[drain, gist_long.run]`, `daily=[drain, daily.run, calibrator.run, retire_guests,
+`long=[drain, gist_long.run]`, `daily=[drain, daily.run, calibrator.run,
 lexicon.harvest, character.duel, character.accumulate, character.export]` and
 `weekly=[character.weekly after the seed]`. `CorePass.run` and `IdentityPass.run` join the daily
 list through the wave-4 wiring. Plan F adds `night.pursue` to the daily list after `CorePass.run`;
@@ -3859,10 +3860,9 @@ class SpeakerEmbedder:                 # speaker_embedder.py; CAM++ through sher
 class VoiceGallery:                    # voice_gallery.py; stored voices, scores, per-person floors and the recognised person
 class TrackAssigner:                   # track_assigner.py; anonymous tracks, the recognised run's track, merge veto, per-person assignment
 class Roster:                          # roster.py; the people present, the last speaker, the speaker change
-class Enrolment:                       # enrolment.py; temporary and permanent guests, introduce, forget, owner enrolment
-class GuestRetention:                  # guest_retention.py; deletes permanent guests silent for guest_retention_days
+class Enrolment:                       # enrolment.py; temporary guests, introduce, forget, owner enrolment
 class SpeakerBands:                    # speaker_bands.py; the global thresholds and the per-person thresholds
-class SpeakerCorrector:                # speaker_corrector.py; records corrections of who spoke a turn and moves the turn
+class SpeakerCorrector:                # speaker_corrector.py; records corrections of who spoke a turn and moves the turns and clips between existing people
 class SpeakerLabeller:                 # speaker_labeller.py; SpeechSegment -> SpeakerLabelled
 class People:                          # people.py; composes the above, implements PeoplePort
     async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None: ...
@@ -3928,13 +3928,13 @@ speakers; `Lexicon.set_present` and the `[Context]` lines read it. `SpeakerRuns`
 labels with the final transcript's word times.
 
 Enrolment. Each separately heard voice holds a temporary label `Guest N` for the conversation,
-held in memory only. It becomes a permanent guest (person row with its guest number, gallery
-stored, `Guest N` kept and renamed when the name is learned) once it gives a name through the
-`introduce` tool or holds a conversation with Jarvis (a turn the mind answers); a temporary guest
-that does neither is forgotten at conversation end. A name that is already a stored person's name
-joins the guest's voice to that person's profile. `forget_person` deletes a person with their names
-and profile. `GuestRetention`, listed in the daily tier, deletes a permanent guest nobody spoke
-with for `people.guest_retention_days` (30). OWNER NAME (placeholder, written when the owner-name
+held in memory only; temporary guests last for one conversation and are forgotten at its end.
+`introduce(name, label?)` creates a person, or gives `name` to the temporary guest or the unnamed
+person carrying `label`, which stores it with its gallery. `forget_person` deletes a person with
+their names and profile. The nightly `IdentityPass` deletes every stored person without a name
+(the owner row stays) with their profile before it applies the pending corrections and fits the
+bands. A voice profile holds 40 clips; a full profile replaces the clip farthest from its
+centroid. OWNER NAME (placeholder, written when the owner-name
 package lands): the owner's enrolment from the first conversation and the name asked at first
 start.
 
@@ -5183,8 +5183,7 @@ CREATE TABLE IF NOT EXISTS speaker_corrections (
 );
 ```
 
-The owner is person `owner` from the first start. A permanent guest carries its `guest_number`
-and keeps it when its name is learned; `person_names` holds a person's aliases and the names
+The owner is person `owner` from the first start. A stored person without a name is deleted by the nightly identity pass; `person_names` holds a person's aliases and the names
 learned for them. `PersonStore`, `VoiceProfileStore` and `SpeakerCorrectionStore` read back every
 row they write.
 

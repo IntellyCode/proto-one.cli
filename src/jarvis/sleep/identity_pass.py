@@ -5,7 +5,8 @@ import numpy as np
 from loguru import logger
 
 from jarvis.config.people_config import PeopleConfig
-from jarvis.contracts import SpeakerCorrection
+from jarvis.contracts import Person, SpeakerCorrection
+from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import VoiceGallery
@@ -18,43 +19,60 @@ GRID = np.linspace(-1.0, 1.0, 2001)
 
 
 class IdentityPass:
-    """The nightly pass that teaches the voice galleries and the identity bands from corrections.
+    """The nightly pass that clears unnamed people and teaches the galleries and the bands.
 
-    Each pending correction moves its segment's embedding from the profile of the attributed
-    person to the profile of the corrected person, which recomputes both centroids, and is
-    marked applied. The bands are then fitted from two sets of scores. Same-speaker scores are
-    each stored embedding against the centroid of the rest of its profile, and each corrected
-    segment against its corrected person. Different-speaker scores are each stored embedding
-    against every other person's centroid, and each corrected segment against its attributed
-    person. `t_lo` is the threshold of equal error between the two sets, `t_hi` the
-    different-speaker score that a fraction `FALSE_KNOWN` reaches, at `t_lo` or above, and the
-    tie margin the `LEAD_QUANTILE` quantile of the leads by which corrected segments scored
-    their attributed person above their corrected one. Each fitted value is the mean of the fit
-    and the starting band of the `people` config, weighted by the scores behind the fit and by
-    `PRIOR_N`. Each person with at least `MIN_PERSON_EMBEDDINGS` gallery embeddings also gets
-    their own equal-error threshold, unshrunk. Time comes from `now`.
+    Every stored person without a name leaves first with their voice profile, the owner and the
+    people `present` in the live conversation aside; their turns keep their text and read as an
+    unnamed guest. Each pending correction moves its
+    segment's embedding from the profile of the attributed person to the profile of the
+    corrected person, which recomputes both centroids, and is marked applied. The bands are
+    then fitted from two sets of scores. Same-speaker scores are each stored embedding against
+    the centroid of the rest of its profile, and each corrected segment against its corrected
+    person. Different-speaker scores are each stored embedding against every other person's
+    centroid, and each corrected segment against its attributed person. `t_lo` is the threshold
+    of equal error between the two sets, `t_hi` the different-speaker score that a fraction
+    `FALSE_KNOWN` reaches, at `t_lo` or above, and the tie margin the `LEAD_QUANTILE` quantile of
+    the leads by which corrected segments scored their attributed person above their corrected
+    one. Each fitted value is the mean of the fit and the starting band of the `people` config,
+    weighted by the scores behind the fit and by `PRIOR_N`. Each person with at least
+    `MIN_PERSON_EMBEDDINGS` gallery embeddings also gets their own equal-error threshold,
+    unshrunk. Time comes from `now`.
     """
 
     def __init__(
         self,
         corrections: SpeakerCorrectionStore,
         gallery: VoiceGallery,
+        persons: PersonStore,
+        present: Callable[[], list[Person]],
         people: PeopleConfig,
         now: Callable[[], float] = time.time,
     ) -> None:
         self._corrections = corrections
         self._gallery = gallery
+        self._persons = persons
+        self._present = present
         self._prior = SpeakerBands(
             t_hi=people.t_hi, t_lo=people.t_lo, tie_margin=people.tie_margin
         )
         self._now = now
 
     async def run(self) -> SpeakerBands:
-        """Applies the pending corrections and refits the bands.
+        """Deletes the unnamed people, applies the pending corrections and refits the bands.
 
         Returns:
             The fitted bands, which the gallery scores with from now on.
         """
+        kept = {OWNER, *(person.person_id for person in self._present())}
+        unnamed = [
+            person.person_id
+            for person in await self._persons.persons()
+            if person.name is None and person.person_id not in kept
+        ]
+        for person_id in unnamed:
+            await self._gallery.forget(person_id)
+            await self._persons.delete(person_id)
+        logger.info("Identity pass deleted {} unnamed people", len(unnamed))
         pending = await self._corrections.pending()
         for correction in pending:
             await self._gallery.move(

@@ -23,6 +23,7 @@ SELECTORS = {
     "AVAudioInputNode": [
         "setVoiceProcessingEnabled:error:",
         "setVoiceProcessingOtherAudioDuckingConfiguration:",
+        "voiceProcessingOtherAudioDuckingConfiguration",
         "setVoiceProcessingAGCEnabled:",
         "outputFormatForBus:",
         "installTapOnBus:bufferSize:format:block:",
@@ -69,7 +70,12 @@ class FakeInputNode:
 
     def setVoiceProcessingOtherAudioDuckingConfiguration_(self, configuration):
         """Records the ducking configuration."""
+        self.order.append("setVoiceProcessingOtherAudioDuckingConfiguration:")
         self.ducking.append(configuration)
+
+    def voiceProcessingOtherAudioDuckingConfiguration(self):
+        """Returns the last ducking configuration set."""
+        return self.ducking[-1]
 
     def setVoiceProcessingAGCEnabled_(self, enabled):
         """Records the automatic gain control setting."""
@@ -167,6 +173,7 @@ class FakeEngine:
 
     def startAndReturnError_(self, error):
         """Reports the start result as PyObjC does: a success flag and an error."""
+        self.order.append("startAndReturnError:")
         if self.start_result:
             return True, None
         return False, FakeError()
@@ -233,7 +240,7 @@ def test_a_started_engine_logs_its_format_and_input_stream_matches_it(monkeypatc
     processing = VoiceProcessingEngine("min", True, True)
     processing.start()
     assert [line.strip() for line in lines] == [
-        "Voice processing at 48000.0 Hz across 2 channels"
+        "Voice processing at 48000.0 Hz across 2 channels, ducking (advanced, level) (True, 10)"
     ]
     open_stream(processing)
     assert made == [(engine.node, RATE)]
@@ -248,11 +255,17 @@ def test_voice_processing_is_enabled_after_the_output_node_and_the_main_mixer(mo
     assert engine.order.index("mainMixerNode") < enabled
 
 
-def test_the_engine_hands_the_configured_ducking_to_the_node(monkeypatch):
+def test_the_engine_sets_the_configured_ducking_before_and_after_it_starts(monkeypatch):
     engine = FakeEngine()
     install_fakes(monkeypatch, engine)
     VoiceProcessingEngine("mid", True, False).start()
-    assert engine.node.ducking == [(True, 20)]
+    ducking = "setVoiceProcessingOtherAudioDuckingConfiguration:"
+    assert [step for step in engine.order if step in (ducking, "startAndReturnError:")] == [
+        ducking,
+        "startAndReturnError:",
+        ducking,
+    ]
+    assert engine.node.ducking == [(True, 20), (True, 20)]
     assert engine.node.agc == [False]
 
 

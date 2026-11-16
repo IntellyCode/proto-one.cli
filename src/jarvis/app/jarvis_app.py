@@ -48,8 +48,8 @@ class JarvisApp:
     the lessons capture over the conversations awaiting each, then the character appraisal over
     the conversations of this run whose ingest and capture both finished. The long and daily tiers
     run that same end drain first, so a conversation whose pass failed is retried at the next
-    tick. The daily tier also runs the guest retention of `People`, the `IdentityPass` over the
-    speaker corrections, and, last, `CorePass`. The weekly character pass
+    tick. The daily tier also runs the `IdentityPass` over the speaker corrections, and, last,
+    `CorePass`. The weekly character pass
     waits for the background seed.
 
     The gateway's usage gate is loaded from `kv` with the database, before any component opens a
