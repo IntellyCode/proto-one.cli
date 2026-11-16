@@ -165,7 +165,7 @@ async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
     rig = Rig()
     end = await rig.committed()
     assert rig.machine.state == "answer_speaking"
-    await rig.time.advance(2.0)
+    await rig.time.advance(2.5)
     user, assistant = rig.log.records
     assert rig.responder.calls == [user]
     assert rig.speech_out.said == [("answer", REPLY)]

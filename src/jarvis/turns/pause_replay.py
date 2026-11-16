@@ -63,7 +63,9 @@ class PauseReplay:
         state: TurnState = "user_paused"
         silence_ms = float(self._config.silence_enter_ms)
         while (
-            verdict := policy.decide(sample.features, sample.p_audio, silence_ms, state)
+            verdict := policy.decide(
+                sample.features, sample.p_audio, silence_ms, state, sample.person_id
+            )
         ).action != "commit":
             if verdict.action == "hold":
                 state = "user_thinking"

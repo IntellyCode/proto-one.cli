@@ -7,7 +7,7 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
 from tests.fakes.owner import owner
-from tests.turns.fakes import FakePeople, RecordingBus, spoken, tokens, words
+from tests.turns.fakes import FakePeople, RecordingBus, label, spoken, tokens, words
 
 TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
 NOW = 1_000_000.0
@@ -35,17 +35,22 @@ class Judge:
     def __init__(self):
         self.action = "wait"
         self.resets = 0
-        self.calls: list[tuple[float, str, list[Token], float]] = []
+        self.calls: list[tuple[float, str, list[Token], float, str | None]] = []
 
     def reset(self):
         """Counts the call."""
         self.resets += 1
 
     async def decide(
-        self, now: float, state: str, heard: list[Token], utterance_start: float
+        self,
+        now: float,
+        state: str,
+        heard: list[Token],
+        utterance_start: float,
+        speaker: str | None,
     ) -> EotVerdict:
         """Records the call and returns a verdict of `action`."""
-        self.calls.append((now, state, heard, utterance_start))
+        self.calls.append((now, state, heard, utterance_start, speaker))
         return EotVerdict(
             action=self.action,
             mode="confident" if self.action == "commit" else None,
@@ -203,7 +208,7 @@ async def test_speech_from_idle_begins_an_utterance():
     await utterance.speech_started(NOW + 1, NOW + 1)
     machine.enter("user_paused", NOW + 2)
     await utterance.decide(NOW + 2)
-    assert judge.calls[0][2:] == ([], NOW + 1)
+    assert judge.calls[0][2:4] == ([], NOW + 1)
     assert pause.closed == []
 
 
@@ -232,8 +237,28 @@ async def test_decide_passes_the_utterance_and_commits():
     await utterance.decide(NOW + 1.3)
     judge.action = "commit"
     await utterance.decide(NOW + 1.4)
-    assert judge.calls[0] == (NOW + 1.3, "user_paused", heard, NOW)
+    assert judge.calls[0][:4] == (NOW + 1.3, "user_paused", heard, NOW)
     assert commits.commits == [("confident", NOW + 1.4, None, "what is the plan")]
+
+
+async def test_the_pause_carries_the_speaker_of_the_partial_at_its_onset():
+    people = FakePeople()
+    people.by_utterance["U-1"] = [
+        label("Denis", NOW - 2, NOW - 1),
+        label("Guest 1", NOW - 1, NOW + 1, person_id="PN-7"),
+    ]
+    machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
+    judge = Judge()
+    utterance = UtteranceTracker(
+        TURNS, machine, Pause(), judge, Commits(), Responder(), SpeakerRuns(people, owner())
+    )
+    utterance.begin(NOW - 2)
+    machine.enter("user_speaking", NOW - 2)
+    hear(utterance, tokens("what is the plan", NOW), "what is the plan")
+    utterance.stopped(NOW + 1)
+    utterance.open_pause(NOW + 1.3)
+    await utterance.decide(NOW + 1.4)
+    assert judge.calls[0][4] == "PN-7"
 
 
 async def test_a_commit_carries_the_corrected_text_beside_the_raw_tokens():

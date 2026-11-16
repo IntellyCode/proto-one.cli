@@ -556,6 +556,14 @@ class FakeTurnLog:
         """Returns the turns of one conversation."""
         return [r for r in self.records if r.conversation_id == conversation_id]
 
+    async def since(self, ts: float) -> list[TurnRecord]:
+        """Returns the user voice turns that start after `ts`."""
+        return [
+            r
+            for r in self.records
+            if r.t_start > ts and r.speaker == "user" and r.channel == "voice"
+        ]
+
 
 class FakePauseLog:
     """In-memory pause log."""

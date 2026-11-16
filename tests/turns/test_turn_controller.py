@@ -326,7 +326,7 @@ async def test_question_commits_at_t_min_and_streams_the_reply(make):
         "committed",
         "confident",
     )
-    assert (pause.mode, pause.rule_version, pause.audio_path) == ("normal", "eot-3", None)
+    assert (pause.mode, pause.rule_version, pause.audio_path) == ("normal", "eot-4", None)
     assert pause.censored
     assert pause.turn_id == user.turn_id
     assert pause.started_ts == end

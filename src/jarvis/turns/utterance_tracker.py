@@ -31,6 +31,8 @@ class UtteranceTracker:
     At the pause onset the responder starts its reply from the speaker runs of the partial, read
     by `SpeakerRuns`, together with the time the partial's audio reaches; a partial with changed
     words during the pause starts it again. A speech start in a paused state withdraws the reply.
+    The speaker of the pause is the person of the partial's last run at the pause onset, and None
+    without a partial.
     """
 
     def __init__(
@@ -57,6 +59,7 @@ class UtteranceTracker:
         self._text = ""
         self._drafted = ""
         self._verdict: EotVerdict | None = None
+        self._speaker: str | None = None
 
     def begin(self, start_ts: float):
         """Starts a new utterance at `start_ts`."""
@@ -109,13 +112,18 @@ class UtteranceTracker:
                 self._pause.open(stop)
                 self._judge.reset()
                 self._verdict = None
+                partial = self._partial
+                runs = None if partial is None else self._runs.partial(partial).runs
+                self._speaker = None if runs is None else runs[-1].person_id
                 self._machine.enter("user_paused", now)
                 self._draft()
 
     async def decide(self, now: float):
         """Acts on the pause judge's verdict at `now`."""
         state = self._machine.state
-        verdict = await self._judge.decide(now, state, self._tokens, self._start_ts)
+        verdict = await self._judge.decide(
+            now, state, self._tokens, self._start_ts, self._speaker
+        )
         self._verdict = verdict
         if verdict.action == "commit":
             logger.info("Pause commit: {}", _verdict_line(verdict, verdict.mode))

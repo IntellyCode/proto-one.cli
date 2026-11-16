@@ -48,7 +48,7 @@ async def test_a_resumed_pause_is_written_at_once_with_its_ticks():
     assert (record.verdict, record.outcome, record.turn_id) == ("resume", "user_resumed", None)
     assert (record.started_ts, record.ended_ts) == (START, START + 0.5)
     assert [t["action"] for t in record.ticks] == ["wait", "hold"]
-    assert (record.mode, record.rule_version, record.audio_path) == ("normal", "eot-3", None)
+    assert (record.mode, record.rule_version, record.audio_path) == ("normal", "eot-4", None)
 
 
 async def test_a_committed_pause_waits_for_its_window_and_the_answer_and_is_censored():

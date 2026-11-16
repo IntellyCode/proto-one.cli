@@ -94,7 +94,9 @@ class MaintenanceBuilder:
                 DailyPass(parts.gateway, memory, parts.prompts, gist_long, config).run,
                 lessons.nightly,
                 parts.worker_types.learn,
-                TurnCalibrator(memory.pauses, config.turns.eot, parts.calibration).run,
+                TurnCalibrator(
+                    memory.pauses, memory.turns, config.turns.eot, parts.calibration
+                ).run,
                 jobs.retire_guests,
                 IdentityPass(
                     SpeakerCorrectionStore(memory.database), parts.people.gallery, config.people

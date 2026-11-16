@@ -21,9 +21,10 @@ class PauseJudge:
     feature extractor reads the tokens and the utterance audio up to the VAD stop; Smart Turn
     scores the last 8 s of audio on that tick and every `smart_turn_every_ms` of ticks after, and
     the end-of-turn policy decides each tick. In `patient` mode the pause commits only at
-    `patient_commit_ms`, as `late_commit`. Each tick's features, token count, `p_audio` and verdict
-    go to the pause recorder, which keeps one copy of the utterance's tokens. A hold verdict in
-    `user_paused` keeps its reason and time.
+    `patient_commit_ms`, as `late_commit`. The policy reads the thresholds of the pause's
+    speaker. Each tick's features, token count, `p_audio` and verdict go to the pause recorder,
+    which keeps one copy of the utterance's tokens. A hold verdict in `user_paused` keeps its
+    reason and time.
     """
 
     def __init__(
@@ -66,9 +67,14 @@ class PauseJudge:
         self.held_since = None
 
     async def decide(
-        self, now: float, state: TurnState, tokens: list[Token], utterance_start: float
+        self,
+        now: float,
+        state: TurnState,
+        tokens: list[Token],
+        utterance_start: float,
+        speaker: str | None,
     ) -> EotVerdict:
-        """Scores the pause at `now` and returns the verdict."""
+        """Scores `speaker`'s pause at `now` and returns the verdict."""
         stop = self._recorder.started_ts
         silence_ms = (now - stop) * 1000
         if self._onset is None:
@@ -81,7 +87,7 @@ class PauseJudge:
         if self._smart_turn is not None and self._recorder.n_ticks % every == 0:
             audio = self._speech_in.recent_audio(SMART_TURN_AUDIO_S)
             self._p_audio = await asyncio.to_thread(self._smart_turn.probability, audio)
-        verdict = self._policy.decide(self._onset, self._p_audio, silence_ms, state)
+        verdict = self._policy.decide(self._onset, self._p_audio, silence_ms, state, speaker)
         if self._config.eot.mode == "patient":
             verdict = self._patient(verdict, silence_ms)
         self.p_end = verdict.p_end

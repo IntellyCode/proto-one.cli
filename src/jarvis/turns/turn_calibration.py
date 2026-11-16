@@ -11,7 +11,9 @@ class TurnCalibration(BaseModel):
 
     `rule_version` and `features` name the policy the fit belongs to; `features` lists
     `FEATURES`. `weights` holds `bias` and one weight per feature; `thresholds` holds
-    `t_min_ms`, `t_max_ms`, `t_short_utterance_ms`, `lo`, `hi` and `resume_window_ms`.
+    `t_min_ms`, `t_max_ms`, `t_short_utterance_ms`, `lo`, `hi` and `resume_window_ms`, the shared
+    values. `persons` holds each speaker's `t_min_ms`, `t_max_ms`, `t_short_utterance_ms`, `lo`
+    and `hi`, by person id.
     `n_pauses` and `n_resumed` count the samples and their holds and false commits;
     `false_commit_rate` is the replayed rate at the chosen thresholds.
     """
@@ -20,6 +22,7 @@ class TurnCalibration(BaseModel):
     features: list[str]
     weights: dict[str, float]
     thresholds: dict[str, float]
+    persons: dict[str, dict[str, float]]
     n_pauses: int
     n_resumed: int
     fitted_ts: float

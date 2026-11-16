@@ -53,7 +53,8 @@ class Rig:
     async def ticks(self, *silences_s: float, state="user_paused") -> list[str]:
         """Decides one tick per silence in `state`; returns the actions."""
         verdicts = [
-            await self.judge.decide(STOP + s, state, self.tokens, STOP - 1.0) for s in silences_s
+            await self.judge.decide(STOP + s, state, self.tokens, STOP - 1.0, None)
+            for s in silences_s
         ]
         return [v.action for v in verdicts]
 

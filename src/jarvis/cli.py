@@ -16,6 +16,7 @@ from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.memory.database import Database
 from jarvis.memory.pause_log import PauseLog
+from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
 from jarvis.turns.pause_replay import PauseReplay
 from jarvis.turns.turn_calibration import TurnCalibration
@@ -107,7 +108,8 @@ async def _calibrate(config: JarvisConfig) -> str:
     await database.open(data_dir / "jarvis.db", data_dir / "backups", config.paths.config_dir)
     try:
         pauses = PauseLog(database)
-        report = await TurnCalibrator(pauses, config.turns.eot, path).run()
+        turns = TurnLog(database, None)
+        report = await TurnCalibrator(pauses, turns, config.turns.eot, path).run()
         lines = [f"Calibration: {report.model_dump_json(indent=2)}"]
         if report.n_pauses:
             policy = EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(path))

@@ -18,7 +18,8 @@ class PauseSample(BaseModel):
     lacks are dropped, so every stored rule version reads the same way.
     `label` is `end` for a commit, `hold` for a resume before any commit and `false_commit` for a
     resume within the window after a commit; `resume_ms` is the silence at which speech resumed,
-    the pause's end.
+    the pause's end. `person_id` is the speaker of the pause, set by `PauseLabeller`, and None
+    from `from_record`.
     """
 
     pause_id: str
@@ -27,6 +28,7 @@ class PauseSample(BaseModel):
     p_audio: float
     label: Literal["end", "hold", "false_commit"]
     resume_ms: float | None
+    person_id: str | None
 
     @classmethod
     def from_record(cls, record: PauseRecord) -> Self | None:
@@ -56,6 +58,7 @@ class PauseSample(BaseModel):
             p_audio=tick["p_audio"],
             label=label,
             resume_ms=None if label == "end" else (record.ended_ts - record.started_ts) * 1000,
+            person_id=None,
         )
 
 
