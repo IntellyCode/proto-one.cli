@@ -173,7 +173,9 @@ def mute(speech: SpeechInput, gate: Gate, muted: bool):
 @pytest.fixture
 def config() -> JarvisConfig:
     config = JarvisConfig.load(Path("config/jarvis.yaml"))
-    config.audio = config.audio.model_copy(update={"echo_cancel": False})
+    config.audio = config.audio.model_copy(
+        update={"echo_cancel": False, "foreground_gate": False}
+    )
     return config
 
 

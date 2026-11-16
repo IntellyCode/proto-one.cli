@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from claude_agent_sdk import create_sdk_mcp_server
 
+from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
@@ -34,7 +35,7 @@ OPTIONS = WorkerOptions(
 )
 
 
-def noop(kind: str, text: str, is_error: bool) -> None:
+def noop(kind: str, text: str, is_error: bool, agent: str | None) -> None:
     """Does nothing with the stream entry."""
 
 
@@ -97,7 +98,7 @@ async def test_each_tool_call_becomes_a_step():
         gateway,
         OPTIONS,
         "s-1",
-        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+        lambda kind, text, is_error, agent: entries.append((kind, text, is_error)),
     )
     await session.run("Read the note.", [])
     assert [text for kind, text, _ in entries if kind == "call"] == ["Read /notes/a.md"]
@@ -119,7 +120,7 @@ async def test_the_stream_reports_prompts_text_calls_and_results():
         gateway,
         OPTIONS,
         "s-1",
-        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+        lambda kind, text, is_error, agent: entries.append((kind, text, is_error)),
     )
     async with asyncio.timeout(1.0):
         text, _, _ = await session.run("brief", [])
@@ -149,7 +150,7 @@ async def test_a_failed_tool_result_is_marked_an_error():
         gateway,
         OPTIONS,
         "s-1",
-        lambda kind, text, is_error: entries.append((kind, text, is_error)),
+        lambda kind, text, is_error, agent: entries.append((kind, text, is_error)),
     )
     await session.run("brief", [])
     assert ("result", "Bash: boom", True) in entries
@@ -224,7 +225,7 @@ async def test_the_owner_may_replace_on_stream_and_the_reader_uses_it():
     gateway.script("worker", [PromptEcho(text="brief"), *answer_reply()])
     kinds: list[str] = []
     session = WorkerSession(gateway, OPTIONS, "s-1", noop)
-    session.on_stream = lambda kind, text, is_error: kinds.append(kind)
+    session.on_stream = lambda kind, text, is_error, agent: kinds.append(kind)
     await session.run("brief", [])
     assert kinds == ["prompt", "text"]
 
@@ -247,3 +248,54 @@ async def test_a_usage_pause_at_resume_stays_a_usage_pause():
     with pytest.raises(UsagePausedError):
         await session.run("x", [])
 
+
+
+async def test_a_message_streams_as_a_prompt_when_it_is_sent():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        echoed("Go.", reply("one")),
+        echoed("[Lead] First.", reply("two")),
+    )
+    entries: list[tuple[str, str]] = []
+    session = WorkerSession(
+        gateway, OPTIONS, "s-1", lambda kind, text, is_error, agent: entries.append((kind, text))
+    )
+    async with asyncio.timeout(1.0):
+        await session.run("Go.", ["First."])
+    assert [entry for entry in entries if entry[0] == "prompt"] == [
+        ("prompt", "Go."),
+        ("prompt", "[Lead] First."),
+    ]
+
+
+async def test_a_sub_agent_streams_nested_under_its_launching_call():
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "worker",
+        [
+            PromptEcho(text="brief"),
+            ToolCall(name="Agent", input={"description": "check dates"}, id="a1"),
+            ToolCall(name="Read", input={"file_path": "/n/a.md"}, id="r1", agent="a1"),
+            ToolOutcome(tool_use_id="r1", text="1\tline", is_error=False, agent="a1"),
+            AssistantText(text="Friday.", agent="a1"),
+            ToolOutcome(tool_use_id="a1", text="Friday.", is_error=False),
+            *answer_reply(),
+        ],
+    )
+    entries: list[tuple[str, str, str | None]] = []
+    session = WorkerSession(
+        gateway,
+        OPTIONS,
+        "s-1",
+        lambda kind, text, is_error, agent: entries.append((kind, text, agent)),
+    )
+    async with asyncio.timeout(1.0):
+        text, _, _ = await session.run("brief", [])
+    assert entries[1:4] == [
+        ("agent", "check dates", "a1"),
+        ("call", "Read /n/a.md", "a1"),
+        ("result", "Read: 1\tline", "a1"),
+    ]
+    assert ("text", "Friday.", "a1") in entries
+    assert text == json.dumps(ANSWER)

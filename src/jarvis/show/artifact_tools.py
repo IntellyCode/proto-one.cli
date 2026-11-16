@@ -1,4 +1,4 @@
-"""The artifact tools of a worker task: keep what a panel shows, list it and reopen it."""
+"""The artifact tools of a worker task: keep what a panel shows, list it, reopen it, export it."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -11,6 +11,7 @@ from loguru import logger
 
 from jarvis.ids import new_id
 from jarvis.mac.tool_reply import text
+from jarvis.show.artifact_export import ArtifactExport
 
 if TYPE_CHECKING:
     from jarvis.config.show_config import ShowConfig
@@ -34,6 +35,37 @@ OPEN_DESCRIPTION = (
     "Shows a kept artifact in your panel and returns the text of its text files, so work "
     "continues where it stopped."
 )
+EXPORT_DESCRIPTION = (
+    "Copies one file of a kept artifact into the folder {owner} names, as a new file beside his "
+    "own; with `png`, an .svg file arrives as a PNG picture. The tool writes that one new file "
+    "and keeps every existing file as it is."
+)
+EXPORT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "artifact_id": {
+            "type": "string",
+            "description": "The id `list_artifacts` gave, AR-...",
+        },
+        "folder": {
+            "type": "string",
+            "description": "The absolute path of the existing folder the copy goes into.",
+        },
+        "file": {
+            "type": "string",
+            "description": "The artifact's file to copy, its main file when left out.",
+        },
+        "name": {
+            "type": "string",
+            "description": "The new file's name, the artifact file's own name when left out.",
+        },
+        "png": {
+            "type": "boolean",
+            "description": "Whether an .svg file arrives as a PNG picture.",
+        },
+    },
+    "required": ["artifact_id", "folder"],
+}
 WAIT_LINE = (
     "Saving waits for {owner}'s own word in this conversation: call `save_artifact` once he asks "
     "to keep what the panel shows."
@@ -71,7 +103,10 @@ class ArtifactTools:
     `save_artifact` runs when `asks` reports the owner's word since the later of the task's
     latest show and its latest saved artifact, so each of his turns allows one save, and keeps up
     to `config.artifact_files` files and `config.artifact_bytes` bytes; `open_artifact` reads the
-    files inside the artifact's own folder.
+    files inside the artifact's own folder; `export_artifact` runs when `asks` reports the owner's
+    word since the task's latest export, and writes one artifact file as a new file into a
+    readable, visible folder outside every `Library`, under a plain name that starts with a letter
+    or digit and ends in the export format's extension, an SVG as PNG on request.
     """
 
     def __init__(
@@ -91,6 +126,8 @@ class ArtifactTools:
         self._clock = clock
         self._asks = asks
         self._config = config
+        self._exporter = ArtifactExport()
+        self._exported: dict[str, float] = {}
 
     def tools(self, task_id: str, label: str, check: "ReadCheck") -> list[SdkMcpTool[Any]]:
         """Returns the artifact tools of the task `task_id`, shown under `label`."""
@@ -127,6 +164,9 @@ class ArtifactTools:
         async def open_artifact(args: dict[str, Any]) -> dict[str, Any]:
             return await self._open(args, task_id, label)
 
+        async def export_artifact(args: dict[str, Any]) -> dict[str, Any]:
+            return await self._export(args, task_id, check)
+
         return [
             tool(
                 "save_artifact",
@@ -139,6 +179,11 @@ class ArtifactTools:
                 LIST_SCHEMA,
             )(list_artifacts),
             tool("open_artifact", OPEN_DESCRIPTION, OPEN_SCHEMA)(open_artifact),
+            tool(
+                "export_artifact",
+                EXPORT_DESCRIPTION.format(owner=owner),
+                EXPORT_SCHEMA,
+            )(export_artifact),
         ]
 
     async def _save(
@@ -240,6 +285,69 @@ class ArtifactTools:
         if others:
             parts.append(f"Other files: {', '.join(others)}")
         return text("\n".join(parts))
+
+    async def _export(
+        self, args: dict[str, Any], task_id: str, check: "ReadCheck"
+    ) -> dict[str, Any]:
+        artifact = await asyncio.to_thread(self._store.get, args["artifact_id"])
+        if artifact is None:
+            return text(
+                f"The id {args['artifact_id']} matches 0 saved artifacts; `list_artifacts` "
+                "lists them."
+            )
+        file = args.get("file") or artifact.main
+        if file not in artifact.files:
+            return text(
+                f"{artifact.artifact_id} holds {', '.join(artifact.files)}; name one of them in "
+                "`file`."
+            )
+        png = bool(args.get("png"))
+        source = self._store.folder(artifact.artifact_id) / file
+        if png and source.suffix.lower() != ".svg":
+            return text(f"`png` converts an .svg file; {file} goes across as it is with `png` off.")
+        folder = Path(args["folder"])
+        if not folder.is_absolute():
+            return text(f"Give the folder as an absolute path; {args['folder']} is relative.")
+        reason = await check.reason(str(folder))
+        if reason:
+            return text(f"{reason}; a copy goes into a folder you can read.")
+        if not folder.is_dir():
+            return text(f"{folder} is missing; give the path of a folder that exists.")
+        if any(part == "Library" or part.startswith(".") for part in folder.resolve().parts):
+            return text(
+                f"{folder} is a system or hidden folder; a copy goes into one of "
+                f"{self._owner.label}'s visible folders, such as the Desktop or Documents."
+            )
+        suffix = ".png" if png else source.suffix
+        name = args.get("name") or f"{source.stem}{suffix}"
+        if (
+            Path(name).name != name
+            or "/" in name
+            or not name[:1].isalnum()
+            or Path(name).suffix.lower() != suffix.lower()
+        ):
+            return text(
+                f"Give `name` as a plain file name that starts with a letter or digit and ends "
+                f"in {suffix}."
+            )
+        target = folder / name
+        if not await self._asks(task_id, self._exported.get(task_id, 0.0)):
+            return text(
+                f"Export waits for {self._owner.label}'s own word in this conversation: call "
+                "`export_artifact` once he asks for the copy."
+            )
+        try:
+            await self._exporter.write(source, target, png)
+        except FileExistsError:
+            return text(
+                f"{target} already holds a file of {self._owner.label}'s; give a new name in "
+                "`name`."
+            )
+        except RuntimeError as error:
+            return text(f"The PNG conversion of {file} stopped: {error}")
+        self._exported[task_id] = self._clock()
+        logger.info("Artifact {} exported to {}", artifact.artifact_id, target)
+        return text(f"Copied {file} of {artifact.artifact_id} to {target}.")
 
     def _files_text(self, artifact: "Artifact") -> tuple[str, list[str]]:
         blocks: list[str] = []

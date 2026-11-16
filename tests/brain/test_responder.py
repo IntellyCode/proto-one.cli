@@ -1006,19 +1006,14 @@ async def test_a_remark_for_someone_else_runs_the_mind_and_calls_mute(
     assert gateway.sessions[0].prompts == [asked("that wasn't for you")]
 
 
-async def test_the_spoken_record_survives_a_handover(rolling, gateway, memory):
+async def test_the_spoken_record_enters_the_new_session_once_after_a_handover(
+    rolling, gateway, memory
+):
     responder, summarizer = rolling
     now = time.time()
     await memory.conversations.open("C-1", now - 600)
     await memory.turns.append(
-        turn(
-            "T-prev",
-            "C-1",
-            now - 30,
-            "Two urns, as it was said.",
-            speaker="assistant",
-            bridge_text="Right,",
-        )
+        turn("T-prev", "C-1", now, "Fine.", speaker="assistant", bridge_text=None)
     )
     gateway.script("responder", reply_at(150, "Fine."))
     gateway.script("responder", PRIMED, reply("Done."))
@@ -1027,8 +1022,9 @@ async def test_the_spoken_record_survives_a_handover(rolling, gateway, memory):
     await collect_mind(responder.mind(user_turn("T-1", "Next?")))
     await until(lambda: responder.job_id != first)
     await collect_mind(responder.mind(user_turn("T-2", "And then?")))
+    assert f"{SAID}Fine." in gateway.opens[-1]["system_prompt"].read_text()
     context = await gateway.opens[-1]["prompt_context"]()
-    assert context.startswith(f"{SAID}Right, Two urns, as it was said.\n")
+    assert SAID not in context
 
 
 async def test_a_second_thought_exchange_carries_the_cut_line(responder, gateway, bus):

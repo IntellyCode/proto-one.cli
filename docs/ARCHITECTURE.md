@@ -1687,7 +1687,7 @@ Queries run one at a time under an `asyncio.Lock`.
    `[Task]`, `[Second thought]` and `[Background thought]` lines. The conversation's earlier
    exchanges enter as speech and `[Said aloud]` lines, the full spoken record in spoken order;
    `ContextAssembler` builds each assistant turn's `[Said aloud]` line once per conversation,
-   keyed by turn id, and reuses it on every later turn (D-207). Lines exchanged while a handover ran open the prompt as catch-up lines.
+   keyed by turn id (D-207), and a turn carries only the lines its session lacks (D-442). Lines exchanged while a handover ran open the prompt as catch-up lines.
 2. System 1 answers in one of three ways: an action with its sentence first and a tool call that
    carries it (`remember`, `mute` when the speech belongs elsewhere, `introduce` when a person
    names a voice, `correct_speaker` when a person corrects an attribution, and the rest); an

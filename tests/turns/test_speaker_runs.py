@@ -101,11 +101,12 @@ def test_an_utterance_without_labels_is_the_assumed_owner():
     )
 
 
-def test_of_returns_the_latest_heard_of_its_utterance_and_present_lists_the_roster():
+def test_of_returns_the_heard_of_an_earlier_utterance_and_present_lists_the_roster():
     speakers, _ = runs(label("Denis", 98.0, 100.0))
     heard = speakers.heard(final("hello"))
+    speakers.heard(final("again").model_copy(update={"utterance_id": "U-2"}))
     assert speakers.of("U-1") is heard
-    assert speakers.of("U-2") is None
+    assert speakers.of("U-3") is None
     assert speakers.present() == ["Denis", "Guest 1"]
 
 

@@ -10,7 +10,14 @@ class AudioConfig(BaseModel):
     below `unsure_confidence` is flagged to the mind as heard poorly. With `echo_cancel` on,
     voice processing runs capture and playback on one engine on the system default devices, and
     while Jarvis speaks only the name interrupts. `ducking` is the level voice processing ducks
-    other audio to, and `advanced_ducking` ducks other audio only while voice is present.
+    other audio to, and `advanced_ducking` ducks other audio only while voice is present, and
+    `agc` sets voice processing's automatic gain control. With `foreground_gate` on, speech
+    becomes an utterance when it stands above the room's background, the
+    `floor_percentile` of the block levels of the last `floor_window_s` seconds, by
+    `foreground_margin_db`, or by `owner_margin_db` in the owner's voice, at a level of
+    `min_speech_dbfs` or more; a segment's level is the `segment_level_percentile` of its block
+    levels, and the decision falls at the segment's end or after `foreground_decide_ms` of
+    speech.
     """
 
     input_device: int | str | None
@@ -29,6 +36,15 @@ class AudioConfig(BaseModel):
     echo_cancel: bool
     ducking: Literal["min", "mid", "max", "default"]
     advanced_ducking: bool
+    agc: bool
+    foreground_gate: bool
+    floor_window_s: float
+    floor_percentile: float
+    segment_level_percentile: float
+    foreground_margin_db: float
+    owner_margin_db: float
+    min_speech_dbfs: float
+    foreground_decide_ms: int
     barge_in_min_ms: int
     barge_in_min_words: int
     unsure_confidence: float

@@ -109,6 +109,8 @@ KEYS = (
     "ctrl+t/b/w tabs · ctrl+r reload · ctrl+d quit"
 )
 WORKER_PLACEHOLDER = "message {core} · it reads it at its next step · esc back"
+AGENT_PLACEHOLDER = "message {core} for sub-agent {label} · ↑↓ ⏎ agents · esc back"
+AGENT_ADDRESS = 'For your sub-agent "{label}": {text}'
 MUTE_KEY = " · esc m mute"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
 TRANSCRIPT_MARGIN = 8
@@ -143,8 +145,11 @@ class JarvisTui(App[None]):
     Right expands the selected row and Left folds it, and a click on a row's status
     column expands or folds it;
     Enter, a click or a double-click on a row opens the live worker view, where the input line
-    sends to that worker, Esc or Back returns to the work page, and the arrows move the input
-    cursor.
+    sends to that worker, Esc or Back returns to the work page, and the left and right arrows
+    move the input cursor. Once the worker launches sub-agents, an agent line lists them; with
+    the input line empty, Up and Down move along it, Enter opens the agent under the cursor, and
+    Esc returns from a sub-agent to its worker. A line typed with a sub-agent open goes to the
+    worker, addressed to that sub-agent.
 
     With `mute` set, which is voice mode, M pressed in a view toggles Denis's microphone mute
     and calls `mute` with the new state; the header then shows the muted indicator and the
@@ -196,6 +201,8 @@ class JarvisTui(App[None]):
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
+        Binding("up", "agent(-1)", show=False),
+        Binding("down", "agent(1)", show=False),
         Binding("m,M", "toggle_mute", show=False, priority=True),
     ]
 
@@ -338,6 +345,13 @@ class JarvisTui(App[None]):
         self.show_view("work")
         self.query_one(WorkerPicker).focus()
 
+    def action_agent(self, delta: int) -> None:
+        """Moves the worker view's agent cursor by `delta` while the input line is empty."""
+        field = self.query_one(Input)
+        if self.query_one(ContentSwitcher).current != "worker" or field.value:
+            raise SkipAction()
+        self.worker.move(delta)
+
     def action_step(self, delta: int) -> None:
         """Moves `delta` views along the tabs while the input line is focused and empty.
 
@@ -369,7 +383,10 @@ class JarvisTui(App[None]):
         input line takes focus.
         """
         if self.query_one(ContentSwitcher).current == "worker":
-            self.close_worker()
+            if self.worker.back():
+                self._redraw()
+            else:
+                self.close_worker()
             return
         field = self.query_one(Input)
         if self.focused is not field:
@@ -420,13 +437,21 @@ class JarvisTui(App[None]):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         """Publishes a typed line, or a stop for an empty one, and records it as typed.
 
-        On the worker view a non-empty line goes to the worker.
+        On the worker view a non-empty line goes to the worker, addressed to the open sub-agent
+        when one is open, and an empty line opens the agent under the agent line's cursor.
         """
-        if self.query_one(ContentSwitcher).current == "worker" and event.value.strip():
+        on_worker = self.query_one(ContentSwitcher).current == "worker"
+        if on_worker and not event.value.strip() and self.worker.enter():
+            self._redraw()
+            return
+        if on_worker and event.value.strip():
             text = event.value.strip()
             event.input.clear()
             self.worker.note(text, "You")
-            self.run_worker(self._steer(self.worker.task_id, text), group="steer")
+            words = text if self.worker.agent is None else AGENT_ADDRESS.format(
+                label=self.worker.label, text=text
+            )
+            self.run_worker(self._steer(self.worker.task_id, words), group="steer")
             return
         self.transcript.add_turn(USER_LABEL, PROMPT + event.value)
         event.input.clear()
@@ -494,7 +519,11 @@ class JarvisTui(App[None]):
         if self.query_one(ContentSwitcher).current == "worker" and self.worker.task_id:
             event = self.state.workers.get(self.worker.task_id)
             core = event.core if event is not None and event.core else self.worker.task_id
-            placeholder = WORKER_PLACEHOLDER.format(core=core)
+            placeholder = (
+                WORKER_PLACEHOLDER.format(core=core)
+                if self.worker.agent is None
+                else AGENT_PLACEHOLDER.format(core=core, label=self.worker.label)
+            )
         field.placeholder = placeholder if open_ else ""
         if field.disabled == open_:
             field.disabled = not open_

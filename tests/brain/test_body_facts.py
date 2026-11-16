@@ -8,7 +8,8 @@ CONFIG = JarvisConfig.load(CONFIG_DIR / "jarvis.yaml")
 
 
 def test_the_body_names_each_part_from_config():
-    body = BodyFacts(CONFIG).body()
+    automation = CONFIG.automation.model_copy(update={"safari": False})
+    body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
     assert body.startswith("## My body\nI think here, on this computer, at medium effort.")
     for part in ("Parakeet", "Pocket TTS voice stuart_bell"):
         assert part in body
@@ -20,14 +21,21 @@ def test_the_body_names_each_part_from_config():
 
 def test_the_body_names_the_mac_areas_switched_on():
     automation = CONFIG.automation.model_copy(
-        update={"calendar": True, "mail": True, "music": True, "spotify": True, "chrome": True}
+        update={
+            "calendar": True,
+            "mail": True,
+            "music": True,
+            "spotify": True,
+            "chrome": True,
+            "safari": True,
+        }
     )
     body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
     assert (
         "I reach your calendar and reminders, your mail, Apple Music, and Spotify through my "
         "own tools and my background tasks."
     ) in body
-    assert "My background tasks browse in your own Chrome." in body
+    assert "My background tasks browse in your own Safari and Chrome." in body
     assert body.endswith("A send or a delete waits for your yes to my read-back.")
 
 

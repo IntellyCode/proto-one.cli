@@ -9,6 +9,7 @@ from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TypedMode
+from jarvis.people.owner_voice import OwnerVoice
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
@@ -64,7 +65,9 @@ class VoiceBuilder:
             if config.audio.input_device is None and config.tts.output_device is None:
                 from jarvis.audio.voice_processing_engine import VoiceProcessingEngine
 
-                engine = VoiceProcessingEngine(config.audio.ducking, config.audio.advanced_ducking)
+                engine = VoiceProcessingEngine(
+                    config.audio.ducking, config.audio.advanced_ducking, config.audio.agc
+                )
                 try:
                     engine.start()
                 except Exception as error:
@@ -117,6 +120,11 @@ class VoiceBuilder:
         if self._voice:
 
             def load_vad():
+                owner_voice = (
+                    None
+                    if parts.speaker_embedder is None
+                    else OwnerVoice(parts.speaker_embedder, parts.people.gallery)
+                )
                 parts.speech_in = SpeechInput(
                     config.audio,
                     config.listen,
@@ -127,6 +135,7 @@ class VoiceBuilder:
                     parts.speech_out.is_playing,
                     lambda: parts.listening.muted,
                     input_stream,
+                    None if owner_voice is None else owner_voice.match,
                 )
 
             async def load_smart_turn():

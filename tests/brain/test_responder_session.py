@@ -60,7 +60,7 @@ async def opened(
         cwd=tmp_path,
         job_id="responder-1",
     )
-    await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[]))
+    await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
     return session
 
 
@@ -91,7 +91,7 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert options["system_prompt"] == tmp_path / "prompt.md"
     assert options["cwd"] == tmp_path
     assert options["partial"] is True
-    assert options["thinking"] == "adaptive"
+    assert options["thinking"] == config.responder.thinking
     assert options["auto_compact"] is False
     assert options["mcp"]["name"] == "jarvis"
     assert options["mcp_tools"] == tools.names

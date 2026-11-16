@@ -43,6 +43,7 @@ class FakeTasks:
             | tuple[str, str | None, str | None, str | None, list[str]]
         ] = []
         self.earlier: list[WorkerTaskRecord] = []
+        self.open_ids: set[str] = set()
         self.question_open = True
         self.refuse = False
 
@@ -121,6 +122,14 @@ class FakeTasks:
             record
             for record in [*self.earlier, *self.records]
             if record.persistent and record.status in ("queued", "running", "waiting")
+        ]
+
+    def open_finished(self) -> list[WorkerTaskRecord]:
+        """Returns the done records named in `open_ids`."""
+        return [
+            record
+            for record in self.records
+            if record.status == "done" and record.task_id in self.open_ids
         ]
 
     async def cancel(self, task_id: str) -> bool:

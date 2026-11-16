@@ -8,8 +8,8 @@ class BodyFacts:
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
     text-to-speech engines, the voice, the embedding model, whether the camera is on, the Mac
-    areas switched on (`calendar`, `mail`, `music`, `spotify`, `screen` and `chrome`), and the
-    folder's path.
+    areas switched on (`calendar`, `mail`, `music`, `spotify`, `screen`, `chrome` and
+    `safari`), and the folder's path.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -50,9 +50,17 @@ class BodyFacts:
             if len(areas) > 1:
                 reach = ", ".join(areas[:-1]) + f", and {areas[-1]}"
             lines.append(f"I reach {reach} through my own tools and my background tasks.")
-        if config.automation.chrome:
-            lines.append("My background tasks browse in your own Chrome.")
-        if areas or config.automation.chrome:
+        browsers = [
+            name
+            for name, on in (
+                ("Safari", config.automation.safari),
+                ("Chrome", config.automation.chrome),
+            )
+            if on
+        ]
+        if browsers:
+            lines.append(f"My background tasks browse in your own {' and '.join(browsers)}.")
+        if areas or browsers:
             lines.append("A send or a delete waits for your yes to my read-back.")
         return "## My body\n" + " ".join(lines)
 

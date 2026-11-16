@@ -35,10 +35,6 @@ V5. **One Jarvis across devices.** Denis's question: Jarvis runs on a Mac mini a
 V6. **Brain view phase 2.** Live detail from new events (worker steps, recalls, clauses, speech
     level, passes, appraisals, trait revisions) on round 3's pages (research/notes/ui.md); an
     experimental branch.
-V7. **A paste keystroke for apps that ignore accessibility writes.** The typer logs each app's
-    outcome (`Typing into <app> (<role>)`); where the logs show an app that takes text only by
-    pasting, a Command-V posted to that app's pid joins the typer for it, with terminals left to
-    the owner's own paste (D-321).
 
 ### Agency and channels
 
@@ -126,8 +122,6 @@ M1. **Retire the migration-only code** once every existing install reports the
     `turns/pause_sample.py`, `turns/end_of_turn_policy.py` and `turns/turn_calibration.py`; the
     `bridge_source` and `bridge_text` columns, fields and writers; `tests/memory/round_*_schema.sql`.
     The snapshot-before-migration machinery stays.
-M3. **System 1's turn context sends only the `[Said aloud]` lines its session lacks** (plan H
-    question 3).
 M5. **Parked.** Ghost shelf of missing cited works; the bridge to a second wiki author (wiki
     change watch, questions for them); spoken debate and critique formats; the answer ladder with a learned
     depth dial; spaced resurfacing.
@@ -140,8 +134,6 @@ M7. **The reply-only tests.** These tests assert a reply line as their only chec
     `tests/worker_types/test_draft_check.py::test_a_when_line_outside_its_shape_is_dropped`,
     `tests/worker_types/test_draft_check.py::test_a_skill_text_outside_its_length_is_dropped` and
     `tests/worker_types/test_draft_check.py::test_a_new_type_with_too_few_open_tasks_is_dropped`.
-M8. **A one-hour prompt cache for companion sessions.** A companion session's prompt cache lives
-    one hour, once its availability on the subscription is checked. Round 9 plan, section 5.16.
 
 ## Adopted
 

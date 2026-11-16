@@ -12,7 +12,10 @@ class AutomationConfig(BaseModel):
     through EventKit, each call ending within `eventkit_timeout_s` seconds. `mail` serves the
     Mail tools: System 1's reads start a background task on `mail_model`, each Mail call ends
     within `mail_timeout_s` seconds, and `mail_guard` is the most characters of one message
-    body a tool returns. `music` serves the Apple Music tools and `spotify` the Spotify tools.
+    body a tool returns, and `mail_search_days` is how many days back `mail_search` reaches
+    unless a call names more; `mail_search_box_s` is the seconds one inbox may take for one
+    search script. `music` serves the Apple Music tools and `spotify` the Spotify tools.
+    `safari` serves the Safari tools to the workers: tabs, pages, bookmarks and staged page acts.
     `screen` serves the screen tools to every task that carries `screen`, a look at his screen,
     typing at his caret and the clipboard, and `copy_text` to System 1. `screen_presence_s` is
     how long after the owner's latest user turn the screen tools stay open.
@@ -30,8 +33,11 @@ class AutomationConfig(BaseModel):
     mail_model: WorkerModel
     mail_timeout_s: PositiveFloat
     mail_guard: PositiveInt
+    mail_search_days: PositiveInt
+    mail_search_box_s: PositiveFloat
     music: bool
     spotify: bool
+    safari: bool
     screen: bool
     screen_presence_s: PositiveFloat
     osa_timeout_s: PositiveFloat

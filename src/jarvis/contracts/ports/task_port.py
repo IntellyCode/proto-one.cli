@@ -27,6 +27,10 @@ class TaskPort(Protocol):
         """
         ...
 
+    def open_finished(self) -> list[WorkerTaskRecord]:
+        """Returns the done tasks of this run whose session stays open, oldest first."""
+        ...
+
     async def cancel(self, task_id: str) -> bool:
         """Cancels the task and returns whether it was still active."""
         ...

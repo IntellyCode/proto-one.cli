@@ -1342,6 +1342,63 @@ async def test_run_idle_close_ends_each_closed_task(
     assert worker.calls[0][2] == {"K-2"}
 
 
+async def test_every_close_of_a_finished_tasks_session_publishes_one_quiet_done_event(
+    config, tasks: TaskStore, gateway, bus, escalations
+):
+    class OpenWorker(GatedWorker):
+        """`GatedWorker` with an idle session per task, open until closed."""
+
+        def __init__(self):
+            super().__init__()
+            self.ticks = 0
+            self.closed: set[str] = set()
+
+        def session(self, task_id: str):
+            """Returns the task's session without work in flight."""
+            return SimpleNamespace(opened=task_id not in self.closed, busy=False)
+
+        async def close(self, task_id: str):
+            """Marks the task's session closed."""
+            self.closed.add(task_id)
+
+        async def close_idle(
+            self,
+            now: float,
+            held: set[str],
+            showing: set[str],
+            companions: Collection[str] = (),
+        ) -> list[str]:
+            """Closes and reports K-1 once, and raises on the next call."""
+            self.ticks += 1
+            if self.ticks > 1:
+                raise asyncio.CancelledError
+            self.closed.add("K-1")
+            return ["K-1"]
+
+    async def tick(_: float):
+        await asyncio.sleep(0)
+
+    worker = OpenWorker()
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    pool._sleep = tick
+    stream = aiter(bus.subscribe(WorkerEvent))
+    for task_id in ("K-1", "K-2", "K-3"):
+        await pool.submit(request(task_id))
+        worker.gates[task_id].set()
+        await take(stream, 3)
+    with pytest.raises(asyncio.CancelledError):
+        await pool.run_idle_close()
+    assert await pool.cancel("K-2")
+    await pool.close()
+    events = await take(stream, 3)
+    assert [(e.task_id, e.status, e.quiet, e.speech) for e in events] == [
+        ("K-1", "done", True, None),
+        ("K-2", "done", True, None),
+        ("K-3", "done", True, None),
+    ]
+    assert (await tasks.get("K-1")).speech == "Done."
+
+
 async def test_touch_starts_the_idle_clock_again(
     config, context, tasks: TaskStore, gateway, bus, escalations, policy, tmp_path: Path
 ):

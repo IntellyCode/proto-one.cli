@@ -17,15 +17,16 @@ class VoiceProcessingEngine:
     """An `AVAudioEngine` whose input and output carry voice processing.
 
     `start` touches the output node and the main mixer, enables voice processing on the input
-    node, runs the engine's player node into the main mixer as 24 kHz mono, and starts the
-    engine. `input_stream` returns a `TapInputStream` on the input node at its output rate;
-    `output_stream` returns a `PlayerOutputStream` on the player node whose close stops the
-    engine. A raise from `start` stops the engine and disables voice processing before the
-    exception propagates.
+    node with automatic gain control set to `agc`, runs the engine's player node into the main
+    mixer as 24 kHz mono, and starts the engine. `input_stream` returns a `TapInputStream` on
+    the input node at its output rate; `output_stream` returns a `PlayerOutputStream` on the
+    player node whose close stops the engine. A raise from `start` stops the engine and
+    disables voice processing before the exception propagates.
     """
 
-    def __init__(self, ducking: str, advanced: bool):
+    def __init__(self, ducking: str, advanced: bool, agc: bool):
         self._ducking: tuple[bool, int] = (advanced, DUCKING_LEVELS[ducking])
+        self._agc = agc
         self._engine: Any = None
         self._node: Any = None
         self._player: Any = None
@@ -47,6 +48,7 @@ class VoiceProcessingEngine:
                 )
             enabled = True
             node.setVoiceProcessingOtherAudioDuckingConfiguration_(self._ducking)
+            node.setVoiceProcessingAGCEnabled_(self._agc)
             player = AVAudioPlayerNode.alloc().init()
             engine.attachNode_(player)
             format = AVAudioFormat.alloc().initStandardFormatWithSampleRate_channels_(

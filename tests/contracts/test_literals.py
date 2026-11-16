@@ -47,5 +47,7 @@ def test_plan_c_literals_are_exported():
     )
 
 
-def test_worker_stream_kinds_are_prompt_text_call_result_question():
-    assert get_args(WorkerStreamKind) == ("prompt", "text", "call", "result", "question")
+def test_worker_stream_kinds_are_prompt_text_call_result_question_agent():
+    assert get_args(WorkerStreamKind) == (
+        "prompt", "text", "call", "result", "question", "agent"
+    )

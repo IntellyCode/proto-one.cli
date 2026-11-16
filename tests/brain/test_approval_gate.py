@@ -254,6 +254,23 @@ async def test_two_staged_actions_are_presented_one_at_a_time():
     assert [call_[4] for call_ in ask.calls] == [first, second]
 
 
+async def test_a_send_queued_behind_a_confirmed_discard_is_read_back_next():
+    clock = FakeClock(100.0)
+    ask = FakeAsk()
+    gate = make_gate(FakeTurnLog(user_turn("T-2", 120.0)), "T-2", clock=clock, ask=ask)
+    discard = stage(gate, "Discard the draft to info@example.org.", Runner())
+    send = stage(gate, "Send to Maya: hello.", Runner())
+    await asyncio.wait_for(ask.arrived.wait(), 1)
+    gate.present(question_of(gate, discard), "T-1", 111.0)
+    clock.now = 130.0
+
+    ask.arrived.clear()
+    await call(gate, "confirm_action")
+    await asyncio.wait_for(ask.arrived.wait(), 1)
+
+    assert [call_[4] for call_ in ask.calls] == [discard, send]
+
+
 async def test_a_confirm_names_the_action_from_the_gates_record():
     clock = FakeClock(100.0)
     turns = FakeTurnLog(user_turn("T-2", 120.0))

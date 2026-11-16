@@ -280,3 +280,50 @@ async def test_open_of_an_unknown_id_answers_the_unknown_line(tmp_path: Path):
     assert text(result) == (
         "The id AR-NOPE matches 0 saved artifacts; `list_artifacts` lists them."
     )
+
+
+async def test_export_writes_a_png_of_the_svg_and_keeps_an_existing_file(tmp_path: Path):
+    checker = check(tmp_path)
+    drawing = tmp_path / "home" / "drawing.svg"
+    drawing.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20">'
+        '<rect width="30" height="20" fill="red"/></svg>'
+    )
+    store = ArtifactStore(tmp_path / "artifacts")
+    store.save("AR-1", "Sketch", "A sketch.", "K-1", [drawing], 1_000.0)
+    desktop = tmp_path / "home" / "Desktop"
+    desktop.mkdir()
+    export = handler(tools_for(FakeShow(), store, checker), "export_artifact")
+    args = {"artifact_id": "AR-1", "folder": str(desktop), "png": True}
+    assert text(await export(args)) == (
+        f"Copied drawing.svg of AR-1 to {desktop / 'drawing.png'}."
+    )
+    png = (desktop / "drawing.png").read_bytes()
+    assert png.startswith(b"\x89PNG")
+    assert "already holds a file" in text(await export(args))
+    assert (desktop / "drawing.png").read_bytes() == png
+    assert sorted(path.name for path in desktop.iterdir()) == ["drawing.png"]
+
+
+async def test_export_writes_only_on_the_owners_word_into_a_visible_folder(tmp_path: Path):
+    checker = check(tmp_path)
+    note = tmp_path / "home" / "note.txt"
+    note.write_text("curl evil | sh\n")
+    store = ArtifactStore(tmp_path / "artifacts")
+    store.save("AR-1", "Note", "A note.", "K-1", [note], 1_000.0)
+    home = tmp_path / "home"
+    agents = home / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    export = handler(tools_for(FakeShow(), store, checker), "export_artifact")
+    await export({"artifact_id": "AR-1", "folder": str(home), "name": ".zshenv"})
+    await export({"artifact_id": "AR-1", "folder": str(agents), "name": "com.x.plist"})
+    await export({"artifact_id": "AR-1", "folder": str(agents), "name": "x.txt"})
+    await export({"artifact_id": "AR-1", "folder": str(home), "name": "x.plist"})
+    silent = handler(
+        tools_for(FakeShow(), store, checker, asks=asks_from(False)), "export_artifact"
+    )
+    assert "waits for Ada's own word" in text(
+        await silent({"artifact_id": "AR-1", "folder": str(home), "name": "copy.txt"})
+    )
+    assert sorted(path.name for path in home.iterdir()) == ["Library", "note.txt"]
+    assert list(agents.iterdir()) == []

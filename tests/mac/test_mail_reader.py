@@ -117,6 +117,8 @@ def reader(
         guard=guard,
         poll_s=0.01,
         window_s=window_s,
+        search_days=90,
+        search_box_s=15.0,
         clock=clock,
     )
 
@@ -173,17 +175,64 @@ async def test_search_passes_the_query_as_argv_and_lists_newest_first():
     ]
     query = 'plans" or "x'
     runner = FakeRunner([json.dumps(listed)])
-    headers = await reader(runner).search(query, 3)
-    assert [header.message_id for header in headers] == [4, 3]
-    assert runner.calls == [(SEARCH, ("", "inbox", query, "3", "false"), 60.0)]
+    found = await reader(runner).search(query, 3, "work", "INBOX")
+    assert [header.message_id for header in found.headers] == [4, 3]
+    assert runner.calls == [(SEARCH, ("work", "INBOX", query, "3", "false", "90"), 15.0)]
     assert query not in SEARCH
+
+
+async def test_search_passes_the_days_a_call_names():
+    runner = FakeRunner(["[]"])
+    await reader(runner).search("invoice", 5, "work", "INBOX", days=365)
+    assert runner.calls[0][1] == ("work", "INBOX", "invoice", "5", "false", "365")
+
+
+def a_hit(message_id: int, date: str) -> dict:
+    """Returns one `SEARCH` item."""
+    return {"id": message_id, "from": "a@example.com", "subject": "s", "date": date}
+
+
+async def test_an_unscoped_search_runs_one_short_script_per_inbox():
+    inboxes = json.dumps([["work", "INBOX"], ["home", "Inbox"]])
+    runner = FakeRunner(
+        [
+            inboxes,
+            json.dumps([a_hit(1, "2026-11-10T08:00:00Z")]),
+            json.dumps([a_hit(2, "2026-11-12T08:00:00Z")]),
+        ]
+    )
+    found = await reader(runner).search("plan", 10)
+    assert [header.message_id for header in found.headers] == [2, 1]
+    assert [call[1][:2] for call in runner.calls[1:]] == [("work", "INBOX"), ("home", "Inbox")]
+    assert [call[2] for call in runner.calls[1:]] == [15.0, 15.0]
+
+
+async def test_an_unscoped_search_stops_once_n_messages_are_in():
+    inboxes = json.dumps([["work", "INBOX"], ["home", "Inbox"]])
+    runner = FakeRunner([inboxes, json.dumps([a_hit(1, "2026-11-10T08:00:00Z")])])
+    found = await reader(runner).search("plan", 1)
+    assert [header.message_id for header in found.headers] == [1]
+    assert len(runner.calls) == 2
+
+
+async def test_an_unscoped_search_names_the_inbox_that_timed_out():
+    inboxes = json.dumps([["work", "INBOX"], ["home", "Inbox"]])
+    runner = FakeRunner([inboxes, TimeoutError(), json.dumps([a_hit(2, "2026-11-12T08:00:00Z")])])
+    found = await reader(runner).search("the", 10)
+    assert found.skipped == ["work"]
+    assert [header.message_id for header in found.headers] == [2]
+
+
+def test_the_search_script_windows_and_caps_inside_the_query():
+    assert "_greaterThan:since" in SEARCH
+    assert "Math.min(r.length,want)" in SEARCH
 
 
 async def test_a_search_past_its_limit_raises_timeout():
     keeper = FakeKeeper()
     runner = FakeRunner([TimeoutError()])
     with pytest.raises(TimeoutError):
-        await reader(runner, keeper=keeper).search("invoice", 10)
+        await reader(runner, keeper=keeper).search("invoice", 10, "work", "INBOX")
     assert keeper.restored == [((501, "com.apple.Terminal"), "com.apple.mail")]
 
 

@@ -193,7 +193,9 @@ def matcher() -> FakeMatcher:
 @pytest.fixture
 def config() -> JarvisConfig:
     config = JarvisConfig.load(Path("config/jarvis.yaml"))
-    config.audio = config.audio.model_copy(update={"echo_cancel": False})
+    config.audio = config.audio.model_copy(
+        update={"echo_cancel": False, "foreground_gate": False}
+    )
     return config
 
 
@@ -402,6 +404,59 @@ async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, conf
     assert len(edges(await events.drain())) == 1
     assert FakeTranscriber.last.abandoned == 0
     await speech.stop()
+
+
+@pytest.fixture
+async def gated(monkeypatch, config, matcher):
+    monkeypatch.setattr(speech_input, "MicStream", FakeMic)
+    monkeypatch.setattr(speech_input, "VadModel", FakeVad)
+    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
+    audio = config.audio.model_copy(update={"foreground_gate": True})
+    bus = EventBus(asyncio.get_running_loop())
+    events = Recorder(bus)
+    speech = SpeechInput(
+        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: False, lambda: False
+    )
+    await speech.load()
+    speech.open()
+    yield speech, events
+    await speech.stop()
+
+
+async def test_speech_at_the_level_of_the_room_is_abandoned_before_the_bus_hears_it(gated):
+    _, events = gated
+    feed = Feeder()
+    await feed(*[tone(0.4)] * 40, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
+    queued = await events.drain()
+    assert [e for e in queued if isinstance(e, SpeechStarted | SpeechStopped | SpeechSegment)] == []
+    assert FakeTranscriber.last.abandoned == 1
+
+
+async def test_speech_above_the_room_publishes_its_held_start_at_the_verdict(gated):
+    speech, events = gated
+    feed = Feeder()
+    await feed(*[tone(0.1)] * 40, tone(0.9), tone(0.9), tone(0.9))
+    assert edges(await events.drain()) == []
+    await feed(SILENCE, SILENCE)
+    kinds = SpeechStarted | SpeechStopped | SpeechSegment
+    queued = [e for e in await events.drain() if isinstance(e, kinds)]
+    assert [type(e) for e in queued] == [SpeechStarted, SpeechStopped, SpeechSegment]
+    assert queued[0].onset_ts == pytest.approx(100.0 + 40 * BLOCK_S)
+    speech.abandon()
+    await feed(*[tone(0.9)] * 24)
+    assert edges(await events.drain()) == []
+    await feed(tone(0.9), tone(0.9))
+    assert [type(e) for e in edges(await events.drain())] == [SpeechStarted]
+
+
+async def test_an_admitted_utterance_leaves_the_floor_at_the_room(gated):
+    speech, events = gated
+    feed = Feeder()
+    await feed(*[tone(0.1)] * 100, *[tone(0.9)] * 300, SILENCE, SILENCE)
+    await speech.flush()
+    await events.drain()
+    await feed(*[tone(0.1)] * 10, *[tone(0.9)] * 3, SILENCE, SILENCE)
+    assert [type(e) for e in edges(await events.drain())] == [SpeechStarted, SpeechStopped]
 
 
 async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config, matcher):

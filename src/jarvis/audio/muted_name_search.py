@@ -4,6 +4,7 @@ from concurrent.futures import Future
 import numpy as np
 from loguru import logger
 
+from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.name_gate import NameGate
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
@@ -44,7 +45,9 @@ class MutedNameSearch:
     retained audio, at most `wake_window_s`, stamped from its first retained sample.
 
     `hear(tokens)` takes one partial of that generation. It corrects and matches the tokens that
-    arrived since the last search with `gate`. A hit from a partial or from the batch pass cuts
+    arrived since the last search with `gate`. A hit wakes when `foreground` admits the retained
+    audio from the hit's sentence start to its end; the search goes on past a hit it refuses. A
+    hit from a partial or from the batch pass that wakes cuts
     the retained audio from `hit.keep_start_ts`, reopens `buffer` with that audio, begins the
     generation again there, resets `speech_hysteresis`, publishes `SpeechStarted`, `SpeechStopped`
     and the `SpeechSegment` from `hit.keep_start_ts` to the offset when the segment had stopped,
@@ -65,8 +68,10 @@ class MutedNameSearch:
         vad: VadModel,
         speech_hysteresis: VadHysteresis,
         lexicon: LexiconMatcher,
+        foreground: ForegroundGate,
     ):
         self._bus = bus
+        self._foreground = foreground
         self._buffer = buffer
         self._transcriber = transcriber
         self._vad = vad
@@ -206,6 +211,10 @@ class MutedNameSearch:
             self._reopen(hit)
 
     def _reopen(self, hit: NameHit):
+        span = self._buffer.slice(hit.sentence_start_ts)
+        span = span[: round((hit.end_ts - hit.sentence_start_ts) * SAMPLE_RATE)]
+        if not self._foreground.admits(span, "name"):
+            return
         utterance_id, self._utterance_id = self._utterance_id, None
         self._streaming = False
         self._batch = None

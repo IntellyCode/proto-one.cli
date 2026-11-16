@@ -18,7 +18,7 @@ claude:
   request_timeout_s: 5
   request_retries: 1
   roles:
-    responder: haiku
+    responder: sonnet
     reflect: opus
     # The default model of a worker; the start of each task may name another.
     worker: opus
@@ -56,6 +56,22 @@ audio:
   # ducking is the least.
   ducking: min
   advanced_ducking: true
+  # Voice processing's automatic gain control.
+  agc: true
+  # Speech becomes an utterance when it stands above the room's background: the floor is the
+  # floor_percentile of the block levels of the last floor_window_s seconds of room sound,
+  # outside playback and the owner's admitted utterances, a segment's level
+  # the segment_level_percentile of its blocks. A segment passes at foreground_margin_db above
+  # the floor, at owner_margin_db in the owner's voice, and at min_speech_dbfs or louder. The
+  # verdict falls at the segment's end or after foreground_decide_ms of speech.
+  foreground_gate: true
+  floor_window_s: 10.0
+  floor_percentile: 50
+  segment_level_percentile: 90
+  foreground_margin_db: 10.0
+  owner_margin_db: 3.0
+  min_speech_dbfs: -55.0
+  foreground_decide_ms: 800
   barge_in_min_ms: 500
   barge_in_min_words: 2
   unsure_confidence: 0.5
@@ -182,7 +198,7 @@ responder:
   connection_line:
     - "I'm having trouble reaching Claude, {owner}. I'll try again in a moment."
     - "The connection dropped, {owner}. Ask me again when it's back."
-  thinking: adaptive
+  thinking: disabled
   warm_at_start: true
   # An early reply is kept when its transcript reaches the end of the speech within this margin.
   early_tolerance_ms: 120
@@ -253,9 +269,14 @@ automation:
   mail_model: haiku
   mail_timeout_s: 480.0
   mail_guard: 40000
+  mail_search_days: 90
+  mail_search_box_s: 15.0
   # Apple Music and Spotify, each its own tool set.
   music: false
   spotify: false
+  # Safari for the workers: tabs, page text, links, bookmarks, clicks and fills; submits, weighty
+  # clicks, closing the owner's tabs and JavaScript wait for his yes.
+  safari: true
   # The screen tools for every task that carries screen: a look at the front window or display,
   # typing at the caret of the focused field, and the clipboard; System 1 holds copy_text.
   screen: false

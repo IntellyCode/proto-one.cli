@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
 from jarvis.audio.muted_name_search import MutedNameSearch
 from jarvis.audio.utterance_buffer import UtteranceBuffer
@@ -122,8 +123,10 @@ class LengthTranscriber(FakeTranscriber):
 class Run:
     """A `MutedNameSearch` fed block by block from a clock starting at `T0`."""
 
-    def __init__(self, transcriber: FakeTranscriber | None = None):
+    def __init__(self, transcriber: FakeTranscriber | None = None, gated: bool = False):
         config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+        config.audio = config.audio.model_copy(update={"foreground_gate": gated})
+        self.foreground = ForegroundGate(config.audio, None)
         self.listen = config.listen
         self.preroll_s = config.listen.preroll_s
         self.bus = FakeBus()
@@ -138,6 +141,7 @@ class Run:
             FakeVad(),
             VadHysteresis(config.audio.vad_start, config.audio.vad_stop),
             lexicon=None,
+            foreground=self.foreground,
         )
         self.search._gate = self.gate
         self.index = 0
@@ -227,6 +231,15 @@ def test_a_batch_that_arrives_after_the_next_segment_began_is_discarded(run):
     run.play(SPEECH, BLOCK_S)
     assert run.name_heard() == []
     assert run.gate.sources == []
+
+
+@pytest.mark.parametrize(("first", "wakes"), [(SPEECH, True), (SILENCE, False)])
+def test_a_name_wakes_when_its_sentence_is_foreground(first, wakes):
+    run = Run(gated=True)
+    run.play(first, 0.5)
+    run.play(SPEECH, 0.5)
+    run.search.hear(NAME)
+    assert len(run.name_heard()) == int(wakes)
 
 
 def test_ten_minutes_of_unbroken_speech_stay_inside_the_window():

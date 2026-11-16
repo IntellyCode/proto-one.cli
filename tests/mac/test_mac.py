@@ -25,8 +25,11 @@ def automation(**changes) -> AutomationConfig:
         "mail_model": "haiku",
         "mail_timeout_s": 480.0,
         "mail_guard": 40000,
+        "mail_search_days": 90,
+        "mail_search_box_s": 15.0,
         "music": False,
         "spotify": False,
+        "safari": False,
         "screen": False,
         "screen_presence_s": 600.0,
         "osa_timeout_s": 15.0,
@@ -122,6 +125,13 @@ async def test_players_on_build_their_tools():
     mac = make_mac(automation(music=True, spotify=True))
     names = {definition.name for definition in mac.tools.worker_tools()}
     assert {"music_control", "spotify_control"} <= names
+
+
+async def test_safari_on_builds_the_safari_tools():
+    mac = make_mac(automation(safari=True))
+    names = {definition.name for definition in mac.tools.worker_tools()}
+    assert {"safari_tabs", "safari_click", "safari_bookmarks"} <= names
+    assert mac.tools.mind_tools(owner, submit, origin) == []
 
 
 async def test_chrome_on_builds_the_opener():

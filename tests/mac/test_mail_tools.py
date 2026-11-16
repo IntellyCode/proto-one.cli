@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.mac.mail_header import MailHeader
+from jarvis.mac.mail_search_result import MailSearchResult
 from jarvis.mac.mail_tools import MailTools
 
 A_MOMENT = datetime.datetime(2026, 11, 14, 9, 30).timestamp()
@@ -21,7 +22,9 @@ class FakeReader:
         body: str = "",
         header: MailHeader | None = None,
         search_error: Exception | None = None,
+        skipped: list[str] | None = None,
     ):
+        self._skipped = skipped or []
         self._count = count
         self._headers = headers or []
         self._accounts = accounts or []
@@ -29,7 +32,9 @@ class FakeReader:
         self._header = header or a_header()
         self._search_error = search_error
         self.unread_calls: list[tuple[int, str, str]] = []
-        self.search_calls: list[tuple[str, int, str, str, bool]] = []
+        self.search_days = 90
+        self.search_box_s = 15.0
+        self.search_calls: list[tuple[str, int, str, str, bool, int | None]] = []
         self.read_calls: list[tuple[int, str, str]] = []
         self.header_calls: list[tuple[str, str, str]] = []
         self.account_calls = 0
@@ -48,12 +53,15 @@ class FakeReader:
         account: str = "",
         mailbox: str = "inbox",
         unread_only: bool = False,
-    ) -> list[MailHeader]:
+        days: int | None = None,
+    ) -> MailSearchResult:
         """Records the call and returns the scripted headers, or raises the scripted error."""
-        self.search_calls.append((query, n, account, mailbox, unread_only))
+        self.search_calls.append((query, n, account, mailbox, unread_only, days))
         if self._search_error is not None:
             raise self._search_error
-        return _addressed(self._headers, account, mailbox)
+        return MailSearchResult(
+            headers=_addressed(self._headers, account, mailbox), skipped=self._skipped
+        )
 
     async def read(self, message_id: int, account: str = "", mailbox: str = "inbox") -> str:
         """Records the call and returns the body."""
@@ -325,9 +333,16 @@ async def test_mail_unread_lists_the_unified_inbox_newest_first():
 async def test_mail_search_passes_the_query_and_unread_only():
     reader = FakeReader(headers=[a_header()])
     result = await find(mail_tools(reader), "mail_search").handler(
-        {"query": "plan", "n": 4, "account": "work", "mailbox": "Archive", "unread_only": True}
+        {
+            "query": "plan",
+            "n": 4,
+            "account": "work",
+            "mailbox": "Archive",
+            "unread_only": True,
+            "days": 30,
+        }
     )
-    assert reader.search_calls == [("plan", 4, "work", "Archive", True)]
+    assert reader.search_calls == [("plan", 4, "work", "Archive", True, 30)]
     assert result["content"][0]["text"] == (
         "id:7 work/Archive Sat 14 Nov 09:30 from Maya <maya@example.com>: Quarterly plan"
     )
@@ -337,8 +352,16 @@ async def test_a_search_past_its_limit_asks_for_a_specific_word():
     reader = FakeReader(search_error=TimeoutError())
     result = await find(mail_tools(reader), "mail_search").handler({"query": "invoice"})
     answer = result["content"][0]["text"]
-    assert "ran past 60 s" in answer
+    assert "ran past 15 s" in answer
     assert "more specific word" in answer
+
+
+async def test_a_search_names_the_inboxes_it_skipped():
+    reader = FakeReader(headers=[a_header()], skipped=["work", "home"])
+    result = await find(mail_tools(reader), "mail_search").handler({"query": "the"})
+    last = result["content"][0]["text"].splitlines()[-1]
+    assert "Skipped" in last
+    assert "work, home" in last
 
 
 async def test_mail_read_heads_the_body_with_the_listed_sender():

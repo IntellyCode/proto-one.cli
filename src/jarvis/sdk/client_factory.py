@@ -33,11 +33,11 @@ class ClientFactory:
     With `ClaudeConfig.permissions == "auto"`, the `worker` role opens at `permission_mode="auto"`.
     A writing worker (`writes=True`) adds the four mutating built-ins to `tools` and clears
     `disallowed_tools`; a read-only auto worker keeps `tools` as given and the four mutating
-    built-ins in `disallowed_tools`. In auto mode `allowed_tools` holds the `Read`, `Glob` and
-    `Grep` entries of `tools` plus the MCP names, so `WebSearch` and `WebFetch` reach the
-    permission classifier on every call. Every other session opens at `permission_mode="dontAsk"`,
-    allows all of `tools` and the MCP names, and lists the four mutating built-ins in
-    `disallowed_tools`.
+    built-ins in `disallowed_tools`. In auto mode `allowed_tools` holds the `Read`, `Glob`,
+    `Grep` and `Agent` entries of `tools` plus the MCP names, so `WebSearch` and `WebFetch`
+    reach the permission classifier on every call. Every other session opens at
+    `permission_mode="dontAsk"`, allows all of `tools` and the MCP names, and lists the four
+    mutating built-ins in `disallowed_tools`.
 
     `trusted=True` on an auto worker loads the project settings and CLAUDE.md files of its folder:
     `setting_sources` is `["project"]` and the env leaves `CLAUDE_CODE_DISABLE_CLAUDE_MDS` unset.
@@ -54,6 +54,10 @@ class ClientFactory:
     `ClaudeConfig.request_retries`; the CLI ends a request to an unreachable API with an error
     result once the timeouts elapse. Every other role, the reflective self and the workers
     included, runs with the CLI's defaults for these three variables.
+
+    Every session forwards its sub-agents' text as messages and sets
+    `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so a sub-agent launched through the `Agent` tool
+    runs to its report inside the launching call.
 
     `max_turns`, given for the heartbeat's read sessions alone, caps the turns of each query.
 
@@ -151,6 +155,7 @@ class ClientFactory:
         env = {
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
         }
         if not persist:
             env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
@@ -168,7 +173,8 @@ class ClientFactory:
         session_tools = [*tools, *(DISALLOWED_TOOLS if writes else [])] if auto else list(tools)
         mcp_names = [f"mcp__jarvis__{name}" for name in mcp_tools]
         allowed_tools = (
-            [name for name in session_tools if name in ("Read", "Glob", "Grep")] + mcp_names
+            [name for name in session_tools if name in ("Read", "Glob", "Grep", "Agent")]
+            + mcp_names
             if auto
             else [*session_tools, *mcp_names]
         )
@@ -235,6 +241,7 @@ class ClientFactory:
             max_budget_usd=max_budget_usd,
             max_turns=max_turns,
             include_partial_messages=partial,
+            forward_subagent_text=True,
             thinking=None if thinking is None else {"type": thinking},
             max_buffer_size=MAX_BUFFER_SIZE,
         )

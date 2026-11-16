@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import sounddevice
 
+from jarvis.audio.foreground_gate import ForegroundGate, OwnerMatch
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
@@ -52,6 +53,16 @@ class SpeechInput:
     open utterance streams to Parakeet, and each partial is published as `PartialTranscript` with
     its raw text, tokens and lexicon corrections. `flush()` closes the utterance and publishes
     its lexicon-corrected `FinalTranscript`. Implements `SpeechInputPort`.
+
+    Every block that passes the half-duplex gate while nothing plays and no admitted utterance
+    is open feeds the `ForegroundGate`'s noise floor. With `foreground_gate` on, an utterance
+    opened by a speech start waits on the gate: its `SpeechStarted` and its latest partial are
+    held until the first segment's stop edge or `foreground_decide_ms` of speech, whichever
+    comes first, when the gate judges the segment's audio. A foreground segment publishes the
+    held events, then the segment's stop and `SpeechSegment` when it has ended, and the
+    utterance continues as above. A background segment abandons the utterance before the bus
+    hears of it. A name hit reopens an utterance when the gate admits the hit's sentence.
+    `owner_match` scores audio against the owner's voice for the gate.
     """
 
     def __init__(
@@ -65,8 +76,14 @@ class SpeechInput:
         playing: Callable[[], bool],
         user_muted: Callable[[], bool],
         stream_factory: Callable[..., Any] = sounddevice.InputStream,
+        owner_match: OwnerMatch | None = None,
     ):
         self._config = config
+        self._foreground = ForegroundGate(config, owner_match)
+        self._decide_s = config.foreground_decide_ms / 1000
+        self._pending = False
+        self._held: SpeechStarted | None = None
+        self._held_partial: tuple[str, list[Word], list[Token], float] | None = None
         self._bus = bus
         self._lexicon = lexicon
         self._playing = playing
@@ -99,6 +116,7 @@ class SpeechInput:
             self._vad,
             self._hysteresis,
             names,
+            self._foreground,
         )
 
     async def load(self):
@@ -185,6 +203,9 @@ class SpeechInput:
         self._hysteresis.reset()
         self._search.reset()
         self._clear_silences()
+        self._pending = False
+        self._held = None
+        self._held_partial = None
 
     def _on_block(self, block: np.ndarray, ts: float):
         self._loop.call_soon_threadsafe(self._process, block, ts)
@@ -205,6 +226,8 @@ class SpeechInput:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))
             return
+        if not self._playing() and (self._buffer.utterance_id is None or self._pending):
+            self._foreground.hear(rms)
         if (self._user_muted() or self._echo_listening) and self._buffer.utterance_id is None:
             self._search.feed(block, ts, rms)
             return
@@ -219,16 +242,21 @@ class SpeechInput:
             self._clear_silences()
             self._transcriber.begin(self._buffer.utterance_id, self._buffer.start_ts)
             self._transcriber.feed(self._buffer.audio())
+            self._pending = self._config.foreground_gate
         elif self._buffer.utterance_id is not None:
             self._transcriber.feed(block)
         utterance_id = self._buffer.utterance_id
         edge_ts = self._hysteresis.edge_ts
         if edge == "start":
             self._segment_start_ts = edge_ts
-            self._bus.publish(SpeechStarted(ts=ts, utterance_id=utterance_id, onset_ts=edge_ts))
+            started = SpeechStarted(ts=ts, utterance_id=utterance_id, onset_ts=edge_ts)
+            if self._pending:
+                self._held = started
+            else:
+                self._bus.publish(started)
         elif edge == "stop":
-            self._bus.publish(SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts))
-            self._bus.publish(
+            ended = [
+                SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts),
                 SpeechSegment(
                     ts=ts,
                     utterance_id=utterance_id,
@@ -236,8 +264,32 @@ class SpeechInput:
                     start_ts=self._segment_start_ts,
                     end_ts=edge_ts,
                     samples=self._buffer.between(self._segment_start_ts, edge_ts),
-                )
-            )
+                ),
+            ]
+            if self._pending:
+                self._decide(edge_ts, ended)
+            else:
+                for event in ended:
+                    self._bus.publish(event)
+        elif self._pending:
+            end_ts = ts + len(block) / SAMPLE_RATE
+            if end_ts - self._segment_start_ts >= self._decide_s:
+                self._decide(end_ts, [])
+
+    def _decide(self, end_ts: float, ended: list[SpeechStopped | SpeechSegment]):
+        """Publishes the held utterance when the gate admits its segment, else abandons it."""
+        samples = self._buffer.between(self._segment_start_ts, end_ts)
+        if not self._foreground.admits(samples, "speech"):
+            self.abandon()
+            return
+        held, partial = self._held, self._held_partial
+        self._pending = False
+        self._held = None
+        self._held_partial = None
+        for event in [held, *ended]:
+            self._bus.publish(event)
+        if partial is not None:
+            self._publish_partial(*partial)
 
     def _publish_partial(
         self, text: str, words: list[Word], tokens: list[Token], audio_end_ts: float
@@ -245,6 +297,9 @@ class SpeechInput:
         if self._buffer.utterance_id is None:
             if self._user_muted() or self._echo_listening:
                 self._search.hear(tokens)
+            return
+        if self._pending:
+            self._held_partial = (text, words, tokens, audio_end_ts)
             return
         corrected, corrections = self._correct_partial(words)
         self._bus.publish(

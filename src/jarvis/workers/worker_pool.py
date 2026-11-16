@@ -56,7 +56,10 @@ class WorkerPool:
     run or an earlier one.
     `run_idle_close` closes worker sessions that have gone idle: the session of a held `on_ask`
     result after `held_close_s` from the result, every other session after `idle_close_s`; the
-    result itself stays in the task store. Each
+    result itself stays in the task store. Every close of a finished task's session, by the
+    idle close, a cancel or the shutdown, publishes one quiet `done` event, and a dropped held
+    result publishes one quiet `cancelled` event; the work pane drops the task's row on both.
+    Each
     round's quotes are checked against the task's folder, and the note and misses are stored
     with the result. A result with `deliver == "on_ask"` is stored held; `release` marks it
     delivered. `running()` holds the queued and running records of both selves and `all()` the
@@ -214,6 +217,18 @@ class WorkerPool:
             if record.persistent and record.status in ("queued", "running", "waiting")
         ]
 
+    def open_finished(self) -> list[WorkerTaskRecord]:
+        """Returns the done tasks of this run whose session stays open, oldest first."""
+        sessions = self._worker.sessions()
+        return [
+            record
+            for record in self._ledger.values()
+            if record.status == "done"
+            and not record.persistent
+            and record.task_id in sessions
+            and sessions[record.task_id].opened
+        ]
+
     async def message(
         self, task_id: str, text: str, sender: TaskMessageSender | None = None
     ) -> str:
@@ -341,11 +356,8 @@ class WorkerPool:
             return True
         if stored is not None and stored.held:
             await self._worker.close(task_id)
-            record = stored.model_copy(update={"status": "cancelled", "held": False})
-            await self._tasks.upsert(record)
-            self._ledger[task_id] = record
+            await self._change(stored, quiet=True, status="cancelled", held=False)
             logger.info("Task {} held result dropped", task_id)
-            self._stop(task_id)
             if end:
                 await self._end(task_id)
             return True
@@ -358,6 +370,7 @@ class WorkerPool:
             and not session.busy
         ):
             await self._worker.close(task_id)
+            await self._closed(task_id)
             self._stop(task_id)
             if end:
                 await self._end(task_id)
@@ -511,6 +524,7 @@ class WorkerPool:
                 if task_id in companions:
                     await self._retire(task_id)
                 else:
+                    await self._closed(task_id)
                     await self._end(task_id)
             limit = self._config.persistent_idle_s
             if isinstance(limit, float):
@@ -536,6 +550,12 @@ class WorkerPool:
         self._stop(task_id)
         await self._end(task_id)
         logger.info("Task {} ended", task_id)
+
+    async def _closed(self, task_id: str):
+        """Publishes one quiet `done` event for a finished task whose session closed."""
+        record = self._ledger.get(task_id)
+        if record is not None and record.status == "done":
+            await self._change(record, quiet=True, held=record.held)
 
     async def _end(self, task_id: str):
         """Runs `on_end` for the task when it is set."""
@@ -635,7 +655,11 @@ class WorkerPool:
                 if record.status == "waiting":
                     await self._retire(record.task_id)
         for task_id in list(self._ledger):
+            session = self._worker.session(task_id)
+            opened = session is not None and session.opened
             await self._worker.close(task_id)
+            if opened:
+                await self._closed(task_id)
 
     async def _execute(self, task_id: str, prompt: str | None):
         """Runs one round of the task: the brief, a message, the restart line or a relaunch."""

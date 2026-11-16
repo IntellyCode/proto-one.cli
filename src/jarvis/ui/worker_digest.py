@@ -25,7 +25,9 @@ class WorkerDigest:
         self._question: str | None = None
 
     def add(self, entry: WorkerStream) -> None:
-        """Takes one entry of the task's stream."""
+        """Takes one entry of the task's stream; a sub-agent's entry leaves the sentence as is."""
+        if entry.agent is not None:
+            return
         match entry.kind:
             case "text":
                 row = FeedRow.of(entry)

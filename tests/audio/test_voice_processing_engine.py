@@ -23,6 +23,7 @@ SELECTORS = {
     "AVAudioInputNode": [
         "setVoiceProcessingEnabled:error:",
         "setVoiceProcessingOtherAudioDuckingConfiguration:",
+        "setVoiceProcessingAGCEnabled:",
         "outputFormatForBus:",
         "installTapOnBus:bufferSize:format:block:",
         "removeTapOnBus:",
@@ -57,6 +58,7 @@ class FakeInputNode:
         self.order = order
         self.enabled: list[bool] = []
         self.ducking: list[object] = []
+        self.agc: list[bool] = []
         self.error: Exception | None = None
 
     def setVoiceProcessingEnabled_error_(self, enabled, error):
@@ -68,6 +70,10 @@ class FakeInputNode:
     def setVoiceProcessingOtherAudioDuckingConfiguration_(self, configuration):
         """Records the ducking configuration."""
         self.ducking.append(configuration)
+
+    def setVoiceProcessingAGCEnabled_(self, enabled):
+        """Records the automatic gain control setting."""
+        self.agc.append(enabled)
 
     def outputFormatForBus_(self, bus):
         """Returns the bus-0 format, or raises the format error."""
@@ -224,7 +230,7 @@ def test_a_started_engine_logs_its_format_and_input_stream_matches_it(monkeypatc
     engine = FakeEngine()
     install_fakes(monkeypatch, engine)
     made = install_stream(monkeypatch)
-    processing = VoiceProcessingEngine("min", True)
+    processing = VoiceProcessingEngine("min", True, True)
     processing.start()
     assert [line.strip() for line in lines] == [
         "Voice processing at 48000.0 Hz across 2 channels"
@@ -236,7 +242,7 @@ def test_a_started_engine_logs_its_format_and_input_stream_matches_it(monkeypatc
 def test_voice_processing_is_enabled_after_the_output_node_and_the_main_mixer(monkeypatch):
     engine = FakeEngine()
     install_fakes(monkeypatch, engine)
-    VoiceProcessingEngine("min", True).start()
+    VoiceProcessingEngine("min", True, True).start()
     enabled = engine.order.index("setVoiceProcessingEnabled:error:")
     assert engine.order.index("outputNode") < enabled
     assert engine.order.index("mainMixerNode") < enabled
@@ -245,8 +251,9 @@ def test_voice_processing_is_enabled_after_the_output_node_and_the_main_mixer(mo
 def test_the_engine_hands_the_configured_ducking_to_the_node(monkeypatch):
     engine = FakeEngine()
     install_fakes(monkeypatch, engine)
-    VoiceProcessingEngine("mid", True).start()
+    VoiceProcessingEngine("mid", True, False).start()
     assert engine.node.ducking == [(True, 20)]
+    assert engine.node.agc == [False]
 
 
 def test_a_failed_start_stops_the_engine_and_disables_voice_processing(monkeypatch):
@@ -254,7 +261,7 @@ def test_a_failed_start_stops_the_engine_and_disables_voice_processing(monkeypat
     engine.start_result = False
     install_fakes(monkeypatch, engine)
     with pytest.raises(RuntimeError, match="audio engine failed to start") as raised:
-        VoiceProcessingEngine("min", True).start()
+        VoiceProcessingEngine("min", True, True).start()
     assert "com.apple.coreaudio.avfaudio -10875" in str(raised.value)
     assert engine.stops == 1
     assert engine.node.enabled == [True, False]
@@ -266,7 +273,7 @@ def test_a_format_error_propagates_after_the_engine_is_stopped(monkeypatch):
     engine.node.error = failure
     install_fakes(monkeypatch, engine)
     with pytest.raises(RuntimeError) as raised:
-        VoiceProcessingEngine("min", True).start()
+        VoiceProcessingEngine("min", True, True).start()
     assert raised.value is failure
     assert engine.stops == 1
     assert engine.node.enabled == [True, False]

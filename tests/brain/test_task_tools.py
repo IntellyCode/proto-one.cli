@@ -48,6 +48,7 @@ def record(
     task_id: str = "K-1",
     status: str = "running",
     writes: list[str] | None = None,
+    owner_started: bool = True,
 ) -> WorkerTaskRecord:
     """Returns a task record that writes the given folders."""
     return WorkerTaskRecord(
@@ -68,6 +69,7 @@ def record(
         error=None,
         injected_ids=[],
         writes=[] if writes is None else writes,
+        owner_started=owner_started,
     )
 
 
@@ -493,18 +495,31 @@ async def test_a_grant_relaunches_with_the_widened_write_folders(
     assert tasks.relaunched == [("K-1", None, None, None, [str(folder)])]
 
 
+async def test_a_grant_follows_the_owners_request_after_he_spoke_again(
+    tasks, owner_turns, tmp_path
+):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    tasks.records.append(record().model_copy(update={"origin_turn_id": "T-0"}))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(folder)]})
+    assert tasks.relaunched == [("K-1", None, None, None, [str(folder)])]
+
+
 async def test_a_task_from_the_reflection_stays_read_only(tasks, owner_turns, tmp_path):
-    tasks.records.append(record().model_copy(update={"started_by": "reflection"}))
+    tasks.records.append(
+        record(owner_started=False).model_copy(update={"started_by": "reflection"})
+    )
     tools = make_tools("quick", tasks, owner_turns, tmp_path)
     await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]})
     assert tasks.relaunched == []
 
 
 async def test_a_task_started_from_a_guest_turn_stays_read_only(
-    tasks, guest_turns, tmp_path
+    tasks, owner_turns, tmp_path
 ):
-    tasks.records.append(record())
-    tools = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
+    tasks.records.append(record(owner_started=False))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
     await call(tools, "relaunch_task", {"task_id": "K-1", "writes": [str(tmp_path)]})
     assert tasks.relaunched == []
 

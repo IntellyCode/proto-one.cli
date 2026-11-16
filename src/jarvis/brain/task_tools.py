@@ -34,7 +34,8 @@ class TaskTools:
     request with `writes`, and a message or relaunch to a task that writes, needs the requester's
     turn to be the owner's (`OwnerTurn`). `started_by` names the self that serves these tools and
     selects the lines it reads. A relaunch with `writes` widens a task's write folders when the
-    task was started by System 1 from the owner's own turn and the folders pass `TaskAdmission`.
+    task is `owner_started`, the requester's turn is the owner's own, and the folders pass
+    `TaskAdmission`.
     With `screen` set on the tools, `start_task` offers a `screen` argument that marks a task
     that works at the owner's screen; it takes effect for System 1's tasks started from the
     owner's own turn. System 1's `start_task` offers a `persistent` argument for work that stays
@@ -263,7 +264,7 @@ class TaskTools:
                     sender=self._sender,
                 )
             )
-        if record.started_by != "quick" or not await self._owner.holds(record.origin_turn_id):
+        if not record.owner_started or not await self._owner_holds():
             return _text(
                 f"Task {task_id} was started by someone other than {self._owner_label}, so it "
                 "stays read-only."

@@ -152,16 +152,19 @@ class ContextAssembler:
         channel: Channel,
         before: float,
         exclude: set[str],
+        session: SessionPrompt | None,
     ) -> TurnContext:
         """Returns the paradigm lines of context of the responder turn answering `text`.
 
-        The lines come in this order. `[Said aloud]`: every earlier assistant turn's spoken
-        words, one line per turn. `[Context]`: the time block, then on the first turn the `day`
+        The lines come in this order. `[Said aloud]`: the spoken words of each earlier assistant
+        turn the session lacks, one line per turn: a turn that started after the session's
+        `opened_ts` and stays outside its `said` ids; a turn without `session` sends every
+        earlier assistant turn. `[Context]`: the time block, then on the first turn the `day`
         lines, then the human state of a face source that has one. `[Task]`: one line per queued
-        or running task System 1 started and per held result, or "nothing running"; the tasks of
-        this conversation System 1 started
-        that finished in the last 24 hours, each with its id, and the finished tasks of the
-        recalled episodes; the
+        or running task System 1 started, per open finished task and per held result, or
+        "nothing running"; the tasks of this conversation System 1 started
+        that finished in the last 24 hours and whose session closed, each with its id, and the
+        finished tasks of the recalled episodes; the
         proactive assistant
         turns since the last responder turn, as delivered; the expired undelivered proposals, of
         the latest 10 distinct lines, that pass the relevance floor against `text`, as still to
@@ -185,9 +188,11 @@ class ContextAssembler:
             before: The turn's start; the turns of the conversation before it are its past.
             exclude: The memory and trait ids the session already holds, in its prompt and its
                 earlier turns.
+            session: The prompt of the session the turn goes to.
 
         Returns:
-            The context lines and the memory and trait ids they inject.
+            The context lines, the memory and trait ids they inject and the assistant turn ids
+            of their `[Said aloud]` lines.
         """
         now = time.time()
         earlier = [
@@ -218,7 +223,16 @@ class ContextAssembler:
             (self._item_line(item, now), item.ref if item.source == "memory" else None)
             for item in items
         ]
-        fixed = self._said_aloud(conversation_id, earlier)
+        lacking = [
+            record
+            for record in earlier
+            if record.speaker == "assistant"
+            and (
+                session is None
+                or (record.t_start >= session.opened_ts and record.turn_id not in session.said)
+            )
+        ]
+        fixed = self._said_aloud(conversation_id, lacking)
         fixed.append(_line("Context", await self._personality.time.block(now, conversation)))
         if not earlier and self._day is not None:
             fixed += await self._day(conversation_id, now)
@@ -263,6 +277,7 @@ class ContextAssembler:
             ]
             + [thought.thought_id for thought in taken],
             thoughts=taken,
+            said_ids=[record.turn_id for record in lacking],
         )
 
     def thoughts(self, conversation_id: str) -> TurnContext:
@@ -317,8 +332,8 @@ class ContextAssembler:
             lines = [_speech(run.display, run.text) for run in heard.runs]
         return [RENDERER.render([line]) for line in lines]
 
-    def _said_aloud(self, conversation_id: str, earlier: list[TurnRecord]) -> list[SignalLine]:
-        """Returns every earlier assistant turn's spoken words, one line per turn.
+    def _said_aloud(self, conversation_id: str, replies: list[TurnRecord]) -> list[SignalLine]:
+        """Returns the spoken words of each assistant turn of `replies`, one line per turn.
 
         Each turn's line is built once per conversation and held by turn id; a turn of another
         conversation starts a new set of lines.
@@ -326,11 +341,11 @@ class ContextAssembler:
         if self._said[0] != conversation_id:
             self._said = (conversation_id, {})
         lines = self._said[1]
-        for turn in earlier:
-            if turn.speaker == "assistant" and turn.turn_id not in lines:
+        for turn in replies:
+            if turn.turn_id not in lines:
                 words = " ".join(part for part in (turn.bridge_text, turn.text) if part)
                 lines[turn.turn_id] = _line("Said aloud", words)
-        return [lines[turn.turn_id] for turn in earlier if turn.speaker == "assistant"]
+        return [lines[turn.turn_id] for turn in replies]
 
     async def session_prompt(
         self, job_id: str, summary: str | None, carried: list[str]
@@ -377,7 +392,7 @@ class ContextAssembler:
         if summary is not None or carried:
             text += "\n" + self._conversation(summary, carried)
         path.write_text(text)
-        return SessionPrompt(path=path, injected_ids=ids)
+        return SessionPrompt(path=path, injected_ids=ids, opened_ts=time.time())
 
     def constitution(self) -> str:
         """Returns the constitution sections of `core.md` byte for byte."""
@@ -512,11 +527,13 @@ class ContextAssembler:
         return RENDERER.render([self._item_line(item, now) for item in items])
 
     def tasks(self, now: float, held: Sequence[WorkerTaskRecord] = ()) -> list[str]:
-        """Returns one line per running task System 1 started, per companion and per held result.
+        """Returns one line per running task, companion, open finished task and held result.
 
-        A running line holds the id, status, age, effort and question. A companion's line reads
+        Each line belongs to a task System 1 started. A running line holds the id, status, age,
+        effort and question. A companion's line reads
         `<id> | with you, <status> | <duration> old | <model> | <question>`, its model the
-        record's or "default". A held line reads
+        record's or "default". An open finished task, whose session stays open, reads
+        `<id> | open, ready for follow-ups | answered <ago> | <question>`. A held line reads
         `<id> finished, held until <owner> asks: <question>`.
         """
         lines = [
@@ -532,6 +549,13 @@ class ContextAssembler:
             f"{record.model or 'default'} | {record.question}"
             for record in self._tasks.companions()
             if record.started_by == "quick"
+        ]
+        lines += [
+            f"{record.task_id} | open, ready for follow-ups | answered "
+            f"{self._personality.time.ago(record.finished_ts or record.created_ts, now)} | "
+            f"{record.question}"
+            for record in self._tasks.open_finished()
+            if record.started_by == "quick" and not record.held
         ]
         lines += [
             f"{record.task_id} finished, held until {self._owner.label} asks: {record.question}"
@@ -555,10 +579,11 @@ class ContextAssembler:
         self, now: float, conversation_id: str, recalled: list[str]
     ) -> list[str]:
         lines = []
-        seen = set()
+        seen = {record.task_id for record in self._tasks.open_finished()}
         for record in await self._task_records.finished_since(now - FINISHED_WINDOW_S):
             if (
-                record.conversation_id != conversation_id
+                record.task_id in seen
+                or record.conversation_id != conversation_id
                 or record.status in OPEN_TASK_STATES
                 or record.started_by != "quick"
                 or record.held

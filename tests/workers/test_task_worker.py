@@ -98,7 +98,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
         "job_id": "K-1",
         "system_prompt": prompt,
         "cwd": wiki,
-        "tools": ["Read", "Glob", "Grep", "WebSearch", "WebFetch"],
+        "tools": ["Read", "Glob", "Grep", "Agent", "WebSearch", "WebFetch"],
         "read_roots": [wiki, *policy.trusted()],
         "write_roots": [],
         "writes": False,
@@ -135,7 +135,7 @@ async def test_web_tools_are_absent_without_allow_web(
     gateway.script("worker", echoed(BRIEF, answer_reply()))
     workers = config.workers.model_copy(update={"allow_web": False})
     await TaskWorker(gateway, context, workers, tmp_path, policy, bus=bus).run(running())
-    assert gateway.opens[0]["tools"] == ["Read", "Glob", "Grep"]
+    assert gateway.opens[0]["tools"] == ["Read", "Glob", "Grep", "Agent"]
 
 
 async def test_valid_reply_fills_the_record(config: JarvisConfig, context, tmp_path, policy, bus):

@@ -25,6 +25,14 @@ def test_the_digest_holds_the_latest_text_and_the_steps_since_in_plain_words():
     )
 
 
+def test_a_sub_agents_entries_leave_the_sentence_as_it_is():
+    digest = WorkerDigest()
+    digest.add(entry("text", "Checking the dates.", 1))
+    digest.add(entry("agent", "check dates", 2).model_copy(update={"agent": "a1"}))
+    digest.add(entry("call", "Read /a", 3).model_copy(update={"agent": "a1"}))
+    assert digest.text() == "Checking the dates."
+
+
 def test_a_json_reply_reads_as_its_speech():
     digest = WorkerDigest()
     digest.add(entry("text", '```json\n{"speech": "The draft is in.", "detail": "x"}\n```', 1))

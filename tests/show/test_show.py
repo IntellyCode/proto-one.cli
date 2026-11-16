@@ -302,6 +302,7 @@ async def test_worker_tools_and_mind_tools_name_their_tools(tmp_path):
             "save_artifact",
             "list_artifacts",
             "open_artifact",
+            "export_artifact",
         ]
         again = show.worker_tools("K-1", "core 1", check)
         assert all(first is not second for first, second in zip(tools, again, strict=True))

@@ -52,11 +52,13 @@ class MailApp:
 
     `start()` launches a closed Mail hidden and raises `AccessError` when Mail misses its
     deadline. `ask(script, *args)` runs one script with `args` as its argv and answers its
-    stdout; the scripts take the account as their first argv, the mailbox as their second and a
-    message id as their third. A script that reports a missing account, mailbox or message
-    raises `ValueError` naming the argument, and a refused automation raises `AccessError`
-    naming the grant. `ask_loaded(script, *args)` asks again every `poll_s` seconds while Mail
-    answers that it is loading its inbox, until the answer comes or `timeout_s` seconds pass.
+    stdout, one script at a time across every caller of the instance, and each call's timeout
+    starts when its script starts; the scripts take the account as their first argv, the
+    mailbox as their second and a message id as their third. A script that reports a missing
+    account, mailbox or message raises `ValueError` naming the argument, and a refused
+    automation raises `AccessError` naming the grant. `ask_loaded(script, *args)` asks again
+    every `poll_s` seconds while Mail answers that it is loading its inbox, until the answer
+    comes or `timeout_s` seconds pass.
     """
 
     def __init__(
@@ -72,6 +74,7 @@ class MailApp:
         self._timeout_s = timeout_s
         self._poll_s = poll_s
         self._clock = clock
+        self._lock = asyncio.Lock()
 
     async def start(self):
         """Launches a closed Mail hidden and raises `AccessError` when it misses its deadline."""
@@ -82,7 +85,8 @@ class MailApp:
         """Runs one Mail script with `args` as its argv and returns its stdout."""
         options = {} if timeout_s is None else {"timeout_s": timeout_s}
         try:
-            return await self._runner.jxa(script, *args, **options)
+            async with self._lock:
+                return await self._runner.jxa(script, *args, **options)
         except OsaError as error:
             if "-1743" in str(error):
                 raise AccessError(_AUTOMATION_MESSAGE) from error

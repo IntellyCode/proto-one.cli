@@ -14,6 +14,7 @@ JARVIS = "Jarvis"
 YOU = "You"
 LEAD_TAG = "[Lead]"
 TOOL_PREFIX = "mcp__jarvis__"
+AGENT_PREFIX = "Agent · "
 FENCE = re.compile(r"^```[a-zA-Z]*\s*(.*?)\s*```$", re.DOTALL)
 NAME_INK = {JARVIS: STEEL, YOU: WARM}
 
@@ -36,7 +37,8 @@ class FeedRow:
 
         A query the worker took up reads as Jarvis without its `[Lead]` tag. The worker's text
         reads as the `speech` of its JSON reply, or as the plain text of a reply in other
-        form. A tool call reads as the tool's short name. An entry without text has no row.
+        form. A tool call reads as the tool's short name, and a sub-agent's launch as `Agent · `
+        and its description. An entry without text has no row.
         """
         row = cls._of(entry)
         return row if row and row.text else None
@@ -48,6 +50,8 @@ class FeedRow:
                 return None
             case "call":
                 return cls("", entry.text.split()[0].removeprefix(TOOL_PREFIX), dim=True)
+            case "agent":
+                return cls("", f"{AGENT_PREFIX}{entry.text}", dim=True)
             case "prompt":
                 return cls(JARVIS, entry.text.removeprefix(LEAD_TAG).strip())
             case _:

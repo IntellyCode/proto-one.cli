@@ -10,7 +10,7 @@ from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 
 from jarvis.mac.mail_editor import MailEditor
 from jarvis.mac.mail_header import MailHeader
-from jarvis.mac.mail_reader import SEARCH_TIMEOUT_S, MailReader
+from jarvis.mac.mail_reader import MailReader
 from jarvis.mac.mail_sender import MailSender
 from jarvis.mac.tool_reply import guarded, text
 
@@ -89,34 +89,43 @@ MAIL_UNREAD = (
     READ_ONLY,
 )
 
-MAIL_SEARCH = (
-    "mail_search",
-    "Searches a mailbox for messages whose subject or sender holds a word or phrase, newest "
-    "first, one per line with `id:<message id>` first, then its mailbox and arrival time, its "
-    "sender and its subject. Call it to find a message the owner describes. `query` "
-    "is the word or phrase, for example 'invoice'; `n` caps the list at 10, at most 200; a "
-    "rare word, such as a sender's name or a word of the subject, answers fastest; "
-    "`account` and `mailbox` search another mailbox; `unread_only` keeps the messages still "
-    "unread.",
-    {
-        "type": "object",
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "The word or phrase the subject or the sender holds.",
+def mail_search(window_days: int) -> tuple:
+    """Returns the `mail_search` tool definition stating the `window_days` default window."""
+    return (
+        "mail_search",
+        "Searches a mailbox for messages whose subject or sender holds a word or phrase, newest "
+        "first, one per line with `id:<message id>` first, then its mailbox and arrival time, "
+        "its sender and its subject. Call it to find a message the owner describes. `query` "
+        "is the word or phrase, for example 'invoice'; `n` caps the list at 10, at most 200; a "
+        "rare word, such as a sender's name or a word of the subject, answers fastest. Name "
+        "`account` and `mailbox` whenever the owner names them, since one mailbox answers in "
+        "seconds and every inbox takes far longer; `mailbox` searches another mailbox. The "
+        f"search reaches back `days` days, {window_days} by default; a larger `days` reaches "
+        "further. `unread_only` keeps the messages still unread.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The word or phrase the subject or the sender holds.",
+                },
+                "n": SEARCH_N,
+                "account": ACCOUNT,
+                "mailbox": MAILBOX,
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": f"How many days back to search; {window_days} by default.",
+                },
+                "unread_only": {
+                    "type": "boolean",
+                    "description": "True lists only the messages still unread.",
+                },
             },
-            "n": SEARCH_N,
-            "account": ACCOUNT,
-            "mailbox": MAILBOX,
-            "unread_only": {
-                "type": "boolean",
-                "description": "True lists only the messages still unread.",
-            },
+            "required": ["query"],
         },
-        "required": ["query"],
-    },
-    READ_ONLY,
-)
+        READ_ONLY,
+    )
 
 MAIL_READ = (
     "mail_read",
@@ -425,7 +434,7 @@ class MailTools:
         return [
             tool(*MAIL_ACCOUNTS)(guarded(self._accounts)),
             tool(*MAIL_UNREAD)(guarded(self._unread)),
-            tool(*MAIL_SEARCH)(guarded(self._search)),
+            tool(*mail_search(self._reader.search_days))(guarded(self._search)),
             tool(*MAIL_READ)(guarded(self._read)),
             tool(*MAIL_MARK)(guarded(self._mark)),
             tool(*MAIL_MOVE)(guarded(self._move)),
@@ -458,22 +467,31 @@ class MailTools:
     async def _search(self, args: dict[str, Any]) -> dict[str, Any]:
         query = args["query"]
         try:
-            headers = await self._reader.search(
+            found = await self._reader.search(
                 query,
                 args.get("n", 10),
                 _account(args),
                 _mailbox(args),
                 args.get("unread_only", False),
+                args.get("days"),
             )
         except TimeoutError:
             return text(
-                f"The search for «{query}» ran past {SEARCH_TIMEOUT_S:.0f} s. A more specific "
-                "word finds the message faster: the sender's name, or a rare word of the subject."
+                f"The search for «{query}» ran past {self._reader.search_box_s:.0f} s. A more "
+                "specific word finds the message faster: the sender's name, or a rare word of "
+                "the subject."
             )
-        self._remember(headers)
-        if not headers:
-            return text(f"No message holds «{query}» in its subject or sender.")
-        return text("\n".join(map(self._line, headers)))
+        self._remember(found.headers)
+        lines = [f"No message holds «{query}» in its subject or sender."]
+        if found.headers:
+            lines = list(map(self._line, found.headers))
+        if found.skipped:
+            lines.append(
+                f"Skipped, past {self._reader.search_box_s:.0f} s: the inbox of "
+                f"{', '.join(found.skipped)}. A more specific word or the account named "
+                "searches it."
+            )
+        return text("\n".join(lines))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         body = await self._reader.read(

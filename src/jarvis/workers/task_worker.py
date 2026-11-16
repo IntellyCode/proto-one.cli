@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 READ_TOOLS = ["Read", "Glob", "Grep"]
 WEB_TOOLS = ["WebSearch", "WebFetch"]
+AGENT_TOOLS = ["Agent"]
 REPAIR_PROMPT = "Return only the JSON object."
 RESTART_PROMPT = (
     "Your session restarted while you worked. Continue the task where you left off and finish "
@@ -152,7 +153,9 @@ class TaskWorker:
         self._screen_view = screen_view
         self._show_tools = show_tools
         self._summarise = summarise
-        self._builtin_tools = READ_TOOLS + WEB_TOOLS if config.allow_web else READ_TOOLS
+        self._builtin_tools = [
+            *READ_TOOLS, *AGENT_TOOLS, *(WEB_TOOLS if config.allow_web else [])
+        ]
         self._sessions: dict[str, WorkerSession] = {}
         self._contexts: dict[str, TaskContext] = {}
         self._checks: dict[str, ReadCheck] = {}
@@ -524,7 +527,7 @@ class TaskWorker:
             self._gateway,
             self._options(record, context.system_prompt_path, workspace, owned),
             str(uuid.uuid4()),
-            on_stream=lambda kind, text, is_error: None,
+            on_stream=lambda kind, text, is_error, agent: None,
         )
         query = SEED_PROMPT.format(
             brief=context.prompt,
@@ -538,8 +541,8 @@ class TaskWorker:
         self, record: WorkerTaskRecord, session: WorkerSession, caught_up: list[str]
     ):
         """Makes the handed-over session the task's live one."""
-        session.on_stream = lambda kind, text, is_error: self._stream(
-            record.task_id, record.core, kind, text, is_error
+        session.on_stream = lambda kind, text, is_error, agent: self._stream(
+            record.task_id, record.core, kind, text, is_error, agent
         )
         self._sessions[record.task_id] = session
         self._caught_up[record.task_id] = list(caught_up)
@@ -558,8 +561,8 @@ class TaskWorker:
             self._gateway,
             self._options(record, system_prompt, workspace, owned),
             record.session_id or str(uuid.uuid4()),
-            on_stream=lambda kind, text, is_error: self._stream(
-                record.task_id, record.core, kind, text, is_error
+            on_stream=lambda kind, text, is_error, agent: self._stream(
+                record.task_id, record.core, kind, text, is_error, agent
             ),
         )
         session.started = record.round > 1
@@ -572,8 +575,8 @@ class TaskWorker:
             self._gateway,
             lost.options,
             str(uuid.uuid4()),
-            on_stream=lambda kind, text, is_error: self._stream(
-                record.task_id, record.core, kind, text, is_error
+            on_stream=lambda kind, text, is_error, agent: self._stream(
+                record.task_id, record.core, kind, text, is_error, agent
             ),
         )
         self._sessions[record.task_id] = session
@@ -581,9 +584,11 @@ class TaskWorker:
 
     def _stream(
         self, task_id: str, core: str | None, kind: WorkerStreamKind, text: str,
-        is_error: bool,
+        is_error: bool, agent: str | None,
     ):
-        entry = self.feed.add(task_id, core, kind, text, is_error)
+        entry = self.feed.add(task_id, core, kind, text, is_error, agent)
+        if agent is not None or kind == "agent":
+            return
         if kind == "call":
             self.steps.setdefault(task_id, []).append((entry.ts, text))
         handover = self._handovers.get(task_id)

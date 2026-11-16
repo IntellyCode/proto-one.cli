@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from jarvis.mac.access_error import AccessError
@@ -64,6 +66,30 @@ def app(
         poll_s=0.01,
         clock=FakeClock() if clock is None else clock,
     )
+
+
+class OverlapRunner(FakeRunner):
+    """Runner that records the most scripts running at once."""
+
+    def __init__(self):
+        super().__init__()
+        self.running = 0
+        self.peak = 0
+
+    async def jxa(self, script: str, *args: str, timeout_s: float | None = None) -> str:
+        """Holds the script open for a moment while counting the overlap."""
+        self.running += 1
+        self.peak = max(self.peak, self.running)
+        await asyncio.sleep(0.01)
+        self.running -= 1
+        return ""
+
+
+async def test_parallel_asks_run_one_script_at_a_time():
+    runner = OverlapRunner()
+    mail = app(runner)
+    await asyncio.gather(*(mail.ask("s", str(i)) for i in range(5)))
+    assert runner.peak == 1
 
 
 async def test_start_launches_mail_hidden():

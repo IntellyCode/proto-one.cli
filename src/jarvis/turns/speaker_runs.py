@@ -15,6 +15,7 @@ from jarvis.people.display import display
 from jarvis.people.owner_name import OwnerName
 
 BANDS = ("known", "tentative", "assumed", "unknown")
+KEPT_UTTERANCES = 1000
 
 
 class SpeakerRuns:
@@ -30,7 +31,8 @@ class SpeakerRuns:
     one run carries the transcript's text and span whole. A transcript without labels or without
     words is one run of the owner, displayed by the label of `owner` at the run, band `assumed`,
     as is `owner_heard()`. The
-    latest `Heard` of `heard()` stays for `of()`, which the mind reads its turn from.
+    `Heard` of each of the latest `KEPT_UTTERANCES` utterances built by `heard()` stays for
+    `of()`, which the mind and the owner checks read a turn's speakers from.
     `present()` lists the labels of the people present, and `bands()` the identity band of each
     speaker of the latest built turn, by person id.
     """
@@ -39,11 +41,16 @@ class SpeakerRuns:
         self._people = people
         self._owner = owner
         self._latest: tuple[str, Heard] | None = None
+        self._kept: dict[str, Heard] = {}
 
     def heard(self, final: FinalTranscript) -> Heard:
         """Returns the runs of `final` and keeps them as the utterance's `Heard`."""
         heard = self._runs(final, final.t_start, final.t_end)
         self._latest = (final.utterance_id, heard)
+        self._kept.pop(final.utterance_id, None)
+        self._kept[final.utterance_id] = heard
+        if len(self._kept) > KEPT_UTTERANCES:
+            del self._kept[next(iter(self._kept))]
         return heard
 
     def partial(self, partial: PartialTranscript) -> Heard:
@@ -56,10 +63,8 @@ class SpeakerRuns:
         return Heard(runs=[self._owner_run(text, ts, ts)], typed=typed)
 
     def of(self, utterance_id: str | None) -> Heard | None:
-        """Returns the `Heard` of `utterance_id` when it is the latest built, or None."""
-        if self._latest is None or self._latest[0] != utterance_id:
-            return None
-        return self._latest[1]
+        """Returns the kept `Heard` of `utterance_id`, or None."""
+        return self._kept.get(utterance_id) if utterance_id is not None else None
 
     def present(self) -> list[str]:
         """Returns the labels of the people present, in order of first speech."""

@@ -1,24 +1,35 @@
 from collections import deque
 
 from rich.console import RenderableType
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, RichLog, Static
 
 from jarvis.contracts import WorkerEvent, WorkerStream
 from jarvis.ui.feed_row import JARVIS, FeedRow
-from jarvis.ui.palette import BG, INK_DIM, WARM
+from jarvis.ui.palette import BG, BRASS, INK_DIM, WARM
+
+WORKER_PAGE = "worker"
 
 
 class WorkerFeedView(Vertical):
     """The live worker view: one worker task's stream as it happens.
 
-    A Back button and a header line with the task's core, model, effort and status sit
-    above a log of the stream. `open` shows a task's kept entries; `add` appends each later
-    entry of that task once, in `seq` order; `note` appends a line from Jarvis about the
+    A Back button and a header line with the task's core, model, effort and status sit above an
+    agent line and a log of the stream. `open` shows a task's kept entries; `add` appends each
+    later entry of that task once, in `seq` order; `note` appends a line from Jarvis about the
     owner's message. The log reads as a conversation of two columns, name and text: the queries
-    the worker took up and its replies as Jarvis, the owner's messages as You, and each tool
-    call as a grey line with the tool's short name. The log keeps its latest `max_lines` lines.
+    sent to the worker and its replies as Jarvis, the owner's messages as You, and each tool
+    call as a grey line with the tool's short name.
+    The log keeps its latest `max_lines` lines.
+
+    A sub-agent the worker launches shows as a grey `Agent · description` line in the worker's
+    log and as an entry on the agent line, which appears with the first sub-agent. Each agent
+    keeps its own log: the worker's, and one per sub-agent holding its calls and text.
+    `move` shifts the cursor along the agent line, `enter` opens the agent under the cursor, and
+    `back` returns from a sub-agent's log to the worker's. `agent` is the id of the open
+    sub-agent, `None` while the worker's log is open, and `label` is its description.
     """
 
     DEFAULT_CSS = f"""
@@ -27,6 +38,7 @@ class WorkerFeedView(Vertical):
     #worker-back {{ width: auto; min-width: 8; height: 1; background: {BG}; color: {WARM};
         text-style: bold; }}
     #worker-head {{ width: 1fr; height: 1; color: {INK_DIM}; padding: 0 2; }}
+    #worker-agents {{ height: 1; color: {INK_DIM}; display: none; }}
     #worker-log {{ height: 1fr; background: {BG}; }}
     """
 
@@ -35,14 +47,28 @@ class WorkerFeedView(Vertical):
         self._max_lines = max_lines
         self.task_id: str | None = None
         self._seq = 0
-        self._rows: deque[RenderableType] = deque(maxlen=max_lines)
+        self._rows: dict[str | None, deque[RenderableType]] = {}
+        self._labels: dict[str, str] = {}
+        self._shown: str | None = None
+        self._cursor = 0
         self._filled = False
 
+    @property
+    def agent(self) -> str | None:
+        """The id of the open sub-agent, or `None` while the worker's own log is open."""
+        return self._shown
+
+    @property
+    def label(self) -> str | None:
+        """The description of the open sub-agent, or `None` while the worker's log is open."""
+        return None if self._shown is None else self._labels[self._shown]
+
     def compose(self) -> ComposeResult:
-        """Yields the Back button and the header, then the log."""
+        """Yields the Back button and the header, the agent line, then the log."""
         with Horizontal(id="worker-top"):
             yield Button("← Back", id="worker-back", compact=True)
             yield Static("", id="worker-head")
+        yield Static("", id="worker-agents")
         yield RichLog(
             id="worker-log", wrap=True, markup=False, min_width=20, max_lines=self._max_lines
         )
@@ -53,10 +79,15 @@ class WorkerFeedView(Vertical):
         The log fills once the view is on screen, at the full width of its content region.
         """
         self.task_id = task_id
-        self._rows.clear()
-        self._rows.extend(row for row in map(_line, entries) if row is not None)
-        self._seq = entries[-1].seq if entries else 0
+        self._rows = {None: deque(maxlen=self._max_lines)}
+        self._labels = {}
+        self._shown = None
+        self._cursor = 0
         self._filled = False
+        for entry in entries:
+            self._place(entry)
+        self._seq = entries[-1].seq if entries else 0
+        self._draw_agents()
         self.call_after_refresh(self._fill)
 
     def add(self, entry: WorkerStream) -> None:
@@ -64,28 +95,63 @@ class WorkerFeedView(Vertical):
         if entry.task_id != self.task_id or entry.seq <= self._seq:
             return
         self._seq = entry.seq
-        row = _line(entry)
-        if row is not None:
-            self._append(row)
+        self._place(entry)
+        if entry.kind == "agent":
+            self._draw_agents()
 
     def note(self, text: str, name: str = JARVIS) -> None:
-        """Appends a row of `name`: the owner's message as `You`, Jarvis's answer to it."""
-        self._append(FeedRow(name, text).render())
+        """Appends a row of `name` to the open log: the owner's message as `You`, Jarvis's reply."""
+        self._append(FeedRow(name, text).render(), self._shown)
+
+    def move(self, delta: int) -> None:
+        """Moves the cursor of the agent line by `delta` entries."""
+        self._cursor = min(max(self._cursor + delta, 0), len(self._labels))
+        self._draw_agents()
+
+    def enter(self) -> bool:
+        """Opens the agent under the cursor; returns whether that changed the open log."""
+        pages = [None, *self._labels]
+        if pages[self._cursor] == self._shown:
+            return False
+        self._open_page(pages[self._cursor])
+        return True
+
+    def back(self) -> bool:
+        """Returns from a sub-agent's log to the worker's; returns whether one was open."""
+        if self._shown is None:
+            return False
+        self._cursor = 0
+        self._open_page(None)
+        return True
 
     def on_resize(self) -> None:
         """Draws the log again at the new width."""
         if self.task_id is not None:
             self.call_after_refresh(self._fill)
 
-    def _append(self, row: RenderableType) -> None:
-        self._rows.append(row)
-        if self._filled:
+    def _place(self, entry: WorkerStream) -> None:
+        if entry.kind == "agent":
+            self._labels[entry.agent] = entry.text
+            self._rows[entry.agent] = deque(maxlen=self._max_lines)
+        row = _line(entry)
+        if row is not None:
+            self._append(row, None if entry.kind == "agent" else entry.agent)
+
+    def _append(self, row: RenderableType, page: str | None) -> None:
+        self._rows.setdefault(page, deque(maxlen=self._max_lines)).append(row)
+        if self._filled and page == self._shown:
             self._write(row)
+
+    def _open_page(self, page: str | None) -> None:
+        self._shown = page
+        self._filled = False
+        self._draw_agents()
+        self.call_after_refresh(self._fill)
 
     def _fill(self) -> None:
         log = self.query_one(RichLog)
         log.clear()
-        for row in self._rows:
+        for row in self._rows.get(self._shown, ()):
             self._write(row)
         self._filled = True
 
@@ -93,11 +159,29 @@ class WorkerFeedView(Vertical):
         log = self.query_one(RichLog)
         log.write(row, width=log.scrollable_content_region.width)
 
+    def _draw_agents(self) -> None:
+        line = self.query_one("#worker-agents", Static)
+        line.display = bool(self._labels)
+        text = Text("agents  ")
+        pages = [None, *self._labels]
+        for index, page in enumerate(pages):
+            name = WORKER_PAGE if page is None else self._labels[page]
+            open_ = page == self._shown
+            style = f"{'bold ' if open_ else ''}{BRASS if index == self._cursor else INK_DIM}"
+            text.append(f"{'▸ ' if open_ else '  '}{name}", style=style)
+            text.append("   ")
+        line.update(text)
+
     def head(self, event: WorkerEvent | None) -> None:
-        """Shows the task's core, model, effort and status from its latest event."""
+        """Shows the task's core, model, effort and status from its latest event.
+
+        An open sub-agent's description follows.
+        """
         text = "" if event is None else (
             f"{event.core or event.task_id} · {event.model or '—'} {event.effort} · "
             f"{event.status}")
+        if self.label is not None:
+            text += f" · sub-agent {self.label}"
         self.query_one("#worker-head", Static).update(text)
 
 

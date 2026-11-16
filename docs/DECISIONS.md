@@ -6092,3 +6092,27 @@ Each tool result logs `Tool answered in {:.2f} s`.
 the model says.
 
 **Status:** decided by Denis.
+
+---
+
+## D-442 System 1 on Sonnet, each spoken line sent once, open workers shown open
+
+**Date:** 2026-11-16
+
+**Decision:** System 1's model and thinking mode, which `[Said aloud]` lines a turn carries
+(backlog M3), and how a finished worker with an open session reads in the `[Task]` lines.
+
+**Chosen option:** `claude.roles.responder` is `sonnet` at medium effort with
+`responder.thinking: disabled` (first-token median 1.62 s, research/notes/r10_latency.md).
+`SessionPrompt` records `opened_ts` and the `said` turn ids; `ContextAssembler.for_turn` sends
+the `[Said aloud]` line of each earlier assistant turn that started after `opened_ts` and stays
+outside `said`, and `Responder` adds the sent ids to `said`. A new session holds the earlier
+lines through its summary, carried lines and catch-up lines. `TaskPort.open_finished` returns
+the done tasks whose session stays open; each reads
+`<id> | open, ready for follow-ups | answered <ago> | <question>` among the live `[Task]` lines
+and leaves the finished lines.
+
+**Reason:** The turn context grows by one line per reply, and follow-ups reach the worker that
+holds the work.
+
+**Status:** decided by the orchestrator (Sonnet, M3) and Denis (open workers).

@@ -25,6 +25,12 @@ def test_a_json_reply_without_speech_has_no_row():
     assert FeedRow.of(entry("text", '{"detail": "x"}')) is None
 
 
+def test_a_sub_agent_launch_shows_its_description_in_grey():
+    assert FeedRow.of(entry("agent", "check the dates")) == FeedRow(
+        "", "Agent · check the dates", dim=True
+    )
+
+
 def test_a_tool_call_shows_its_short_name_in_grey():
     row = FeedRow.of(entry("call", 'mcp__jarvis__search_wiki {"query": "grant"}'))
     assert row == FeedRow("", "search_wiki", dim=True)

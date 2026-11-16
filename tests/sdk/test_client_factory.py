@@ -44,7 +44,7 @@ ROLES = {
         ),
     ),
     "responder": (
-        "haiku",
+        "sonnet",
         "medium",
         dict(
             cwd=RUN / "responder",
@@ -118,7 +118,9 @@ def test_options_match_the_sdk_topology():
             "CLAUDE_CODE_DISABLE_ATTACHMENTS",
             "ENABLE_CLAUDEAI_MCP_SERVERS",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
         } | (set(REQUEST_ENV) if role == "responder" else set()), role
+        assert options.forward_subagent_text, role
         assert options.env.get("DISABLE_AUTO_COMPACT") == (
             "1" if kwargs.get("auto_compact") is False else None
         ), role

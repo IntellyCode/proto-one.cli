@@ -23,13 +23,16 @@ class WorkerFeed:
 
     def add(
         self, task_id: str, core: str | None, kind: WorkerStreamKind, text: str,
-        is_error: bool = False,
+        is_error: bool = False, agent: str | None = None,
     ) -> WorkerStream:
-        """Keeps and publishes one entry of the task's stream and returns it."""
+        """Keeps and publishes one entry of the task's stream and returns it.
+
+        `agent` names the sub-agent the entry belongs to; the worker's own entries leave it unset.
+        """
         seq = self._seq.get(task_id, 0) + 1
         self._seq[task_id] = seq
         entry = WorkerStream(ts=self._clock(), task_id=task_id, core=core, seq=seq,
-                             kind=kind, text=text, is_error=is_error)
+                             kind=kind, text=text, is_error=is_error, agent=agent)
         self._rings.setdefault(task_id, deque(maxlen=self._size)).append(entry)
         self._bus.publish(entry)
         return entry

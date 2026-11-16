@@ -206,3 +206,50 @@ async def test_a_question_of_the_owner_round_shows_in_the_view():
         hits = [line for line in lines
                 if "Jarvis" in line and "Which grant folder holds the budget?" in line]
         assert len(hits) == 1
+
+
+def stream(seq: int, kind: str, text: str, agent: str | None = None) -> WorkerStream:
+    return WorkerStream(ts=TS, task_id="K-1", core="Core 1", seq=seq, kind=kind, text=text,
+                        agent=agent)
+
+
+async def test_a_sub_agent_nests_under_its_worker_and_opens_from_the_agent_line():
+    async with running() as (bus, app, pilot, published, calls):
+        bus.publish(worker("K-1"))
+        await settle(pilot)
+        app.open_worker("K-1")
+        await settle(pilot)
+        bus.publish(stream(3, "agent", "check the dates", "a1"))
+        bus.publish(stream(4, "call", "Grep deadline in /grant", "a1"))
+        bus.publish(stream(5, "text", "Friday it is.", "a1"))
+        await relayout(pilot)
+        lines = "".join(log_text(app))
+        assert "Agent · check the dates" in lines
+        assert "Grep" not in lines and "Friday it is." not in lines
+        assert app.worker.query_one("#worker-agents").display
+        await pilot.press("down", "enter")
+        await relayout(pilot)
+        lines = "".join(log_text(app))
+        assert app.worker.agent == "a1"
+        assert "Grep" in lines and "Friday it is." in lines
+        assert "The grant is due Friday." not in lines
+        await pilot.press("escape")
+        await relayout(pilot)
+        assert app.worker.agent is None
+        assert app.worker.task_id == "K-1"
+        assert "The grant is due Friday." in "".join(log_text(app))
+
+
+async def test_a_line_typed_with_a_sub_agent_open_goes_to_the_worker_addressed_to_it():
+    async with running() as (bus, app, pilot, published, calls):
+        bus.publish(worker("K-1"))
+        await settle(pilot)
+        app.open_worker("K-1")
+        await settle(pilot)
+        bus.publish(stream(3, "agent", "check the dates", "a1"))
+        await relayout(pilot)
+        await pilot.press("down", "enter")
+        await relayout(pilot)
+        await pilot.press(*"use 2024", "enter")
+        await asyncio.wait_for(wait_for_log(pilot, app, SENT), 5)
+        assert calls == [("K-1", 'For your sub-agent "check the dates": use 2024')]

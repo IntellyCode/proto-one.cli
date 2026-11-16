@@ -113,7 +113,9 @@ class Responder:
     Each turn's `injected_ids` are the session prompt's ids followed by the turn context's. The
     turn context leaves out every id the session prompt and the session's earlier turns hold, so
     a memory enters a session at most once; a handover or a rotation opens a session whose prompt
-    starts a fresh set. A reply that ends without answer text, as an error or without a result,
+    starts a fresh set. The turn context carries the `[Said aloud]` lines the session lacks, and
+    the session prompt's `said` records each one it carried, so a spoken line enters a session
+    once. A reply that ends without answer text, as an error or without a result,
     raises `RuntimeError` unless `interrupt()` or `steer()` cut it.
 
     A turn refused while Claude usage is spent raises `UsagePausedError` carrying the gate's
@@ -529,6 +531,7 @@ class Responder:
                     "voice",
                     time.time(),
                     self._held(),
+                    self._prompt,
                 )
                 early.thoughts = context.thoughts
                 if early.state == "withdrawn":
@@ -538,6 +541,7 @@ class Responder:
                 early.exchange.context = [*lines, *early.speech, *_shown(context.text)]
                 if self._prompt is not None:
                     self._prompt.recalled.update(context.injected_ids)
+                    self._prompt.said.update(context.said_ids)
                 self._injected = list(dict.fromkeys(self._prompt_ids() + context.injected_ids))
                 early.streaming = True
                 text = "\n".join([*lines, *early.speech])
@@ -591,10 +595,12 @@ class Responder:
                 turn.channel,
                 turn.t_start,
                 self._held(),
+                self._prompt,
             )
             context = self._hearing.annotate(context, turn.utterance_id)
             if self._prompt is not None:
                 self._prompt.recalled.update(context.injected_ids)
+                self._prompt.said.update(context.said_ids)
             self._injected = list(dict.fromkeys(self._prompt_ids() + context.injected_ids))
             self._handover.lines.extend(speech)
             exchange = Exchange(self._bus, always=True)

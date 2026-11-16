@@ -2,6 +2,7 @@ import re
 import time
 
 from jarvis.brain.context_assembler import ContextAssembler
+from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     Heard,
@@ -135,7 +136,7 @@ def thought(thought_id: str, level: str, text: str, grounds: str | None = None) 
 
 async def answer(context: ContextAssembler, current: TurnRecord, exclude: set[str]):
     return await context.for_turn(
-        current.conversation_id, current.text, current.channel, current.t_start, exclude
+        current.conversation_id, current.text, current.channel, current.t_start, exclude, None
     )
 
 
@@ -353,6 +354,27 @@ async def test_a_waiting_companion_stays_out_of_the_finished_lines(config, memor
     )
     lines = await assembler(config, memory, tasks)._finished(now, "C-1", [])
     assert lines == []
+
+
+async def test_a_finished_task_with_an_open_session_reads_as_open(config, memory, tasks):
+    now = time.time()
+    done = WORKER_TASK_RECORD.model_copy(
+        update={
+            "task_id": "K-5",
+            "status": "done",
+            "finished_ts": now - 60,
+            "conversation_id": "C-1",
+            "question": "Draft the reply to Robin.",
+        }
+    )
+    tasks.records.append(done)
+    tasks.open_ids.add("K-5")
+    await memory.tasks.upsert(done)
+    context = assembler(config, memory, tasks)
+    assert context.tasks(now) == [
+        "K-5 | open, ready for follow-ups | answered 1 min ago | Draft the reply to Robin."
+    ]
+    assert await context._finished(now, "C-1", []) == []
 
 
 async def test_memories_are_trimmed_first_at_the_budget(config, memory, tasks):
@@ -772,6 +794,37 @@ async def test_the_spoken_record_aggregates_every_turn_oldest_first(config, memo
     assert block.text.startswith(
         f"{SAID}First old sentence.\n{SAID}Second old sentence.\n{SAID}Third new sentence.\n"
     )
+
+
+async def test_the_session_reads_each_spoken_line_once_after_its_prompt(config, memory, tasks):
+    now = time.time()
+    await memory.conversations.open("C-1", now - 600)
+    for index, text in enumerate(("Carried sentence.", "Sent sentence.", "New sentence."), 1):
+        await memory.turns.append(
+            turn(
+                f"T-a{index}",
+                "C-1",
+                now - 40 + 10 * index,
+                text,
+                speaker="assistant",
+                bridge_text=None,
+                was_interrupted=False,
+            )
+        )
+    current = turn("T-b", "C-1", now - 5, "And then?", speaker="user")
+    await memory.turns.append(current)
+    session = SessionPrompt(
+        path=config.paths.data_dir / "prompt.md",
+        injected_ids=[],
+        opened_ts=now - 25,
+        said={"T-a2"},
+    )
+    block = await assembler(config, memory, tasks).for_turn(
+        "C-1", current.text, current.channel, current.t_start, set(), session
+    )
+    assert tags(block.text).count("Said aloud") == 1
+    assert block.text.startswith(f"{SAID}New sentence.\n")
+    assert block.said_ids == ["T-a3"]
 
 
 def heard(*runs: tuple[str | None, str, str, str]) -> Heard:

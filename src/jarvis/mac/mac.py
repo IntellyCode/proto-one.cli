@@ -88,6 +88,8 @@ class Mac:
                 config.mail_guard,
                 config.poll_s,
                 config.osa_timeout_s,
+                config.mail_search_days,
+                config.mail_search_box_s,
             )
             sets.append(
                 MailTools(
@@ -130,6 +132,18 @@ class Mac:
             from jarvis.mac.spotify_tools import SpotifyTools
 
             sets.append(SpotifyTools(player, SpotifyRemote(runner, launcher, keeper)))
+        if config.safari:
+            from jarvis.mac.safari_app import SafariApp
+            from jarvis.mac.safari_bookmarks import BOOKMARKS, SafariBookmarks
+            from jarvis.mac.safari_page import SafariPage
+            from jarvis.mac.safari_tools import SafariTools
+
+            safari = SafariApp(runner, launcher, keeper)
+            sets.append(
+                SafariTools(
+                    safari, SafariPage(safari), SafariBookmarks(BOOKMARKS), stage, owner_label
+                )
+            )
         self.chrome = None
         if config.chrome:
             from jarvis.mac.chrome_opener import BRIDGE_DIR, ChromeOpener

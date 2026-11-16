@@ -7,6 +7,7 @@ from datetime import datetime
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mail_app import BUNDLE, LOCATE, MailApp
 from jarvis.mac.mail_header import MailHeader
+from jarvis.mac.mail_search_result import MailSearchResult
 
 UNREAD = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 const b=box(mail,a[0],a[1]);const msgs=b.messages.whose({readStatus:false});
@@ -38,25 +39,28 @@ mail.activate();return r.subject()}"""
 
 WINDOWS = 'function run(a){return JSON.stringify(Application("com.apple.mail").windows.name())}'
 
-SEARCH_TIMEOUT_S = 60.0
-
-SEARCH = LOCATE + """function run(a){const mail=Application("com.apple.mail");
-const q=a[2];const want=parseInt(a[3]);const boxes=[];
-if(!a[0]&&a[1].toLowerCase()==="inbox"){
+INBOXES = """function run(a){const mail=Application("com.apple.mail");const out=[];
 const accounts=mail.accounts();
 for(let i=0;i<accounts.length;i++){const list=accounts[i].mailboxes();
-for(let j=0;j<list.length;j++){if(list[j].name().toLowerCase()==="inbox"){boxes.push(list[j]);}}}}
-else{boxes.push(box(mail,a[0],a[1]));}
-let filter={_or:[{subject:{_contains:q}},{sender:{_contains:q}}]};
-if(a[4]==="true"){filter={_and:[filter,{readStatus:false}]};}
+for(let j=0;j<list.length;j++){const name=list[j].name();
+if(name.toLowerCase()==="inbox"){out.push([accounts[i].name(),name]);}}}
+return JSON.stringify(out)}"""
+
+SEARCH = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+const q=a[2];const want=parseInt(a[3]);const boxes=[box(mail,a[0],a[1])];
+const since=new Date(Date.now()-parseFloat(a[5])*86400000);
+const parts=[{_or:[{subject:{_contains:q}},{sender:{_contains:q}}]},
+{dateReceived:{_greaterThan:since}}];
+if(a[4]==="true"){parts.push({readStatus:false});}
+const filter={_and:parts};
 const out=[];
 for(let b=0;b<boxes.length;b++){
 const r=boxes[b].messages.whose(filter);
-const ids=r.id();const subjects=r.subject();const senders=r.sender();const dates=r.dateReceived();
+const n=Math.min(r.length,want);
 const account=(function(){try{return boxes[b].account().name()}catch(e){return a[0]}})();
 const name=boxes[b].name();
-for(let i=0;i<ids.length;i++){out.push({id:ids[i],from:senders[i],subject:subjects[i],
-date:dates[i].toISOString(),account:account,mailbox:name});}}
+for(let i=0;i<n;i++){const m=r[i];out.push({id:m.id(),from:m.sender(),subject:m.subject(),
+date:m.dateReceived().toISOString(),account:account,mailbox:name});}}
 out.sort(function(x,y){return y.date<x.date?-1:(y.date>x.date?1:0)});
 return JSON.stringify(out.slice(0,want))}"""
 
@@ -82,12 +86,16 @@ class MailReader:
     while it runs; a closed Mail is launched hidden first. `unread(n)` returns the count of
     unread messages and the headers of up to `n` of them, newest first. `read(message_id)`
     returns one message's body with its attachments and recipients, the body cut at `guard`
-    characters. `search(query, n)` asks Mail once per mailbox for the messages whose subject or
-    sender holds `query`, over each account's inbox or the one mailbox named, and returns the
-    newest `n`, within `SEARCH_TIMEOUT_S` seconds. `accounts()` returns every account with its
-    addresses and mailboxes. The default address is
-    the unified inbox; `account` and `mailbox` name another. A read or a reply that meets Mail
-    loading its inbox runs again every `poll_s` seconds until Mail answers or `timeout_s`
+    characters. `search(query, n)` returns a `MailSearchResult` of the messages whose subject or
+    sender holds `query` and that arrived within the last `days` days (`search_days` when
+    unset). One named mailbox answers in one script call of at most `search_box_s` seconds and
+    raises `TimeoutError` past it. Without a mailbox, one script call per account inbox runs in
+    order, each within `search_box_s` seconds and each releasing Mail to other callers before
+    the next; the search stops once `n` messages are in, names each inbox that timed out in
+    `skipped`, and returns the newest `n`. Each mailbox hands over at most its first `n`
+    matches. `accounts()` returns every account with its addresses and mailboxes. The default
+    address is the unified inbox; `account` and `mailbox` name another. A read or a reply that
+    meets Mail loading its inbox runs again every `poll_s` seconds until Mail answers or `timeout_s`
     seconds pass. A read takes the front before it starts and gives the front back to the app
     that held it before it returns. `reply(message_id, text)` opens the reply window to that
     message with `text` above the quoted original, brings Mail in front, and returns the
@@ -103,8 +111,12 @@ class MailReader:
         guard: int,
         poll_s: float,
         window_s: float,
+        search_days: int,
+        search_box_s: float,
         clock: Callable[[], float] = time.monotonic,
     ):
+        self.search_days = search_days
+        self.search_box_s = search_box_s
         self._app = app
         self._keeper = keeper
         self._guard = guard
@@ -155,26 +167,41 @@ class MailReader:
         account: str = "",
         mailbox: str = "inbox",
         unread_only: bool = False,
-    ) -> list[MailHeader]:
-        """Returns the headers of up to `n` messages whose subject or sender holds `query`.
+        days: int | None = None,
+    ) -> MailSearchResult:
+        """Returns the newest `n` messages whose subject or sender holds `query`.
 
-        The search ends within `SEARCH_TIMEOUT_S` seconds and raises `TimeoutError` past it.
+        Only messages of the last `days` days match, `search_days` when `days` is unset.
         """
+        window = str(self.search_days if days is None else days)
+        flag = "true" if unread_only else "false"
         before = await self._keeper.front()
         try:
             await self._app.start()
-            listed = await self._app.ask(
-                SEARCH,
-                account,
-                mailbox,
-                query,
-                str(n),
-                "true" if unread_only else "false",
-                timeout_s=SEARCH_TIMEOUT_S,
-            )
+            if account or mailbox.lower() != "inbox":
+                listed = await self._app.ask(
+                    SEARCH, account, mailbox, query, str(n), flag, window,
+                    timeout_s=self.search_box_s,
+                )
+                return MailSearchResult(headers=_headers(listed, account, mailbox))
+            headers: list[MailHeader] = []
+            skipped: list[str] = []
+            for name, inbox in json.loads(await self._app.ask(INBOXES)):
+                if len(headers) >= n:
+                    break
+                try:
+                    listed = await self._app.ask(
+                        SEARCH, name, inbox, query, str(n), flag, window,
+                        timeout_s=self.search_box_s,
+                    )
+                except TimeoutError:
+                    skipped.append(name)
+                    continue
+                headers.extend(_headers(listed, name, inbox))
         finally:
             await self._keeper.restore(before, BUNDLE)
-        return _headers(listed, account, mailbox)
+        headers.sort(key=lambda header: header.received_ts, reverse=True)
+        return MailSearchResult(headers=headers[:n], skipped=skipped)
 
     async def accounts(self) -> list[dict]:
         """Returns every account with its addresses and each mailbox's name and unread count."""

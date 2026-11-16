@@ -66,7 +66,9 @@ def connection_trouble(error: BaseException) -> bool:
 class SdkSession:
     """One connected `ClaudeSDKClient`, translated into `SdkMessage`s and metered.
 
-    Each tool result arrives as a `ToolOutcome`. A single message reader serves both `ask()` and
+    Each tool result arrives as a `ToolOutcome`. The calls, results and text of a sub-agent carry
+    the id of the call that launched it as `agent`; the prompt a sub-agent receives yields no
+    `PromptEcho`. A single message reader serves both `ask()` and
     `interrupt()`, guarded by a lock. The reader
     keeps its pending read of the client's message stream as session state and awaits it through
     `asyncio.shield`, so a cancelled `ask()` or `interrupt()` leaves the read running and the next
@@ -281,18 +283,23 @@ class SdkSession:
                     if isinstance(block, ToolUseBlock):
                         if self._log_chars is not None:
                             self._tool_names[block.id] = block.name
-                        yield ToolCall(name=block.name, input=block.input, id=block.id)
+                        yield ToolCall(
+                            name=block.name,
+                            input=block.input,
+                            id=block.id,
+                            agent=message.parent_tool_use_id,
+                        )
                     elif isinstance(block, TextBlock) and not partial:
-                        yield AssistantText(text=block.text)
+                        yield AssistantText(text=block.text, agent=message.parent_tool_use_id)
             case RateLimitEvent(rate_limit_info=info) if info.status == "rejected":
                 await self._limited(
                     f"Rate limit rejected: {info.rate_limit_type or 'usage'}",
                     info.resets_at,
                 )
-            case UserMessage(content=str() as text):
+            case UserMessage(content=str() as text, parent_tool_use_id=None):
                 yield PromptEcho(text=text)
-            case UserMessage(content=list() as blocks) if blocks and not any(
-                isinstance(block, ToolResultBlock) for block in blocks
+            case UserMessage(content=list() as blocks, parent_tool_use_id=None) if (
+                blocks and not any(isinstance(block, ToolResultBlock) for block in blocks)
             ):
                 yield PromptEcho(
                     text=next((b.text for b in blocks if isinstance(b, TextBlock)), "")
@@ -313,6 +320,7 @@ class SdkSession:
                             tool_use_id=block.tool_use_id,
                             text=text,
                             is_error=bool(block.is_error),
+                            agent=message.parent_tool_use_id,
                         )
             case ResultMessage():
                 yield RunResult(

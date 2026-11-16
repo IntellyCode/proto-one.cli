@@ -34,11 +34,14 @@ class WorkerSession:
     message that arrives outside a round waits in the inbox and the next round sends it. The
     reader counts each `PromptEcho` the CLI streams as one query taken up, so a query the CLI
     folds into the running turn ends the round at that turn's one result, and a query it runs as
-    its own turn ends the round at that turn's result. Each query taken up, each text block,
-    each tool call as its step line and each tool result in its compact form (`ResultLine`)
-    goes to `on_stream` with its kind,
-    and every message stamps `last_activity`. The owner may replace `on_stream`; the reader
-    calls the current one. `interrupt()` cuts the round in flight, and `cut`
+    its own turn ends the round at that turn's result. Each query goes to `on_stream` as it is
+    sent, and each text block, each tool call as its step line and each tool result in its
+    compact form (`ResultLine`) goes there as the reader receives it, with its kind, its error
+    mark and the id of the sub-agent it belongs to (`None` for the worker's own). A call of the
+    `Agent` tool streams as kind `agent` with the sub-agent's description, and the sub-agent's
+    own calls, results and text stream with that call's id; the round's final text holds the
+    worker's own text. Every message stamps `last_activity`. The owner may replace `on_stream`;
+    the reader calls the current one. `interrupt()` cuts the round in flight, and `cut`
     reports it after `run` returns. `close()` disconnects and leaves the session on disk. `busy`
     is true while a round runs or a question waits. `options` returns the options the session
     opened with.
@@ -49,7 +52,7 @@ class WorkerSession:
         gateway: ClaudeGateway,
         options: WorkerOptions,
         session_id: str,
-        on_stream: Callable[[WorkerStreamKind, str, bool], None],
+        on_stream: Callable[[WorkerStreamKind, str, bool, str | None], None],
         clock: Callable[[], float] = time.time,
     ):
         self._gateway = gateway
@@ -153,6 +156,7 @@ class WorkerSession:
             if self._reader is None:
                 self._reader = asyncio.create_task(self._read())
             await self._session.send(prompt)
+            self.on_stream("prompt", _prompt_text(prompt), False, None)
             self._live = True
             await self.flush()
             return await round_
@@ -168,7 +172,9 @@ class WorkerSession:
             text = self._inbox.pop(0)
             self._sent += 1
             prompt = f"[Lead] {text}"
-            await self._session.send(prompt if self.view is None else await self.view(prompt))
+            sent = prompt if self.view is None else await self.view(prompt)
+            await self._session.send(sent)
+            self.on_stream("prompt", _prompt_text(sent), False, None)
 
     async def interrupt(self) -> None:
         """Interrupts the round in flight and marks it cut."""
@@ -196,18 +202,24 @@ class WorkerSession:
                 match message:
                     case PromptEcho():
                         self._taken += 1
-                        self.on_stream("prompt", message.text, False)
+                    case ToolCall(name="Agent" | "Task"):
+                        self._calls[message.id] = message.name
+                        self.on_stream("agent", _description(message), False, message.id)
                     case ToolCall():
                         self._calls[message.id] = message.name
-                        self.on_stream("call", StepLine.of(message), False)
+                        self.on_stream("call", StepLine.of(message), False, message.agent)
                     case ToolOutcome():
                         name = self._calls.pop(message.tool_use_id, "tool")
                         self.on_stream(
-                            "result", ResultLine.of(name, message), message.is_error
+                            "result",
+                            ResultLine.of(name, message),
+                            message.is_error,
+                            message.agent,
                         )
                     case AssistantText():
-                        self._text(message)
-                        self.on_stream("text", message.text, False)
+                        if message.agent is None:
+                            self._text(message)
+                        self.on_stream("text", message.text, False, message.agent)
                     case TextDelta():
                         self._text(message)
                     case RunResult():
@@ -254,3 +266,13 @@ class WorkerSession:
         if round_ is not None and not round_.done():
             round_.set_exception(error)
         self._parts.clear()
+
+
+def _prompt_text(prompt: str | list[dict[str, Any]]) -> str:
+    if isinstance(prompt, str):
+        return prompt
+    return next((block["text"] for block in prompt if block.get("type") == "text"), "")
+
+
+def _description(call: ToolCall) -> str:
+    return call.input.get("description") or call.input.get("subagent_type") or "sub-agent"
