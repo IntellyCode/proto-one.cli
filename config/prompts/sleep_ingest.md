@@ -28,7 +28,9 @@ The first message of a pass holds:
 - The presence rollups recorded during the conversation, and heartbeat findings that {name} wrote
   while idle.
 
-Reply to it with one JSON object and nothing else:
+Reply to it with one JSON object and nothing else. Every item carries each field its example
+shows: a field the example shows as a number holds a number, and a field it shows as a list
+holds a list.
 
 ```json
 {
@@ -140,6 +142,9 @@ to and why the outcome fits. `outcome` is one of:
   a gist of what {name} read. `reason` then says what is unclear, in words {name} can use to ask
   {owner} next time, for example "it could mean the sovereign spreads paper or the Bell and Ortiz
   paper."
+
+Every marker item carries `importance`, whatever its outcome: on the 1 to 10 scale, how much
+what {owner} asked {name} to remember matters for future conversations.
 
 `target_id` and `related_ids` name related memories of the marker. Several markers that ask for
 one thing give one item naming all of them in `note_ids`. A fact a marker resolves to belongs to

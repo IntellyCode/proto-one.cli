@@ -1,3 +1,5 @@
+import time
+
 from jarvis.contracts import ConversationRecord
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
@@ -83,3 +85,41 @@ async def test_lifecycle_and_previous(database: Database):
     ).model_dump(exclude={"ingested_ts", "captured_ts"})
     assert previous.ingested_ts is not None
     assert previous.captured_ts is not None
+
+
+async def ended(store: ConversationStore, *conversation_ids: str):
+    for n, conversation_id in enumerate(conversation_ids):
+        await store.open(conversation_id, 1_000.0 * (n + 1))
+        await store.close(conversation_id, 1_000.0 * (n + 1) + 500.0, 4)
+
+
+def ids(records: list[ConversationRecord]) -> list[str]:
+    return [record.conversation_id for record in records]
+
+
+async def test_a_deferred_pass_waits_for_its_retry_time_and_leaves_the_other_pass(
+    database: Database,
+):
+    store = ConversationStore(database)
+    await ended(store, "C-1", "C-2")
+    assert await store.failed("ingest", "C-1") == 1
+    assert await store.failed("ingest", "C-1") == 2
+    await store.defer("ingest", "C-1", time.time() + 600.0)
+    await store.defer("ingest", "C-2", time.time() - 1.0)
+    assert ids(await store.pending_ingest()) == ["C-2"]
+    assert ids(await store.pending_capture()) == ["C-1", "C-2"]
+
+
+async def test_a_parked_pass_returns_once_rearmed_with_its_count_set(database: Database):
+    store = ConversationStore(database)
+    await ended(store, "C-1", "C-2")
+    await store.failed("capture", "C-2")
+    await store.park("capture", "C-2")
+    await store.park("ingest", "C-1")
+    assert ids(await store.pending_capture()) == ["C-1"]
+    assert ids(await store.pending_ingest()) == ["C-2"]
+    assert await store.rearm(3) == ["C-1", "C-2"]
+    assert ids(await store.pending_capture()) == ["C-1", "C-2"]
+    assert ids(await store.pending_ingest()) == ["C-1", "C-2"]
+    assert await store.failed("capture", "C-2") == 4
+    assert await store.rearm(3) == []

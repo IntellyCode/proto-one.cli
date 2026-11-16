@@ -117,6 +117,9 @@ class CoreBuilder:
             )
             if orphans:
                 logger.info("Closed orphaned conversations {}", orphans)
+            rearmed = await memory.conversations.rearm(config.sleep.ingest_max_attempts - 1)
+            if rearmed:
+                logger.info("Parked conversations get one more pass: {}", rearmed)
 
         speaker_model = paths.models_dir / SPEAKER_MODEL_FILE
         parts.speaker_embedder = None

@@ -55,6 +55,12 @@ def user_version(path: Path) -> int:
     return version
 
 
+def drop_retry_columns(connection: sqlite3.Connection):
+    """Drops the version-16 retry columns of `conversations`."""
+    for _, column in migrator.ADDED_COLUMNS_V16:
+        connection.execute(f"ALTER TABLE conversations DROP COLUMN {column.split()[0]}")
+
+
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -176,7 +182,7 @@ async def test_a_raise_before_commit_leaves_version_1_and_the_original_schema(
     assert counts(path) == before
 
 
-async def test_a_fresh_database_opens_at_version_15_without_a_snapshot(tmp_path: Path):
+async def test_a_fresh_database_opens_at_version_16_without_a_snapshot(tmp_path: Path):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     await open_and_close(path, backups)
     assert user_version(path) == migrator.SCHEMA_VERSION
@@ -196,7 +202,7 @@ def people(path: Path) -> tuple[list[tuple], list[tuple]]:
     return turns, memories
 
 
-async def test_a_version_2_database_migrates_to_version_15_as_the_owners_rows(
+async def test_a_version_2_database_migrates_to_version_16_as_the_owners_rows(
     tmp_path: Path, version_2_database: Path
 ):
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
@@ -220,7 +226,7 @@ async def test_a_version_2_database_migrates_to_version_15_as_the_owners_rows(
     assert user_version(snapshot) == 2
 
 
-async def test_a_migrated_version_2_schema_equals_a_fresh_version_15_schema(
+async def test_a_migrated_version_2_schema_equals_a_fresh_version_16_schema(
     tmp_path: Path, version_2_database: Path
 ):
     migrated, fresh = tmp_path / "migrated.db", tmp_path / "fresh.db"
@@ -236,6 +242,7 @@ async def version_4(template: Path, path: Path, backups: Path):
     await open_and_close(path, backups)
     connection = sqlite3.connect(path)
     with connection:
+        drop_retry_columns(connection)
         connection.execute("DROP TABLE thoughts")
         connection.execute("DROP TABLE places")
         connection.execute("DROP TABLE intentions")
@@ -295,6 +302,7 @@ def version_6(path: Path):
         )
     )
     with connection:
+        drop_retry_columns(connection)
         connection.execute("DROP TABLE places")
         connection.execute("DROP TABLE intentions")
         connection.execute("ALTER TABLE turns DROP COLUMN off_record")
@@ -354,6 +362,7 @@ def version_7(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        drop_retry_columns(connection)
         connection.execute("DROP TABLE intentions")
         connection.execute("DROP TABLE places")
         connection.execute("DROP TABLE worker_tasks")
@@ -386,7 +395,7 @@ def version_7(path: Path):
     connection.close()
 
 
-async def test_a_version_7_database_migrates_to_15_with_every_task_kept(tmp_path: Path):
+async def test_a_version_7_database_migrates_to_16_with_every_task_kept(tmp_path: Path):
     path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
     version_7(path)
     await open_and_close(path, backups)
@@ -412,6 +421,7 @@ def version_8(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        drop_retry_columns(connection)
         connection.execute("DROP TABLE briefings")
         connection.execute("DROP TABLE waiting_findings")
         connection.execute("ALTER TABLE turns DROP COLUMN off_record")
@@ -488,6 +498,7 @@ def version_10(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        drop_retry_columns(connection)
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN worker_type")
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN screen")
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN owner_started")
@@ -559,6 +570,7 @@ def version_14(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        drop_retry_columns(connection)
         connection.execute("DROP TABLE worker_tasks")
         connection.execute(WORKER_TASKS_V14)
         connection.execute(
@@ -604,6 +616,39 @@ async def test_a_version_14_database_migrates_to_15_with_every_task_kept(tmp_pat
     assert tuple(waiting) == ("waiting", 1)
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v14-\d{8}T\d{6}Z\.db", snapshot.name)
+    await open_and_close(fresh, tmp_path / "fresh-backups")
+    assert schema(path) == schema(fresh)
+
+
+async def test_a_version_15_database_gains_the_retry_columns_with_every_conversation_kept(
+    tmp_path: Path,
+):
+    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
+    connection = connect(path)
+    connection.executescript(SCHEMA)
+    with connection:
+        drop_retry_columns(connection)
+        connection.execute(
+            "INSERT INTO conversations (conversation_id, started_ts, ended_ts, n_turns) "
+            "VALUES ('C-1', 1000.0, 1100.0, 4)"
+        )
+    connection.execute("PRAGMA user_version = 15")
+    connection.close()
+    before = counts(path)
+    await open_and_close(path, backups)
+    assert user_version(path) == migrator.SCHEMA_VERSION
+    after = counts(path)
+    assert {table: after[table] for table in before} == before
+    connection = connect(path)
+    row = connection.execute(
+        "SELECT conversation_id, ingest_attempts, ingest_parked_ts, capture_attempts, "
+        "capture_retry_ts FROM conversations"
+    ).fetchone()
+    connection.close()
+    assert tuple(row) == ("C-1", 0, None, 0, None)
+    [snapshot] = backups.iterdir()
+    assert re.fullmatch(r"jarvis-v15-\d{8}T\d{6}Z\.db", snapshot.name)
+    assert user_version(snapshot) == 15
     await open_and_close(fresh, tmp_path / "fresh-backups")
     assert schema(path) == schema(fresh)
 

@@ -26,6 +26,7 @@ from jarvis.sleep.gist_writer import GistWriter
 from jarvis.sleep.identity_pass import IdentityPass
 from jarvis.sleep.maintenance_jobs import MaintenanceJobs, attempt
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
+from jarvis.sleep.pass_retry import PassRetry
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.sleep.use_pass import UsePass
 from jarvis.turns.turn_calibrator import TurnCalibrator
@@ -35,7 +36,8 @@ class MaintenanceBuilder:
     """Builds the self-maintenance of a run: the maintenance tiers, their runner and the heartbeat.
 
     `build` starts the background character seed and sets the `MaintenanceRunner` over the jobs
-    of every tier: the end tier's sleep ingest, lessons capture and character appraisal, and the
+    of every tier: the end tier's sleep ingest and lessons capture, each under its `PassRetry`,
+    and character appraisal, and the
     light, long, daily and weekly passes, the skill pass among the daily ones. `heartbeat` returns
     the heartbeat with its curiosity,
     its document picker, its steer picker and its read tick. Both read the parts of every earlier
@@ -67,9 +69,14 @@ class MaintenanceBuilder:
             memory, parts.reader, writer, verifier, parts.gateway, config.memory
         )
         appraisals = AppraisalQueue(memory.conversations)
+        ingest = PassRetry(memory.conversations, parts.bus, config.sleep, "ingest", "sleep_agent")
+        capture = PassRetry(memory.conversations, parts.bus, config.sleep, "capture", "lessons")
         end = [
-            (appraisals.watch(memory.conversations.pending_ingest), sleep.ingest),
-            (appraisals.watch(memory.conversations.pending_capture), lessons.capture),
+            (appraisals.watch(memory.conversations.pending_ingest), ingest.guard(sleep.ingest)),
+            (
+                appraisals.watch(memory.conversations.pending_capture),
+                capture.guard(lessons.capture),
+            ),
             (appraisals.pending, parts.character.appraise),
         ]
         parts.seeding = asyncio.create_task(attempt("Character seed", parts.character.seed()))

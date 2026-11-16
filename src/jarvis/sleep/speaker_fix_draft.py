@@ -1,7 +1,7 @@
-from pydantic import BaseModel
+from jarvis.sdk.reply_model import ReplyModel
 
 
-class SpeakerFixDraft(BaseModel):
+class SpeakerFixDraft(ReplyModel):
     """A turn whose speaker a person in the conversation corrected.
 
     `turn_id` is the turn, `speaker` the person who spoke it as the transcript labels them or

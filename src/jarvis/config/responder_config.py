@@ -19,6 +19,8 @@ class ResponderConfig(BaseModel):
     `effort` is `medium` or `high`. `connection_line` lists the lines spoken when the
     connection to Claude drops; `{owner}` stands for the owner's name. `early_tolerance_ms` is
     the margin within which an early reply's transcript reaches the end of the speech and is kept.
+    `early_reply` switches the early reply on: System 1 starts a reply at each pause from the
+    words heard so far; off, every turn is answered from the final transcript at the end of turn.
     """
 
     effort: SelfEffort
@@ -26,6 +28,7 @@ class ResponderConfig(BaseModel):
     thinking: str
     warm_at_start: bool
     read_files: bool = True
+    early_reply: bool = False
     early_tolerance_ms: int = 120
     context_budget_tokens: int
     carry_verbatim: int

@@ -202,6 +202,8 @@ responder:
     - "The connection dropped, {owner}. Ask me again when it's back."
   thinking: adaptive
   warm_at_start: true
+  # System 1 starts a reply at each pause from the words heard so far; false answers at end of turn.
+  early_reply: false
   # An early reply is kept when its transcript reaches the end of the speech within this margin.
   early_tolerance_ms: 120
   context_budget_tokens: 1730
@@ -376,6 +378,8 @@ sleep:
   daily_budget_usd: 1.00
   gist_budget_usd: 1.00
   check_budget_usd: 0.50
+  ingest_max_attempts: 4
+  ingest_backoff_s: 600
   audit_gists: 10
   reflection_threshold: 60
 

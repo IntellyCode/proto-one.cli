@@ -199,6 +199,7 @@ def make_responder(
     warm: bool = False,
     speakers: SpeakerRuns | None = None,
     thoughts=None,
+    early_reply: bool = True,
 ):
     holder = []
     tools = JarvisTools(
@@ -217,7 +218,9 @@ def make_responder(
     )
     cwd = config.paths.data_dir / "run" / "responder"
     summarizer = summarizer or FakeSummarizer()
-    settings = config.responder.model_copy(update={"warm_at_start": warm})
+    settings = config.responder.model_copy(
+        update={"warm_at_start": warm, "early_reply": early_reply}
+    )
     holder.append(
         Responder(
             gateway,
@@ -693,6 +696,19 @@ async def test_an_early_reply_whose_words_cover_the_commit_is_adopted(responder,
     assert responder._tools.hold is None
     assert responder._handover.lines == [f"{DENIS}How are", f"{SAID}Fine, thanks."]
     assert responder.last_humour_types == []
+
+
+async def test_a_pause_starts_no_early_reply_when_the_switch_is_off(
+    gateway, context, tasks, config, bus, memory
+):
+    responder = make_responder(gateway, context, tasks, config, bus, memory, early_reply=False)
+    gateway.script("responder", reply("Fine."))
+    await responder.start()
+    responder.anticipate(HELLO, audio_end_ts=10.0)
+    assert responder._early is None
+    assert responder._tools.hold is None
+    assert gateway.sessions[0].prompts == []
+    await responder.close()
 
 
 async def test_an_early_reply_is_dropped_when_speech_went_on(responder, gateway):

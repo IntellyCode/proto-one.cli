@@ -1,4 +1,4 @@
-from pydantic import BaseModel, PositiveFloat
+from pydantic import BaseModel, PositiveFloat, PositiveInt
 
 
 class SleepConfig(BaseModel):
@@ -8,6 +8,10 @@ class SleepConfig(BaseModel):
     `ingest_budget_usd` the sleep ingest, `daily_budget_usd` the daily summary,
     `gist_budget_usd` each gist write, rewrite and revision, and `check_budget_usd` each sentence
     check.
+
+    `ingest_max_attempts` and `ingest_backoff_s` govern the retries of every end pass over a
+    conversation, ingest and capture: a failed pass waits `ingest_backoff_s` seconds, doubling
+    with each failure, and the `ingest_max_attempts`-th failure parks it until the next start.
     """
 
     light_every_min: int
@@ -19,5 +23,7 @@ class SleepConfig(BaseModel):
     daily_budget_usd: PositiveFloat
     gist_budget_usd: PositiveFloat
     check_budget_usd: PositiveFloat
+    ingest_max_attempts: PositiveInt
+    ingest_backoff_s: PositiveFloat
     audit_gists: int
     reflection_threshold: int

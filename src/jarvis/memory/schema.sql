@@ -3,7 +3,9 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS conversations (
   conversation_id TEXT PRIMARY KEY, started_ts REAL NOT NULL, ended_ts REAL,
-  n_turns INTEGER NOT NULL DEFAULT 0, ingested_ts REAL, captured_ts REAL
+  n_turns INTEGER NOT NULL DEFAULT 0, ingested_ts REAL, captured_ts REAL,
+  ingest_attempts INTEGER NOT NULL DEFAULT 0, ingest_retry_ts REAL, ingest_parked_ts REAL,
+  capture_attempts INTEGER NOT NULL DEFAULT 0, capture_retry_ts REAL, capture_parked_ts REAL
 );
 
 CREATE TABLE IF NOT EXISTS turns (

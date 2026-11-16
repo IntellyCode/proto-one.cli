@@ -86,9 +86,10 @@ class Responder:
     without error, and return to the queue when it fails first; an adopted early reply absorbs
     its thoughts, and a withdrawn one returns them.
 
-    `anticipate()` starts the reply at the person's pause from the words heard so far and records
-    how much audio they cover; `mind()` adopts it when that audio reaches the end of the committed
-    speech within `early_tolerance_ms`, and `withdraw()` interrupts it when the person speaks on,
+    With `early_reply` on, `anticipate()` starts the reply at the person's pause from the words
+    heard so far and records how much audio they cover; `mind()` adopts it when that audio
+    reaches the end of the committed speech within `early_tolerance_ms`, and `withdraw()`
+    interrupts it when the person speaks on,
     the next query opening with a `[Context]` line that it stayed unheard. `inject()` sends
     signal lines that carry no speech: a finished task, a heartbeat or a second thought. A second
     thought's exchange carries its `[Context]` lines, so System 2 reads where a cut stopped the
@@ -331,8 +332,11 @@ class Responder:
         """Starts the reply to `heard` at a pause, replacing the earlier one.
 
         `heard` covers the audio up to `audio_end_ts`. The reply's events wait for the commit;
-        its tool calls wait for `mind()` to adopt it.
+        its tool calls wait for `mind()` to adopt it. With `early_reply` off it returns at once and
+        the turn is answered from the final transcript.
         """
+        if not self._config.early_reply:
+            return
         self.withdraw()
         early = Reply(
             Exchange(self._bus, always=True), self._origin[0], "early", words(heard), audio_end_ts

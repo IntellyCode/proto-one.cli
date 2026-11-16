@@ -861,6 +861,40 @@ async def test_contradiction_with_a_gist_leaves_the_gist_and_asks_next_time(
     assert (record["outcome"], record["memory_id"]) == ("unresolved", question.id)
 
 
+async def test_a_lessons_marker_with_a_null_importance_ingests_the_conversation(
+    sleeper, gateway, store
+):
+    turns = [lz(1, "Remember to answer me in shorter sentences.")]
+    await seed(store, turns)
+    marker = await mark(store, turns[0], about="preference")
+    gateway.script(
+        "sleep_agent",
+        reply(extraction(markers=[resolution([marker.id], "lessons", importance=None)])),
+    )
+    gateway.script("verifier", reply(verdicts(1)))
+    report = await sleeper.ingest(LZ)
+    assert report.ingested
+    [record] = await sleep_log(store)
+    assert record["outcome"] == "lessons"
+
+
+async def test_an_invalid_reply_is_repaired_once_in_the_same_session(sleeper, gateway, store):
+    turns = [lz(1, "Remember that the seminar moved to Thursday.")]
+    await seed(store, turns)
+    marker = await mark(store, turns[0], hint="the seminar day")
+    invalid = extraction(markers=[{"note_ids": [marker.id], "outcome": "unresolved"}])
+    valid = extraction(
+        markers=[resolution([marker.id], "unresolved", reason="which seminar is unclear")]
+    )
+    gateway.script("sleep_agent", reply(invalid), reply(valid))
+    gateway.script("verifier", reply(verdicts(1)))
+    report = await sleeper.ingest(LZ)
+    assert report.ingested
+    assert "markers.0.reason" in gateway.sessions[0].prompts[1]
+    [question] = await store.memories.by_kind(["anticipation"])
+    assert question.text.endswith("which seminar is unclear")
+
+
 async def test_misheard_name_takes_the_spelling_the_lexicon_learned(sleeper, gateway, store):
     await store.lexicon.upsert_term(
         LEXICON_TERM.model_copy(

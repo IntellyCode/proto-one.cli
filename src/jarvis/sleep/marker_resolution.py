@@ -1,9 +1,9 @@
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from jarvis.sdk.reply_model import ReplyModel
 
 
-class MarkerResolution(BaseModel):
+class MarkerResolution(ReplyModel):
     """The ingest query's decision on one or more remember markers that ask for one thing.
 
     `add` stores `text` as a new fact about `subject` that carries `related_ids`; `strengthen`
@@ -26,9 +26,3 @@ class MarkerResolution(BaseModel):
     speaker_id: str | None = None
     subject_id: str | None = None
     visibility: str = "shared"
-
-    @field_validator("importance", mode="before")
-    @classmethod
-    def _importance(cls, value: object) -> object:
-        """Gives an empty importance the default of 8."""
-        return 8 if value is None else value

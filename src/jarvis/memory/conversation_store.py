@@ -1,11 +1,20 @@
+import sqlite3
 import time
+from typing import Literal, get_args
 
 from jarvis.contracts import ConversationRecord
 from jarvis.memory.database import Database
 
+type PassName = Literal["ingest", "capture"]
+PASS_NAMES: tuple[PassName, ...] = get_args(PassName.__value__)
+
 
 class ConversationStore:
-    """The `conversations` table: each conversation's span and maintenance passes."""
+    """The `conversations` table: each conversation's span and maintenance passes.
+
+    Each end pass, `ingest` and `capture`, keeps its failure count, its retry time and its parked
+    time in the `<name>_attempts`, `<name>_retry_ts` and `<name>_parked_ts` columns.
+    """
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -76,18 +85,72 @@ class ConversationStore:
         return [ConversationRecord.model_validate(dict(row)) for row in rows]
 
     async def pending_ingest(self) -> list[ConversationRecord]:
-        """Returns the ended conversations with turns that await the sleep agent, oldest first."""
-        return await self._pending("ingested_ts")
+        """Returns the ended conversations with turns that await the sleep agent, oldest first.
+
+        A conversation whose ingest is parked, or waits for its retry time, is left out.
+        """
+        return await self._pending("ingested_ts", "ingest")
 
     async def pending_capture(self) -> list[ConversationRecord]:
-        """Returns the ended conversations with turns that await the consolidator, oldest first."""
-        return await self._pending("captured_ts")
+        """Returns the ended conversations with turns that await the consolidator, oldest first.
 
-    async def _pending(self, column: str) -> list[ConversationRecord]:
+        A conversation whose capture is parked, or waits for its retry time, is left out.
+        """
+        return await self._pending("captured_ts", "capture")
+
+    async def failed(self, name: PassName, conversation_id: str) -> int:
+        """Counts one failed `name` pass over the conversation and returns its failures so far."""
+        row = await self._database.run(
+            lambda connection: connection.execute(
+                f"UPDATE conversations SET {name}_attempts = {name}_attempts + 1 "
+                f"WHERE conversation_id = ? RETURNING {name}_attempts",
+                (conversation_id,),
+            ).fetchone()
+        )
+        return row[0]
+
+    async def defer(self, name: PassName, conversation_id: str, retry_ts: float) -> None:
+        """Holds the conversation's `name` pass until `retry_ts`."""
+        await self._database.run(
+            lambda connection: connection.execute(
+                f"UPDATE conversations SET {name}_retry_ts = ? WHERE conversation_id = ?",
+                (retry_ts, conversation_id),
+            )
+        )
+
+    async def park(self, name: PassName, conversation_id: str) -> None:
+        """Parks the conversation's `name` pass now; a parked pass waits for `rearm`."""
+        await self._stamp(f"{name}_parked_ts", conversation_id)
+
+    async def rearm(self, attempts: int) -> list[str]:
+        """Returns every parked ingest and capture to its queue with `attempts` failures counted.
+
+        Returns:
+            The ids of the conversations with a pass rearmed, oldest first.
+        """
+
+        def run(connection: sqlite3.Connection) -> set[str]:
+            ids: set[str] = set()
+            for name in PASS_NAMES:
+                rows = connection.execute(
+                    f"UPDATE conversations SET {name}_parked_ts = NULL, {name}_retry_ts = NULL, "
+                    f"{name}_attempts = ? WHERE {name}_parked_ts IS NOT NULL "
+                    "RETURNING conversation_id",
+                    (attempts,),
+                ).fetchall()
+                ids.update(row[0] for row in rows)
+            return ids
+
+        ids = await self._database.run(run)
+        return sorted(ids)
+
+    async def _pending(self, column: str, name: PassName) -> list[ConversationRecord]:
         rows = await self._database.run(
             lambda connection: connection.execute(
                 f"SELECT * FROM conversations WHERE ended_ts IS NOT NULL AND n_turns > 0 "
-                f"AND {column} IS NULL ORDER BY started_ts"
+                f"AND {column} IS NULL AND {name}_parked_ts IS NULL "
+                f"AND COALESCE({name}_retry_ts, 0) <= ? ORDER BY started_ts",
+                (time.time(),),
             ).fetchall()
         )
         return [ConversationRecord.model_validate(dict(row)) for row in rows]

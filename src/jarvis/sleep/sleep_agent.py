@@ -16,7 +16,7 @@ from jarvis.memory.transcript_renderer import TranscriptRenderer
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.repaired_reply import RepairedReply
 from jarvis.sleep.contest_selector import ContestSelector
 from jarvis.sleep.contested_draft import Draft
 from jarvis.sleep.decision_applier import DecisionApplier
@@ -46,7 +46,8 @@ RELATED_KINDS: list[MemoryKind] = ["gist", "fact", "episode", "stance"]
 class SleepAgent:
     """Sole writer of every memory kind outside preference, lesson and note; ingests conversations.
 
-    One pass is one Sonnet session at effort medium with two queries. The first extracts an
+    One pass is one Sonnet session at effort medium with two queries; a reply to either that
+    fails validation gets one repair query through `RepairedReply`. The first extracts an
     episode, facts, stances, marker resolutions and escalations from the transcript with its task
     markers, the task records block of the conversation's worker tasks, the conversation's
     remember markers (its `note` memories), the names the lexicon learned during the
@@ -207,8 +208,8 @@ class SleepAgent:
                 transcript, self._transcripts.records(tasks, turns),
                 self._render.markers(markers, related), names,
                 self._transcripts.presence(rollups), findings))
-            costs = [result.cost_usd]
-            parsed = JsonReply.parse(text, IngestExtraction)
+            parsed, repair_cost = await RepairedReply.parse(session, text, IngestExtraction)
+            costs = [result.cost_usd, repair_cost]
             fixes = labels.corrected(parsed.speaker_corrections, turns, persons)
             extraction = labels.validated(parsed)
             resolutions = self._resolver.validated(extraction.markers, markers, related)
@@ -233,8 +234,8 @@ class SleepAgent:
                 text, result = await session.text(
                     f"{self._prompts.text('sleep_ops')}\n\n{self._render.ops(contested, drafts)}"
                 )
-                costs.append(result.cost_usd)
-                reply = JsonReply.parse(text, MemoryOpsBatch)
+                reply, repair_cost = await RepairedReply.parse(session, text, MemoryOpsBatch)
+                costs += [result.cost_usd, repair_cost]
                 decided, adds = self._decisions.apply(
                     reply.decisions, contested, drafts, unconditional, turn_sources
                 )

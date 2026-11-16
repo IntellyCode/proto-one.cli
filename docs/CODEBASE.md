@@ -265,9 +265,9 @@ Adding a component touches these places, each once:
 
 ## 5. Memory schema and ownership
 
-One SQLite file, `data/jarvis.db` (WAL, sqlite-vec, FTS5), schema version 15 in
+One SQLite file, `data/jarvis.db` (WAL, sqlite-vec, FTS5), schema version 16 in
 `memory/schema.sql`, which holds the `places` and `intentions` tables and the brief, session,
-round, evidence and held columns of `worker_tasks` (D-116), the version-9 additions of plan F (D-169: `turns.off_record`, the night intentions, `briefings` and `waiting_findings`), the version-10 `worker_tasks.model` column and the version-11 `curiosity` kind and trigger of `intentions` (D-248), the version-12 `worker_tasks.owner_started` column, the version-13 `worker_tasks.screen` column, the version-14 `worker_tasks.worker_type` column and the `task_messages` table with its `sender` column (D-369), the version-15 `worker_tasks.persistent` column and the `waiting` status (D-440), migrated by `memory/migrator.py` with
+round, evidence and held columns of `worker_tasks` (D-116), the version-9 additions of plan F (D-169: `turns.off_record`, the night intentions, `briefings` and `waiting_findings`), the version-10 `worker_tasks.model` column and the version-11 `curiosity` kind and trigger of `intentions` (D-248), the version-12 `worker_tasks.owner_started` column, the version-13 `worker_tasks.screen` column, the version-14 `worker_tasks.worker_type` column and the `task_messages` table with its `sender` column (D-369), the version-15 `worker_tasks.persistent` column and the `waiting` status (D-440), the version-16 retry columns of the ingest and capture passes on `conversations`, migrated by `memory/migrator.py` with
 a verified snapshot (D-027). Every call
 runs on the `db` thread through `Database.run(fn)`; `Database.transaction()` and
 `MemoryStore.pass_scope(...)` make a pass one transaction.

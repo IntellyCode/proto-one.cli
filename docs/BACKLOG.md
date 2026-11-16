@@ -129,6 +129,14 @@ M1. **Retire the migration-only code** once every existing install reports the
 M5. **Parked.** Ghost shelf of missing cited works; the bridge to a second wiki author (wiki
     change watch, questions for them); spoken debate and critique formats; the answer ladder with a learned
     depth dial; spaced resurfacing.
+M8. **Schema-constrained ingest output.** `ClaudeAgentOptions.output_format` (SDK 0.2.179,
+    passed to the CLI as `--json-schema`) constrains a session's replies to a JSON schema and
+    returns them in `ResultMessage.structured_output`. The option is per session, and the ingest
+    session asks two queries with different schemas (`IngestExtraction`, `MemoryOpsBatch`). A
+    marked sdk test runs the ingest prompt of a stored conversation once with the
+    `IngestExtraction` schema and records duration, cost and validity in `research/notes/`; when
+    it holds, the ops query opens its own session with its schema. Study:
+    `research/notes/r10_ingest_study.md`.
 M6. **Show and panel tests that pin tool order and read private fields.** The show and panel tests
     that pin tool order and read `_process`, `_command` and `_client` move to behaviour assertions.
 M7. **The reply-only tests.** These tests assert a reply line as their only check and stay:
@@ -178,3 +186,5 @@ C10. **Call audio (study in research/notes/r11_call_audio.md).** Jarvis listens 
 
 B12. **Potential microphone start failure (watch).** On 2026-11-16 the 20:18:14 start logged voice processing at 48 kHz across 3 channels with ducking (True, 10) but no "Microphone tap" line, so the input tap delivered no buffer and Jarvis heard nothing; the starts at 20:11 and 20:20 logged the tap line within a second. A restart fixed it. When it recurs, the check is the missing tap line; a known remedy is restarting the engine when no buffer arrives within a few seconds of start.
 
+
+C11. **Early reply from the full transcript.** At a pause whose end-of-turn probability crosses the lower threshold, the full-utterance transcription of the speech so far runs and System 1 starts on that text, adopting it when no speech followed; the full pass is measured on long utterances first.

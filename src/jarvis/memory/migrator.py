@@ -8,7 +8,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -289,11 +289,20 @@ OWNER_NAME_V5 = (
     "ON CONFLICT (person_id) DO UPDATE SET name = COALESCE(persons.name, excluded.name)"
 )
 
+ADDED_COLUMNS_V16 = [
+    ("conversations", "ingest_attempts INTEGER NOT NULL DEFAULT 0"),
+    ("conversations", "ingest_retry_ts REAL"),
+    ("conversations", "ingest_parked_ts REAL"),
+    ("conversations", "capture_attempts INTEGER NOT NULL DEFAULT 0"),
+    ("conversations", "capture_retry_ts REAL"),
+    ("conversations", "capture_parked_ts REAL"),
+]
+
 LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-14 database to schema version 15 on the db thread.
+    """Migrates a version-1 to version-15 database to schema version 16 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -321,8 +330,10 @@ class Migrator:
     database gains the version-13 `screen` column on `worker_tasks`; a version-1 to version-13
     database gains the version-14 `worker_type` column on `worker_tasks`; a version-1 to
     version-14 database rebuilds `worker_tasks` with the version-15 `waiting` status and
-    `persistent` column, every row and rowid kept; every table keeps its row count, and
-    `user_version` becomes 15. A fresh database starts at version 15 with its owner unnamed. The
+    `persistent` column, every row and rowid kept; a version-1 to version-15 database gains the
+    version-16 retry columns of the ingest and capture passes on `conversations`; every table
+    keeps its row count, and `user_version` becomes 16. A fresh database starts at version 16
+    with its owner unnamed. The
     backups directory is created with mode 0o700 and each snapshot file with mode 0o600.
     """
 
@@ -339,11 +350,12 @@ class Migrator:
         self._config_dir = config_dir
 
     def run(self) -> None:
-        """Migrates a version-1 to version-14 database to schema version 15.
+        """Migrates a version-1 to version-15 database to schema version 16.
 
         A fresh or current database stays as it is. The schema changes, including the worker's
         model, `owner_started`, `screen` and `worker_type` on `worker_tasks`, its `persistent`
-        column and `waiting` status, and `PRAGMA user_version = 15` commit in one transaction.
+        column and `waiting` status, the retry columns on `conversations`, and
+        `PRAGMA user_version = 16` commit in one transaction.
 
         Raises:
             MigrationError: A row count of the snapshot or of the migrated database differs from
@@ -440,6 +452,9 @@ class Migrator:
                 connection.execute("ALTER TABLE worker_tasks ADD COLUMN worker_type TEXT")
             if version < 15:
                 _rebuild_worker_tasks_v15(connection)
+            if version < 16:
+                for table, column in ADDED_COLUMNS_V16:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})
