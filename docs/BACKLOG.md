@@ -175,3 +175,6 @@ B11. **Yes after a send read-back.** Denis reports (2026-11-15 evening) that con
 
 
 C10. **Call audio (study in research/notes/r11_call_audio.md).** Jarvis listens to a call app (Zoom, Teams, WhatsApp) as a second input through ScreenCaptureKit or a process tap, kept apart from the room microphone and labelled by source; its voice reaches the call acoustically through the speakers; a live call test decides whether a virtual microphone driver is ever needed.
+
+B12. **Potential microphone start failure (watch).** On 2026-11-16 the 20:18:14 start logged voice processing at 48 kHz across 3 channels with ducking (True, 10) but no "Microphone tap" line, so the input tap delivered no buffer and Jarvis heard nothing; the starts at 20:11 and 20:20 logged the tap line within a second. A restart fixed it. When it recurs, the check is the missing tap line; a known remedy is restarting the engine when no buffer arrives within a few seconds of start.
+
