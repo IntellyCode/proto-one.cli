@@ -1,6 +1,6 @@
 import pytest
 
-from jarvis.contracts import Person, SpeakerLabel
+from jarvis.contracts import Person, SpeakerCorrected, SpeakerLabel
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
 from jarvis.memory.lexicon_store import LexiconStore
@@ -13,6 +13,7 @@ from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 from tests.people.voices import VARGA, voice
+from tests.turns.fakes import RecordingBus
 
 
 @pytest.fixture
@@ -51,10 +52,19 @@ def roster() -> Roster:
 
 
 @pytest.fixture
+def bus() -> RecordingBus:
+    return RecordingBus()
+
+
+@pytest.fixture
 def corrector(
-    store: SpeakerCorrectionStore, roster: Roster, enrolment: Enrolment, turns: TurnLog
+    store: SpeakerCorrectionStore,
+    roster: Roster,
+    enrolment: Enrolment,
+    turns: TurnLog,
+    bus: RecordingBus,
 ) -> SpeakerCorrector:
-    return SpeakerCorrector(store, roster, enrolment, turns, now=lambda: 90.0)
+    return SpeakerCorrector(store, roster, enrolment, turns, bus, now=lambda: 90.0)
 
 
 def label(segment_id: str, person_id: str) -> SpeakerLabel:
@@ -75,17 +85,22 @@ def owner_person() -> Person:
     )
 
 
-async def test_each_segment_labelled_as_someone_else_is_recorded(
-    corrector, roster, store, varga_row
+async def test_each_segment_of_each_turn_labelled_as_someone_else_is_recorded(
+    corrector, roster, store, varga_row, bus: RecordingBus
 ):
     roster.record("U-1", label("S-1", "owner"), owner_person(), voice(VARGA))
     roster.record("U-1", label("S-2", "owner"), owner_person(), voice(VARGA))
-    record = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
-    assert await corrector.correct("Varga", record) == 2
+    roster.record("U-2", label("S-3", "owner"), owner_person(), voice(VARGA))
+    first = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
+    second = turn("T-2", "C-1", 5.0, "again", speaker="user", utterance_id="U-2")
+    assert await corrector.correct("Varga", [first, second]) == 3
     corrections = await store.corrections()
-    assert [item.segment_id for item in corrections] == ["S-1", "S-2"]
+    assert [item.segment_id for item in corrections] == ["S-1", "S-2", "S-3"]
+    assert [item.turn_id for item in corrections] == ["T-1", "T-1", "T-2"]
     assert {item.corrected_id for item in corrections} == {"PN-L"}
     assert {item.attributed_id for item in corrections} == {"owner"}
+    [event] = bus.of(SpeakerCorrected)
+    assert (event.turn_ids, event.person_id, event.display) == (["T-1", "T-2"], "PN-L", "Varga")
 
 
 async def test_a_correction_moves_the_stored_turn_to_the_named_person(
@@ -95,7 +110,7 @@ async def test_a_correction_moves_the_stored_turn_to_the_named_person(
     record = turn("T-1", "C-1", 1.0, "hello", speaker="user", utterance_id="U-1")
     await turns.append(record)
     roster.record("U-1", label("S-1", "owner"), owner_person(), voice(VARGA))
-    assert await corrector.correct("Varga", record) == 1
+    assert await corrector.correct("Varga", [record]) == 1
     assert (await turns.get("T-1")).person_id == "PN-L"
 
 
@@ -108,5 +123,5 @@ async def test_a_correction_to_the_turns_own_person_leaves_it(
     )
     await turns.append(record)
     roster.record("U-1", label("S-1", "PN-L"), varga_row, voice(VARGA))
-    assert await corrector.correct("Varga", record) == 0
+    assert await corrector.correct("Varga", [record]) == 0
     assert (await turns.get("T-1")).person_id == "PN-L"

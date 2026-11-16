@@ -27,3 +27,16 @@ async def test_a_long_turn_wraps_under_its_words():
     assert all(row.startswith(" " * LABEL_WIDTH) for row in rows[1 : len(rows) - 1])
     assert rows[-1].startswith("Angela")
     assert view.printed[0].startswith("Denis: word")
+
+
+async def test_relabel_redraws_every_line_of_a_corrected_turn():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_turn("Guest 3", "first", "t1")
+        view.add_turn("Jarvis", "reply", "t2")
+        view.add_turn("Guest 3", "second", "t3")
+        view.add("[task] note", dim=True)
+        view.relabel(["t1", "t3"], "Denis")
+        await pilot.pause()
+    assert view.printed == ["Denis: first", "Jarvis: reply", "Denis: second", "[task] note"]

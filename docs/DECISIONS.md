@@ -6116,3 +6116,23 @@ and leaves the finished lines.
 holds the work.
 
 **Status:** decided by the orchestrator (Sonnet, M3) and Denis (open workers).
+
+## D-443 Voice galleries keep their central embeddings; corrections cover every turn of a label
+
+**Date:** 2026-11-16
+
+**Decision:** Which embedding a full voice profile replaces, and how many turns one
+`correct_speaker` call covers.
+
+**Chosen option:** A full profile replaces the embedding farthest from its centroid, the MDIST
+template-update rule of Uludag, Ross and Jain (2004). `correct_speaker` takes `this`,
+`previous` or `every_turn_of` with `heard_as`, the label those turns carried; every matched user
+turn of the conversation records its segments as corrections in one call, and one
+`SpeakerCorrected` event carries the turn ids, the person id and the person's display. The
+nightly band fit stays as it is (research/notes/r10_identity_study.md).
+
+**Reason:** The owner's profile held ten embeddings with a mean pairwise cosine of 0.08 after
+1,255 updates, and his median own score fell from 0.86 to 0.55 in six days; a profile of central
+embeddings follows the dense core of a voice. Denis corrects runs of turns in one sentence.
+
+**Status:** decided by the orchestrator's study agent (Moth).

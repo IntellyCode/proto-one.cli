@@ -5,6 +5,7 @@ from jarvis.contracts import (
     Event,
     HeartbeatTicked,
     MaintenanceFinished,
+    SpeakerCorrected,
     SpeakerLabelled,
     TurnRecord,
     TurnRecorded,
@@ -22,7 +23,8 @@ class TranscriptPrinter:
 
     A `SpeakerLabelled` event records the display name of the utterance's speaker; voice turns
     print under that name, `You` when the utterance has no label, and Jarvis's turns under
-    `Jarvis`, each corrected span in the `corrected` class. Text turns print as typed and as
+    `Jarvis`, each corrected span in the `corrected` class. A `SpeakerCorrected` event sets the
+    name its turns print under from then on. Text turns print as typed and as
     written by the text speech output. A worker task that ends a round prints its detail and every
     source in full; a quiet event prints its head line alone. `revealed` returns the words of
     Jarvis's reply spoken so far. `partial_segments`
@@ -32,10 +34,13 @@ class TranscriptPrinter:
 
     def __init__(self):
         self._speakers: dict[str, str] = {}
+        self._corrected: dict[str, str] = {}
 
     def format(self, event: Event) -> str | None:
         """Returns the lines of `event`, or None for an event that prints nothing."""
         match event:
+            case SpeakerCorrected(turn_ids=turn_ids, display=display):
+                self._corrected.update(dict.fromkeys(turn_ids, display))
             case SpeakerLabelled(utterance_id=utterance_id, label=label):
                 self._speakers[utterance_id] = label.display
             case TurnRecorded(record=record) if record.channel == "voice":
@@ -53,6 +58,8 @@ class TranscriptPrinter:
         """Returns the label of the speaker of `record`."""
         if record.speaker != "user":
             return ASSISTANT_LABEL
+        if record.turn_id in self._corrected:
+            return self._corrected[record.turn_id]
         return self._speakers.get(record.utterance_id or "", USER_LABEL)
 
     def spoken(self, text: str) -> str:

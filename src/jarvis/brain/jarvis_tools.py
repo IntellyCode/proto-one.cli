@@ -79,9 +79,18 @@ CORRECT_SPEAKER_SCHEMA = {
         },
         "turn": {
             "type": "string",
-            "enum": ["this", "previous"],
+            "enum": ["this", "previous", "every_turn_of"],
             "description": (
-                "this for the turn you are answering, previous for the spoken turn before it."
+                "this for the turn you are answering, previous for the spoken turn before it, "
+                "every_turn_of for every turn of this conversation that carried the label "
+                "heard_as."
+            ),
+        },
+        "heard_as": {
+            "type": "string",
+            "description": (
+                "With every_turn_of, the label those turns carried in your lines, for example "
+                "'Guest 3'."
             ),
         },
     },
@@ -139,7 +148,8 @@ class JarvisTools:
     closes the listening gate after a false wake or at a request to stop listening;
     `lexicon_correct`, present with a lexicon, records the owner's correction of a heard
     name or term; `introduce`, `correct_speaker` and `forget_person`, present with `people`,
-    name a voice and keep it, record who really spoke a turn, and delete a person with their
+    name a voice and keep it, record who really spoke a turn or every turn of the conversation
+    under one label, and delete a person with their
     voice profile; `look`, present with a frame provider,
     returns recent camera frames as JPEG images. `conversation` returns the conversation id and
     turn id of the turn being answered, `frames(n)` returns up to `n` recent frames as
@@ -238,9 +248,10 @@ class JarvisTools:
                 )(self._introduce),
                 tool(
                     "correct_speaker",
-                    "Records who really spoke a turn when someone corrects whose words they "
-                    'were, as in "that was me, Angela" or "that wasn\'t me, it was Sam"; the '
-                    "voices learn from it overnight.",
+                    "Records who really spoke a turn, or every turn under one label, when "
+                    'someone corrects whose words they were, as in "that was me, Angela", '
+                    '"that wasn\'t me, it was Sam" or "Guest 3 was me all along"; the voices '
+                    "learn from it overnight.",
                     CORRECT_SPEAKER_SCHEMA,
                 )(self._correct_speaker),
                 tool(
@@ -341,21 +352,37 @@ class JarvisTools:
 
     async def _correct_speaker(self, args: dict[str, Any]) -> dict[str, Any]:
         conversation_id, turn_id = self._conversation()
-        turn = await self._turns.get(turn_id)
-        if args["turn"] == "previous":
-            earlier = [
-                record
-                for record in await self._turns.conversation(conversation_id)
-                if record.speaker == "user" and record.t_start < turn.t_start
-            ]
-            if not earlier:
-                return _text("This is the first turn of the conversation.")
-            turn = earlier[-1]
-        corrected = await self._people.correct_speaker(args["said_by"], turn)
-        if corrected is None:
+        current = await self._turns.get(turn_id)
+        spoken = [
+            record
+            for record in await self._turns.conversation(conversation_id)
+            if record.speaker == "user"
+        ]
+        match args["turn"]:
+            case "this":
+                turns = [current]
+            case "previous":
+                turns = [record for record in spoken if record.t_start < current.t_start][-1:]
+                if not turns:
+                    return _text("This is the first turn of the conversation.")
+            case "every_turn_of":
+                label = args["heard_as"].casefold()
+                turns = [
+                    record
+                    for record in spoken
+                    if record.utterance_id
+                    and any(
+                        heard.display.casefold() == label
+                        for heard in self._people.labels(record.utterance_id)
+                    )
+                ]
+                if not turns:
+                    return _text(f"No turn of this conversation carried {args['heard_as']}.")
+        if await self._people.correct_speaker(args["said_by"], turns) is None:
             return _text(f"You know nobody named {args['said_by']}; introduce them first.")
+        spoke = "that turn" if len(turns) == 1 else f"those {len(turns)} turns"
         return _text(
-            f"Recorded: {args['said_by']} spoke that turn. "
+            f"Recorded: {args['said_by']} spoke {spoke}. "
             "You already said so; the reply ends here unless more was asked."
         )
 

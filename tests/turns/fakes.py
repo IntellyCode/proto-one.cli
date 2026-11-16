@@ -59,7 +59,7 @@ class FakePeople:
         self.forgotten.append(name)
         return any(person.name == name for person in self.roster)
 
-    async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None:
+    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
         """Returns 1 when `said_by` is in the roster, else None."""
         return 1 if any(person.name == said_by for person in self.roster) else None
 

@@ -8,7 +8,7 @@ from claude_agent_sdk import tool
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.contracts import Person, TurnRecord
+from jarvis.contracts import Person, SpeakerLabel, TurnRecord
 from jarvis.memory import MemoryStore
 from tests.brain.fakes import FakeLexicon, FakeTasks, make_task_tools
 from tests.fakes.fake_embedder import FakeEmbedder
@@ -310,18 +310,31 @@ class CorrectingPeople(FakePeople):
 
     def __init__(self, roster: list[Person]):
         super().__init__(roster)
-        self.corrected: list[tuple[str, str]] = []
+        self.corrected: list[tuple[str, list[str]]] = []
 
-    async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None:
-        """Records the name and the turn id, and returns 1 for a name in the roster."""
-        self.corrected.append((said_by, turn.turn_id))
+    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
+        """Records the name and the turn ids, and returns 1 for a name in the roster."""
+        self.corrected.append((said_by, [turn.turn_id for turn in turns]))
         return 1 if any(person.name == said_by for person in self.roster) else None
 
 
-async def test_correct_speaker_records_this_or_the_previous_spoken_turn(
+def heard_as(display: str) -> SpeakerLabel:
+    return SpeakerLabel(
+        segment_id=f"S-{display}",
+        start_ts=0.0,
+        end_ts=1.0,
+        person_id=None,
+        display=display,
+        band="known",
+        score=0.6,
+    )
+
+
+async def test_correct_speaker_records_this_the_previous_or_every_turn_of_a_label(
     tasks, context, memory, embedder
 ):
     people = CorrectingPeople([DENIS])
+    people.by_utterance = {"U-2": [heard_as("Guest 3")], "U-4": [heard_as("Guest 3")]}
     tools = JarvisTools(
         tasks,
         context,
@@ -337,9 +350,16 @@ async def test_correct_speaker_records_this_or_the_previous_spoken_turn(
         people=people,
     )
     await memory.conversations.open("C-1", 1_000.0)
-    await memory.turns.append(turn("T-2", "C-1", 1_000.0, "Only on weekends.", speaker="user"))
+    await memory.turns.append(
+        turn("T-1", "C-1", 990.0, "Do you dance?", speaker="user", utterance_id="U-1")
+    )
+    await memory.turns.append(
+        turn("T-2", "C-1", 1_000.0, "Only on weekends.", speaker="user", utterance_id="U-2")
+    )
     await memory.turns.append(turn("T-3", "C-1", 1_005.0, "Salsa is fun.", speaker="assistant"))
-    await memory.turns.append(turn("T-4", "C-1", 1_010.0, "That was me.", speaker="user"))
+    await memory.turns.append(
+        turn("T-4", "C-1", 1_010.0, "That was me.", speaker="user", utterance_id="U-4")
+    )
     correct = by_name(tools, "correct_speaker")
     assert correct.input_schema["required"] == ["said_by", "turn"]
     this = await correct.handler({"said_by": "Denis", "turn": "this"})
@@ -350,7 +370,23 @@ async def test_correct_speaker_records_this_or_the_previous_spoken_turn(
     await correct.handler({"said_by": "Denis", "turn": "previous"})
     unknown = await correct.handler({"said_by": "Angela", "turn": "previous"})
     assert text_of(unknown) == "You know nobody named Angela; introduce them first."
-    assert people.corrected == [("Denis", "T-4"), ("Denis", "T-2"), ("Angela", "T-2")]
+    every = await correct.handler(
+        {"said_by": "Denis", "turn": "every_turn_of", "heard_as": "guest 3"}
+    )
+    assert text_of(every) == (
+        "Recorded: Denis spoke those 2 turns. "
+        "You already said so; the reply ends here unless more was asked."
+    )
+    absent = await correct.handler(
+        {"said_by": "Denis", "turn": "every_turn_of", "heard_as": "Guest 7"}
+    )
+    assert text_of(absent) == "No turn of this conversation carried Guest 7."
+    assert people.corrected == [
+        ("Denis", ["T-4"]),
+        ("Denis", ["T-2"]),
+        ("Angela", ["T-2"]),
+        ("Denis", ["T-2", "T-4"]),
+    ]
 
 
 async def test_look_returns_jpeg_frames_oldest_first(tools: JarvisTools, frames: FakeFrames):

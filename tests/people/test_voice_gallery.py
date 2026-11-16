@@ -109,16 +109,16 @@ async def test_a_known_score_with_its_margin_adds_the_embedding(
     assert enrolled.scores(voice(DENIS))[OWNER] < 1.0
 
 
-async def test_a_full_profile_replaces_the_embedding_closest_to_the_centroid(
+async def test_a_full_profile_replaces_the_embedding_farthest_from_the_centroid(
     persons, gallery: VoiceGallery, voices: VoiceProfileStore
 ):
     spread = [voice(DENIS, 0.9 + 0.01 * i) for i in range(GALLERY_SIZE - 1)]
-    await gallery.enrol(OWNER, [*spread, voice(DENIS)])
-    await gallery.update(OWNER, voice(DENIS, 0.75), LONG_S, 0.75, -1.0)
+    await gallery.enrol(OWNER, [*spread, voice(DENIS, 0.6)])
+    await gallery.update(OWNER, voice(DENIS, 0.85), LONG_S, 0.85, -1.0)
     profile = await voices.get(OWNER)
     assert len(profile.embeddings) == GALLERY_SIZE
     kept = sorted(round(e[DENIS], 2) for e in profile.embeddings)
-    assert kept == [0.75, 0.9, 0.91, 0.92, 0.93, 0.94, 0.96, 0.97, 0.98, 1.0]
+    assert kept == [0.85, 0.9, 0.91, 0.92, 0.93, 0.94, 0.95, 0.96, 0.97, 0.98]
 
 
 async def test_move_takes_the_segment_from_one_profile_to_another(

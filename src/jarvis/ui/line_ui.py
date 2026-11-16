@@ -16,6 +16,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
     PartialTranscript,
+    SpeakerCorrected,
     StopRequested,
     TurnRecord,
     TurnRecorded,
@@ -84,7 +85,12 @@ class LineUI:
             style=STYLE,
         )
         subscription = self._bus.subscribe(
-            TurnRecorded, PartialTranscript, WorkerEvent, HeartbeatTicked, MaintenanceFinished
+            TurnRecorded,
+            PartialTranscript,
+            WorkerEvent,
+            HeartbeatTicked,
+            MaintenanceFinished,
+            SpeakerCorrected,
         )
         with patch_stdout():
             printer = asyncio.create_task(self._print(subscription, session))

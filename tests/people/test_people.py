@@ -250,8 +250,8 @@ async def test_a_correction_records_each_misattributed_segment(
     await room.say("U-1", voice(DENIS, 0.95))
     await room.say("U-1", voice(VARGA))
     varga = record("user", "U-1").model_copy(update={"turn_id": "T-9"})
-    assert await room.people.correct_speaker("Nobody", varga) is None
-    assert await room.people.correct_speaker("varga", varga) == 1
+    assert await room.people.correct_speaker("Nobody", [varga]) is None
+    assert await room.people.correct_speaker("varga", [varga]) == 1
     [correction] = await store.pending()
     assert (correction.segment_id, correction.attributed_id, correction.corrected_id) == (
         "SG-1",

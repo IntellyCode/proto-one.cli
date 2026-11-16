@@ -24,7 +24,7 @@ class VoiceGallery:
     stored in the key-value store under `BANDS_KEY`, or the config's `t_hi`, `t_lo` and
     `tie_margin` until a fit exists. A segment of `MIN_EVIDENCE_S` seconds or more whose track
     scores `known` and leads the runner-up by `tie_margin` adds its embedding to the profile,
-    replacing the embedding closest to the centroid once the profile is full. `known` names the
+    replacing the embedding farthest from the centroid once the profile is full. `known` names the
     person a vector matches at their own floor and the tie margin. `move` takes a segment's
     embedding out of one profile and into another. Every change is written through
     `VoiceProfileStore`. Time comes from `now`.
@@ -166,7 +166,7 @@ class VoiceGallery:
         if len(embeddings) < GALLERY_SIZE:
             embeddings = np.vstack([embeddings, vector])
         else:
-            embeddings[np.argmax(embeddings @ np.asarray(profile.centroid))] = vector
+            embeddings[np.argmin(embeddings @ np.asarray(profile.centroid))] = vector
         await self._put(person_id, embeddings, profile.n_updates + 1)
 
     async def _put(self, person_id: str, embeddings: np.ndarray, n_updates: int) -> None:

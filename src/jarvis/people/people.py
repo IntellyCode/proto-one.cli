@@ -49,7 +49,11 @@ class People:
         )
         self.retention = GuestRetention(store.persons, self.gallery, config.people)
         self._corrector = SpeakerCorrector(
-            SpeakerCorrectionStore(store.database), self._roster, self._enrolment, store.turns
+            SpeakerCorrectionStore(store.database),
+            self._roster,
+            self._enrolment,
+            store.turns,
+            bus,
         )
         splitter = None if embedder is None else SegmentSplitter(embedder, config.people)
         self._labeller = SpeakerLabeller(
@@ -106,13 +110,13 @@ class People:
         """
         return await self._enrolment.forget(name)
 
-    async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None:
-        """Records that the person named `said_by` spoke the voiced `turn`.
+    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
+        """Records that the person named `said_by` spoke each of the voiced `turns`.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.
         """
-        return await self._corrector.correct(said_by, turn)
+        return await self._corrector.correct(said_by, turns)
 
     def labels(self, utterance_id: str) -> list[SpeakerLabel]:
         """Returns the speaker labels of the utterance's segments, in segment order."""

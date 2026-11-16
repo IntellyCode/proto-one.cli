@@ -30,6 +30,7 @@ from jarvis.contracts import (
     ProposalResolved,
     ReadingPaused,
     SdkRunRecorded,
+    SpeakerCorrected,
     SpeakerLabelled,
     SpeechStarted,
     SpeechStopped,
@@ -100,6 +101,7 @@ EVENTS = (
     SystemStatusChanged,
     TraceShown,
     SpeakerLabelled,
+    SpeakerCorrected,
 )
 SPEAKING = frozenset({"answer_speaking", "interjecting"})
 QUEUE_SIZE = 1024
@@ -304,7 +306,7 @@ class JarvisTui(App[None]):
         """Records the earlier turns of the conversation in the transcript, oldest first."""
         for record in records:
             words = self._marked(record) if record.channel == "voice" else record.text
-            self.transcript.add_turn(self._printer.speaker(record), words)
+            self.transcript.add_turn(self._printer.speaker(record), words, record.turn_id)
 
     def show_closing(self) -> None:
         """Shows the brain view in its closing state; the input line closes."""
@@ -482,7 +484,12 @@ class JarvisTui(App[None]):
                     self._digests.setdefault(entry.task_id, WorkerDigest()).add(entry)
                     self.worker.add(entry)
                 case TurnRecorded(record=record) if record.channel == "voice":
-                    self.transcript.add_turn(self._printer.speaker(record), self._marked(record))
+                    self.transcript.add_turn(
+                        self._printer.speaker(record), self._marked(record), record.turn_id
+                    )
+                case SpeakerCorrected(turn_ids=turn_ids, display=display):
+                    self._printer.format(event)
+                    self.transcript.relabel(turn_ids, display)
                 case _:
                     line = self._printer.format(event)
                     if line is not None:

@@ -29,8 +29,8 @@ class PeoplePort(Protocol):
         """
         ...
 
-    async def correct_speaker(self, said_by: str, turn: TurnRecord) -> int | None:
-        """Records that the person named `said_by` spoke the voiced `turn`.
+    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
+        """Records that the person named `said_by` spoke each of the voiced `turns`.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.
