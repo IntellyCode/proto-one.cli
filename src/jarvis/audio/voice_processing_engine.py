@@ -19,8 +19,8 @@ class VoiceProcessingEngine:
     `start` touches the output node and the main mixer, enables voice processing on the input
     node with automatic gain control set to `agc`, runs the engine's player node into the main
     mixer as 24 kHz mono, and starts the engine. The other-audio ducking configuration is set
-    before and after the engine starts, and the start line logs the configuration the node reads
-    back. `input_stream` returns a `TapInputStream` on
+    before the engine starts, and the start line logs the configuration the node reads back after
+    the start. `input_stream` returns a `TapInputStream` on
     the input node at its output rate; `output_stream` returns a `PlayerOutputStream` on the
     player node whose close stops the engine. A raise from `start` stops the engine and
     disables voice processing before the exception propagates.
@@ -63,7 +63,6 @@ class VoiceProcessingEngine:
                 raise RuntimeError(
                     f"audio engine failed to start: {error.domain()} {error.code()}"
                 )
-            node.setVoiceProcessingOtherAudioDuckingConfiguration_(self._ducking)
             ducking = node.voiceProcessingOtherAudioDuckingConfiguration()
             output = node.outputFormatForBus_(0)
         except Exception:

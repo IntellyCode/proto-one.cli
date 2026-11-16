@@ -255,7 +255,7 @@ def test_voice_processing_is_enabled_after_the_output_node_and_the_main_mixer(mo
     assert engine.order.index("mainMixerNode") < enabled
 
 
-def test_the_engine_sets_the_configured_ducking_before_and_after_it_starts(monkeypatch):
+def test_the_engine_sets_the_configured_ducking_before_it_starts(monkeypatch):
     engine = FakeEngine()
     install_fakes(monkeypatch, engine)
     VoiceProcessingEngine("mid", True, False).start()
@@ -263,9 +263,8 @@ def test_the_engine_sets_the_configured_ducking_before_and_after_it_starts(monke
     assert [step for step in engine.order if step in (ducking, "startAndReturnError:")] == [
         ducking,
         "startAndReturnError:",
-        ducking,
     ]
-    assert engine.node.ducking == [(True, 20), (True, 20)]
+    assert engine.node.ducking == [(True, 20)]
     assert engine.node.agc == [False]
 
 
