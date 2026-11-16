@@ -198,7 +198,7 @@ responder:
   connection_line:
     - "I'm having trouble reaching Claude, {owner}. I'll try again in a moment."
     - "The connection dropped, {owner}. Ask me again when it's back."
-  thinking: disabled
+  thinking: adaptive
   warm_at_start: true
   # An early reply is kept when its transcript reaches the end of the speech within this margin.
   early_tolerance_ms: 120

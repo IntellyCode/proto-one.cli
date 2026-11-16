@@ -214,7 +214,7 @@ EXPECTED = {
             "I'm having trouble reaching Claude, {owner}. I'll try again in a moment.",
             "The connection dropped, {owner}. Ask me again when it's back.",
         ],
-        "thinking": "disabled",
+        "thinking": "adaptive",
         "warm_at_start": True,
         "read_files": True,
         "context_budget_tokens": 1730,
