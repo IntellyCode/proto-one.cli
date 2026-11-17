@@ -1,4 +1,3 @@
-import asyncio
 import time
 from pathlib import PurePosixPath
 
@@ -7,8 +6,10 @@ from loguru import logger
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.contracts import GistDraft, Memory, MemoryOp, WikiPage
 from jarvis.contracts.literals import Role
+from jarvis.mac.book_chapters import BookChapters
 from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
+from jarvis.sleep.gist_pages import GistPages
 from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
 from jarvis.wiki import WikiReader
@@ -37,7 +38,9 @@ class GistLightPass:
     read, at most 0.8) and confidence 0.8; a draft that fails twice stores nothing. Pages outside
     the concept and source folders, pages removed from the wiki, and a page seen earlier in the
     same pass store nothing; each such heartbeat draft is logged with its reason as dropped and
-    its tick marked. A task is taken only whole, while its pages fit the remaining count.
+    its tick marked. A heartbeat draft of a book chapter (`book:<asset id>#<chapter>`) is
+    verified against the chapter text and stored as a work gist while `books` is set. A task is
+    taken only whole, while its pages fit the remaining count.
 
     The vectors are computed after every Claude call; then the ops, the handled ticks'
     `gist_ingested` flags and the handled tasks' `gisted_ts` commit in one `pass_scope`. A pass
@@ -52,9 +55,10 @@ class GistLightPass:
         verifier: GistVerifier,
         gateway: ClaudeGateway,
         config: MemoryConfig,
+        books: BookChapters | None = None,
     ) -> None:
         self._store = store
-        self._reader = reader
+        self._pages = GistPages(reader, books)
         self._writer = writer
         self._verifier = verifier
         self._gateway = gateway
@@ -155,12 +159,8 @@ class GistLightPass:
         )
 
     async def _page(self, path: str) -> WikiPage | None:
-        try:
-            page = await asyncio.to_thread(self._reader.read, path)
-        except (FileNotFoundError, ValueError):
-            logger.info("Gist page {} is gone from the folder", path)
-            return None
-        if page.level == "other":
+        page = await self._pages.page(path)
+        if page is not None and page.level == "other":
             logger.info("Gist page {} lies outside the concept and source folders", path)
             return None
         return page

@@ -1,5 +1,6 @@
 import pytest
 
+from jarvis.contracts import WikiPage
 from jarvis.sleep.gist_light_pass import GistLightPass
 from tests.contracts.samples import WORKER_TASK_RECORD
 from tests.sleep.gist_samples import (
@@ -19,6 +20,28 @@ from tests.sleep.samples import reply, verdicts
 @pytest.fixture
 def light(store, reader, writer, verifier, gateway, config) -> GistLightPass:
     return GistLightPass(store, reader, writer, verifier, gateway, config.memory)
+
+
+BOOK = "book:B1#0"
+
+
+class Books:
+    """`BookChapters` stand-in whose chapter `book:B1#0` reads as one fixed page."""
+
+    async def page(self, path: str) -> WikiPage:
+        """Returns the chapter as a book page."""
+        return WikiPage(
+            path=path,
+            section="books",
+            level="book",
+            title="«Rules», Rule 8",
+            authors=["J. P."],
+            year=None,
+            tags=[],
+            links=[],
+            sha256="chapter-sha",
+            text="Rule eight says the wiki holds the facts.",
+        )
 
 
 def task(task_id: str, sources: list[str]):
@@ -151,3 +174,24 @@ async def test_spent_budget_writes_nothing(light, store, gateway):
     await light.run()
     assert gateway.opens == []
     assert len(await store.heartbeats.pending_gists()) == 1
+
+
+async def test_a_book_chapter_draft_is_verified_and_stored_as_a_work_gist(
+    store, reader, writer, verifier, gateway, config
+):
+    light = GistLightPass(store, reader, writer, verifier, gateway, config.memory, Books())
+    await store.heartbeats.append(tick("H-1", BOOK, draft()))
+    gateway.script("verifier", reply(verdicts(2)))
+    await light.run()
+    gist = await store.memories.active_gist(BOOK)
+    assert (gist.attrs["level"], gist.attrs["wiki_section"]) == ("work", "books")
+    assert (gist.attrs["origin"], gist.attrs["verified_sha256"]) == ("heartbeat:H-1", "chapter-sha")
+    assert gist.attrs["authors"] == ["J. P."]
+    assert await store.heartbeats.pending_gists() == []
+
+
+async def test_a_book_chapter_draft_is_dropped_while_the_library_is_closed(light, store):
+    await store.heartbeats.append(tick("H-1", BOOK, draft()))
+    await light.run()
+    assert await store.memories.active_gist(BOOK) is None
+    assert await store.heartbeats.pending_gists() == []

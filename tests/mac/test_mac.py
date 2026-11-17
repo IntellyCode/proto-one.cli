@@ -37,6 +37,9 @@ def automation(**changes) -> AutomationConfig:
         "books": False,
         "books_guard": 40000,
         "books_download_s": 120.0,
+        "iwork": False,
+        "iwork_guard": 40000,
+        "iwork_timeout_s": 120.0,
         "screen": False,
         "screen_presence_s": 600.0,
         "osa_timeout_s": 15.0,
@@ -105,6 +108,7 @@ def make_mac(
         queue_file=QUEUE_FILE,
         absence=present,
         readable=readable,
+        writable=readable,
     )
 
 
@@ -145,6 +149,24 @@ async def test_books_on_builds_the_books_tools():
     mac = make_mac(automation(books=True))
     names = {definition.name for definition in mac.tools.worker_tools()}
     assert names == {"books_search", "books_contents", "books_read", "books_highlights"}
+    assert mac.tools.mind_tools(owner, submit, origin) == []
+
+
+async def test_iwork_on_builds_the_iwork_tools():
+    mac = make_mac(automation(iwork=True))
+    names = {definition.name for definition in mac.tools.worker_tools()}
+    assert names == {
+        "iwork_documents",
+        "iwork_read",
+        "iwork_create",
+        "iwork_save",
+        "iwork_export",
+        "iwork_close",
+        "iwork_delete",
+        "pages_edit",
+        "keynote_edit",
+        "numbers_edit",
+    }
     assert mac.tools.mind_tools(owner, submit, origin) == []
 
 

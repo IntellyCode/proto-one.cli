@@ -289,6 +289,11 @@ automation:
   books: false
   books_guard: 40000
   books_download_s: 120.0
+  # Pages, Keynote and Numbers for the workers: reads under the read rules, changes inside the
+  # task's write folders, moves to the Trash after the owner's yes. iwork_guard bounds one read.
+  iwork: false
+  iwork_guard: 40000
+  iwork_timeout_s: 120.0
   # The screen tools for every task that carries screen: a look at the front window or display,
   # typing at the caret of the focused field, and the clipboard; System 1 holds copy_text.
   screen: false

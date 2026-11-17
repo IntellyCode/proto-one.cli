@@ -1,4 +1,3 @@
-import asyncio
 import re
 import time
 from pathlib import PurePosixPath
@@ -8,8 +7,10 @@ from loguru import logger
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.contracts import GistDraft, Memory, MemoryOp, WikiPage
 from jarvis.contracts.literals import Role
+from jarvis.mac.book_chapters import BookChapters
 from jarvis.memory import MemoryStore, scoring
 from jarvis.sdk import ClaudeGateway
+from jarvis.sleep.gist_pages import GistPages
 from jarvis.sleep.gist_verifier import GistVerifier
 from jarvis.sleep.gist_writer import GistWriter
 from jarvis.sleep.sentence_checker import SentenceCheck
@@ -38,6 +39,9 @@ class GistLongPass:
     4. Above `concept_gist_cap` concept or `work_gist_cap` work gists, the gists of that level
        with the lowest `retrievability x importance`, then `access_count`, are archived.
 
+    A gist of a book chapter is checked against the chapter text while `books` is set and keeps
+    its digest while it is None or Books is busy.
+
     A gist changes at most once per run, in the first step that touches it. The vectors are
     computed after every Claude call; then the ops and the new `kv[USES_KEY]` commit in one
     `pass_scope` under author `sleep_agent`. A run refused by the `sleep_agent` or `verifier`
@@ -52,9 +56,10 @@ class GistLongPass:
         verifier: GistVerifier,
         gateway: ClaudeGateway,
         config: MemoryConfig,
+        books: BookChapters | None = None,
     ) -> None:
         self._store = store
-        self._reader = reader
+        self._pages = GistPages(reader, books)
         self._writer = writer
         self._verifier = verifier
         self._gateway = gateway
@@ -211,16 +216,10 @@ class GistLongPass:
         ) * (gist.importance)
 
     async def _digest(self, gist: Memory) -> str | None:
-        try:
-            return await asyncio.to_thread(self._reader.digest, gist.attrs["page"])
-        except (FileNotFoundError, ValueError):
-            return None
+        return await self._pages.digest(gist.attrs["page"], gist.attrs["verified_sha256"])
 
     async def _page(self, path: str) -> WikiPage | None:
-        try:
-            return await asyncio.to_thread(self._reader.read, path)
-        except (FileNotFoundError, ValueError):
-            return None
+        return await self._pages.page(path)
 
 
 def _targets(ops: list[MemoryOp]) -> set[str | None]:

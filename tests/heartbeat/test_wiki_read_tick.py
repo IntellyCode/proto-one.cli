@@ -7,11 +7,12 @@ import pytest
 from jarvis.config import JarvisConfig
 from jarvis.config.access_config import AccessConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
-from jarvis.contracts import FileEntry, FoundFiles, PredictionDraft
+from jarvis.contracts import FileEntry, FoundFiles, PredictionDraft, WikiPage
 from jarvis.heartbeat.read_start import ReadStart
 from jarvis.heartbeat.steer import Steer
 from jarvis.heartbeat.wiki_read_tick import QUIET, WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
+from jarvis.mac.book_pick import BookPick
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -85,6 +86,37 @@ class Memories:
         return self._due
 
 
+class FakeBooks:
+    """Stand-in for `BookChapters` offering the chapter `book:B1#0`, or failing to list."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self._fail = fail
+        self.pages: list[str] = []
+
+    async def candidates(self, exclude: set[str], limit: int, subject: str = "") -> list[BookPick]:
+        """Returns the one pick."""
+        if self._fail:
+            raise RuntimeError("Books is busy")
+        pick = BookPick(id="book:B1#0", title="Rules", author="J. P.", place="Rule 8", progress=0.5)
+        return [pick]
+
+    async def page(self, book_id: str) -> WikiPage:
+        """Returns the chapter as a book page."""
+        self.pages.append(book_id)
+        return WikiPage(
+            path=book_id,
+            section="books",
+            level="book",
+            title="«Rules», Rule 8",
+            authors=["J. P."],
+            year=None,
+            tags=[],
+            links=[],
+            sha256="s",
+            text="Rule eight says the wiki holds the facts.",
+        )
+
+
 def entry(
     path: Path, kind: str = "file", modified: float = 0.0, opened: float | None = None
 ) -> FileEntry:
@@ -109,6 +141,7 @@ def build(
     wiki: Path,
     search: FakeSearch | None = None,
     memories: Memories | None = None,
+    books: FakeBooks | None = None,
 ) -> WikiReadTick:
     topics = WikiTopics(wiki, lambda: SECTIONS, FakeEmbedder(), 0.8)
     policy = policy_for(wiki.parent)
@@ -123,6 +156,7 @@ def build(
         policy,
         search if search is not None else FakeSearch(),
         memories if memories is not None else Memories(),
+        books,
     )
 
 
@@ -281,3 +315,44 @@ async def test_unparsed_prediction_ends_the_tick_before_the_read(
     )
     assert (result, cost) == (None, 0.01)
     assert len(gateway.sessions[0].prompts) == 2
+
+
+async def test_an_offered_book_chapter_is_read_from_its_text(
+    heartbeat_config, reader, prompts, wiki
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("heartbeat", reply('{"path": "book:B1#0"}'), prediction(), read())
+    books = FakeBooks()
+    result, _ = await build(gateway, heartbeat_config, reader, prompts, wiki, books=books).run(
+        ReadStart(page=None, steer=None), "H-1"
+    )
+    first, second, third = gateway.sessions[0].prompts
+    assert "book:B1#0 | «Rules» by J. P. | Rule 8 | 50% read" in first
+    assert "Category: books" in second
+    assert "Rule eight says the wiki holds the facts." in third
+    assert (result.page.path, result.page.level) == ("book:B1#0", "book")
+    assert result.prediction.topic == "books"
+    assert books.pages == ["book:B1#0"]
+
+
+async def test_a_book_chapter_that_was_not_offered_ends_the_tick(
+    heartbeat_config, reader, prompts, wiki
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("heartbeat", reply('{"path": "book:B9#2"}'))
+    result, _ = await build(
+        gateway, heartbeat_config, reader, prompts, wiki, books=FakeBooks()
+    ).run(ReadStart(page=None, steer=None), "H-1")
+    assert result is None
+
+
+async def test_a_library_that_fails_to_list_leaves_the_wiki_read_in_place(
+    heartbeat_config, reader, prompts, wiki
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("heartbeat", choice(wiki / PAGE), prediction(), read())
+    result, _ = await build(
+        gateway, heartbeat_config, reader, prompts, wiki, books=FakeBooks(fail=True)
+    ).run(ReadStart(page=None, steer=None), "H-1")
+    assert result.page.path == str(PAGE)
+    assert "Books in the owner" not in gateway.sessions[0].prompts[0]

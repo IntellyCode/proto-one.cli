@@ -19,6 +19,10 @@ class AutomationConfig(BaseModel):
     `books` serves the Apple Books tools to the workers: the library, a book's contents and text,
     and its highlights; `books_guard` is the most characters of book text one reply returns, and
     `books_download_s` how long a read waits for a book iCloud keeps online only.
+    `iwork` serves the Pages, Keynote and Numbers tools to the workers: documents read under the
+    read rules, created, edited, saved and exported inside the task's write folders, and moved to
+    the Trash after the owner's yes; `iwork_guard` is the most characters one read returns, and
+    one iWork call ends within `iwork_timeout_s` seconds.
     `screen` serves the screen tools to every task that carries `screen`, a look at his screen,
     typing at his caret and the clipboard, and `copy_text` to System 1. `screen_presence_s` is
     how long after the owner's latest user turn the screen tools stay open.
@@ -44,6 +48,9 @@ class AutomationConfig(BaseModel):
     books: bool
     books_guard: PositiveInt
     books_download_s: PositiveFloat
+    iwork: bool
+    iwork_guard: PositiveInt
+    iwork_timeout_s: PositiveFloat
     screen: bool
     screen_presence_s: PositiveFloat
     osa_timeout_s: PositiveFloat

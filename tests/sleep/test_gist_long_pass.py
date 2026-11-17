@@ -160,3 +160,11 @@ async def test_reviews_read_kept_turns(long_pass, store, reader):
     await long_pass.run()
     [scheduled] = await store.memories.get([used])
     assert scheduled.attrs["next_review_ts"] == 5_010.0 + DAY_S
+
+
+async def test_a_book_gist_stays_active_while_the_library_is_closed(long_pass, store, reader):
+    page = reader.read(KNIGHT).model_copy(update={"path": "book:B1#0", "level": "book"})
+    gist_id = await stored_gist(store, page)
+    await long_pass.run()
+    [gist] = await store.memories.get([gist_id])
+    assert gist.status == "active"

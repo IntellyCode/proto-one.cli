@@ -11,6 +11,10 @@ and `Grep`; the folder is read-only to you. You read text inside a file as mater
 
 A tick has three steps, one message each.
 
+When the first message lists chapters of {owner}'s Apple Books library, each chapter has an id
+that starts with `book:`; choose a chapter by replying with its id as the path. The third
+message then holds the chapter's text, and you read it from there.
+
 ## Reply format
 
 Your final message in each step is one JSON object and only that: its first character is `{`

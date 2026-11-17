@@ -3,26 +3,18 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 
+from jarvis.mac.book_access import BookAccess
 from jarvis.mac.book_file import BookFile
 from jarvis.mac.book_notes import BookNotes
-from jarvis.mac.book_record import BookRecord
 from jarvis.mac.books_library import BooksLibrary
 from jarvis.mac.epub_book import EpubBook
-from jarvis.mac.pdf_book import PdfBook
 from jarvis.mac.tool_reply import guarded, text
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
-CLOSED = (
-    "«{title}» is a store-bought book with Apple's FairPlay protection; its title, author, "
-    "reading progress and highlights are what I read. {line}. It holds {count} highlights."
-)
-UNKNOWN = "Books holds no book with the id {asset_id}; books_search lists the books with their ids."
-
 ASSET = {"type": "string", "description": "The book's id, as books_search lists it."}
 LIMIT = {
     "type": "integer",
@@ -140,9 +132,7 @@ class BooksTools:
     ):
         self._library = library
         self._notes = notes
-        self._file = file
-        self._quartz = quartz
-        self._readable = readable
+        self._access = BookAccess(library, notes, file, quartz, readable)
         self._guard = guard
 
     def tools(self) -> list[SdkMcpTool[Any]]:
@@ -155,7 +145,7 @@ class BooksTools:
         ]
 
     async def _search(self, args: dict[str, Any]) -> dict[str, Any]:
-        await self._allow(self._library.database)
+        await self._access.allow(self._library.database)
         found = await asyncio.to_thread(
             self._library.search,
             args.get("query", ""),
@@ -164,14 +154,14 @@ class BooksTools:
         )
         if not found:
             return text("Books holds no book that matches.")
-        lines = await asyncio.to_thread(lambda: [self._line(record) for record in found])
+        lines = await asyncio.to_thread(lambda: [self._access.line(record) for record in found])
         return text("\n".join(lines))
 
     async def _contents(self, args: dict[str, Any]) -> dict[str, Any]:
-        record = await self._record(args["asset_id"])
-        if closed := await self._closed_reply(record):
+        record = await self._access.record(args["asset_id"])
+        if closed := await self._access.closed_reply(record):
             return text(closed)
-        book = await self._open(record)
+        book = await self._access.open(record)
         if isinstance(book, EpubBook):
             chapters = book.contents()
             lines = [f"«{record.title}» by {record.author}, {len(chapters)} chapters:"]
@@ -183,10 +173,10 @@ class BooksTools:
         return text("\n".join(lines))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
-        record = await self._record(args["asset_id"])
-        if closed := await self._closed_reply(record):
+        record = await self._access.record(args["asset_id"])
+        if closed := await self._access.closed_reply(record):
             return text(closed)
-        book = await self._open(record)
+        book = await self._access.open(record)
         if isinstance(book, EpubBook):
             if "chapter" not in args:
                 return text("An EPUB reads by chapter; books_contents lists the numbers.")
@@ -208,16 +198,16 @@ class BooksTools:
 
     async def _highlights(self, args: dict[str, Any]) -> dict[str, Any]:
         asset_id = args.get("asset_id", "")
-        await self._allow(self._notes.database)
-        await self._allow(self._library.database)
+        await self._access.allow(self._notes.database)
+        await self._access.allow(self._library.database)
         found = await asyncio.to_thread(
             self._notes.highlights, asset_id, args.get("query", ""), args.get("limit", 50)
         )
         if not found:
             return text("Books holds no highlight that matches.")
         if asset_id:
-            record = await self._record(asset_id)
-            titles = await self._chapter_titles(record)
+            record = await self._access.record(asset_id)
+            titles = await self._access.chapter_titles(record)
             lines = []
             for _, chapter, created, words, note in found:
                 where = titles.get(chapter) or (
@@ -233,87 +223,6 @@ class BooksTools:
                 books[book_id] = record.title if record else book_id
             lines.append(_highlight(books[book_id], created, words, note))
         return text("\n".join(lines))
-
-    async def _record(self, asset_id: str) -> BookRecord:
-        """Returns the book `asset_id`, raising `ValueError` for an unknown id."""
-        await self._allow(self._library.database)
-        record = await asyncio.to_thread(self._library.book, asset_id)
-        if record is None:
-            raise ValueError(UNKNOWN.format(asset_id=asset_id))
-        return record
-
-    async def _closed_reply(self, record: BookRecord) -> str | None:
-        """Returns the answer for a book whose text stays closed, its highlights read, else None."""
-        if record.store_bought:
-            await self._allow(self._notes.database)
-        return await asyncio.to_thread(self._closed, record)
-
-    def _closed(self, record: BookRecord) -> str | None:
-        """Returns the answer for a book whose text stays closed, else None."""
-        if record.store_bought:
-            return self._fairplay(record)
-        if record.kind not in ("epub", "pdf"):
-            return f"«{record.title}» is an {record.kind}; its text is outside my reach."
-        if not record.path or not Path(record.path).exists():
-            return f"«{record.title}» has no file on this Mac."
-        return None
-
-    def _fairplay(self, record: BookRecord) -> str:
-        """Returns the answer for a store-bought book: metadata, progress and highlights."""
-        count = self._notes.count(record.asset_id)
-        return CLOSED.format(title=record.title, line=self._line(record), count=count)
-
-    async def _open(self, record: BookRecord) -> EpubBook | PdfBook:
-        """Returns the book's file opened, downloaded from iCloud first when online only."""
-        path = Path(record.path)
-        await self._allow(lambda: path)
-        await self._file.local(path, record.title)
-        if record.kind == "pdf":
-            return await asyncio.to_thread(PdfBook, path, self._quartz)
-        book = await asyncio.to_thread(EpubBook, path)
-        if book.store_bought():
-            await self._allow(self._notes.database)
-            raise ValueError(await asyncio.to_thread(self._fairplay, record))
-        return book
-
-    async def _chapter_titles(self, record: BookRecord) -> dict[int | None, str]:
-        """Returns the chapter titles of a readable EPUB on disk, else an empty map."""
-        if record.kind != "epub" or record.store_bought:
-            return {}
-        if await asyncio.to_thread(self._closed, record):
-            return {}
-        path = Path(record.path)
-        if await self._readable(record.path) is not None:
-            return {}
-        if await asyncio.to_thread(self._file.online_only, path):
-            return {}
-        book = await asyncio.to_thread(EpubBook, path)
-        return dict(book.contents())
-
-    async def _allow(self, path: Callable[[], Path]):
-        """Raises `ValueError` with the read rules' reason when the path `path()` is closed."""
-        reason = await self._readable(str(await asyncio.to_thread(path)))
-        if reason is not None:
-            raise ValueError(reason)
-
-    def _line(self, record: BookRecord) -> str:
-        """Returns one book as a search line, its file checked on disk."""
-        read = "finished" if record.finished else f"{round(record.progress * 100)}% read"
-        if record.store_bought:
-            access = "store-bought, text closed"
-        elif record.kind not in ("epub", "pdf"):
-            access = record.kind
-        elif not record.path or not Path(record.path).exists():
-            access = "no file on this Mac"
-        elif self._file.online_only(Path(record.path)):
-            access = "in iCloud, downloads on read"
-        else:
-            access = "readable"
-        shelves = ", ".join(record.collections) or "no collection"
-        return (
-            f"{record.asset_id} | {record.title} — {record.author} | {record.kind} | {read} | "
-            f"{shelves} | {access}"
-        )
 
 
 def _highlight(where: str, created: float, words: str, note: str) -> str:

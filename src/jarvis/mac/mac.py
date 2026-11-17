@@ -22,7 +22,9 @@ class Mac:
     owner check. Mail alerts of the calendar go to the addresses of Mail's accounts, read through
     the Mail reader while `mail` is on. `readable` returns None for a readable path and the
     policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment,
-    and the Books tools for every database and book file they open.
+    and the Books tools for every database and book file they open. `writable` returns None for
+    a path inside the task's write folders and the policy's reason for any other; the iWork tools
+    ask it for every document they create, change, save, export to or move to the Trash.
     """
 
     def __init__(
@@ -36,6 +38,7 @@ class Mac:
         queue_file: Path,
         absence: Callable[[], Awaitable[str]],
         readable: Callable[[str], Awaitable[str | None]],
+        writable: Callable[[str], Awaitable[str | None]],
     ):
         runner = OsaRunner(config.osa_timeout_s)
         launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
@@ -162,6 +165,39 @@ class Mac:
                     Quartz,
                     readable,
                     config.books_guard,
+                )
+            )
+        if config.iwork:
+            import Foundation
+
+            from jarvis.mac.iwork_app import IWorkApp
+            from jarvis.mac.iwork_documents import IWorkDocuments
+            from jarvis.mac.iwork_tools import IWorkTools
+            from jarvis.mac.keynote_document import KeynoteDocument
+            from jarvis.mac.numbers_document import NumbersDocument
+            from jarvis.mac.pages_document import PagesDocument
+
+            pages, keynote, numbers = (
+                IWorkApp(runner, launcher, name, config.iwork_timeout_s)
+                for name in ("Pages", "Keynote", "Numbers")
+            )
+            sets.append(
+                IWorkTools(
+                    IWorkDocuments(
+                        {".pages": pages, ".key": keynote, ".numbers": numbers},
+                        keeper,
+                        Foundation,
+                        config.poll_s,
+                        config.iwork_timeout_s,
+                    ),
+                    PagesDocument(pages),
+                    KeynoteDocument(keynote),
+                    NumbersDocument(numbers),
+                    stage,
+                    owner_label,
+                    readable,
+                    writable,
+                    config.iwork_guard,
                 )
             )
         self.chrome = None

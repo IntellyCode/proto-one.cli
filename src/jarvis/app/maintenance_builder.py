@@ -15,7 +15,9 @@ from jarvis.heartbeat.steer_picker import SteerPicker
 from jarvis.heartbeat.wiki_read_tick import WikiReadTick
 from jarvis.heartbeat.wiki_topics import WikiTopics
 from jarvis.lessons import LessonsConsolidator
+from jarvis.mac.book_chapters import BookChapters
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
+from jarvis.sdk.read_check import ReadCheck
 from jarvis.sleep import SleepAgent
 from jarvis.sleep.core_pass import CorePass
 from jarvis.sleep.daily_pass import DailyPass
@@ -65,8 +67,9 @@ class MaintenanceBuilder:
         checker = SentenceCheck(parts.gateway, parts.prompts, config.sleep.check_budget_usd)
         writer = GistWriter(parts.gateway, parts.prompts, config.sleep.gist_budget_usd)
         verifier = GistVerifier(checker, writer)
+        books = self._books(parts)
         gist_long = GistLongPass(
-            memory, parts.reader, writer, verifier, parts.gateway, config.memory
+            memory, parts.reader, writer, verifier, parts.gateway, config.memory, books
         )
         appraisals = AppraisalQueue(memory.conversations)
         ingest = PassRetry(memory.conversations, parts.bus, config.sleep, "ingest", "sleep_agent")
@@ -84,7 +87,7 @@ class MaintenanceBuilder:
             end=end,
             light=[
                 GistLightPass(
-                    memory, parts.reader, writer, verifier, parts.gateway, config.memory
+                    memory, parts.reader, writer, verifier, parts.gateway, config.memory, books
                 ).run,
                 parts.lexicon.curate,
                 UsePass(memory).run,
@@ -128,6 +131,36 @@ class MaintenanceBuilder:
             lambda: parts.gateway.available,
         )
 
+    def _books(self, parts: AppParts) -> BookChapters | None:
+        """Returns the Apple Books chapters under the read rules of the heartbeat, or None."""
+        config = self._config.automation
+        if not config.books:
+            return None
+        import Foundation
+        import Quartz
+
+        from jarvis.mac.book_access import BookAccess
+        from jarvis.mac.book_file import BookFile
+        from jarvis.mac.book_notes import ANNOTATION_DIR, BookNotes
+        from jarvis.mac.books_library import LIBRARY_DIR, BooksLibrary
+
+        paths = self._config.paths
+        check = ReadCheck(
+            [paths.wiki_dir, *parts.policy.trusted()], parts.policy.deny(), paths.wiki_dir
+        )
+        library = BooksLibrary(LIBRARY_DIR)
+        notes = BookNotes(ANNOTATION_DIR)
+        access = BookAccess(
+            library,
+            notes,
+            BookFile(Foundation, config.poll_s, config.books_download_s),
+            Quartz,
+            check.reason,
+        )
+        return BookChapters(
+            access, library, notes, parts.memory.heartbeats.last_reads, config.books_guard
+        )
+
     def heartbeat(self, parts: AppParts) -> Heartbeat:
         """Builds the heartbeat over the wiki.
 
@@ -153,9 +186,10 @@ class MaintenanceBuilder:
             leave_out=[paths.data_dir],
             deny=config.access.deny_read,
         )
+        books = self._books(parts)
         curiosity = Curiosity(
             parts.steers,
-            SteerPicker(documents, parts.file_search, parts.reader, parts.wikis.current),
+            SteerPicker(documents, parts.file_search, parts.reader, parts.wikis.current, books),
             lambda: parts.reading.paused,
             config.heartbeat.steer_share,
             int(time.time()),
@@ -174,6 +208,7 @@ class MaintenanceBuilder:
                 policy=parts.policy,
                 search=parts.file_search,
                 memories=memory.memories,
+                books=books,
             ),
             memory.heartbeats,
             parts.controller,

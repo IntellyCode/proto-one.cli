@@ -335,7 +335,7 @@ class TaskWorker:
         self._checks.pop(task_id, None)
 
     def read_check(self, task_id: str) -> ReadCheck | None:
-        """Returns the read rules of the task's open session, or None before one opens."""
+        """Returns the read and write rules of the task's open session, or None before one opens."""
         return self._checks.get(task_id)
 
     async def interrupt(self, task_id: str):
@@ -619,9 +619,9 @@ class TaskWorker:
             for folder in record.writes
             for root in self._policy.jarvis_roots()
         )
-        check = ReadCheck(
-            [self._wiki_dir, *self._trusted], self._policy.deny(jarvis=jarvis), cwd
-        )
+        read_roots = [self._wiki_dir, *self._trusted]
+        deny = self._policy.deny(jarvis=jarvis)
+        check = ReadCheck(read_roots, deny, cwd, write_roots)
         self._checks[record.task_id] = check
         tools = self._tools(record, owned, check)
         rolling = self._rolling(record)
@@ -631,12 +631,12 @@ class TaskWorker:
             system_prompt=system_prompt,
             cwd=cwd,
             tools=self._builtin_tools,
-            read_roots=[self._wiki_dir, *self._trusted],
+            read_roots=read_roots,
             write_roots=write_roots,
             writes=writes,
             trusted=any(cwd.is_relative_to(folder) for folder in self._trusted),
             settings=self._policy.write(record.task_id, writes=writes, jarvis=jarvis),
-            deny=self._policy.deny(jarvis=jarvis),
+            deny=deny,
             max_budget_usd=(
                 self._config.persistent_budget_usd
                 if rolling

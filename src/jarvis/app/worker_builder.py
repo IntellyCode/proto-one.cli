@@ -60,6 +60,13 @@ class WorkerBuilder:
                 return f"{path} lies outside the read rules of the task"
             return await check.reason(path)
 
+        async def writable(path: str) -> str | None:
+            task_id, _ = CURRENT.get()
+            check = parts.worker.read_check(task_id)
+            if check is None:
+                return f"{path} lies outside the write folders of the task"
+            return await check.write_reason(path)
+
         parts.mac = Mac(
             config.automation,
             parts.owner.label,
@@ -75,6 +82,7 @@ class WorkerBuilder:
                 config.automation.screen_presence_s,
             ).absence,
             readable=readable,
+            writable=writable,
         )
         parts.show = Show(
             config.show,

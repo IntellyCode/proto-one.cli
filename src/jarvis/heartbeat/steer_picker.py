@@ -6,6 +6,7 @@ from loguru import logger
 
 from jarvis.heartbeat.document_picker import DocumentPicker
 from jarvis.heartbeat.steer import Steer
+from jarvis.mac.book_chapters import BookChapters
 from jarvis.places.file_search import FileSearch
 from jarvis.wiki.wiki_reader import WikiReader
 
@@ -20,7 +21,9 @@ class SteerPicker:
     of the newest `AROUND_READS` on-idea reads joined with " OR ", newest read first, each through
     `FileSearch.find`; the pick is the first file of the first search that the document picker
     admits, in the search's order. Past the searches, the first admitted wiki page that an
-    on-idea wiki page links to is the pick.
+    on-idea wiki page links to is the pick. With `books`, a topic steer tries the chapter of the
+    first book of the owner's Apple Books library whose title, author or collection holds every
+    word of its subject, after the searches and before the links.
     """
 
     def __init__(
@@ -29,11 +32,13 @@ class SteerPicker:
         search: FileSearch,
         reader: WikiReader,
         wikis: Callable[[], list[str]],
+        books: BookChapters | None = None,
     ):
         self._documents = documents
         self._search = search
         self._reader = reader
         self._wikis = wikis
+        self._books = books
 
     async def next_page(self, steer: Steer, exclude: set[str]) -> Path | None:
         """Returns the next page for `steer`, relative to the root, or None when none is found."""
@@ -59,6 +64,15 @@ class SteerPicker:
                     found.total,
                 )
                 return Path(admitted[0])
+        if folder is None and self._books is not None:
+            try:
+                picks = await self._books.candidates(exclude, 1, steer.subject)
+            except (ValueError, RuntimeError, OSError) as error:
+                logger.warning("Steer {} finds no book: {}", steer.intention_id, error)
+                picks = []
+            if picks:
+                logger.info("Steer {} picks {} (a book)", steer.intention_id, picks[0].id)
+                return Path(picks[0].id)
         links: list[str] = []
         for read in known:
             links += await asyncio.to_thread(self._linked, read.page)

@@ -14,6 +14,8 @@ from jarvis.heartbeat.read_choice import ReadChoice
 from jarvis.heartbeat.read_start import ReadStart
 from jarvis.heartbeat.wiki_read import WikiRead
 from jarvis.heartbeat.wiki_topics import WikiTopics
+from jarvis.mac.book_chapters import PREFIX, BookChapters
+from jarvis.mac.book_pick import BookPick
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.places.file_search import FileSearch
@@ -27,6 +29,7 @@ from jarvis.wiki import WikiReader
 
 TOOLS = ["Read", "Glob", "Grep"]
 SENTINEL = "QUIET"
+BOOKS_TOPIC = "books"
 QUIET = HeartbeatOutcome(
     outcome="quiet",
     summary="",
@@ -58,6 +61,12 @@ class WikiReadTick:
     Each reply is the query's final text, falling back to all its assistant text, and a JSON
     object inside prose or a code fence parses. Every failure is logged with the query's stop
     reason, and the unparsed reply at DEBUG, and ends the tick as a failed read.
+
+    With `books`, the first message also lists the chapters `BookChapters.candidates` offers
+    from the owner's Apple Books library, up to `find_files_top`. A choice of a chapter id
+    (`book:<asset id>#<chapter>`) among the offered ids or the steer's start is read through
+    `BookChapters.page`, its topic is `books`, and the third message carries the chapter text. A
+    library that fails to list offers no chapters.
     """
 
     def __init__(
@@ -72,6 +81,7 @@ class WikiReadTick:
         policy: WorkerPolicy,
         search: FileSearch,
         memories: MemoryRepository,
+        books: BookChapters | None = None,
     ) -> None:
         self._gateway = gateway
         self._config = config
@@ -84,6 +94,7 @@ class WikiReadTick:
         self._settings = policy.write("read", writes=False)
         self._search = search
         self._memories = memories
+        self._books = books
         self._tools = FileSearchTools(search, [wiki_dir]).tools
 
     async def run(
@@ -108,6 +119,7 @@ class WikiReadTick:
             due = [
                 gist.attrs["page"] for gist in await self._memories.gists_due(time.time())
             ][: self._config.find_files_top]
+            offered = await self._offered()
             session = await self._gateway.open(
                 "heartbeat",
                 "low",
@@ -126,22 +138,21 @@ class WikiReadTick:
             )
             try:
                 text, result = await session.text(
-                    _choose_prompt(start, concerns, recent, listing, due, self._wiki_dir)
+                    _choose_prompt(start, concerns, recent, listing, due, offered, self._wiki_dir)
                 )
                 cost = _cost(result, cost)
                 choice = _parsed(text, result, ReadChoice, tick_id, "choice")
                 if choice is None:
                     return None, cost
-                page = await self._chosen(Path(choice.path))
-                if page is None:
+                wiki_page = await self._page(choice.path, start, offered)
+                if wiki_page is None:
                     logger.warning(
                         "Heartbeat tick {} chose {}, outside the files it may read",
                         tick_id,
                         choice.path,
                     )
                     return None, cost
-                wiki_page = await asyncio.to_thread(self._reader.read, page.as_posix())
-                topic = await self._topics.topic_for(page.as_posix()) or wiki_page.title
+                topic = await self._topic(wiki_page)
                 text, result = await session.text(_predict_prompt(wiki_page, concerns, topic))
                 cost = _cost(result, cost)
                 prediction = _parsed(text, result, PredictionDraft, tick_id, "prediction")
@@ -163,6 +174,32 @@ class WikiReadTick:
         if outcome is None:
             return None, cost
         return WikiRead(page=wiki_page, prediction=prediction, outcome=outcome), cost
+
+    async def _offered(self) -> list[BookPick]:
+        if self._books is None:
+            return []
+        try:
+            return await self._books.candidates(set(), self._config.find_files_top)
+        except (ValueError, RuntimeError, OSError) as error:
+            logger.warning("Heartbeat offers no books: {}", error)
+            return []
+
+    async def _page(self, path: str, start: ReadStart, offered: list[BookPick]) -> WikiPage | None:
+        """Returns the page `path` names when the session may read it, or None."""
+        if path.startswith(PREFIX):
+            ids = {pick.id for pick in offered}
+            if self._books is None or path not in ids | {str(start.page)}:
+                return None
+            return await self._books.page(path)
+        page = await self._chosen(Path(path))
+        if page is None:
+            return None
+        return await asyncio.to_thread(self._reader.read, page.as_posix())
+
+    async def _topic(self, page: WikiPage) -> str:
+        if page.level == "book":
+            return BOOKS_TOPIC
+        return await self._topics.topic_for(page.path) or page.title
 
     async def _chosen(self, path: Path) -> Path | None:
         """Returns `path` relative to the root when the session may read it, or None."""
@@ -207,6 +244,7 @@ def _choose_prompt(
     recent: FoundFiles,
     listing: FoundFiles,
     due: list[str],
+    books: list[BookPick],
     root: Path,
 ) -> str:
     lines = [
@@ -218,12 +256,13 @@ def _choose_prompt(
         )
     ]
     if start.page is not None:
+        origin = start.page if start.page.as_posix().startswith(PREFIX) else root / start.page
         lines.append(
             SignalLine(
                 tag="Context",
                 label=None,
                 text=f"This read follows the owner's interest in: {start.steer.subject}. "
-                f"Start from {root / start.page}: read it, or browse from it to what serves the "
+                f"Start from {origin}: read it, or browse from it to what serves the "
                 "interest better.",
             )
         )
@@ -246,6 +285,22 @@ def _choose_prompt(
             ),
         ),
     ]
+    if books:
+        lines.append(
+            SignalLine(
+                tag="Context",
+                label=None,
+                text=_heading(
+                    "Books in the owner's Apple Books library, one chapter each; reply with the "
+                    "id to read it:",
+                    [
+                        f"{pick.id} | «{pick.title}» by {pick.author} | {pick.place} | "
+                        f"{round(pick.progress * 100)}% read"
+                        for pick in books
+                    ],
+                ),
+            )
+        )
     if due:
         lines.append(
             SignalLine(
@@ -295,10 +350,14 @@ def _predict_prompt(page: WikiPage, concerns: str, topic: str) -> str:
 
 
 def _read_prompt(page: WikiPage, tick_id: str, interest: str | None) -> str:
-    text = (
-        f"Step 3. Read {page.path} now, then reply with the read JSON object alone. "
-        f"The id of this read is {tick_id}; the grade's prediction_id carries it."
-    )
+    if page.level == "book":
+        text = (
+            f"Step 3. Here is {page.title}, the text of {page.path}:\n\n{page.text}\n\n"
+            "Reply with the read JSON object alone. "
+        )
+    else:
+        text = f"Step 3. Read {page.path} now, then reply with the read JSON object alone. "
+    text += f"The id of this read is {tick_id}; the grade's prediction_id carries it."
     if interest is not None:
         text += (
             f"\nThis read follows the owner's interest in: {interest}. Set on_subject to true "

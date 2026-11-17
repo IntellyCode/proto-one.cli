@@ -103,14 +103,27 @@ def make_steer(subject: str, reads: list[SteerRead] | None = None) -> Steer:
     )
 
 
+class Books:
+    """`BookChapters` stand-in that offers `book:B1#0` for a subject and records its calls."""
+
+    def __init__(self):
+        self.calls: list[tuple[set[str], int, str]] = []
+
+    async def candidates(self, exclude: set[str], limit: int, subject: str = "") -> list:
+        """Records the call and returns one pick."""
+        self.calls.append((exclude, limit, subject))
+        return [SimpleNamespace(id="book:B1#0")]
+
+
 def make_picker(
     documents: Documents,
     search: Search,
     reader: Reader,
     wikis: tuple[str, ...] = (),
+    books: Books | None = None,
 ) -> SteerPicker:
     """Returns a `SteerPicker` over the stand-ins."""
-    return SteerPicker(documents, search, reader, lambda: list(wikis))
+    return SteerPicker(documents, search, reader, lambda: list(wikis), books)
 
 
 async def test_a_topic_steer_picks_the_first_admitted_file_in_the_search_order(tmp_path):
@@ -166,3 +179,17 @@ async def test_a_folder_steer_reads_its_folder_first(tmp_path):
     assert await picker.next_page(make_steer("/x/folder"), set()) == Path("folder/a.md")
     assert documents.folders == [Path("/x/folder")]
     assert search.queries == []
+
+
+async def test_a_topic_steer_without_a_file_hit_picks_a_book_chapter(tmp_path):
+    books = Books()
+    picker = make_picker(Documents(tmp_path), Search(), Reader(), books=books)
+    assert await picker.next_page(make_steer("rules"), {"x"}) == Path("book:B1#0")
+    assert books.calls == [({"x"}, 1, "rules")]
+
+
+async def test_a_folder_steer_offers_no_book(tmp_path):
+    books = Books()
+    picker = make_picker(Documents(tmp_path), Search(), Reader(), books=books)
+    assert await picker.next_page(make_steer("/folder"), set()) is None
+    assert books.calls == []
