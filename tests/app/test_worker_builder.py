@@ -316,7 +316,18 @@ async def test_the_show_reaches_the_worker_the_pool_and_the_shutdown(
     try:
         assert isinstance(parts.show, Show)
         assert isinstance(parts.show._asks.__self__, OwnerAsk)
-        assert parts.pool._on_end == parts.show.end
+        ended: list[tuple[str, str]] = []
+
+        async def show_end(task_id: str):
+            ended.append(("show", task_id))
+
+        async def mac_end(task_id: str):
+            ended.append(("mac", task_id))
+
+        parts.show.end = show_end
+        parts.mac.end = mac_end
+        await parts.pool._on_end("K-1")
+        assert ended == [("show", "K-1"), ("mac", "K-1")]
         assert parts.pool._on_stop == parts.gate.end_task
         assert parts.pool._on_relaunch == parts.gate.end_task
         assert parts.pool._showing == parts.show.showing

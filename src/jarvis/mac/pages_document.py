@@ -2,6 +2,7 @@ import json
 from typing import Any
 
 from jarvis.mac.iwork_app import IWorkApp
+from jarvis.mac.iwork_content import colour
 from jarvis.mac.iwork_documents import FIND, ID
 
 READ = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
@@ -19,6 +20,18 @@ if(b.indexOf(o.find,i+1)>=0)throw new Error("JARVIS:The passage «"+o.find+
 for(let j=0;j<ps.length;j++){if(ps[j].indexOf(o.find)>=0)return JSON.stringify(
 {n:j+1,text:ps[j].replace(o.find,()=>o.text)})}
 throw new Error("JARVIS:The passage «"+o.find+"» spans paragraphs; quote a passage inside one.")}"""
+
+FORMAT = FIND + """function run(a){const d=doc(Application(a[0]),a[1]);const o=JSON.parse(a[3]);
+function nth(els,i,what){const k=els.length;if(!(i>=1&&i<=k))throw new Error("JARVIS:The document "+
+"holds "+what+" 1 to "+k+"; "+what+" "+i+" lies outside them.");return els[i-1]}
+if(a[2]==="set_section"){nth(d.sections,o.section,"sections").bodyText=o.text}
+else if(a[2]==="set_page"){nth(d.pages,o.page,"pages").bodyText=o.text}
+else if(a[2]==="retag_placeholder"){const p=d.placeholderTexts.whose({tag:o.tag});
+if(!p.length)throw new Error("JARVIS:The document holds no placeholder tagged "+o.tag+".");
+p[0].tag=o.new_tag}
+else{const p=nth(d.bodyText.paragraphs,o.paragraph,"paragraphs");if(o.font!=null)p.font=o.font;
+if(o.size!=null)p.size=o.size;if(o.color!=null)p.color=o.color}
+return String(d.bodyText().length)}"""
 
 WRITE = """on run argv
 	set {bundle, docId, target, newText} to argv
@@ -47,7 +60,11 @@ class PagesDocument:
     (`text`) adds a paragraph after the last one, written into the last paragraph so it takes
     that paragraph's style; `replace` (`find`, `text`) rewrites the one paragraph holding the
     passage that matches `find` exactly; `set_body` (`text`) writes the whole body in the body
-    style; and `fill_placeholder` (`tag`, `text`) fills a template placeholder. Every other
+    style; `fill_placeholder` (`tag`, `text`) fills a template placeholder; `set_section`
+    (`section`, `text`) writes one section's body; `set_page` (`page`, `text`) one page's body;
+    `retag_placeholder` (`tag`, `new_tag`) renames a placeholder's tag; and `style` (`paragraph`,
+    `font`, `size`,
+    `color` as `#RRGGBB`) styles one paragraph. Every other
     paragraph keeps its text and formatting. The writes run as AppleScript, the form Pages takes
     for text.
     """
@@ -76,6 +93,12 @@ class PagesDocument:
 
     async def edit(self, path: str, op: str, args: dict[str, Any]) -> str:
         """Runs one edit on the document at `path` and returns a line naming it."""
+        if op in ("set_section", "set_page", "retag_placeholder", "style"):
+            fields = dict(args)
+            if "color" in fields:
+                fields["color"] = colour(fields["color"])
+            length = await self._app.ask(FORMAT, path, op, json.dumps(fields))
+            return f"Pages {op} done; the body holds {length} characters."
         document_id = await self._app.ask(ID, path)
         if op in ("append", "replace"):
             place = json.loads(await self._app.ask(LOCATE, path, op, json.dumps(args)))

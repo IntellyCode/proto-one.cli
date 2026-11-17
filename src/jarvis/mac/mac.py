@@ -24,7 +24,9 @@ class Mac:
     policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment,
     and the Books tools for every database and book file they open. `writable` returns None for
     a path inside the task's write folders and the policy's reason for any other; the iWork tools
-    ask it for every document they create, change, save, export to or move to the Trash.
+    ask it for every document they create, change, save, export to or move to the Trash, and
+    `task` names the task of the running tool call. `end(task_id)` stops the slideshow a task
+    left running.
     """
 
     def __init__(
@@ -39,11 +41,13 @@ class Mac:
         absence: Callable[[], Awaitable[str]],
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
+        task: Callable[[], str],
     ):
         runner = OsaRunner(config.osa_timeout_s)
         launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
         keeper = FocusKeeper(runner)
         sets: list[Any] = []
+        self._iwork = None
         mail = player = None
 
         async def addresses() -> set[str]:
@@ -171,6 +175,7 @@ class Mac:
             import Foundation
 
             from jarvis.mac.iwork_app import IWorkApp
+            from jarvis.mac.iwork_content import IWorkContent
             from jarvis.mac.iwork_documents import IWorkDocuments
             from jarvis.mac.iwork_tools import IWorkTools
             from jarvis.mac.keynote_document import KeynoteDocument
@@ -181,8 +186,7 @@ class Mac:
                 IWorkApp(runner, launcher, name, config.iwork_timeout_s)
                 for name in ("Pages", "Keynote", "Numbers")
             )
-            sets.append(
-                IWorkTools(
+            self._iwork = IWorkTools(
                     IWorkDocuments(
                         {".pages": pages, ".key": keynote, ".numbers": numbers},
                         keeper,
@@ -193,13 +197,15 @@ class Mac:
                     PagesDocument(pages),
                     KeynoteDocument(keynote),
                     NumbersDocument(numbers),
+                    IWorkContent(),
                     stage,
                     owner_label,
                     readable,
                     writable,
                     config.iwork_guard,
+                    task,
                 )
-            )
+            sets.append(self._iwork)
         self.chrome = None
         if config.chrome:
             from jarvis.mac.chrome_opener import BRIDGE_DIR, ChromeOpener
@@ -240,3 +246,8 @@ class Mac:
                 )
             )
         self.tools = MacTools(config, owner_label, sets, mail)
+
+    async def end(self, task_id: str):
+        """Stops what the task left running in the apps: its Keynote slideshow."""
+        if self._iwork is not None:
+            await self._iwork.end(task_id)

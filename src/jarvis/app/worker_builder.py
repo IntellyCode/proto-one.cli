@@ -83,6 +83,7 @@ class WorkerBuilder:
             ).absence,
             readable=readable,
             writable=writable,
+            task=lambda: CURRENT.get()[0],
         )
         parts.show = Show(
             config.show,
@@ -132,6 +133,10 @@ class WorkerBuilder:
                 parts.gateway, parts.prompts, config.responder.summary_budget_usd
             ).summarize,
         )
+        async def end(task_id: str):
+            await parts.show.end(task_id)
+            await parts.mac.end(task_id)
+
         parts.pool = WorkerPool(
             parts.worker,
             EscalationRunner(
@@ -148,7 +153,7 @@ class WorkerBuilder:
             root=paths.wiki_dir,
             messages=parts.memory.task_messages,
             default_model=config.claude.roles["worker"],
-            on_end=parts.show.end,
+            on_end=end,
             on_stop=parts.gate.end_task,
             on_relaunch=parts.gate.end_task,
             showing=parts.show.showing,

@@ -1,6 +1,7 @@
 import json
 
-from jarvis.mac.keynote_document import EDIT, READ, KeynoteDocument
+from jarvis.mac.iwork_documents import ID
+from jarvis.mac.keynote_document import ARRANGE, EDIT, READ, KeynoteDocument
 from tests.mac.iwork_fakes import FakeApp
 
 
@@ -40,3 +41,16 @@ async def test_edit_reports_the_slide_and_the_deck_size():
     line = await KeynoteDocument(app).edit("/w/d.key", "add_slide", {"title": "End"})
     assert app.calls == [(EDIT, ("/w/d.key", "add_slide", '{"title": "End"}'))]
     assert line == "Keynote add_slide done on slide 3; the deck holds 3 slides."
+
+
+async def test_duplicate_runs_the_arrange_script_after_the_slide_itself():
+    app = FakeApp("Keynote", replies={EDIT: "2\t3", ID: "D1", ARRANGE: "4"})
+    line = await KeynoteDocument(app).edit("/w/d.key", "duplicate_slide", {"n": 2})
+    assert app.calls[-1] == (ARRANGE, ("D1", "duplicate_slide", "2", "2"))
+    assert line == "Keynote duplicate_slide done; the deck holds 4 slides."
+
+
+async def test_play_reports_whether_the_show_runs():
+    app = FakeApp("Keynote", replies={EDIT: "1\t3\ttrue"})
+    line = await KeynoteDocument(app).edit("/w/d.key", "play", {"action": "start", "n": 1})
+    assert line == "Keynote start done; the 3-slide show plays."

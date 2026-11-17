@@ -9,6 +9,7 @@ from jarvis.mac.iwork_documents import (
     LIST,
     MAKE,
     OPEN,
+    PASSWORD,
     SEND,
     STATE,
     IWorkDocuments,
@@ -118,3 +119,11 @@ async def test_a_refused_trash_answers_the_reason():
 def test_another_file_type_answers_the_endings():
     with pytest.raises(ValueError, match=".pages, .key and .numbers"):
         documents(FakeApp("Pages")).app("/w/a.docx")
+
+
+async def test_password_removal_runs_the_script_and_saves():
+    pages = FakeApp("Pages", replies={ID: "D1", STATE: "false\t/w/a.pages"})
+    line = await documents(pages).password("/w/a.pages", "tulip", "", True)
+    assert pages.calls[0] == (PASSWORD, ("/w/a.pages", "remove", "tulip", ""))
+    assert (SEND, ("D1", "save", "/w/a.pages")) in pages.calls
+    assert line == "Removed the password from /w/a.pages."

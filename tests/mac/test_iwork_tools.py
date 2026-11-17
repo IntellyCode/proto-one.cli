@@ -1,14 +1,21 @@
+import json
 import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from jarvis.mac.iwork_documents import CLOSE, ID, MAKE, OPEN, SEND, IWorkDocuments
+from loguru import logger
+
+from jarvis.mac.iwork_content import EDIT, IWorkContent
+from jarvis.mac.iwork_documents import CLOSE, EXPORT, ID, MAKE, OPEN, PASSWORD, SEND, IWorkDocuments
 from jarvis.mac.iwork_tools import IWorkTools
+from jarvis.mac.keynote_document import EDIT as KEYNOTE_EDIT
 from jarvis.mac.keynote_document import KeynoteDocument
 from jarvis.mac.numbers_document import NumbersDocument
 from jarvis.mac.pages_document import READ, PagesDocument
 from jarvis.sdk.read_check import ReadCheck
+from jarvis.sdk.tool_call import ToolCall
+from jarvis.workers.step_line import StepLine
 from tests.mac.iwork_fakes import FakeApp, FakeFoundation, FakeKeeper
 
 
@@ -23,14 +30,17 @@ class Harness:
         self.work = home / "work"
         replies = {OPEN: "opened", MAKE: "new", ID: "new", **(replies or {})}
         self.pages = FakeApp("Pages", replies=replies)
+        self.numbers = FakeApp("Numbers", replies={OPEN: "opened"})
+        self.keynote = FakeApp("Keynote", replies={OPEN: "opened", KEYNOTE_EDIT: "1\t2\ttrue"})
+        self.task = "T-1"
         self.foundation = FakeFoundation()
         self.staged: list[tuple[str, Callable[[], Awaitable[str]]]] = []
         check = ReadCheck([home], [], home, [self.work])
         documents = IWorkDocuments(
             {
                 ".pages": self.pages,
-                ".key": FakeApp("Keynote"),
-                ".numbers": FakeApp("Numbers"),
+                ".key": self.keynote,
+                ".numbers": self.numbers,
             },
             FakeKeeper(),
             self.foundation,
@@ -40,14 +50,17 @@ class Harness:
         tools = IWorkTools(
             documents,
             PagesDocument(self.pages),
-            KeynoteDocument(FakeApp("Keynote")),
-            NumbersDocument(FakeApp("Numbers")),
+            KeynoteDocument(self.keynote),
+            NumbersDocument(self.numbers),
+            IWorkContent(),
             self.stage,
             "Denis",
             check.reason,
             check.write_reason,
             guard,
+            lambda: self.task,
         )
+        self.tools_set = tools
         self.tools = {definition.name: definition.handler for definition in tools.tools()}
 
     def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
@@ -139,3 +152,92 @@ async def test_a_symlinked_decomposed_path_reaches_the_app_as_its_real_nfc_path(
     await harness.call("iwork_create", path=str(tmp_path / "link" / "Café.pages"))
     expected = os.path.realpath(harness.work / "Café.pages")
     assert (SEND, ("new", "save_in", expected)) in harness.pages.calls
+
+
+async def test_a_shared_table_op_reaches_the_content_engine_with_the_app_name(tmp_path):
+    harness = Harness(tmp_path)
+    path = os.path.realpath(harness.work / "s.numbers")
+    await harness.call("numbers_edit", path=path, op="merge", range="B2:C3")
+    script, args = harness.numbers.calls[-1]
+    assert script == EDIT and args == (path, "merge", '{"range": "B2:C3"}', "Numbers")
+
+
+async def test_a_media_file_outside_the_read_rules_answers_the_policy(tmp_path):
+    harness = Harness(tmp_path / "home")
+    path = str(harness.work / "s.numbers")
+    reply = await harness.call(
+        "numbers_edit", path=path, op="add_item", item="image", file=str(tmp_path / "x.png")
+    )
+    assert "outside the readable folders" in reply
+    assert harness.numbers.calls == []
+
+
+async def test_a_password_reaches_only_the_script_argv(tmp_path):
+    harness = Harness(tmp_path)
+    path = os.path.realpath(harness.work / "a.pages")
+    secret = "tulip-7731"
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="DEBUG")
+    try:
+        reply = await harness.call("iwork_save", path=path, password=secret, hint="flower")
+        readback, run = harness.staged[0]
+        assert PASSWORD not in [script for script, _ in harness.pages.calls]
+        outcome = await run()
+        step = StepLine.of(
+            ToolCall(
+                name="mcp__jarvis__iwork_save", input={"path": path, "password": secret}, id="t"
+            )
+        )
+    finally:
+        logger.remove(sink)
+    assert reply.startswith("Staged as A-1.") and "Set a password on the Pages document" in readback
+    assert (PASSWORD, (path, "set", secret, "flower")) in harness.pages.calls
+    assert all(secret not in text for text in [reply, readback, outcome, step, *lines])
+
+
+async def test_a_slideshow_moves_only_for_the_task_that_started_it_and_stops_at_its_end(tmp_path):
+    harness = Harness(tmp_path)
+    deck = os.path.realpath(harness.work / "d.key")
+    refused = await harness.call("keynote_edit", path=deck, op="play", action="next")
+    await harness.call("keynote_edit", path=deck, op="play", action="start", n=1)
+    harness.task = "T-2"
+    other = await harness.call("keynote_edit", path=deck, op="play", action="stop")
+    harness.task = "T-1"
+    harness.keynote.calls.clear()
+    await harness.tools_set.end("T-1")
+    assert "acts on a show this task started" in refused and "acts on a show" in other
+    assert json.loads(harness.keynote.calls[-1][1][2]) == {"action": "stop"}
+
+
+async def test_an_approved_password_change_opens_the_document_first(tmp_path):
+    harness = Harness(tmp_path)
+    path = os.path.realpath(harness.work / "a.pages")
+    await harness.call("iwork_save", path=path, password="tulip", hint="")
+    harness.pages.calls.clear()
+    await harness.staged[0][1]()
+    assert harness.pages.calls[0] == (OPEN, (path,))
+
+
+async def test_remove_password_without_the_password_answers_what_it_takes(tmp_path):
+    harness = Harness(tmp_path)
+    path = os.path.realpath(harness.work / "a.pages")
+    reply = await harness.call("iwork_save", path=path, remove_password=True)
+    assert reply == "remove_password takes password."
+    assert harness.pages.calls == []
+
+
+async def test_export_options_reach_the_script_and_a_password_export_stages(tmp_path):
+    harness = Harness(tmp_path)
+    path = os.path.realpath(harness.work / "a.pages")
+    plain = os.path.realpath(harness.work / "a.pdf")
+    locked = os.path.realpath(harness.work / "b.pdf")
+    options = {"image_quality": "Best", "include_comments": True}
+    await harness.call("iwork_export", path=path, to=plain, format="PDF", options=options)
+    sent = harness.pages.calls[-1]
+    reply = await harness.call(
+        "iwork_export", path=path, to=locked, format="PDF", options={"password": "tulip"}
+    )
+    assert sent[0] == EXPORT and json.loads(sent[1][3]) == options
+    assert reply.startswith("Staged as A-1.") and "tulip" not in reply
+    await harness.staged[0][1]()
+    assert harness.pages.calls[-1][1][3] == '{"password": "tulip"}'

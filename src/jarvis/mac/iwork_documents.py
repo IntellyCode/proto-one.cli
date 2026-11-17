@@ -52,8 +52,11 @@ SEND = """on run argv
 	return "sent"
 end run"""
 
-EXPORT = FIND + """function run(a){const app=Application(a[0]);
-app.export(doc(app,a[1]),{to:Path(a[2]),as:a[3]});return "exported"}"""
+EXPORT = FIND + """function run(a){const app=Application(a[0]);const o=JSON.parse(a[4]);
+const special={pdf_image_quality:"PDFImageQuality",raw_kpf:"rawKPF"};const p={};
+for(const k in o)p[special[k]||k.replace(/_(\\w)/g,(m,c)=>c.toUpperCase())]=o[k];
+const args={to:Path(a[2]),as:a[3]};if(Object.keys(p).length)args.withProperties=p;
+app.export(doc(app,a[1]),args);return "exported"}"""
 
 CLOSE = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
 if(a[2]==="unmodified"&&d.modified())throw new Error("JARVIS:"+a[1]+
@@ -61,6 +64,10 @@ if(a[2]==="unmodified"&&d.modified())throw new Error("JARVIS:"+a[1]+
 
 DISCARD = FIND + """function run(a){const app=Application(a[0]);const d=find(app,a[1]);
 if(d)app.close(d,{saving:"no"});return "closed"}"""
+
+PASSWORD = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
+if(a[2]==="set")app.setPassword(a[3],{to:d,hint:a[4],savingInKeychain:false});
+else app.removePassword(a[3],{from:d});return String(d.passwordProtected())}"""
 
 TEMPLATES = {
     ".pages": ("templates", "documentTemplate"),
@@ -79,8 +86,9 @@ class IWorkDocuments:
     goes to the app as an AppleScript that skips the app's reply, and the document's state is
     read every `poll_s` seconds until it shows the save, for up to `timeout_s` seconds. The
     instance remembers the paths it opened or created; `opened(path)` answers whether it holds
-    the path. `trash` closes the document without saving when its app runs and moves the file to
-    the Trash through `foundation`'s `NSFileManager`.
+    the path. `password` sets or removes a document's password and saves it. `trash` closes
+    the document without saving when its app runs and moves the file to the Trash through
+    `foundation`'s `NSFileManager`.
     """
 
     def __init__(
@@ -158,9 +166,9 @@ class IWorkDocuments:
             self._opened.discard(path)
             self._opened.add(save_as)
 
-    async def export(self, path: str, to: str, format: str):
-        """Exports the open document at `path` to the file `to` in `format`."""
-        await self.app(path).ask(EXPORT, path, to, format)
+    async def export(self, path: str, to: str, format: str, options: dict[str, Any]):
+        """Exports the open document at `path` to the file `to` in `format` with `options`."""
+        await self.app(path).ask(EXPORT, path, to, format, json.dumps(options))
 
     async def close(self, path: str, saving: str):
         """Closes the open document at `path`.
@@ -176,6 +184,15 @@ class IWorkDocuments:
         else:
             await app.ask(CLOSE, path, saving)
         self._opened.discard(path)
+
+    async def password(self, path: str, password: str, hint: str, remove: bool) -> str:
+        """Sets `password` with `hint` on the document at `path`, or removes it, and saves.
+
+        Returns a line naming the change.
+        """
+        await self.app(path).ask(PASSWORD, path, "remove" if remove else "set", password, hint)
+        await self.save(path, "")
+        return f"{'Removed the password from' if remove else 'Set the password on'} {path}."
 
     async def trash(self, path: str) -> str:
         """Closes the document at `path` without saving and moves its file to the Trash."""
