@@ -28,6 +28,7 @@ def test_the_body_names_the_mac_areas_switched_on():
             "spotify": True,
             "chrome": True,
             "safari": True,
+            "books": True,
         }
     )
     body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
@@ -36,6 +37,7 @@ def test_the_body_names_the_mac_areas_switched_on():
         "own tools and my background tasks."
     ) in body
     assert "My background tasks browse in your own Safari and Chrome." in body
+    assert "My background tasks read your Apple Books library" in body
     assert body.endswith("A send or a delete waits for your yes to my read-back.")
 
 

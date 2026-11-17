@@ -1,4 +1,5 @@
 # ruff: noqa: N802
+import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -7,8 +8,11 @@ from typing import Any
 
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.contracts import TaskRequest, WorkerTaskRecord
+from jarvis.mac import books_library, books_tools
 from jarvis.mac.chrome_opener import ChromeOpener
 from jarvis.mac.mac import Mac
+from jarvis.sdk.read_check import ReadCheck
+from tests.mac.test_books_tools import write_epub
 
 QUEUE_FILE = Path("music_queue.json")
 
@@ -30,6 +34,9 @@ def automation(**changes) -> AutomationConfig:
         "music": False,
         "spotify": False,
         "safari": False,
+        "books": False,
+        "books_guard": 40000,
+        "books_download_s": 120.0,
         "screen": False,
         "screen_presence_s": 600.0,
         "osa_timeout_s": 15.0,
@@ -132,6 +139,49 @@ async def test_safari_on_builds_the_safari_tools():
     names = {definition.name for definition in mac.tools.worker_tools()}
     assert {"safari_tabs", "safari_click", "safari_bookmarks"} <= names
     assert mac.tools.mind_tools(owner, submit, origin) == []
+
+
+async def test_books_on_builds_the_books_tools():
+    mac = make_mac(automation(books=True))
+    names = {definition.name for definition in mac.tools.worker_tools()}
+    assert names == {"books_search", "books_contents", "books_read", "books_highlights"}
+    assert mac.tools.mind_tools(owner, submit, origin) == []
+
+
+async def test_a_worker_reads_a_book_in_books_folder_past_its_read_rules(
+    tmp_path: Path, monkeypatch
+):
+    books = tmp_path / "Books"
+    write_epub(books / "In.epub")
+    write_epub(tmp_path / "elsewhere" / "Out.epub")
+    (tmp_path / "db").mkdir()
+    with sqlite3.connect(tmp_path / "db" / "BKLibrary-1.sqlite") as db:
+        db.execute(
+            "CREATE TABLE ZBKLIBRARYASSET (Z_PK INTEGER, ZASSETID TEXT, ZTITLE TEXT, "
+            "ZAUTHOR TEXT, ZCONTENTTYPE INTEGER, ZPATH TEXT, ZREADINGPROGRESS REAL, "
+            "ZISFINISHED INTEGER, ZSTOREID TEXT, ZDATASOURCEIDENTIFIER TEXT, ZISHIDDEN INTEGER, "
+            "ZLASTOPENDATE REAL)"
+        )
+        db.execute("CREATE TABLE ZBKCOLLECTION (Z_PK INTEGER, ZTITLE TEXT, ZCOLLECTIONID TEXT, "
+                   "ZDELETEDFLAG INTEGER)")
+        db.execute("CREATE TABLE ZBKCOLLECTIONMEMBER (ZCOLLECTION INTEGER, ZASSET INTEGER)")
+        db.executemany(
+            "INSERT INTO ZBKLIBRARYASSET VALUES (?, ?, ?, '', 1, ?, 0, 0, NULL, '', 0, 0)",
+            [
+                (1, "IN", "Inside", str(books / "In.epub")),
+                (2, "OUT", "Outside", str(tmp_path / "elsewhere" / "Out.epub")),
+            ],
+        )
+    monkeypatch.setattr(books_library, "LIBRARY_DIR", tmp_path / "db")
+    monkeypatch.setattr(books_tools, "BOOK_ROOTS", (books,))
+    rules = ReadCheck([tmp_path / "work"], [], tmp_path / "work")
+    assert await rules.reason(str(books / "In.epub")) is not None
+    mac = make_mac(automation(books=True), readable=rules.reason)
+    read = next(item for item in mac.tools.worker_tools() if item.name == "books_read").handler
+    inside = (await read({"asset_id": "IN", "chapter": 0}))["content"][0]["text"]
+    assert inside.startswith("«Inside», chapter 0:\n\nx")
+    outside = (await read({"asset_id": "OUT", "chapter": 0}))["content"][0]["text"]
+    assert outside.startswith("«Outside» lies outside Books' own folders")
 
 
 async def test_chrome_on_builds_the_opener():

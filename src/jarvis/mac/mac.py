@@ -144,6 +144,25 @@ class Mac:
                     safari, SafariPage(safari), SafariBookmarks(BOOKMARKS), stage, owner_label
                 )
             )
+        if config.books:
+            import Foundation
+            import Quartz
+
+            from jarvis.mac.book_file import BookFile
+            from jarvis.mac.book_notes import ANNOTATION_DIR, BookNotes
+            from jarvis.mac.books_library import LIBRARY_DIR, BooksLibrary
+            from jarvis.mac.books_tools import BOOK_ROOTS, BooksTools
+
+            sets.append(
+                BooksTools(
+                    BooksLibrary(LIBRARY_DIR),
+                    BookNotes(ANNOTATION_DIR),
+                    BookFile(Foundation, config.poll_s, config.books_download_s),
+                    Quartz,
+                    BOOK_ROOTS,
+                    config.books_guard,
+                )
+            )
         self.chrome = None
         if config.chrome:
             from jarvis.mac.chrome_opener import BRIDGE_DIR, ChromeOpener

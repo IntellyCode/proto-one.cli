@@ -16,6 +16,9 @@ class AutomationConfig(BaseModel):
     unless a call names more; `mail_search_box_s` is the seconds one inbox may take for one
     search script. `music` serves the Apple Music tools and `spotify` the Spotify tools.
     `safari` serves the Safari tools to the workers: tabs, pages, bookmarks and staged page acts.
+    `books` serves the Apple Books tools to the workers: the library, a book's contents and text,
+    and its highlights; `books_guard` is the most characters of book text one reply returns, and
+    `books_download_s` how long a read waits for a book iCloud keeps online only.
     `screen` serves the screen tools to every task that carries `screen`, a look at his screen,
     typing at his caret and the clipboard, and `copy_text` to System 1. `screen_presence_s` is
     how long after the owner's latest user turn the screen tools stay open.
@@ -38,6 +41,9 @@ class AutomationConfig(BaseModel):
     music: bool
     spotify: bool
     safari: bool
+    books: bool
+    books_guard: PositiveInt
+    books_download_s: PositiveFloat
     screen: bool
     screen_presence_s: PositiveFloat
     osa_timeout_s: PositiveFloat

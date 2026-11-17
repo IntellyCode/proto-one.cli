@@ -283,7 +283,12 @@ automation:
   spotify: false
   # Safari for the workers: tabs, page text, links, bookmarks, clicks and fills; submits, weighty
   # clicks, closing the owner's tabs and JavaScript wait for his yes.
-  safari: true
+  safari: false
+  # Apple Books for the workers: the library, a book's contents and text, highlights and notes;
+  # books_guard bounds one text reply, books_download_s the wait for an iCloud download.
+  books: false
+  books_guard: 40000
+  books_download_s: 120.0
   # The screen tools for every task that carries screen: a look at the front window or display,
   # typing at the caret of the focused field, and the clipboard; System 1 holds copy_text.
   screen: false
