@@ -44,7 +44,7 @@ async def test_a_text_mode_run_gets_the_text_output_and_a_controller_after_round
 
 def test_the_guard_fails_a_start_that_allocates_the_real_engine():
     with pytest.raises(pytest.fail.Exception):
-        VoiceProcessingEngine("min", True, True).start()
+        VoiceProcessingEngine("min", True, True, 6.0, lambda: None).start()
 
 
 async def test_echo_cancel_hands_the_engine_streams_to_the_senses(
@@ -63,7 +63,7 @@ async def test_echo_cancel_hands_the_engine_streams_to_the_senses(
     class FakeEngine:
         """An engine that starts and offers its two streams."""
 
-        def __init__(self, ducking, advanced, agc):
+        def __init__(self, ducking, advanced, agc, tap_timeout_s, on_silent):
             self.input_stream = streams.input_stream
             self.output_stream = streams.output_stream
 
@@ -108,7 +108,7 @@ async def test_a_failed_start_keeps_the_injected_streams_and_turns_echo_cancel_o
     class FailingEngine:
         """An engine whose start raises."""
 
-        def __init__(self, ducking, advanced, agc):
+        def __init__(self, ducking, advanced, agc, tap_timeout_s, on_silent):
             pass
 
         def start(self):

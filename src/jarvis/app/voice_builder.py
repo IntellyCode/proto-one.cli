@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -8,7 +9,7 @@ from loguru import logger
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
 from jarvis.config import JarvisConfig
-from jarvis.contracts import TypedMode
+from jarvis.contracts import SystemStatus, SystemStatusChanged, TypedMode
 from jarvis.people.owner_voice import OwnerVoice
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
@@ -24,6 +25,8 @@ from jarvis.turns.turn_calibration import TurnCalibration
 from jarvis.ui import TerminalUI
 from jarvis.ui.ui_sources import UiSources
 
+SILENT_MICROPHONE = "microphone silent; restart Jarvis"
+
 
 class VoiceBuilder:
     """Builds the senses and the voice of a run: speech in and out, the terminal UI, the turns.
@@ -36,7 +39,9 @@ class VoiceBuilder:
     `WorkerBuilder` and `MindBuilder`; its wiring lambdas read the UI, the turn controller and
     the speech output at call time. With `audio.echo_cancel` on and the default input and output
     devices, `build` starts a `VoiceProcessingEngine` and passes its streams to the speech input
-    and output; a configured device or a failed start logs one line and clears `echo_cancel`.
+    and output; a configured device or a failed start logs one line and clears `echo_cancel`. The
+    engine's silent-microphone report publishes the `microphone` system as failed with the detail
+    `SILENT_MICROPHONE`.
     """
 
     def __init__(
@@ -66,7 +71,11 @@ class VoiceBuilder:
                 from jarvis.audio.voice_processing_engine import VoiceProcessingEngine
 
                 engine = VoiceProcessingEngine(
-                    config.audio.ducking, config.audio.advanced_ducking, config.audio.agc
+                    config.audio.ducking,
+                    config.audio.advanced_ducking,
+                    config.audio.agc,
+                    config.audio.tap_timeout_s,
+                    lambda: self._microphone_silent(parts),
                 )
                 try:
                     engine.start()
@@ -147,6 +156,15 @@ class VoiceBuilder:
 
             parts.startup.register("vad", load_vad)
             parts.startup.register("smart_turn", load_smart_turn)
+
+    def _microphone_silent(self, parts: AppParts):
+        status = SystemStatus(
+            system="microphone",
+            status="failed",
+            detail=SILENT_MICROPHONE,
+            took_s=None,
+        )
+        parts.bus.publish_threadsafe(SystemStatusChanged(ts=time.time(), status=status))
 
     async def controller(self, parts: AppParts):
         """Runs the second startup round, then sets the clock and the turn controller.

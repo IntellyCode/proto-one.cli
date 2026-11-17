@@ -58,6 +58,9 @@ audio:
   advanced_ducking: true
   # Voice processing's automatic gain control.
   agc: true
+  # Seconds after the microphone tap starts that the first buffer may take before the audio
+  # engine is rebuilt.
+  tap_timeout_s: 6
   # Speech becomes an utterance when it stands above the room's background: the floor is the
   # floor_percentile of the block levels of the last floor_window_s seconds of room sound,
   # outside playback and the owner's admitted utterances, a segment's level
@@ -68,7 +71,7 @@ audio:
   floor_window_s: 10.0
   floor_percentile: 50
   segment_level_percentile: 90
-  foreground_margin_db: 10.0
+  foreground_margin_db: 13.0
   owner_margin_db: 3.0
   min_speech_dbfs: -55.0
   foreground_decide_ms: 800

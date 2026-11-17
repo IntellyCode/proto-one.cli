@@ -14,7 +14,8 @@ class PlayerOutputStream:
     `start` plays the player and schedules `BUFFER_COUNT` buffers of `blocksize` frames, each
     filled through `channel(buffer)` by `callback(outdata, blocksize, None, None)`. A buffer's
     completion handler schedules that buffer again while the stream runs. `close` stops the
-    stream and the player, then runs `on_close`.
+    stream and the player, then runs `on_close`. `rebind` moves a running stream onto a new
+    player and format with a fresh set of buffers.
     """
 
     def __init__(
@@ -52,11 +53,21 @@ class PlayerOutputStream:
         self._player.stop()
         self._on_close()
 
+    def rebind(self, player: Any, format: Any):
+        """Moves the stream onto a new player node, which plays when the stream was running."""
+        running = self._running
+        self._running = False
+        self._player = player
+        self._format = format
+        self._buffers = []
+        if running:
+            self.start()
+
     def _schedule(self, buffer: Any):
         buffer.setFrameLength_(self._blocksize)
         self._callback(channel(buffer).reshape(-1, 1), self._blocksize, None, None)
         self._player.scheduleBuffer_completionHandler_(buffer, lambda: self._complete(buffer))
 
     def _complete(self, buffer: Any):
-        if self._running:
+        if self._running and buffer in self._buffers:
             self._schedule(buffer)

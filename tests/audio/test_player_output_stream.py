@@ -90,3 +90,13 @@ def test_a_handler_that_fires_after_close_schedules_nothing():
     output.close()
     handler()
     assert len(player.scheduled) == 3
+
+
+def test_rebind_plays_the_new_player_and_ignores_completions_of_the_old_one():
+    old, new = FakePlayer(), FakePlayer()
+    output = make_stream(old, [])
+    output.start()
+    _, stale = old.scheduled[0]
+    output.rebind(new, format_24k())
+    stale()
+    assert (new.played, len(new.scheduled), len(old.scheduled)) == (1, 3, 3)

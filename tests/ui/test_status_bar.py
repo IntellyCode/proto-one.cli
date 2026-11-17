@@ -81,6 +81,13 @@ async def test_the_state_follows_the_reply_and_the_audio():
         assert bar(app).startswith("○ idle")
 
 
+async def test_a_failed_microphone_shows_its_detail_on_the_right():
+    async with running() as (bus, app, pilot, _):
+        bus.publish(status("microphone", "failed", detail="microphone silent; restart Jarvis"))
+        await settle(pilot)
+        assert bar(app).endswith("microphone silent; restart Jarvis")
+
+
 async def test_off_record_shows_on_the_right():
     async with running() as (bus, app, pilot, _):
         bus.publish(OffRecordChanged(ts=TS, on=True))

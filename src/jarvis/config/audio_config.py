@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PositiveFloat
 
 
 class AudioConfig(BaseModel):
@@ -11,7 +11,9 @@ class AudioConfig(BaseModel):
     voice processing runs capture and playback on one engine on the system default devices, and
     while Jarvis speaks only the name interrupts. `ducking` is the level voice processing ducks
     other audio to, and `advanced_ducking` ducks other audio only while voice is present, and
-    `agc` sets voice processing's automatic gain control. With `foreground_gate` on, speech
+    `agc` sets voice processing's automatic gain control. The first buffer of the microphone tap
+    arrives within `tap_timeout_s` seconds of the tap's start, and a tap silent for that long
+    rebuilds the engine. With `foreground_gate` on, speech
     becomes an utterance when it stands above the room's background, the
     `floor_percentile` of the block levels of the last `floor_window_s` seconds, by
     `foreground_margin_db`, or by `owner_margin_db` in the owner's voice, at a level of
@@ -37,6 +39,7 @@ class AudioConfig(BaseModel):
     ducking: Literal["min", "mid", "max", "default"]
     advanced_ducking: bool
     agc: bool
+    tap_timeout_s: PositiveFloat
     foreground_gate: bool
     floor_window_s: float
     floor_percentile: float
