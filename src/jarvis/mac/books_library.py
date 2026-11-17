@@ -42,13 +42,18 @@ class BooksLibrary:
 
     `search(query, collection, limit)` returns up to `limit` books whose title, author or
     collection holds `query` and whose collections hold `collection`, case aside, the most
-    recently opened first; `book(asset_id)` returns one book or None. Series entries and hidden
+    recently opened first; `book(asset_id)` returns one book or None; `database()` returns the
+    database's path. Series entries and hidden
     books stay out. Each read takes a snapshot of the database with its write-ahead log, so the
     answer matches what Books shows.
     """
 
     def __init__(self, directory: Path):
         self._directory = directory
+
+    def database(self) -> Path:
+        """Returns the path of the BKLibrary database."""
+        return database(self._directory, LIBRARY_FILE)
 
     def search(self, query: str, collection: str, limit: int) -> list[BookRecord]:
         """Returns up to `limit` books holding `query` within `collection`."""
@@ -74,6 +79,17 @@ class BooksLibrary:
         return _record(rows[0]) if rows else None
 
 
+def database(directory: Path, pattern: str) -> Path:
+    """Returns the database file in `directory` matching `pattern`, the last by name.
+
+    A folder without one raises `RuntimeError`.
+    """
+    paths = sorted(directory.glob(pattern))
+    if not paths:
+        raise RuntimeError(MISSING.format(name=pattern.split("*")[0].strip("-_")))
+    return paths[-1]
+
+
 def query_rows(
     directory: Path, pattern: str, sql: str, params: dict[str, Any]
 ) -> list[sqlite3.Row]:
@@ -83,10 +99,7 @@ def query_rows(
     temporary folder, read there and deleted, so Books' folder stays as Books left it. An
     unreadable or locked copy raises `RuntimeError` with the busy line.
     """
-    paths = sorted(directory.glob(pattern))
-    if not paths:
-        raise RuntimeError(MISSING.format(name=pattern.split("*")[0].strip("-_")))
-    source = paths[-1]
+    source = database(directory, pattern)
     with tempfile.TemporaryDirectory() as folder:
         for suffix in SNAPSHOT:
             original = source.with_name(source.name + suffix)

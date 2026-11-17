@@ -1,6 +1,7 @@
 """The Apple Books tools of a worker: the library, a book's contents and text, its highlights."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,18 +21,6 @@ CLOSED = (
     "«{title}» is a store-bought book with Apple's FairPlay protection; its title, author, "
     "reading progress and highlights are what I read. {line}. It holds {count} highlights."
 )
-BOOK_ROOTS = (
-    Path.home() / "Library" / "Mobile Documents" / "iCloud~com~apple~iBooks" / "Documents",
-    Path.home()
-    / "Library"
-    / "Containers"
-    / "com.apple.BKAgentService"
-    / "Data"
-    / "Documents"
-    / "iBooks"
-    / "Books",
-)
-OUTSIDE = "«{title}» lies outside Books' own folders; the Books tools read Books' files only."
 UNKNOWN = "Books holds no book with the id {asset_id}; books_search lists the books with their ids."
 
 ASSET = {"type": "string", "description": "The book's id, as books_search lists it."}
@@ -135,9 +124,9 @@ class BooksTools:
 
     `tools()` returns a fresh list of the four tools. A store-bought book answers with its title,
     author, progress and highlight count; a book iCloud keeps online only downloads through
-    `file` before it is read. A book's file opens when it lies inside one of `roots`, Books' own
-    folders, which the owner opens to these tools by switching Books on. Book text ends at
-    `guard` characters, `quartz` reads PDFs.
+    `file` before it is read. Every database and book file opens once `readable` returns None for
+    its path, the read rules every file tool follows; any other answer is the tool's reply. Book
+    text ends at `guard` characters, `quartz` reads PDFs.
     """
 
     def __init__(
@@ -146,14 +135,14 @@ class BooksTools:
         notes: BookNotes,
         file: BookFile,
         quartz: Any,
-        roots: tuple[Path, ...],
+        readable: Callable[[str], Awaitable[str | None]],
         guard: int,
     ):
         self._library = library
         self._notes = notes
         self._file = file
         self._quartz = quartz
-        self._roots = roots
+        self._readable = readable
         self._guard = guard
 
     def tools(self) -> list[SdkMcpTool[Any]]:
@@ -166,6 +155,7 @@ class BooksTools:
         ]
 
     async def _search(self, args: dict[str, Any]) -> dict[str, Any]:
+        await self._allow(self._library.database)
         found = await asyncio.to_thread(
             self._library.search,
             args.get("query", ""),
@@ -179,7 +169,7 @@ class BooksTools:
 
     async def _contents(self, args: dict[str, Any]) -> dict[str, Any]:
         record = await self._record(args["asset_id"])
-        if closed := await asyncio.to_thread(self._closed, record):
+        if closed := await self._closed_reply(record):
             return text(closed)
         book = await self._open(record)
         if isinstance(book, EpubBook):
@@ -194,7 +184,7 @@ class BooksTools:
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         record = await self._record(args["asset_id"])
-        if closed := await asyncio.to_thread(self._closed, record):
+        if closed := await self._closed_reply(record):
             return text(closed)
         book = await self._open(record)
         if isinstance(book, EpubBook):
@@ -218,6 +208,8 @@ class BooksTools:
 
     async def _highlights(self, args: dict[str, Any]) -> dict[str, Any]:
         asset_id = args.get("asset_id", "")
+        await self._allow(self._notes.database)
+        await self._allow(self._library.database)
         found = await asyncio.to_thread(
             self._notes.highlights, asset_id, args.get("query", ""), args.get("limit", 50)
         )
@@ -244,10 +236,17 @@ class BooksTools:
 
     async def _record(self, asset_id: str) -> BookRecord:
         """Returns the book `asset_id`, raising `ValueError` for an unknown id."""
+        await self._allow(self._library.database)
         record = await asyncio.to_thread(self._library.book, asset_id)
         if record is None:
             raise ValueError(UNKNOWN.format(asset_id=asset_id))
         return record
+
+    async def _closed_reply(self, record: BookRecord) -> str | None:
+        """Returns the answer for a book whose text stays closed, its highlights read, else None."""
+        if record.store_bought:
+            await self._allow(self._notes.database)
+        return await asyncio.to_thread(self._closed, record)
 
     def _closed(self, record: BookRecord) -> str | None:
         """Returns the answer for a book whose text stays closed, else None."""
@@ -267,13 +266,13 @@ class BooksTools:
     async def _open(self, record: BookRecord) -> EpubBook | PdfBook:
         """Returns the book's file opened, downloaded from iCloud first when online only."""
         path = Path(record.path)
-        if not await asyncio.to_thread(self._inside, path):
-            raise ValueError(OUTSIDE.format(title=record.title))
+        await self._allow(lambda: path)
         await self._file.local(path, record.title)
         if record.kind == "pdf":
             return await asyncio.to_thread(PdfBook, path, self._quartz)
         book = await asyncio.to_thread(EpubBook, path)
         if book.store_bought():
+            await self._allow(self._notes.database)
             raise ValueError(await asyncio.to_thread(self._fairplay, record))
         return book
 
@@ -284,17 +283,18 @@ class BooksTools:
         if await asyncio.to_thread(self._closed, record):
             return {}
         path = Path(record.path)
-        if not await asyncio.to_thread(self._inside, path):
+        if await self._readable(record.path) is not None:
             return {}
         if await asyncio.to_thread(self._file.online_only, path):
             return {}
         book = await asyncio.to_thread(EpubBook, path)
         return dict(book.contents())
 
-    def _inside(self, path: Path) -> bool:
-        """Returns whether `path` lies inside one of Books' own folders."""
-        resolved = path.resolve()
-        return any(resolved.is_relative_to(root.resolve()) for root in self._roots)
+    async def _allow(self, path: Callable[[], Path]):
+        """Raises `ValueError` with the read rules' reason when the path `path()` is closed."""
+        reason = await self._readable(str(await asyncio.to_thread(path)))
+        if reason is not None:
+            raise ValueError(reason)
 
     def _line(self, record: BookRecord) -> str:
         """Returns one book as a search line, its file checked on disk."""

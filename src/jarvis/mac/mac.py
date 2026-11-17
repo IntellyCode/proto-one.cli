@@ -21,7 +21,8 @@ class Mac:
     copy run while `absence` returns an empty string, and System 1's copy runs on System 1's own
     owner check. Mail alerts of the calendar go to the addresses of Mail's accounts, read through
     the Mail reader while `mail` is on. `readable` returns None for a readable path and the
-    policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment.
+    policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment,
+    and the Books tools for every database and book file they open.
     """
 
     def __init__(
@@ -151,7 +152,7 @@ class Mac:
             from jarvis.mac.book_file import BookFile
             from jarvis.mac.book_notes import ANNOTATION_DIR, BookNotes
             from jarvis.mac.books_library import LIBRARY_DIR, BooksLibrary
-            from jarvis.mac.books_tools import BOOK_ROOTS, BooksTools
+            from jarvis.mac.books_tools import BooksTools
 
             sets.append(
                 BooksTools(
@@ -159,7 +160,7 @@ class Mac:
                     BookNotes(ANNOTATION_DIR),
                     BookFile(Foundation, config.poll_s, config.books_download_s),
                     Quartz,
-                    BOOK_ROOTS,
+                    readable,
                     config.books_guard,
                 )
             )

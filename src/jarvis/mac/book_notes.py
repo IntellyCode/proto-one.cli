@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from jarvis.mac.books_library import query_rows
+from jarvis.mac.books_library import database, query_rows
 
 ANNOTATION_DIR = (
     Path.home()
@@ -35,11 +35,15 @@ class BookNotes:
     one book's in reading order when `asset_id` is given, else the library's newest first.
     `chapter` is the EPUB spine index the highlight sits in, None outside an EPUB location;
     `created_ts` is Unix time; `note` is empty without one. `count(asset_id)` returns how many
-    highlights the book holds.
+    highlights the book holds; `database()` returns the database's path.
     """
 
     def __init__(self, directory: Path):
         self._directory = directory
+
+    def database(self) -> Path:
+        """Returns the path of the AEAnnotation database."""
+        return database(self._directory, ANNOTATION_FILE)
 
     def highlights(
         self, asset_id: str, query: str, limit: int

@@ -8,7 +8,7 @@ from typing import Any
 
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.contracts import TaskRequest, WorkerTaskRecord
-from jarvis.mac import books_library, books_tools
+from jarvis.mac import books_library
 from jarvis.mac.chrome_opener import ChromeOpener
 from jarvis.mac.mac import Mac
 from jarvis.sdk.read_check import ReadCheck
@@ -148,12 +148,11 @@ async def test_books_on_builds_the_books_tools():
     assert mac.tools.mind_tools(owner, submit, origin) == []
 
 
-async def test_a_worker_reads_a_book_in_books_folder_past_its_read_rules(
+async def test_a_worker_reads_a_book_within_its_read_rules_and_meets_their_refusal_outside(
     tmp_path: Path, monkeypatch
 ):
     books = tmp_path / "Books"
     write_epub(books / "In.epub")
-    write_epub(tmp_path / "elsewhere" / "Out.epub")
     (tmp_path / "db").mkdir()
     with sqlite3.connect(tmp_path / "db" / "BKLibrary-1.sqlite") as db:
         db.execute(
@@ -167,21 +166,18 @@ async def test_a_worker_reads_a_book_in_books_folder_past_its_read_rules(
         db.execute("CREATE TABLE ZBKCOLLECTIONMEMBER (ZCOLLECTION INTEGER, ZASSET INTEGER)")
         db.executemany(
             "INSERT INTO ZBKLIBRARYASSET VALUES (?, ?, ?, '', 1, ?, 0, 0, NULL, '', 0, 0)",
-            [
-                (1, "IN", "Inside", str(books / "In.epub")),
-                (2, "OUT", "Outside", str(tmp_path / "elsewhere" / "Out.epub")),
-            ],
+            [(1, "IN", "Inside", str(books / "In.epub"))],
         )
     monkeypatch.setattr(books_library, "LIBRARY_DIR", tmp_path / "db")
-    monkeypatch.setattr(books_tools, "BOOK_ROOTS", (books,))
-    rules = ReadCheck([tmp_path / "work"], [], tmp_path / "work")
-    assert await rules.reason(str(books / "In.epub")) is not None
-    mac = make_mac(automation(books=True), readable=rules.reason)
-    read = next(item for item in mac.tools.worker_tools() if item.name == "books_read").handler
-    inside = (await read({"asset_id": "IN", "chapter": 0}))["content"][0]["text"]
-    assert inside.startswith("«Inside», chapter 0:\n\nx")
-    outside = (await read({"asset_id": "OUT", "chapter": 0}))["content"][0]["text"]
-    assert outside.startswith("«Outside» lies outside Books' own folders")
+    reply = {}
+    for name, root in (("open", tmp_path), ("closed", tmp_path / "work")):
+        rules = ReadCheck([root], [], tmp_path)
+        mac = make_mac(automation(books=True), readable=rules.reason)
+        tools = {item.name: item.handler for item in mac.tools.worker_tools()}
+        result = await tools["books_read"]({"asset_id": "IN", "chapter": 0})
+        reply[name] = result["content"][0]["text"]
+    assert reply["open"].startswith("«Inside», chapter 0:\n\nx")
+    assert "outside the readable folders" in reply["closed"]
 
 
 async def test_chrome_on_builds_the_opener():
