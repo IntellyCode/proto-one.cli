@@ -4,7 +4,7 @@ from jarvis.sleep.fact_draft import FactDraft
 from jarvis.sleep.ingest_extraction import IngestExtraction
 from jarvis.sleep.marker_resolution import MarkerResolution
 from jarvis.sleep.marker_resolver import MarkerResolver
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 
 WRITTEN = frozenset({"add", "update"})
 UNSUPPORTED = "the conversation leaves open what it refers to."
@@ -23,7 +23,7 @@ class FaithfulnessCheck:
         resolver: The marker resolver that turns a dropped resolution into an unresolved one.
     """
 
-    def __init__(self, checker: SentenceChecker, resolver: MarkerResolver) -> None:
+    def __init__(self, checker: SentenceCheck, resolver: MarkerResolver) -> None:
         self._checker = checker
         self._resolver = resolver
 
@@ -45,7 +45,7 @@ class FaithfulnessCheck:
             evidence: The evidence the claims are judged against.
             conversation_id: The conversation the pass ingests.
         """
-        kept = SentenceChecker.split(extraction.episode.text)
+        kept = SentenceCheck.split(extraction.episode.text)
         written = [resolution.text for resolution in resolutions if resolution.outcome in WRITTEN]
         claims = [*kept, *(draft.text for draft in extraction.facts), *written]
         verdicts = await self._checker.check(claims, evidence, MARKER_RULE, conversation_id)

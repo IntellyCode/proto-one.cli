@@ -1,4 +1,4 @@
-"""Literal type aliases shared by every Jarvis contract."""
+"""Literal type aliases shared by every Jarvis contract, and the value sets drawn from them."""
 
 from typing import Literal
 
@@ -10,6 +10,7 @@ TurnState = Literal[
     "answer_speaking",
     "interjecting",
 ]
+SPEAKING_STATES: frozenset[TurnState] = frozenset({"answer_speaking", "interjecting"})
 EotMode = Literal["normal", "patient"]
 HoldReason = Literal["low_p_end"]
 SignalTag = Literal[
@@ -94,6 +95,7 @@ InjectionKind = Literal[
     "task", "second_thought", "heartbeat", "intention", "question", "owner_words"
 ]
 TaskStatus = Literal["queued", "running", "waiting", "done", "failed", "cancelled"]
+TERMINAL_STATUSES: frozenset[TaskStatus] = frozenset({"done", "failed", "cancelled"})
 WorkerModel = Literal["haiku", "sonnet", "opus"]
 TaskDelivery = Literal["now", "on_ask"]
 TaskMessageSender = Literal["owner", "quick"]

@@ -6,29 +6,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.mail_editor import MailEditor
 from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_reader import MailReader
 from jarvis.mac.mail_sender import MailSender
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import STAGED, N, guarded
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-_STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
-)
-
-N = {
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 200,
-    "default": 20,
-    "description": "How many to list, at most 200; 20 by default.",
-}
 SEARCH_N = {
     "type": "integer",
     "minimum": 1,
@@ -74,7 +60,7 @@ MAIL_ACCOUNTS = (
     "Lists every Mail account with its addresses and each mailbox with its unread count, one "
     "account per line. Call it when the owner names an account or a mailbox and you need its "
     "exact name.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 
@@ -221,7 +207,7 @@ MAIL_CHECK = (
     "mail_check",
     "Asks Mail to check for new mail now. Call it when the owner asks for new mail to arrive. "
     "Returns a line saying Mail is checking.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
 )
 
 MAIL_MAILBOX_ADD = (
@@ -328,7 +314,7 @@ MAIL_DRAFTS = (
     "Lists the drafts open in Mail windows, one per line with `draft:<id>`, the subject and the "
     "recipients. A draft saved in the Drafts mailbox is a message; mail_unread and mail_search "
     "reach it.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 
@@ -689,7 +675,7 @@ class MailTools:
 
     def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
         action_id = self._stage(readback, run)
-        return text(_STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     def _remember(self, headers: list[MailHeader]):
         for header in headers:

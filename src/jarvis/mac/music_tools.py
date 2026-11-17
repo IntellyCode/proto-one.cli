@@ -3,26 +3,19 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.music_library import MusicLibrary
 from jarvis.mac.now_playing import clock, playing_line
 from jarvis.mac.player_remote import PlayerRemote
-from jarvis.mac.tool_reply import guarded, text
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-_STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
-)
+from jarvis.mac.tool_reply import STAGED, guarded
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 NOW_PLAYING = (
     "music_now_playing",
     "Says what plays in Music: the track, its artist and album, the position and the length. "
     "It answers 'Nothing plays in Music.' while Music is stopped.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 
@@ -143,7 +136,7 @@ PLAY = (
 PLAYLISTS = (
     "music_playlists",
     "Lists the Music playlists with their names and the number of songs each holds.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 
@@ -459,7 +452,7 @@ def _count(playlists: list[dict], name: str) -> int:
 
 def _staged(action_id: str, owner: str, readback: str) -> str:
     """Returns the staging line that carries `action_id` and `readback`."""
-    return _STAGED.format(id=action_id, owner=owner, readback=readback)
+    return STAGED.format(id=action_id, owner=owner, readback=readback)
 
 
 def _track_line(track: dict) -> str:

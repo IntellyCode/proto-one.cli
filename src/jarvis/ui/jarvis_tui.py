@@ -45,6 +45,7 @@ from jarvis.contracts import (
     WorkerEvent,
     WorkerStream,
 )
+from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_captions import DieCaptions
@@ -103,7 +104,6 @@ EVENTS = (
     SpeakerLabelled,
     SpeakerCorrected,
 )
-SPEAKING = frozenset({"answer_speaking", "interjecting"})
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (

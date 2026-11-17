@@ -5,7 +5,6 @@ from typing import Any
 from claude_agent_sdk import (
     McpSdkServerConfig,
     SdkMcpTool,
-    ToolAnnotations,
     create_sdk_mcp_server,
     tool,
 )
@@ -21,6 +20,7 @@ from jarvis.ids import new_id
 from jarvis.memory.turn_log import TurnLog
 from jarvis.reflection.task_routing import TaskRouting
 from jarvis.reflection.thought_queue import ThoughtQueue
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 PASS_THOUGHT_SCHEMA = {
     "type": "object",
@@ -47,10 +47,6 @@ PASS_THOUGHT_SCHEMA = {
     },
     "required": ["level", "text"],
 }
-
-EMPTY_SCHEMA = {"type": "object", "properties": {}}
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class ReflectionTools:
@@ -138,7 +134,7 @@ class ReflectionTools:
         level, grounds = args["level"], args.get("grounds")
         if level == "second":
             if not grounds:
-                return _text(
+                return text(
                     "A second thought names grounds outside your own reasoning: a tool result, a "
                     "stored record or a person's own words in the lines. Name them, or pass the "
                     "thought as background."
@@ -156,7 +152,7 @@ class ReflectionTools:
         await self._thoughts.add(thought)
         self.passed.append(thought)
         logger.info("Reflection passed {} thought {}: {}", level, thought.thought_id, args["text"])
-        return _text(f"Passed as {thought.thought_id}.")
+        return text(f"Passed as {thought.thought_id}.")
 
     async def origin(self) -> TaskOrigin:
         """Returns the conversation, origin turn and requester turn of the current pass."""
@@ -182,23 +178,19 @@ class ReflectionTools:
         return earlier[-1].turn_id if earlier else None
 
     async def _list_tasks(self, args: dict[str, Any]) -> dict[str, Any]:
-        return _text(self._routing.listing(self._clock()))
+        return text(self._routing.listing(self._clock()))
 
     async def _subscribe(self, args: dict[str, Any]) -> dict[str, Any]:
         record = self._record(args["task_id"])
         if record is None:
-            return _text(f"No task {args['task_id']} exists in this run.")
+            return text(f"No task {args['task_id']} exists in this run.")
         if record.status not in ("queued", "running"):
-            return _text(f"Task {record.task_id} has {record.status}; task_result returns it.")
+            return text(f"Task {record.task_id} has {record.status}; task_result returns it.")
         self._routing.subscribe(record.task_id)
-        return _text(f"Its result will start a pass of yours: {record.task_id}.")
+        return text(f"Its result will start a pass of yours: {record.task_id}.")
 
     async def _recall_deep(self, args: dict[str, Any]) -> dict[str, Any]:
-        return _text(await self._recall(args["query"], args.get("since"), args.get("until")))
+        return text(await self._recall(args["query"], args.get("since"), args.get("until")))
 
     def _record(self, task_id: str):
         return next((r for r in self._tasks.all() if r.task_id == task_id), None)
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

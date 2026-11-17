@@ -2,7 +2,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.provenance import Provenance
@@ -13,6 +13,7 @@ from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.memory.retriever import Retriever
 from jarvis.memory.turn_log import TurnLog
+from jarvis.sdk.tool_reply import READ_ONLY, text
 from jarvis.turns.off_record import OffRecord
 from jarvis.turns.speaker_runs import SpeakerRuns
 
@@ -82,8 +83,6 @@ CLAIM_SCHEMA = {
     },
     "required": ["claim"],
 }
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 OWNER_ONLY = "These changes follow the owner's own request; this one came from another voice."
 NOTHING_FOUND = "Nothing you remember supports that; it may come from your general knowledge."
@@ -184,75 +183,75 @@ class MemoryTools:
         name = args["person"]
         if name.casefold() == "me":
             if turn is None:
-                return _text("Ask who is speaking: this turn has an unidentified speaker.")
+                return text("Ask who is speaking: this turn has an unidentified speaker.")
             person_id = OWNER if turn.channel == "text" else turn.person_id
             if person_id is None:
-                return _text("Ask who is speaking: this turn has an unidentified speaker.")
+                return text("Ask who is speaking: this turn has an unidentified speaker.")
             label = "you" if person_id == OWNER else await self._label(person_id)
         else:
             person_id = await self._resolve(name)
             if person_id is None:
-                return _text(f"You know nobody called {name}.")
+                return text(f"You know nobody called {name}.")
             label = await self._label(person_id)
         memories = await self._retriever.about(person_id, self._present(turn))
         if not memories:
-            return _text(f"You remember nothing about {label} yet.")
-        return _text("\n".join(f"{memory.kind} {memory.id}: {memory.text}" for memory in memories))
+            return text(f"You remember nothing about {label} yet.")
+        return text("\n".join(f"{memory.kind} {memory.id}: {memory.text}" for memory in memories))
 
     async def _forget(self, args: dict[str, Any]) -> dict[str, Any]:
         turn_id = self._conversation()[1]
         if not await self._owner.holds(turn_id):
-            return _text(OWNER_ONLY)
+            return text(OWNER_ONLY)
         memory = await self._memories.forget(args["memory_id"], self._clock(), turn_id)
         if memory is None:
-            return _text(f"No active memory {args['memory_id']} that you can forget.")
-        return _text(f"Forgot {memory.id}: {memory.text}")
+            return text(f"No active memory {args['memory_id']} that you can forget.")
+        return text(f"Forgot {memory.id}: {memory.text}")
 
     async def _restore_memory(self, args: dict[str, Any]) -> dict[str, Any]:
         turn_id = self._conversation()[1]
         if not await self._owner.holds(turn_id):
-            return _text(OWNER_ONLY)
+            return text(OWNER_ONLY)
         memory = await self._memories.restore(args["memory_id"], self._clock())
         if memory is None:
-            return _text(f"No forgotten memory {args['memory_id']}.")
-        return _text(f"Restored {memory.id}: {memory.text}")
+            return text(f"No forgotten memory {args['memory_id']}.")
+        return text(f"Restored {memory.id}: {memory.text}")
 
     async def _correct_memory(self, args: dict[str, Any]) -> dict[str, Any]:
         turn_id = self._conversation()[1]
         if not await self._owner.holds(turn_id):
-            return _text(OWNER_ONLY)
+            return text(OWNER_ONLY)
         vector = (await self._embedder.documents([args["text"]]))[0]
         new_id = await self._memories.correct(
             args["memory_id"], args["text"], vector, turn_id, self._clock()
         )
         if new_id is None:
-            return _text(f"No active memory {args['memory_id']} that you can correct.")
-        return _text(f"Corrected {args['memory_id']}; the new version is {new_id}.")
+            return text(f"No active memory {args['memory_id']} that you can correct.")
+        return text(f"Corrected {args['memory_id']}; the new version is {new_id}.")
 
     async def _unpin(self, args: dict[str, Any]) -> dict[str, Any]:
         turn_id = self._conversation()[1]
         if not await self._owner.holds(turn_id):
-            return _text(OWNER_ONLY)
+            return text(OWNER_ONLY)
         if not await self._memories.set_pin(args["memory_id"], False):
-            return _text(f"No active memory {args['memory_id']}.")
-        return _text(f"Unpinned {args['memory_id']}.")
+            return text(f"No active memory {args['memory_id']}.")
+        return text(f"Unpinned {args['memory_id']}.")
 
     async def _off_record(self, args: dict[str, Any]) -> dict[str, Any]:
         turn_id = self._conversation()[1]
         if not await self._owner.holds(turn_id):
-            return _text(OWNER_ONLY)
+            return text(OWNER_ONLY)
         on = args["on"]
         if not self._record.switch(on, self._clock()):
-            return _text("Already off the record." if on else "Already on the record.")
+            return text("Already off the record." if on else "Already on the record.")
         if on:
             await self._turns.set_off_record(turn_id)
             if args.get("earlier"):
                 await self._earlier_off_record(turn_id)
-                return _text(
+                return text(
                     "Off the record, with the turn before this one, until the owner asks to go "
                     "back on or this conversation ends."
                 )
-        return _text(
+        return text(
             "Off the record until the owner asks to go back on or this conversation ends."
             if on
             else "Back on the record."
@@ -272,7 +271,7 @@ class MemoryTools:
             args["claim"], self._present(turn), "" if turn is None else turn.text
         )
         self._bus.publish(TraceShown(ts=self._clock(), claim=args["claim"], lines=lines))
-        return _text("\n".join(lines) if lines else NOTHING_FOUND)
+        return text("\n".join(lines) if lines else NOTHING_FOUND)
 
     async def _turn(self) -> TurnRecord | None:
         turn_id = self._conversation()[1]
@@ -308,7 +307,3 @@ class MemoryTools:
         if person.guest_number is not None:
             return f"Guest {person.guest_number}"
         return "that person"
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

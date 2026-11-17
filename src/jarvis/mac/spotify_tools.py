@@ -2,20 +2,19 @@
 
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.now_playing import playing_line
 from jarvis.mac.player_remote import PlayerRemote
 from jarvis.mac.spotify_remote import SpotifyRemote
-from jarvis.mac.tool_reply import guarded, text
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
+from jarvis.mac.tool_reply import guarded
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 NOW_PLAYING = (
     "spotify_now_playing",
     "Says what plays in Spotify: the track, its artist and album, the position and the length. "
     "It answers 'Nothing plays in Spotify.' while Spotify is stopped.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 

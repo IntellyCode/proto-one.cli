@@ -235,14 +235,6 @@ class TurnController:
                 ticker.cancel()
             subscription.close()
 
-    async def submit_text(self, text: str):
-        """Answers a typed line: writes a text user turn and starts the reply.
-
-        A reply in progress is stopped first, as by a key barge-in.
-        """
-        async with self._lock:
-            await self._submit_text(text, self._now())
-
     async def barge_in(self, source: Literal["key", "voice"]):
         """Stops the speech in progress; does nothing outside the speaking states."""
         async with self._lock:

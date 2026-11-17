@@ -96,7 +96,7 @@ class LessonsWeeklyPass:
             config.lessons.weekly_budget_usd,
             "medium",
         )
-        self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        self._zone = config.time.zone
 
     async def run(self) -> None:
         """Runs the weekly review."""

@@ -2,7 +2,6 @@ import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 
 from loguru import logger
 
@@ -30,7 +29,7 @@ from jarvis.sleep.marker_resolver import MarkerResolver
 from jarvis.sleep.memory_op_builder import MemoryOpBuilder
 from jarvis.sleep.memory_ops_batch import MemoryOpsBatch
 from jarvis.sleep.person_labels import PersonLabels
-from jarvis.sleep.sentence_checker import SentenceChecker
+from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.sleep.turn_speaker_fix import TurnSpeakerFix
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
@@ -55,7 +54,7 @@ class SleepAgent:
     Each marker comes with up to 8 related active gists, facts, episodes and stances,
     `Retriever.related` over its hint and the turns from 6 before its turn to 1 after it.
     `MarkerResolver` gives every marker one valid resolution. The faithfulness step follows: one
-    `SentenceChecker` query judges every episode sentence, every fact and the text of every `add`
+    `SentenceCheck` query judges every episode sentence, every fact and the text of every `add`
     and `update` resolution against the transcript, the presence lines, the task records, the
     markers, the corrected names and the related memories under `MARKER_RULE`; unsupported
     sentences leave the episode, unsupported facts leave the pass and an unsupported resolution
@@ -123,7 +122,7 @@ class SleepAgent:
             owner,
             config.listen.name,
         )
-        self._checker = SentenceChecker(gateway, self._prompts, config.sleep.check_budget_usd)
+        self._checker = SentenceCheck(gateway, self._prompts, config.sleep.check_budget_usd)
         self._max_budget_usd = config.sleep.ingest_budget_usd
         self._owner = owner
         self._transcripts = TranscriptRenderer(owner)
@@ -134,7 +133,7 @@ class SleepAgent:
         self._decisions = DecisionApplier()
         self._faithfulness = FaithfulnessCheck(self._checker, self._resolver)
         self._cwd = (config.paths.data_dir / "run" / "sleep").resolve()
-        self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        self._zone = config.time.zone
         self._deferred: dict[str, date] = {}
 
     async def ingest(self, conversation_id: str) -> IngestReport:

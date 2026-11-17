@@ -5,9 +5,7 @@ from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.shutdown_trigger import ShutdownTrigger
-
-RELOAD_SCHEMA = {"type": "object", "properties": {}}
-SHUT_DOWN_SCHEMA = {"type": "object", "properties": {}}
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 
 
 class SelfTools:
@@ -38,29 +36,25 @@ class SelfTools:
                 "Restarts you with your newest code once the room is quiet, and you carry on "
                 "with the conversation. Call it when the owner asks for it, for example after a "
                 "task that changed your own files finishes.",
-                RELOAD_SCHEMA,
+                EMPTY_SCHEMA,
             )(self._reload),
             tool(
                 "shut_down",
                 "Closes you the way Ctrl+D does, once your current reply has been spoken. "
                 "Call it when the owner asks you to shut down, close or quit, after a goodbye of "
                 "a few words.",
-                SHUT_DOWN_SCHEMA,
+                EMPTY_SCHEMA,
             )(self._shut_down),
         ]
 
     async def _reload(self, args: dict[str, Any]) -> dict[str, Any]:
         self._trigger.request()
-        return _text("Reloading once the room is quiet.")
+        return text("Reloading once the room is quiet.")
 
     async def _shut_down(self, args: dict[str, Any]) -> dict[str, Any]:
         if not await self._owner():
-            return _text(
+            return text(
                 "Closing follows the owner's own request; this one came from another voice."
             )
         self._shutdown.request()
-        return _text("Closing once this reply has been spoken.")
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}
+        return text("Closing once this reply has been spoken.")

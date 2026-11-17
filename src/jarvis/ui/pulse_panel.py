@@ -87,7 +87,7 @@ class PulsePanel(Static):
         self._draw_cards()
 
     def fold(self, folded: bool) -> None:
-        """Draws one line per card when `folded` is set and the full cards otherwise."""
+        """Draws one line per card while `folded` is set and the full cards while it is clear."""
         self._folded = folded
         self._draw_cards()
 

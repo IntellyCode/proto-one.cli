@@ -23,11 +23,11 @@ from jarvis.contracts import (
     VadFrame,
     WorkerEvent,
 )
+from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.status_line import PENDING
 
 DB_FLOOR = -60.0
-SPEAKING = frozenset({"answer_speaking", "interjecting"})
 
 
 class BrainReducer:

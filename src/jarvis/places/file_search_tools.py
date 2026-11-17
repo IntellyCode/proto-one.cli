@@ -3,10 +3,11 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.contracts import FileEntry
 from jarvis.places.file_search import LIST_GUARD, SEARCH_S
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
 if TYPE_CHECKING:
     from jarvis.places.file_search import FileSearch
@@ -36,7 +37,6 @@ LIST_FOLDER_SCHEMA = {
     },
     "required": ["folder"],
 }
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class FileSearchTools:
@@ -75,7 +75,7 @@ class FileSearchTools:
         words = (args.get("words") or "").strip()
         folder = Path(args["folder"]) if args.get("folder") else None
         if folder is not None and not await self._search.holds(folder, self._inside):
-            return _text(
+            return text(
                 f"{folder} lies outside the folders you may search; name a folder inside them."
             )
         target = repr(words) if words else "the recent files"
@@ -92,9 +92,9 @@ class FileSearchTools:
             if found.entries:
                 lines.append("What arrived before it:")
                 lines += [_line(entry, entry.path) for entry in found.entries]
-            return _text("\n".join(lines))
+            return text("\n".join(lines))
         if found.total == 0 and found.status == "complete":
-            return _text(f"The search for {target}{where} found nothing.")
+            return text(f"The search for {target}{where} found nothing.")
         match = f"At least {found.total}" if found.status == "guarded" else str(found.total)
         if words:
             lines = [f"{match} match {words!r}{where}; the first {len(found.entries)}:"]
@@ -103,18 +103,18 @@ class FileSearchTools:
         lines += [_line(entry, entry.path) for entry in found.entries]
         if found.status == "guarded" or found.total > len(found.entries):
             lines.append("More precise words or a folder reach the rest.")
-        return _text("\n".join(lines))
+        return text("\n".join(lines))
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         folder = Path(args["folder"])
         if not await self._search.holds(folder, self._inside):
-            return _text(
+            return text(
                 f"{folder} lies outside the folders you may read; name a folder inside them."
             )
         try:
             found = await self._search.listing(folder, self._inside)
         except OSError as error:
-            return _text(f"{folder} opens as no folder: {error.strerror}.")
+            return text(f"{folder} opens as no folder: {error.strerror}.")
         if found.status == "guarded":
             lines = [
                 f"{folder} holds more than {LIST_GUARD} entries; the newest "
@@ -125,7 +125,7 @@ class FileSearchTools:
         lines += [_line(entry, os.path.basename(entry.path)) for entry in found.entries]
         if found.total > len(found.entries):
             lines.append("find_files with this folder reaches the rest.")
-        return _text("\n".join(lines))
+        return text("\n".join(lines))
 
 
 def _line(entry: FileEntry, label: str) -> str:
@@ -136,7 +136,3 @@ def _line(entry: FileEntry, label: str) -> str:
     if entry.kind == "folder":
         return f"{label}/ | folder | {date}"
     return f"{label} | {entry.size} bytes | {date}"
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

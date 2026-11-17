@@ -2,12 +2,13 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.contracts import Intention
 from jarvis.ids import new_id
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.night.briefing_store import BriefingStore
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 SLEEP_ON_SCHEMA = {
     "type": "object",
@@ -19,10 +20,6 @@ SLEEP_ON_SCHEMA = {
     },
     "required": ["question"],
 }
-
-BRIEFING_SCHEMA = {"type": "object", "properties": {}}
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class NightTools:
@@ -51,7 +48,7 @@ class NightTools:
                 "briefing",
                 "Returns the morning briefing: what you read and noticed overnight, the "
                 "answers to the night's questions, and what is due today.",
-                BRIEFING_SCHEMA,
+                EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._briefing),
         ]
@@ -70,15 +67,11 @@ class NightTools:
             turn_id=self._conversation()[1],
         )
         await self._intentions.add(intention)
-        return _text(f"Held {intention.intention_id} for tonight: {question}")
+        return text(f"Held {intention.intention_id} for tonight: {question}")
 
     async def _briefing(self, args: dict[str, Any]) -> dict[str, Any]:
         briefing = await self._briefings.latest()
         if briefing is None:
-            return _text("No briefing yet; the next one comes after the quiet hours.")
+            return text("No briefing yet; the next one comes after the quiet hours.")
         await self._briefings.read(briefing.day, self._clock())
-        return _text(briefing.text)
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}
+        return text(briefing.text)

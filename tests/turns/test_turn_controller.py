@@ -869,7 +869,7 @@ async def test_deferred_proposal_expires(make):
 
 async def test_conversation_ends_once_after_the_idle_timeout(make):
     rig = await make(voice=False, idle_s=5)
-    await rig.controller.submit_text("hello")
+    rig.publish(UserTextSubmitted(ts=rig.time.now(), text="hello"))
     await rig.time.advance(2.0)
     await rig.time.advance(5.0)
     await rig.time.advance(10.0)

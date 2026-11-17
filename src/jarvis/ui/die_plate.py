@@ -13,6 +13,7 @@ from textual.strip import Strip
 from textual.timer import Timer
 from textual.widget import Widget
 
+from jarvis.contracts.literals import SPEAKING_STATES as THINKING
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
 from jarvis.ui.die_part import PARTS
@@ -21,7 +22,6 @@ from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_line import HOLDING_STATES as HOLDING
 
 LISTENING = "user_speaking"
-THINKING = frozenset({"answer_speaking", "interjecting"})
 LANE_COLORS = {"answer_speaking": STEEL, "interjecting": STEEL}
 RECALL_S = 3.0
 BEAT_S = 1.2

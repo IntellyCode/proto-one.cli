@@ -91,8 +91,8 @@ class SdkSession:
     `ResultError` carrying that payload each pause the gate. `ask()` raises `UsagePausedError` with
     the gate's refusal line after the result that reports the limit; a successful result ends the
     pause. A query that ends in a connection, timeout or API failure, or in a `ResultMessage`
-    with `is_error` and subtype `success` (the CLI's API-error result) that `interrupt()` did not
-    cut, raises `ConnectionTroubleError` after its
+    with `is_error` and subtype `success` (the CLI's API-error result) left uncut by
+    `interrupt()`, raises `ConnectionTroubleError` after its
     `RunResult`.
     """
 

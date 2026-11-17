@@ -29,12 +29,12 @@ class StatusBar(Static):
 
     The left side names the state: `listening` while Denis speaks or pauses, `thinking` while
     the reply runs without audio, `speaking` while audio plays, `typing` while a reply is
-    written, `idle` otherwise and `closing` during shutdown. `working` follows the state while a
-    worker task is queued or running. The right side carries the muted indicator, drawn in the
-    faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD` and
-    `READING PAUSED` flags, the `TROUBLE` flag and the detail of a failed `microphone` system. The
-    glyph of `thinking` and `closing` spins. `show` redraws the bar from the `BrainState` it was
-    built with and changes the widget only when the text changed.
+    written, `idle` in every other state and `closing` during shutdown. `working` follows the
+    state while a worker task is queued or running. The right side carries the muted indicator,
+    drawn in the faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD`
+    and `READING PAUSED` flags, the `TROUBLE` flag and the detail of a failed `microphone`
+    system. The glyph of `thinking` and `closing` spins. `show` redraws the bar from the
+    `BrainState` it was built with and changes the widget only when the text changed.
     """
 
     DEFAULT_CSS = f"""

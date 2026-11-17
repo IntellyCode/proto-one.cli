@@ -7,21 +7,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.iwork_documents import IWorkDocuments
 from jarvis.mac.keynote_document import KeynoteDocument
 from jarvis.mac.numbers_document import NumbersDocument
 from jarvis.mac.pages_document import PagesDocument
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import STAGED, guarded
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
-)
 FORMATS = {
     "Pages": ["PDF", "Microsoft Word", "EPUB", "unformatted text", "formatted text", "Pages 09"],
     "Keynote": [
@@ -61,7 +55,7 @@ DOCUMENTS = (
     "iwork_documents",
     "Lists the documents open in Pages, Keynote and Numbers that the task may read, each with "
     "its app, name, path and whether it holds unsaved changes. Apps that are closed stay closed.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 

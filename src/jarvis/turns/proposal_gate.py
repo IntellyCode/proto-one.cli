@@ -8,7 +8,7 @@ BUSY = {"typing", "on_phone"}
 
 
 class ProposalGate:
-    """The rules that decide whether a speech proposal is spoken now, later or never.
+    """The rules that decide whether a speech proposal is accepted, deferred or refused.
 
     A proposal whose source ref is in the delivery ledger is refused. Presence counts as true
     without a human state. A worker, intention or question proposal is accepted after 1 s of idle

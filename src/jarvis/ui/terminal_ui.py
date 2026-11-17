@@ -102,7 +102,7 @@ class TerminalUI:
             quit_requested.cancel()
 
     async def wait_reload(self) -> None:
-        """Returns when the user presses Ctrl-R in the brain view; the line UI never returns."""
+        """Returns when the user presses Ctrl-R in the brain view; under the line UI it waits on."""
         if isinstance(self._view, JarvisTui):
             await self._view.reload_requested.wait()
         else:

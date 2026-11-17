@@ -34,8 +34,8 @@ class PauseSample(BaseModel):
     def from_record(cls, record: PauseRecord) -> Self | None:
         """Returns the sample of `record`.
 
-        A censored commit is an end sample: playback began inside its resume window and the owner
-        did not take the turn back, so the commit stands as an end. A censored resume gives None,
+        A censored commit is an end sample: playback began inside its resume window and the turn
+        stayed with Jarvis, so the commit stands as an end. A censored resume gives None,
         as does a record whose first tick lacks features or a Smart Turn score.
         """
         tick = record.ticks[0]

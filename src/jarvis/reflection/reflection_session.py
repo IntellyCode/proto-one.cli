@@ -10,12 +10,11 @@ from jarvis.ids import new_id
 from jarvis.reflection.reflection_prompt import ReflectionPrompt
 from jarvis.reflection.reflection_tools import ReflectionTools
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
 from jarvis.sdk.usage_paused_error import UsagePausedError
-
-READ_TOOLS = ["Read", "Glob", "Grep"]
 
 
 class ReflectionSession:

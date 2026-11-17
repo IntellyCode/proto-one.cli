@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from loguru import logger
 
 from jarvis.contracts import TaskRequest, WorkerTaskRecord
+from jarvis.contracts.literals import TERMINAL_STATUSES as ENDED
 from jarvis.heartbeat.quiet_hours import QuietHours
 from jarvis.ids import new_id
 from jarvis.intentions.intention_store import IntentionStore
@@ -14,7 +15,6 @@ from jarvis.personality.time_sense import TimeSense
 
 POLL_S = 30.0
 MAX_POLLS = 24 * 3600 // 30
-ENDED = ("done", "failed", "cancelled")
 
 NIGHT_QUESTION = (
     "Think this question over tonight, the way a person sleeps on it: {question}\n"

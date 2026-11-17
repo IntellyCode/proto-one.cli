@@ -116,18 +116,6 @@ async def test_last_user_turn(log: TurnLog):
     assert (await log.last_user_turn()).turn_id == "T-1"
 
 
-async def test_reassign_moves_every_turn_of_the_old_id(log: TurnLog):
-    await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-OLD"))
-    await log.append(turn("T-2", "C-1", 1_001.0, "two", speaker="user", person_id="PN-OLD"))
-    await log.append(turn("T-3", "C-1", 1_002.0, "three", speaker="user", person_id="PN-NEW"))
-    assert await log.reassign("PN-OLD", "PN-NEW") == 2
-    assert [record.person_id for record in await log.conversation("C-1")] == [
-        "PN-NEW",
-        "PN-NEW",
-        "PN-NEW",
-    ]
-
-
 async def test_correct_persons_moves_user_turns_only(log: TurnLog):
     await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-A"))
     await log.append(

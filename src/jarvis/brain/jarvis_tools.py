@@ -9,7 +9,6 @@ import numpy as np
 from claude_agent_sdk import (
     McpSdkServerConfig,
     SdkMcpTool,
-    ToolAnnotations,
     create_sdk_mcp_server,
     tool,
 )
@@ -23,8 +22,7 @@ from jarvis.lexicon import Lexicon
 from jarvis.memory.embedder import Embedder
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.turn_log import TurnLog
-
-TASK_STATUS_SCHEMA = {"type": "object", "properties": {}}
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 REMEMBER_SCHEMA = {
     "type": "object",
@@ -55,8 +53,6 @@ REMEMBER_SCHEMA = {
     },
     "required": ["about"],
 }
-
-MUTE_SCHEMA = {"type": "object", "properties": {}}
 
 INTRODUCE_SCHEMA = {
     "type": "object",
@@ -143,8 +139,6 @@ LOOK_SCHEMA = {
     "required": ["n"],
 }
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-
 
 class JarvisTools:
     """The in-process MCP server `jarvis` with the responder's tools.
@@ -210,7 +204,7 @@ class JarvisTools:
             tool(
                 "task_status",
                 "Lists the queued and running worker tasks you started.",
-                TASK_STATUS_SCHEMA,
+                EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._task_status),
             tool(
@@ -235,7 +229,7 @@ class JarvisTools:
                     "another program, a call, people talking among themselves, a text read aloud. "
                     "Call it after a few words when someone asks you to stop listening. Your name "
                     "followed by a comma brings you back.",
-                    MUTE_SCHEMA,
+                    EMPTY_SCHEMA,
                 )(self._mute)
             )
         if lexicon is not None:
@@ -293,7 +287,7 @@ class JarvisTools:
 
         async def run(args: dict[str, Any]) -> dict[str, Any]:
             if self.hold is not None and not await asyncio.shield(self.hold):
-                return _text("The person went on speaking; this call stays undone.")
+                return text("The person went on speaking; this call stays undone.")
             result = await handler(args)
             self._on_action(name, args, _result_text(result))
             return result
@@ -311,15 +305,15 @@ class JarvisTools:
 
     async def _task_status(self, args: dict[str, Any]) -> dict[str, Any]:
         lines = self._context.tasks(time.time())
-        return _text("\n".join(lines) if lines else "No tasks are queued or running.")
+        return text("\n".join(lines) if lines else "No tasks are queued or running.")
 
     async def _recall_deep(self, args: dict[str, Any]) -> dict[str, Any]:
         block = await self._context.recall_deep(args["query"], args.get("since"), args.get("until"))
-        return _text(block)
+        return text(block)
 
     async def _remember(self, args: dict[str, Any]) -> dict[str, Any]:
         if self._off_record():
-            return _text(
+            return text(
                 "The conversation is off the record, so this stays in the conversation; "
                 "tell them so in a few words."
             )
@@ -347,21 +341,21 @@ class JarvisTools:
         await self._memories.apply(
             [note], author="responder", run_id=self._job_id(), vectors=vectors
         )
-        return _text(
+        return text(
             "Saved. You already said so; the reply ends here unless more was asked."
         )
 
     async def _mute(self, args: dict[str, Any]) -> dict[str, Any]:
         logger.info("Mind mutes itself: the speech is meant for someone else")
         self._listening.request_mute("said_for_else")
-        return _text("Listening stops when this reply ends; the reply ends here.")
+        return text("Listening stops when this reply ends; the reply ends here.")
 
     async def _introduce(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
             person = await self._people.introduce(args["name"], args.get("label"))
         except ValueError as refusal:
-            return _text(str(refusal))
-        return _text(
+            return text(str(refusal))
+        return text(
             f"You know {person.name} from now on. "
             "You already said so; the reply ends here unless more was asked."
         )
@@ -381,11 +375,11 @@ class JarvisTools:
                 count = args.get("count", 1)
                 turns = [record for record in spoken if record.t_start < current.t_start][-count:]
                 if not turns:
-                    return _text("This is the first turn of the conversation.")
+                    return text("This is the first turn of the conversation.")
             case "every_turn_of":
                 label = args["heard_as"].casefold()
                 if any(p.name and p.name.casefold() == label for p in self._people.roster):
-                    return _text("Name the turns with previous and count.")
+                    return text("Name the turns with previous and count.")
                 turns = [
                     record
                     for record in spoken
@@ -396,34 +390,34 @@ class JarvisTools:
                     )
                 ]
                 if not turns:
-                    return _text(f"No turn of this conversation carried {args['heard_as']}.")
+                    return text(f"No turn of this conversation carried {args['heard_as']}.")
         if await self._people.correct_speaker(args["said_by"], turns) is None:
-            return _text(
+            return text(
                 f"You know nobody named {args['said_by']} yet. Call introduce with name "
                 f"{args['said_by']} alone, then correct_speaker again."
             )
         spoke = "that turn" if len(turns) == 1 else f"those {len(turns)} turns"
-        return _text(
+        return text(
             f"Recorded: {args['said_by']} spoke {spoke}. "
             "You already said so; the reply ends here unless more was asked."
         )
 
     async def _forget_person(self, args: dict[str, Any]) -> dict[str, Any]:
         if await self._people.forget_person(args["name"]):
-            return _text(
+            return text(
                 f"{args['name']} and their voice are forgotten. "
                 "You already said so; the reply ends here unless more was asked."
             )
-        return _text(f"You know nobody named {args['name']}.")
+        return text(f"You know nobody named {args['name']}.")
 
     async def _lexicon_correct(self, args: dict[str, Any]) -> dict[str, Any]:
         _, turn_id = self._conversation()
-        return _text(await self._lexicon.correct_now(args["heard"], args["meant"], turn_id))
+        return text(await self._lexicon.correct_now(args["heard"], args["meant"], turn_id))
 
     async def _look(self, args: dict[str, Any]) -> dict[str, Any]:
         frames = sorted(self._frames(args["n"]), key=lambda frame: frame[0])
         if not frames:
-            return _text("No camera frames are available.")
+            return text("No camera frames are available.")
         now = time.time()
         ages = ", ".join(f"{now - ts:.1f} s" for ts, _ in frames)
         images = [
@@ -432,10 +426,6 @@ class JarvisTools:
         ]
         caption = f"{len(frames)} camera frames, oldest first, taken {ages} ago."
         return {"content": [{"type": "text", "text": caption}, *images]}
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}
 
 
 def _result_text(result: dict[str, Any]) -> str:

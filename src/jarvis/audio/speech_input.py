@@ -10,7 +10,8 @@ import sounddevice
 from jarvis.audio.foreground_gate import ForegroundGate, OwnerMatch
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
-from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
+from jarvis.audio.silence_log import SilenceLog
+from jarvis.audio.streaming_transcriber import StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.audio.vad_model import VadModel
@@ -98,8 +99,7 @@ class SpeechInput:
         self._settled_text = ""
         self._settled_count = 0
         self._settled_corrections: list[Correction] = []
-        self._silences: list[tuple[float, float]] = []
-        self._silence_start: float | None = None
+        self._silences = SilenceLog()
         self._transcriber = StreamingTranscriber(
             models_dir / PARAKEET_DIR,
             config.stt_chunk_s,
@@ -151,7 +151,7 @@ class SpeechInput:
         self._search.reset()
         self._hysteresis.reset()
         self._reset_partial_correction()
-        self._clear_silences()
+        self._silences.clear()
 
     def set_echo_listening(self, active: bool):
         """Routes blocks to the name search, with the name alone waking, while `active` is true.
@@ -185,10 +185,10 @@ class SpeechInput:
         The greedy batch final passes through `LexiconMatcher.correct` on the event loop.
         """
         audio = self._buffer.audio()
-        silences = self._silences_to(self._buffer.start_ts + len(audio) / SAMPLE_RATE)
+        silences = self._silences.to(self._buffer.start_ts + len(audio) / SAMPLE_RATE)
         future = self._transcriber.finish(audio, silences)
         self._buffer.clear()
-        self._clear_silences()
+        self._silences.clear()
         self._reset_partial_correction()
         self._hysteresis.reset()
         final = self._lexicon.correct(await asyncio.wrap_future(future))
@@ -202,7 +202,7 @@ class SpeechInput:
         self._reset_partial_correction()
         self._hysteresis.reset()
         self._search.reset()
-        self._clear_silences()
+        self._silences.clear()
         self._pending = False
         self._held = None
         self._held_partial = None
@@ -239,7 +239,7 @@ class SpeechInput:
         if edge == "start" and self._buffer.utterance_id is None:
             self._buffer.begin(new_id("U"))
             self._reset_partial_correction()
-            self._clear_silences()
+            self._silences.clear()
             self._transcriber.begin(self._buffer.utterance_id, self._buffer.start_ts)
             self._transcriber.feed(self._buffer.audio())
             self._pending = self._config.foreground_gate
@@ -318,27 +318,9 @@ class SpeechInput:
     def _track_silence(self, edge: str | None):
         """Records the non-speech stretch between a stop edge and the next start edge."""
         if edge == "stop":
-            self._silence_start = self._hysteresis.edge_ts
-        elif edge == "start" and self._silence_start is not None:
-            self._record_silence(self._hysteresis.edge_ts)
-
-    def _record_silence(self, end_ts: float):
-        """Appends the open stretch when it lasts at least `MIN_SILENCE_S`."""
-        start_ts = self._silence_start
-        self._silence_start = None
-        if start_ts is not None and end_ts - start_ts >= MIN_SILENCE_S:
-            self._silences.append((start_ts, end_ts))
-
-    def _silences_to(self, end_ts: float) -> list[tuple[float, float]]:
-        """Returns the utterance's silences, closing an open stretch at `end_ts`."""
-        if self._silence_start is not None:
-            self._record_silence(end_ts)
-        return list(self._silences)
-
-    def _clear_silences(self):
-        """Drops the utterance's silences and any open stretch."""
-        self._silences.clear()
-        self._silence_start = None
+            self._silences.start = self._hysteresis.edge_ts
+        elif edge == "start":
+            self._silences.close(self._hysteresis.edge_ts)
 
     def _reset_partial_correction(self):
         """Clears the settled prefix of the utterance's partial correction."""

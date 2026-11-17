@@ -15,13 +15,13 @@ from jarvis.contracts import (
     TurnState,
     TurnStateChanged,
 )
+from jarvis.contracts.literals import SPEAKING_STATES as REPLYING
 from jarvis.contracts.records.turn_record import TurnRecord
 
 IDLE: ListenReason = "idle"
 OWNER: ListenReason = "owner"
 NAME: ListenReason = "name"
 USER_TURN: tuple[TurnState, ...] = ("user_speaking", "user_paused", "user_thinking")
-REPLYING: tuple[TurnState, ...] = ("answer_speaking", "interjecting")
 TICK_S = 0.1
 POLL_S = 1.0
 

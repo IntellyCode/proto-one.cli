@@ -7,6 +7,7 @@ from loguru import logger
 from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.name_gate import NameGate
+from jarvis.audio.silence_log import SilenceLog
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
@@ -88,8 +89,7 @@ class MutedNameSearch:
         self._offset_ts: float | None = None
         self._streaming = False
         self._batch: tuple[str, Future[list[Token]]] | None = None
-        self._silences: list[tuple[float, float]] = []
-        self._silence_start: float | None = None
+        self._silences = SilenceLog()
 
     def feed(self, block: np.ndarray, ts: float, rms: float):
         """Retains one muted block and streams its segment to the transcriber."""
@@ -104,20 +104,18 @@ class MutedNameSearch:
             self._batch = None
             self._onset_ts = self._hysteresis.edge_ts
             self._start_ts = self._onset_ts - self._preroll_s
-            self._silences = []
-            self._silence_start = None
+            self._silences.clear()
             self._transcriber.begin(self._utterance_id, self._start_ts)
             self._transcriber.feed(self._buffer.slice(self._start_ts))
             self._streaming = True
         elif self._streaming:
             self._transcriber.feed(block)
         if edge == "start":
-            if self._silence_start is not None:
-                self._record_silence(self._hysteresis.edge_ts)
+            self._silences.close(self._hysteresis.edge_ts)
             self._offset_ts = None
         elif edge == "stop":
             self._offset_ts = self._hysteresis.edge_ts
-            self._silence_start = self._hysteresis.edge_ts
+            self._silences.start = self._hysteresis.edge_ts
         end_ts = ts + len(block) / SAMPLE_RATE
         if self._streaming and end_ts - self._start_ts >= self._window_s:
             self._roll(end_ts)
@@ -126,7 +124,7 @@ class MutedNameSearch:
                 self._transcriber.flush()
                 self._streaming = False
                 audio, start_ts = self._retained()
-                silences = self._silences_to(start_ts + len(audio) / SAMPLE_RATE)
+                silences = self._silences.to(start_ts + len(audio) / SAMPLE_RATE)
                 batch = self._transcriber.batch(audio, start_ts, silences)
                 self._batch = (self._utterance_id, batch)
 
@@ -150,27 +148,14 @@ class MutedNameSearch:
         self._streaming = False
         self._batch = None
         self._hysteresis.reset()
-        self._silences = []
-        self._silence_start = None
-
-    def _record_silence(self, end_ts: float):
-        """Appends the open stretch when it lasts at least `MIN_SILENCE_S`."""
-        start_ts = self._silence_start
-        self._silence_start = None
-        if start_ts is not None and end_ts - start_ts >= MIN_SILENCE_S:
-            self._silences.append((start_ts, end_ts))
-
-    def _silences_to(self, end_ts: float) -> list[tuple[float, float]]:
-        """Returns the segment's silences, closing an open stretch at `end_ts`."""
-        if self._silence_start is not None:
-            self._record_silence(end_ts)
-        return list(self._silences)
+        self._silences.clear()
 
     def _open_silences(self, end_ts: float) -> list[tuple[float, float]]:
         """Returns the segment's silences with the open stretch closed at `end_ts`."""
-        silences = list(self._silences)
-        if self._silence_start is not None and end_ts - self._silence_start >= MIN_SILENCE_S:
-            silences.append((self._silence_start, end_ts))
+        silences = list(self._silences.stretches)
+        start = self._silences.start
+        if start is not None and end_ts - start >= MIN_SILENCE_S:
+            silences.append((start, end_ts))
         return silences
 
     def _retained(self) -> tuple[np.ndarray, float]:
@@ -191,9 +176,11 @@ class MutedNameSearch:
         self._transcriber.begin(self._utterance_id, new_start)
         self._batch = (self._utterance_id, self._transcriber.batch(audio, start_ts, silences))
         self._transcriber.feed(self._buffer.slice(new_start))
-        self._silences = [(max(a, new_start), b) for a, b in self._silences if b > new_start]
-        if self._silence_start is not None and self._silence_start < new_start:
-            self._silence_start = new_start
+        self._silences.stretches = [
+            (max(a, new_start), b) for a, b in self._silences.stretches if b > new_start
+        ]
+        if self._silences.start is not None and self._silences.start < new_start:
+            self._silences.start = new_start
         logger.info("Muted segment rolls over after {:.0f} s", self._window_s)
 
     def _hear_batch(self):

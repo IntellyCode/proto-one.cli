@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.people.owner_name import OwnerName
+from jarvis.sdk.tool_reply import READ_ONLY, text
 from jarvis.worker_types.worker_type import WorkerType
 from jarvis.worker_types.worker_type_store import WorkerTypeStore
 
@@ -36,8 +37,6 @@ RESTORE_WORKER_TYPE_SCHEMA = {
     },
     "required": ["type"],
 }
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class WorkerTypeTools:
@@ -94,16 +93,16 @@ class WorkerTypeTools:
         if slug:
             kind = await asyncio.to_thread(self._store.get, slug)
             if kind is None:
-                return _text(
+                return text(
                     f"No readable worker type is called {slug}; worker_types lists every folder."
                 )
-            return _text(
+            return text(
                 f"{slug}: {kind.name}, version {kind.version}{_retired(kind)}\n"
                 f"When: {kind.when}\n\n{kind.skill}"
             )
         kinds, unreadable = await asyncio.to_thread(self._store.scan)
         if not kinds and not unreadable:
-            return _text(
+            return text(
                 f"You have no worker types yet; the skill pass makes them in {self._store.root} "
                 "from work that repeats."
             )
@@ -112,34 +111,34 @@ class WorkerTypeTools:
         lines = [f"Your worker types, in {self._store.root}:"]
         lines.extend(self._line(kind) for kind in active + retired)
         lines.extend(f"- {slug}: unreadable ({error})" for slug, error in unreadable)
-        return _text("\n".join(lines))
+        return text("\n".join(lines))
 
     async def _retire(self, args: dict[str, Any]) -> dict[str, Any]:
         if not await self._check():
-            return _text(
+            return text(
                 f"Retiring a worker type follows {self._owner.label}'s own word; this request "
                 "came from another voice."
             )
         slug = args["type"]
         reason = args["reason"].strip() or "retired by the owner"
         if not await asyncio.to_thread(self._store.retire, slug, reason):
-            return _text(f"No active worker type is called {slug}.")
+            return text(f"No active worker type is called {slug}.")
         await self._refresh()
-        return _text(
+        return text(
             f"Retired {slug}; tasks start without it, and restore_worker_type brings it back."
         )
 
     async def _restore(self, args: dict[str, Any]) -> dict[str, Any]:
         if not await self._check():
-            return _text(
+            return text(
                 f"Restoring a worker type follows {self._owner.label}'s own word; this request "
                 "came from another voice."
             )
         slug = args["type"]
         if not await asyncio.to_thread(self._store.restore, slug):
-            return _text(f"No retired worker type is called {slug}.")
+            return text(f"No retired worker type is called {slug}.")
         await self._refresh()
-        return _text(f"Restored {slug}; tasks may name it again.")
+        return text(f"Restored {slug}; tasks may name it again.")
 
     def _line(self, kind: WorkerType) -> str:
         revised = (
@@ -155,7 +154,3 @@ class WorkerTypeTools:
 
 def _retired(kind: WorkerType) -> str:
     return f", retired: {kind.retired}" if kind.retired else ""
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

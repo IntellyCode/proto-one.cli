@@ -5,24 +5,17 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.book_access import BookAccess
 from jarvis.mac.book_file import BookFile
 from jarvis.mac.book_notes import BookNotes
 from jarvis.mac.books_library import BooksLibrary
 from jarvis.mac.epub_book import EpubBook
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import LIMIT, guarded
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 ASSET = {"type": "string", "description": "The book's id, as books_search lists it."}
-LIMIT = {
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 200,
-    "default": 50,
-    "description": "How many to list, at most 200; 50 by default.",
-}
 
 SEARCH = (
     "books_search",

@@ -22,12 +22,12 @@ from jarvis.places.file_search import FileSearch
 from jarvis.places.file_search_tools import FileSearchTools
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
+from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.wiki import WikiReader
 
-TOOLS = ["Read", "Glob", "Grep"]
 SENTINEL = "QUIET"
 BOOKS_TOPIC = "books"
 QUIET = HeartbeatOutcome(
@@ -126,7 +126,7 @@ class WikiReadTick:
                 tick_id,
                 system_prompt=self._prompts.file("heartbeat_wiki"),
                 cwd=self._wiki_dir,
-                tools=TOOLS,
+                tools=READ_TOOLS,
                 read_roots=[self._wiki_dir],
                 deny=self._policy.deny(),
                 settings=self._settings,

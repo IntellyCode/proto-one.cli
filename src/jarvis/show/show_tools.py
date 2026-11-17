@@ -5,14 +5,13 @@ from typing import TYPE_CHECKING, Any
 
 from claude_agent_sdk import SdkMcpTool, tool
 
-from jarvis.mac.tool_reply import text
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 
 if TYPE_CHECKING:
     from jarvis.people.owner_name import OwnerName
     from jarvis.sdk.read_check import ReadCheck
     from jarvis.show.show import Show
 
-EMPTY_SCHEMA = {"type": "object", "properties": {}}
 TASK_SCHEMA = {
     "type": "object",
     "properties": {

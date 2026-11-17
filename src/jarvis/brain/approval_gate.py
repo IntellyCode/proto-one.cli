@@ -11,6 +11,7 @@ from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.staged_action import StagedAction
 from jarvis.ids import new_id
 from jarvis.memory.turn_log import TurnLog
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 
 CURRENT: ContextVar[tuple[str, str | None]] = ContextVar("approval_gate_task")
 
@@ -18,8 +19,6 @@ EXPIRY_TICK_S = 15.0
 CLOSE_WAIT_S = 30.0
 
 QUESTION = "{owner}'s yes is needed for a step of {task_id}. Read back: «{readback}»"
-
-NO_ARGS = {"type": "object", "properties": {}}
 
 UNBOUND = (
     "{owner} hears the read-back first: read it back to him from its [Approval] line when that "
@@ -163,12 +162,12 @@ class ApprovalGate:
             tool(
                 "confirm_action",
                 CONFIRM_DESCRIPTION.format(owner=self._owner_label),
-                NO_ARGS,
+                EMPTY_SCHEMA,
             )(self._confirm),
             tool(
                 "drop_action",
                 DROP_DESCRIPTION.format(owner=self._owner_label),
-                NO_ARGS,
+                EMPTY_SCHEMA,
             )(self._drop),
         ]
 
@@ -259,30 +258,30 @@ class ApprovalGate:
         owner = self._owner_label
         action = self._presented()
         if action is None:
-            return _text(self._waiting_none())
+            return text(self._waiting_none())
         if self._expired(action):
             self._expire(action, self._expired_line(action))
-            return _text(f"The waiting action expired before {owner}'s yes; its task hears it.")
+            return text(f"The waiting action expired before {owner}'s yes; its task hears it.")
         if action.read_ts is None or action.read_question_id != action.question_id:
-            return _text(UNBOUND.format(owner=owner))
+            return text(UNBOUND.format(owner=owner))
         turns = [
             *await self._turns.since(action.read_ts, "voice"),
             *await self._turns.since(action.read_ts, "text"),
         ]
         first = min(turns, key=lambda turn: turn.t_start, default=None)
         if first is None:
-            return _text(f"{owner} has yet to answer the read-back; wait for his words.")
+            return text(f"{owner} has yet to answer the read-back; wait for his words.")
         if not await self._owner.holds(first.turn_id):
-            return _text(f"The first words after the read-back came from another voice; only "
+            return text(f"The first words after the read-back came from another voice; only "
                          f"{owner} approves.")
         if self._presented() is not action:
-            return _text(self._waiting_none())
+            return text(self._waiting_none())
         del self._staged[action.action_id]
         self._settle(action)
         self._launch(self._carry(action))
         self._advance()
         logger.info("Confirmed {} on turn {}", action.action_id, first.turn_id)
-        return _text(
+        return text(
             f"Approved: «{_spoken(action.readback)}» runs now. Its outcome comes back to you as "
             "the task's next result."
         )
@@ -316,7 +315,7 @@ class ApprovalGate:
     async def _drop(self, args: dict[str, Any]) -> dict[str, Any]:
         action = self._presented()
         if action is None:
-            return _text(self._waiting_none())
+            return text(self._waiting_none())
         del self._staged[action.action_id]
         self._settle(action)
         self._launch(
@@ -327,7 +326,7 @@ class ApprovalGate:
             )
         )
         self._advance()
-        return _text(f"Dropped «{_spoken(action.readback)}»; the task hears it.")
+        return text(f"Dropped «{_spoken(action.readback)}»; the task hears it.")
 
     def _expired(self, action: StagedAction) -> bool:
         return action.put_ts is not None and self._clock() - action.put_ts > self._expiry_s
@@ -354,10 +353,6 @@ class ApprovalGate:
             f"No staged action waits for {self._owner_label}'s yes now; a staged send or delete "
             "reaches you as an [Approval] line."
         )
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}
 
 
 def _spoken(readback: str) -> str:

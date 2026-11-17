@@ -5,14 +5,14 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.safari_app import SafariApp
 from jarvis.mac.safari_bookmarks import SafariBookmarks
 from jarvis.mac.safari_page import SafariPage
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import LIMIT, STAGED, guarded
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 TAB_CAP = 200
 RESULT_CAP = 20000
 CONTROLS = (
@@ -24,12 +24,6 @@ FORMS = "form,button[type=submit],input[type=submit],input[type=image]"
 WEIGHTY = re.compile(
     r"\b(pay|buy|order|checkout|check out|purchase|post|send|publish|delete|confirm|submit)",
     re.IGNORECASE,
-)
-STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
 )
 MISSING = "No element of the page matches; safari_find lists the elements with their n."
 WEB = ("http", "https")
@@ -54,19 +48,12 @@ N = {
     "default": 0,
     "description": "Which of the matching elements, counted from 0, as safari_find numbers them.",
 }
-LIMIT = {
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 200,
-    "default": 50,
-    "description": "How many to list, at most 200; 50 by default.",
-}
 
 TABS = (
     "safari_tabs",
     "Lists every tab of every Safari window: its window:tab name, title and URL, and which tab "
     "each window shows.",
-    {"type": "object", "properties": {}},
+    EMPTY_SCHEMA,
     READ_ONLY,
 )
 

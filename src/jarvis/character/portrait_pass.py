@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from loguru import logger
 
@@ -44,7 +43,7 @@ class PortraitPass:
         self._gateway = gateway
         self._prompts = prompts
         self._owner = owner
-        self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        self._zone = config.time.zone
         self._ask = OneShot(
             gateway,
             "personality",

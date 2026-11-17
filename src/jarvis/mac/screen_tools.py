@@ -4,16 +4,16 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.mac.screen_shot import ScreenShot
 from jarvis.mac.text_typer import TextTyper
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import guarded
 from jarvis.mac.window_finder import WindowFinder
 from jarvis.mac.window_info import WindowInfo
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 AUTOMATION = (
     "System Events names the front app once the owner allows it for the terminal app that runs "
     "the assistant in System Settings, Privacy & Security, Automation."

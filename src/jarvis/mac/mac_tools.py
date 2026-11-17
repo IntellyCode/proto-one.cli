@@ -2,17 +2,17 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.contracts import TaskRequest, WorkerTaskRecord
 from jarvis.ids import new_id
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import guarded
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
 if TYPE_CHECKING:
     from jarvis.mac.mail_reader import MailReader
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 _REFUSAL = "That act follows {owner}'s own request; this one came from another voice."
 _PRIVATE = "{owner}'s mail and calendar open at his own request; this one came from another voice."
 QUICK = {

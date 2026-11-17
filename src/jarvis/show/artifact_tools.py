@@ -10,7 +10,7 @@ from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.ids import new_id
-from jarvis.mac.tool_reply import text
+from jarvis.sdk.tool_reply import text
 from jarvis.show.artifact_export import ArtifactExport
 
 if TYPE_CHECKING:

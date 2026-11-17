@@ -7,11 +7,11 @@ from jarvis.contracts import (
     WorkerNotice,
     WorkerTaskRecord,
 )
+from jarvis.contracts.literals import TERMINAL_STATUSES as ENDED
 from jarvis.reflection.room_log import RoomLog
 from jarvis.signals.signal_renderer import SignalRenderer
 
 RENDERER = SignalRenderer()
-ENDED = ("done", "failed", "cancelled")
 STARTERS = {"reflection": "you", "quick": "the quick self"}
 
 

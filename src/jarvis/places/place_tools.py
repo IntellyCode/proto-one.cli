@@ -1,6 +1,8 @@
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
+
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
 if TYPE_CHECKING:
     from jarvis.places.place_book import PlaceBook
@@ -27,8 +29,6 @@ FIND_PLACE_SCHEMA = {
     "required": ["query"],
 }
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-
 
 class PlaceTools:
     """The place tools: `remember_place` and `find_place` over a `PlaceBook`."""
@@ -52,16 +52,12 @@ class PlaceTools:
         ]
 
     async def _remember_place(self, args: dict[str, Any]) -> dict[str, Any]:
-        return _text(await self._places.remember(args["path"], args["what"]))
+        return text(await self._places.remember(args["path"], args["what"]))
 
     async def _find_place(self, args: dict[str, Any]) -> dict[str, Any]:
         lines = await self._places.find(args["query"])
-        return _text(
+        return text(
             "\n".join(lines)
             if lines
             else "No remembered place matches; read the folder or start a task to look."
         )
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

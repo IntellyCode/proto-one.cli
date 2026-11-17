@@ -1,7 +1,6 @@
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as clock
-from zoneinfo import ZoneInfo
 
 from loguru import logger
 
@@ -59,7 +58,7 @@ class DailyPass:
         self._store = store
         self._gists = gists
         self._config = config
-        self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        self._zone = config.time.zone
         self._summary = OneShot(
             gateway,
             "sleep_agent",

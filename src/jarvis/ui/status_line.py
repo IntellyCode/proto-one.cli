@@ -1,8 +1,8 @@
 from jarvis.contracts import HumanState, SystemStatus, TurnState, TurnView, WorkerTaskRecord
+from jarvis.contracts.literals import SPEAKING_STATES as REPLYING
 from jarvis.ui.palette import BRASS, INK_DIM, STEEL, WARM
 
 GATE = ("mind", "microphone")
-REPLYING = frozenset({"answer_speaking", "interjecting"})
 HOLDING_STATES = frozenset({"user_paused", "user_thinking"})
 PENDING = frozenset({"waiting", "loading"})
 ENDING = frozenset({"closing", "closed"})

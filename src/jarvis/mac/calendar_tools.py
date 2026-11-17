@@ -3,26 +3,14 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, Literal
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.calendar_book import DEFAULT_SOUND, CalendarBook
 from jarvis.mac.calendar_event import CalendarEvent
 from jarvis.mac.recurrence import Recurrence
-from jarvis.mac.tool_reply import guarded, text
+from jarvis.mac.tool_reply import ALREADY, STAGED, N, guarded
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-_ALREADY = "You already said so; the reply ends here unless more was asked."
-_STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
-)
-
-CALENDAR_NAME = {
-    "type": "string",
-    "description": "The calendar's name; the default calendar when left out.",
-}
 ACCOUNT = {
     "type": "string",
     "description": "The account the calendar belongs to, for when two calendars share a name.",
@@ -42,13 +30,6 @@ SPAN = {
 EVENT_ID = {
     "type": "string",
     "description": "The event's id, the one after `id:` that calendar_events wrote.",
-}
-N = {
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 200,
-    "default": 20,
-    "description": "How many to list, at most 200; 20 by default.",
 }
 AVAILABILITY = {
     "type": "string",
@@ -413,7 +394,7 @@ class CalendarTools:
             alarm_email=args.get("alarm_email", ""),
             recurrence=_recurrence(args.get("recurrence")),
         )
-        return text(f"Added: {self._line(record)}. {_ALREADY}")
+        return text(f"Added: {self._line(record)}. {ALREADY}")
 
     async def _edit(self, args: dict[str, Any]) -> dict[str, Any]:
         await self._check_alert(args)
@@ -426,7 +407,7 @@ class CalendarTools:
         record = await self._book.edit(
             args["event_id"], args.get("occurrence"), span, **changes
         )
-        return text(f"Edited: {self._line(record)}. {_ALREADY}")
+        return text(f"Edited: {self._line(record)}. {ALREADY}")
 
     async def _check_alert(self, args: dict[str, Any]):
         if args.get("alarm_kind") != "mail" or not args.get("alarms_min"):
@@ -452,7 +433,7 @@ class CalendarTools:
             return f"Deleted {label}."
 
         action_id = self._stage(readback, run)
-        return text(_STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     async def _create(self, args: dict[str, Any]) -> dict[str, Any]:
         return text(await self._book.create(args["name"], args.get("account")))
@@ -478,7 +459,7 @@ class CalendarTools:
             return await self._book.remove(name, account)
 
         action_id = self._stage(readback, run)
-        return text(_STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     def _line(self, event: CalendarEvent) -> str:
         start = self._local(event.start_ts)

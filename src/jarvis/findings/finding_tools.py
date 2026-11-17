@@ -2,14 +2,12 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
+
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 if TYPE_CHECKING:
     from jarvis.findings.finding_shelf import FindingShelf
-
-WAITING_THOUGHTS_SCHEMA = {"type": "object", "properties": {}}
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class FindingTools:
@@ -29,7 +27,7 @@ class FindingTools:
                 "waiting_thoughts",
                 "Returns the findings and thoughts of yours that wait for their moment, for "
                 "when someone asks what is on your mind.",
-                WAITING_THOUGHTS_SCHEMA,
+                EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._waiting_thoughts),
         ]
@@ -37,9 +35,9 @@ class FindingTools:
     async def _waiting_thoughts(self, args: dict[str, Any]) -> dict[str, Any]:
         findings = await self._shelf.waiting(None)
         if not findings:
-            return _text("Nothing waits on your mind right now.")
+            return text("Nothing waits on your mind right now.")
         now = self._clock()
-        return _text(
+        return text(
             "\n".join(
                 f"{finding.text} (from "
                 f"{'your reading' if finding.source == 'heartbeat' else 'your own reflection'}, "
@@ -47,7 +45,3 @@ class FindingTools:
                 for finding in findings
             )
         )
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

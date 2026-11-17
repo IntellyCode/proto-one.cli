@@ -2,22 +2,14 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.recurrence import Recurrence
 from jarvis.mac.reminder_book import ReminderBook
 from jarvis.mac.reminder_flags import ReminderFlags
 from jarvis.mac.reminder_item import ReminderItem
-from jarvis.mac.tool_reply import guarded, text
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
-_ALREADY = "You already said so; the reply ends here unless more was asked."
-_STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
-)
+from jarvis.mac.tool_reply import ALREADY, STAGED, N, guarded
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
 PRIORITY = {
     "type": "string",
@@ -55,13 +47,6 @@ NOTES = {"type": "string", "description": "What to keep about the reminder."}
 URL = {
     "type": "string",
     "description": "A link to keep with it, for example 'https://example.com/lease'.",
-}
-N = {
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 200,
-    "default": 20,
-    "description": "How many to list, at most 200; 20 by default.",
 }
 REMINDER_ID = {
     "type": "string",
@@ -428,7 +413,7 @@ class RemindersTools:
             url=args.get("url", ""),
             recurrence=_recurrence(args.get("recurrence")),
         )
-        return text(f"Added: {self._line(record)}. {_ALREADY}")
+        return text(f"Added: {self._line(record)}. {ALREADY}")
 
     async def _edit(self, args: dict[str, Any]) -> dict[str, Any]:
         changes = {key: args[key] for key in _EDIT_FIELDS if key in args}
@@ -437,11 +422,11 @@ class RemindersTools:
         if "recurrence" in args:
             changes["recurrence"] = Recurrence(**args["recurrence"])
         record = await self._book.edit(args["reminder_id"], **changes)
-        return text(f"Edited: {self._line(record)}. {_ALREADY}")
+        return text(f"Edited: {self._line(record)}. {ALREADY}")
 
     async def _done(self, args: dict[str, Any]) -> dict[str, Any]:
         record = await self._book.complete(args["reminder_id"])
-        return text(f"Done: {self._line(record)}. {_ALREADY}")
+        return text(f"Done: {self._line(record)}. {ALREADY}")
 
     async def _flag(self, args: dict[str, Any]) -> dict[str, Any]:
         reminder = await self._book.item(args["reminder_id"])
@@ -459,7 +444,7 @@ class RemindersTools:
             return f"Deleted {await self._book.delete(reminder.reminder_id)}."
 
         action_id = self._stage(readback, run)
-        return text(_STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     async def _list_add(self, args: dict[str, Any]) -> dict[str, Any]:
         label = await self._book.add_list(args["name"], args.get("account"))
@@ -484,7 +469,7 @@ class RemindersTools:
             return f"Deleted the list {await self._book.delete_list(name, account)}."
 
         action_id = self._stage(readback, run)
-        return text(_STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     def _line(self, reminder: ReminderItem) -> str:
         when = _when(reminder, self._local)

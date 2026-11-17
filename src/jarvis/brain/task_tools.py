@@ -2,7 +2,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.task_admission import TaskAdmission
@@ -17,11 +17,10 @@ from jarvis.brain.task_schema import (
 )
 from jarvis.contracts import TaskMessageSender, TaskPort, TaskRequest
 from jarvis.ids import new_id
+from jarvis.sdk.tool_reply import READ_ONLY, text
 
 if TYPE_CHECKING:
     from jarvis.worker_types import WorkerTypes
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class TaskTools:
@@ -156,7 +155,7 @@ class TaskTools:
                 owner_turn,
             )
         except ValueError as refusal:
-            return _text(str(refusal))
+            return text(str(refusal))
         worker_type, type_line = None, None
         if self._types is not None and args.get("worker_type"):
             worker_type, type_line = self._types.admit(args["worker_type"])
@@ -173,9 +172,9 @@ class TaskTools:
         )
         living = next((task for task in self._tasks.companions() if task.screen), None)
         if screen and living is not None:
-            text = f'{self._owner_label} said: "{args["said"]}" {args["question"]}'
-            line = await self._tasks.message(living.task_id, text, sender=self._sender)
-            return _text(f"The screen work {living.task_id} takes it: {line}")
+            message = f'{self._owner_label} said: "{args["said"]}" {args["question"]}'
+            line = await self._tasks.message(living.task_id, message, sender=self._sender)
+            return text(f"The screen work {living.task_id} takes it: {line}")
         request = TaskRequest(
             task_id=new_id("K"),
             conversation_id=origin.conversation_id,
@@ -197,7 +196,7 @@ class TaskTools:
         )
         record = await self._tasks.submit(request)
         if record.status == "failed":
-            return _text(f"Task {record.task_id} stopped before it started: {record.error}.")
+            return text(f"Task {record.task_id} stopped before it started: {record.error}.")
         if self._started_by == "quick":
             started = (
                 f"Started ({record.task_id}) on {record.model}; its result comes back to you. "
@@ -208,54 +207,54 @@ class TaskTools:
                 f"Task {record.task_id} is {record.status}; "
                 "its full result starts your next pass."
             )
-        return _text(" ".join(part for part in (started, line, type_line) if part))
+        return text(" ".join(part for part in (started, line, type_line) if part))
 
     async def _task_result(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
         record = await self._tasks.get(task_id)
         if record is None:
-            return _text(f"Task {task_id} is unknown.")
+            return text(f"Task {task_id} is unknown.")
         if record.held and self._started_by == "quick":
             await self._tasks.release(task_id)
         if record.status in ("queued", "running"):
-            return _text(f"Task {record.task_id} is {record.status}.")
+            return text(f"Task {record.task_id} is {record.status}.")
         parts = [f"Task {record.task_id} {record.status}: {record.question}"]
         if record.evidence_note:
             parts.append(record.evidence_note)
         parts += [part for part in (record.speech, record.detail, record.error) if part]
         if record.sources:
             parts.append("Sources: " + ", ".join(record.sources))
-        return _text("\n".join(parts))
+        return text("\n".join(parts))
 
     async def _message_task(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
         record = await self._tasks.get(task_id)
         if record is None:
-            return _text(f"Task {task_id} is unknown.")
+            return text(f"Task {task_id} is unknown.")
         if record.screen and self._started_by != "quick":
-            return _text(self._screen_refusal(task_id))
+            return text(self._screen_refusal(task_id))
         if (record.screen or record.writes) and not await self._owner_holds():
-            return _text(self._owner_refusal(task_id))
-        return _text(await self._tasks.message(task_id, args["text"], sender=self._sender))
+            return text(self._owner_refusal(task_id))
+        return text(await self._tasks.message(task_id, args["text"], sender=self._sender))
 
     async def _cancel_task(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
         if await self._tasks.cancel(task_id):
-            return _text(f"Task {task_id} is cancelled.")
-        return _text(f"Task {task_id} has ended.")
+            return text(f"Task {task_id} is cancelled.")
+        return text(f"Task {task_id} has ended.")
 
     async def _relaunch_task(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
         record = await self._tasks.get(task_id)
         if record is None:
-            return _text(f"Task {task_id} is unknown.")
+            return text(f"Task {task_id} is unknown.")
         if record.screen and self._started_by != "quick":
-            return _text(self._screen_refusal(task_id))
+            return text(self._screen_refusal(task_id))
         if (record.screen or record.writes) and not await self._owner_holds():
-            return _text(self._owner_refusal(task_id))
+            return text(self._owner_refusal(task_id))
         requested = args.get("writes") or []
         if not requested:
-            return _text(
+            return text(
                 await self._tasks.relaunch(
                     task_id,
                     args.get("effort"),
@@ -265,7 +264,7 @@ class TaskTools:
                 )
             )
         if not record.owner_started or not await self._owner_holds():
-            return _text(
+            return text(
                 f"Task {task_id} was started by someone other than {self._owner_label}, so it "
                 "stays read-only."
             )
@@ -274,10 +273,10 @@ class TaskTools:
                 record.cwd, sorted({*record.writes, *requested}), True
             )
         except ValueError as refusal:
-            return _text(str(refusal))
+            return text(str(refusal))
         if line is not None:
-            return _text(line)
-        return _text(
+            return text(line)
+        return text(
             await self._tasks.relaunch(
                 task_id,
                 args.get("effort"),
@@ -292,12 +291,12 @@ class TaskTools:
         task_id = args["task_id"]
         record = await self._tasks.get(task_id)
         if record is None:
-            return _text(f"Task {task_id} is unknown.")
+            return text(f"Task {task_id} is unknown.")
         if (record.screen or record.writes) and not await self._owner_holds():
-            return _text(self._owner_refusal(task_id))
+            return text(self._owner_refusal(task_id))
         if await self._tasks.answer(task_id, args["answer"], sender=self._sender):
-            return _text(f"Answered; {task_id} continues.")
-        return _text(f"{task_id} is asking nothing at the moment.")
+            return text(f"Answered; {task_id} continues.")
+        return text(f"{task_id} is asking nothing at the moment.")
 
     async def _owner_holds(self) -> bool:
         origin = await self._origin()
@@ -312,7 +311,3 @@ class TaskTools:
             f"the quick self, who relays {self._owner_label}'s words; pass your idea to the quick "
             "self as a thought."
         )
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

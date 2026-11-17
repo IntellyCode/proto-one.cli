@@ -98,6 +98,3 @@ def _prompt(items: list[str], context: str, rule: str) -> str:
         for index, item in enumerate(items)
     ]
     return SignalRenderer().render(lines)
-
-
-SentenceChecker = SentenceCheck

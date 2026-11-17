@@ -18,7 +18,7 @@ def word_groups[TOKEN: _Token](tokens: Sequence[TOKEN]) -> list[list[TOKEN]]:
 
     A token that holds a letter and starts with a space opens a word, and the first letter token
     opens a word when none is open. A token of punctuation or whitespace only joins the current
-    word, and a punctuation token never opens a word; leading punctuation joins the first word.
+    word; leading punctuation joins the first word.
 
     Args:
         tokens: The sub-word tokens in order.

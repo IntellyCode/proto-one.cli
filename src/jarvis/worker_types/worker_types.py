@@ -1,7 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from claude_agent_sdk import SdkMcpTool
 from loguru import logger
@@ -48,7 +47,7 @@ class WorkerTypes:
         prompts: PromptLibrary,
         escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]] | None,
     ):
-        zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        zone = config.time.zone
         self.store = WorkerTypeStore(
             config.paths.data_dir / "worker_types", config.worker_types.max_skill_chars
         )

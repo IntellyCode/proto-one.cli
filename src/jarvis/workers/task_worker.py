@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, create_sdk_mcp_server, tool
+from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server, tool
 from loguru import logger
 
 from jarvis.brain.recall_schema import RECALL_DEEP_DESCRIPTION, RECALL_DEEP_SCHEMA
@@ -21,8 +21,10 @@ from jarvis.places.file_search_tools import FileSearchTools
 from jarvis.sdk.claude_gateway import ClaudeGateway
 from jarvis.sdk.json_reply import JsonReply
 from jarvis.sdk.read_check import ReadCheck
+from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
+from jarvis.sdk.tool_reply import READ_ONLY, text
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.workers.session_lost_error import SessionLostError
 from jarvis.workers.worker_answer import WorkerAnswer
@@ -35,7 +37,6 @@ if TYPE_CHECKING:
     from jarvis.brain.task_context import TaskContext
     from jarvis.places.file_search import FileSearch
 
-READ_TOOLS = ["Read", "Glob", "Grep"]
 WEB_TOOLS = ["WebSearch", "WebFetch"]
 AGENT_TOOLS = ["Agent"]
 REPAIR_PROMPT = "Return only the JSON object."
@@ -70,7 +71,6 @@ THINK_DESCRIPTION = (
     "needs the lead's word, or when the work needs write access to a folder: then name the "
     "folder's absolute path and the reason. The answer arrives as your next message."
 )
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class TaskWorker:
@@ -663,18 +663,18 @@ class TaskWorker:
 
         async def ask(args: dict[str, Any]) -> dict[str, Any]:
             answer = await self.ask_lead(record.task_id, record.core, args["question"])
-            return {"content": [{"type": "text", "text": answer}]}
+            return text(answer)
 
         async def search(args: dict[str, Any]) -> dict[str, Any]:
             context = self._contexts[record.task_id]
-            text = await self._recall(
+            found = await self._recall(
                 args["query"],
                 args.get("since"),
                 args.get("until"),
                 context.present,
                 record.question,
             )
-            return {"content": [{"type": "text", "text": text}]}
+            return text(found)
 
         tools = [tool("think", THINK_DESCRIPTION, THINK_SCHEMA)(ask)]
         if self._recall is not None:

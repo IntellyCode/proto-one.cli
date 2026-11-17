@@ -9,7 +9,7 @@ class UiConfig(BaseModel):
     `mode` selects the brain view (`plate`) or the line UI (`lines`); a terminal that is no TTY
     always gets the line UI. `fps` caps the brain view's animation frame rate. `color_system`
     sets the colour depth of the brain view; `auto` picks true colour for terminals known to
-    carry it and 256 colours otherwise.
+    carry it and 256 colours for the rest.
     """
 
     show_partials: bool

@@ -2,11 +2,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
+from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.contracts import Intention
 from jarvis.ids import new_id
 from jarvis.intentions.intention_store import IntentionStore
+from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 HOLD_INTENTION_SCHEMA = {
     "type": "object",
@@ -40,10 +41,6 @@ DROP_INTENTION_SCHEMA = {
     "properties": {"intention_id": {"type": "string", "description": "The id, I-..."}},
     "required": ["intention_id"],
 }
-
-LIST_INTENTIONS_SCHEMA = {"type": "object", "properties": {}}
-
-READ_ONLY = ToolAnnotations(readOnlyHint=True)
 
 
 class IntentionTools:
@@ -79,7 +76,7 @@ class IntentionTools:
             tool(
                 "list_intentions",
                 "Lists what you hold to do later.",
-                LIST_INTENTIONS_SCHEMA,
+                EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._list),
             tool(
@@ -90,26 +87,26 @@ class IntentionTools:
         ]
 
     async def _hold(self, args: dict[str, Any]) -> dict[str, Any]:
-        text = args["text"]
+        words = args["text"]
         at = args.get("at") or None
         cue = args.get("cue") or None
         if at is None and cue is None:
-            return _text("Say when: a time, a topic, or both.")
+            return text("Say when: a time, a topic, or both.")
         due_ts = None
         if at is not None:
             try:
                 due_ts = self._parse(at)
             except ValueError:
-                return _text(f"{at} is not a time I can read; give it as 2026-11-14T09:30.")
+                return text(f"{at} is not a time I can read; give it as 2026-11-14T09:30.")
             if due_ts <= self._clock():
-                return _text(f"{at} has passed; give a time still to come.")
+                return text(f"{at} has passed; give a time still to come.")
         if at is not None and cue is not None:
             trigger = "both"
         else:
             trigger = "clock" if at is not None else "cue"
         intention = Intention(
             intention_id=new_id("I"),
-            text=text,
+            text=words,
             trigger=trigger,
             due_ts=due_ts,
             cue=cue,
@@ -119,13 +116,13 @@ class IntentionTools:
         )
         await self._store.add(intention)
         when = _when(intention, self._time_text)
-        return _text(f"Held as {intention.intention_id}: {text}; {when}.")
+        return text(f"Held as {intention.intention_id}: {words}; {when}.")
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         intentions = await self._store.open()
         if not intentions:
-            return _text("You hold nothing for later.")
-        return _text(
+            return text("You hold nothing for later.")
+        return text(
             "\n".join(
                 f"{intention.intention_id} | {intention.text} | "
                 f"{_when(intention, self._time_text)}"
@@ -136,8 +133,8 @@ class IntentionTools:
     async def _drop(self, args: dict[str, Any]) -> dict[str, Any]:
         intention_id = args["intention_id"]
         if await self._store.close(intention_id, "dropped", self._clock()):
-            return _text(f"Dropped {intention_id}.")
-        return _text(f"No open intention {intention_id}.")
+            return text(f"Dropped {intention_id}.")
+        return text(f"No open intention {intention_id}.")
 
 
 def _when(intention: Intention, time_text: Callable[[float], str]) -> str:
@@ -151,7 +148,3 @@ def _when(intention: Intention, time_text: Callable[[float], str]) -> str:
     if intention.cue is not None:
         parts.append(f"when {intention.cue}")
     return " or ".join(parts)
-
-
-def _text(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}]}

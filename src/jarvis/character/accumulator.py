@@ -2,7 +2,6 @@ import json
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import numpy as np
 from loguru import logger
@@ -59,7 +58,7 @@ class Accumulator:
         self._store = store
         self._config = config.character
         self._owner = owner
-        self._zone = None if config.time.timezone is None else ZoneInfo(config.time.timezone)
+        self._zone = config.time.zone
         self._now = now
         self._topics = topics
 

@@ -154,12 +154,6 @@ class TurnLog:
         turns = await self._select("speaker = 'user' ORDER BY t_start DESC LIMIT 1", {})
         return turns[0] if turns else None
 
-    async def reassign(self, old_id: str, new_id: str) -> int:
-        """Moves every turn of `old_id` to `new_id` and returns the number of turns moved."""
-        moved = await self._database.run(lambda connection: _reassign(connection, old_id, new_id))
-        self.forget_cached()
-        return moved
-
     async def correct_persons(self, persons: dict[str, str]) -> int:
         """Sets the person of each user turn in `persons` (turn id to person id).
 
@@ -262,14 +256,6 @@ def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarr
     )
     verify(connection, "humour_attempts", ("turn_id", "type"), attempts)
     return _turns(connection, "turn_id = :turn_id", {"turn_id": record.turn_id})[0]
-
-
-def _reassign(connection: sqlite3.Connection, old_id: str, new_id: str) -> int:
-    cursor = connection.execute(
-        "UPDATE turns SET person_id = :new WHERE person_id = :old",
-        {"new": new_id, "old": old_id},
-    )
-    return cursor.rowcount
 
 
 def _correct_persons(connection: sqlite3.Connection, persons: dict[str, str]) -> int:

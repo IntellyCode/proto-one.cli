@@ -38,11 +38,11 @@ class LexiconCurator:
     returns a `CurationBatch`. Code
     keeps a decision only when its span is a run of words of the turn's heard text,
     `AliasGuard` passes it, and its `meant` spells a stored term, a phrase the owner typed, or a
-    phrase of Jarvis's answer that holds a stored term (stored as source `cited`); the curator
-    never invents a spelling. A typed turn spelling `meant` after the mishearing in the same
-    conversation counts as `owner_corrected`. A mishearing into an ordinary word reaches the
-    lexicon only as a phrase alias bound to its context ("night uncertainty" for "Knightian
-    uncertainty").
+    phrase of Jarvis's answer that holds a stored term (stored as source `cited`); every
+    spelling the curator keeps comes from one of these. A typed turn spelling `meant` after the
+    mishearing in the same conversation counts as `owner_corrected`. A mishearing into an
+    ordinary word reaches the lexicon only as a phrase alias bound to its context ("night
+    uncertainty" for "Knightian uncertainty").
 
     An alias starts as `candidate` and turns `active` once its evidence comes from
     `accept_conversations` distinct conversations at `accept_confidence` or more, one more
@@ -113,7 +113,7 @@ class LexiconCurator:
             await self._state.commit(hits, watermark, ids)
 
     async def correct_now(self, heard: str, meant: str, turn_id: str | None) -> str:
-        """Applies the explicit correction "I said `meant`, not `heard`" of a turn's speaker.
+        """Applies a turn speaker's explicit correction that `heard` stands for `meant`.
 
         `meant` becomes a canonical term with source `correction` when its spelling is new, and
         `heard` becomes an `active` alias of it for the speaker of `turn_id` (the owner without

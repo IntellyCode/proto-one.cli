@@ -11,6 +11,7 @@ from jarvis.brain.turn_context import TurnContext
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import AnswerUnit
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.text_delta import TextDelta
@@ -67,7 +68,7 @@ class ResponderSession:
             cwd=self._cwd,
             mcp=self._tools.server(),
             mcp_tools=self._tools.names,
-            tools=["Read", "Glob", "Grep"] if self._config.read_files else [],
+            tools=READ_TOOLS if self._config.read_files else [],
             read_roots=self._read_roots,
             deny=self._deny,
             settings=self._settings,
