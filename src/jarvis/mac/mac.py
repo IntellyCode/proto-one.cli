@@ -49,7 +49,22 @@ class Mac:
         keeper = FocusKeeper(runner)
         sets: list[Any] = []
         self._iwork = None
-        mail = player = None
+        mail = player = typer = None
+        if config.mail or config.screen:
+            import AppKit
+            import ApplicationServices
+            import Quartz
+
+            from jarvis.mac.clipboard import Clipboard
+            from jarvis.mac.text_typer import TextTyper
+
+            typer = TextTyper(
+                ApplicationServices,
+                AppKit,
+                Quartz,
+                Clipboard(AppKit.NSPasteboard.generalPasteboard()),
+                runner,
+            )
 
         async def addresses() -> set[str]:
             return set() if mail is None else await mail.addresses()
@@ -97,8 +112,6 @@ class Mac:
                 app,
                 keeper,
                 config.mail_guard,
-                config.poll_s,
-                config.osa_timeout_s,
                 config.mail_search_days,
                 config.mail_search_box_s,
             )
@@ -107,6 +120,7 @@ class Mac:
                     mail,
                     MailEditor(app, keeper),
                     MailSender(app, keeper, config.mail_timeout_s),
+                    typer,
                     stage,
                     owner_label,
                     local,
@@ -232,32 +246,22 @@ class Mac:
                 bridge=BRIDGE_DIR,
             )
         if config.screen:
-            import AppKit
-            import ApplicationServices
             import Quartz
 
-            from jarvis.mac.clipboard import Clipboard
             from jarvis.mac.screen_shot import ScreenShot
             from jarvis.mac.screen_tools import ScreenTools
-            from jarvis.mac.text_typer import TextTyper
             from jarvis.mac.window_finder import WindowFinder
 
             sets.append(
                 ScreenTools(
                     WindowFinder(keeper, Quartz),
                     ScreenShot(runner, Quartz),
-                    TextTyper(
-                        ApplicationServices,
-                        AppKit,
-                        Quartz,
-                        Clipboard(AppKit.NSPasteboard.generalPasteboard()),
-                        runner,
-                    ),
+                    typer,
                     absence,
                     owner_label,
                 )
             )
-        self.tools = MacTools(config, owner_label, sets, mail)
+        self.tools = MacTools(config, owner_label, sets)
 
     async def end(self, task_id: str):
         """Stops what the task left running in the apps: its Keynote slideshow."""

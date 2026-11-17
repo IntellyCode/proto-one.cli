@@ -318,6 +318,7 @@ class ApprovalGate:
             return text(self._waiting_none())
         del self._staged[action.action_id]
         self._settle(action)
+        logger.info("Action {} not submitted: {} declined it", action.action_id, self._owner_label)
         self._launch(
             self._tell(
                 action,
@@ -334,6 +335,7 @@ class ApprovalGate:
     def _expire(self, action: StagedAction, line: str):
         del self._staged[action.action_id]
         self._settle(action)
+        logger.info("Action {} not submitted: the approval expired", action.action_id)
         self._launch(self._tell(action, line))
         self._advance()
 

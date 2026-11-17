@@ -3,6 +3,7 @@ import contextvars
 from collections.abc import Awaitable, Callable
 
 import pytest
+from loguru import logger
 
 from jarvis.brain.approval_gate import (
     CURRENT,
@@ -320,6 +321,21 @@ async def test_drop_action_removes_it():
     await asyncio.wait_for(report.arrived.wait(), 1)
     assert await call(gate, "drop_action") == NOTHING
     assert runner.calls == 0
+
+
+async def test_a_declined_action_logs_that_it_was_not_submitted():
+    report = FakeReport()
+    gate = make_gate(FakeTurnLog(), report=report)
+    action_id = stage(gate, "Send to Anna: the slides.", Runner())
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}")
+    try:
+        await call(gate, "drop_action")
+    finally:
+        logger.remove(sink)
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert any(f"Action {action_id} not submitted" in line for line in lines)
 
 
 async def test_a_failing_run_reports_the_error():

@@ -4,8 +4,9 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
+
 from jarvis.mac.mail_header import MailHeader
-from jarvis.mac.mail_original import MailOriginal
 from jarvis.mac.mail_search_result import MailSearchResult
 from jarvis.mac.mail_tools import MailTools
 
@@ -88,25 +89,6 @@ class FakeReader:
         """Returns two signature names."""
         return ["Work", "Home"]
 
-    async def original(
-        self, message_id: int, account: str = "", mailbox: str = "inbox"
-    ) -> MailOriginal:
-        """Returns one message to the owner and Bo, with one attachment."""
-        return MailOriginal(
-            message_id=message_id,
-            account=account,
-            mailbox=mailbox,
-            sender="Maya <maya@example.com>",
-            reply_to="",
-            subject="Quarterly plan",
-            date="Sat 14 Nov 2026 at 09:30",
-            to=["Denis <denis@example.com>"],
-            cc=["Bo <bo@example.com>"],
-            content="Here is the plan.\nThursday?",
-            attachments=["plan.pdf"],
-            account_address="denis@example.com",
-        )
-
     async def addresses(self) -> set[str]:
         """Returns the owner's address."""
         return {"denis@example.com"}
@@ -172,6 +154,10 @@ class FakeEditor:
         """Records the forward draft and returns its id and a line."""
         self.draft_calls.append(("forward", *args))
         return 10, "The draft draft:10 is open in Mail."
+
+    async def focus_body(self):
+        """Records that the caret went to the body of the window in front."""
+        self.draft_calls.append(("focus",))
 
     async def edit_draft(self, *args: Any) -> str:
         """Records the draft change and returns a line."""
@@ -278,28 +264,6 @@ class FakeSender:
         self.delete_calls: list[tuple[str, str]] = []
         self.redirect_calls: list[tuple[int, str, str, list[str]]] = []
         self.sent_drafts: list[int] = []
-        self.reply_calls: list[tuple[int, str, str, str, bool]] = []
-        self.forward_calls: list[tuple[int, str, str, list[str], str, list[str]]] = []
-
-    async def reply(
-        self, message_id: int, account: str, mailbox: str, text: str, reply_all: bool
-    ) -> str:
-        """Records the reply and returns a line naming the message."""
-        self.reply_calls.append((message_id, account, mailbox, text, reply_all))
-        return f"Replied to message {message_id}."
-
-    async def forward(
-        self,
-        message_id: int,
-        account: str,
-        mailbox: str,
-        to: list[str],
-        text: str,
-        attachments: list[str],
-    ) -> str:
-        """Records the forward and returns a line naming the recipients."""
-        self.forward_calls.append((message_id, account, mailbox, to, text, attachments))
-        return f"Forwarded message {message_id} to {', '.join(to)}."
 
     async def redirect(self, message_id: int, account: str, mailbox: str, to: list[str]) -> str:
         """Records the redirect and returns a line naming the recipients."""
@@ -353,6 +317,18 @@ class FakeStage:
         return "A-1"
 
 
+class FakeTyper:
+    """Stand-in for `TextTyper` that records each paste and the app it was meant for."""
+
+    def __init__(self):
+        self.puts: list[tuple[str, str]] = []
+
+    async def put(self, text: str, app: str) -> str:
+        """Records the paste and returns a line saying where it went."""
+        self.puts.append((text, app))
+        return f"Pasted {len(text)} characters into Mail."
+
+
 class FakeReadable:
     """Answers each path with the reason it holds, or None for a readable one."""
 
@@ -382,11 +358,13 @@ def mail_tools(
     stage: FakeStage | None = None,
     readable: Callable[[str], Awaitable[str | None]] | None = None,
     writable: Callable[[str], Awaitable[str | None]] | None = None,
+    typer: FakeTyper | None = None,
 ) -> MailTools:
     return MailTools(
         reader or FakeReader(),
         editor or FakeEditor(),
         sender or FakeSender(),
+        typer or FakeTyper(),
         stage or FakeStage(),
         "Denis",
         datetime.datetime.fromtimestamp,
@@ -434,8 +412,7 @@ def test_tools_returns_every_mail_tool():
         "mail_compose",
         "mail_drafts",
         "mail_discard",
-        "mail_reply_send",
-        "mail_forward",
+        "mail_redirect",
     ]
 
 
@@ -726,63 +703,6 @@ async def test_mail_compose_calls_the_editor_with_the_fields(tmp_path):
     assert "open in Mail" in result["content"][0]["text"]
 
 
-async def test_mail_reply_send_stages_mails_reply_with_the_quoted_original():
-    reader = FakeReader()
-    sender = FakeSender()
-    stage = FakeStage()
-    result = await find(
-        mail_tools(reader=reader, sender=sender, stage=stage), "mail_reply_send"
-    ).handler({"message_id": 7, "body": "Yes, Friday works."})
-    readback = (
-        "Reply from denis@example.com to Maya <maya@example.com>; cc none; subject «Re: Quarterly "
-        "plan»; body «Yes, Friday works.», then the quoted original from Maya "
-        "<maya@example.com>, Sat 14 Nov 2026 at 09:30; attachments none."
-    )
-    assert stage.readbacks == [readback]
-    assert result["content"][0]["text"] == staged_line(readback)
-    assert sender.reply_calls == []
-    assert await stage.runs[0]() == "Replied to message 7."
-    assert sender.reply_calls == [
-        (
-            7,
-            "",
-            "inbox",
-            "Yes, Friday works.\n\nOn Sat 14 Nov 2026 at 09:30, Maya <maya@example.com> "
-            "wrote:\n> Here is the plan.\n> Thursday?",
-            False,
-        )
-    ]
-
-
-async def test_a_reply_all_copies_the_other_recipients_and_leaves_out_the_owner():
-    stage = FakeStage()
-    await find(mail_tools(stage=stage), "mail_reply_send").handler(
-        {"message_id": 7, "body": "Noted.", "reply_all": True}
-    )
-    assert "to Maya <maya@example.com>; cc Bo <bo@example.com>;" in stage.readbacks[0]
-
-
-async def test_mail_forward_sends_the_original_with_its_attachments_from_a_temporary_folder():
-    editor = FakeEditor()
-    sender = FakeSender()
-    stage = FakeStage()
-    await find(
-        mail_tools(editor=editor, sender=sender, stage=stage), "mail_forward"
-    ).handler({"message_id": 7, "to": ["anna@example.com"], "body": "See below."})
-    assert stage.readbacks == [
-        "Forward from denis@example.com to anna@example.com; subject «Fwd: Quarterly plan»; body "
-        "«See below.», then the forwarded message from Maya <maya@example.com>, Sat 14 Nov "
-        "2026 at 09:30; attachments plan.pdf."
-    ]
-    await stage.runs[0]()
-    folder = editor.saved[0][3]
-    message_id, _, _, to, body, files = sender.forward_calls[0]
-    assert (message_id, to, files) == (7, ["anna@example.com"], [f"{folder}/report.pdf"])
-    assert body.startswith("See below.\n\n---------- Forwarded message ----------\n")
-    assert body.endswith("Here is the plan.\nThursday?")
-    assert not os.path.exists(folder)
-
-
 async def test_mail_delete_stages_the_message_and_trashes_it_on_the_run():
     reader = FakeReader(header=a_header())
     sender = FakeSender()
@@ -894,17 +814,43 @@ async def test_mailbox_ops_rename_move_and_import_through_the_read_rules(tmp_pat
 
 async def test_mail_compose_opens_reply_forward_and_changed_drafts():
     editor = FakeEditor()
-    compose = find(mail_tools(editor=editor), "mail_compose")
+    stage = FakeStage()
+    typer = FakeTyper()
+    compose = find(mail_tools(editor=editor, stage=stage, typer=typer), "mail_compose")
     await compose.handler({"reply_to": 7, "reply_all": True, "save": True})
     await compose.handler({"forward_of": 7, "to": ["bo@example.com"]})
     await compose.handler({"draft_id": 9, "subject": "New", "cc": []})
     refused = await compose.handler({"subject": "Only"})
+    assert stage.readbacks == []
+    assert typer.puts == []
     assert editor.draft_calls == [
         ("reply", 7, "", "inbox", True, True),
         ("forward", 7, "", "inbox", ["bo@example.com"], False),
         ("edit", 9, {"subject": "New", "cc": []}, [], False),
     ]
     assert refused["content"][0]["text"].startswith("A new draft takes to, body;")
+
+
+async def test_a_reply_or_forward_body_is_pasted_into_mail_after_each_window_opens():
+    editor = FakeEditor()
+    typer = FakeTyper()
+    compose = find(mail_tools(editor=editor, typer=typer), "mail_compose")
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}")
+    try:
+        reply = await compose.handler({"reply_to": 7, "body": "Friday works."})
+        forward = await compose.handler(
+            {"forward_of": 8, "to": ["bo@example.com"], "body": "Zur Info."}
+        )
+    finally:
+        logger.remove(sink)
+    assert [call[0] for call in editor.draft_calls] == ["reply", "focus", "forward", "focus"]
+    assert typer.puts == [("Friday works.", "com.apple.mail"), ("Zur Info.", "com.apple.mail")]
+    assert reply["content"][0]["text"].endswith("Pasted 13 characters into Mail.")
+    assert forward["content"][0]["text"].endswith("Pasted 9 characters into Mail.")
+    assert [line.strip() for line in lines if "Friday" in line or "Zur" in line] == []
+    assert any("Mail window opened: draft:9 of message 7" in line for line in lines)
+    assert any("draft:10 paste: Pasted 9 characters" in line for line in lines)
 
 
 async def test_mail_send_of_an_open_draft_stages_its_own_read_back():
@@ -923,18 +869,27 @@ async def test_mail_send_of_an_open_draft_stages_its_own_read_back():
     assert sender.sent_drafts == [4]
 
 
-async def test_mail_forward_with_redirect_stages_a_redirect():
+async def test_mail_redirect_stages_a_redirect_and_logs_it_without_a_body():
     sender = FakeSender()
     stage = FakeStage()
-    await find(mail_tools(sender=sender, stage=stage), "mail_forward").handler(
-        {"message_id": 7, "to": ["bo@example.com"], "redirect": True}
+    await find(mail_tools(sender=sender, stage=stage), "mail_redirect").handler(
+        {"message_id": 7, "to": ["bo@example.com"]}
     )
     assert stage.readbacks == [
         "Redirect from the account that received it to bo@example.com «Quarterly plan» from "
         "Maya <maya@example.com>; the message keeps its original sender."
     ]
-    assert await stage.runs[0]() == "Redirected message 7 to bo@example.com."
-    assert sender.forward_calls == []
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}")
+    try:
+        assert await stage.runs[0]() == "Redirected message 7 to bo@example.com."
+    finally:
+        logger.remove(sink)
+    assert [line.strip() for line in lines] == [
+        "Mail redirect submitted: account unknown, message 7, to bo@example.com, "
+        "subject «Quarterly plan»",
+        "Mail redirect outcome: Redirected message 7 to bo@example.com.",
+    ]
     assert sender.redirect_calls == [(7, "", "inbox", ["bo@example.com"])]
 
 

@@ -5,9 +5,7 @@ import pytest
 from jarvis.mac.mail_app import MailApp
 from jarvis.mac.mail_sender import (
     DELETE_MAILBOX,
-    FORWARD_SEND,
     REDIRECT,
-    REPLY_SEND,
     SEND,
     SEND_DRAFT,
     TRASH,
@@ -109,45 +107,9 @@ async def test_send_passes_every_field_as_argv():
     assert "See attached." not in SEND
 
 
-def test_send_checks_the_text_before_it_sends():
-    assert SEND.index("startsWith") < SEND.index("msg.send()")
-    assert "\\uFFFC" in SEND
-    assert "TEXT_NOT_SET" in SEND
-
-
-def test_reply_and_forward_write_the_text_before_any_read_and_check_it_before_send():
-    for script in (REPLY_SEND, FORWARD_SEND):
-        body = script[script.index("function run"):]
-        assert body.index("settle(r,a[3])") < body.index("r.send()")
-        assert "r.content()" not in body.split("settle(r,a[3])")[0]
-
-
-async def test_reply_passes_the_whole_text_and_reply_all():
-    runner = FakeRunner()
-    line = await sender(runner).reply(9, "work", "INBOX", "Yes.\n\n> Hi", True)
-    assert runner.calls[0][:2] == (REPLY_SEND, ("work", "INBOX", "9", "Yes.\n\n> Hi", "true"))
-    assert line == "Replied to message 9."
-
-
-async def test_forward_passes_the_recipients_and_files_as_json():
-    runner = FakeRunner()
-    await sender(runner).forward(9, "", "inbox", ["ann@example.com"], "FYI", ["/tmp/a.pdf"])
-    assert runner.calls[0][:2] == (
-        FORWARD_SEND,
-        ("", "inbox", "9", "FYI", json.dumps(["ann@example.com"]), json.dumps(["/tmp/a.pdf"])),
-    )
-
-
-async def test_a_reply_whose_text_never_takes_is_refused_unsent():
-    runner = FakeRunner([OsaError("execution error: Error: TEXT_NOT_SET (-2700)")])
-    with pytest.raises(ValueError, match="stays unsent"):
-        await sender(runner).reply(9, "", "inbox", "Yes.", False)
-
-
-async def test_a_message_whose_text_never_takes_is_refused_unsent():
-    runner = FakeRunner([OsaError("execution error: Error: TEXT_NOT_SET (-2700)")])
-    with pytest.raises(ValueError, match="stays unsent"):
-        await sender(runner).send(["bo@example.com"], [], [], "Re: Plan", "Yes.")
+def test_send_sends_the_message_without_reading_its_content_back():
+    assert "content()" not in SEND
+    assert "outgoing(mail,a,false).send()" in SEND
 
 
 async def test_redirect_passes_the_recipients_as_json():

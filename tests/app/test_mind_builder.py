@@ -50,7 +50,6 @@ async def test_the_mind_holds_the_mac_quick_tools_and_the_gate(
         "spotify_now_playing",
         "mail_unread",
         "mail_read",
-        "mail_reply",
     } <= names
 
 

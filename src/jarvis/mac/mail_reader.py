@@ -1,14 +1,10 @@
-import asyncio
 import json
 import mimetypes
-import time
-from collections.abc import Callable
 from datetime import datetime
 
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mail_app import BUNDLE, LOCATE, MailApp
 from jarvis.mac.mail_header import MailHeader
-from jarvis.mac.mail_original import MailOriginal
 from jarvis.mac.mail_search_result import MailSearchResult
 
 UNREAD = LOCATE + """function run(a){const mail=Application("com.apple.mail");
@@ -44,22 +40,6 @@ const by=(function(){try{return m.mailbox().account().name()}catch(e){return a[0
 return JSON.stringify({id:m.id(),from:m.sender(),subject:m.subject(),
 date:m.dateReceived().toISOString(),received_by:by,
 to:m.toRecipients.address(),cc:m.ccRecipients.address()})}"""
-
-ORIGINAL = LOCATE + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
-const acc=(function(){try{const x=m.mailbox().account();return {name:x.name(),
-addresses:x.emailAddresses()}}catch(e){return {name:a[0],addresses:[]}}})();
-return JSON.stringify({id:m.id(),from:m.sender(),reply_to:m.replyTo()||"",
-subject:m.subject(),date:m.dateReceived().toISOString(),to:m.toRecipients.address(),
-cc:m.ccRecipients.address(),content:m.content(),attachments:m.mailAttachments.name(),account:acc.name,
-addresses:acc.addresses})}"""
-
-REPLY = LOCATE +"""function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
-const r=mail.reply(m,{openingWindow:true});r.content=a[3]+"\\n\\n"+r.content();
-mail.activate();return r.subject()}"""
-
-WINDOWS = 'function run(a){return JSON.stringify(Application("com.apple.mail").windows.name())}'
 
 INBOXES = """function run(a){const mail=Application("com.apple.mail");const out=[];
 const accounts=mail.accounts();
@@ -102,15 +82,14 @@ return JSON.stringify(out)}"""
 
 
 class MailReader:
-    """Reads the owner's mail through Mail's scripting and opens reply windows.
+    """Reads the owner's mail through Mail's scripting.
 
     Every call runs a fixed script from this module through `MailApp`. Reads ask Mail only
     while it runs; a closed Mail is launched hidden first. `unread(n)` returns the count of
     unread messages and the headers of up to `n` of them, newest first. `read(message_id)`
     returns one message's body with its attachments, recipients, date sent, size and states,
     the body cut at `guard` characters; it adds the headers or the raw source on request, and
-    `show` leaves the message open in front. `original(message_id)` returns a `MailOriginal`
-    for a reply or a forward to quote. `signatures()` returns the signature names.
+    `show` leaves the message open in front. `signatures()` returns the signature names.
     `search(query, n)` returns a `MailSearchResult` of the messages whose subject or sender
     holds `query` and that arrived within the last `days` days (`search_days` when unset).
     One named mailbox answers in one script call of at most `search_box_s` seconds and raises
@@ -119,14 +98,10 @@ class MailReader:
     the next; the search stops once `n` messages are in, names each inbox that timed out in
     `skipped`, and returns the newest `n`. Each mailbox hands over at most its first `n`
     matches. `accounts()` returns every account with its addresses and mailboxes. The default
-    address is the unified inbox; `account` and `mailbox` name another. A read or a reply that
-    meets Mail loading its inbox runs again every `poll_s` seconds until Mail answers or `timeout_s`
-    seconds pass. A read takes the front before it starts and gives the front back to the app
-    that held it before it returns. `reply(message_id, text)` opens the reply window to that
-    message with `text` above the quoted original, brings Mail in front, and returns the
-    window's subject once Mail lists a window of that name, within `window_s` seconds; the
-    owner sends the reply. `addresses()` returns the addresses of every account, read once per
-    run.
+    address is the unified inbox; `account` and `mailbox` name another. A read that meets Mail
+    loading its inbox runs again until Mail answers or the `MailApp` timeout passes. A read
+    takes the front before it starts and gives the front back to the app that held it before it
+    returns. `addresses()` returns the addresses of every account, read once per run.
     """
 
     def __init__(
@@ -134,21 +109,15 @@ class MailReader:
         app: MailApp,
         keeper: FocusKeeper,
         guard: int,
-        poll_s: float,
-        window_s: float,
         search_days: int,
         search_box_s: float,
-        clock: Callable[[], float] = time.monotonic,
     ):
         self.search_days = search_days
         self.search_box_s = search_box_s
         self._app = app
         self._keeper = keeper
         self._guard = guard
-        self._poll_s = poll_s
-        self._window_s = window_s
         self._addresses: set[str] = set()
-        self._clock = clock
 
     async def unread(
         self, n: int, account: str = "", mailbox: str = "inbox"
@@ -188,33 +157,6 @@ class MailReader:
             if not show:
                 await self._keeper.restore(before, BUNDLE)
         return _message_text(json.loads(listed), self._guard)
-
-    async def original(
-        self, message_id: int, account: str = "", mailbox: str = "inbox"
-    ) -> MailOriginal:
-        """Returns one message whole, as a reply or a forward quotes it."""
-        before = await self._keeper.front()
-        try:
-            await self._app.start()
-            listed = await self._app.ask_loaded(ORIGINAL, account, mailbox, str(message_id))
-        finally:
-            await self._keeper.restore(before, BUNDLE)
-        item = json.loads(listed)
-        received = datetime.fromisoformat(item["date"].replace("Z", "+00:00")).astimezone()
-        return MailOriginal(
-            message_id=int(item["id"]),
-            account=account,
-            mailbox=mailbox,
-            sender=item["from"],
-            reply_to=item["reply_to"],
-            subject=item["subject"],
-            date=f"{received:%a %d %b %Y at %H:%M}",
-            to=item["to"],
-            cc=item["cc"],
-            content=item["content"],
-            attachments=item["attachments"],
-            account_address=(item["addresses"] or [""])[0],
-        )
 
     async def signatures(self) -> list[str]:
         """Returns the names of Mail's signatures."""
@@ -306,19 +248,6 @@ class MailReader:
                 for address in account
             }
         return set(self._addresses)
-
-    async def reply(self, message_id: int, text: str) -> str | None:
-        """Returns the reply window's subject once Mail lists it, or None at the deadline."""
-        await self._app.start()
-        subject = await self._app.ask_loaded(REPLY, "", "inbox", str(message_id), text)
-        end = self._clock() + self._window_s
-        while True:
-            listed = json.loads(await self._app.ask(WINDOWS))
-            if subject in listed:
-                return subject
-            if self._clock() >= end:
-                return None
-            await asyncio.sleep(self._poll_s)
 
 
 def _header(item: dict, account: str, mailbox: str) -> MailHeader:

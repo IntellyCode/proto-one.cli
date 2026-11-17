@@ -32,7 +32,7 @@ QUICK_NAMES = {
     "spotify_control",
     "spotify_now_playing",
 }
-MAIL_TRIO = {"mail_unread", "mail_read", "mail_reply"}
+MAIL_PAIR = {"mail_unread", "mail_read"}
 _REFUSAL = "That act follows the owner's own request; this one came from another voice."
 _PRIVATE = (
     "the owner's mail and calendar open at his own request; this one came from another voice."
@@ -170,21 +170,18 @@ class FakeCalendarBook:
 
 
 class FakeMail:
-    """Stand-in for `MailReader` that replays a body and records replies."""
+    """Stand-in for `MailReader` that replays a body and records the reads."""
 
     def __init__(
         self,
         body: str = "",
         error: Exception | None = None,
-        subject: str | None = None,
     ):
         self._body = body
         self._error = error
-        self._subject = subject
         self.search_days = 90
         self.search_box_s = 15.0
         self.read_ids: list[int] = []
-        self.replies: list[tuple[int, str]] = []
 
     async def read(self, message_id: int, account: str = "", mailbox: str = "inbox") -> str:
         """Records the read and returns the body, or raises the scripted error."""
@@ -192,11 +189,6 @@ class FakeMail:
         if self._error is not None:
             raise self._error
         return self._body
-
-    async def reply(self, message_id: int, text: str) -> str | None:
-        """Records the reply and returns the scripted window subject."""
-        self.replies.append((message_id, text))
-        return self._subject
 
 
 class FakeEditor:
@@ -273,6 +265,7 @@ def sets(player: FakePlayer, book: FakeBook, reader: FakeMail) -> list[Any]:
             reader,
             FakeEditor(),
             FakeSender(),
+            None,
             stage,
             "the owner",
             local,
@@ -292,12 +285,10 @@ def hands(
     book: FakeBook | None = None,
 ) -> MacTools:
     """Builds `MacTools` over the fakes, with every app's set built."""
-    reader = reader or FakeMail()
     return MacTools(
         config or automation(),
         "the owner",
-        sets(player or FakePlayer(), book or FakeBook(), reader),
-        reader,
+        sets(player or FakePlayer(), book or FakeBook(), reader or FakeMail()),
     )
 
 
@@ -335,23 +326,22 @@ def screen_hands(
         automation(screen=True),
         "the owner",
         [*sets(FakePlayer(), FakeBook(), FakeMail()), screen],
-        FakeMail(),
     )
 
 
 async def test_every_switch_off_serves_no_tool():
-    hands_off = MacTools(automation(), "the owner", [], None)
+    hands_off = MacTools(automation(), "the owner", [])
     assert hands_off.mind_tools(owner, FakePool().submit, origin) == []
     assert hands_off.worker_tools() == []
 
 
-async def test_mind_tools_hold_the_quick_names_and_the_mail_trio():
+async def test_mind_tools_hold_the_quick_names_and_the_mail_pair():
     names = [
         definition.name
         for definition in every_area().mind_tools(owner, FakePool().submit, origin)
     ]
-    assert set(names) == QUICK_NAMES | MAIL_TRIO
-    assert len(names) == len(QUICK_NAMES | MAIL_TRIO)
+    assert set(names) == QUICK_NAMES | MAIL_PAIR
+    assert len(names) == len(QUICK_NAMES | MAIL_PAIR)
 
 
 @pytest.mark.parametrize(
@@ -428,22 +418,6 @@ async def test_a_refused_mail_task_returns_the_stopped_line():
     )
 
 
-async def test_a_confirmed_reply_names_its_window():
-    reader = FakeMail(subject="Re: Plans")
-    definitions = hands(automation(mail=True), reader=reader)
-    reply = next(
-        definition
-        for definition in definitions.mind_tools(owner, FakePool().submit, origin)
-        if definition.name == "mail_reply"
-    )
-    result = await reply.handler({"message_id": 7, "text": "I'll be there."})
-    assert result["content"][0]["text"] == (
-        "The reply window 'Re: Plans' is open in front in Mail with the owner's words above "
-        "the quoted message; he reads it and sends it."
-    )
-    assert reader.replies == [(7, "I'll be there.")]
-
-
 async def test_a_guest_gets_the_refusal_from_copy_text():
     typer = FakeTyper()
     definitions = screen_hands(typer)
@@ -483,7 +457,7 @@ def screen_set() -> SimpleNamespace:
 
 
 async def test_the_screen_tools_leave_the_worker_tools():
-    definitions = MacTools(automation(), "the owner", [screen_set()], None)
+    definitions = MacTools(automation(), "the owner", [screen_set()])
     assert {definition.name for definition in definitions.worker_tools()} == {"reminder_add"}
     assert {definition.name for definition in definitions.screen_tools()} == {
         "look_at_screen",

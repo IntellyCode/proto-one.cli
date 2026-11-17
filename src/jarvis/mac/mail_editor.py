@@ -93,6 +93,12 @@ const r=mail.forward(m,{openingWindow:true});const to=JSON.parse(a[3]);
 for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
 mail.activate();return String(r.id())}"""
 
+FOCUS_BODY = """function run(a){const p=Application("System Events").processes.byName("Mail");
+const all=p.attributes.byName("AXFocusedWindow").value().entireContents();
+for(let i=0;i<all.length;i++){try{if(all[i].role()==="AXWebArea"
+&&all[i].description()==="message body"){all[i].focused=true;return "ok"}}catch(e){}}
+throw new Error("NO_BODY")}"""
+
 ATTACHMENT_NAMES = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 return JSON.stringify(message(box(mail,a[0],a[1]),a[2]).mailAttachments.name())}"""
 
@@ -293,9 +299,14 @@ class MailEditor:
         return int(draft_id), await self._opened(int(draft_id), save)
 
     async def reply_draft(
-        self, message_id: int, account: str, mailbox: str, reply_all: bool, save: bool = False
+        self,
+        message_id: int,
+        account: str,
+        mailbox: str,
+        reply_all: bool,
+        save: bool = False,
     ) -> tuple[int, str]:
-        """Opens Mail's reply to one message in a window, the original quoted."""
+        """Opens Mail's reply to one message in a window in front, the original quoted."""
         await self._app.start()
         draft_id = await self._app.ask_loaded(
             REPLY_DRAFT, account, mailbox, str(message_id), _flag(reply_all)
@@ -303,14 +314,23 @@ class MailEditor:
         return int(draft_id), await self._opened(int(draft_id), save)
 
     async def forward_draft(
-        self, message_id: int, account: str, mailbox: str, to: list[str], save: bool = False
+        self,
+        message_id: int,
+        account: str,
+        mailbox: str,
+        to: list[str],
+        save: bool = False,
     ) -> tuple[int, str]:
-        """Opens Mail's forward of one message to `to` in a window, the original below."""
+        """Opens Mail's forward of one message to `to` in a window in front, the original below."""
         await self._app.start()
         draft_id = await self._app.ask_loaded(
             FORWARD_DRAFT, account, mailbox, str(message_id), json.dumps(to)
         )
         return int(draft_id), await self._opened(int(draft_id), save)
+
+    async def focus_body(self):
+        """Puts the caret in the message body of the Mail window in front, through Accessibility."""
+        await self._app.ask(FOCUS_BODY)
 
     async def edit_draft(
         self,
@@ -375,7 +395,7 @@ class MailEditor:
         return (
             f"The draft draft:{draft_id} «{draft['subject']}» to "
             f"{', '.join(draft['to']) or 'nobody yet'} is open in Mail{saved} for the owner "
-            "to read and send."
+            "to finish and send."
         )
 
     async def _ask(self, script: str, *args: str) -> str:

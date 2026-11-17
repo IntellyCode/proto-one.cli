@@ -4361,7 +4361,7 @@ components and `MacTools` composes the tool sets.
 | `mail_app.py` | `MailApp` | starts Mail and runs one Mail script with its retries |
 | `mail_reader.py` | `MailReader` | the reads of accounts, mailboxes, messages and the reply window |
 | `mail_editor.py` | `MailEditor` | marks, flags, junk and moves of messages |
-| `mail_sender.py` | `MailSender` | sending, replying, forwarding and trashing messages |
+| `mail_sender.py` | `MailSender` | sending, redirecting and trashing messages |
 | `mail_header.py` | `MailHeader` | one message header record |
 | `player_remote.py` | `PlayerRemote` | play, pause, next, previous and the settings of both players |
 | `now_playing.py` | `NowPlaying` | one player state record |
@@ -4373,7 +4373,7 @@ components and `MacTools` composes the tool sets.
 | `mail_tools.py` | `MailTools` | the Mail tools |
 | `music_tools.py` | `MusicTools` | the Apple Music tools |
 | `spotify_tools.py` | `SpotifyTools` | the Spotify tools |
-| `mac_tools.py` | `MacTools` | the worker tool list, System 1's quick set and the mail trio |
+| `mac_tools.py` | `MacTools` | the worker tool list, System 1's quick set and the mail pair |
 | `mac.py` | `Mac` | builds each app behind its switch |
 
 Routes. Calendar and Reminders go through EventKit (`pyobjc-framework-eventkit==13.0`) for every
@@ -4404,7 +4404,7 @@ on each call. The worker set holds `reminders_*` and `reminder_*` (11 tools), `c
 `mail_*` (13), `music_*` (15) and `spotify_*` (4). `MacTools.mind_tools(owner, submit, origin)`
 returns System 1's quick set: `calendar_events`, `calendar_add`, `reminders_open`, `reminder_add`,
 `reminder_done`, `music_control`, `music_now_playing`, `spotify_control`, `spotify_now_playing`,
-plus the mail trio `mail_unread`, `mail_read` and `mail_reply`. Each acting or private quick tool
+plus the mail pair `mail_unread` and `mail_read`. Each acting or private quick tool
 runs on the owner's own turn; the two `*_now_playing` tools serve every voice. Every tool answers
 its error as text through `tool_reply.guarded`, and a lookup that finds its name absent raises a
 `ValueError` listing the names that exist.

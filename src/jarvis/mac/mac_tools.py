@@ -1,6 +1,6 @@
 import time
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
 
@@ -9,9 +9,6 @@ from jarvis.contracts import TaskRequest, WorkerTaskRecord
 from jarvis.ids import new_id
 from jarvis.mac.tool_reply import guarded
 from jarvis.sdk.tool_reply import READ_ONLY, text
-
-if TYPE_CHECKING:
-    from jarvis.mac.mail_reader import MailReader
 
 _REFUSAL = "That act follows {owner}'s own request; this one came from another voice."
 _PRIVATE = "{owner}'s mail and calendar open at his own request; this one came from another voice."
@@ -77,23 +74,6 @@ MAIL_READ_START = (
     READ_ONLY,
 )
 
-MAIL_REPLY = (
-    "mail_reply",
-    "Opens Mail's reply window to a message with the owner's words in it; he reads it and "
-    "sends it himself.",
-    {
-        "type": "object",
-        "properties": {
-            "message_id": {
-                "type": "integer",
-                "description": "The message's id, as mail_unread wrote it.",
-            },
-            "text": {"type": "string", "description": "The owner's words for the reply."},
-        },
-        "required": ["message_id", "text"],
-    },
-)
-
 
 class MacTools:
     """The Mac tools of System 1 and of the workers, composed from the app tool sets.
@@ -105,8 +85,7 @@ class MacTools:
     name from each set's `quick_tools()` when the set has one, else from its `tools()`, `copy_text`
     among them, each running once `owner()` holds and answering another voice with a refusal line;
     the two `*_now_playing` tools serve every voice. With `mail`, it adds the mail reads that
-    submit a background task on `mail_model` through `submit` and `mail_reply`. Each call builds
-    new tool objects.
+    submit a background task on `mail_model` through `submit`. Each call builds new tool objects.
     """
 
     def __init__(
@@ -114,12 +93,10 @@ class MacTools:
         config: AutomationConfig,
         owner_label: str,
         sets: list[Any],
-        reader: "MailReader | None",
     ):
         self._config = config
         self._owner_label = owner_label
         self._sets = sets
-        self._reader = reader
 
     def worker_tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of every tool of every app switched on, the screen tools aside."""
@@ -177,7 +154,6 @@ class MacTools:
                 tool(*MAIL_READ_START)(
                     guarded(self._owned(owner, self._start_mail_read, _PRIVATE))
                 ),
-                tool(*MAIL_REPLY)(guarded(self._owned(owner, self._reply_mail))),
             ]
         return tools
 
@@ -244,15 +220,6 @@ class MacTools:
         return text(
             f"Reading the mail ({record.task_id}); its result comes back to you. You already "
             "said so; the reply ends here unless more was asked."
-        )
-
-    async def _reply_mail(self, args: dict[str, Any]) -> dict[str, Any]:
-        subject = await self._reader.reply(args["message_id"], args["text"])
-        if subject is None:
-            return text("Mail took the reply; its window is opening in Mail, in front.")
-        return text(
-            f"The reply window '{subject}' is open in front in Mail with the owner's words above "
-            "the quoted message; he reads it and sends it."
         )
 
 

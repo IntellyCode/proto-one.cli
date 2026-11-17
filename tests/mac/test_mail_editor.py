@@ -10,6 +10,7 @@ from jarvis.mac.mail_editor import (
     COPY,
     DRAFT,
     EDIT_DRAFT,
+    FOCUS_BODY,
     FORWARD_DRAFT,
     IMPORT_MAILBOX,
     IS_TRASH,
@@ -187,7 +188,7 @@ async def test_compose_opens_a_visible_draft_and_leaves_the_front():
     assert keeper.restored == []
     assert draft_id == 4
     assert line == (
-        "The draft draft:4 «Plans» to ann@example.com is open in Mail for the owner to read "
+        "The draft draft:4 «Plans» to ann@example.com is open in Mail for the owner to finish "
         "and send."
     )
 
@@ -211,6 +212,20 @@ async def test_a_forward_draft_passes_the_recipients_as_json():
     assert runner.calls[0][:2] == (
         FORWARD_DRAFT, ("", "inbox", "12", json.dumps(["bo@example.com"]))
     )
+
+
+async def test_focus_body_asks_system_events_for_the_message_body_of_the_front_window():
+    runner = FakeRunner(["ok"])
+    await editor(runner).focus_body()
+    assert runner.calls[0][0] == FOCUS_BODY
+    assert "message body" in FOCUS_BODY
+    assert "AXFocusedWindow" in FOCUS_BODY
+
+
+def test_reply_and_forward_drafts_open_a_window_and_leave_the_content_alone():
+    for script in (REPLY_DRAFT, FORWARD_DRAFT):
+        assert "openingWindow:true" in script
+        assert "content" not in script
 
 
 async def test_edit_draft_passes_the_changed_fields_and_new_files():

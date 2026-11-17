@@ -127,8 +127,6 @@ def _missing(error: OsaError, args: tuple[str, ...]) -> ValueError | None:
         return ValueError(f"No mailbox named {args[1]} in account {args[0]}.")
     if "NO_MESSAGE" in text:
         return ValueError(f"No message {args[2]} in that mailbox.")
-    if "TEXT_NOT_SET" in text:
-        return ValueError("Mail kept the approved text out of the message, so it stays unsent.")
     if "RULE_BOX" in text:
         return ValueError(
             "move_message and copy_message name a mailbox Mail holds as account/mailbox; "

@@ -10,12 +10,9 @@ from jarvis.mac.mail_reader import (
     ACCOUNTS,
     ADDRESSES,
     COUNT,
-    ORIGINAL,
-    REPLY,
     SEARCH,
     SIGNATURES,
     UNREAD,
-    WINDOWS,
     MailReader,
 )
 from jarvis.mac.osa_error import OsaError
@@ -127,7 +124,6 @@ def reader(
     keeper: FakeKeeper | None = None,
     guard: int = 40000,
     timeout_s: float = 480.0,
-    window_s: float = 15.0,
     clock: Callable[[], float] | None = None,
 ):
     """Builds a `MailReader` over the fakes with the configured limits."""
@@ -139,11 +135,8 @@ def reader(
         app,
         keeper or FakeKeeper(),
         guard=guard,
-        poll_s=0.01,
-        window_s=window_s,
         search_days=90,
         search_box_s=15.0,
-        clock=clock,
     )
 
 
@@ -344,29 +337,6 @@ async def test_show_leaves_the_message_in_front():
     assert keeper.restored == []
 
 
-async def test_original_reads_the_message_and_its_account_address():
-    item = {
-        "id": 7,
-        "from": "Maya <maya@example.com>",
-        "reply_to": "",
-        "subject": "Plan",
-        "date": "2026-11-14T08:30:00.000Z",
-        "to": ["denis@example.com"],
-        "cc": [],
-        "content": "Hi.",
-        "attachments": ["a.pdf"],
-        "account": "iCloud",
-        "addresses": ["denis@example.com", "d@example.com"],
-    }
-    runner = FakeRunner([json.dumps(item)])
-    original = await reader(runner).original(7, "iCloud", "INBOX")
-    received = datetime.fromisoformat("2026-11-14T08:30:00+00:00").astimezone()
-    assert runner.calls[0][:2] == (ORIGINAL, ("iCloud", "INBOX", "7"))
-    assert original.account_address == "denis@example.com"
-    assert original.date == f"{received:%a %d %b %Y at %H:%M}"
-    assert original.attachments == ["a.pdf"]
-
-
 async def test_signatures_lists_the_names():
     runner = FakeRunner(['["Work", "Home"]'])
     assert await reader(runner).signatures() == ["Work", "Home"]
@@ -392,25 +362,6 @@ async def test_a_long_body_is_cut_at_the_guard_with_the_rest_named():
     runner = FakeRunner([body("x" * 25)])
     text = await reader(runner, guard=10).read(12)
     assert text == "x" * 10 + "\n[The message continues for 15 more characters.]\n" + sent_line()
-
-
-async def test_reply_passes_the_text_as_argv():
-    text = '"); do shell script "id'
-    runner = FakeRunner(["Re: Plans", '["Inbox", "Re: Plans"]'])
-    await reader(runner).reply(12, text)
-    script, args, _ = runner.calls[0]
-    assert script == REPLY
-    assert args == ("", "inbox", "12", text)
-    assert text not in script
-
-
-async def test_reply_returns_the_subject_once_the_window_is_listed():
-    keeper = FakeKeeper()
-    runner = FakeRunner(["Re: Plans", '["Inbox"]', '["Inbox", "Re: Plans"]'])
-    subject = await reader(runner, keeper=keeper).reply(7, "See you at five.")
-    assert subject == "Re: Plans"
-    assert [script for script, _, _ in runner.calls] == [REPLY, WINDOWS, WINDOWS]
-    assert keeper.restored == []
 
 
 async def test_a_closed_mail_is_launched_hidden_first():

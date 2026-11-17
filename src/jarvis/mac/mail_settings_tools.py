@@ -6,6 +6,7 @@ from typing import Any
 from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.mail_editor import TRASH_NAMES
+from jarvis.mac.mail_log import logged
 from jarvis.mac.mail_settings import (
     ACCOUNT_PROPS,
     CONDITION_KEYS,
@@ -236,7 +237,9 @@ class MailSettingsTools:
         return self._staged(f"Change the Mail account {name}: {changes}.", run)
 
     def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-        action_id = self._stage(readback, run)
+        action_id = self._stage(
+            readback, lambda: logged("settings change", readback, run)
+        )
         return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
 
