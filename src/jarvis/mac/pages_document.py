@@ -33,23 +33,11 @@ else{const p=nth(d.bodyText.paragraphs,o.paragraph,"paragraphs");if(o.font!=null
 if(o.size!=null)p.size=o.size;if(o.color!=null)p.color=o.color}
 return String(d.bodyText().length)}"""
 
-WRITE = """on run argv
-	set {bundle, docId, target, newText} to argv
-	tell application "Pages"
-		set d to first document whose id is docId
-		if target is "body" then
-			set body text of d to newText
-		else if target is "0" then
-			set body text of d to newText
-		else if target starts with "tag:" then
-			set tagName to text 5 thru -1 of target
-			set (first placeholder text of body text of d whose tag is tagName) to newText
-		else
-			set paragraph (target as integer) of body text of d to newText
-		end if
-		return (count characters of body text of d) as text
-	end tell
-end run"""
+WRITE = """function run(a){const d=Application(a[0]).documents.byId(a[1]);const t=a[2];
+if(t==="body"||t==="0")d.bodyText=a[3];else if(t.startsWith("tag:")){
+const p=d.placeholderTexts.whose({tag:t.slice(4)});if(!p.length)throw new Error(
+"JARVIS:The document holds no placeholder tagged "+t.slice(4)+".");p[0].set(a[3])}
+else d.bodyText.paragraphs[parseInt(t)-1].set(a[3]);return String(d.bodyText().length)}"""
 
 
 class PagesDocument:
@@ -65,8 +53,8 @@ class PagesDocument:
     `retag_placeholder` (`tag`, `new_tag`) renames a placeholder's tag; and `style` (`paragraph`,
     `font`, `size`,
     `color` as `#RRGGBB`) styles one paragraph. Every other
-    paragraph keeps its text and formatting. The writes run as AppleScript, the form Pages takes
-    for text.
+    paragraph keeps its text and formatting. Each write sets one paragraph, the body or a
+    placeholder through `set`, before the script reads anything.
     """
 
     def __init__(self, app: IWorkApp):
@@ -107,5 +95,5 @@ class PagesDocument:
             target, text = "body", args["text"]
         else:
             target, text = f"tag:{args['tag']}", args["text"]
-        length = await self._app.send(WRITE, document_id, target, text)
+        length = await self._app.ask(WRITE, document_id, target, text)
         return f"Pages {op} done; the body holds {length} characters."

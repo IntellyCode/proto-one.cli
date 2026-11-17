@@ -43,11 +43,11 @@ async def test_edit_reports_the_slide_and_the_deck_size():
     assert line == "Keynote add_slide done on slide 3; the deck holds 3 slides."
 
 
-async def test_duplicate_runs_the_arrange_script_after_the_slide_itself():
-    app = FakeApp("Keynote", replies={EDIT: "2\t3", ID: "D1", ARRANGE: "4"})
-    line = await KeynoteDocument(app).edit("/w/d.key", "duplicate_slide", {"n": 2})
-    assert app.calls[-1] == (ARRANGE, ("D1", "duplicate_slide", "2", "2"))
-    assert line == "Keynote duplicate_slide done; the deck holds 4 slides."
+async def test_move_runs_the_arrange_script_with_the_slide_and_its_target():
+    app = FakeApp("Keynote", replies={EDIT: "3\t4", ID: "D1", ARRANGE: "4"})
+    line = await KeynoteDocument(app).edit("/w/d.key", "move_slide", {"n": 3, "to": 1})
+    assert app.calls[-1] == (ARRANGE, ("D1", "3", "1"))
+    assert line == "Keynote move_slide done; the deck holds 4 slides."
 
 
 async def test_play_reports_whether_the_show_runs():

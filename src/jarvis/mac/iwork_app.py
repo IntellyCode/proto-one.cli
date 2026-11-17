@@ -22,9 +22,10 @@ class IWorkApp:
     `name` is the app's name and `bundle` its bundle id. `running()` reads whether the app runs
     and leaves a closed app closed. `ask(script, *args)` launches a closed app hidden, runs the
     JXA `script` with the bundle id as its first argv and `args` after it, and returns its
-    stdout, each call within `timeout_s` seconds; `send(script, *args)` runs an AppleScript the
-    same way. A script throws `Error("JARVIS:<line>")` to answer with `ValueError(<line>)`; a
-    refused automation raises `AccessError` naming the grant.
+    stdout, each call within `timeout_s` seconds or the call's own limit; `send(script, *args)`
+    runs an AppleScript the same way, the form of the Keynote slide move. A script throws
+    `Error("JARVIS:<line>")` to answer with `ValueError(<line>)`; a refused automation raises
+    `AccessError` naming the grant.
     """
 
     def __init__(self, runner: OsaRunner, launcher: AppLauncher, name: str, timeout_s: float):
@@ -39,22 +40,31 @@ class IWorkApp:
         """Returns whether the app runs."""
         return await self._launcher.running(self.bundle)
 
-    async def ask(self, script: str, *args: str) -> str:
-        """Runs one JXA script with the bundle id and `args` as its argv and returns its stdout."""
-        return await self._run(self._runner.jxa, script, args)
+    async def ask(self, script: str, *args: str, timeout_s: float | None = None) -> str:
+        """Runs one JXA script with the bundle id and `args` as its argv and returns its stdout.
+
+        `timeout_s` names the limit for this call, `timeout_s` of the instance by default.
+        """
+        return await self._run(self._runner.jxa, script, args, timeout_s)
 
     async def send(self, script: str, *args: str) -> str:
         """Runs one AppleScript with the bundle id and `args` as its argv and returns its stdout."""
-        return await self._run(self._runner.applescript, script, args)
+        return await self._run(self._runner.applescript, script, args, None)
 
     async def _run(
-        self, call: Callable[..., Awaitable[str]], script: str, args: tuple[str, ...]
+        self,
+        call: Callable[..., Awaitable[str]],
+        script: str,
+        args: tuple[str, ...],
+        timeout_s: float | None,
     ) -> str:
         if not await self._launcher.ensure(self.bundle):
             raise AccessError(_START_MESSAGE.format(name=self.name))
         try:
             async with self._lock:
-                return await call(script, self.bundle, *args, timeout_s=self._timeout_s)
+                return await call(
+                    script, self.bundle, *args, timeout_s=timeout_s or self._timeout_s
+                )
         except OsaError as error:
             text = str(error)
             if "-1743" in text:

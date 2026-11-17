@@ -5,6 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
+
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.iwork_app import IWorkApp
 
@@ -35,22 +37,10 @@ STATE = """function run(a){const d=Application(a[0]).documents.byId(a[1]);
 if(!d.exists())return "gone";
 return String(d.modified())+"\\t"+(d.file()?d.file().toString().normalize("NFC"):"")}"""
 
-SEND = """on run argv
-	set {bundle, docId, mode, target} to argv
-	if mode is "save_in" then set f to POSIX file target
-	tell application id bundle
-		ignoring application responses
-			if mode is "save" then
-				save (first document whose id is docId)
-			else if mode is "save_in" then
-				save (first document whose id is docId) in f
-			else
-				close (first document whose id is docId) saving yes
-			end if
-		end ignoring
-	end tell
-	return "sent"
-end run"""
+SEND = """function run(a){const app=Application(a[0]);const d=app.documents.byId(a[1]);
+if(a[2]==="save")app.save(d);else if(a[2]==="save_in")app.save(d,{in:Path(a[3])});
+else app.close(d,{saving:"yes"});return "sent"}"""
+SEND_WAIT_S = 2.0
 
 EXPORT = FIND + """function run(a){const app=Application(a[0]);const o=JSON.parse(a[4]);
 const special={pdf_image_quality:"PDFImageQuality",raw_kpf:"rawKPF"};const p={};
@@ -83,8 +73,9 @@ class IWorkDocuments:
     open document whose file is the path or opens the file, giving the front back through
     `keeper`; `create` makes a document from a template or theme and saves it at the path at
     once. `save`, `export` and `close` act on an open document. A save, and a close that saves,
-    goes to the app as an AppleScript that skips the app's reply, and the document's state is
-    read every `poll_s` seconds until it shows the save, for up to `timeout_s` seconds. The
+    goes to the app as a JXA call that waits `SEND_WAIT_S` seconds for the app's reply, which the
+    apps leave out, and the document's state is read every `poll_s` seconds until it shows the
+    save, for up to `timeout_s` seconds. The
     instance remembers the paths it opened or created; `opened(path)` answers whether it holds
     the path. `password` sets or removes a document's password and saves it. `trash` closes
     the document without saving when its app runs and moves the file to the Trash through
@@ -150,7 +141,7 @@ class IWorkDocuments:
         before = await self._keeper.front()
         document_id = await app.ask(MAKE, template, collection, key)
         await self._keeper.restore(before, app.bundle)
-        await app.send(SEND, document_id, "save_in", path)
+        await self._send(app, document_id, "save_in", path)
         await self._settle(app, document_id, f"false\t{path}", f"the save of {path}")
         self._opened.add(path)
         return Path(path).name
@@ -160,7 +151,7 @@ class IWorkDocuments:
         app = self.app(path)
         document_id = await app.ask(ID, path)
         target = save_as or path
-        await app.send(SEND, document_id, "save_in" if save_as else "save", target)
+        await self._send(app, document_id, "save_in" if save_as else "save", target)
         await self._settle(app, document_id, f"false\t{target}", f"the save of {target}")
         if save_as and path in self._opened:
             self._opened.discard(path)
@@ -179,7 +170,7 @@ class IWorkDocuments:
         app = self.app(path)
         if saving == "yes":
             document_id = await app.ask(ID, path)
-            await app.send(SEND, document_id, "close", "")
+            await self._send(app, document_id, "close", "")
             await self._settle(app, document_id, "gone", f"the close of {path}")
         else:
             await app.ask(CLOSE, path, saving)
@@ -202,6 +193,12 @@ class IWorkDocuments:
         self._opened.discard(path)
         await asyncio.to_thread(self._move, path)
         return f"Moved {path} to the Trash."
+
+    async def _send(self, app: IWorkApp, document_id: str, mode: str, target: str):
+        try:
+            await app.ask(SEND, document_id, mode, target, timeout_s=SEND_WAIT_S)
+        except TimeoutError:
+            logger.debug("{} took the {} of {} without a reply", app.name, mode, document_id)
 
     async def _settle(self, app: IWorkApp, document_id: str, state: str, what: str):
         end = self._clock() + self._timeout_s

@@ -43,20 +43,20 @@ app.makeImageSlides(d,p);n=d.slides.length}
 else if(op==="play"){if(o.action==="start")app.start(d,{from:slide(d,n||1)});
 else if(o.action==="next")app.showNext();else if(o.action==="previous")app.showPrevious();
 else if(o.action==="stop")app.stop(d);
-else app[o.action.replace(/_(\w)/g,(m,c)=>c.toUpperCase())](d);
+else app[o.action.replace(/_(\\w)/g,(m,c)=>c.toUpperCase())](d);
 return String(n||0)+"\\t"+String(d.slides.length)+"\\t"+String(app.playing())}
-else{slide(d,n);if(o.to!=null)slide(d,o.to)}
+else if(op==="duplicate_slide"){const s=slide(d,n);const at=slide(d,o.to!=null?o.to:n);
+app.duplicate(s,{to:at.after});n=(o.to!=null?o.to:n)+1}
+else{slide(d,n);slide(d,o.to)}
 return String(n)+"\\t"+String(d.slides.length)}"""
 
 ARRANGE = """on run argv
-	set {bundle, docId, op, n, target} to argv
+	set {bundle, docId, n, target} to argv
 	tell application "Keynote"
 		set d to first document whose id is docId
 		set n to n as integer
 		set target to target as integer
-		if op is "duplicate_slide" then
-			duplicate slide n of d to after slide target of d
-		else if target < n then
+		if target < n then
 			move slide n of d to before slide target of d
 		else
 			move slide n of d to after slide target of d
@@ -74,9 +74,10 @@ class KeynoteDocument:
     and skipped flag. `edit(path, op, args)` runs one edit: `add_slide` (`layout`, `title`,
     `body`, `notes`) appends a slide; `set_slide` (`n` with `layout`, `title`, `body`, `notes`,
     `skipped`, `title_showing`, `body_showing`) changes the given fields; `remove_slide` (`n`);
-    `duplicate_slide` (`n`, placed after slide `to`, slide `n` by default) and `move_slide`
-    (`n`, `to`), which run as AppleScript; `transition` (`n`, `effect`, `duration`, `delay`,
-    `automatic`, true or false, true by default when a delay is given);
+    `duplicate_slide` (`n`, placed after slide `to`, slide `n` by default); `move_slide` (`n`,
+    `to`), which runs as AppleScript, the form that keeps every slide; `transition` (`n`,
+    `effect`, `duration`, `delay`, `automatic`, true or false, true by default when a delay is
+    given);
     `make_image_slides` (`files`, `set_titles`, `layout`); and `play` (`action`: `start` from
     slide `n`, `next`, `previous`, `stop`, or a slide switcher command).
     """
@@ -105,13 +106,10 @@ class KeynoteDocument:
     async def edit(self, path: str, op: str, args: dict[str, Any]) -> str:
         """Runs one edit on the deck at `path` and returns a line naming it."""
         reply = await self._app.ask(EDIT, path, op, json.dumps(args))
-        if op in ("duplicate_slide", "move_slide"):
+        if op == "move_slide":
             document_id = await self._app.ask(ID, path)
-            target = args.get("to", args["n"])
-            total = await self._app.send(
-                ARRANGE, document_id, op, str(args["n"]), str(target)
-            )
-            return f"Keynote {op} done; the deck holds {total} slides."
+            total = await self._app.send(ARRANGE, document_id, str(args["n"]), str(args["to"]))
+            return f"Keynote move_slide done; the deck holds {total} slides."
         if op == "play":
             _, total, playing = reply.split("\t")
             state = "plays" if playing == "true" else "rests"

@@ -2,13 +2,13 @@
 
 from typing import Any
 
-from jarvis.mac.iwork_documents import STATE
+from jarvis.mac.iwork_documents import SEND, STATE
 
 
 class FakeApp:
     """Stand-in for `IWorkApp` that answers each script from `replies` and records each call.
 
-    Without a scripted `STATE` reply, the state shows the latest send as done.
+    Without a scripted `STATE` reply, the state shows the latest `SEND` as done.
     """
 
     def __init__(self, name: str, running: bool = True, replies: dict[str, str] | None = None):
@@ -23,20 +23,20 @@ class FakeApp:
         """Returns the scripted state."""
         return self._running
 
-    async def ask(self, script: str, *args: str) -> str:
+    async def ask(self, script: str, *args: str, timeout_s: float | None = None) -> str:
         """Records the call and returns the reply for `script`, or an empty string."""
         self.calls.append((script, args))
+        if script == SEND:
+            _, mode, target = args
+            self._sent = "gone" if mode == "close" else f"false\t{target}"
+            return "sent"
         if script == STATE and STATE not in self._replies:
             return self._sent
         return self._replies.get(script, "")
 
     async def send(self, script: str, *args: str) -> str:
-        """Records the AppleScript call; a save or close shows as done in the next state."""
+        """Records the AppleScript call and returns the reply for `script`."""
         self.calls.append((script, args))
-        if len(args) == 3 and args[1] in ("save", "save_in", "close"):
-            _, mode, target = args
-            self._sent = "gone" if mode == "close" else f"false\t{target}"
-            return "sent"
         return self._replies.get(script, "")
 
 
