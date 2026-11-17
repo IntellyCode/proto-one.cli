@@ -648,6 +648,7 @@ class TaskWorker:
             loop_guard=True,
             chrome=self._chrome if owned else None,
             auto_compact=not rolling,
+            tool_search=self._config.tool_search,
         )
 
     def _tools(

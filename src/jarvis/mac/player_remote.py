@@ -26,9 +26,43 @@ STATE_SPOTIFY = """on run argv
   tell application id "com.spotify.client"
     set s to player state as text
     if s is "stopped" then return s
+    set starredFlag to ""
+    set albumArtist to ""
+    set trackNo to ""
+    set discNo to ""
+    set playedCount to ""
+    set artwork to ""
+    set repeatFlag to ""
+    set shuffleFlag to ""
+    try
+      set starredFlag to (starred of current track) as text
+    end try
+    try
+      set albumArtist to (album artist of current track) as text
+    end try
+    try
+      set trackNo to (track number of current track) as text
+    end try
+    try
+      set discNo to (disc number of current track) as text
+    end try
+    try
+      set playedCount to (played count of current track) as text
+    end try
+    try
+      set artwork to (artwork url of current track) as text
+    end try
+    try
+      set repeatFlag to (repeating enabled) as text
+    end try
+    try
+      set shuffleFlag to (shuffling enabled) as text
+    end try
     return s & tab & (name of current track) & tab & (artist of current track) & tab & ¬
       (album of current track) & tab & (player position as text) & tab & ¬
-      ((duration of current track) as text) & tab & (spotify url of current track)
+      ((duration of current track) as text) & tab & (spotify url of current track) & tab & ¬
+      starredFlag & tab & albumArtist & tab & trackNo & tab & discNo & tab & playedCount & ¬
+      tab & artwork & tab & repeatFlag & tab & shuffleFlag
   end tell
 end run"""
 ACT = """on run argv
@@ -37,6 +71,8 @@ ACT = """on run argv
       play
     else if (item 1 of argv) is "pause" then
       pause
+    else if (item 1 of argv) is "playpause" then
+      playpause
     else if (item 1 of argv) is "next" then
       next track
     else if (item 1 of argv) is "previous" then
@@ -80,6 +116,7 @@ SETTINGS = {"music": SETTINGS_MUSIC, "spotify": SETTINGS_SPOTIFY}
 Action = Literal[
     "play",
     "pause",
+    "playpause",
     "next",
     "previous",
     "stop",
@@ -130,7 +167,7 @@ class PlayerRemote:
     async def act(self, app: Literal["spotify", "music"], action: Action) -> NowPlaying:
         """Sends `action` to the player and returns the state it shows afterwards."""
         if app == "spotify" and action in MUSIC_ONLY:
-            raise ValueError("Spotify takes play, pause, next and previous.")
+            raise ValueError("Spotify takes play, pause, playpause, next and previous.")
         before = await self._keeper.front()
         try:
             if not await self._launcher.running(BUNDLES[app]):
@@ -238,6 +275,8 @@ def _shows(action: Action, start: NowPlaying, record: NowPlaying) -> bool:
         return record.state == "playing"
     if action == "pause":
         return record.state == "paused"
+    if action == "playpause":
+        return record.state != start.state
     return record.title != start.title
 
 
@@ -245,14 +284,40 @@ def _record(app: Literal["spotify", "music"], reply: str) -> NowPlaying:
     fields = reply.split("\t")
     if len(fields) == 1:
         return NowPlaying(app=app, state=fields[0])
-    state, title, artist, album, position, duration, *url = fields
+    state, title, artist, album, position, duration, *extra = fields
+    url, starred, album_artist, track, disc, played, artwork, repeating, shuffling = (
+        extra + [""] * 9
+    )[:9]
     return NowPlaying(
         app=app,
         state=state,
         title=title,
         artist=artist,
         album=album,
-        url=url[0] if url else "",
+        url=url,
         position_s=float(position),
         duration_s=float(duration) / 1000 if app == "spotify" else float(duration),
+        album_artist=_text(album_artist),
+        track_number=_count(track),
+        disc_number=_count(disc),
+        played_count=_count(played),
+        artwork_url=_text(artwork),
+        starred=_flag(starred),
+        repeating_enabled=_flag(repeating),
+        shuffling_enabled=_flag(shuffling),
     )
+
+
+def _flag(value: str) -> bool | None:
+    """Returns the boolean AppleScript text `value` holds, None for any other text."""
+    return {"true": True, "false": False}.get(value)
+
+
+def _count(value: str) -> int:
+    """Returns the integer AppleScript text `value` holds, 0 for any other text."""
+    return int(value) if value.isdigit() else 0
+
+
+def _text(value: str) -> str:
+    """Returns `value`, empty for AppleScript's `missing value`."""
+    return "" if value == "missing value" else value

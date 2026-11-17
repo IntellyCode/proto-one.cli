@@ -88,6 +88,25 @@ async def test_now_playing_reads_spotify_and_answers_the_line():
     assert player.nows == ["spotify"]
 
 
+async def test_now_playing_adds_the_uri_and_details_line():
+    class Detailed(FakePlayer):
+        async def now(self, app: str) -> NowPlaying:
+            """Returns a track with its URI and album artist."""
+            record = await super().now(app)
+            return record.model_copy(
+                update={"url": "spotify:track:abc", "album_artist": "Miles Davis"}
+            )
+
+    result = await handler(spotify(player=Detailed()), "spotify_now_playing")({})
+    assert text_of(result) == f"{LINE}\nURI spotify:track:abc; album artist Miles Davis"
+
+
+async def test_control_takes_playpause():
+    player = FakePlayer()
+    await handler(spotify(player=player), "spotify_control")({"action": "playpause"})
+    assert player.actions == [("spotify", "playpause")]
+
+
 async def test_control_sends_the_action_and_answers_the_line():
     player = FakePlayer()
     result = await handler(spotify(player=player), "spotify_control")({"action": "pause"})

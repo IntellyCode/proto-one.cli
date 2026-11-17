@@ -4,7 +4,22 @@ import pytest
 
 from jarvis.mac.access_error import AccessError
 from jarvis.mac.osa_error import OsaError
-from jarvis.mac.safari_app import BUNDLE, CLOSED, NAVIGATE, OPEN, PAGE, TABS, SafariApp
+from jarvis.mac.safari_app import (
+    BUNDLE,
+    CLOSE_WINDOW,
+    CLOSED,
+    EMAIL,
+    MOVE,
+    NAVIGATE,
+    OPEN,
+    PAGE,
+    READING_LIST,
+    SEARCH,
+    SHOW,
+    SOURCE,
+    TABS,
+    SafariApp,
+)
 
 
 class FakeRunner:
@@ -102,3 +117,43 @@ async def test_open_makes_jarvis_window_then_adds_tabs_to_it_with_focus_restored
     assert keeper.restored == [((1, "com.apple.Terminal"), BUNDLE)] * 2
     assert app.owns(tab)
     assert not app.owns(tab.model_copy(update={"window": 3}))
+
+
+async def test_source_show_move_and_email_send_the_tab_as_argv():
+    item = {"window": 7, "tab": 1, "title": "Docs", "url": "https://a.org", "current": True}
+    app, runner, _ = safari(
+        [json.dumps({**item, "text": "<html></html>"}), json.dumps(item), json.dumps(item), "ok"]
+    )
+    tab, source = await app.source("7:1")
+    assert (tab.ref, source) == ("7:1", "<html></html>")
+    await app.show("7:1")
+    await app.move("7:1", "9")
+    await app.email("7:1")
+    assert runner.calls == [
+        (SOURCE, ("7", "1")),
+        (SHOW, ("7", "1")),
+        (MOVE, ("7", "1", "9")),
+        (EMAIL, ("7", "1")),
+    ]
+
+
+async def test_closing_a_window_drops_it_from_jarvis_windows():
+    opened = json.dumps({"window": 9, "tab": 1, "url": "https://a.org"})
+    app, runner, _ = safari([opened, "ok", opened])
+    tab = await app.open("https://a.org")
+    await app.close_window(tab.ref)
+    assert runner.calls[1] == (CLOSE_WINDOW, ("9", "1"))
+    assert not app.owns(tab)
+    await app.open("https://a.org")
+    assert runner.calls[2] == (OPEN, ("https://a.org", ""))
+
+
+async def test_the_reading_list_and_search_scripts_take_their_values_as_argv():
+    blank = json.dumps({"window": 9, "tab": 1, "url": "about:blank"})
+    found = {"window": 9, "tab": 1, "title": "x", "url": "https://g.com/?q=landau"}
+    app, runner, _ = safari(["ok", blank, json.dumps(found), json.dumps(found)])
+    await app.add_reading_list_item("https://a.org", "A", "")
+    tab = await app.search("landau")
+    assert tab.url == "https://g.com/?q=landau"
+    assert runner.calls[0] == (READING_LIST, ("https://a.org", "A", ""))
+    assert runner.calls[2] == (SEARCH, ("9", "1", "landau"))

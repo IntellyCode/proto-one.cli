@@ -1,5 +1,6 @@
 import asyncio
 import json
+import mimetypes
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -7,6 +8,7 @@ from datetime import datetime
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mail_app import BUNDLE, LOCATE, MailApp
 from jarvis.mac.mail_header import MailHeader
+from jarvis.mac.mail_original import MailOriginal
 from jarvis.mac.mail_search_result import MailSearchResult
 
 UNREAD = LOCATE + """function run(a){const mail=Application("com.apple.mail");
@@ -21,9 +23,20 @@ COUNT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 return String(box(mail,a[0],a[1]).unreadCount())}"""
 
 BODY = LOCATE + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
-return JSON.stringify({content:m.content(),attachments:m.mailAttachments.name(),
-to:m.toRecipients.address(),cc:m.ccRecipients.address()})}"""
+const m=message(box(mail,a[0],a[1]),a[2]);const f=m.mailAttachments;
+const names=f.name(),sizes=f.fileSize(),loaded=f.downloaded();
+const files=names.map(function(n,i){return {name:n,size:sizes[i],downloaded:loaded[i]}});
+const out={content:m.content(),attachments:files,to:m.toRecipients.address(),
+cc:m.ccRecipients.address(),bcc:m.bccRecipients.address(),reply_to:m.replyTo()||"",
+sent:m.dateSent().toISOString(),size:m.messageSize(),message_id:m.messageId(),
+replied:m.wasRepliedTo(),forwarded:m.wasForwarded(),redirected:m.wasRedirected()};
+if(a[3]==="true"){out.headers=m.allHeaders();}
+if(a[4]==="true"){out.source=m.source();}
+if(a[5]==="true"){mail.open(m);mail.activate();}
+return JSON.stringify(out)}"""
+
+SIGNATURES = """function run(a){const list=Application("com.apple.mail").signatures;
+return JSON.stringify(list.length?list.name():[])}"""
 
 HEADER = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
@@ -32,7 +45,16 @@ return JSON.stringify({id:m.id(),from:m.sender(),subject:m.subject(),
 date:m.dateReceived().toISOString(),received_by:by,
 to:m.toRecipients.address(),cc:m.ccRecipients.address()})}"""
 
-REPLY = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+ORIGINAL = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+const m=message(box(mail,a[0],a[1]),a[2]);
+const acc=(function(){try{const x=m.mailbox().account();return {name:x.name(),
+addresses:x.emailAddresses()}}catch(e){return {name:a[0],addresses:[]}}})();
+return JSON.stringify({id:m.id(),from:m.sender(),reply_to:m.replyTo()||"",
+subject:m.subject(),date:m.dateReceived().toISOString(),to:m.toRecipients.address(),
+cc:m.ccRecipients.address(),content:m.content(),attachments:m.mailAttachments.name(),account:acc.name,
+addresses:acc.addresses})}"""
+
+REPLY = LOCATE +"""function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 const r=mail.reply(m,{openingWindow:true});r.content=a[3]+"\\n\\n"+r.content();
 mail.activate();return r.subject()}"""
@@ -85,11 +107,14 @@ class MailReader:
     Every call runs a fixed script from this module through `MailApp`. Reads ask Mail only
     while it runs; a closed Mail is launched hidden first. `unread(n)` returns the count of
     unread messages and the headers of up to `n` of them, newest first. `read(message_id)`
-    returns one message's body with its attachments and recipients, the body cut at `guard`
-    characters. `search(query, n)` returns a `MailSearchResult` of the messages whose subject or
-    sender holds `query` and that arrived within the last `days` days (`search_days` when
-    unset). One named mailbox answers in one script call of at most `search_box_s` seconds and
-    raises `TimeoutError` past it. Without a mailbox, one script call per account inbox runs in
+    returns one message's body with its attachments, recipients, date sent, size and states,
+    the body cut at `guard` characters; it adds the headers or the raw source on request, and
+    `show` leaves the message open in front. `original(message_id)` returns a `MailOriginal`
+    for a reply or a forward to quote. `signatures()` returns the signature names.
+    `search(query, n)` returns a `MailSearchResult` of the messages whose subject or sender
+    holds `query` and that arrived within the last `days` days (`search_days` when unset).
+    One named mailbox answers in one script call of at most `search_box_s` seconds and raises
+    `TimeoutError` past it. Without a mailbox, one script call per account inbox runs in
     order, each within `search_box_s` seconds and each releasing Mail to other callers before
     the next; the search stops once `n` messages are in, names each inbox that timed out in
     `skipped`, and returns the newest `n`. Each mailbox hands over at most its first `n`
@@ -138,15 +163,68 @@ class MailReader:
             await self._keeper.restore(before, BUNDLE)
         return count, _headers(listed, account, mailbox)
 
-    async def read(self, message_id: int, account: str = "", mailbox: str = "inbox") -> str:
-        """Returns the message's body with its attachments and recipients, cut at `guard`."""
+    async def read(
+        self,
+        message_id: int,
+        account: str = "",
+        mailbox: str = "inbox",
+        headers: bool = False,
+        source: bool = False,
+        show: bool = False,
+    ) -> str:
+        """Returns the message's body with its attachments, recipients and header lines.
+
+        The body, the headers and the source are each cut at `guard`. `headers` adds every
+        header line, `source` the raw message, and `show` opens the message in a Mail window
+        in front for the owner to see.
+        """
         before = await self._keeper.front()
         try:
             await self._app.start()
-            listed = await self._app.ask_loaded(BODY, account, mailbox, str(message_id))
+            listed = await self._app.ask_loaded(
+                BODY, account, mailbox, str(message_id), _flag(headers), _flag(source), _flag(show)
+            )
+        finally:
+            if not show:
+                await self._keeper.restore(before, BUNDLE)
+        return _message_text(json.loads(listed), self._guard)
+
+    async def original(
+        self, message_id: int, account: str = "", mailbox: str = "inbox"
+    ) -> MailOriginal:
+        """Returns one message whole, as a reply or a forward quotes it."""
+        before = await self._keeper.front()
+        try:
+            await self._app.start()
+            listed = await self._app.ask_loaded(ORIGINAL, account, mailbox, str(message_id))
         finally:
             await self._keeper.restore(before, BUNDLE)
-        return _message_text(json.loads(listed), self._guard)
+        item = json.loads(listed)
+        received = datetime.fromisoformat(item["date"].replace("Z", "+00:00")).astimezone()
+        return MailOriginal(
+            message_id=int(item["id"]),
+            account=account,
+            mailbox=mailbox,
+            sender=item["from"],
+            reply_to=item["reply_to"],
+            subject=item["subject"],
+            date=f"{received:%a %d %b %Y at %H:%M}",
+            to=item["to"],
+            cc=item["cc"],
+            content=item["content"],
+            attachments=item["attachments"],
+            account_address=(item["addresses"] or [""])[0],
+        )
+
+    async def signatures(self) -> list[str]:
+        """Returns the names of Mail's signatures."""
+        before = await self._keeper.front()
+        try:
+            await self._app.start()
+            listed = await self._app.ask_loaded(SIGNATURES)
+        finally:
+            await self._keeper.restore(before, BUNDLE)
+        return json.loads(listed)
 
     async def header(
         self, message_id: str, account: str = "", mailbox: str = "inbox"
@@ -265,19 +343,56 @@ def _headers(listed: str, account: str, mailbox: str) -> list[MailHeader]:
     return headers
 
 
+def _flag(value: bool) -> str:
+    return "true" if value else "false"
+
+
+def _cut(text: str, guard: int, what: str) -> str:
+    if len(text) <= guard:
+        return text
+    return f"{text[:guard]}\n[The {what} continues for {len(text) - guard} more characters.]"
+
+
+def _size(size: int) -> str:
+    return f"{size} bytes" if size < 1024 else f"{size / 1024:.0f} KB"
+
+
+def _attachment(item: dict) -> str:
+    kind = mimetypes.guess_type(item["name"])[0] or "unknown type"
+    loaded = "" if item["downloaded"] else ", not downloaded"
+    return f"{item['name']} ({kind}, {_size(item['size'])}{loaded})"
+
+
 def _message_text(item: dict, guard: int) -> str:
-    body = item["content"]
-    if len(body) > guard:
-        rest = len(body) - guard
-        body = f"{body[:guard]}\n[The message continues for {rest} more characters.]"
-    lines = [body]
+    lines = [_cut(item["content"], guard, "message")]
     if item["attachments"]:
-        lines.append(f"[Attachments: {', '.join(item['attachments'])}]")
-    recipients = []
-    if item["to"]:
-        recipients.append(f"To: {', '.join(item['to'])}")
-    if item["cc"]:
-        recipients.append(f"Cc: {', '.join(item['cc'])}")
+        lines.append(f"[Attachments: {', '.join(map(_attachment, item['attachments']))}]")
+    recipients = [
+        f"{label}: {', '.join(item[key])}"
+        for label, key in (("To", "to"), ("Cc", "cc"), ("Bcc", "bcc"))
+        if item[key]
+    ]
+    if item["reply_to"]:
+        recipients.append(f"Reply-To: {item['reply_to']}")
     if recipients:
         lines.append(f"[{'; '.join(recipients)}]")
+    sent = datetime.fromisoformat(item["sent"].replace("Z", "+00:00")).astimezone()
+    states = [
+        label
+        for key, label in (
+            ("replied", "replied to"),
+            ("forwarded", "forwarded"),
+            ("redirected", "redirected"),
+        )
+        if item[key]
+    ]
+    facts = [f"Sent {sent:%a %d %b %Y %H:%M}", _size(item["size"])]
+    facts.append(f"Message-ID <{item['message_id']}>")
+    if states:
+        facts.append(f"was {', '.join(states)}")
+    lines.append(f"[{'; '.join(facts)}]")
+    if "headers" in item:
+        lines.append(f"[Headers]\n{_cut(item['headers'], guard, 'headers')}")
+    if "source" in item:
+        lines.append(f"[Source]\n{_cut(item['source'], guard, 'source')}")
     return "\n".join(lines)

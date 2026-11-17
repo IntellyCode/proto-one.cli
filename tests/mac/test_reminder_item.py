@@ -27,7 +27,8 @@ def test_the_new_fields_default_to_an_open_plain_reminder():
     assert item.completed is False
     assert item.recurring is False
     assert item.url == ""
-    assert item.remind_ts is None
+    assert item.alarm_ts == []
+    assert item.start_ts is None
 
 
 def test_a_reminder_item_holds_every_field():

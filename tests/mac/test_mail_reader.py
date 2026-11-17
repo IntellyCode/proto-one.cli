@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from datetime import datetime
 
 import pytest
 
@@ -9,8 +10,10 @@ from jarvis.mac.mail_reader import (
     ACCOUNTS,
     ADDRESSES,
     COUNT,
+    ORIGINAL,
     REPLY,
     SEARCH,
+    SIGNATURES,
     UNREAD,
     WINDOWS,
     MailReader,
@@ -82,19 +85,40 @@ class FakeClock:
 
 def body(
     content: str,
-    attachments: list[str] | None = None,
+    attachments: list[str] | list[dict] | None = None,
     to: list[str] | None = None,
     cc: list[str] | None = None,
+    **extra: object,
 ) -> str:
     """Returns the JSON one `BODY` script answers with."""
     return json.dumps(
         {
             "content": content,
-            "attachments": attachments or [],
+            "attachments": [
+                file
+                if isinstance(file, dict)
+                else {"name": file, "type": "application/pdf", "size": 2048, "downloaded": True}
+                for file in attachments or []
+            ],
             "to": to or [],
             "cc": cc or [],
+            "bcc": [],
+            "reply_to": "",
+            "sent": "2026-11-14T08:30:00.000Z",
+            "size": 4096,
+            "message_id": "abc@example.com",
+            "replied": False,
+            "forwarded": False,
+            "redirected": False,
+            **extra,
         }
     )
+
+
+def sent_line() -> str:
+    """Returns the date, size and id line `body()` gives, in the machine's own zone."""
+    sent = datetime.fromisoformat("2026-11-14T08:30:00+00:00").astimezone()
+    return f"[Sent {sent:%a %d %b %Y %H:%M}; 4 KB; Message-ID <abc@example.com>]"
 
 
 def reader(
@@ -277,9 +301,76 @@ async def test_read_names_the_attachments_and_recipients():
     text = await reader(runner).read(7)
     assert text == (
         "See attached.\n"
-        "[Attachments: a.pdf, b.png]\n"
-        "[To: ann@example.com]"
+        "[Attachments: a.pdf (application/pdf, 2 KB), b.png (image/png, 2 KB)]\n"
+        "[To: ann@example.com]\n" + sent_line()
     )
+
+
+async def test_read_names_bcc_reply_to_the_states_and_a_pending_attachment():
+    pending = [{"name": "big.zip", "type": "application/zip", "size": 900, "downloaded": False}]
+    runner = FakeRunner(
+        [
+            body(
+                "Hi.",
+                bcc=["me@example.com"],
+                reply_to="list@example.com",
+                replied=True,
+                redirected=True,
+                attachments=pending,
+            )
+        ]
+    )
+    lines = (await reader(runner).read(7)).splitlines()
+    assert lines[1] == "[Attachments: big.zip (application/zip, 900 bytes, not downloaded)]"
+    assert lines[2] == "[Bcc: me@example.com; Reply-To: list@example.com]"
+    assert lines[3].endswith("; was replied to, redirected]")
+
+
+async def test_read_asks_for_headers_and_source_and_adds_them_cut_at_the_guard():
+    runner = FakeRunner([body("Hi.", headers="From: a\nTo: b", source="x" * 30)])
+    text = await reader(runner, guard=20).read(7, "work", "Archive", headers=True, source=True)
+    assert runner.calls[0][1] == ("work", "Archive", "7", "true", "true", "false")
+    assert text.endswith(
+        "[Headers]\nFrom: a\nTo: b\n[Source]\n" + "x" * 20
+        + "\n[The source continues for 10 more characters.]"
+    )
+
+
+async def test_show_leaves_the_message_in_front():
+    keeper = FakeKeeper()
+    runner = FakeRunner([body("Hi.")])
+    await reader(runner, keeper=keeper).read(7, show=True)
+    assert runner.calls[0][1][-1] == "true"
+    assert keeper.restored == []
+
+
+async def test_original_reads_the_message_and_its_account_address():
+    item = {
+        "id": 7,
+        "from": "Maya <maya@example.com>",
+        "reply_to": "",
+        "subject": "Plan",
+        "date": "2026-11-14T08:30:00.000Z",
+        "to": ["denis@example.com"],
+        "cc": [],
+        "content": "Hi.",
+        "attachments": ["a.pdf"],
+        "account": "iCloud",
+        "addresses": ["denis@example.com", "d@example.com"],
+    }
+    runner = FakeRunner([json.dumps(item)])
+    original = await reader(runner).original(7, "iCloud", "INBOX")
+    received = datetime.fromisoformat("2026-11-14T08:30:00+00:00").astimezone()
+    assert runner.calls[0][:2] == (ORIGINAL, ("iCloud", "INBOX", "7"))
+    assert original.account_address == "denis@example.com"
+    assert original.date == f"{received:%a %d %b %Y at %H:%M}"
+    assert original.attachments == ["a.pdf"]
+
+
+async def test_signatures_lists_the_names():
+    runner = FakeRunner(['["Work", "Home"]'])
+    assert await reader(runner).signatures() == ["Work", "Home"]
+    assert runner.calls == [(SIGNATURES, (), 480.0)]
 
 
 async def test_a_missing_message_is_named_at_once():
@@ -300,7 +391,7 @@ async def test_a_1743_error_raises_access_error_naming_automation():
 async def test_a_long_body_is_cut_at_the_guard_with_the_rest_named():
     runner = FakeRunner([body("x" * 25)])
     text = await reader(runner, guard=10).read(12)
-    assert text == "x" * 10 + "\n[The message continues for 15 more characters.]"
+    assert text == "x" * 10 + "\n[The message continues for 15 more characters.]\n" + sent_line()
 
 
 async def test_reply_passes_the_text_as_argv():

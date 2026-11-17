@@ -168,7 +168,7 @@ async def test_a_music_only_action_on_spotify_raises():
     runner = FakeRunner()
     with pytest.raises(ValueError) as error:
         await player(runner, FakeLauncher([True])).act("spotify", "stop")
-    assert str(error.value) == "Spotify takes play, pause, next and previous."
+    assert str(error.value) == "Spotify takes play, pause, playpause, next and previous."
     assert runner.calls == []
 
 
@@ -208,3 +208,46 @@ async def test_set_music_writes_the_fields_as_one_json_argv():
         )
     ]
     assert record.state == "playing"
+
+
+async def test_playpause_waits_for_the_state_to_change():
+    runner = FakeRunner(
+        ["playing\tAurora\tMaya\tNight\t1\t240000", "paused\tAurora\tMaya\tNight\t1\t240000"]
+    )
+    record = await player(runner, FakeLauncher([True])).act("spotify", "playpause")
+    assert record.state == "paused"
+    assert (ACT.format(bundle=BUNDLES["spotify"]), ("playpause",)) in runner.calls
+
+
+async def test_spotify_details_fill_the_record():
+    reply = "\t".join(
+        ["playing", "Aurora", "Maya", "Night", "12.5", "240000", "spotify:track:abc", "true"]
+        + ["Maya B", "3", "1", "42", "https://img/x", "true", ""]
+    )
+    record = await player(FakeRunner([reply]), FakeLauncher([True])).now("spotify")
+    assert (record.url, record.album_artist, record.track_number) == (
+        "spotify:track:abc",
+        "Maya B",
+        3,
+    )
+    assert (record.disc_number, record.played_count, record.artwork_url) == (1, 42, "https://img/x")
+    assert (record.starred, record.repeating_enabled, record.shuffling_enabled) == (
+        True,
+        True,
+        None,
+    )
+
+
+async def test_missing_value_fields_read_as_unknown():
+    reply = "\t".join(
+        ["playing", "Episode", "Host", "Show", "1", "60000", "spotify:episode:abc"]
+        + ["missing value"] * 7
+    )
+    record = await player(FakeRunner([reply]), FakeLauncher([True])).now("spotify")
+    assert (record.track_number, record.disc_number, record.played_count) == (0, 0, 0)
+    assert (record.album_artist, record.artwork_url) == ("", "")
+    assert (record.starred, record.repeating_enabled, record.shuffling_enabled) == (
+        None,
+        None,
+        None,
+    )

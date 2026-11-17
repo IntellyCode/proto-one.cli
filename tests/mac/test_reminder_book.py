@@ -2,11 +2,14 @@
 
 from datetime import datetime
 
+import AppKit
 import Foundation
 import pytest
 
+from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.event_store import REMINDER, EventStore
-from jarvis.mac.eventkit_records import due_components
+from jarvis.mac.eventkit_records import color_hex, due_components, epoch
+from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 from jarvis.mac.reminder_book import ReminderBook
 
@@ -60,6 +63,39 @@ class FakeCalendar:
         self._title = title
         self._source = FakeSource(account)
         self._identifier = identifier or f"cal-{title}-{account}"
+        self._color = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.0, 0.0, 1.0)
+
+    def color(self) -> AppKit.NSColor:
+        """Returns the list's colour."""
+        return self._color
+
+    def allowsContentModifications(self) -> bool:
+        """Returns True, the mark of a writable list."""
+        return True
+
+    def type(self) -> int:
+        """Returns the CalDAV type."""
+        return 1
+
+    def isSubscribed(self) -> bool:
+        """Returns False, the mark of an own list."""
+        return False
+
+    def isImmutable(self) -> bool:
+        """Returns False, the mark of a list whose settings change."""
+        return False
+
+    def allowedEntityTypes(self) -> int:
+        """Returns the reminder mask."""
+        return 2
+
+    def supportedEventAvailabilities(self) -> int:
+        """Returns 0, the availabilities of a reminder list."""
+        return 0
+
+    def setColor_(self, color: AppKit.NSColor):
+        """Sets the colour."""
+        self._color = color
 
     def title(self) -> str:
         """Returns the list's title."""
@@ -80,17 +116,6 @@ class FakeCalendar:
     def calendarIdentifier(self) -> str:
         """Returns the list's identifier."""
         return self._identifier
-
-
-class FakeAlarm:
-    """An alarm holding its absolute time in epoch seconds."""
-
-    def __init__(self, ts: float):
-        self.ts = ts
-
-    def absoluteDate(self) -> FakeDate:
-        """Returns the alarm's absolute time."""
-        return FakeDate(self.ts)
 
 
 class FakeReminder:
@@ -119,9 +144,61 @@ class FakeReminder:
         self._priority = priority
         self._completed = completed
         self._completion_ts = completion_ts
-        self._alarms: list[FakeAlarm] = []
-        self._rules: list[object] = []
+        self._alarms: list = []
+        self._rules: list = []
         self._url = None
+        self._start = None
+        self._location = ""
+        self._zone = None
+
+    def startDateComponents(self):
+        """Returns the start date components, or None."""
+        return self._start
+
+    def setStartDateComponents_(self, components):
+        """Sets the start date components."""
+        self._start = components
+
+    def location(self) -> str:
+        """Returns the location text."""
+        return self._location
+
+    def setLocation_(self, location: str):
+        """Sets the location text."""
+        self._location = location
+
+    def timeZone(self):
+        """Returns the time zone, or None for a floating reminder."""
+        return self._zone
+
+    def setTimeZone_(self, zone):
+        """Sets the time zone."""
+        self._zone = zone
+
+    def recurrenceRules(self) -> list:
+        """Returns the repeat rules."""
+        return list(self._rules)
+
+    def setCompletionDate_(self, date):
+        """Sets the completion time and marks the reminder done."""
+        self._completion_ts = date.timeIntervalSince1970()
+        self._completed = True
+
+    def creationDate(self) -> None:
+        """Returns None, the creation time of an unsaved reminder."""
+        return None
+
+    def lastModifiedDate(self) -> None:
+        """Returns None, the change time of an unsaved reminder."""
+        return None
+
+    def attendees(self) -> list:
+        """Returns no people, the people of a private list."""
+        return []
+
+    def calendarItemExternalIdentifier(self) -> str:
+        """Returns the external identifier."""
+        return f"ext-{self._reminder_id}"
 
     def calendarItemIdentifier(self) -> str:
         """Returns the reminder's identifier."""
@@ -171,15 +248,15 @@ class FakeReminder:
         """Returns the completion time, or None for an open reminder."""
         return None if self._completion_ts is None else FakeDate(self._completion_ts)
 
-    def alarms(self) -> list[FakeAlarm]:
+    def alarms(self) -> list:
         """Returns the reminder's alarms."""
         return list(self._alarms)
 
-    def addAlarm_(self, alarm: FakeAlarm):
+    def addAlarm_(self, alarm):
         """Adds an alarm."""
         self._alarms.append(alarm)
 
-    def removeAlarm_(self, alarm: FakeAlarm):
+    def removeAlarm_(self, alarm):
         """Removes an alarm."""
         self._alarms.remove(alarm)
 
@@ -213,19 +290,13 @@ class FakeReminder:
 
 
 class FakeEventKit:
-    """The EventKit names the book uses to build reminders, alarms and lists."""
+    """The EventKit names the book uses to build reminders and lists."""
 
     class EKReminder:
         @staticmethod
         def reminderWithEventStore_(store) -> FakeReminder:
             """Returns a new fake reminder."""
             return FakeReminder(reminder_id="new-reminder")
-
-    class EKAlarm:
-        @staticmethod
-        def alarmWithAbsoluteDate_(date) -> FakeAlarm:
-            """Returns an alarm at `date`."""
-            return FakeAlarm(date.timeIntervalSince1970())
 
     class EKCalendar:
         @staticmethod
@@ -288,6 +359,11 @@ class FakeStore:
         """Records the range and returns the incomplete-reminder marker."""
         self.predicates.append(("incomplete", calendars))
         return ("incomplete", calendars)
+
+    def predicateForRemindersInCalendars_(self, calendars):
+        """Records the lists and returns the every-reminder marker."""
+        self.predicates.append(("all", calendars))
+        return ("all", calendars)
 
     def predicateForCompletedRemindersWithCompletionDateStarting_ending_calendars_(
         self, start, end, calendars
@@ -369,10 +445,19 @@ async def test_lists_name_each_list_with_its_account_and_default(kit):
         lists=(default, FakeCalendar("Work", "Local")),
         default=default,
     )
+    shared = {"writable": True, "color": "#FF0000", "kind": "caldav", "entities": ["reminders"]}
     assert await build(store).lists() == [
-        ("Reminders", "iCloud", True),
-        ("Work", "Local", False),
+        CalendarInfo(title="Reminders", account="iCloud", default=True, **shared),
+        CalendarInfo(title="Work", account="Local", default=False, **shared),
     ]
+
+
+async def test_completed_at_marks_the_reminder_done_at_that_moment(kit):
+    reminder = FakeReminder("r-1", "Call the garage")
+    store = FakeStore(Access(), reminders=(reminder,))
+    record = await build(store).edit("r-1", completed_at="2026-11-14T18:30")
+    assert record.completed is True
+    assert record.completed_ts == parse("2026-11-14T18:30")
 
 
 async def test_open_orders_by_due_time_with_the_undated_last(kit):
@@ -404,7 +489,7 @@ async def test_add_sets_the_due_alarm(kit):
     store = FakeStore(Access())
     record = await build(store).add("Call the garage", due=due, notes="Before five")
     saved = store.saved_reminders[0]
-    assert saved.alarms()[0].ts == parse(due)
+    assert epoch(saved.alarms()[0].absoluteDate()) == parse(due)
     assert record.due_ts == parse(due)
     assert record.list_name == "Reminders"
     assert record.notes == "Before five"
@@ -424,11 +509,11 @@ async def test_add_with_remind_at_alerts_at_that_moment(kit):
     remind_at = "2026-11-14T20:00"
     store = FakeStore(Access())
     record = await build(store).add(
-        "Call the garage", due_date="2026-11-15", remind_at=remind_at
+        "Call the garage", due_date="2026-11-15", remind_at=[remind_at]
     )
     saved = store.saved_reminders[0]
-    assert [alarm.ts for alarm in saved.alarms()] == [parse(remind_at)]
-    assert record.remind_ts == parse(remind_at)
+    assert [epoch(alarm.absoluteDate()) for alarm in saved.alarms()] == [parse(remind_at)]
+    assert record.alarm_ts == [parse(remind_at)]
 
 
 async def test_add_sets_the_priority_the_url_and_the_rule(kit):
@@ -472,8 +557,69 @@ async def test_edit_sets_a_due_with_its_alarm(kit):
     store = FakeStore(Access(), reminders=(reminder,))
     due = "2026-11-15T17:00"
     record = await build(store).edit("r-1", due=due)
-    assert reminder.alarms()[0].ts == parse(due)
+    assert epoch(reminder.alarms()[0].absoluteDate()) == parse(due)
     assert record.due_ts == parse(due)
+
+
+async def test_add_sets_the_start_place_zone_and_several_alerts(kit):
+    store = FakeStore(Access())
+    office = Place(title="Office", lat=48.1374, lon=11.5755)
+    record = await build(store).add(
+        "Bring the forms",
+        due="2026-11-15T17:00",
+        start="2026-11-13",
+        location="Office",
+        time_zone="Europe/Berlin",
+        remind_at=["2026-11-14T18:00", "2026-11-15T08:00"],
+        alarms_min=[60],
+        alarm_place=office,
+        alarm_on="leave",
+    )
+    assert record.start_ts == parse("2026-11-13T00:00")
+    assert record.location == "Office"
+    assert record.time_zone == "Europe/Berlin"
+    assert record.alarm_ts == [parse("2026-11-14T18:00"), parse("2026-11-15T08:00")]
+    assert record.alarms_min == [60]
+    assert record.alarm_places == ["leave Office"]
+
+
+async def test_an_alert_in_an_edit_replaces_the_whole_set(kit):
+    reminder = FakeReminder("r-1", "Call the garage", due=parse("2026-11-15T17:00"))
+    store = FakeStore(Access(), reminders=(reminder,))
+    book = build(store)
+    await book.edit("r-1", remind_at=["2026-11-14T18:00"])
+    record = await book.edit("r-1", alarms_min=[30], start="2026-11-14T09:00")
+    assert record.alarm_ts == []
+    assert record.alarms_min == [30]
+    assert record.start_ts == parse("2026-11-14T09:00")
+    cleared = await book.edit("r-1", clear_start=True, clear_remind=True)
+    assert cleared.start_ts is None
+    assert cleared.alarms_min == []
+
+
+async def test_open_with_completed_reads_every_reminder_in_the_bounds(kit):
+    reminders = (
+        FakeReminder("done", "Filed", due=parse("2026-11-15T09:00"), completed=True),
+        FakeReminder("open", "Open", due=parse("2026-11-15T12:00")),
+        FakeReminder("later", "Later", due=parse("2026-11-20T12:00")),
+    )
+    store = FakeStore(Access(), reminders=reminders)
+    records = await build(store).open(
+        parse("2026-11-16T00:00"), from_ts=parse("2026-11-15T00:00"), include_completed=True
+    )
+    assert [record.reminder_id for record in records] == ["done", "open"]
+    assert records[0].completed is True
+    assert store.predicates[-1] == ("all", None)
+
+
+async def test_the_list_colour_is_set_on_add_and_rename(kit):
+    work = FakeCalendar("Work", "iCloud")
+    store = FakeStore(Access(), lists=(work,), sources=(FakeSource("iCloud"),))
+    book = build(store)
+    await book.add_list("Trips", account="iCloud", color="purple")
+    assert color_hex(store.saved_calendars[0].color()) == "#CC73E1"
+    assert await book.rename_list("Work", color="#1BADF8") == "Work, account iCloud"
+    assert color_hex(work.color()) == "#1BADF8"
 
 
 async def test_complete_marks_the_reminder_done(kit):

@@ -111,6 +111,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
         "max_budget_usd": max_budget_usd,
         "model": None,
         "auto_compact": True,
+        "tool_search": config.workers.tool_search,
         "persist": True,
         "session_id": "s-1",
         "replay": True,

@@ -24,7 +24,8 @@ class Mac:
     policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment,
     and the Books tools for every database and book file they open. `writable` returns None for
     a path inside the task's write folders and the policy's reason for any other; the iWork tools
-    ask it for every document they create, change, save, export to or move to the Trash, and
+    ask it for every document they create, change, save, export to or move to the Trash,
+    `mail_read` for the folder it saves attachments into, and
     `task` names the task of the running tool call. `end(task_id)` stops the slideshow a task
     left running.
     """
@@ -87,6 +88,8 @@ class Mac:
             from jarvis.mac.mail_editor import MailEditor
             from jarvis.mac.mail_reader import MailReader
             from jarvis.mac.mail_sender import MailSender
+            from jarvis.mac.mail_settings import MailSettings
+            from jarvis.mac.mail_settings_tools import MailSettingsTools
             from jarvis.mac.mail_tools import MailTools
 
             app = MailApp(runner, launcher, config.mail_timeout_s, config.poll_s)
@@ -108,8 +111,11 @@ class Mac:
                     owner_label,
                     local,
                     readable,
+                    writable,
+                    task,
                 )
             )
+            sets.append(MailSettingsTools(MailSettings(app, keeper), stage, owner_label))
         if config.music or config.spotify:
             from jarvis.mac.player_remote import PlayerRemote
 
@@ -149,7 +155,13 @@ class Mac:
             safari = SafariApp(runner, launcher, keeper)
             sets.append(
                 SafariTools(
-                    safari, SafariPage(safari), SafariBookmarks(BOOKMARKS), stage, owner_label
+                    safari,
+                    SafariPage(safari),
+                    SafariBookmarks(BOOKMARKS),
+                    stage,
+                    owner_label,
+                    readable,
+                    writable,
                 )
             )
         if config.books:

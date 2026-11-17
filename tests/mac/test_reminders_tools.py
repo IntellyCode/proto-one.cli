@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from jarvis.mac.calendar_info import CalendarInfo
+from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 from jarvis.mac.reminder_item import ReminderItem
 from jarvis.mac.reminders_tools import RemindersTools
@@ -25,7 +27,7 @@ def reminder(
     due: str | None = "2026-11-15T17:00",
     list_name: str = "Errands",
     all_day: bool = False,
-    remind_ts: str | None = None,
+    alarms: tuple[str, ...] = (),
 ) -> ReminderItem:
     """Returns one reminder with the fields the tools print."""
     return ReminderItem(
@@ -35,7 +37,15 @@ def reminder(
         list_name=list_name,
         notes="",
         all_day=all_day,
-        remind_ts=None if remind_ts is None else parse(remind_ts),
+        alarm_ts=[parse(moment) for moment in alarms],
+    )
+
+
+def list_info(title: str, account: str, default: bool, color: str) -> CalendarInfo:
+    """Returns one writable CalDAV reminder list."""
+    return CalendarInfo(
+        title=title, account=account, writable=True, default=default, color=color,
+        kind="caldav", entities=["reminders"],
     )
 
 
@@ -43,7 +53,11 @@ class FakeBook:
     """Stand-in for `ReminderBook` that records every call and replays scripted records."""
 
     def __init__(self, item: ReminderItem | None = None):
-        self.rows = [("Errands", "iCloud", True), ("Work", "Google", False)]
+        self.rows = [
+            list_info("Errands", "iCloud", True, "#FF9500"),
+            list_info("Work", "Google", False, "#1BADF8"),
+        ]
+        self.refreshes: list[bool] = []
         self.open_items: list[ReminderItem] = []
         self.completed_items: list[ReminderItem] = []
         self.one = item or reminder()
@@ -58,18 +72,26 @@ class FakeBook:
         self.renamed_lists: list[tuple[str, str, str | None]] = []
         self.deleted_lists: list[tuple[str, str | None]] = []
 
-    async def lists(self) -> list[tuple[str, str, bool]]:
+    async def lists(self) -> list[CalendarInfo]:
         """Returns the scripted lists."""
         return list(self.rows)
+
+    async def sources(self, refresh: bool = False) -> list[tuple[str, str]]:
+        """Records the refresh and returns the scripted accounts."""
+        self.refreshes.append(refresh)
+        return [("iCloud", "caldav")]
 
     async def open(
         self,
         until_ts: float | None,
         list_name: str | None = None,
         account: str | None = None,
+        from_ts: float | None = None,
+        include_completed: bool = False,
     ) -> list[ReminderItem]:
         """Records the call and returns the scripted open reminders."""
         self.opened.append((until_ts, list_name, account))
+        self.open_bounds = (from_ts, include_completed)
         return list(self.open_items)
 
     async def completed(
@@ -95,8 +117,10 @@ class FakeBook:
         priority: str = "none",
         url: str = "",
         recurrence: Recurrence | None = None,
+        **extra: Any,
     ) -> ReminderItem:
         """Records the arguments and returns the scripted reminder."""
+        self.extra = extra
         self.added = {
             "title": title,
             "due": due,
@@ -132,17 +156,23 @@ class FakeBook:
         self.deleted.append(reminder_id)
         return f"{self.one.title}, list {self.one.list_name}"
 
-    async def add_list(self, name: str, account: str | None = None) -> str:
+    async def add_list(
+        self, name: str, account: str | None = None, color: str | None = None
+    ) -> str:
         """Records the list and returns its label."""
-        self.added_lists.append((name, account))
+        self.added_lists.append((name, account, color))
         return f"{name}, account {account or 'iCloud'}"
 
     async def rename_list(
-        self, name: str, new_name: str, account: str | None = None
+        self,
+        name: str,
+        new_name: str | None = None,
+        account: str | None = None,
+        color: str | None = None,
     ) -> str:
         """Records the rename and returns the list's new label."""
-        self.renamed_lists.append((name, new_name, account))
-        return f"{new_name}, account {account or 'iCloud'}"
+        self.renamed_lists.append((name, new_name, account, color))
+        return f"{new_name or name}, account {account or 'iCloud'}"
 
     async def delete_list(self, name: str, account: str | None = None) -> str:
         """Records the deletion and returns the list's label."""
@@ -153,8 +183,13 @@ class FakeBook:
 class FakeFlags:
     """Stand-in for `ReminderFlags` that records each flag and returns it."""
 
-    def __init__(self):
+    def __init__(self, flagged: set[str] | None = None):
         self.calls: list[tuple[str, str, str, bool]] = []
+        self.ids = flagged or set()
+
+    async def flagged(self) -> set[str]:
+        """Returns the scripted flagged ids."""
+        return set(self.ids)
 
     async def set(
         self, reminder_id: str, list_name: str, title: str, flagged: bool
@@ -216,8 +251,46 @@ def staged_line(action_id: str, readback: str) -> str:
 
 async def test_the_lists_come_back_with_their_account_and_default():
     assert await answer(hands().tools(), "reminders_lists", {}) == (
-        "Errands (iCloud), default\nWork (Google)"
+        "Errands (iCloud), writable, default, #FF9500, caldav\n"
+        "Work (Google), writable, #1BADF8, caldav"
     )
+
+
+async def test_the_accounts_follow_the_lists():
+    book = FakeBook()
+    result = await answer(hands(book).tools(), "reminders_lists", {"sources": True})
+    assert book.refreshes == [False]
+    assert result.endswith("\nAccounts:\niCloud, caldav")
+
+
+async def test_details_add_the_dates_people_and_external_id():
+    book = FakeBook()
+    book.open_items = [
+        reminder().model_copy(
+            update={
+                "completed_ts": parse("2026-11-14T18:30"),
+                "created_ts": parse("2026-11-01T08:00"),
+                "attendees": ["Maya <maya@example.com>"],
+                "external_id": "ext-r1",
+            }
+        )
+    ]
+    result = await answer(hands(book).tools(), "reminders_open", {"details": True})
+    assert result == (
+        "id:r1 Call the garage, due 2026-11-15T17:00, list Errands || completed "
+        "2026-11-14T18:30 | created 2026-11-01T08:00 | people Maya <maya@example.com> | "
+        "external id ext-r1"
+    )
+
+
+async def test_completed_at_reaches_the_book():
+    book = FakeBook()
+    await answer(
+        hands(book).tools(),
+        "reminder_edit",
+        {"reminder_id": "r1", "completed_at": "2026-11-14T18:30"},
+    )
+    assert book.edits == [("r1", {"completed_at": "2026-11-14T18:30"})]
 
 
 async def test_open_reminders_convert_the_moment_and_cap_the_count():
@@ -358,9 +431,9 @@ async def test_a_list_is_added():
     result = await answer(
         hands(book).tools(),
         "reminders_list_add",
-        {"name": "Groceries", "account": "iCloud"},
+        {"name": "Groceries", "account": "iCloud", "color": "green"},
     )
-    assert book.added_lists == [("Groceries", "iCloud")]
+    assert book.added_lists == [("Groceries", "iCloud", "green")]
     assert result == "Added the list Groceries, account iCloud."
 
 
@@ -371,8 +444,8 @@ async def test_a_list_is_renamed():
         "reminders_list_rename",
         {"name": "Errands", "new_name": "Groceries"},
     )
-    assert book.renamed_lists == [("Errands", "Groceries", None)]
-    assert result == "Renamed the list to Groceries, account iCloud."
+    assert book.renamed_lists == [("Errands", "Groceries", None, None)]
+    assert result == "Changed the list to Groceries, account iCloud."
 
 
 async def test_a_list_delete_stages_once_and_deletes_on_run():
@@ -394,7 +467,10 @@ async def test_a_list_delete_stages_once_and_deletes_on_run():
 
 async def test_two_lists_with_one_name_ask_for_the_account():
     book, stage = FakeBook(), Stage()
-    book.rows = [("Errands", "iCloud", True), ("Errands", "Google", False)]
+    book.rows = [
+        list_info("Errands", "iCloud", True, "#FF9500"),
+        list_info("Errands", "Google", False, "#1BADF8"),
+    ]
     result = await answer(
         hands(book, stage=stage).tools(),
         "reminders_list_delete",
@@ -414,3 +490,84 @@ async def test_a_list_that_does_not_exist_names_the_lists():
     assert result == (
         "No reminder list is named Nowhere; the lists are Errands, Work."
     )
+
+
+async def test_open_searches_bounds_and_marks_flags_and_completed():
+    book = FakeBook()
+    done = reminder("r2", "Call the garage again").model_copy(update={"completed": True})
+    book.open_items = [
+        reminder("r1", alarms=("2026-11-14T18:00", "2026-11-15T17:00")).model_copy(
+            update={
+                "start_ts": parse("2026-11-13T09:00"),
+                "location": "Garage",
+                "alarms_min": [60],
+                "alarm_places": ["arrive Garage"],
+                "rule": "monthly, on 2tue",
+            }
+        ),
+        done,
+        reminder("r3", "Book the ferry"),
+    ]
+    result = await answer(
+        hands(book, FakeFlags({"r1"})).tools(),
+        "reminders_open",
+        {"from": "2026-11-01T00:00", "query": "GARAGE", "include_completed": True,
+         "flags": True},
+    )
+    assert book.open_bounds == (parse("2026-11-01T00:00"), True)
+    assert result == (
+        "id:r1 Call the garage, due 2026-11-15T17:00, list Errands, starts 2026-11-13T09:00, "
+        "at Garage, alerts 2026-11-14T18:00, 60 min before due, arrive Garage, repeats "
+        "monthly, on 2tue, flagged\n"
+        "id:r2 Call the garage again, due 2026-11-15T17:00, list Errands, done"
+    )
+
+
+async def test_open_reads_flags_only_when_asked():
+    book, flags = FakeBook(), FakeFlags({"r1"})
+    book.open_items = [reminder("r1")]
+    flags.flagged = None
+    result = await answer(hands(book, flags).tools(), "reminders_open", {})
+    assert result == "id:r1 Call the garage, due 2026-11-15T17:00, list Errands"
+
+
+async def test_an_add_passes_the_new_fields_and_one_moment_as_a_list():
+    book = FakeBook()
+    place = {"title": "Garage", "lat": 48.1, "lon": 11.5, "radius_m": 200}
+    await answer(
+        hands(book).tools(),
+        "reminder_add",
+        {
+            "title": "Call the garage",
+            "due": "2026-11-15T17:00",
+            "remind_at": "2026-11-14T18:00",
+            "alarms_min": [30],
+            "alarm_place": place,
+            "alarm_on": "leave",
+            "start": "2026-11-13",
+            "location": "Garage",
+            "time_zone": "Europe/Berlin",
+        },
+    )
+    assert book.added["remind_at"] == ["2026-11-14T18:00"]
+    assert book.extra == {
+        "start": "2026-11-13",
+        "location": "Garage",
+        "time_zone": "Europe/Berlin",
+        "alarms_min": [30],
+        "alarm_place": Place(**place),
+        "alarm_on": "leave",
+    }
+
+
+async def test_an_edit_passes_the_alert_list_and_the_start():
+    book = FakeBook()
+    await answer(
+        hands(book).tools(),
+        "reminder_edit",
+        {"reminder_id": "r1", "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"],
+         "clear_start": True},
+    )
+    assert book.edits == [
+        ("r1", {"clear_start": True, "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"]})
+    ]

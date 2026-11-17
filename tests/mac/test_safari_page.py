@@ -25,5 +25,12 @@ async def test_the_query_reaches_the_page_as_a_json_literal():
     assert app.codes == [("7:1", f"(function(q){{{PRELUDE}{CLICK}}})({query})")]
 
 
+async def test_wait_polls_the_load_state_until_complete():
+    app = FakeApp("loading")
+    assert await SafariPage(app).wait("7:1", 0) is False
+    assert app.codes == [("7:1", "document.readyState")]
+    assert await SafariPage(FakeApp("complete")).wait("7:1", 5) is True
+
+
 async def test_no_matching_element_answers_none():
     assert await SafariPage(FakeApp("null")).describe("", "button", "Pay", 0) is None

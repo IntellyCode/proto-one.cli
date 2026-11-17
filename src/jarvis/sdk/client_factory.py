@@ -102,6 +102,7 @@ class ClientFactory:
         partial: bool = False,
         thinking: Literal["adaptive", "disabled"] | None = None,
         auto_compact: bool = True,
+        tool_search: bool = False,
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
 
@@ -139,6 +140,8 @@ class ClientFactory:
             thinking: The thinking mode; `None` uses the CLI default.
             auto_compact: Whether the CLI compacts the conversation near its window; False sets
                 `DISABLE_AUTO_COMPACT=1` in the env.
+            tool_search: Whether the session defers its tool schemas behind `ToolSearch`; True
+                adds `ToolSearch` to `tools` and sets `ENABLE_TOOL_SEARCH=true` in the env.
 
         Returns:
             The client options.
@@ -170,10 +173,17 @@ class ClientFactory:
             env["CLAUDE_CONFIG_DIR"] = str(self._config.config_dir)
         if not auto_compact:
             env["DISABLE_AUTO_COMPACT"] = "1"
+        if tool_search:
+            env["ENABLE_TOOL_SEARCH"] = "true"
+            tools = [*tools, "ToolSearch"]
         session_tools = [*tools, *(DISALLOWED_TOOLS if writes else [])] if auto else list(tools)
         mcp_names = [f"mcp__jarvis__{name}" for name in mcp_tools]
         allowed_tools = (
-            [name for name in session_tools if name in ("Read", "Glob", "Grep", "Agent")]
+            [
+                name
+                for name in session_tools
+                if name in ("Read", "Glob", "Grep", "Agent", "ToolSearch")
+            ]
             + mcp_names
             if auto
             else [*session_tools, *mcp_names]

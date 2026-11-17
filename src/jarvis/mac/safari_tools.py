@@ -1,7 +1,10 @@
 """The Safari tools of a worker: tabs, pages, bookmarks and the staged page actions."""
 
+import os
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -28,7 +31,8 @@ WEIGHTY = re.compile(
 MISSING = "No element of the page matches; safari_find lists the elements with their n."
 WEB = ("http", "https")
 PAGE_SCHEMES = ("", "http", "https", "javascript")
-WEB_ONLY = "Safari opens http and https addresses only."
+FILES = (".html", ".htm", ".pdf")
+WEB_ONLY ="Safari opens http and https addresses only."
 
 TAB = {
     "type": "string",
@@ -41,6 +45,12 @@ SELECTOR = {"type": "string", "description": "A CSS selector the element matches
 TEXT = {
     "type": "string",
     "description": "Words the element's visible text, value, label or placeholder holds.",
+}
+WAIT = {
+    "type": "number",
+    "minimum": 0,
+    "maximum": 30,
+    "description": "Seconds to wait for the page to finish loading before the answer comes back.",
 }
 N = {
     "type": "integer",
@@ -59,7 +69,9 @@ TABS = (
 
 READ = (
     "safari_read",
-    "Returns the title, the URL and the rendered text of a Safari tab's page.",
+    "Returns the title, the URL and the rendered text of a Safari tab's page, or its HTML "
+    "source with `source`. `save_to` writes the HTML source to a new .html file inside the "
+    "task's write folders.",
     {
         "type": "object",
         "properties": {
@@ -71,9 +83,16 @@ READ = (
                 "default": 20000,
                 "description": "The most characters of page text to return; 20000 by default.",
             },
+            "source": {
+                "type": "boolean",
+                "description": "True returns the page's HTML source in place of its text.",
+            },
+            "save_to": {
+                "type": "string",
+                "description": "The absolute path of a new .html file that receives the source.",
+            },
         },
     },
-    READ_ONLY,
 )
 
 FIND = (
@@ -114,27 +133,54 @@ BOOKMARKS = (
 
 OPEN = (
     "safari_open",
-    "Opens an address as a new tab of Jarvis's own Safari window, in the background, and "
-    "returns the tab's window:tab name. The owner's front app keeps the front.",
+    "Opens a page as a new tab of Jarvis's own Safari window, in the background, and returns "
+    "the tab's window:tab name; the owner's front app keeps the front. `url` opens an address, "
+    "`search` runs the owner's search engine on some words, `path` opens a local .html, .htm "
+    "or .pdf file the task may read. `to: reading_list` adds `url` to the owner's reading list, "
+    "and `to: mail` stages a new Mail message that holds the contents of `tab`, for the "
+    "owner's yes; the owner sends the message.",
     {
         "type": "object",
         "properties": {
-            "url": {"type": "string", "description": "The full address, https:// included."}
+            "url": {"type": "string", "description": "The full address, https:// included."},
+            "search": {"type": "string", "description": "The words to search the web for."},
+            "path": {"type": "string", "description": "The absolute path of a local file."},
+            "to": {
+                "type": "string",
+                "enum": ["tab", "reading_list", "mail"],
+                "default": "tab",
+                "description": "Where the page goes; a new tab by default.",
+            },
+            "title": {"type": "string", "description": "The reading list item's title."},
+            "preview": {"type": "string", "description": "The reading list item's preview text."},
+            "tab": TAB,
+            "wait": WAIT,
         },
-        "required": ["url"],
     },
 )
 
 NAVIGATE = (
     "safari_navigate",
-    "Loads an address in a Safari tab.",
+    "Loads an address in a Safari tab, makes the tab the one its window shows with `show`, or "
+    "moves the tab to the end of another Safari window with `to_window`. A move of a tab "
+    "outside Jarvis's own window, or into another window, stages for the owner's yes.",
     {
         "type": "object",
         "properties": {
             "tab": TAB,
             "url": {"type": "string", "description": "The full address, https:// included."},
+            "show": {
+                "type": "boolean",
+                "description": "True makes the tab the one its window shows.",
+            },
+            "to_window": {
+                "type": "integer",
+                "description": "The id of the window that receives the tab, as safari_tabs "
+                "lists the windows.",
+            },
+            "wait": WAIT,
         },
-        "required": ["tab", "url"],
+        "required": ["tab"],
     },
 )
 
@@ -199,9 +245,19 @@ SUBMIT = (
 
 CLOSE = (
     "safari_close_tab",
-    "Closes a Safari tab. Tabs of Jarvis's own window close at once; any other tab stages for "
-    "the owner's yes.",
-    {"type": "object", "properties": {"tab": TAB}, "required": ["tab"]},
+    "Closes a Safari tab, or with `window` the whole window that holds it. Tabs and windows "
+    "of Jarvis's own window close at once; any other tab or window stages for the owner's yes.",
+    {
+        "type": "object",
+        "properties": {
+            "tab": TAB,
+            "window": {
+                "type": "boolean",
+                "description": "True closes the tab's whole window.",
+            },
+        },
+        "required": ["tab"],
+    },
 )
 
 SCRIPT = (
@@ -222,13 +278,18 @@ SCRIPT = (
 class SafariTools:
     """The Safari tools of a worker.
 
-    `tools()` returns a fresh list of every Safari tool. Reads, opening, navigating, scrolling,
-    filling and plain clicks run at once. `stage(readback, run)` takes a submit, a click whose
-    element buys, pays, orders, posts, sends, publishes, deletes, confirms or submits a form, a
-    click on a link outside http, https and the page's own script, the close of a tab outside
-    Jarvis's own window, and any JavaScript, and its id comes back to the worker. Opening and
-    navigating take http and https addresses. Page text and JavaScript answers end at their
-    character caps, the tab list at `TAB_CAP` tabs.
+    `tools()` returns a fresh list of every Safari tool. Reads, opening, web searches, reading
+    list adds, showing a tab, navigating, scrolling, filling and plain clicks run at once.
+    `stage(readback, run)` takes a submit, a click whose element buys, pays, orders, posts,
+    sends, publishes, deletes, confirms or submits a form, a click on a link outside http,
+    https and the page's own script, the close of a tab or window outside Jarvis's own window,
+    the move of a tab between windows when either window lies outside Jarvis's own, an email of
+    a page's contents, and any JavaScript, and its id comes back to the worker. Opening and
+    navigating take http and https addresses; a local file opens once `readable` returns None
+    for its path, and `save_to` writes a new file once `writable` returns None for its path,
+    the read and write rules of the task's file tools; any other answer is the tool's reply.
+    Page text, page source and JavaScript answers end at their character caps, the tab list at
+    `TAB_CAP` tabs.
     """
 
     def __init__(
@@ -238,12 +299,16 @@ class SafariTools:
         bookmarks: SafariBookmarks,
         stage: Callable[[str, Callable[[], Awaitable[str]]], str],
         owner_label: str,
+        readable: Callable[[str], Awaitable[str | None]],
+        writable: Callable[[str], Awaitable[str | None]],
     ):
         self._app = app
         self._page = page
         self._bookmarks = bookmarks
         self._stage = stage
         self._owner = owner_label
+        self._readable = readable
+        self._writable = writable
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of the Safari tools."""
@@ -276,7 +341,10 @@ class SafariTools:
         return text("\n".join(lines))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
-        tab, page = await self._app.text(args.get("tab", ""))
+        ref = args.get("tab", "")
+        if args.get("save_to"):
+            return await self._save(ref, args["save_to"])
+        tab, page = await (self._app.source if args.get("source") else self._app.text)(ref)
         cap = args.get("max_chars", 20000)
         tail = f"\n[{len(page) - cap} more characters]" if len(page) > cap else ""
         return text(f"{tab.ref} {tab.title}: {tab.url}\n\n{page[:cap]}{tail}")
@@ -304,17 +372,110 @@ class SafariTools:
             return text("Safari holds no bookmark that matches.")
         return text("\n".join(f"{folder} | {title}: {url}" for folder, title, url in found))
 
+    async def _save(self, ref: str, save_to: str) -> dict[str, Any]:
+        path = _absolute(save_to)
+        if Path(path).suffix.lower() != ".html":
+            return text(f"{path} takes the ending .html.")
+        reason = await self._writable(path)
+        if reason is None and os.path.exists(path):
+            reason = f"{path} already exists; pick a free name."
+        if reason is not None:
+            return text(reason)
+        tab, page = await self._app.source(ref)
+        Path(path).write_text(page, encoding="utf-8")
+        return text(f"Saved the source of tab {tab.ref} ({len(page)} characters) to {path}.")
+
     async def _open(self, args: dict[str, Any]) -> dict[str, Any]:
+        destination = args.get("to", "tab")
+        if destination == "mail":
+            return await self._mail(args.get("tab", ""))
+        if destination == "reading_list":
+            return await self._reading_list(args)
+        if args.get("search"):
+            tab = await self._app.search(args["search"])
+            return text(
+                f"Searching the web for {args['search']} in tab {tab.ref} of Jarvis's own "
+                f"Safari window.{await self._loaded(tab.ref, args)}"
+            )
+        if args.get("path"):
+            return await self._open_file(args)
+        if not args.get("url"):
+            return text("safari_open takes a url, a search or a path.")
         if urlsplit(args["url"]).scheme.lower() not in WEB:
             return text(WEB_ONLY)
         tab = await self._app.open(args["url"])
-        return text(f"Opened {tab.url} as tab {tab.ref} of Jarvis's own Safari window.")
+        return text(
+            f"Opened {tab.url} as tab {tab.ref} of Jarvis's own Safari window."
+            f"{await self._loaded(tab.ref, args)}"
+        )
+
+    async def _open_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = _absolute(args["path"])
+        if Path(path).suffix.lower() not in FILES:
+            return text(f"Safari opens local files that end in {', '.join(FILES)}.")
+        reason = await self._readable(path)
+        if reason is not None:
+            return text(reason)
+        tab = await self._app.open(Path(path).as_uri())
+        return text(
+            f"Opened {path} as tab {tab.ref} of Jarvis's own Safari window."
+            f"{await self._loaded(tab.ref, args)}"
+        )
+
+    async def _reading_list(self, args: dict[str, Any]) -> dict[str, Any]:
+        if urlsplit(args.get("url", "")).scheme.lower() not in WEB:
+            return text(WEB_ONLY)
+        await self._app.add_reading_list_item(
+            args["url"], args.get("title", ""), args.get("preview", "")
+        )
+        return text(f"Added {args['url']} to the owner's reading list.")
+
+    async def _mail(self, ref: str) -> dict[str, Any]:
+        tab = await self._app.tab(ref)
+        return self._staged(
+            f"email the contents of the Safari tab «{tab.title}» ({tab.url}) in a new Mail "
+            "message",
+            lambda: self._mail_now(tab.ref),
+        )
+
+    async def _mail_now(self, ref: str) -> str:
+        await self._app.email(ref)
+        return f"Mail holds a new message with the contents of tab {ref}; the owner sends it."
+
+    async def _loaded(self, ref: str, args: dict[str, Any]) -> str:
+        """Returns the load report after `args['wait']` seconds, empty when no wait is asked."""
+        if not args.get("wait"):
+            return ""
+        done = await self._page.wait(ref, args["wait"])
+        return " The page finished loading." if done else " The page is still loading."
 
     async def _navigate(self, args: dict[str, Any]) -> dict[str, Any]:
-        if urlsplit(args["url"]).scheme.lower() not in WEB:
-            return text(WEB_ONLY)
-        tab = await self._app.navigate(args["tab"], args["url"])
-        return text(f"Tab {tab.ref} is loading {args['url']}.")
+        ref = args["tab"]
+        notes = []
+        if args.get("url"):
+            if urlsplit(args["url"]).scheme.lower() not in WEB:
+                return text(WEB_ONLY)
+            tab = await self._app.navigate(ref, args["url"])
+            notes.append(f"Tab {tab.ref} is loading {args['url']}.{await self._loaded(ref, args)}")
+        if args.get("show"):
+            tab = await self._app.show(ref)
+            notes.append(f"Tab {tab.ref} is the tab its window shows.")
+        if "to_window" in args:
+            notes.append(await self._move(ref, args["to_window"]))
+        return text(" ".join(notes) or "safari_navigate takes a url, show or to_window.")
+
+    async def _move(self, ref: str, window: int) -> str:
+        tab = await self._app.tab(ref)
+        if self._app.owns(tab) and self._app.owns_window(window):
+            return await self._move_now(ref, window)
+        return self._staged_text(
+            f"move the Safari tab «{tab.title}» ({tab.url}) to window {window}",
+            lambda: self._move_now(ref, window),
+        )
+
+    async def _move_now(self, ref: str, window: int) -> str:
+        tab = await self._app.move(ref, str(window))
+        return f"Tab {ref} moved to window {window} as tab {tab.ref}."
 
     async def _scroll(self, args: dict[str, Any]) -> dict[str, Any]:
         words = args.get("text", "")
@@ -380,6 +541,13 @@ class SafariTools:
 
     async def _close(self, args: dict[str, Any]) -> dict[str, Any]:
         tab = await self._app.tab(args["tab"])
+        if args.get("window", False):
+            if self._app.owns(tab):
+                return text(await self._close_window_now(tab.ref))
+            return self._staged(
+                f"close the Safari window that holds the tab «{tab.title}» ({tab.url})",
+                lambda: self._close_window_now(tab.ref),
+            )
         if self._app.owns(tab):
             return text(await self._close_now(tab.ref))
         return self._staged(
@@ -389,6 +557,10 @@ class SafariTools:
     async def _close_now(self, ref: str) -> str:
         await self._app.close(ref)
         return f"Closed tab {ref}."
+
+    async def _close_window_now(self, ref: str) -> str:
+        await self._app.close_window(ref)
+        return f"Closed the window of tab {ref}."
 
     async def _script(self, args: dict[str, Any]) -> dict[str, Any]:
         tab = await self._app.tab(args.get("tab", ""))
@@ -406,8 +578,19 @@ class SafariTools:
         return answer or "The script ran; its value is empty."
 
     def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
+        return text(self._staged_text(readback, run))
+
+    def _staged_text(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
         action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        return STAGED.format(id=action_id, owner=self._owner, readback=readback)
+
+
+def _absolute(raw: str) -> str:
+    """Returns the real path of `raw`, an absolute path."""
+    path = os.path.expanduser(raw)
+    if not os.path.isabs(path):
+        raise ValueError(f"{raw} is relative; Safari takes absolute paths.")
+    return unicodedata.normalize("NFC", os.path.realpath(path))
 
 
 def _target(args: dict[str, Any], selector: str) -> tuple[str, str, str, int]:

@@ -5,9 +5,11 @@ import pytest
 from jarvis.mac.mail_app import MailApp
 from jarvis.mac.mail_sender import (
     DELETE_MAILBOX,
-    FORWARD,
+    FORWARD_SEND,
+    REDIRECT,
     REPLY_SEND,
     SEND,
+    SEND_DRAFT,
     TRASH,
     MailSender,
 )
@@ -107,22 +109,61 @@ async def test_send_passes_every_field_as_argv():
     assert "See attached." not in SEND
 
 
-async def test_reply_sends_with_reply_all():
+def test_send_checks_the_text_before_it_sends():
+    assert SEND.index("startsWith") < SEND.index("msg.send()")
+    assert "\\uFFFC" in SEND
+    assert "TEXT_NOT_SET" in SEND
+
+
+def test_reply_and_forward_write_the_text_before_any_read_and_check_it_before_send():
+    for script in (REPLY_SEND, FORWARD_SEND):
+        body = script[script.index("function run"):]
+        assert body.index("settle(r,a[3])") < body.index("r.send()")
+        assert "r.content()" not in body.split("settle(r,a[3])")[0]
+
+
+async def test_reply_passes_the_whole_text_and_reply_all():
     runner = FakeRunner()
-    line = await sender(runner).reply(9, "work", "inbox", "Thanks.", True)
-    assert runner.calls == [
-        (REPLY_SEND, ("work", "inbox", "9", "Thanks.", "true"), 480.0)
-    ]
+    line = await sender(runner).reply(9, "work", "INBOX", "Yes.\n\n> Hi", True)
+    assert runner.calls[0][:2] == (REPLY_SEND, ("work", "INBOX", "9", "Yes.\n\n> Hi", "true"))
     assert line == "Replied to message 9."
 
 
-async def test_forward_names_the_recipients():
+async def test_forward_passes_the_recipients_and_files_as_json():
     runner = FakeRunner()
-    line = await sender(runner).forward(9, "", "inbox", ["ann@example.com"], "FYI")
-    assert runner.calls == [
-        (FORWARD, ("", "inbox", "9", json.dumps(["ann@example.com"]), "FYI"), 480.0)
-    ]
-    assert line == "Forwarded message 9 to ann@example.com."
+    await sender(runner).forward(9, "", "inbox", ["ann@example.com"], "FYI", ["/tmp/a.pdf"])
+    assert runner.calls[0][:2] == (
+        FORWARD_SEND,
+        ("", "inbox", "9", "FYI", json.dumps(["ann@example.com"]), json.dumps(["/tmp/a.pdf"])),
+    )
+
+
+async def test_a_reply_whose_text_never_takes_is_refused_unsent():
+    runner = FakeRunner([OsaError("execution error: Error: TEXT_NOT_SET (-2700)")])
+    with pytest.raises(ValueError, match="stays unsent"):
+        await sender(runner).reply(9, "", "inbox", "Yes.", False)
+
+
+async def test_a_message_whose_text_never_takes_is_refused_unsent():
+    runner = FakeRunner([OsaError("execution error: Error: TEXT_NOT_SET (-2700)")])
+    with pytest.raises(ValueError, match="stays unsent"):
+        await sender(runner).send(["bo@example.com"], [], [], "Re: Plan", "Yes.")
+
+
+async def test_redirect_passes_the_recipients_as_json():
+    runner = FakeRunner()
+    line = await sender(runner).redirect(12, "work", "inbox", ["bo@example.com"])
+    assert runner.calls[0][:2] == (
+        REDIRECT, ("work", "inbox", "12", json.dumps(["bo@example.com"]))
+    )
+    assert line == "Redirected message 12 to bo@example.com."
+
+
+async def test_send_draft_sends_the_open_draft():
+    runner = FakeRunner()
+    line = await sender(runner).send_draft(4)
+    assert runner.calls[0][:2] == (SEND_DRAFT, ("4",))
+    assert line == "Sent the draft draft:4."
 
 
 async def test_trash_moves_the_message():

@@ -4,16 +4,24 @@ from typing import Any
 import EventKit
 import Foundation
 
+from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.event_store import REMINDER, EventStore
 from jarvis.mac.eventkit_records import (
     PRIORITIES,
+    build_alarms,
+    calendar_info,
+    date_components,
     due_components,
     due_ts,
     epoch,
+    ns_color,
     ns_date,
+    ns_zone,
     reminder_record,
     rule,
+    source_rows,
 )
+from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 from jarvis.mac.reminder_item import ReminderItem
 
@@ -29,37 +37,59 @@ class ReminderBook:
         self._door = door
         self._parse = parse
 
-    async def lists(self) -> list[tuple[str, str, bool]]:
-        """Returns every reminder list as `(title, account, is_default)`."""
+    async def lists(self) -> list[CalendarInfo]:
+        """Returns every reminder list."""
 
-        def work() -> list[tuple[str, str, bool]]:
+        def work() -> list[CalendarInfo]:
             default = self._door.store.defaultCalendarForNewReminders()
-            identifier = default.calendarIdentifier()
             return [
-                (calendar.title(), _account(calendar), calendar.calendarIdentifier() == identifier)
+                calendar_info(calendar, default)
                 for calendar in self._door.store.calendarsForEntityType_(REMINDER)
             ]
 
         return await self._door.call(REMINDER, "lists", work)
+
+    async def sources(self, refresh: bool = False) -> list[tuple[str, str]]:
+        """Returns each account as `(title, type)`, after a refresh of them with `refresh`."""
+        return await self._door.call(
+            REMINDER, "sources", source_rows, self._door.store, refresh
+        )
 
     async def open(
         self,
         until_ts: float | None,
         list_name: str | None = None,
         account: str | None = None,
+        from_ts: float | None = None,
+        include_completed: bool = False,
     ) -> list[ReminderItem]:
-        """Returns the incomplete reminders due before `until_ts`, or every one for None."""
+        """Returns the incomplete reminders due between `from_ts` and `until_ts`.
+
+        A None bound leaves that side open. `include_completed` adds the completed reminders,
+        and the bounds then keep the reminders whose due time falls between them.
+        """
 
         def work() -> list[ReminderItem]:
+            calendars = self._calendars(list_name, account)
+            start = None if from_ts is None else ns_date(from_ts)
             end = None if until_ts is None else ns_date(until_ts)
-            predicate = (
-                self._door.store
-                .predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(
-                    None, end, self._calendars(list_name, account)
+            if include_completed:
+                predicate = self._door.store.predicateForRemindersInCalendars_(calendars)
+            else:
+                predicate = (
+                    self._door.store
+                    .predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(
+                        start, end, calendars
+                    )
                 )
-            )
+            found = self._door.fetch_reminders(predicate)
+            if include_completed and (from_ts is not None or until_ts is not None):
+                found = [
+                    reminder for reminder in found
+                    if _due_between(due_ts(reminder), from_ts, until_ts)
+                ]
             reminders = sorted(
-                self._door.fetch_reminders(predicate),
+                found,
                 key=lambda reminder: (
                     reminder.dueDateComponents() is None,
                     due_ts(reminder) or 0.0,
@@ -101,22 +131,58 @@ class ReminderBook:
         title: str,
         due: str | None = None,
         due_date: str | None = None,
-        remind_at: str | None = None,
+        remind_at: list[str] | None = None,
         list_name: str | None = None,
         account: str | None = None,
         notes: str = "",
         priority: str = "none",
         url: str = "",
         recurrence: Recurrence | None = None,
+        start: str | None = None,
+        location: str = "",
+        time_zone: str | None = None,
+        alarms_min: list[int] | None = None,
+        alarm_place: Place | None = None,
+        alarm_on: str = "arrive",
     ) -> ReminderItem:
         """Saves one reminder and returns it as stored.
 
-        The reminder alerts at `remind_at` when it is given, and at `due` when it is left out.
+        The reminder alerts at each `remind_at` moment, `alarms_min` minutes before the due
+        time, and on arriving at or leaving `alarm_place`; with none of them it alerts at a timed
+        `due`. `start` is an ISO date or date-time, `time_zone` an IANA name.
         """
-        return await self._save(
-            title, due, due_date, remind_at, list_name, account, notes, priority, url,
-            recurrence,
-        )
+
+        def work() -> ReminderItem:
+            reminder = EventKit.EKReminder.reminderWithEventStore_(self._door.store)
+            reminder.setTitle_(title)
+            reminder.setNotes_(notes)
+            reminder.setCalendar_(self._calendar(list_name, account))
+            if start is not None:
+                reminder.setStartDateComponents_(date_components(start))
+            components = due_components(due, due_date)
+            if components is not None:
+                reminder.setDueDateComponents_(components)
+            if location:
+                reminder.setLocation_(location)
+            if time_zone is not None:
+                reminder.setTimeZone_(ns_zone(time_zone))
+            if remind_at or alarms_min or alarm_place is not None:
+                alerts = self._alarms(remind_at or [], alarms_min or [], alarm_place, alarm_on)
+            else:
+                alerts = self._alarms([due] if due is not None else [], [], None, alarm_on)
+            for alarm in alerts:
+                reminder.addAlarm_(alarm)
+            reminder.setPriority_(PRIORITIES[priority])
+            if url:
+                reminder.setURL_(Foundation.NSURL.URLWithString_(url))
+            if recurrence is not None:
+                reminder.addRecurrenceRule_(rule(recurrence, self._parse))
+            ok, error = self._door.store.saveReminder_commit_error_(reminder, True, None)
+            if not ok:
+                raise RuntimeError(str(error))
+            return reminder_record(reminder)
+
+        return await self._door.call(REMINDER, "add", work, write=True)
 
     async def edit(
         self,
@@ -126,46 +192,72 @@ class ReminderBook:
         due: str | None = None,
         due_date: str | None = None,
         clear_due: bool = False,
-        remind_at: str | None = None,
+        remind_at: list[str] | None = None,
+        alarms_min: list[int] | None = None,
+        alarm_place: Place | None = None,
+        alarm_on: str = "arrive",
         clear_remind: bool = False,
+        start: str | None = None,
+        clear_start: bool = False,
+        location: str | None = None,
+        time_zone: str | None = None,
         notes: str | None = None,
         priority: str | None = None,
         url: str | None = None,
         list_name: str | None = None,
         account: str | None = None,
         completed: bool | None = None,
+        completed_at: str | None = None,
         recurrence: Recurrence | None = None,
         clear_recurrence: bool = False,
     ) -> ReminderItem:
         """Changes the reminder's fields and returns it as stored.
 
-        A new `due` moves the alert to it, and `remind_at` then sets the alert apart.
+        Any of `remind_at`, `alarms_min` and `alarm_place` sets the reminder's whole set of
+        alerts to the ones given; without them a new timed `due` moves the alerts to it.
+        `completed_at` marks the reminder done at that ISO moment.
         """
 
         def work() -> ReminderItem:
             reminder = self._reminder(reminder_id)
+            if time_zone is not None:
+                reminder.setTimeZone_(ns_zone(time_zone))
             if title is not None:
                 reminder.setTitle_(title)
             if notes is not None:
                 reminder.setNotes_(notes)
+            if location is not None:
+                reminder.setLocation_(location)
             if list_name is not None:
                 reminder.setCalendar_(self._calendar(list_name, account))
+            standing_due = reminder.dueDateComponents()
+            if clear_start:
+                reminder.setStartDateComponents_(None)
+            elif start is not None:
+                reminder.setStartDateComponents_(date_components(start))
             if clear_due:
                 reminder.setDueDateComponents_(None)
-                _set_alarms(reminder, None)
             elif due is not None or due_date is not None:
                 reminder.setDueDateComponents_(due_components(due, due_date))
-                _set_alarms(reminder, self._parse(due) if due is not None else None)
+            elif start is not None:
+                reminder.setDueDateComponents_(standing_due)
             if clear_remind:
-                _set_alarms(reminder, None)
-            elif remind_at is not None:
-                _set_alarms(reminder, self._parse(remind_at))
+                _set_alarms(reminder, [])
+            elif remind_at is not None or alarms_min is not None or alarm_place is not None:
+                _set_alarms(
+                    reminder,
+                    self._alarms(remind_at or [], alarms_min or [], alarm_place, alarm_on),
+                )
+            elif clear_due or due is not None or due_date is not None:
+                _set_alarms(reminder, self._alarms([due] if due else [], [], None, alarm_on))
             if priority is not None:
                 reminder.setPriority_(PRIORITIES[priority])
             if url is not None:
                 reminder.setURL_(Foundation.NSURL.URLWithString_(url) if url else None)
             if completed is not None:
                 reminder.setCompleted_(completed)
+            if completed_at is not None:
+                reminder.setCompletionDate_(ns_date(self._parse(completed_at)))
             if clear_recurrence:
                 reminder.setRecurrenceRules_(None)
             if recurrence is not None:
@@ -213,8 +305,13 @@ class ReminderBook:
 
         return await self._door.call(REMINDER, "delete", work, write=True)
 
-    async def add_list(self, name: str, account: str | None = None) -> str:
-        """Creates a reminder list and returns it as `title, account A`."""
+    async def add_list(
+        self, name: str, account: str | None = None, color: str | None = None
+    ) -> str:
+        """Creates a reminder list and returns it as `title, account A`.
+
+        `color` is a `#RRGGBB` code or a colour name.
+        """
 
         def work() -> str:
             calendar = EventKit.EKCalendar.calendarForEntityType_eventStore_(
@@ -222,6 +319,8 @@ class ReminderBook:
             )
             calendar.setTitle_(name)
             calendar.setSource_(self._source(account))
+            if color is not None:
+                calendar.setColor_(ns_color(color))
             ok, error = self._door.store.saveCalendar_commit_error_(calendar, True, None)
             if not ok:
                 raise RuntimeError(str(error))
@@ -230,13 +329,22 @@ class ReminderBook:
         return await self._door.call(REMINDER, "add_list", work, write=True)
 
     async def rename_list(
-        self, name: str, new_name: str, account: str | None = None
+        self,
+        name: str,
+        new_name: str | None = None,
+        account: str | None = None,
+        color: str | None = None,
     ) -> str:
-        """Renames a reminder list and returns it as `title, account A`."""
+        """Gives a reminder list its new name, colour or both; returns it as `title, account A`."""
 
         def work() -> str:
+            if new_name is None and color is None:
+                raise ValueError("Give new_name, color or both.")
             calendar = self._calendar(name, account)
-            calendar.setTitle_(new_name)
+            if new_name is not None:
+                calendar.setTitle_(new_name)
+            if color is not None:
+                calendar.setColor_(ns_color(color))
             ok, error = self._door.store.saveCalendar_commit_error_(calendar, True, None)
             if not ok:
                 raise RuntimeError(str(error))
@@ -257,43 +365,10 @@ class ReminderBook:
 
         return await self._door.call(REMINDER, "delete_list", work, write=True)
 
-    async def _save(
-        self,
-        title: str,
-        due: str | None,
-        due_date: str | None,
-        remind_at: str | None,
-        list_name: str | None,
-        account: str | None,
-        notes: str,
-        priority: str,
-        url: str,
-        recurrence: Recurrence | None,
-    ) -> ReminderItem:
-        def work() -> ReminderItem:
-            reminder = EventKit.EKReminder.reminderWithEventStore_(self._door.store)
-            reminder.setTitle_(title)
-            reminder.setNotes_(notes)
-            reminder.setCalendar_(self._calendar(list_name, account))
-            components = due_components(due, due_date)
-            if components is not None:
-                reminder.setDueDateComponents_(components)
-            alert = remind_at if remind_at is not None else due
-            if alert is not None:
-                reminder.addAlarm_(
-                    EventKit.EKAlarm.alarmWithAbsoluteDate_(ns_date(self._parse(alert)))
-                )
-            reminder.setPriority_(PRIORITIES[priority])
-            if url:
-                reminder.setURL_(Foundation.NSURL.URLWithString_(url))
-            if recurrence is not None:
-                reminder.addRecurrenceRule_(rule(recurrence, self._parse))
-            ok, error = self._door.store.saveReminder_commit_error_(reminder, True, None)
-            if not ok:
-                raise RuntimeError(str(error))
-            return reminder_record(reminder)
-
-        return await self._door.call(REMINDER, "add", work, write=True)
+    def _alarms(
+        self, moments: list[str], minutes: list[int], place: Place | None, on: str
+    ) -> list[Any]:
+        return build_alarms(minutes, [self._parse(moment) for moment in moments], place, on)
 
     def _reminder(self, reminder_id: str) -> Any:
         reminder = self._door.store.calendarItemWithIdentifier_(reminder_id)
@@ -350,8 +425,14 @@ def _completed_ts(reminder: Any) -> float | None:
     return None if date is None else epoch(date)
 
 
-def _set_alarms(reminder: Any, ts: float | None):
+def _set_alarms(reminder: Any, alarms: list[Any]):
     for alarm in list(reminder.alarms() or []):
         reminder.removeAlarm_(alarm)
-    if ts is not None:
-        reminder.addAlarm_(EventKit.EKAlarm.alarmWithAbsoluteDate_(ns_date(ts)))
+    for alarm in alarms:
+        reminder.addAlarm_(alarm)
+
+
+def _due_between(ts: float | None, from_ts: float | None, until_ts: float | None) -> bool:
+    if ts is None:
+        return False
+    return (from_ts is None or ts >= from_ts) and (until_ts is None or ts <= until_ts)

@@ -2,18 +2,26 @@
 
 from datetime import datetime
 
+import Foundation
 import pytest
 
 from jarvis.mac.eventkit_records import (
+    build_alarms,
+    color_hex,
+    describe,
     due_components,
     due_ts,
     epoch,
     event_record,
+    ns_color,
     ns_date,
+    ns_zone,
     priority_name,
     reminder_record,
     rule,
+    structured,
 )
+from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 
 _SELECTOR = (
@@ -63,13 +71,28 @@ class FakeURL:
 class FakeParticipant:
     """An attendee with a display name and a URL."""
 
-    def __init__(self, name: str, url: str):
+    def __init__(self, name: str, url: str, role: int = 1, status: int = 2, me: bool = False):
         self._name = name
         self._url = FakeURL(url)
+        self._role = role
+        self._status = status
+        self._me = me
 
     def name(self) -> str:
         """Returns the attendee's display name."""
         return self._name
+
+    def participantRole(self) -> int:
+        """Returns the attendee's role."""
+        return self._role
+
+    def participantStatus(self) -> int:
+        """Returns the attendee's reply."""
+        return self._status
+
+    def isCurrentUser(self) -> bool:
+        """Returns whether the attendee is the owner."""
+        return self._me
 
     def URL(self) -> FakeURL:
         """Returns the attendee's URL."""
@@ -91,6 +114,14 @@ class FakeAlarm:
         """Returns the alarm's absolute time, or None when it sits at an offset."""
         return None if self._absolute_ts is None else FakeDate(self._absolute_ts)
 
+    def structuredLocation(self) -> None:
+        """Returns None, the place of a timed alarm."""
+        return None
+
+    def type(self) -> int:
+        """Returns the sound kind."""
+        return 1
+
 
 class FakeEvent:
     """A calendar event holding the fields `event_record` reads."""
@@ -110,8 +141,16 @@ class FakeEvent:
         availability: int = 0,
         status: int = 0,
         attendees: tuple[FakeParticipant, ...] = (),
-        alarms: tuple[FakeAlarm, ...] = (),
+        alarms: tuple = (),
+        rules: tuple = (),
+        organizer: FakeParticipant | None = None,
+        place=None,
+        zone=None,
     ):
+        self._rules = list(rules)
+        self._organizer = organizer
+        self._place = place
+        self._zone = zone
         self._event_id = event_id
         self._title = title
         self._start_ts = start_ts
@@ -126,6 +165,42 @@ class FakeEvent:
         self._status = status
         self._attendees = list(attendees)
         self._alarms = list(alarms)
+
+    def recurrenceRules(self) -> list:
+        """Returns the event's repeat rules."""
+        return list(self._rules)
+
+    def creationDate(self) -> FakeDate:
+        """Returns the creation time, scripted as the start."""
+        return FakeDate(self._start_ts)
+
+    def lastModifiedDate(self) -> FakeDate:
+        """Returns the change time, scripted as the end."""
+        return FakeDate(self._end_ts)
+
+    def calendarItemExternalIdentifier(self) -> str:
+        """Returns the external identifier."""
+        return f"ext-{self._event_id}"
+
+    def isDetached(self) -> bool:
+        """Returns True, the mark of a changed occurrence."""
+        return True
+
+    def birthdayContactIdentifier(self) -> str:
+        """Returns the birthday contact."""
+        return "contact-1"
+
+    def organizer(self) -> FakeParticipant | None:
+        """Returns the organizer, or None."""
+        return self._organizer
+
+    def structuredLocation(self):
+        """Returns the structured location, or None."""
+        return self._place
+
+    def timeZone(self):
+        """Returns the time zone, or None for a floating event."""
+        return self._zone
 
     def eventIdentifier(self) -> str:
         """Returns the event's identifier."""
@@ -198,8 +273,12 @@ class FakeReminder:
         completed: bool = False,
         recurring: bool = False,
         url: str | None = None,
-        alarms: tuple[FakeAlarm, ...] = (),
+        alarms: tuple = (),
+        start=None,
+        location: str = "",
     ):
+        self._start = start
+        self._location = location
         self._reminder_id = reminder_id
         self._title = title
         self._components = components
@@ -214,6 +293,42 @@ class FakeReminder:
     def calendarItemIdentifier(self) -> str:
         """Returns the reminder's identifier."""
         return self._reminder_id
+
+    def startDateComponents(self):
+        """Returns the start date components, or None."""
+        return self._start
+
+    def location(self) -> str:
+        """Returns the reminder's location text."""
+        return self._location
+
+    def timeZone(self) -> None:
+        """Returns None, the zone of a floating reminder."""
+        return None
+
+    def recurrenceRules(self) -> list:
+        """Returns no repeat rules."""
+        return []
+
+    def completionDate(self) -> FakeDate:
+        """Returns the completion time."""
+        return FakeDate(300.0)
+
+    def creationDate(self) -> FakeDate:
+        """Returns the creation time."""
+        return FakeDate(100.0)
+
+    def lastModifiedDate(self) -> None:
+        """Returns None, the change time of a reminder never changed."""
+        return None
+
+    def attendees(self) -> list[FakeParticipant]:
+        """Returns the people of the shared list."""
+        return [FakeParticipant("Maya", "mailto:maya@example.com")]
+
+    def calendarItemExternalIdentifier(self) -> str:
+        """Returns the external identifier."""
+        return f"ext-{self._reminder_id}"
 
     def title(self) -> str:
         """Returns the reminder's title."""
@@ -339,7 +454,7 @@ def test_event_record_carries_the_event_fields():
         url="https://example.com/dentist",
         availability=2,
         attendees=(FakeParticipant("Maya", "mailto:maya@example.com"),),
-        alarms=(FakeAlarm(-600), FakeAlarm(None)),
+        alarms=(FakeAlarm(-600), FakeAlarm(0.0, parse("2026-11-15T08:00"))),
     )
     record = event_record(event)
     assert record.event_id == "e-1"
@@ -355,6 +470,13 @@ def test_event_record_carries_the_event_fields():
     assert record.availability == "tentative"
     assert record.attendees == ["Maya"]
     assert record.alarms_min == [10]
+    assert record.alarm_ts == [parse("2026-11-15T08:00")]
+    assert record.attendee_details == ["Maya <maya@example.com> required, accepted"]
+    assert record.alarm_kinds == ["sound", "sound"]
+    assert record.created_ts == parse("2026-11-15T09:00")
+    assert record.modified_ts == parse("2026-11-15T10:30")
+    assert record.external_id == "ext-e-1"
+    assert (record.detached, record.birthday) == (True, True)
 
 
 def test_reminder_record_carries_the_reminder_fields():
@@ -380,9 +502,89 @@ def test_reminder_record_carries_the_reminder_fields():
     assert record.completed is True
     assert record.recurring is True
     assert record.url == "https://example.com/garage"
+    assert (record.completed_ts, record.created_ts, record.modified_ts) == (300.0, 100.0, None)
+    assert record.attendees == ["Maya <maya@example.com>"]
+    assert record.external_id == "ext-r-1"
 
 
 def test_rule_builds_a_daily_rule_ending_after_a_count(monkeypatch):
     monkeypatch.setattr("jarvis.mac.eventkit_records.EventKit", FakeRuleKit)
     built = rule(Recurrence(frequency="daily", count=3), parse)
     assert built.args == (0, 1, None, None, None, None, None, None, ("count", 3))
+
+
+def test_rule_passes_positions_days_months_and_set_positions():
+    built = rule(
+        Recurrence(
+            frequency="yearly",
+            weekdays=["2tue", "-1fri", "mon"],
+            days_of_month=[1, -1],
+            months=[3, 9],
+            weeks_of_year=[10],
+            days_of_year=[100],
+            set_positions=[-1],
+            until="2027-12-31",
+        ),
+        parse,
+    )
+    days = [(day.dayOfTheWeek(), day.weekNumber()) for day in built.daysOfTheWeek()]
+    assert days == [(3, 2), (6, -1), (2, 0)]
+    assert list(built.daysOfTheMonth()) == [1, -1]
+    assert list(built.monthsOfTheYear()) == [3, 9]
+    assert list(built.weeksOfTheYear()) == [10]
+    assert list(built.daysOfTheYear()) == [100]
+    assert list(built.setPositions()) == [-1]
+
+
+def test_describe_reads_the_rule_back_in_the_schemas_words():
+    second_tuesday = rule(Recurrence(frequency="monthly", weekdays=["2tue"], count=6), parse)
+    assert describe(second_tuesday) == "monthly, on 2tue, 6 times"
+    fortnightly = rule(
+        Recurrence(frequency="weekly", interval=2, weekdays=["mon"], until="2027-01-31"), parse
+    )
+    assert describe(fortnightly) == "every 2 weeks, on mon, until 2027-01-31"
+
+
+def test_records_read_the_place_and_the_place_alerts():
+    office = Place(title="Office", lat=48.1374, lon=11.5755, radius_m=150.0)
+    event = FakeEvent(
+        place=structured(office),
+        zone=Foundation.NSTimeZone.timeZoneWithName_("Europe/Berlin"),
+        alarms=tuple(build_alarms([], [], office, "leave")),
+        organizer=FakeParticipant("Anna", "mailto:anna@example.com"),
+    )
+    record = event_record(event)
+    assert record.place == office
+    assert record.time_zone == "Europe/Berlin"
+    assert record.alarm_places == ["leave Office"]
+    assert record.alarms_min == []
+    assert record.organizer == "Anna <anna@example.com>"
+    reminder = FakeReminder(
+        alarms=tuple(build_alarms([30], [parse("2026-11-15T08:00")], office, "arrive")),
+        start=due_components(None, "2026-11-13"),
+        location="Garage",
+    )
+    item = reminder_record(reminder)
+    assert item.alarms_min == [30]
+    assert item.alarm_ts == [parse("2026-11-15T08:00")]
+    assert item.alarm_places == ["arrive Office"]
+    assert item.start_ts == parse("2026-11-13T00:00")
+    assert item.location == "Garage"
+
+
+@pytest.mark.parametrize(
+    ("text", "code"), [("orange", "#FF9500"), ("#1badf8", "#1BADF8"), ("63DA38", "#63DA38")]
+)
+def test_colours_come_from_codes_and_names(text, code):
+    assert color_hex(ns_color(text)) == code
+
+
+def test_an_unknown_colour_names_the_choices():
+    with pytest.raises(ValueError, match="one of red, orange"):
+        ns_color("teal")
+
+
+def test_an_unknown_time_zone_raises():
+    assert ns_zone("Europe/Berlin").name() == "Europe/Berlin"
+    with pytest.raises(ValueError, match="Mars/Olympus is no time zone"):
+        ns_zone("Mars/Olympus")

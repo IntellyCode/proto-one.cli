@@ -247,6 +247,7 @@ EXPECTED = {
         "max_concurrent": 2,
         "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 20.0},
         "allow_web": True,
+        "tool_search": True,
         "escalation_budget_usd": 2.0,
         "trusted_folders": [],
         "idle_close_s": 300.0,

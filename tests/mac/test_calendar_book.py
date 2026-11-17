@@ -2,10 +2,14 @@
 
 from datetime import datetime
 
+import AppKit
 import Foundation
 import pytest
 
 from jarvis.mac.calendar_book import CalendarBook
+from jarvis.mac.calendar_info import CalendarInfo
+from jarvis.mac.eventkit_records import color_hex
+from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 
 
@@ -55,6 +59,35 @@ class FakeCalendar:
         self._source = FakeSource(account)
         self._writable = writable
         self._identifier = identifier or f"cal-{title}-{account}"
+        self._color = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.0, 0.0, 1.0, 1.0)
+
+    def color(self) -> AppKit.NSColor:
+        """Returns the calendar's colour."""
+        return self._color
+
+    def type(self) -> int:
+        """Returns the CalDAV type."""
+        return 1
+
+    def isSubscribed(self) -> bool:
+        """Returns False, the mark of an own calendar."""
+        return False
+
+    def isImmutable(self) -> bool:
+        """Returns False, the mark of a calendar whose settings change."""
+        return False
+
+    def allowedEntityTypes(self) -> int:
+        """Returns the event mask."""
+        return 1
+
+    def supportedEventAvailabilities(self) -> int:
+        """Returns the busy and free mask."""
+        return 3
+
+    def setColor_(self, color: AppKit.NSColor):
+        """Sets the colour."""
+        self._color = color
 
     def title(self) -> str:
         """Returns the calendar's title."""
@@ -118,6 +151,18 @@ class FakeAlarm:
         """Returns the seconds before the start, or None for an absolute alarm."""
         return self._offset
 
+    def absoluteDate(self) -> None:
+        """Returns None, the absolute time of an alarm at an offset."""
+        return None
+
+    def type(self) -> int:
+        """Returns the display kind."""
+        return 0
+
+    def structuredLocation(self) -> None:
+        """Returns None, the place of an alarm at an offset."""
+        return None
+
     def setSoundName_(self, sound: str):
         """Sets the sound the alarm plays."""
         self._sound = sound
@@ -173,6 +218,52 @@ class FakeEvent:
         self._attendees = list(attendees)
         self._alarms = list(alarms)
         self._rules: list[FakeRule] = []
+        self._zone = None
+        self._place = None
+
+    def organizer(self) -> None:
+        """Returns None, the organizer of an event without invitations."""
+        return None
+
+    def creationDate(self) -> Foundation.NSDate:
+        """Returns the creation time, scripted as the start."""
+        return Foundation.NSDate.dateWithTimeIntervalSince1970_(self._start_ts)
+
+    def lastModifiedDate(self) -> None:
+        """Returns None, the change time of an event never changed."""
+        return None
+
+    def calendarItemExternalIdentifier(self) -> str:
+        """Returns the external identifier."""
+        return f"ext-{self._event_id}"
+
+    def isDetached(self) -> bool:
+        """Returns False, the mark of an occurrence of its series."""
+        return False
+
+    def birthdayContactIdentifier(self) -> None:
+        """Returns None, the contact of an event outside the birthdays calendar."""
+        return None
+
+    def setRecurrenceRules_(self, rules):
+        """Sets the repeat rules."""
+        self._rules = list(rules or [])
+
+    def timeZone(self):
+        """Returns the event's time zone, or None for a floating event."""
+        return self._zone
+
+    def setTimeZone_(self, zone):
+        """Sets the time zone."""
+        self._zone = zone
+
+    def structuredLocation(self):
+        """Returns the structured location, or None."""
+        return self._place
+
+    def setStructuredLocation_(self, place):
+        """Sets the structured location."""
+        self._place = place
 
     def eventIdentifier(self) -> str:
         """Returns the event's identifier."""
@@ -335,6 +426,7 @@ class FakeStore:
         self.predicates: list[tuple] = []
         self.save_ok = True
         self.refusing: set[str] = set()
+        self.refreshed = 0
 
     def calendarsForEntityType_(self, kind: int) -> list[FakeCalendar]:
         """Returns the store's calendars."""
@@ -347,6 +439,17 @@ class FakeStore:
     def sources(self) -> list[FakeSource]:
         """Returns the store's accounts."""
         return list(self.source_list)
+
+    def refreshSourcesIfNecessary(self):
+        """Counts the refresh."""
+        self.refreshed += 1
+
+    def calendarItemsWithExternalIdentifier_(self, external_id: str) -> list[FakeEvent]:
+        """Returns the events whose external identifier is `external_id`."""
+        return [
+            event for event in self.events
+            if event.calendarItemExternalIdentifier() == external_id
+        ]
 
     def predicateForEventsWithStartDate_endDate_calendars_(self, start, end, calendars):
         """Returns the range and its calendars."""
@@ -424,6 +527,9 @@ def fake_eventkit(monkeypatch):
 
     monkeypatch.setattr("jarvis.mac.calendar_book.EventKit", FakeEventKit)
     monkeypatch.setattr("jarvis.mac.calendar_book.rule", fake_rule)
+    monkeypatch.setattr(
+        "jarvis.mac.eventkit_records.describe", lambda rule: rule.recurrence.frequency
+    )
 
 
 def make_book(store: FakeStore) -> tuple[CalendarBook, FakeDoor]:
@@ -437,8 +543,48 @@ async def test_calendars_come_by_account_with_writability_and_the_default():
     work = FakeCalendar("Work", "Google", writable=False)
     book, door = make_book(FakeStore(calendars=(home, work), default=home))
     rows = await book.calendars()
-    assert rows == [("Work", "Google", False, False), ("Home", "iCloud", True, True)]
+    shared = {"color": "#0000FF", "kind": "caldav", "entities": ["events"],
+              "availabilities": ["busy", "free"]}
+    assert rows == [
+        CalendarInfo(title="Work", account="Google", writable=False, default=False, **shared),
+        CalendarInfo(title="Home", account="iCloud", writable=True, default=True, **shared),
+    ]
     assert door.calls == [("calendars", False)]
+
+
+async def test_sources_refresh_and_name_each_account_with_its_type():
+    store = FakeStore(sources=(FakeSource("iCloud", 2), FakeSource("Birthdays", 5)))
+    book, _ = make_book(store)
+    assert await book.sources(refresh=True) == [("Birthdays", "birthdays"), ("iCloud", "caldav")]
+    assert store.refreshed == 1
+
+
+async def test_external_finds_the_event_and_reads_its_dates_and_marks():
+    event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, alarms=(FakeAlarm(minutes=5),))
+    book, _ = make_book(FakeStore(events=(event, FakeEvent("evt-2", "Other", 50.0, 60.0))))
+    records = await book.external("ext-evt-1")
+    assert [record.event_id for record in records] == ["evt-1"]
+    assert records[0].created_ts == 100.0
+    assert records[0].modified_ts is None
+    assert records[0].external_id == "ext-evt-1"
+    assert records[0].alarm_kinds == ["display"]
+    assert (records[0].detached, records[0].birthday) == (False, False)
+
+
+async def test_a_new_repeat_replaces_the_rule():
+    event = FakeEvent("evt-1", "Standup", 100.0, 200.0)
+    event.addRecurrenceRule_(FakeRule(Recurrence(frequency="weekly")))
+    book, _ = make_book(FakeStore(events=(event,)))
+    await book.edit("evt-1", recurrence=Recurrence(frequency="monthly"))
+    assert [rule.recurrence.frequency for rule in event.recurrenceRules()] == ["monthly"]
+
+
+async def test_a_new_place_replaces_the_place():
+    event = FakeEvent("evt-1", "Standup", 100.0, 200.0)
+    book, _ = make_book(FakeStore(events=(event,)))
+    await book.edit("evt-1", place=Place(title="Office", lat=1.0, lon=2.0))
+    record = await book.edit("evt-1", place=Place(title="Lab", lat=3.0, lon=4.0))
+    assert record.place == Place(title="Lab", lat=3.0, lon=4.0)
 
 
 async def test_events_come_by_start_from_the_calendar_named():
@@ -666,3 +812,82 @@ async def test_a_failed_save_raises_the_stores_error():
     book, _ = make_book(store)
     with pytest.raises(RuntimeError, match="the calendar refused the write"):
         await book.add("Dentist", "2026-11-15T09:00", "Home")
+
+
+async def test_add_pins_the_place_zone_and_every_kind_of_alert():
+    home = FakeCalendar("Home")
+    store = FakeStore(calendars=(home,), default=home)
+    book, _ = make_book(store)
+    office = Place(title="Office", lat=48.1374, lon=11.5755, radius_m=150.0)
+    record = await book.add(
+        "Review",
+        "2026-11-16T09:00",
+        "Home",
+        place=office,
+        time_zone="America/New_York",
+        alarms_min=[10],
+        alarm_at=["2026-11-15T18:00"],
+        alarm_place=office,
+        alarm_on="leave",
+    )
+    saved, _ = store.saved[0]
+    assert saved.timeZone().name() == "America/New_York"
+    assert saved.structuredLocation().geoLocation().coordinate() == (48.1374, 11.5755)
+    assert record.place == office
+    assert record.time_zone == "America/New_York"
+    assert record.alarms_min == [10]
+    assert record.alarm_ts == [parse("2026-11-15T18:00")]
+    assert record.alarm_places == ["leave Office"]
+
+
+async def test_an_unknown_time_zone_refuses_the_add():
+    home = FakeCalendar("Home")
+    store = FakeStore(calendars=(home,), default=home)
+    book, _ = make_book(store)
+    with pytest.raises(ValueError, match="Mars/Olympus is no time zone"):
+        await book.add("Review", "2026-11-16T09:00", "Home", time_zone="Mars/Olympus")
+    assert store.saved == []
+
+
+async def test_an_alert_in_an_edit_replaces_the_whole_set():
+    event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, alarms=(FakeAlarm(minutes=15),))
+    store = FakeStore(events=(event,))
+    book, _ = make_book(store)
+    record = await book.edit("evt-1", alarm_at=["2026-11-15T08:00"])
+    assert record.alarms_min == []
+    assert record.alarm_ts == [parse("2026-11-15T08:00")]
+
+
+async def test_an_edit_naming_only_the_proximity_keeps_the_alerts():
+    event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, alarms=(FakeAlarm(minutes=15),))
+    store = FakeStore(events=(event,))
+    book, _ = make_book(store)
+    record = await book.edit("evt-1", alarm_on="leave")
+    assert record.alarms_min == [15]
+
+
+async def test_an_edit_takes_the_place_and_the_zone_away():
+    event = FakeEvent("evt-1", "Dentist", 100.0, 200.0)
+    store = FakeStore(events=(event,))
+    book, _ = make_book(store)
+    await book.edit("evt-1", place=Place(title="Office", lat=1.0, lon=2.0), time_zone="UTC")
+    record = await book.edit("evt-1", place=None, time_zone=None)
+    assert record.place is None
+    assert record.time_zone == ""
+
+
+async def test_create_and_rename_set_the_colour():
+    home = FakeCalendar("Home", "iCloud")
+    store = FakeStore(calendars=(home,), default=home, sources=(FakeSource("iCloud"),))
+    book, _ = make_book(store)
+    await book.create("Trips", "iCloud", color="orange")
+    assert color_hex(store.saved_calendars[0].color()) == "#FF9500"
+    assert await book.rename("Home", color="#63DA38") == "The calendar Home is now #63DA38."
+    assert home.title() == "Home"
+
+
+async def test_a_rename_with_neither_name_nor_colour_raises():
+    home = FakeCalendar("Home")
+    book, _ = make_book(FakeStore(calendars=(home,), default=home))
+    with pytest.raises(ValueError, match="Give new_name, color or both."):
+        await book.rename("Home")

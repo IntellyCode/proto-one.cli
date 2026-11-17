@@ -4,7 +4,7 @@ from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
 
-from jarvis.mac.now_playing import playing_line
+from jarvis.mac.now_playing import detail_line, playing_line
 from jarvis.mac.player_remote import PlayerRemote
 from jarvis.mac.spotify_remote import SpotifyRemote
 from jarvis.mac.tool_reply import guarded
@@ -12,22 +12,24 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 NOW_PLAYING = (
     "spotify_now_playing",
-    "Says what plays in Spotify: the track, its artist and album, the position and the length. "
-    "It answers 'Nothing plays in Spotify.' while Spotify is stopped.",
+    "Says what plays in Spotify: the track, its artist and album, the position and the length, "
+    "then the track's URI and details (album artist, track and disc number, play count, starred, "
+    "whether repeating and shuffling are available, artwork address). spotify_play replays the "
+    "URI. It answers 'Nothing plays in Spotify.' while Spotify is stopped.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
 
 CONTROL = (
     "spotify_control",
-    "Plays, pauses, moves to the next track or returns to the previous one in Spotify. It "
-    "answers with the state after the action.",
+    "Plays, pauses, toggles between them with playpause, moves to the next track or returns to "
+    "the previous one in Spotify. It answers with the state after the action.",
     {
         "type": "object",
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["play", "pause", "next", "previous"],
+                "enum": ["play", "pause", "playpause", "next", "previous"],
                 "description": "What to do in Spotify.",
             }
         },
@@ -103,7 +105,8 @@ class SpotifyTools:
         ]
 
     async def _now_playing(self, args: dict[str, Any]) -> dict[str, Any]:
-        return text(playing_line(await self._player.now("spotify")))
+        record = await self._player.now("spotify")
+        return text("\n".join(filter(None, (playing_line(record), detail_line(record)))))
 
     async def _control(self, args: dict[str, Any]) -> dict[str, Any]:
         return text(playing_line(await self._player.act("spotify", args["action"])))

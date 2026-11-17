@@ -22,6 +22,10 @@ function message(b,id){const m=b.messages.whose({id:parseInt(id)});
 if(!m.length)throw new Error("NO_MESSAGE");return m[0];}
 """
 
+FIND_DRAFT = """function draft(mail,id){const m=mail.outgoingMessages.byId(parseInt(id));
+if(!m.exists())throw new Error("NO_DRAFT");return m}
+"""
+
 OUTGOING = """function outgoing(mail,a,visible){
 const msg=mail.OutgoingMessage({subject:a[3],content:a[4],visible:visible});
 mail.outgoingMessages.push(msg);
@@ -55,7 +59,8 @@ class MailApp:
     stdout, one script at a time across every caller of the instance, and each call's timeout
     starts when its script starts; the scripts take the account as their first argv, the
     mailbox as their second and a message id as their third. A script that reports a missing
-    account, mailbox or message raises `ValueError` naming the argument, and a refused
+    account, mailbox or message raises `ValueError` naming the argument; a missing draft, rule,
+    signature or LDAP server raises `ValueError` naming the tool that lists them; a refused
     automation raises `AccessError` naming the grant. `ask_loaded(script, *args)` asks again
     every `poll_s` seconds while Mail answers that it is loading its inbox, until the answer
     comes or `timeout_s` seconds pass.
@@ -122,4 +127,18 @@ def _missing(error: OsaError, args: tuple[str, ...]) -> ValueError | None:
         return ValueError(f"No mailbox named {args[1]} in account {args[0]}.")
     if "NO_MESSAGE" in text:
         return ValueError(f"No message {args[2]} in that mailbox.")
+    if "TEXT_NOT_SET" in text:
+        return ValueError("Mail kept the approved text out of the message, so it stays unsent.")
+    if "RULE_BOX" in text:
+        return ValueError(
+            "move_message and copy_message name a mailbox Mail holds as account/mailbox; "
+            "mail_accounts lists them."
+        )
+    if "NO_DRAFT" in text:
+        return ValueError("No draft of that id is open in Mail; mail_drafts lists them.")
+    for kind, op in (("RULE", "rules"), ("SIGNATURE", "signatures"), ("LDAP", "ldap")):
+        if f"NO_{kind}" in text:
+            return ValueError(
+                f"Mail holds no {kind.lower()} of that name; mail_settings op {op} lists them."
+            )
     return None

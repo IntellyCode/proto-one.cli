@@ -1,7 +1,11 @@
+import asyncio
 import json
+import time
 from typing import Any
 
 from jarvis.mac.safari_app import SafariApp
+
+POLL_S = 0.25
 
 PRELUDE = """function label(e){const v=e.type==="password"?"":(e.value||"");
 return ((e.innerText||"")+" "+v+" "+(e.getAttribute("aria-label")||"")+" "+
@@ -46,6 +50,8 @@ view:window.innerHeight});"""
 class SafariPage:
     """Finds, clicks, fills, submits and scrolls elements of a Safari page through JavaScript.
 
+    `wait(ref, seconds)` polls the page's load state every `POLL_S` seconds.
+
     Each method runs one fixed page function of this module in the tab named `ref`, with its
     query as a JSON literal. A query picks the elements matching `selector` whose visible text,
     value, label, title or placeholder holds `text`, and `n` counts among them from 0; password
@@ -87,6 +93,19 @@ class SafariPage:
     ) -> dict[str, Any] | None:
         """Scrolls to the top or bottom, to the element picked, or by `by` pixels."""
         return await self._run(ref, SCROLL, to=to, by=by, selector=selector, text=text, n=n)
+
+    async def wait(self, ref: str, seconds: float) -> bool:
+        """Reads the page's `document.readyState` until it is `complete` or `seconds` pass.
+
+        Returns whether the page is complete.
+        """
+        end = time.monotonic() + seconds
+        while True:
+            if await self._app.page(ref, "document.readyState") == "complete":
+                return True
+            if time.monotonic() >= end:
+                return False
+            await asyncio.sleep(POLL_S)
 
     async def _run(self, ref: str, body: str, **query: Any) -> Any:
         code = f"(function(q){{{PRELUDE}{body}}})({json.dumps(query)})"

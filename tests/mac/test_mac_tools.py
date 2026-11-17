@@ -269,7 +269,17 @@ def sets(player: FakePlayer, book: FakeBook, reader: FakeMail) -> list[Any]:
     return [
         RemindersTools(book, FakeFlags(), stage, "the owner", parse, local),
         CalendarTools(FakeCalendarBook(), stage, "the owner", parse, local, own_addresses),
-        MailTools(reader, FakeEditor(), FakeSender(), stage, "the owner", local, readable),
+        MailTools(
+            reader,
+            FakeEditor(),
+            FakeSender(),
+            stage,
+            "the owner",
+            local,
+            readable,
+            readable,
+            lambda: "task-1",
+        ),
         MusicTools(player, FakeLibrary(), stage, "the owner"),
         SpotifyTools(player, FakeRemote()),
     ]

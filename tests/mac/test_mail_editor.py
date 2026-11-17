@@ -8,9 +8,18 @@ from jarvis.mac.mail_editor import (
     CHECK,
     COMPOSE,
     COPY,
+    DRAFT,
+    EDIT_DRAFT,
+    FORWARD_DRAFT,
+    IMPORT_MAILBOX,
     IS_TRASH,
     MARK,
     MOVE,
+    MOVE_MAILBOX,
+    RENAME_MAILBOX,
+    REPLY_DRAFT,
+    SAVE_ATTACHMENTS,
+    SAVE_DRAFT,
     TRASH_NAMES,
     MailEditor,
 )
@@ -79,12 +88,14 @@ def editor(
 async def test_mark_sets_every_state_given():
     runner = FakeRunner()
     line = await editor(runner).mark(
-        12, "work", "inbox", read=True, flagged=True, flag_color="green", junk=False
+        12, "work", "inbox", read=True, flagged=True, flag_color="green", junk=False, color="red"
     )
     assert runner.calls == [
-        (MARK, ("work", "inbox", "12", "true", "true", "3", "false"), None)
+        (MARK, ("work", "inbox", "12", "true", "true", "3", "false", "red"), None)
     ]
-    assert line == "Message 12: read, flagged, the green flag, cleared of junk."
+    assert line == (
+        "Message 12: read, flagged, the green flag, cleared of junk, background red."
+    )
 
 
 async def test_move_passes_the_destination():
@@ -127,10 +138,26 @@ async def test_copy_runs_the_copy_script_with_the_destination():
     assert line == "Copied message 7 to Work/Projects."
 
 
+def a_draft(draft_id: int = 4, subject: str = "Plans") -> str:
+    """Returns the JSON one `DRAFT` script answers with."""
+    return json.dumps(
+        {
+            "id": draft_id,
+            "sender": "",
+            "subject": subject,
+            "body": "See attached.",
+            "to": ["ann@example.com"],
+            "cc": [],
+            "bcc": [],
+            "attachments": 0,
+        }
+    )
+
+
 async def test_compose_opens_a_visible_draft_and_leaves_the_front():
-    runner = FakeRunner()
+    runner = FakeRunner(["4", a_draft()])
     keeper = FakeKeeper()
-    line = await editor(runner, keeper=keeper).compose(
+    draft_id, line = await editor(runner, keeper=keeper).compose(
         ["ann@example.com"],
         ["cc@example.com"],
         [],
@@ -154,17 +181,88 @@ async def test_compose_opens_a_visible_draft_and_leaves_the_front():
                 "Work",
             ),
             None,
-        )
+        ),
+        (DRAFT, ("4",), None),
     ]
     assert keeper.restored == []
-    assert "open in Mail" in line
+    assert draft_id == 4
+    assert line == (
+        "The draft draft:4 «Plans» to ann@example.com is open in Mail for the owner to read "
+        "and send."
+    )
+
+
+async def test_a_reply_draft_opens_and_saves_on_request():
+    runner = FakeRunner(["9", a_draft(9, "Re: Plans")])
+    draft_id, line = await editor(runner).reply_draft(12, "work", "inbox", True, save=True)
+    assert draft_id == 9
+    assert [call[:2] for call in runner.calls] == [
+        (REPLY_DRAFT, ("work", "inbox", "12", "true")),
+        (DRAFT, ("9",)),
+        (SAVE_DRAFT, ("9",)),
+    ]
+    assert "draft:9 «Re: Plans»" in line
+    assert "saved in Drafts" in line
+
+
+async def test_a_forward_draft_passes_the_recipients_as_json():
+    runner = FakeRunner(["9", a_draft(9, "Fwd: Plans")])
+    await editor(runner).forward_draft(12, "", "inbox", ["bo@example.com"])
+    assert runner.calls[0][:2] == (
+        FORWARD_DRAFT, ("", "inbox", "12", json.dumps(["bo@example.com"]))
+    )
+
+
+async def test_edit_draft_passes_the_changed_fields_and_new_files():
+    runner = FakeRunner(["ok", a_draft()])
+    await editor(runner).edit_draft(4, {"subject": "New", "cc": []}, ["/tmp/a.pdf"])
+    assert runner.calls[0] == (
+        EDIT_DRAFT, ("4", json.dumps({"subject": "New", "cc": []}), json.dumps(["/tmp/a.pdf"])),
+        None,
+    )
+
+
+async def test_save_attachments_keeps_names_and_numbers_a_taken_one(tmp_path):
+    (tmp_path / "report.pdf").write_text("old")
+    runner = FakeRunner([json.dumps(["report.pdf", "../notes.txt", "report.pdf"])])
+    paths = await editor(runner).save_attachments(12, "work", "inbox", str(tmp_path))
+    expected = [
+        str(tmp_path / "report 2.pdf"),
+        str(tmp_path / "notes.txt"),
+        str(tmp_path / "report 3.pdf"),
+    ]
+    assert paths == expected
+    assert runner.calls[1] == (
+        SAVE_ATTACHMENTS, ("work", "inbox", "12", json.dumps(expected)), None
+    )
+    assert (tmp_path / "report.pdf").read_text() == "old"
 
 
 async def test_check_asks_for_new_mail():
     runner = FakeRunner()
     line = await editor(runner).check()
-    assert runner.calls == [(CHECK, (), None)]
-    assert line == "Mail is checking for new mail."
+    assert runner.calls == [(CHECK, ("", "false"), None)]
+    assert line == "Mail is checking every account for new mail."
+
+
+async def test_check_synchronizes_one_account():
+    runner = FakeRunner()
+    line = await editor(runner).check("iCloud", sync=True)
+    assert runner.calls == [(CHECK, ("iCloud", "true"), None)]
+    assert line == "Mail is synchronizing iCloud with its server."
+
+
+async def test_mailbox_rename_move_and_import_pass_their_arguments():
+    runner = FakeRunner()
+    mail = editor(runner)
+    await mail.rename_mailbox("work", "Old", "New")
+    await mail.move_mailbox("work", "New", "work", "Archive")
+    await mail.import_mailbox("/Users/denis/old.mbox")
+    assert runner.calls == [
+        (RENAME_MAILBOX, ("work", "Old", "New"), None),
+        (MOVE_MAILBOX, ("work", "New", "", "work", "Archive"), None),
+        (IMPORT_MAILBOX, ("/Users/denis/old.mbox",), None),
+    ]
 
 
 async def test_add_mailbox_passes_the_account_and_name():

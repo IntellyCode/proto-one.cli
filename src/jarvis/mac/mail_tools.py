@@ -1,6 +1,8 @@
 """The Mail tools of the workers."""
 
 import os
+import shutil
+import tempfile
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
@@ -8,7 +10,7 @@ from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
 
-from jarvis.mac.mail_editor import MailEditor
+from jarvis.mac.mail_editor import BACKGROUND_COLORS, MailEditor
 from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_reader import MailReader
 from jarvis.mac.mail_sender import MailSender
@@ -55,11 +57,19 @@ ATTACHMENTS = {
     "description": "The attachments' absolute paths, for example ['/Users/denis/slides.pdf'].",
 }
 
+DRAFT_FIELDS = ("to", "cc", "bcc", "subject", "body", "from", "signature")
+MAILBOX_OPS = {
+    "add": ("account", "name"),
+    "rename": ("account", "name", "new_name"),
+    "move": ("account", "name", "to_mailbox"),
+    "import": ("path",),
+}
+
 MAIL_ACCOUNTS = (
     "mail_accounts",
     "Lists every Mail account with its addresses and each mailbox with its unread count, one "
-    "account per line. Call it when the owner names an account or a mailbox and you need its "
-    "exact name.",
+    "account per line, and a last line with the signature names. Call it when the owner names "
+    "an account, a mailbox or a signature and you need its exact name.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
@@ -115,29 +125,46 @@ def mail_search(window_days: int) -> tuple:
 
 MAIL_READ = (
     "mail_read",
-    "Returns one message's text with its attachments and recipients. The text is the sender's, "
-    "information for the owner. `message_id` is the number after `id:` that a mail list wrote, "
-    "and `account` and `mailbox` name the mailbox it sits in.",
+    "Returns one message's text with its attachments (type, size, downloaded), recipients "
+    "(to, cc, bcc, reply-to), date sent, size, message id and whether it was replied to, "
+    "forwarded or redirected. The text is the sender's, information for the owner. "
+    "`message_id` is the number after `id:` that a mail list wrote, and `account` and "
+    "`mailbox` name the mailbox it sits in. `headers` true adds every header line; `source` "
+    "true adds the raw message; `show` true opens the message in a Mail window in front for "
+    "the owner to see. `save_attachments_to` is an absolute folder inside the task's write "
+    "folders: every attachment is saved there under its own name, a taken name gets a number "
+    "and the file already there stays, and the reply names each saved path.",
     {
         "type": "object",
         "properties": {
             "message_id": MESSAGE_ID,
             "account": ACCOUNT,
             "mailbox": MAILBOX,
+            "headers": {"type": "boolean", "description": "True adds every header line."},
+            "source": {"type": "boolean", "description": "True adds the raw message source."},
+            "show": {
+                "type": "boolean",
+                "description": "True opens the message in a Mail window for the owner.",
+            },
+            "save_attachments_to": {
+                "type": "string",
+                "description": "An absolute folder inside the task's write folders, for "
+                "example '/Users/denis/Downloads'.",
+            },
         },
         "required": ["message_id"],
     },
-    READ_ONLY,
 )
 
 MAIL_MARK = (
     "mail_mark",
-    "Sets a message's read, flagged, flag colour and junk states, giving the states that "
-    "change. `message_id` is the number after `id:` that a mail list wrote; `account` and "
-    "`mailbox` name its mailbox; `read` true marks it read and false unread; `flagged` true "
-    "sets the flag and false takes it away; `flag_color` is red, orange, yellow, green, blue, "
-    "purple or gray; `junk` true marks it junk and false clears it. Returns a line naming the "
-    "changes.",
+    "Sets a message's read, flagged, flag colour, junk and background colour states, giving "
+    "the states that change. `message_id` is the number after `id:` that a mail list wrote; "
+    "`account` and `mailbox` name its mailbox; `read` true marks it read and false unread; "
+    "`flagged` true sets the flag and false takes it away; `flag_color` is red, orange, "
+    "yellow, green, blue, purple or gray; `junk` true marks it junk and false clears it; "
+    "`color` is the row's background colour in the message list, none clearing it. Returns a "
+    "line naming the changes.",
     {
         "type": "object",
         "properties": {
@@ -160,6 +187,11 @@ MAIL_MARK = (
             "junk": {
                 "type": "boolean",
                 "description": "True marks the message junk; false clears it.",
+            },
+            "color": {
+                "type": "string",
+                "enum": list(BACKGROUND_COLORS),
+                "description": "The background colour; none clears it.",
             },
         },
         "required": ["message_id"],
@@ -206,24 +238,51 @@ MAIL_COPY = (
 MAIL_CHECK = (
     "mail_check",
     "Asks Mail to check for new mail now. Call it when the owner asks for new mail to arrive. "
-    "Returns a line saying Mail is checking.",
-    EMPTY_SCHEMA,
-)
-
-MAIL_MAILBOX_ADD = (
-    "mail_mailbox_add",
-    "Adds a mailbox to a Mail account. `account` is the account's name, as mail_accounts wrote "
-    "it; `name` is the new mailbox's name. Returns a line naming it.",
+    "`account` checks one account; `sync` true with `account` synchronizes that account's "
+    "mailboxes with its server. Returns a line saying what Mail is doing.",
     {
         "type": "object",
         "properties": {
             "account": {
                 "type": "string",
+                "description": "The account's name; every account when left out.",
+            },
+            "sync": {
+                "type": "boolean",
+                "description": "True synchronizes the named account with its server.",
+            },
+        },
+    },
+)
+
+MAIL_MAILBOX_ADD = (
+    "mail_mailbox_add",
+    "Adds, renames, moves and imports Mail mailboxes. `op` is add (the default), rename, move "
+    "or import. add: `account` is the account's name, as mail_accounts wrote it, and `name` "
+    "the new mailbox's name. rename: `account`, `name` and `new_name`. move: `account` and "
+    "`name` of the mailbox, `to_account` and `to_mailbox` of the mailbox it goes into. import: "
+    "`path` is an absolute path to a Mail mailbox folder or an mbox file inside a folder this "
+    "task may read; Mail files it under On My Mac. Returns a line naming the result.",
+    {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["add", "rename", "move", "import"]},
+            "account": {
+                "type": "string",
                 "description": "The account's name, as mail_accounts wrote it.",
             },
-            "name": {"type": "string", "description": "The new mailbox's name."},
+            "name": {"type": "string", "description": "The mailbox's name."},
+            "new_name": {"type": "string", "description": "The mailbox's new name."},
+            "to_account": {
+                "type": "string",
+                "description": "The account of the mailbox it moves into.",
+            },
+            "to_mailbox": {"type": "string", "description": "The mailbox it moves into."},
+            "path": {
+                "type": "string",
+                "description": "The absolute path of the mailbox to import.",
+            },
         },
-        "required": ["account", "name"],
     },
 )
 
@@ -271,9 +330,10 @@ MAIL_SEND = (
     "when left out; `attachments` is an array of absolute paths, for example "
     "['/Users/denis/slides.pdf']; each path lies inside a folder this task may read, and the "
     "read-back names each file. A folder is refused; give each file. `signature` is a "
-    "signature's name as Mail holds it. The call returns an id and a read-back naming the "
-    "sender account, every recipient, the subject, the whole body and every attachment; the "
-    "gate reads it to the owner, and the send runs after his yes.",
+    "signature's name as Mail holds it. `draft_id`, the number after `draft:`, sends that open "
+    "draft as it stands, in place of the other arguments. The call returns an id and a "
+    "read-back naming the sender account, every recipient, the subject, the whole body and "
+    "every attachment; the gate reads it to the owner, and the send runs after his yes.",
     {
         "type": "object",
         "properties": {
@@ -292,21 +352,59 @@ MAIL_SEND = (
                 "type": "string",
                 "description": "A signature's name as Mail holds it.",
             },
+            "draft_id": {
+                "type": "integer",
+                "description": "The number after `draft:` of an open draft to send.",
+            },
         },
-        "required": ["to", "subject", "body"],
     },
 )
 
 MAIL_COMPOSE = (
     "mail_compose",
-    "Opens a new message in a Mail window, filled in with the recipients, subject, body, "
-    "attachments and signature you give, for the owner to read, change and send himself. Call "
-    "it when he asks for a draft, or when he wants to look at a message before it goes; Mail "
-    "comes to the front with the draft. Arguments as in mail_send: `to`, `cc` and `bcc` arrays "
-    "of addresses such as ['anna@example.com'], `subject`, `body`, `from`, and `attachments` as "
-    "absolute paths; each path names a file inside a folder this task may read. Returns a line "
-    "naming the open draft.",
-    MAIL_SEND[2],
+    "Opens a message in a Mail window for the owner to read, change and send himself, or "
+    "changes one already open. Call it when he asks for a draft, or when he wants to look at a "
+    "message before it goes; Mail comes to the front with the draft. A new message takes "
+    "`to`, `cc` and `bcc` arrays of addresses such as ['anna@example.com'], `subject`, `body`, "
+    "`from`, `signature` and `attachments` as absolute paths, each a file inside a folder this "
+    "task may read. `reply_to`, a message's id with its `account` and `mailbox`, opens Mail's "
+    "own reply to it, threaded and with the original quoted, `reply_all` true answering every "
+    "recipient; `forward_of`, a message's id, opens Mail's forward of it to `to`. Mail keeps "
+    "the text of a reply or forward window for the owner to type, so give him the words you "
+    "suggest in your answer. `draft_id`, the number after `draft:`, changes that open draft, "
+    "at once for a draft this task opened and after the owner's yes for any other: "
+    "each of `subject`, `from` and `signature` given replaces its own, `body` replaces the "
+    "text of a new message; `to`, `cc` and `bcc` given replace that recipient list; "
+    "`attachments` adds files. `save` true also saves the draft in the Drafts mailbox. "
+    "Returns a line naming the draft and its `draft:` id.",
+    {
+        "type": "object",
+        "properties": {
+            **MAIL_SEND[2]["properties"],
+            "draft_id": {
+                "type": "integer",
+                "description": "The number after `draft:` of an open draft to change.",
+            },
+            "reply_to": {
+                "type": "integer",
+                "description": "The id of the message to reply to, the number after `id:`.",
+            },
+            "reply_all": {
+                "type": "boolean",
+                "description": "True answers every recipient; false answers the sender only.",
+            },
+            "forward_of": {
+                "type": "integer",
+                "description": "The id of the message to forward, the number after `id:`.",
+            },
+            "account": ACCOUNT,
+            "mailbox": MAILBOX,
+            "save": {
+                "type": "boolean",
+                "description": "True saves the draft in the Drafts mailbox.",
+            },
+        },
+    },
 )
 
 MAIL_DRAFTS = (
@@ -337,10 +435,12 @@ MAIL_REPLY_SEND = (
     "mail_reply_send",
     "Sends a reply in the owner's name, after he says yes. `message_id` is the number after "
     "`id:` that a mail list wrote; `account` and `mailbox` name its mailbox; `body` is the "
-    "whole reply text; `reply_all` true answers every recipient of the message and false only "
-    "its sender. The call returns an id and a read-back naming the account it sends from, every "
-    "recipient, the subject and the whole body; the gate reads it to the owner, and the reply "
-    "runs after his yes.",
+    "whole reply text; `reply_all` true answers every recipient of the message, the owner's "
+    "own addresses aside, and false only its sender. Mail's own reply carries it, threaded, "
+    "from the account that received the message, with the subject 'Re: ...', the body, then "
+    "the original quoted under an 'On <date>, <sender> wrote:' line. The call returns an id and a "
+    "read-back naming the account it sends from, every recipient, the subject and the whole "
+    "body; the gate reads it to the owner, and the reply runs after his yes.",
     {
         "type": "object",
         "properties": {
@@ -362,9 +462,13 @@ MAIL_FORWARD = (
     "Forwards a message in the owner's name, after he says yes. `message_id` is the number "
     "after `id:` that a mail list wrote; `account` and `mailbox` name its mailbox; `to` is an "
     "array of addresses, for example ['anna@example.com']; `body` is the whole text above the "
-    "forwarded message. The call returns an id and a read-back naming the account it sends "
-    "from, the message, its sender and the recipients; the gate reads it to the owner, and the "
-    "forward runs after his yes.",
+    "forwarded message. Mail's own forward carries it from the account that received the "
+    "message, with the subject 'Fwd: ...', the body, a forwarded-message block (From, Date, "
+    "Subject, To), the original text and the original's attachments. `redirect` true "
+    "redirects the message whole: it reaches `to` with its original sender, and `body` stays "
+    "unused. The call returns an id and a read-back naming "
+    "the account it sends from, the message, its sender and the recipients; the gate reads it "
+    "to the owner, and the forward runs after his yes.",
     {
         "type": "object",
         "properties": {
@@ -376,8 +480,12 @@ MAIL_FORWARD = (
                 "type": "string",
                 "description": "The whole text above the forwarded message.",
             },
+            "redirect": {
+                "type": "boolean",
+                "description": "True redirects the message with its original sender.",
+            },
         },
-        "required": ["message_id", "to", "body"],
+        "required": ["message_id", "to"],
     },
 )
 
@@ -388,12 +496,20 @@ class MailTools:
     Reading tools return one message per line, `id:<message id>` first. `mail_read` heads the
     body with the sender the last listing gave. Acting tools call the reader, the editor or the
     sender with the arguments they take; `mail_copy` copies one message into another mailbox and
-    `mail_compose` opens a filled-in draft for the owner to send himself, `mail_drafts` lists the
+    `mail_compose` opens a filled-in draft, a reply or a forward for the owner to send himself,
+    or changes an open draft, `mail_drafts` lists the
     open drafts and `mail_discard` stages closing one without saving. Staging tools read the
     message's header, call `stage` once with a read-back naming the message, and return the
     staging reply; the send or delete runs when the owner says yes to the read-back. `mail_send`
-    and `mail_compose` attach each file at its real path once `readable` accepts it. The
-    read-back names each attachment by file name.
+    with `draft_id` stages the open draft with a read-back of its own sender, recipients,
+    subject, body and attachment count; a body Mail reads as empty, as in reply and forward
+    windows, reads back as the window's text with Mail's quoted original. `mail_forward` with
+    `redirect` stages a redirect. `mail_compose` changes at once a draft it opened in the
+    running task, named by `task()`, and stages a change to any other open draft.
+    `mail_send` and `mail_compose` attach each file at its real path once `readable` accepts
+    it, and `mail_mailbox_add` imports a mailbox the same way. The read-back names each
+    attachment by file name. `mail_read` saves attachments into a folder once `writable`
+    accepts the folder's real path, the write rules of the task's file tools.
     """
 
     def __init__(
@@ -405,6 +521,8 @@ class MailTools:
         owner_label: str,
         local: Callable[[float], datetime],
         readable: Callable[[str], Awaitable[str | None]],
+        writable: Callable[[str], Awaitable[str | None]],
+        task: Callable[[], str],
     ):
         self._reader = reader
         self._editor = editor
@@ -413,7 +531,10 @@ class MailTools:
         self._owner = owner_label
         self._local = local
         self._readable = readable
+        self._writable = writable
+        self._task = task
         self._senders: dict[int, str] = {}
+        self._opened: dict[str, set[int]] = {}
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of the Mail tools."""
@@ -441,7 +562,9 @@ class MailTools:
         accounts = await self._reader.accounts()
         if not accounts:
             return text("No Mail account.")
-        return text("\n".join(_account_line(account) for account in accounts))
+        signatures = await self._reader.signatures()
+        lines = [*map(_account_line, accounts), f"Signatures: {_names(signatures)}"]
+        return text("\n".join(lines))
 
     async def _unread(self, args: dict[str, Any]) -> dict[str, Any]:
         count, headers = await self._reader.unread(
@@ -480,8 +603,16 @@ class MailTools:
         return text("\n".join(lines))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
+        folder = ""
+        if args.get("save_attachments_to"):
+            folder = await self._folder(args["save_attachments_to"])
         body = await self._reader.read(
-            args["message_id"], _account(args), _mailbox(args)
+            args["message_id"],
+            _account(args),
+            _mailbox(args),
+            headers=args.get("headers", False),
+            source=args.get("source", False),
+            show=args.get("show", False),
         )
         sender = self._senders.get(args["message_id"])
         heading = (
@@ -489,7 +620,21 @@ class MailTools:
             if sender
             else "[Mail, written by the sender]"
         )
-        return text(f"{heading}\n{body}")
+        lines = [heading, body]
+        if folder:
+            saved = await self._editor.save_attachments(
+                args["message_id"], _account(args), _mailbox(args), folder
+            )
+            lines.append(f"[Saved: {_names(saved)}]")
+        return text("\n".join(lines))
+
+    async def _folder(self, path: str) -> str:
+        real = await _real(
+            path, self._writable, "Attachments are saved into the task's write folders"
+        )
+        if not os.path.isdir(real):
+            raise ValueError(f"{path} names no folder; attachments go into an existing folder.")
+        return real
 
     async def _mark(self, args: dict[str, Any]) -> dict[str, Any]:
         line = await self._editor.mark(
@@ -500,6 +645,7 @@ class MailTools:
             flagged=args.get("flagged"),
             flag_color=args.get("flag_color"),
             junk=args.get("junk"),
+            color=args.get("color"),
         )
         return text(line)
 
@@ -523,9 +669,35 @@ class MailTools:
         return text(line)
 
     async def _check(self, args: dict[str, Any]) -> dict[str, Any]:
-        return text(await self._editor.check())
+        account = args.get("account", "")
+        sync = args.get("sync", False)
+        if sync and not account:
+            return text("sync takes the account to synchronize.")
+        return text(await self._editor.check(account, sync))
 
     async def _mailbox_add(self, args: dict[str, Any]) -> dict[str, Any]:
+        op = args.get("op", "add")
+        missing = [key for key in MAILBOX_OPS[op] if key not in args]
+        if missing:
+            return text(f"{op} takes {', '.join(missing)}.")
+        if op == "import":
+            real = await _real(
+                args["path"], self._readable, "Mailbox imports come from the task's readable "
+                "folders"
+            )
+            if not os.path.exists(real):
+                raise ValueError(f"{args['path']} names nothing to import.")
+            return text(await self._editor.import_mailbox(real))
+        if op == "rename":
+            return text(
+                await self._editor.rename_mailbox(args["account"], args["name"], args["new_name"])
+            )
+        if op == "move":
+            return text(
+                await self._editor.move_mailbox(
+                    args["account"], args["name"], args.get("to_account", ""), args["to_mailbox"]
+                )
+            )
         return text(await self._editor.add_mailbox(args["account"], args["name"]))
 
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -554,6 +726,11 @@ class MailTools:
         return self._staged(readback, run)
 
     async def _send(self, args: dict[str, Any]) -> dict[str, Any]:
+        if "draft_id" in args:
+            return await self._send_draft(args["draft_id"])
+        missing = [key for key in ("to", "subject", "body") if key not in args]
+        if missing:
+            return text(f"mail_send takes {', '.join(missing)}, or the draft_id of an open draft.")
         to = args["to"]
         cc = args.get("cc") or []
         bcc = args.get("bcc") or []
@@ -580,33 +757,93 @@ class MailTools:
 
         return self._staged(readback, run)
 
+    async def _send_draft(self, draft_id: int) -> dict[str, Any]:
+        draft = await self._editor.draft(draft_id)
+        body = (
+            f"body «{draft['body']}»"
+            if draft["body"].strip()
+            else "the text is whatever the draft window shows, with Mail's quoted original"
+        )
+        readback = (
+            f"Send the open draft draft:{draft_id} from {draft['sender'] or 'the default account'} "
+            f"to {_names(draft['to'])}; cc {_names(draft['cc'])}; bcc {_names(draft['bcc'])}; "
+            f"subject «{draft['subject']}»; {body}; {draft['attachments']} attached files."
+        )
+
+        async def run() -> str:
+            return await self._sender.send_draft(draft_id)
+
+        return self._staged(readback, run)
+
     async def _attachments(self, paths: list[str]) -> list[str]:
         return [await self._attachment(path) for path in paths]
 
     async def _attachment(self, path: str) -> str:
-        if not path.startswith("/"):
-            raise ValueError(f"Give the attachment {path} as an absolute path starting with /.")
-        real = os.path.realpath(path)
-        reason = await self._readable(real)
-        if reason is not None:
-            raise ValueError(f"Mail attachments come from the task's readable folders: {reason}.")
+        real = await _real(
+            path, self._readable, "Mail attachments come from the task's readable folders"
+        )
         if not os.path.isfile(real):
             raise ValueError(f"Mail attaches single files; {path} is a folder or missing.")
         return real
 
     async def _compose(self, args: dict[str, Any]) -> dict[str, Any]:
         attachments = await self._attachments(args.get("attachments") or [])
-        line = await self._editor.compose(
-            args["to"],
-            args.get("cc") or [],
-            args.get("bcc") or [],
-            args["subject"],
-            args["body"],
-            sender=args.get("from", ""),
-            attachments=attachments,
-            signature=args.get("signature", ""),
-        )
+        save = args.get("save", False)
+        if "draft_id" in args:
+            return await self._edit_draft(args["draft_id"], args, attachments, save)
+        if "reply_to" in args:
+            draft_id, line = await self._editor.reply_draft(
+                args["reply_to"],
+                _account(args),
+                _mailbox(args),
+                args.get("reply_all", False),
+                save,
+            )
+        elif "forward_of" in args:
+            draft_id, line = await self._editor.forward_draft(
+                args["forward_of"], _account(args), _mailbox(args), args.get("to") or [], save
+            )
+        else:
+            missing = [key for key in ("to", "subject", "body") if key not in args]
+            if missing:
+                return text(
+                    f"A new draft takes {', '.join(missing)}; reply_to, forward_of and "
+                    "draft_id open or change other drafts."
+                )
+            draft_id, line = await self._editor.compose(
+                args["to"],
+                args.get("cc") or [],
+                args.get("bcc") or [],
+                args["subject"],
+                args["body"],
+                sender=args.get("from", ""),
+                attachments=attachments,
+                signature=args.get("signature", ""),
+                save=save,
+            )
+        self._opened.setdefault(self._task(), set()).add(draft_id)
         return text(line)
+
+    async def _edit_draft(
+        self, draft_id: int, args: dict[str, Any], attachments: list[str], save: bool
+    ) -> dict[str, Any]:
+        fields = {key: args[key] for key in DRAFT_FIELDS if key in args}
+
+        async def run() -> str:
+            return await self._editor.edit_draft(draft_id, fields, attachments, save)
+
+        if draft_id in self._opened.get(self._task(), set()):
+            return text(await run())
+        draft = await self._editor.draft(draft_id)
+        changes = [f"{key} to {value}" for key, value in fields.items()]
+        changes += [f"attach {Path(path).name}" for path in attachments]
+        if save:
+            changes.append("save it in Drafts")
+        readback = (
+            f"Change the open draft draft:{draft_id} «{draft['subject']}» to "
+            f"{_names(draft['to'])}: {'; '.join(changes) or 'no change'}."
+        )
+        return self._staged(readback, run)
 
     async def _drafts(self, args: dict[str, Any]) -> dict[str, Any]:
         drafts = await self._editor.drafts()
@@ -629,42 +866,70 @@ class MailTools:
         return self._staged(readback, run)
 
     async def _reply_send(self, args: dict[str, Any]) -> dict[str, Any]:
-        header = await self._header(args)
-        reply_all = args.get("reply_all", False)
-        sender = header.received_by or "the account that received it"
-        to = [header.sender, *header.to, *header.cc] if reply_all else [header.sender]
+        original = await self._reader.original(args["message_id"], _account(args), _mailbox(args))
+        own = await self._reader.addresses()
+        to, cc = original.reply_recipients(args.get("reply_all", False), own)
+        subject = original.reply_subject()
+        sender = original.account_address
+        whole = original.reply_text(args["body"])
         readback = (
-            f"Reply from {sender} to {_names(to)} on «{header.subject}» "
-            f"with «{args['body']}»."
+            f"Reply from {sender or 'the default account'} to {_names(to)}; cc {_names(cc)}; "
+            f"subject «{subject}»; body «{args['body']}», then the quoted original from "
+            f"{original.sender}, {original.date}; attachments none."
         )
 
         async def run() -> str:
             return await self._sender.reply(
-                header.message_id,
-                header.account,
-                header.mailbox,
-                args["body"],
-                reply_all,
+                original.message_id,
+                original.account,
+                original.mailbox,
+                whole,
+                args.get("reply_all", False),
             )
 
         return self._staged(readback, run)
 
     async def _forward(self, args: dict[str, Any]) -> dict[str, Any]:
+        if not args.get("redirect", False):
+            return await self._forward_new(args)
         header = await self._header(args)
         sender = header.received_by or "the account that received it"
         readback = (
-            f"Forward from {sender} to {_names(args['to'])} on «{header.subject}» "
-            f"from {header.sender} with «{args['body']}»."
+            f"Redirect from {sender} to {_names(args['to'])} «{header.subject}» from "
+            f"{header.sender}; the message keeps its original sender."
+        )
+
+        async def redirect() -> str:
+            return await self._sender.redirect(
+                header.message_id, header.account, header.mailbox, args["to"]
+            )
+
+        return self._staged(readback, redirect)
+
+    async def _forward_new(self, args: dict[str, Any]) -> dict[str, Any]:
+        original = await self._reader.original(args["message_id"], _account(args), _mailbox(args))
+        body = args.get("body", "")
+        to = args["to"]
+        subject = original.forward_subject()
+        sender = original.account_address
+        whole = original.forward_text(body)
+        readback = (
+            f"Forward from {sender or 'the default account'} to {_names(to)}; subject "
+            f"«{subject}»; body «{body}», then the forwarded message from {original.sender}, "
+            f"{original.date}; attachments {_names(original.attachments)}."
         )
 
         async def run() -> str:
-            return await self._sender.forward(
-                header.message_id,
-                header.account,
-                header.mailbox,
-                args["to"],
-                args["body"],
-            )
+            folder = tempfile.mkdtemp(prefix="jarvis-forward-")
+            try:
+                files = await self._editor.save_attachments(
+                    original.message_id, original.account, original.mailbox, folder
+                )
+                return await self._sender.forward(
+                    original.message_id, original.account, original.mailbox, to, whole, files
+                )
+            finally:
+                shutil.rmtree(folder)
 
         return self._staged(readback, run)
 
@@ -693,6 +958,16 @@ class MailTools:
 
     def _moment(self, received_ts: float) -> str:
         return f"{self._local(received_ts):%a %d %b %H:%M}"
+
+
+async def _real(path: str, check: Callable[[str], Awaitable[str | None]], rule: str) -> str:
+    if not path.startswith("/"):
+        raise ValueError(f"Give {path} as an absolute path starting with /.")
+    real = os.path.realpath(path)
+    reason = await check(real)
+    if reason is not None:
+        raise ValueError(f"{rule}: {reason}.")
+    return real
 
 
 def _count(args: dict[str, Any]) -> int:

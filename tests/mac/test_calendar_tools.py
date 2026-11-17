@@ -4,7 +4,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from jarvis.mac.calendar_event import CalendarEvent
+from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.calendar_tools import CalendarTools
+from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 
 ZONE = ZoneInfo("Europe/Berlin")
@@ -47,9 +49,19 @@ class FakeBook:
 
     def __init__(self, item: CalendarEvent | None = None):
         self.rows = [
-            ("Work", "iCloud", True, True),
-            ("Holidays", "iCloud", False, False),
+            CalendarInfo(
+                title="Work", account="iCloud", writable=True, default=True, color="#1BADF8",
+                kind="caldav", entities=["events"],
+                availabilities=["busy", "free", "tentative", "unavailable"],
+            ),
+            CalendarInfo(
+                title="Holidays", account="iCloud", writable=False, default=False,
+                color="#63DA38", kind="subscription", subscribed=True, immutable=True,
+                entities=["events"], availabilities=["busy"],
+            ),
         ]
+        self.external_ids: list[str] = []
+        self.refreshes: list[bool] = []
         self.event_items: list[CalendarEvent] = []
         self.one = item or event()
         self.item_error: Exception | None = None
@@ -61,9 +73,19 @@ class FakeBook:
         self.renamed: list[tuple[str, str, str | None]] = []
         self.removed: list[tuple[str, str | None]] = []
 
-    async def calendars(self) -> list[tuple[str, str, bool, bool]]:
+    async def calendars(self) -> list[CalendarInfo]:
         """Returns the scripted calendars."""
         return list(self.rows)
+
+    async def sources(self, refresh: bool = False) -> list[tuple[str, str]]:
+        """Records the refresh and returns the scripted accounts."""
+        self.refreshes.append(refresh)
+        return [("Google", "caldav"), ("iCloud", "caldav")]
+
+    async def external(self, external_id: str) -> list[CalendarEvent]:
+        """Records the lookup and returns the scripted events."""
+        self.external_ids.append(external_id)
+        return list(self.event_items)
 
     async def events(
         self,
@@ -93,8 +115,10 @@ class FakeBook:
         alarm_sound: str = "Basso",
         alarm_email: str = "",
         recurrence: Recurrence | None = None,
+        **extra: Any,
     ) -> CalendarEvent:
         """Records the arguments and returns the scripted event."""
+        self.extra = extra
         self.added = {
             "title": title,
             "start": start,
@@ -141,16 +165,22 @@ class FakeBook:
         self.deleted.append((event_id, occurrence, span))
         return f"{self.one.title}, {self.one.calendar}"
 
-    async def create(self, name: str, account: str | None = None) -> str:
+    async def create(
+        self, name: str, account: str | None = None, color: str | None = None
+    ) -> str:
         """Records the calendar and returns its line."""
-        self.created.append((name, account))
+        self.created.append((name, account, color))
         return f"Added the calendar {name}."
 
     async def rename(
-        self, name: str, new_name: str, account: str | None = None
+        self,
+        name: str,
+        new_name: str | None = None,
+        account: str | None = None,
+        color: str | None = None,
     ) -> str:
         """Records the rename and returns its line."""
-        self.renamed.append((name, new_name, account))
+        self.renamed.append((name, new_name, account, color))
         return f"Renamed the calendar {name} to {new_name}."
 
     async def remove(self, name: str, account: str | None = None) -> str:
@@ -218,8 +248,49 @@ def test_the_tools_are_the_eight_of_the_step():
 
 async def test_the_calendars_come_back_with_their_account_and_rights():
     assert await answer(hands().tools(), "calendar_calendars", {}) == (
-        "Work (iCloud), writable, default\nHolidays (iCloud), read-only"
+        "Work (iCloud), writable, default, #1BADF8, caldav, holds events, takes "
+        "busy/free/tentative/unavailable\n"
+        "Holidays (iCloud), read-only, #63DA38, subscription, subscribed, fixed, holds events, "
+        "takes busy"
     )
+
+
+async def test_the_accounts_follow_the_calendars_after_a_refresh():
+    book = FakeBook()
+    result = await answer(
+        hands(book).tools(), "calendar_calendars", {"sources": True, "refresh": True, "n": 1}
+    )
+    assert book.refreshes == [True]
+    assert result.endswith("\nAccounts:\nGoogle, caldav\niCloud, caldav")
+
+
+async def test_an_external_id_finds_the_event_with_its_dates_and_marks():
+    book = FakeBook()
+    book.event_items = [
+        event().model_copy(
+            update={
+                "detached": True,
+                "external_id": "ext-1",
+                "created_ts": parse("2026-11-01T08:00"),
+                "modified_ts": parse("2026-11-02T08:00"),
+                "alarm_kinds": ["sound"],
+            }
+        )
+    ]
+    result = await answer(
+        hands(book).tools(), "calendar_events", {"external_id": "ext-1", "details": True}
+    )
+    assert book.external_ids == ["ext-1"]
+    assert result == (
+        "id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:30 Dentist (Work), Main Street, changed "
+        "occurrence | Bring the card. || zone floating | alert kinds sound | created "
+        "2026-11-01T08:00 | changed 2026-11-02T08:00 | external id ext-1"
+    )
+
+
+async def test_events_need_a_range_or_an_external_id():
+    result = await answer(hands().tools(), "calendar_events", {"from": "2026-11-15T00:00"})
+    assert result == "Give from and to, or external_id."
 
 
 async def test_events_convert_the_range_and_print_the_id():
@@ -408,9 +479,9 @@ async def test_a_calendar_is_created():
     result = await answer(
         hands(book).tools(),
         "calendar_create",
-        {"name": "Projects", "account": "iCloud"},
+        {"name": "Projects", "account": "iCloud", "color": "orange"},
     )
-    assert book.created == [("Projects", "iCloud")]
+    assert book.created == [("Projects", "iCloud", "orange")]
     assert result == "Added the calendar Projects."
 
 
@@ -421,8 +492,86 @@ async def test_a_calendar_is_renamed():
         "calendar_rename",
         {"name": "Work", "new_name": "Projects"},
     )
-    assert book.renamed == [("Work", "Projects", None)]
+    assert book.renamed == [("Work", "Projects", None, None)]
     assert result == "Renamed the calendar Work to Projects."
+
+
+async def test_events_filter_by_query_and_show_the_rule_and_details():
+    book = FakeBook()
+    office = Place(title="Office", lat=48.1374, lon=11.5755, radius_m=150.0)
+    review = event("e2", "Review").model_copy(
+        update={
+            "rule": "monthly, on 2tue",
+            "time_zone": "Europe/Berlin",
+            "place": office,
+            "alarms_min": [10],
+            "alarm_ts": [parse("2026-11-14T18:00")],
+            "alarm_places": ["leave Office"],
+            "organizer": "Anna <anna@example.com>",
+            "attendee_details": ["Maya <maya@example.com> required, accepted"],
+        }
+    )
+    book.event_items = [event(), review]
+    result = await answer(
+        hands(book).tools(),
+        "calendar_events",
+        {"from": "2026-11-15T00:00", "to": "2026-11-16T00:00", "query": "REVIEW",
+         "details": True},
+    )
+    assert result == (
+        "id:e2 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:30 Review (Work), Main Street, repeats "
+        "monthly, on 2tue | Bring the card. || zone Europe/Berlin | place Office at "
+        "48.1374,11.5755 within 150 m | alerts 10 min before, at 2026-11-14T18:00, leave "
+        "Office | organizer Anna <anna@example.com> | attendees Maya <maya@example.com> "
+        "required, accepted"
+    )
+
+
+async def test_an_add_passes_the_place_zone_and_alerts_as_models():
+    book = FakeBook()
+    place = {"title": "Office", "lat": 48.1, "lon": 11.5}
+    await answer(
+        hands(book).tools(),
+        "calendar_add",
+        {
+            "title": "Review",
+            "start": "2026-11-10T09:00",
+            "calendar": "Work",
+            "place": place,
+            "time_zone": "Europe/Berlin",
+            "alarm_at": ["2026-11-09T18:00"],
+            "alarm_place": place,
+            "alarm_on": "leave",
+            "recurrence": {"frequency": "monthly", "weekdays": ["2tue"]},
+        },
+    )
+    assert book.extra == {
+        "place": Place(**place),
+        "time_zone": "Europe/Berlin",
+        "alarm_at": ["2026-11-09T18:00"],
+        "alarm_place": Place(**place),
+        "alarm_on": "leave",
+    }
+    assert book.added["recurrence"] == Recurrence(frequency="monthly", weekdays=["2tue"])
+
+
+async def test_an_edit_passes_a_cleared_place_and_a_floating_zone():
+    book = FakeBook()
+    await answer(
+        hands(book).tools(),
+        "calendar_edit",
+        {"event_id": "e1", "place": None, "time_zone": None, "alarm_at": ["2026-11-09T18:00"]},
+    )
+    assert book.edits == [
+        ("e1", None, "this", {"alarm_at": ["2026-11-09T18:00"], "time_zone": None,
+                              "place": None})
+    ]
+
+
+async def test_a_colour_alone_reaches_the_rename():
+    book = FakeBook()
+    await answer(hands(book).tools(), "calendar_rename", {"name": "Work", "color": "red"})
+    assert book.renamed == [("Work", None, None, "red")]
 
 
 async def test_a_calendar_remove_stages_once_and_removes_on_run():

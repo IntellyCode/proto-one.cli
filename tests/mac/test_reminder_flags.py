@@ -2,7 +2,7 @@ import pytest
 
 from jarvis.mac.access_error import AccessError
 from jarvis.mac.osa_error import OsaError
-from jarvis.mac.reminder_flags import BUNDLE, FLAG, ReminderFlags
+from jarvis.mac.reminder_flags import BUNDLE, FLAG, FLAGGED, ReminderFlags
 
 
 class FakeRunner:
@@ -64,6 +64,15 @@ async def test_set_gives_the_flag_and_returns_true():
     flags, runner, launcher, keeper = build()
     assert await flags.set("R-1", "Groceries", "Milk", True) is True
     assert runner.calls == [(FLAG, ("R-1", "Groceries", "Milk", "true"))]
+    assert launcher.ensured == [BUNDLE]
+    assert keeper.restored == [((42, "com.apple.Safari"), BUNDLE)]
+
+
+async def test_flagged_returns_the_eventkit_ids_in_one_call():
+    reply = '["x-apple-reminder://R-1","x-apple-reminder://R-7"]'
+    flags, runner, launcher, keeper = build(reply=reply)
+    assert await flags.flagged() == {"R-1", "R-7"}
+    assert runner.calls == [(FLAGGED, ())]
     assert launcher.ensured == [BUNDLE]
     assert keeper.restored == [((42, "com.apple.Safari"), BUNDLE)]
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.mac.mail_header import MailHeader
+from jarvis.mac.mail_original import MailOriginal
 from jarvis.mac.mail_search_result import MailSearchResult
 from jarvis.mac.mail_tools import MailTools
 
@@ -36,6 +37,7 @@ class FakeReader:
         self.search_box_s = 15.0
         self.search_calls: list[tuple[str, int, str, str, bool, int | None]] = []
         self.read_calls: list[tuple[int, str, str]] = []
+        self.read_flags: list[tuple[bool, bool, bool]] = []
         self.header_calls: list[tuple[str, str, str]] = []
         self.account_calls = 0
 
@@ -63,15 +65,51 @@ class FakeReader:
             headers=_addressed(self._headers, account, mailbox), skipped=self._skipped
         )
 
-    async def read(self, message_id: int, account: str = "", mailbox: str = "inbox") -> str:
-        """Records the call and returns the body."""
+    async def read(
+        self,
+        message_id: int,
+        account: str = "",
+        mailbox: str = "inbox",
+        headers: bool = False,
+        source: bool = False,
+        show: bool = False,
+    ) -> str:
+        """Records the call and its flags and returns the body."""
         self.read_calls.append((message_id, account, mailbox))
+        self.read_flags.append((headers, source, show))
         return self._body
 
     async def accounts(self) -> list[dict]:
         """Records the call and returns the scripted accounts."""
         self.account_calls += 1
         return list(self._accounts)
+
+    async def signatures(self) -> list[str]:
+        """Returns two signature names."""
+        return ["Work", "Home"]
+
+    async def original(
+        self, message_id: int, account: str = "", mailbox: str = "inbox"
+    ) -> MailOriginal:
+        """Returns one message to the owner and Bo, with one attachment."""
+        return MailOriginal(
+            message_id=message_id,
+            account=account,
+            mailbox=mailbox,
+            sender="Maya <maya@example.com>",
+            reply_to="",
+            subject="Quarterly plan",
+            date="Sat 14 Nov 2026 at 09:30",
+            to=["Denis <denis@example.com>"],
+            cc=["Bo <bo@example.com>"],
+            content="Here is the plan.\nThursday?",
+            attachments=["plan.pdf"],
+            account_address="denis@example.com",
+        )
+
+    async def addresses(self) -> set[str]:
+        """Returns the owner's address."""
+        return {"denis@example.com"}
 
     async def header(
         self, message_id: str, account: str = "", mailbox: str = "inbox"
@@ -84,8 +122,9 @@ class FakeReader:
 class FakeEditor:
     """Stand-in for `MailEditor` that records the states and moves it is given."""
 
-    def __init__(self, trash: set[tuple[str, str]] | None = None):
+    def __init__(self, trash: set[tuple[str, str]] | None = None, draft_body: str = "Here."):
         self.trash = trash or set()
+        self.draft_body = draft_body
         self.mark_calls: list[
             tuple[int, str, str, bool | None, bool | None, str | None, bool | None]
         ] = []
@@ -94,8 +133,12 @@ class FakeEditor:
         self.compose_calls: list[
             tuple[list[str], list[str], list[str], str, str, str, list[str], str]
         ] = []
-        self.check_calls = 0
+        self.check_calls: list[tuple[str, bool]] = []
         self.add_calls: list[tuple[str, str]] = []
+        self.mailbox_calls: list[tuple[str, ...]] = []
+        self.draft_calls: list[tuple[Any, ...]] = []
+        self.saved: list[tuple[int, str, str, str]] = []
+        self.colors: list[str | None] = []
 
     async def mark(
         self,
@@ -106,10 +149,64 @@ class FakeEditor:
         flagged: bool | None = None,
         flag_color: str | None = None,
         junk: bool | None = None,
+        color: str | None = None,
     ) -> str:
         """Records the call and returns a line naming the message."""
         self.mark_calls.append((message_id, account, mailbox, read, flagged, flag_color, junk))
+        self.colors.append(color)
         return f"Message {message_id}: changed."
+
+    async def save_attachments(
+        self, message_id: int, account: str, mailbox: str, folder: str
+    ) -> list[str]:
+        """Records the call and returns one saved path."""
+        self.saved.append((message_id, account, mailbox, folder))
+        return [f"{folder}/report.pdf"]
+
+    async def reply_draft(self, *args: Any) -> tuple[int, str]:
+        """Records the reply draft and returns its id and a line."""
+        self.draft_calls.append(("reply", *args))
+        return 9, "The draft draft:9 is open in Mail."
+
+    async def forward_draft(self, *args: Any) -> tuple[int, str]:
+        """Records the forward draft and returns its id and a line."""
+        self.draft_calls.append(("forward", *args))
+        return 10, "The draft draft:10 is open in Mail."
+
+    async def edit_draft(self, *args: Any) -> str:
+        """Records the draft change and returns a line."""
+        self.draft_calls.append(("edit", *args))
+        return "The draft draft:4 is open in Mail."
+
+    async def draft(self, draft_id: int) -> dict[str, Any]:
+        """Returns one open draft with an attachment."""
+        return {
+            "id": draft_id,
+            "sender": "maya@work.example",
+            "subject": "Slides",
+            "body": self.draft_body,
+            "to": ["anna@example.com"],
+            "cc": [],
+            "bcc": [],
+            "attachments": 1,
+        }
+
+    async def rename_mailbox(self, account: str, name: str, new_name: str) -> str:
+        """Records the rename and returns a line."""
+        self.mailbox_calls.append(("rename", account, name, new_name))
+        return f"Renamed {name} to {new_name}."
+
+    async def move_mailbox(
+        self, account: str, name: str, to_account: str, to_mailbox: str
+    ) -> str:
+        """Records the move and returns a line."""
+        self.mailbox_calls.append(("move", account, name, to_account, to_mailbox))
+        return f"Moved {name}."
+
+    async def import_mailbox(self, path: str) -> str:
+        """Records the import and returns a line."""
+        self.mailbox_calls.append(("import", path))
+        return f"Imported {path}."
 
     async def is_trash(self, to_account: str, to_mailbox: str) -> bool:
         """Reports whether the destination is scripted as a trash mailbox."""
@@ -139,12 +236,13 @@ class FakeEditor:
         sender: str = "",
         attachments: list[str] | None = None,
         signature: str = "",
-    ) -> str:
-        """Records the draft and returns a line naming it."""
+        save: bool = False,
+    ) -> tuple[int, str]:
+        """Records the draft and returns its id and a line naming it."""
         self.compose_calls.append(
             (to, cc, bcc, subject, body, sender, attachments or [], signature)
         )
-        return (
+        return 4, (
             f"The draft «{subject}» to {', '.join(to)} is open in Mail "
             "for the owner to read and send."
         )
@@ -158,9 +256,9 @@ class FakeEditor:
         self.discarded = draft_id
         return f"Discarded the draft draft:{draft_id}."
 
-    async def check(self) -> str:
+    async def check(self, account: str = "", sync: bool = False) -> str:
         """Records the call and returns a line saying Mail is checking."""
-        self.check_calls += 1
+        self.check_calls.append((account, sync))
         return "Mail is checking for new mail."
 
     async def add_mailbox(self, account: str, name: str) -> str:
@@ -176,10 +274,42 @@ class FakeSender:
         self.send_calls: list[
             tuple[list[str], list[str], list[str], str, str, str, list[str], str]
         ] = []
-        self.reply_calls: list[tuple[int, str, str, str, bool]] = []
-        self.forward_calls: list[tuple[int, str, str, list[str], str]] = []
         self.trash_calls: list[tuple[int, str, str]] = []
         self.delete_calls: list[tuple[str, str]] = []
+        self.redirect_calls: list[tuple[int, str, str, list[str]]] = []
+        self.sent_drafts: list[int] = []
+        self.reply_calls: list[tuple[int, str, str, str, bool]] = []
+        self.forward_calls: list[tuple[int, str, str, list[str], str, list[str]]] = []
+
+    async def reply(
+        self, message_id: int, account: str, mailbox: str, text: str, reply_all: bool
+    ) -> str:
+        """Records the reply and returns a line naming the message."""
+        self.reply_calls.append((message_id, account, mailbox, text, reply_all))
+        return f"Replied to message {message_id}."
+
+    async def forward(
+        self,
+        message_id: int,
+        account: str,
+        mailbox: str,
+        to: list[str],
+        text: str,
+        attachments: list[str],
+    ) -> str:
+        """Records the forward and returns a line naming the recipients."""
+        self.forward_calls.append((message_id, account, mailbox, to, text, attachments))
+        return f"Forwarded message {message_id} to {', '.join(to)}."
+
+    async def redirect(self, message_id: int, account: str, mailbox: str, to: list[str]) -> str:
+        """Records the redirect and returns a line naming the recipients."""
+        self.redirect_calls.append((message_id, account, mailbox, to))
+        return f"Redirected message {message_id} to {', '.join(to)}."
+
+    async def send_draft(self, draft_id: int) -> str:
+        """Records the draft sent and returns a line naming it."""
+        self.sent_drafts.append(draft_id)
+        return f"Sent the draft draft:{draft_id}."
 
     async def send(
         self,
@@ -197,20 +327,6 @@ class FakeSender:
             (to, cc, bcc, subject, body, sender, attachments or [], signature)
         )
         return f"sent to {', '.join(to)}"
-
-    async def reply(
-        self, message_id: int, account: str, mailbox: str, body: str, reply_all: bool
-    ) -> str:
-        """Records the reply and returns a line naming the message."""
-        self.reply_calls.append((message_id, account, mailbox, body, reply_all))
-        return f"Replied to message {message_id}."
-
-    async def forward(
-        self, message_id: int, account: str, mailbox: str, to: list[str], body: str
-    ) -> str:
-        """Records the forward and returns a line naming the recipients."""
-        self.forward_calls.append((message_id, account, mailbox, to, body))
-        return f"Forwarded message {message_id} to {', '.join(to)}."
 
     async def trash(self, message_id: int, account: str, mailbox: str) -> str:
         """Records the move to the Trash and returns a line naming the message."""
@@ -265,6 +381,7 @@ def mail_tools(
     sender: FakeSender | None = None,
     stage: FakeStage | None = None,
     readable: Callable[[str], Awaitable[str | None]] | None = None,
+    writable: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> MailTools:
     return MailTools(
         reader or FakeReader(),
@@ -274,6 +391,8 @@ def mail_tools(
         "Denis",
         datetime.datetime.fromtimestamp,
         readable or FakeReadable(),
+        writable or FakeReadable(),
+        lambda: "task-1",
     )
 
 
@@ -390,7 +509,8 @@ async def test_mail_accounts_lists_each_account_and_its_mailboxes():
     result = await find(mail_tools(reader), "mail_accounts").handler({})
     assert reader.account_calls == 1
     assert result["content"][0]["text"] == (
-        "work: maya@work.example; mailboxes Inbox (3 unread), Archive (0 unread)"
+        "work: maya@work.example; mailboxes Inbox (3 unread), Archive (0 unread)\n"
+        "Signatures: Work, Home"
     )
 
 
@@ -456,8 +576,17 @@ async def test_mail_copy_calls_the_editor():
 async def test_mail_check_asks_mail_for_new_mail():
     editor = FakeEditor()
     result = await find(mail_tools(editor=editor), "mail_check").handler({})
-    assert editor.check_calls == 1
+    assert editor.check_calls == [("", False)]
     assert result["content"][0]["text"] == "Mail is checking for new mail."
+
+
+async def test_mail_check_synchronizes_a_named_account_only():
+    editor = FakeEditor()
+    check = find(mail_tools(editor=editor), "mail_check")
+    refused = await check.handler({"sync": True})
+    await check.handler({"account": "iCloud", "sync": True})
+    assert refused["content"][0]["text"] == "sync takes the account to synchronize."
+    assert editor.check_calls == [("iCloud", True)]
 
 
 async def test_mail_mailbox_add_names_the_mailbox_and_its_account():
@@ -561,7 +690,7 @@ async def test_mail_send_refuses_a_relative_attachment_path():
         }
     )
     assert result["content"][0]["text"] == (
-        "Give the attachment notes.pdf as an absolute path starting with /."
+        "Give notes.pdf as an absolute path starting with /."
     )
     assert stage.readbacks == []
 
@@ -597,68 +726,61 @@ async def test_mail_compose_calls_the_editor_with_the_fields(tmp_path):
     assert "open in Mail" in result["content"][0]["text"]
 
 
-async def test_mail_reply_send_stages_the_header_and_replies_on_the_run():
-    reader = FakeReader(header=a_header())
+async def test_mail_reply_send_stages_mails_reply_with_the_quoted_original():
+    reader = FakeReader()
     sender = FakeSender()
     stage = FakeStage()
     result = await find(
         mail_tools(reader=reader, sender=sender, stage=stage), "mail_reply_send"
     ).handler({"message_id": 7, "body": "Yes, Friday works."})
     readback = (
-        "Reply from the account that received it to Maya <maya@example.com> "
-        "on «Quarterly plan» with «Yes, Friday works.»."
+        "Reply from denis@example.com to Maya <maya@example.com>; cc none; subject «Re: Quarterly "
+        "plan»; body «Yes, Friday works.», then the quoted original from Maya "
+        "<maya@example.com>, Sat 14 Nov 2026 at 09:30; attachments none."
     )
-    assert reader.header_calls == [("7", "", "inbox")]
     assert stage.readbacks == [readback]
-    assert sender.reply_calls == []
     assert result["content"][0]["text"] == staged_line(readback)
+    assert sender.reply_calls == []
     assert await stage.runs[0]() == "Replied to message 7."
-    assert sender.reply_calls == [(7, "", "inbox", "Yes, Friday works.", False)]
+    assert sender.reply_calls == [
+        (
+            7,
+            "",
+            "inbox",
+            "Yes, Friday works.\n\nOn Sat 14 Nov 2026 at 09:30, Maya <maya@example.com> "
+            "wrote:\n> Here is the plan.\n> Thursday?",
+            False,
+        )
+    ]
 
 
-async def test_a_reply_all_read_back_names_the_account_and_every_recipient():
-    header = MailHeader(
-        message_id=7,
-        sender="Anna <a@x.com>",
-        subject="Quarterly plan",
-        received_ts=A_MOMENT,
-        received_by="iCloud",
-        to=["denis@example.com"],
-        cc=["b@x.com"],
-    )
+async def test_a_reply_all_copies_the_other_recipients_and_leaves_out_the_owner():
     stage = FakeStage()
-    await find(
-        mail_tools(reader=FakeReader(header=header), stage=stage), "mail_reply_send"
-    ).handler({"message_id": 7, "body": "Noted.", "reply_all": True})
-    assert "Reply from iCloud to Anna <a@x.com>, denis@example.com, b@x.com" in stage.readbacks[0]
+    await find(mail_tools(stage=stage), "mail_reply_send").handler(
+        {"message_id": 7, "body": "Noted.", "reply_all": True}
+    )
+    assert "to Maya <maya@example.com>; cc Bo <bo@example.com>;" in stage.readbacks[0]
 
 
-async def test_mail_forward_stages_the_message_and_recipients():
-    reader = FakeReader(header=a_header())
+async def test_mail_forward_sends_the_original_with_its_attachments_from_a_temporary_folder():
+    editor = FakeEditor()
     sender = FakeSender()
     stage = FakeStage()
-    result = await find(
-        mail_tools(reader=reader, sender=sender, stage=stage), "mail_forward"
-    ).handler(
-        {
-            "message_id": 7,
-            "to": ["anna@example.com", "bo@example.com"],
-            "body": "See below.",
-        }
-    )
-    readback = (
-        "Forward from the account that received it to anna@example.com, bo@example.com "
-        "on «Quarterly plan» from Maya <maya@example.com> with «See below.»."
-    )
-    assert stage.readbacks == [readback]
-    assert sender.forward_calls == []
-    assert result["content"][0]["text"] == staged_line(readback)
-    assert await stage.runs[0]() == (
-        "Forwarded message 7 to anna@example.com, bo@example.com."
-    )
-    assert sender.forward_calls == [
-        (7, "", "inbox", ["anna@example.com", "bo@example.com"], "See below.")
+    await find(
+        mail_tools(editor=editor, sender=sender, stage=stage), "mail_forward"
+    ).handler({"message_id": 7, "to": ["anna@example.com"], "body": "See below."})
+    assert stage.readbacks == [
+        "Forward from denis@example.com to anna@example.com; subject «Fwd: Quarterly plan»; body "
+        "«See below.», then the forwarded message from Maya <maya@example.com>, Sat 14 Nov "
+        "2026 at 09:30; attachments plan.pdf."
     ]
+    await stage.runs[0]()
+    folder = editor.saved[0][3]
+    message_id, _, _, to, body, files = sender.forward_calls[0]
+    assert (message_id, to, files) == (7, ["anna@example.com"], [f"{folder}/report.pdf"])
+    assert body.startswith("See below.\n\n---------- Forwarded message ----------\n")
+    assert body.endswith("Here is the plan.\nThursday?")
+    assert not os.path.exists(folder)
 
 
 async def test_mail_delete_stages_the_message_and_trashes_it_on_the_run():
@@ -705,3 +827,137 @@ async def test_mail_discard_stages_the_open_draft_and_closes_it_on_the_run():
     assert not hasattr(editor, "discarded")
     assert await stage.runs[0]() == "Discarded the draft draft:7."
     assert editor.discarded == 7
+
+
+async def test_mail_read_passes_the_headers_source_and_show_flags():
+    reader = FakeReader(body="Hi.")
+    await find(mail_tools(reader), "mail_read").handler(
+        {"message_id": 7, "headers": True, "source": True, "show": True}
+    )
+    assert reader.read_flags == [(True, True, True)]
+
+
+async def test_mail_read_saves_attachments_into_a_writable_folder(tmp_path):
+    folder = os.path.realpath(tmp_path)
+    editor = FakeEditor()
+    writable = FakeReadable()
+    result = await find(
+        mail_tools(FakeReader(body="Hi."), editor=editor, writable=writable), "mail_read"
+    ).handler({"message_id": 7, "account": "work", "save_attachments_to": str(tmp_path)})
+    assert writable.asked == [folder]
+    assert editor.saved == [(7, "work", "inbox", folder)]
+    assert result["content"][0]["text"].endswith(f"[Saved: {folder}/report.pdf]")
+
+
+async def test_mail_read_refuses_a_folder_outside_the_write_rules(tmp_path):
+    folder = os.path.realpath(tmp_path)
+    editor = FakeEditor()
+    writable = FakeReadable(reasons={folder: f"{folder} lies outside the write folders"})
+    result = await find(mail_tools(editor=editor, writable=writable), "mail_read").handler(
+        {"message_id": 7, "save_attachments_to": folder}
+    )
+    assert result["content"][0]["text"] == (
+        f"Attachments are saved into the task's write folders: {folder} lies outside the "
+        "write folders."
+    )
+    assert editor.saved == []
+
+
+async def test_mail_mark_passes_the_background_colour():
+    editor = FakeEditor()
+    await find(mail_tools(editor=editor), "mail_mark").handler(
+        {"message_id": 7, "color": "yellow"}
+    )
+    assert editor.colors == ["yellow"]
+
+
+async def test_mailbox_ops_rename_move_and_import_through_the_read_rules(tmp_path):
+    archive = Path(os.path.realpath(tmp_path)) / "old.mbox"
+    archive.mkdir()
+    editor = FakeEditor()
+    readable = FakeReadable()
+    tool = find(mail_tools(editor=editor, readable=readable), "mail_mailbox_add")
+    await tool.handler({"op": "rename", "account": "work", "name": "Old", "new_name": "New"})
+    await tool.handler(
+        {"op": "move", "account": "work", "name": "New", "to_account": "work", "to_mailbox": "A"}
+    )
+    await tool.handler({"op": "import", "path": str(archive)})
+    missing = await tool.handler({"op": "rename", "account": "work"})
+    assert editor.mailbox_calls == [
+        ("rename", "work", "Old", "New"),
+        ("move", "work", "New", "work", "A"),
+        ("import", str(archive)),
+    ]
+    assert readable.asked == [str(archive)]
+    assert missing["content"][0]["text"] == "rename takes name, new_name."
+
+
+async def test_mail_compose_opens_reply_forward_and_changed_drafts():
+    editor = FakeEditor()
+    compose = find(mail_tools(editor=editor), "mail_compose")
+    await compose.handler({"reply_to": 7, "reply_all": True, "save": True})
+    await compose.handler({"forward_of": 7, "to": ["bo@example.com"]})
+    await compose.handler({"draft_id": 9, "subject": "New", "cc": []})
+    refused = await compose.handler({"subject": "Only"})
+    assert editor.draft_calls == [
+        ("reply", 7, "", "inbox", True, True),
+        ("forward", 7, "", "inbox", ["bo@example.com"], False),
+        ("edit", 9, {"subject": "New", "cc": []}, [], False),
+    ]
+    assert refused["content"][0]["text"].startswith("A new draft takes to, body;")
+
+
+async def test_mail_send_of_an_open_draft_stages_its_own_read_back():
+    sender = FakeSender()
+    stage = FakeStage()
+    result = await find(mail_tools(sender=sender, stage=stage), "mail_send").handler(
+        {"draft_id": 4}
+    )
+    readback = (
+        "Send the open draft draft:4 from maya@work.example to anna@example.com; cc none; "
+        "bcc none; subject «Slides»; body «Here.»; 1 attached files."
+    )
+    assert result["content"][0]["text"] == staged_line(readback)
+    assert sender.sent_drafts == []
+    assert await stage.runs[0]() == "Sent the draft draft:4."
+    assert sender.sent_drafts == [4]
+
+
+async def test_mail_forward_with_redirect_stages_a_redirect():
+    sender = FakeSender()
+    stage = FakeStage()
+    await find(mail_tools(sender=sender, stage=stage), "mail_forward").handler(
+        {"message_id": 7, "to": ["bo@example.com"], "redirect": True}
+    )
+    assert stage.readbacks == [
+        "Redirect from the account that received it to bo@example.com «Quarterly plan» from "
+        "Maya <maya@example.com>; the message keeps its original sender."
+    ]
+    assert await stage.runs[0]() == "Redirected message 7 to bo@example.com."
+    assert sender.forward_calls == []
+    assert sender.redirect_calls == [(7, "", "inbox", ["bo@example.com"])]
+
+
+async def test_changing_a_draft_this_task_did_not_open_stages():
+    editor = FakeEditor()
+    stage = FakeStage()
+    await find(mail_tools(editor=editor, stage=stage), "mail_compose").handler(
+        {"draft_id": 4, "body": "Rewritten."}
+    )
+    assert stage.readbacks == [
+        "Change the open draft draft:4 «Slides» to anna@example.com: body to Rewritten.."
+    ]
+    assert editor.draft_calls == []
+    await stage.runs[0]()
+    assert editor.draft_calls == [("edit", 4, {"body": "Rewritten."}, [], False)]
+
+
+async def test_a_draft_with_an_unreadable_body_reads_back_the_window_and_the_quote():
+    stage = FakeStage()
+    await find(
+        mail_tools(editor=FakeEditor(draft_body=""), stage=stage), "mail_send"
+    ).handler({"draft_id": 9})
+    assert "body «" not in stage.readbacks[0]
+    assert "the text is whatever the draft window shows, with Mail's quoted original" in (
+        stage.readbacks[0]
+    )

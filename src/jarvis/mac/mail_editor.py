@@ -1,8 +1,10 @@
 import json
+import os
+from pathlib import Path
 from typing import Any
 
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.mail_app import BUNDLE, LOCATE, OUTGOING, MailApp
+from jarvis.mac.mail_app import BUNDLE, FIND_DRAFT, LOCATE, OUTGOING, MailApp
 from jarvis.mac.osa_error import OsaError
 
 MARK = LOCATE + """function run(a){const mail=Application("com.apple.mail");
@@ -11,6 +13,7 @@ if(a[3]){m.readStatus=(a[3]==="true");}
 if(a[4]){m.flaggedStatus=(a[4]==="true");}
 if(a[5]){m.flagIndex=parseInt(a[5]);}
 if(a[6]){m.junkMailStatus=(a[6]==="true");}
+if(a[7]){m.backgroundColor=a[7];}
 return "ok"}"""
 
 TO_BOX = """function toBox(mail,acc,name){const special={inbox:"inbox",sent:"sentMailbox",
@@ -50,15 +53,71 @@ DRAFTS = """function run(a){const mail=Application("com.apple.mail");
 return JSON.stringify(mail.outgoingMessages().map(function(m){return {id:m.id(),
 subject:m.subject(),to:m.toRecipients().map(function(r){return r.address()})}}))}"""
 
-DISCARD = """function run(a){const mail=Application("com.apple.mail");
-const m=mail.outgoingMessages.byId(parseInt(a[0]));if(!m.exists())throw new Error("NO_DRAFT");
-m.close({saving:"no"});return "ok"}"""
+DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+const m=draft(mail,a[0]);
+return JSON.stringify({id:m.id(),sender:m.sender(),subject:m.subject(),
+body:m.content(),to:m.toRecipients.address(),cc:m.ccRecipients.address(),
+bcc:m.bccRecipients.address(),attachments:m.content.attachments.length})}"""
 
-CHECK = 'function run(a){Application("com.apple.mail").checkForNewMail();return "ok"}'
+DISCARD = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+draft(mail,a[0]).close({saving:"no"});return "ok"}"""
+
+SAVE_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+mail.save(draft(mail,a[0]));return "ok"}"""
+
+EDIT_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+const m=draft(mail,a[0]);const f=JSON.parse(a[1]);
+if("subject" in f){m.subject=f.subject;}
+if("body" in f){m.content=f.body;}
+if("from" in f){m.sender=f.from;}
+if("signature" in f){m.messageSignature=mail.signatures.byName(f.signature);}
+const kinds={to:["toRecipients","ToRecipient"],cc:["ccRecipients","CcRecipient"],
+bcc:["bccRecipients","BccRecipient"]};
+for(const k in kinds){if(!(k in f)){continue;}const list=m[kinds[k][0]];
+for(let i=list.length-1;i>=0;i--){mail.delete(list[i]);}
+for(let i=0;i<f[k].length;i++){list.push(mail[kinds[k][1]]({address:f[k][i]}));}}
+const files=JSON.parse(a[2]);
+for(let i=0;i<files.length;i++){m.content.attachments.push(
+mail.Attachment({fileName:files[i]}),
+{at:m.content.paragraphs[m.content.paragraphs.length-1]});}
+mail.activate();return "ok"}"""
+
+REPLY_DRAFT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+const m=message(box(mail,a[0],a[1]),a[2]);
+const r=mail.reply(m,{openingWindow:true,replyToAll:(a[3]==="true")});
+mail.activate();return String(r.id())}"""
+
+FORWARD_DRAFT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+const m=message(box(mail,a[0],a[1]),a[2]);
+const r=mail.forward(m,{openingWindow:true});const to=JSON.parse(a[3]);
+for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
+mail.activate();return String(r.id())}"""
+
+ATTACHMENT_NAMES = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+return JSON.stringify(message(box(mail,a[0],a[1]),a[2]).mailAttachments.name())}"""
+
+SAVE_ATTACHMENTS = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+const files=message(box(mail,a[0],a[1]),a[2]).mailAttachments();const paths=JSON.parse(a[3]);
+for(let i=0;i<paths.length;i++){mail.save(files[i],{in:Path(paths[i])});}return "ok"}"""
+
+CHECK = """function run(a){const mail=Application("com.apple.mail");
+if(!a[0]){mail.checkForNewMail();return "ok"}
+const acc=mail.accounts.byName(a[0]);if(!acc.exists())throw new Error("NO_ACCOUNT");
+if(a[1]==="true"){mail.synchronize({with:acc});}else{mail.checkForNewMail({for:acc});}
+return "ok"}"""
 
 ADD_MAILBOX = """function run(a){const mail=Application("com.apple.mail");
 const acc=mail.accounts.byName(a[0]);if(!acc.exists())throw new Error("NO_ACCOUNT");
 acc.mailboxes.push(mail.Mailbox({name:a[1]}));return "ok"}"""
+
+RENAME_MAILBOX = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+box(mail,a[0],a[1]).name=a[2];return "ok"}"""
+
+MOVE_MAILBOX = LOCATE + TO_BOX + """function run(a){const mail=Application("com.apple.mail");
+mail.move(box(mail,a[0],a[1]),{to:toBox(mail,a[3],a[4])});return "ok"}"""
+
+IMPORT_MAILBOX = """function run(a){const mail=Application("com.apple.mail");
+mail.importMailMailbox({at:Path(a[0])});return "ok"}"""
 
 FLAG_COLORS = {
     "red": 0,
@@ -70,20 +129,28 @@ FLAG_COLORS = {
     "gray": 6,
 }
 
+BACKGROUND_COLORS = ("blue", "gray", "green", "orange", "purple", "red", "yellow", "none")
+
 
 class MailEditor:
-    """Marks, files, copies and moves Mail messages, and manages mailboxes.
+    """Marks, files, copies and moves Mail messages, manages mailboxes, drafts and attachments.
 
-    Every call starts a closed Mail hidden, and every other call gives the front back to the app
-    that held it. `mark(message_id, account, mailbox, read, flagged, flag_color, junk)` sets each
-    state given and returns a line naming the changes; `flag_color` is one of `FLAG_COLORS`.
-    `move(message_id, account, mailbox, to_account, to_mailbox)` files one message in another
-    mailbox; `copy` copies one message into another mailbox. `is_trash(to_account, to_mailbox)`
-    tells whether a destination is a trash mailbox. `check()` asks Mail for new mail.
-    `add_mailbox(account, name)` creates a mailbox in an account. `compose(to, cc, bcc, subject,
-    body, sender, attachments, signature)` opens a new message in a Mail window, filled in, for
-    the owner to send himself, and names its draft id; Mail comes to the front. `drafts()` lists
-    the open drafts and `discard(draft_id)` closes one without saving it.
+    Every call starts a closed Mail hidden; the draft calls leave Mail in front with the draft,
+    and every other call gives the front back to the app that held it. `mark(message_id,
+    account, mailbox, read, flagged, flag_color, junk, color)` sets each state given and returns
+    a line naming the changes; `flag_color` is one of `FLAG_COLORS` and `color` one of
+    `BACKGROUND_COLORS`. `move(message_id, account, mailbox, to_account, to_mailbox)` files one
+    message in another mailbox; `copy` copies one message into another mailbox.
+    `is_trash(to_account, to_mailbox)` tells whether a destination is a trash mailbox.
+    `check(account, sync)` asks Mail for new mail, or synchronizes one account.
+    `add_mailbox(account, name)`, `rename_mailbox`, `move_mailbox` and `import_mailbox` create,
+    rename, move and import mailboxes. `compose(to, cc, bcc, subject, body, sender, attachments,
+    signature)` opens a new message in a Mail window, filled in, for the owner to send himself;
+    `reply_draft` and `forward_draft` open a reply or a forward of a message the same way, and
+    `edit_draft` changes an open draft. The three that open a draft return its id with a line
+    naming it, and `save` saves the draft in Drafts. `draft(draft_id)` reads one open draft,
+    `drafts()` lists the open drafts and `discard(draft_id)` closes one without saving it.
+    `save_attachments` saves a message's attachments into a folder.
     """
 
     def __init__(self, app: MailApp, keeper: FocusKeeper):
@@ -99,8 +166,9 @@ class MailEditor:
         flagged: bool | None = None,
         flag_color: str | None = None,
         junk: bool | None = None,
+        color: str | None = None,
     ) -> str:
-        """Sets the read, flagged, flag colour and junk state given and returns a line."""
+        """Sets the read, flagged, flag colour, junk and background colour given; returns a line."""
         await self._ask(
             MARK,
             account,
@@ -110,6 +178,7 @@ class MailEditor:
             _flag(flagged),
             "" if flag_color is None else str(FLAG_COLORS[flag_color]),
             _flag(junk),
+            color or "",
         )
         changes = []
         if read is not None:
@@ -120,6 +189,8 @@ class MailEditor:
             changes.append(f"the {flag_color} flag")
         if junk is not None:
             changes.append("junk" if junk else "cleared of junk")
+        if color is not None:
+            changes.append(f"background {color}")
         return f"Message {message_id}: {', '.join(changes)}."
 
     async def move(
@@ -165,15 +236,34 @@ class MailEditor:
         where = f"{to_account}/{to_mailbox}" if to_account else to_mailbox
         return f"Copied message {message_id} to {where}."
 
-    async def check(self) -> str:
-        """Asks Mail for new mail and returns a line saying it is checking."""
-        await self._ask(CHECK)
-        return "Mail is checking for new mail."
+    async def check(self, account: str = "", sync: bool = False) -> str:
+        """Asks Mail for new mail, or synchronizes one account, and returns a line."""
+        await self._ask(CHECK, account, _flag(sync))
+        if sync:
+            return f"Mail is synchronizing {account} with its server."
+        return f"Mail is checking {account or 'every account'} for new mail."
 
     async def add_mailbox(self, account: str, name: str) -> str:
         """Creates a mailbox in an account and returns a line naming it."""
         await self._ask(ADD_MAILBOX, account, name)
         return f"Added the mailbox {name} to {account}."
+
+    async def rename_mailbox(self, account: str, name: str, new_name: str) -> str:
+        """Renames a mailbox of an account and returns a line naming both names."""
+        await self._ask(RENAME_MAILBOX, account, name, new_name)
+        return f"Renamed the mailbox {name} of {account} to {new_name}."
+
+    async def move_mailbox(
+        self, account: str, name: str, to_account: str, to_mailbox: str
+    ) -> str:
+        """Moves a mailbox into another mailbox and returns a line naming where it went."""
+        await self._ask(MOVE_MAILBOX, account, name, "", to_account, to_mailbox)
+        return f"Moved the mailbox {name} of {account} into {to_account}/{to_mailbox}."
+
+    async def import_mailbox(self, path: str) -> str:
+        """Imports a Mail mailbox folder or mbox file and returns a line naming it."""
+        await self._ask(IMPORT_MAILBOX, path)
+        return f"Imported {path}; Mail files it under On My Mac, Import."
 
     async def compose(
         self,
@@ -185,8 +275,9 @@ class MailEditor:
         sender: str = "",
         attachments: list[str] | None = None,
         signature: str = "",
-    ) -> str:
-        """Opens a filled-in draft in a Mail window and returns a line naming it and its id."""
+        save: bool = False,
+    ) -> tuple[int, str]:
+        """Opens a filled-in draft in a Mail window and returns its id and a line naming it."""
         await self._app.start()
         draft_id = await self._app.ask(
             COMPOSE,
@@ -199,10 +290,53 @@ class MailEditor:
             json.dumps(attachments or []),
             signature,
         )
-        return (
-            f"The draft draft:{draft_id} «{subject}» to {', '.join(to)} is open in Mail "
-            "for the owner to read and send."
+        return int(draft_id), await self._opened(int(draft_id), save)
+
+    async def reply_draft(
+        self, message_id: int, account: str, mailbox: str, reply_all: bool, save: bool = False
+    ) -> tuple[int, str]:
+        """Opens Mail's reply to one message in a window, the original quoted."""
+        await self._app.start()
+        draft_id = await self._app.ask_loaded(
+            REPLY_DRAFT, account, mailbox, str(message_id), _flag(reply_all)
         )
+        return int(draft_id), await self._opened(int(draft_id), save)
+
+    async def forward_draft(
+        self, message_id: int, account: str, mailbox: str, to: list[str], save: bool = False
+    ) -> tuple[int, str]:
+        """Opens Mail's forward of one message to `to` in a window, the original below."""
+        await self._app.start()
+        draft_id = await self._app.ask_loaded(
+            FORWARD_DRAFT, account, mailbox, str(message_id), json.dumps(to)
+        )
+        return int(draft_id), await self._opened(int(draft_id), save)
+
+    async def edit_draft(
+        self,
+        draft_id: int,
+        fields: dict[str, Any],
+        attachments: list[str],
+        save: bool = False,
+    ) -> str:
+        """Changes an open draft and returns a line naming it.
+
+        `fields` holds the parts that change: `subject`, `body`, `from`, `signature`, and
+        `to`, `cc` and `bcc`, each list replacing the draft's recipients of that kind.
+        `attachments` adds files to the draft.
+        """
+        await self._app.start()
+        await self._app.ask(EDIT_DRAFT, str(draft_id), json.dumps(fields), json.dumps(attachments))
+        return await self._opened(draft_id, save)
+
+    async def draft(self, draft_id: int) -> dict[str, Any]:
+        """Returns an open draft's sender, recipients, subject, body and attachment count.
+
+        The keys are `sender`, `to`, `cc`, `bcc`, `subject`, `body` and `attachments`, the
+        count being the one fact about attachments Mail's scripting gives.
+        """
+        await self._app.start()
+        return json.loads(await self._app.ask(DRAFT, str(draft_id)))
 
     async def drafts(self) -> list[dict[str, Any]]:
         """Returns the open drafts, each with its `id`, `subject` and `to` addresses."""
@@ -214,6 +348,35 @@ class MailEditor:
         await self._app.start()
         await self._app.ask(DISCARD, str(draft_id))
         return f"Discarded the draft draft:{draft_id}."
+
+    async def save_attachments(
+        self, message_id: int, account: str, mailbox: str, folder: str
+    ) -> list[str]:
+        """Saves every attachment of one message into `folder` and returns the saved paths.
+
+        Each file keeps its name; a name already taken in the folder gets a number before its
+        ending, and the file there stays as it is.
+        """
+        names = json.loads(await self._ask(ATTACHMENT_NAMES, account, mailbox, str(message_id)))
+        paths: list[str] = []
+        for name in names:
+            paths.append(_free(folder, name, paths))
+        if paths:
+            await self._ask(
+                SAVE_ATTACHMENTS, account, mailbox, str(message_id), json.dumps(paths)
+            )
+        return paths
+
+    async def _opened(self, draft_id: int, save: bool) -> str:
+        draft = await self.draft(draft_id)
+        if save:
+            await self._app.ask(SAVE_DRAFT, str(draft_id))
+        saved = " and saved in Drafts" if save else ""
+        return (
+            f"The draft draft:{draft_id} «{draft['subject']}» to "
+            f"{', '.join(draft['to']) or 'nobody yet'} is open in Mail{saved} for the owner "
+            "to read and send."
+        )
 
     async def _ask(self, script: str, *args: str) -> str:
         before = await self._keeper.front()
@@ -228,3 +391,16 @@ def _flag(value: bool | None) -> str:
     if value is None:
         return ""
     return "true" if value else "false"
+
+
+def _free(folder: str, name: str, taken: list[str]) -> str:
+    base = Path(name).name
+    if base in ("", ".", ".."):
+        base = "attachment"
+    stem, suffix = Path(base).stem, Path(base).suffix
+    path = os.path.join(folder, base)
+    number = 2
+    while os.path.exists(path) or path in taken:
+        path = os.path.join(folder, f"{stem} {number}{suffix}")
+        number += 1
+    return path

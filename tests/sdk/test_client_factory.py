@@ -392,3 +392,21 @@ def test_options_reject_a_relative_system_prompt_or_cwd(system_prompt: Path, cwd
         ClientFactory(CONFIG.claude).options(
             "lessons", "low", system_prompt=system_prompt, cwd=cwd
         )
+
+
+def test_tool_search_adds_the_tool_and_the_env_variable():
+    on = auto_worker(tool_search=True)
+    off = auto_worker()
+    assert on.tools == [*WORKER_TOOLS, "ToolSearch"]
+    assert "ToolSearch" in on.allowed_tools
+    assert on.env["ENABLE_TOOL_SEARCH"] == "true"
+    assert off.tools == WORKER_TOOLS
+    assert "ENABLE_TOOL_SEARCH" not in off.env
+
+
+@pytest.mark.parametrize("role", ["responder", "reflect"])
+def test_mind_and_reflection_options_carry_no_tool_search(role):
+    _, effort, kwargs = ROLES[role]
+    options = ClientFactory(CONFIG.claude).options(role, effort, system_prompt=PROMPT, **kwargs)
+    assert "ToolSearch" not in options.tools
+    assert "ENABLE_TOOL_SEARCH" not in options.env

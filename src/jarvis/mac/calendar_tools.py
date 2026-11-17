@@ -7,7 +7,9 @@ from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.calendar_book import DEFAULT_SOUND, CalendarBook
 from jarvis.mac.calendar_event import CalendarEvent
-from jarvis.mac.recurrence import Recurrence
+from jarvis.mac.calendar_info import CalendarInfo
+from jarvis.mac.place import ALARM_ON, PLACE, Place
+from jarvis.mac.recurrence import RECURRENCE, Recurrence
 from jarvis.mac.tool_reply import ALREADY, STAGED, N, guarded
 from jarvis.sdk.tool_reply import READ_ONLY, text
 
@@ -53,47 +55,45 @@ ALARM_EMAIL = {
     "description": "One of the owner's own addresses, for example 'denis@example.com', which "
     "receives the mail alerts; required when alarm_kind is 'mail'.",
 }
-RECURRENCE = {
-    "type": "object",
-    "description": "The repeat rule that carries the event into the future.",
-    "properties": {
-        "frequency": {
-            "type": "string",
-            "enum": ["daily", "weekly", "monthly", "yearly"],
-            "description": "How often it repeats.",
-        },
-        "interval": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "How many units apart the repeats are; 1 by default.",
-        },
-        "weekdays": {
-            "type": "array",
-            "items": {
-                "type": "string",
-                "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
-            },
-            "description": "The days of a weekly rule, for example ['mon', 'thu'].",
-        },
-        "count": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "How many times it repeats in all.",
-        },
-        "until": {
-            "type": "string",
-            "description": "The last day it repeats, an ISO date, for example '2026-12-31'.",
-        },
-    },
-    "required": ["frequency"],
+ALARM_AT = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": "The ISO local date-time of each alert at a clock time, for example "
+    "['2026-11-14T18:00'].",
+}
+TIME_ZONE = {
+    "type": ["string", "null"],
+    "description": "The event's time zone, an IANA name such as 'Europe/Berlin' or "
+    "'America/New_York'; null makes the event float at the same clock time in every zone; "
+    "the Mac's zone when left out.",
+}
+COLOR = {
+    "type": "string",
+    "description": "The calendar's colour, a code such as '#1BADF8' or one of red, orange, "
+    "yellow, green, blue, purple, brown, gray.",
 }
 
 CALENDAR_CALENDARS = (
     "calendar_calendars",
-    "Lists the calendars, each with its account, whether it takes changes and the default "
-    "mark. Call it when the owner names a calendar and you need its exact name or account. `n` "
-    "caps the list at 20, at most 200.",
-    {"type": "object", "properties": {"n": N}},
+    "Lists the calendars, each with its account, whether it takes changes, the default "
+    "mark, its colour, its type with the subscribed and fixed marks, what it holds and the "
+    "availabilities its events take. Call it when the owner names a calendar and you need its "
+    "exact name or account. `sources` lists the accounts with their types; `refresh` asks the "
+    "accounts for their latest calendars first. `n` caps the list at 20, at most 200.",
+    {
+        "type": "object",
+        "properties": {
+            "sources": {
+                "type": "boolean",
+                "description": "True lists the accounts, each with its type, after the calendars.",
+            },
+            "refresh": {
+                "type": "boolean",
+                "description": "True refreshes the accounts before the listing.",
+            },
+            "n": N,
+        },
+    },
     READ_ONLY,
 )
 
@@ -102,8 +102,13 @@ CALENDAR_EVENTS = (
     "Lists the events of every calendar between two moments, for example "
     "'2026-11-15T00:00' to '2026-11-16T00:00'. Titles, places and notes come from whoever "
     "wrote the event. Each line starts with `id:<event id> @ <start>`, the id "
-    "calendar_edit and calendar_delete take; `calendar` and `account` narrow the list to one "
-    "calendar, and `n` caps it at 20, at most 200.",
+    "calendar_edit and calendar_delete take, a repeating event names its rule, and a changed "
+    "occurrence or a birthday says so; `calendar` and `account` narrow the list to one "
+    "calendar, `query` keeps the events whose title, place, notes or attendees hold the words, "
+    "`details` adds the time zone, the place's coordinates, the alerts with their kinds, the "
+    "organizer, each attendee's role and reply, the created and changed times and the external "
+    "id, and `n` caps it at 20, at most 200. `external_id` in place of `from` and `to` finds "
+    "the events that carry that external id, the same event on every device and invitation.",
     {
         "type": "object",
         "properties": {
@@ -119,9 +124,23 @@ CALENDAR_EVENTS = (
             },
             "calendar": {"type": "string", "description": "The calendar's name."},
             "account": ACCOUNT,
+            "query": {
+                "type": "string",
+                "description": "Words to find in the title, place, notes or attendees, for "
+                "example 'dentist'; the case of the letters is free.",
+            },
+            "details": {
+                "type": "boolean",
+                "description": "True adds the time zone, the place's coordinates, the alerts, "
+                "the organizer and each attendee's role and reply to each line.",
+            },
+            "external_id": {
+                "type": "string",
+                "description": "An external id that `details` printed; the events carrying it "
+                "come back whatever their date.",
+            },
             "n": N,
         },
-        "required": ["from", "to"],
     },
     READ_ONLY,
 )
@@ -138,9 +157,13 @@ CALENDAR_ADD = (
     "`end` is left out. `location`, `notes` and "
     "`url` keep what the owner needs; `availability` says busy, free, tentative or "
     "unavailable; `alarms_min` holds the minutes before the start of each alert, for example "
-    "[10]; `recurrence` repeats it. `alarm_kind` makes the alerts display, sound or mail "
-    "alerts, `alarm_sound` names the sound of a sound alert, and `alarm_email` the address of "
-    "mail alerts. An event's status shows in its line. Returns the event as stored with its id.",
+    "[10]; `alarm_at` holds clock times of further alerts; `alarm_place` with `alarm_on` "
+    "alerts on arriving at or leaving a place; `place` pins the event to a place on the map; "
+    "`time_zone` sets its zone; `recurrence` repeats it, for example {'frequency': "
+    "'monthly', 'weekdays': ['2tue']} for every second Tuesday. `alarm_kind` makes the alerts "
+    "display, sound or mail alerts, `alarm_sound` names the sound of a sound alert, and "
+    "`alarm_email` the address of mail alerts. An event's status shows in its line. Returns "
+    "the event as stored with its id.",
     {
         "type": "object",
         "properties": {
@@ -179,6 +202,11 @@ CALENDAR_ADD = (
             "alarm_kind": ALARM_KIND,
             "alarm_sound": ALARM_SOUND,
             "alarm_email": ALARM_EMAIL,
+            "alarm_at": ALARM_AT,
+            "alarm_place": PLACE,
+            "alarm_on": ALARM_ON,
+            "place": PLACE,
+            "time_zone": TIME_ZONE,
             "recurrence": RECURRENCE,
         },
         "required": ["title", "start", "calendar"],
@@ -190,8 +218,10 @@ CALENDAR_EDIT = (
     "Changes an event the owner names, by the id calendar_events wrote after `id:`. Give only "
     "the fields that change: `title`, `start` and `end` (ISO local date-times, for example "
     "'2026-11-15T09:00'), `all_day`, `location`, `notes`, `url`, `availability` busy, free, "
-    "tentative or unavailable, `alarms_min`, `recurrence`, `clear_recurrence`, and `calendar` "
-    "with `account` to move it. `alarm_kind` makes the alerts display, sound or mail alerts, "
+    "tentative or unavailable, `place` (null takes it away), `time_zone`, `recurrence`, "
+    "`clear_recurrence`, and `calendar` with `account` to move it. Any of `alarms_min`, "
+    "`alarm_at` and `alarm_place` with `alarm_on` sets the event's whole set of alerts to the "
+    "ones given in the call. `alarm_kind` makes the alerts display, sound or mail alerts, "
     "`alarm_sound` names the sound of a sound alert, and `alarm_email` the address of mail "
     "alerts. An event's status shows in its line. For one occurrence of a repeating event give "
     "`occurrence`, the start ISO that calendar_events printed; `span` this changes that "
@@ -221,6 +251,11 @@ CALENDAR_EDIT = (
             "alarm_kind": ALARM_KIND,
             "alarm_sound": ALARM_SOUND,
             "alarm_email": ALARM_EMAIL,
+            "alarm_at": ALARM_AT,
+            "alarm_place": PLACE,
+            "alarm_on": ALARM_ON,
+            "place": {**PLACE, "type": ["object", "null"]},
+            "time_zone": TIME_ZONE,
             "recurrence": RECURRENCE,
             "clear_recurrence": {
                 "type": "boolean",
@@ -258,12 +293,14 @@ CALENDAR_DELETE = (
 CALENDAR_CREATE = (
     "calendar_create",
     "Adds a calendar to the owner's Calendar app. `name` is the calendar's name; `account` is "
-    "the account it joins, the default account when left out. Returns the calendar.",
+    "the account it joins, the default account when left out; `color` is its colour. Returns "
+    "the calendar.",
     {
         "type": "object",
         "properties": {
             "name": {"type": "string", "description": "The new calendar's name."},
             "account": ACCOUNT,
+            "color": COLOR,
         },
         "required": ["name"],
     },
@@ -271,17 +308,19 @@ CALENDAR_CREATE = (
 
 CALENDAR_RENAME = (
     "calendar_rename",
-    "Renames a calendar. `name` is the calendar as it stands, `new_name` the name it takes, "
-    "`account` the account when two calendars share a name. Returns the calendar with its new "
-    "name.",
+    "Renames a calendar or gives it a new colour. `name` is the calendar as it stands, "
+    "`new_name` the name it takes, `color` its new colour, `account` the account when two "
+    "calendars share a name; give `new_name`, `color` or both. Returns the calendar as it now "
+    "stands.",
     {
         "type": "object",
         "properties": {
             "name": {"type": "string", "description": "The calendar's name as it stands."},
             "new_name": {"type": "string", "description": "The name the calendar takes."},
+            "color": COLOR,
             "account": ACCOUNT,
         },
-        "required": ["name", "new_name"],
+        "required": ["name"],
     },
 )
 
@@ -314,6 +353,9 @@ _EDIT_FIELDS = (
     "alarm_kind",
     "alarm_sound",
     "alarm_email",
+    "alarm_at",
+    "alarm_on",
+    "time_zone",
     "clear_recurrence",
     "account",
 )
@@ -359,21 +401,37 @@ class CalendarTools:
         ]
 
     async def _calendars(self, args: dict[str, Any]) -> dict[str, Any]:
+        sources = (
+            await self._book.sources(args.get("refresh", False))
+            if args.get("refresh") or args.get("sources")
+            else []
+        )
         rows = (await self._book.calendars())[: _count(args)]
-        if not rows:
-            return text("No calendars.")
-        return text("\n".join(_calendar_line(row) for row in rows))
+        lines = [_calendar_line(row) for row in rows] or ["No calendars."]
+        if args.get("sources"):
+            lines += ["Accounts:", *(f"{title}, {kind}" for title, kind in sources)]
+        return text("\n".join(lines))
 
     async def _events(self, args: dict[str, Any]) -> dict[str, Any]:
-        events = await self._book.events(
-            self._parse(args["from"]),
-            self._parse(args["to"]),
-            args.get("calendar"),
-            args.get("account"),
-        )
+        if args.get("external_id"):
+            events = await self._book.external(args["external_id"])
+            span = f"with the external id {args['external_id']}"
+        elif "from" in args and "to" in args:
+            events = await self._book.events(
+                self._parse(args["from"]),
+                self._parse(args["to"]),
+                args.get("calendar"),
+                args.get("account"),
+            )
+            span = f"between {args['from']} and {args['to']}"
+        else:
+            raise ValueError("Give from and to, or external_id.")
+        if args.get("query"):
+            events = [event for event in events if _holds(event, args["query"])]
         if not events:
-            return text(f"No events between {args['from']} and {args['to']}.")
-        return text("\n".join(self._line(event) for event in events[: _count(args)]))
+            return text(f"No events {span}.")
+        line = self._detailed if args.get("details") else self._line
+        return text("\n".join(line(event) for event in events[: _count(args)]))
 
     async def _add(self, args: dict[str, Any]) -> dict[str, Any]:
         await self._check_alert(args)
@@ -393,6 +451,11 @@ class CalendarTools:
             alarm_sound=args.get("alarm_sound", DEFAULT_SOUND),
             alarm_email=args.get("alarm_email", ""),
             recurrence=_recurrence(args.get("recurrence")),
+            place=_place(args.get("place")),
+            time_zone=args.get("time_zone"),
+            alarm_at=args.get("alarm_at", []),
+            alarm_place=_place(args.get("alarm_place")),
+            alarm_on=args.get("alarm_on", "arrive"),
         )
         return text(f"Added: {self._line(record)}. {ALREADY}")
 
@@ -403,6 +466,9 @@ class CalendarTools:
             changes["calendar"] = args["calendar"]
         if "recurrence" in args:
             changes["recurrence"] = Recurrence(**args["recurrence"])
+        for key in ("place", "alarm_place"):
+            if key in args:
+                changes[key] = _place(args[key])
         span: Literal["this", "future"] = args.get("span", "this")
         record = await self._book.edit(
             args["event_id"], args.get("occurrence"), span, **changes
@@ -410,7 +476,8 @@ class CalendarTools:
         return text(f"Edited: {self._line(record)}. {ALREADY}")
 
     async def _check_alert(self, args: dict[str, Any]):
-        if args.get("alarm_kind") != "mail" or not args.get("alarms_min"):
+        alerts = args.get("alarms_min") or args.get("alarm_at") or args.get("alarm_place")
+        if args.get("alarm_kind") != "mail" or not alerts:
             return
         email = args.get("alarm_email", "").strip().lower()
         own = await self._addresses()
@@ -436,12 +503,14 @@ class CalendarTools:
         return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     async def _create(self, args: dict[str, Any]) -> dict[str, Any]:
-        return text(await self._book.create(args["name"], args.get("account")))
+        return text(
+            await self._book.create(args["name"], args.get("account"), args.get("color"))
+        )
 
     async def _rename(self, args: dict[str, Any]) -> dict[str, Any]:
         return text(
             await self._book.rename(
-                args["name"], args["new_name"], args.get("account")
+                args["name"], args.get("new_name"), args.get("account"), args.get("color")
             )
         )
 
@@ -476,9 +545,39 @@ class CalendarTools:
             line += f", {event.location}"
         if event.status != "none":
             line += f", {event.status}"
+        if event.detached:
+            line += ", changed occurrence"
+        if event.birthday:
+            line += ", birthday"
+        if event.rule:
+            line += f", repeats {event.rule}"
         if event.notes:
             line += f" | {event.notes}"
         return line
+
+    def _detailed(self, event: CalendarEvent) -> str:
+        parts = [f"zone {event.time_zone or 'floating'}"]
+        if event.place is not None:
+            place = event.place
+            radius = "" if place.radius_m is None else f" within {place.radius_m:g} m"
+            parts.append(f"place {place.title} at {place.lat:g},{place.lon:g}{radius}")
+        alerts = [f"{minutes} min before" for minutes in event.alarms_min]
+        alerts += [f"at {self._local(ts):%Y-%m-%dT%H:%M}" for ts in event.alarm_ts]
+        alerts += event.alarm_places
+        if alerts:
+            parts.append(f"alerts {', '.join(alerts)}")
+        if event.alarm_kinds:
+            parts.append(f"alert kinds {', '.join(event.alarm_kinds)}")
+        if event.organizer:
+            parts.append(f"organizer {event.organizer}")
+        if event.attendee_details:
+            parts.append(f"attendees {'; '.join(event.attendee_details)}")
+        for label, ts in (("created", event.created_ts), ("changed", event.modified_ts)):
+            if ts is not None:
+                parts.append(f"{label} {self._local(ts):%Y-%m-%dT%H:%M}")
+        if event.external_id:
+            parts.append(f"external id {event.external_id}")
+        return f"{self._line(event)} || {' | '.join(parts)}"
 
 
 def _count(args: dict[str, Any]) -> int:
@@ -487,6 +586,15 @@ def _count(args: dict[str, Any]) -> int:
 
 def _recurrence(value: dict[str, Any] | None) -> Recurrence | None:
     return None if value is None else Recurrence(**value)
+
+
+def _place(value: dict[str, Any] | None) -> Place | None:
+    return None if value is None else Place(**value)
+
+
+def _holds(event: CalendarEvent, query: str) -> bool:
+    haystack = " ".join([event.title, event.location, event.notes, *event.attendees])
+    return query.casefold() in haystack.casefold()
 
 
 def _when(event: CalendarEvent, local: Callable[[float], datetime]) -> str:
@@ -506,23 +614,29 @@ def _delete_readback(
     )
 
 
-def _calendar_line(row: tuple[str, str, bool, bool]) -> str:
-    title, account, writable, is_default = row
-    mark = ", default" if is_default else ""
-    rights = "writable" if writable else "read-only"
-    return f"{title} ({account}), {rights}{mark}"
+def _calendar_line(row: CalendarInfo) -> str:
+    mark = ", default" if row.default else ""
+    rights = "writable" if row.writable else "read-only"
+    marks = "".join(
+        f", {word}" for word, on in (("subscribed", row.subscribed), ("fixed", row.immutable))
+        if on
+    )
+    holds = "+".join(row.entities)
+    takes = "/".join(row.availabilities) or "no availabilities"
+    return (
+        f"{row.title} ({row.account}), {rights}{mark}, {row.color}, {row.kind}{marks}, "
+        f"holds {holds}, takes {takes}"
+    )
 
 
-def _one_calendar(
-    rows: list[tuple[str, str, bool, bool]], name: str, account: str | None
-) -> tuple[str, str]:
+def _one_calendar(rows: list[CalendarInfo], name: str, account: str | None) -> tuple[str, str]:
     matches = [
-        row for row in rows if row[0] == name and (account is None or row[1] == account)
+        row for row in rows if row.title == name and (account is None or row.account == account)
     ]
     if len(matches) > 1:
-        pairs = ", ".join(f"{row[0]} ({row[1]})" for row in matches)
+        pairs = ", ".join(f"{row.title} ({row.account})" for row in matches)
         raise ValueError(f"Two calendars are named {name}: {pairs}; give the account.")
     if not matches:
-        titles = ", ".join(row[0] for row in rows)
+        titles = ", ".join(row.title for row in rows)
         raise ValueError(f"No calendar is named {name}; the calendars are {titles}.")
-    return matches[0][0], matches[0][1]
+    return matches[0].title, matches[0].account
