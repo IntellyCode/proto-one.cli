@@ -26,7 +26,8 @@ class VoiceGallery:
     scores `known` and leads the runner-up by `tie_margin` adds its embedding to the profile,
     replacing the embedding farthest from the centroid once the profile is full. `known` names the
     person a vector matches at their own floor and the tie margin. `move` takes a segment's
-    embedding out of one profile and into another. Every change is written through
+    embedding out of one profile and into another, and `remove` takes it out of one profile
+    alone. Every change is written through
     `VoiceProfileStore`. Time comes from `now`.
     """
 
@@ -65,8 +66,14 @@ class VoiceGallery:
         }
 
     def low(self, person_id: str) -> float:
-        """Returns the assignment threshold of `person_id`."""
-        return max(self.bands.t_lo, self.bands.per_person.get(person_id, self.bands.t_lo))
+        """Returns the assignment threshold of `person_id`.
+
+        A person with a fitted band takes the midpoint of `t_lo` and their known floor; every
+        other person takes `t_lo`.
+        """
+        if person_id not in self.bands.per_person:
+            return self.bands.t_lo
+        return (self.bands.t_lo + self.high(person_id)) / 2
 
     def high(self, person_id: str) -> float:
         """Returns the known floor of `person_id`."""
@@ -139,22 +146,31 @@ class VoiceGallery:
     async def move(self, vector: np.ndarray, from_id: str | None, to_id: str) -> None:
         """Moves the unit `vector` of one segment from the profile of `from_id` to `to_id`.
 
-        The profile of `from_id` drops its embedding of that segment when it holds one; a
-        profile whose last embedding moves leaves, and its person stays without a voice until
-        new clips arrive. The profile of `to_id` gains the vector, and a person without a
-        profile enrols with it. `from_id` is None for a temporary guest.
+        `remove` takes the vector out of the profile of `from_id`, None for a temporary guest.
+        The profile of `to_id` gains the vector, and a person without a profile enrols with it.
         """
-        if from_id is not None and self.knows(from_id):
-            embeddings = np.asarray(self._profiles[from_id].embeddings, dtype=np.float32)
-            kept = embeddings[embeddings @ vector < SAME_SEGMENT_COS]
-            if len(kept) == 0:
-                await self.forget(from_id)
-            elif len(kept) < len(embeddings):
-                await self._put(from_id, kept, self._profiles[from_id].n_updates + 1)
+        if from_id is not None:
+            await self.remove(vector, from_id)
         if self.knows(to_id):
             await self._add(to_id, vector)
         else:
             await self.enrol(to_id, [vector])
+
+    async def remove(self, vector: np.ndarray, person_id: str) -> None:
+        """Takes the unit `vector` of one segment out of the profile of `person_id`.
+
+        The profile drops its embedding of that segment when it holds one; a profile whose last
+        embedding leaves is deleted, and its person stays without a voice until new clips
+        arrive.
+        """
+        if not self.knows(person_id):
+            return
+        embeddings = np.asarray(self._profiles[person_id].embeddings, dtype=np.float32)
+        kept = embeddings[embeddings @ vector < SAME_SEGMENT_COS]
+        if len(kept) == 0:
+            await self.forget(person_id)
+        elif len(kept) < len(embeddings):
+            await self._put(person_id, kept, self._profiles[person_id].n_updates + 1)
 
     async def forget(self, person_id: str) -> None:
         """Deletes the profile of `person_id`."""

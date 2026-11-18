@@ -26,9 +26,10 @@ class SpeakerRuns:
     the label whose span holds the word's midpoint, or to the label nearest the midpoint when no
     span holds it. Consecutive words of one speaker form one `HeardRun`, with the speaker's person
     and display, the weakest band of its labels in the order known, tentative, assumed, unknown,
-    and the span of its words. A temporary guest's run carries the guest's temporary person id
-    from the roster. A run's text is its words with the lexicon's corrections applied; a turn of
-    one run carries the transcript's text and span whole. A transcript without labels or without
+    the span of its words, and the summed length of its labels' segments. A temporary guest's
+    run carries the guest's temporary person id from the roster. A run's text is its words with
+    the lexicon's corrections applied; a turn of one run carries the transcript's text and span
+    whole. A transcript without labels or without
     words is one run of the owner, displayed by the label of `owner` at the run, band `assumed`,
     as is `owner_heard()`. The
     `Heard` of each of the latest `KEPT_UTTERANCES` utterances built by `heard()` stays for
@@ -127,6 +128,9 @@ class SpeakerRuns:
             text=text,
             start_ts=start_ts,
             end_ts=end_ts,
+            speech_s=sum(
+                {label.segment_id: label.end_ts - label.start_ts for label in labels}.values()
+            ),
         )
 
     def _owner_run(self, text: str, start_ts: float, end_ts: float) -> HeardRun:

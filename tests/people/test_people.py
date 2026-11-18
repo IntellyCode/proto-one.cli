@@ -21,6 +21,7 @@ from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people import People
+from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import VoiceGallery
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
@@ -51,17 +52,25 @@ class Room:
         self.task: asyncio.Task | None = None
 
     async def say(
-        self, utterance_id: str, vector: np.ndarray, seconds: float = 2.0
+        self,
+        utterance_id: str,
+        vector: np.ndarray,
+        seconds: float = 2.0,
+        start_ts: float | None = None,
     ) -> SpeakerLabel:
-        """Publishes one segment of `vector`, `seconds` long, and returns its label."""
+        """Publishes one segment of `vector`, `seconds` long, and returns its label.
+
+        The segment starts at `start_ts`, or ten seconds after the previous segment's start.
+        """
         self._n += 1
+        start = float(10 * self._n) if start_ts is None else start_ts
         self.bus.publish(
             SpeechSegment(
                 ts=float(self._n),
                 utterance_id=utterance_id,
                 segment_id=f"SG-{self._n}",
-                start_ts=float(10 * self._n),
-                end_ts=10 * self._n + seconds,
+                start_ts=start,
+                end_ts=start + seconds,
                 samples=samples(vector),
             )
         )
@@ -157,6 +166,33 @@ async def test_a_tentative_voice_updates_nothing(room: Room, voices: VoiceProfil
     label = await room.say("U-1", voice(DENIS, 0.35))
     assert (label.person_id, label.band) == (OWNER, "tentative")
     assert await voices.get(OWNER) == before
+
+
+async def test_the_owner_below_his_fitted_floor_labels_tentative_and_a_guest_stays_a_guest(
+    room: Room,
+):
+    await room.people.gallery.set_bands(
+        SpeakerBands(t_hi=0.534, t_lo=0.278, tie_margin=0.042, per_person={OWNER: 0.6955})
+    )
+    denis = await room.say("U-1", voice(DENIS, 0.62))
+    guest = await room.say("U-1", voice(DENIS, 0.18, towards=STRANGER))
+    assert (denis.person_id, denis.display, denis.band) == (OWNER, "Denis", "tentative")
+    assert (guest.person_id, guest.band) == (None, "unknown")
+    assert guest.display.startswith("Guest ")
+
+
+async def test_a_short_run_long_after_a_guest_labels_as_its_best_match(room: Room):
+    await room.people.gallery.set_bands(
+        SpeakerBands(t_hi=0.534, t_lo=0.278, tie_margin=0.042, per_person={OWNER: 0.6955})
+    )
+    await room.say("U-1", voice(DENIS, 0.95))
+    guest = await room.say("U-1", voice(STRANGER), seconds=2.5)
+    late = 22.5 + 62 * 60
+    denis = await room.say("U-2", voice(DENIS, 0.55, towards=STRANGER), 0.34, late)
+    stranger = await room.say("U-3", voice(DENIS, 0.1, towards=STRANGER), 0.34, late + 60)
+    assert (denis.person_id, denis.display, denis.band) == (OWNER, "Denis", "tentative")
+    assert (stranger.person_id, stranger.band) == (None, "unknown")
+    assert stranger.display not in (guest.display, "Denis")
 
 
 async def test_a_guest_stays_temporary_through_the_conversation(

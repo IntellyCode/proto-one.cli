@@ -250,8 +250,7 @@ class ContextAssembler:
         ]
         replies = [record for record in earlier if record.speaker == "assistant"]
         if replies and replies[-1].was_interrupted:
-            note = f'Your previous answer was interrupted; what was heard: "{replies[-1].text}"'
-            fixed.append(_line("Context", note))
+            fixed.append(_line("Context", _interruption(replies[-1], earlier, self._owner.label)))
         thought_lines, taken = self._take_thoughts(conversation_id)
         fixed += thought_lines
         if self._waiting is not None:
@@ -676,6 +675,31 @@ class ContextAssembler:
 
 def _line(tag: SignalTag, text: str) -> SignalLine:
     return SignalLine(tag=tag, label=None, text=text)
+
+
+def _interruption(reply: TurnRecord, earlier: list[TurnRecord], owner: str) -> str:
+    """Returns the note on the interrupted `reply`: what was heard and what stayed unsaid.
+
+    A reply that spoke nothing names the latest earlier user request it was answering.
+    """
+    if not reply.text:
+        request = next(
+            (
+                record.text
+                for record in reversed(earlier)
+                if record.speaker == "user" and record.t_start <= reply.t_start
+            ),
+            None,
+        )
+        if request is None:
+            return "Your previous answer was cut before any words."
+        return (
+            f'You had started answering {owner}\'s request "{request}" '
+            "and had said nothing yet when you were interrupted."
+        )
+    note = f'Your previous answer was interrupted; what was heard: "{reply.text}"'
+    unsaid = " ".join((reply.raw_text or "").split()[len(reply.text.split()) :])
+    return f'{note}; still unsaid: "{unsaid}"' if unsaid else note
 
 
 def _speech(display: str, text: str) -> SignalLine:

@@ -39,7 +39,7 @@ class Runner:
     def __init__(self):
         self.cuts = 0
 
-    async def cut(self):
+    async def cut(self, barge_in: bool = False):
         """Counts the call."""
         self.cuts += 1
 

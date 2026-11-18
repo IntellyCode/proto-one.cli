@@ -6136,3 +6136,28 @@ nightly band fit stays as it is (research/notes/r10_identity_study.md).
 embeddings follows the dense core of a voice. Denis corrects runs of turns in one sentence.
 
 **Status:** decided by the orchestrator's study agent (Moth).
+
+## D-444 A request belongs to the speaker of its long runs
+
+**Date:** 2026-11-18
+
+**Decision:** Which voice owns a voice turn for `OwnerTurn`, the one boundary for the owner's
+tools, writes and owner-only actions.
+
+**Chosen option:** Each `HeardRun` carries `speech_s`, the summed length of its labelled
+segments. `OwnerTurn` judges a voice turn by its runs of at least `LONG_RUN_S` (1.5 s) of
+speech, the speakers of the request, and by all its runs when none is that long; the turn is the
+owner's own when every judged run is the owner's at band `known` or `tentative`. A typed turn stays the
+owner's. `OwnerTurn.refusal` names the run that keeps a turn from the owner, and `start_task`
+logs `Task <id> starts without the owner's tools: <reason>` for a System 1 task.
+
+**Reason:** Two of Denis's requests started tasks without panel, Mac,
+screen and browser tools: a 0.44 s "Jarvis" labelled Guest 4 and a 0.34 s "Hey Jarvis, so"
+labelled Guest 3 shared the utterance with his known runs of 3.69 s and more
+(research/notes/r14_voice_labels.md). Speaker embeddings of short segments are unreliable, so
+the long runs carry the identity of the request; a guest who asks speaks a long run of his own.
+
+**Consequences:** A short phrase from another voice inside the owner's long request, about a
+second of speech, rides with the owner's request.
+
+**Status:** decided by the orchestrator (Gatekeeper).

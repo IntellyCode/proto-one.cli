@@ -270,6 +270,42 @@ async def test_a_turn_lists_only_the_tasks_system_one_started(config, memory, ta
     assert "K-1 | queued" in context.text and "K-2" not in context.text
 
 
+async def test_an_answer_cut_mid_reply_shows_what_was_heard_and_what_stayed_unsaid(
+    config, memory, tasks
+):
+    now = time.time()
+    await memory.conversations.open("C-1", now - 60)
+    await memory.turns.append(
+        turn("T-1", "C-1", now - 50, "Tell me about urns.", speaker="user", was_interrupted=False)
+    )
+    cut = turn("T-2", "C-1", now - 40, "Urns hold balls.…", was_interrupted=True)
+    await memory.turns.append(
+        cut.model_copy(update={"raw_text": "Urns hold balls. Some are red. Some are black."})
+    )
+    current = turn("T-3", "C-1", now - 2, "Wait.", speaker="user", was_interrupted=False)
+    context = await answer(assembler(config, memory, tasks), current, set())
+    assert (
+        '[Context]: Your previous answer was interrupted; what was heard: "Urns hold balls.…"; '
+        'still unsaid: "Some are red. Some are black."'
+    ) in context.text
+
+
+async def test_an_answer_cut_before_any_text_names_the_unanswered_request(config, memory, tasks):
+    now = time.time()
+    await memory.conversations.open("C-1", now - 60)
+    await memory.turns.append(
+        turn("T-1", "C-1", now - 50, "Find the train times.", speaker="user", was_interrupted=False)
+    )
+    await memory.turns.append(turn("T-2", "C-1", now - 40, "", was_interrupted=True))
+    current = turn("T-3", "C-1", now - 2, "Never mind the date.", speaker="user")
+    current = current.model_copy(update={"was_interrupted": False})
+    context = await answer(assembler(config, memory, tasks), current, set())
+    assert (
+        "[Context]: You had started answering Denis's request \"Find the train times.\" "
+        "and had said nothing yet when you were interrupted."
+    ) in context.text
+
+
 async def test_a_held_result_shows_as_held_until_the_owner_asks(config, memory, tasks):
     now = time.time()
     await memory.tasks.upsert(

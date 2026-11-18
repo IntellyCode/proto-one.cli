@@ -21,6 +21,9 @@ class PeopleConfig(BaseModel):
     `split_smooth_windows` windows. A window is voiced when `split_voiced_share` of its frames
     exceed `split_voiced_level` times the segment's 95th-percentile frame RMS, and a run under
     `split_min_run_s` seconds joins its neighbour.
+
+    A run under `short_run_s` seconds that starts more than `stale_track_s` seconds after the
+    latest labelled run takes the gallery's best match at that person's assignment threshold.
     """
 
     t_hi: float
@@ -35,3 +38,5 @@ class PeopleConfig(BaseModel):
     split_voiced_level: PositiveFloat
     split_voiced_share: PositiveFloat
     split_min_run_s: PositiveFloat
+    short_run_s: PositiveFloat
+    stale_track_s: PositiveFloat

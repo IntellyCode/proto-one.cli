@@ -15,6 +15,7 @@ from claude_agent_sdk import (
 from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
+from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.recall_schema import RECALL_DEEP_DESCRIPTION, RECALL_DEEP_SCHEMA
 from jarvis.brain.task_tools import TaskTools
 from jarvis.contracts import ListeningPort, MemoryOp, PeoplePort, TaskPort
@@ -23,6 +24,7 @@ from jarvis.memory.embedder import Embedder
 from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.turn_log import TurnLog
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.turns.speaker_runs import SpeakerRuns
 
 REMEMBER_SCHEMA = {
     "type": "object",
@@ -75,7 +77,10 @@ CORRECT_SPEAKER_SCHEMA = {
     "properties": {
         "said_by": {
             "type": "string",
-            "description": "The name of the person who really spoke, for example 'Angela'.",
+            "description": (
+                "The name of the known person who really spoke, for example 'Angela'. Leave it "
+                "out when the words came from a guest you have no name for."
+            ),
         },
         "turn": {
             "type": "string",
@@ -100,13 +105,21 @@ CORRECT_SPEAKER_SCHEMA = {
             ),
         },
     },
-    "required": ["said_by", "turn"],
+    "required": ["turn"],
 }
 
 FORGET_PERSON_SCHEMA = {
     "type": "object",
     "properties": {
         "name": {"type": "string", "description": "The name of the person to forget."},
+    },
+    "required": ["name"],
+}
+
+FORGET_VOICE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "description": "The name of the person whose voice to clear."},
     },
     "required": ["name"],
 }
@@ -151,9 +164,11 @@ class JarvisTools:
     conversation and the sleep pass resolves at its end; `mute`, present with a listening port,
     closes the listening gate after a false wake or at a request to stop listening;
     `lexicon_correct`, present with a lexicon, records the owner's correction of a heard
-    name or term; `introduce`, `correct_speaker` and `forget_person`, present with `people`,
-    create a new named person or name a guest's voice, move turns and their clips to the known
-    person who spoke them, and delete a person with their voice profile; `look`, present with a
+    name or term; `introduce`, `correct_speaker`, `forget_voice` and `forget_person`, present
+    with `people`, create a new named person or name a guest's voice, move turns and their clips
+    to the known person who spoke them or to a guest, clear a person's voice profile on the
+    owner's own turn (`OwnerTurn` over `speakers`), and delete a person with their voice
+    profile; `look`, present with a
     frame provider, returns recent camera frames as JPEG images. `conversation` returns the
     conversation id and turn id of the turn being answered, `frames(n)` returns up to `n` recent
     frames as `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
@@ -182,6 +197,7 @@ class JarvisTools:
         people: PeoplePort | None = None,
         *,
         task_tools: TaskTools,
+        speakers: SpeakerRuns | None = None,
         extra: Sequence[SdkMcpTool[Any]] = (),
         off_record: Callable[[], bool] = lambda: False,
     ):
@@ -199,6 +215,7 @@ class JarvisTools:
         self._job_id = job_id
         self._listening = listening
         self._off_record = off_record
+        self._owner = OwnerTurn(turns, speakers)
         self.tools: list[SdkMcpTool[Any]] = [
             *task_tools.tools(),
             tool(
@@ -258,9 +275,19 @@ class JarvisTools:
                     'them, when someone corrects whose words they were, as in "that was me, '
                     'Angela", "it was Sam" or "Guest 3 was me all along". The person they were '
                     "heard as keeps their name, their voice and their other turns. A speaker "
-                    "new to you gets introduce with their name first.",
+                    "new to you gets introduce with their name first. When the words came from "
+                    'a guest you have no name for, as in "that wasn\'t Maya", leave out said_by: '
+                    "the clips leave the person they were heard as and the turns go to a guest.",
                     CORRECT_SPEAKER_SCHEMA,
                 )(self._correct_speaker),
+                tool(
+                    "forget_voice",
+                    "Clears a person's voice profile so you learn their voice afresh from new "
+                    "speech; the person, their name and their turns stay. Call it when a person "
+                    "asks to clear their own voice, or when the owner asks for anyone's; it runs "
+                    "on the owner's own turn.",
+                    FORGET_VOICE_SCHEMA,
+                )(self._forget_voice),
                 tool(
                     "forget_person",
                     "Deletes a person and their voice profile when they ask to be forgotten.",
@@ -391,16 +418,32 @@ class JarvisTools:
                 ]
                 if not turns:
                     return text(f"No turn of this conversation carried {args['heard_as']}.")
-        if await self._people.correct_speaker(args["said_by"], turns) is None:
+        said_by = args.get("said_by")
+        if await self._people.correct_speaker(said_by, turns) is None:
             return text(
-                f"You know nobody named {args['said_by']} yet. Call introduce with name "
-                f"{args['said_by']} alone, then correct_speaker again."
+                f"You know nobody named {said_by} yet. Call introduce with name "
+                f"{said_by} alone, then correct_speaker again."
             )
         spoke = "that turn" if len(turns) == 1 else f"those {len(turns)} turns"
+        speaker = "a guest you have no name for" if said_by is None else said_by
         return text(
-            f"Recorded: {args['said_by']} spoke {spoke}. "
+            f"Recorded: {speaker} spoke {spoke}. "
             "You already said so; the reply ends here unless more was asked."
         )
+
+    async def _forget_voice(self, args: dict[str, Any]) -> dict[str, Any]:
+        _, turn_id = self._conversation()
+        if not await self._owner.holds(turn_id):
+            return text(
+                "Clearing a voice follows the owner's own request; this one came from another "
+                "voice."
+            )
+        if await self._people.forget_voice(args["name"]):
+            return text(
+                f"{args['name']}'s voice is cleared and learns afresh from new speech. "
+                "You already said so; the reply ends here unless more was asked."
+            )
+        return text(f"You know nobody named {args['name']}.")
 
     async def _forget_person(self, args: dict[str, Any]) -> dict[str, Any]:
         if await self._people.forget_person(args["name"]):

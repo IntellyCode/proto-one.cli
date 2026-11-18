@@ -9,8 +9,8 @@ class SpeakerBands(BaseModel):
     `tie_margin` or more.
 
     `per_person` holds each person's equal-error threshold between their own gallery and every
-    other gallery embedding; a person's assignment threshold is the larger of `t_lo` and theirs,
-    and their known floor the larger of `t_hi` and theirs.
+    other gallery embedding; a person's known floor is the larger of `t_hi` and theirs, and their
+    assignment threshold the midpoint of `t_lo` and that floor.
     """
 
     t_hi: float

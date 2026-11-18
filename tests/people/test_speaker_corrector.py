@@ -214,3 +214,29 @@ async def test_the_same_correction_twice_holds_the_clip_once(
     await corrector.correct("Varga", [record])
     assert await corrector.correct("Varga", [record]) == 0
     assert len(gallery.embeddings("PN-L")) == 1
+
+
+async def test_that_wasnt_maya_takes_the_guests_clip_from_maya_and_keeps_her_others(
+    corrector, roster, persons, gallery: VoiceGallery, turns: TurnLog, database: Database
+):
+    maya = Person(
+        person_id="PN-N", name="Maya", guest_number=None, created_ts=1.0, last_spoken_ts=None
+    )
+    await persons.add(maya)
+    misheard = voice(STRANGER)
+    await gallery.enrol("PN-N", [voice(VARGA), voice(VARGA, 0.9), misheard])
+    await ConversationStore(database).open("C-1", 0.0)
+    record = turn(
+        "T-1", "C-1", 1.0, "Hello there.", speaker="user", person_id="PN-N", utterance_id="U-1"
+    )
+    await turns.append(record)
+    roster.record("U-1", label("S-1", "PN-N"), maya, misheard)
+    assert await corrector.correct(None, [record]) == 1
+    assert len(gallery.embeddings("PN-N")) == 2
+    assert max(misheard @ e for e in gallery.embeddings("PN-N")) < 0.5
+    assert (await persons.get("PN-N")) == maya
+    [heard] = roster.labels("U-1")
+    assert (heard.person_id, heard.display) == (None, "Guest 1")
+    moved = (await turns.get("T-1")).person_id
+    assert moved not in ("PN-N", None, "owner")
+    assert await persons.get(moved) is None

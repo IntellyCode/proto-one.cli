@@ -205,3 +205,15 @@ async def test_forget_removes_the_persons_lexicon_rows(
     assert await enrolment.forget("Varga")
     assert await lexicon.aliases("PN-S", ["candidate"]) == []
     assert len(await lexicon.aliases(OWNER, ["candidate"])) == 1
+
+
+async def test_forget_voice_deletes_the_profile_and_keeps_the_person(
+    enrolment: Enrolment, persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery
+):
+    await persons.add(STORED)
+    await persons.rename("PN-S", "Varga")
+    await gallery.enrol("PN-S", [voice(VARGA)])
+    assert await enrolment.forget_voice("varga")
+    assert await voices.get("PN-S") is None
+    assert (await persons.get("PN-S")).name == "Varga"
+    assert not await enrolment.forget_voice("Sam")

@@ -25,7 +25,9 @@ class PauseLabeller:
 
     def __init__(self, turns: list[TurnRecord], window_ms: float):
         self._by_id = {turn.turn_id: turn for turn in turns}
-        self._turns = sorted(turns, key=lambda turn: turn.t_end)
+        self._turns = sorted(
+            (turn for turn in turns if turn.speaker == "user"), key=lambda turn: turn.t_end
+        )
         self._ends = [turn.t_end for turn in self._turns]
         self._window_ms = window_ms
 

@@ -82,6 +82,14 @@ class TrackAssigner:
         self.current = track
         return track
 
+    def open(self, vector: np.ndarray, seconds: float) -> int:
+        """Opens a track holding the run of unit `vector`, `seconds` long, and returns its index."""
+        track = self._open()
+        self._tracks[track].append(vector)
+        self._seconds[track].append(seconds)
+        self.current = track
+        return track
+
     def merge(
         self, scores: Callable[[np.ndarray], dict[str, float]] = lambda _: {}
     ) -> tuple[int, int] | None:

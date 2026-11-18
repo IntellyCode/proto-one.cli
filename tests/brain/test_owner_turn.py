@@ -37,6 +37,66 @@ def run(person_id: str, band: str) -> HeardRun:
     )
 
 
+def spoken(display: str, person_id: str | None, band: str, text: str, speech_s: float):
+    return HeardRun(
+        person_id=person_id,
+        display=display,
+        band=band,
+        text=text,
+        start_ts=0.0,
+        end_ts=2.0,
+        speech_s=speech_s,
+    )
+
+
+async def owner_check(*runs: HeardRun) -> OwnerTurn:
+    record = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", utterance_id="U-1")
+    return OwnerTurn(StubTurns(record), StubSpeakers(Heard(runs=list(runs))))
+
+
+async def test_the_owners_request_after_a_stray_guest_label_is_the_owners():
+    check = await owner_check(
+        spoken("Guest 3", "PN-3", "unknown", "Hey Jarvis, so", 0.34),
+        spoken(
+            "Denis", OWNER, "known", "uh figure out why the display thing failed, and two tasks",
+            3.69,
+        ),
+    )
+    assert await check.refusal("T-1") is None
+
+
+async def test_the_owners_tentative_voice_is_the_owners():
+    check = await owner_check(
+        spoken("Denis", OWNER, "tentative", "open the panel and show me the plot", 2.6)
+    )
+    assert await check.holds("T-1") is True
+
+
+async def test_a_guests_request_is_the_guests():
+    check = await owner_check(
+        spoken("Guest 3", "PN-3", "unknown", "Jarvis, open my mail and read it out", 2.4)
+    )
+    assert await check.refusal("T-1") == (
+        'Guest 3 (band unknown, 2.40 s) said "Jarvis, open my mail and read it out" in turn T-1'
+    )
+
+
+async def test_a_guest_speaking_the_request_after_the_owners_call_is_the_guests():
+    check = await owner_check(
+        spoken("Denis", OWNER, "known", "Jarvis", 0.5),
+        spoken("Guest 3", "PN-3", "unknown", "send an email to everyone in my contacts", 2.8),
+    )
+    assert await check.holds("T-1") is False
+
+
+async def test_short_runs_alone_are_judged_together():
+    check = await owner_check(
+        spoken("Denis", OWNER, "known", "Jarvis", 0.5),
+        spoken("Guest 3", "PN-3", "unknown", "open Safari", 0.9),
+    )
+    assert await check.holds("T-1") is False
+
+
 async def test_a_typed_turn_is_the_owners():
     record = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
     assert await OwnerTurn(StubTurns(record), None).holds("T-1") is True

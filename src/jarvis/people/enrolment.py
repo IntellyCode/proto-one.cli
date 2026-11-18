@@ -25,7 +25,9 @@ class Enrolment:
     Until the owner enrols a profile, the conversation's first track is the owner's voice, and
     tracks that `TrackAssigner.merge` joins to it count as the owner's speech; `enrol_owner` gives
     the owner that voice once the track holds `owner_enrol_s` seconds of speech. `merge` follows a
-    merge of two tracks. `end` forgets the temporary guests. `forget` deletes a stored person with
+    merge of two tracks. `unplaced` gives a temporary guest without a track to speech taken
+    from a person. `end` forgets the temporary guests. `forget_voice` deletes a stored
+    person's voice profile and keeps the person. `forget` deletes a stored person with
     its names, profile and lexicon rows; the owner keeps its person row and loses its profile.
     Time comes from `now`.
     """
@@ -50,25 +52,25 @@ class Enrolment:
         self._owner_enrol_s = config.owner_enrol_s
         self._now = now
         self._guests: dict[int, Person] = {}
+        self._unplaced: list[Person] = []
         self._last_number = 0
 
     def temporary(self, label: str) -> bool:
         """Returns whether `label` is the label of a temporary guest."""
-        return any(display(guest) == label for guest in self._guests.values())
+        guests = [*self._guests.values(), *self._unplaced]
+        return any(display(guest) == label for guest in guests)
 
     async def guest(self, track: int) -> Person:
         """Returns the temporary guest of `track`, giving the track one when it has none."""
         if track not in self._guests:
-            number = max(await self._persons.next_guest_number(), self._last_number + 1)
-            self._last_number = number
-            self._guests[track] = Person(
-                person_id=new_id("PN"),
-                name=None,
-                guest_number=number,
-                created_ts=self._now(),
-                last_spoken_ts=None,
-            )
+            self._guests[track] = await self._new_guest()
         return self._guests[track]
+
+    async def unplaced(self) -> Person:
+        """Returns a new temporary guest of the conversation that holds no track."""
+        guest = await self._new_guest()
+        self._unplaced.append(guest)
+        return guest
 
     async def introduce(self, name: str, label: str | None = None) -> Person:
         """Gives the new name `name` to a person and returns that person.
@@ -151,6 +153,7 @@ class Enrolment:
     def end(self) -> None:
         """Forgets the temporary guests."""
         self._guests = {}
+        self._unplaced = []
         self._last_number = 0
 
     @property
@@ -182,6 +185,19 @@ class Enrolment:
         logger.info("Forgot person {} and {} lexicon rows", person.person_id, removed)
         return True
 
+    async def forget_voice(self, name: str) -> bool:
+        """Deletes the voice profile of the stored person named `name`, keeping the person.
+
+        Returns:
+            Whether a person of that name exists.
+        """
+        person = await self.named(name)
+        if person is None:
+            return False
+        await self._gallery.forget(person.person_id)
+        logger.info("Forgot the voice of person {}", person.person_id)
+        return True
+
     async def named(self, name: str) -> Person | None:
         """Returns the stored person with the name `name` in any case, or None."""
         for person in await self._persons.persons():
@@ -191,14 +207,35 @@ class Enrolment:
         return None
 
     async def _store(self, label: str, name: str) -> Person:
-        """Stores the temporary guest labelled `label` as the person `name`, with its voice."""
+        """Stores the temporary guest labelled `label` as the person `name`.
+
+        A guest with a track takes its track's voice; a guest without one starts without a voice.
+        """
         track, guest = next(
-            (track, guest) for track, guest in self._guests.items() if display(guest) == label
+            ((track, guest) for track, guest in self._guests.items() if display(guest) == label),
+            (None, None),
         )
-        del self._guests[track]
+        if track is None:
+            guest = next(guest for guest in self._unplaced if display(guest) == label)
+            self._unplaced.remove(guest)
+        else:
+            del self._guests[track]
         person = guest.model_copy(
             update={"name": name, "guest_number": None, "last_spoken_ts": self._now()}
         )
         await self._persons.add(person)
-        await self._gallery.enrol(person.person_id, self._tracks.embeddings(track))
+        if track is not None:
+            await self._gallery.enrol(person.person_id, self._tracks.embeddings(track))
         return person
+
+    async def _new_guest(self) -> Person:
+        """Returns a new temporary guest numbered after every guest number in use."""
+        number = max(await self._persons.next_guest_number(), self._last_number + 1)
+        self._last_number = number
+        return Person(
+            person_id=new_id("PN"),
+            name=None,
+            guest_number=number,
+            created_ts=self._now(),
+            last_spoken_ts=None,
+        )

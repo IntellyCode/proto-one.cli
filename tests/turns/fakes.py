@@ -46,6 +46,7 @@ class FakePeople:
         self.by_utterance: dict[str, list[SpeakerLabel]] = {}
         self.introduced: list[tuple[str, str | None]] = []
         self.forgotten: list[str] = []
+        self.voices_forgotten: list[str] = []
 
     async def introduce(self, name: str, label: str | None = None) -> Person:
         """Records the call and returns the named person."""
@@ -59,8 +60,15 @@ class FakePeople:
         self.forgotten.append(name)
         return any(person.name == name for person in self.roster)
 
-    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
-        """Returns 1 when `said_by` is in the roster, else None."""
+    async def forget_voice(self, name: str) -> bool:
+        """Records the call and returns whether `name` is in the roster."""
+        self.voices_forgotten.append(name)
+        return any(person.name == name for person in self.roster)
+
+    async def correct_speaker(self, said_by: str | None, turns: list[TurnRecord]) -> int | None:
+        """Returns 1 when `said_by` is absent or in the roster, else None."""
+        if said_by is None:
+            return 1
         return 1 if any(person.name == said_by for person in self.roster) else None
 
     def labels(self, utterance_id: str) -> list[SpeakerLabel]:

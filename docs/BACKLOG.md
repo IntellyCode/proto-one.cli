@@ -192,3 +192,7 @@ C11. **Early reply from the full transcript.** At a pause whose end-of-turn prob
 C12. **Apple Books (read-only tools).** Workers list and search Denis's Books library (titles, authors, collections, reading progress from ~/Library/Containers/com.apple.iBooksX/Data/Documents/BKLibrary), read the books he added himself chapter by chapter (EPUBs and PDFs in ~/Library/Mobile Documents/iCloud~com~apple~iBooks/Documents, downloaded on demand when iCloud keeps them online only), and pull his highlights and notes (AEAnnotation). Store-bought books carry FairPlay DRM, so for them Jarvis reads the title, author, progress and annotations. The folders are readable from Jarvis's terminal today (checked 2026-11-17).
 
 B14. **Heartbeat line names a book by title.** The heartbeat tick line shows a book source as its id (`book:<asset>#13`); it reads as the book title and chapter (e.g. "<book title>, ch. 13").
+
+H16. **Speech starts as text streams.** Text-to-speech begins on the first words System 1 streams, without waiting for the first complete sentence, so the voice starts as soon as text appears.
+
+H17. **Transcription streams by sentence.** Speech-to-text transcribes each sentence as soon as its full stop, question mark or exclamation mark arrives, and continues on the remainder, so a long utterance reaches System 1 sentence by sentence.

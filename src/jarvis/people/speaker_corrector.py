@@ -25,7 +25,10 @@ class SpeakerCorrector:
     person, so a later correction moves the clip from there. The stored turns move to the
     corrected person, and one `SpeakerCorrected` carries their ids and the person's display. The
     person the turns were heard as keeps their name, their other turns and their other clips;
-    a person whose last clip moves stays without a voice. Time comes from `now`.
+    a person whose last clip moves stays without a voice. Without `said_by`, the turns came
+    from a guest without a name: each segment's clip leaves the person it was labelled as
+    through `VoiceGallery.remove`, and the turns and their labels go to one new temporary guest
+    of the conversation. Time comes from `now`.
     """
 
     def __init__(
@@ -46,12 +49,17 @@ class SpeakerCorrector:
         self._bus = bus
         self._now = now
 
-    async def correct(self, said_by: str, turns: list[TurnRecord]) -> int | None:
+    async def correct(self, said_by: str | None, turns: list[TurnRecord]) -> int | None:
         """Moves `turns` and their clips to the stored person named `said_by`.
+
+        With `said_by` None, the clips leave the people they were labelled as and the turns go
+        to a new temporary guest.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.
         """
+        if said_by is None:
+            return await self._unplace(turns)
         person = await self._enrolment.named(said_by)
         if person is None:
             return None
@@ -86,7 +94,9 @@ class SpeakerCorrector:
         }
         if moved:
             await self._turns.correct_persons(moved)
-        self._roster.relabel({correction.segment_id for correction in corrections}, person)
+        self._roster.relabel(
+            {correction.segment_id for correction in corrections}, person, person.person_id
+        )
         turn_ids = [turn.turn_id for turn in turns]
         self._bus.publish(
             SpeakerCorrected(
@@ -103,3 +113,32 @@ class SpeakerCorrector:
             person.person_id,
         )
         return len(corrections)
+
+    async def _unplace(self, turns: list[TurnRecord]) -> int:
+        """Takes the clips of `turns` from their people and gives the turns a new guest."""
+        guest = await self._enrolment.unplaced()
+        labels = [
+            label
+            for turn in turns
+            for label in (self._roster.labels(turn.utterance_id) if turn.utterance_id else [])
+            if label.person_id is not None
+        ]
+        removed = 0
+        for label in labels:
+            vector = self._roster.vector(label.segment_id)
+            if vector is not None:
+                await self._gallery.remove(vector, label.person_id)
+                removed += 1
+        await self._turns.correct_persons({turn.turn_id: guest.person_id for turn in turns})
+        self._roster.relabel({label.segment_id for label in labels}, guest, None)
+        turn_ids = [turn.turn_id for turn in turns]
+        self._bus.publish(
+            SpeakerCorrected(
+                ts=self._now(),
+                turn_ids=turn_ids,
+                person_id=guest.person_id,
+                display=display(guest),
+            )
+        )
+        logger.info("Took {} speaker clips of turns {} to {}", removed, turn_ids, display(guest))
+        return removed

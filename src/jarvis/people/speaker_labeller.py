@@ -5,6 +5,7 @@ import numpy as np
 from loguru import logger
 
 from jarvis.bus import EventBus
+from jarvis.config.people_config import PeopleConfig
 from jarvis.contracts import (
     ConversationEnded,
     Person,
@@ -31,8 +32,12 @@ class SpeakerLabeller:
     against the voice gallery: a run the gallery recognises as a person at that person's known
     floor and tie margin labels as that person with that person's band, joins the track assigned
     to them, opening one for a long run that has none, and adds its embedding to their profile.
-    Every other run is placed on a track by the rules of `TrackAssigner`; a short run that
-    matches no track labels as the current track without joining it. Two tracks merge only when
+    Once the owner has a profile, a run under `short_run_s` seconds that starts more than
+    `stale_track_s` seconds after the latest labelled run labels as the gallery's best match,
+    band `tentative`, when its score reaches that person's assignment threshold; below every
+    threshold it opens a track of its own. Every other run is placed on a track by the rules of
+    `TrackAssigner`; a short run that matches no track labels as the current track without
+    joining it. Two tracks merge only when
     the gallery scores their means alike, and the tracks are assigned to the gallery's people at
     each person's assignment threshold. A run on a track with a person labels as that person,
     with the band of the track's score; its embedding goes to `VoiceGallery.update` and the
@@ -54,6 +59,7 @@ class SpeakerLabeller:
         tracks: TrackAssigner,
         roster: Roster,
         enrolment: Enrolment,
+        config: PeopleConfig,
     ) -> None:
         self._bus = bus
         self._splitter = splitter
@@ -62,6 +68,9 @@ class SpeakerLabeller:
         self._tracks = tracks
         self._roster = roster
         self._enrolment = enrolment
+        self._short_run_s = config.short_run_s
+        self._stale_track_s = config.stale_track_s
+        self._last_end: float | None = None
 
     async def run(self) -> None:
         """Labels segments and follows conversation ends until cancelled."""
@@ -95,6 +104,7 @@ class SpeakerLabeller:
             vector = run.vector / np.linalg.norm(run.vector)
             person, label = await self._identify(part, vector)
             self._publish(segment, label, person, vector)
+            self._last_end = part.end_ts
 
     def _publish(
         self,
@@ -153,8 +163,31 @@ class SpeakerLabeller:
                 band=self._gallery.band(score, person_id),
                 score=score,
             )
-        track = self._tracks.place(vector, seconds)
-        joined = track is not None
+        stale = (
+            seconds < self._short_run_s
+            and self._last_end is not None
+            and segment.start_ts - self._last_end > self._stale_track_s
+            and self._gallery.knows(OWNER)
+        )
+        if stale:
+            scores = self._gallery.scores(vector)
+            best = max(scores, key=scores.get)
+            if scores[best] >= self._gallery.low(best):
+                await self._persons.spoke(best, segment.end_ts)
+                person = self._roster.person(best) or await self._persons.get(best)
+                return person, SpeakerLabel(
+                    segment_id=segment.segment_id,
+                    start_ts=segment.start_ts,
+                    end_ts=segment.end_ts,
+                    person_id=best,
+                    display=display(person),
+                    band="tentative",
+                    score=scores[best],
+                )
+            self._tracks.open(vector, seconds)
+            joined = False
+        else:
+            joined = self._tracks.place(vector, seconds) is not None
         if joined:
             self._merge()
         track = self._tracks.current
@@ -213,6 +246,7 @@ class SpeakerLabeller:
             self._enrolment.merge(*merged)
 
     def _end(self) -> None:
+        self._last_end = None
         self._tracks.clear()
         self._enrolment.end()
         self._roster.clear()

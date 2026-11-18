@@ -48,9 +48,11 @@ class CommitSequence:
     record attempt in every outcome: `voiced` with the written turn's id when its segment spoke,
     `declined` when its segment ended with `<|nothing|>`, and `None` when a stop closed the reply
     before its segment spoke. A turn whose answer is `<|nothing|>` speaks nothing and writes
-    no assistant turn. A reply that raises is logged at ERROR and recorded as interrupted with
-    what was spoken. A mind error leaves the turn silent when nothing played. A reply a usage
-    limit refuses or cuts before any answer speaks the gate's line. A mind that loses its
+    no assistant turn. A reply cut by a barge-in before any word played writes an interrupted
+    assistant turn with empty text. A reply that raises is logged at ERROR and recorded as
+    interrupted with what was spoken. A mind error leaves the turn silent when nothing played.
+    A reply a usage limit refuses or cuts before any answer speaks the gate's
+    line. A mind that loses its
     connection speaks the responder's connection line through speech output and records the
     assistant turn as failed. Every reply ends by returning the controller to `idle`. A typed
     turn writes the owner's user turn and runs the same reply on one run of the owner marked
@@ -149,7 +151,12 @@ class CommitSequence:
             final = finals[0]
             last_word_end = final.words[-1].end_ts if final.words else final.t_end
             record = await self._record(
-                reply, results, commit_ts, last_word_end, turns[-1].person_id
+                reply,
+                results,
+                commit_ts,
+                last_word_end,
+                turns[-1].person_id,
+                self._runner.barged_in(me),
             )
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
@@ -170,7 +177,13 @@ class CommitSequence:
             reply.start(self._mind(me, _prepared(user_turn)))
             results = await self._answer(me, user_turn.turn_id, reply)
             record = await self._record(
-                reply, results, now, None, user_turn.person_id, channel="text"
+                reply,
+                results,
+                now,
+                None,
+                user_turn.person_id,
+                self._runner.barged_in(me),
+                channel="text",
             )
         except Exception:
             logger.exception("Text reply failed")
@@ -271,6 +284,7 @@ class CommitSequence:
         started_ts: float,
         last_word_end: float | None,
         addressee_id: str | None,
+        barged_in: bool,
         channel: Channel | None = None,
     ) -> TurnRecord | None:
         spoken = any(result.text_spoken for result in results)
@@ -288,6 +302,7 @@ class CommitSequence:
             failed=reply.failed,
             bridge_source="none",
             bridge_text=None,
+            silenced=barged_in and not spoken and not reply.failed,
             task_id=None,
             injected_ids=injected_ids,
             humour_types=humour_types,

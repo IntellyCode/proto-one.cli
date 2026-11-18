@@ -32,10 +32,11 @@ async def test_a_person_band_never_falls_below_the_global_band(gallery: VoiceGal
             t_hi=0.29, t_lo=0.19, tie_margin=0.03, per_person={"owner": 0.11, "PN-L": 0.48}
         )
     )
-    assert gallery.low("owner") == 0.19
+    assert gallery.low("owner") == pytest.approx(0.24)
     assert gallery.high("owner") == 0.29
-    assert gallery.low("PN-L") == 0.48
+    assert gallery.low("PN-L") == pytest.approx(0.335)
     assert gallery.high("PN-L") == 0.48
+    assert gallery.low("PN-S") == 0.19
 
 
 async def test_known_needs_the_persons_floor_and_the_tie_margin(
@@ -64,7 +65,11 @@ async def test_band_of_a_person_uses_their_floor(gallery: VoiceGallery):
         "tentative",
         "unknown",
     ]
-    assert [gallery.band(score, "PN-L") for score in (0.48, 0.47)] == ["known", "unknown"]
+    assert [gallery.band(score, "PN-L") for score in (0.48, 0.40, 0.30)] == [
+        "known",
+        "tentative",
+        "unknown",
+    ]
 
 
 async def test_fitted_bands_are_stored_and_loaded(
@@ -150,3 +155,15 @@ async def test_forget_deletes_the_profile(enrolled: VoiceGallery, voices: VoiceP
     await enrolled.forget(OWNER)
     assert await voices.get(OWNER) is None
     assert enrolled.scores(voice(DENIS)) == {}
+
+
+async def test_remove_takes_one_clip_and_deletes_the_profile_with_its_last(
+    persons, gallery: VoiceGallery, voices: VoiceProfileStore
+):
+    await gallery.enrol(OWNER, [voice(DENIS), voice(STRANGER)])
+    await gallery.remove(voice(STRANGER), OWNER)
+    assert gallery.scores(voice(DENIS))[OWNER] == pytest.approx(1.0)
+    await gallery.remove(voice(DENIS), OWNER)
+    assert not gallery.knows(OWNER)
+    assert await voices.get(OWNER) is None
+    assert (await persons.get(OWNER)).name == "Denis"

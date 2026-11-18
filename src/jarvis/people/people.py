@@ -55,7 +55,14 @@ class People:
         )
         splitter = None if embedder is None else SegmentSplitter(embedder, config.people)
         self._labeller = SpeakerLabeller(
-            bus, splitter, store.persons, self.gallery, tracks, self._roster, self._enrolment
+            bus,
+            splitter,
+            store.persons,
+            self.gallery,
+            tracks,
+            self._roster,
+            self._enrolment,
+            config.people,
         )
 
     @property
@@ -112,8 +119,19 @@ class People:
         """
         return await self._enrolment.forget(name)
 
-    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
+    async def forget_voice(self, name: str) -> bool:
+        """Deletes the voice profile of the person named `name` and keeps the person.
+
+        Returns:
+            Whether a person of that name exists.
+        """
+        return await self._enrolment.forget_voice(name)
+
+    async def correct_speaker(self, said_by: str | None, turns: list[TurnRecord]) -> int | None:
         """Moves the voiced `turns` and their clips to the stored person named `said_by`.
+
+        With `said_by` None, the clips leave the people they were labelled as and the turns go
+        to a new temporary guest of the conversation.
 
         Returns:
             The number of segments corrected, or None when nobody stored has that name.

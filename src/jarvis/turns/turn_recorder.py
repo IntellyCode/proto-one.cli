@@ -162,6 +162,7 @@ class TurnRecorder:
         filler: SpokenResult | None = None,
         failed: bool = False,
         channel: Channel | None = None,
+        silenced: bool = False,
         **fields: Any,
     ) -> TurnRecord | None:
         """Writes and returns the assistant turn of the words heard in `results`.
@@ -172,14 +173,16 @@ class TurnRecorder:
         audio counts toward the turn's span. The latency runs from `last_word_end` to the first
         audio. A stopped result marks the turn interrupted, with mode `barge_in` when
         `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
+        A `silenced` reply, cut before any word played, is written with empty text as interrupted,
+        with mode `barge_in` when `end_of_turn_mode` is unset.
         A result with a cut and `was_stopped` false is the reply's own cut: the turn keeps where
         the cut fell and reads `was_interrupted` false. Each spoken result that playback cut ends
         in `CUT_MARK` inside the turn's text, so the text shows where speech stopped.
         """
         text = " ".join(_marked(r) for r in results if r.text_spoken)
-        if not text and not failed:
+        if not text and not failed and not silenced:
             return None
-        stopped = failed or any(r.was_stopped for r in results)
+        stopped = failed or silenced or any(r.was_stopped for r in results)
         cut = next((r.cut for r in results if r.cut is not None), None)
         timed = [*results, filler] if filler is not None else results
         first_audio = min((r.first_audio_ts for r in timed if r.first_audio_ts), default=None)

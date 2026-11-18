@@ -55,12 +55,15 @@ class Roster:
         else:
             self.change = None
 
-    def relabel(self, segment_ids: set[str], person: Person) -> None:
-        """Labels the segments `segment_ids` as spoken by `person` and marks them present."""
+    def relabel(self, segment_ids: set[str], person: Person, person_id: str | None) -> None:
+        """Labels the segments `segment_ids` as spoken by `person` and marks them present.
+
+        `person_id` is the labels' person id: the person's own, or None for a temporary guest.
+        """
         self._present.setdefault(person.person_id, person)
         self._labels = {
             utterance_id: [
-                label.model_copy(update={"person_id": person.person_id, "display": display(person)})
+                label.model_copy(update={"person_id": person_id, "display": display(person)})
                 if label.segment_id in segment_ids
                 else label
                 for label in items

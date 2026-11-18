@@ -140,6 +140,8 @@ EXPECTED = {
         "split_voiced_level": 0.05,
         "split_voiced_share": 0.5,
         "split_min_run_s": 0.3,
+        "short_run_s": 1.5,
+        "stale_track_s": 10.0,
     },
     "vision": {
         "enabled": False,

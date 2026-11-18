@@ -151,6 +151,7 @@ class Brain:
             listening=listening,
             people=people,
             task_tools=task_tools,
+            speakers=speakers,
             extra=extra,
             off_record=off_record,
         )

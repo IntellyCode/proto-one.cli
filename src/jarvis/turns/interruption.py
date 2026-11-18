@@ -53,5 +53,5 @@ class Interruption:
         if source == "voice":
             await self._pause.taken_back(now)
             self._utterance.begin(now if onset_ts is None else onset_ts)
-        await self._runner.cut()
+        await self._runner.cut(barge_in=True)
         self._machine.enter("user_speaking" if source == "voice" else "idle", now)

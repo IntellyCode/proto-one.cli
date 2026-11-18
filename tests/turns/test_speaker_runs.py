@@ -66,8 +66,21 @@ def test_one_speaker_keeps_the_transcript_whole_with_the_weakest_band():
             text="Knightian uncertainty",
             start_ts=END - 2,
             end_ts=END,
+            speech_s=1.0,
         )
     ]
+
+
+def test_a_run_measures_the_speech_of_its_labels():
+    speakers, _ = runs(
+        label("Guest 1", 99.3, 99.64, person_id=None, band="unknown"),
+        label("Denis", 99.7, 100.0),
+    )
+    heard = speakers.heard(final("hey jarvis so uh um well figure out the window"))
+    guest, denis = heard.runs
+    assert guest.end_ts - guest.start_ts > 1.5
+    assert round(guest.speech_s, 2) == 0.34
+    assert round(denis.speech_s, 2) == 0.3
 
 
 def test_a_run_of_several_carries_its_corrected_words():

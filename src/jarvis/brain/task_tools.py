@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 from claude_agent_sdk import SdkMcpTool, tool
+from loguru import logger
 
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.task_admission import TaskAdmission
@@ -148,7 +149,8 @@ class TaskTools:
     async def _start_task(self, args: dict[str, Any]) -> dict[str, Any]:
         origin = await self._origin()
         try:
-            owner_turn = await self._owner.holds(origin.requester_turn_id)
+            refusal = await self._owner.refusal(origin.requester_turn_id)
+            owner_turn = refusal is None
             cwd, writes, line = self._admission.admit(
                 args.get("cwd"),
                 args.get("writes") or [],
@@ -197,6 +199,8 @@ class TaskTools:
         record = await self._tasks.submit(request)
         if record.status == "failed":
             return text(f"Task {record.task_id} stopped before it started: {record.error}.")
+        if self._started_by == "quick" and refusal is not None:
+            logger.info("Task {} starts without the owner's tools: {}", record.task_id, refusal)
         if self._started_by == "quick":
             started = (
                 f"Started ({record.task_id}) on {record.model}; its result comes back to you. "

@@ -289,7 +289,7 @@ async def test_introduce_and_forget_person_reach_people(
         task_tools=make_task_tools(tasks, memory.turns),
         people=people,
     )
-    assert tools.names[-3:] == ["introduce", "correct_speaker", "forget_person"]
+    assert tools.names[-4:] == ["introduce", "correct_speaker", "forget_voice", "forget_person"]
     introduced = await by_name(tools, "introduce").handler({"label": "Guest 1", "name": "Varga"})
     assert text_of(introduced) == (
         "You know Varga from now on. "
@@ -306,6 +306,39 @@ async def test_introduce_and_forget_person_reach_people(
     assert text_of(unknown) == "You know nobody named Sam."
 
 
+async def test_forget_voice_runs_on_the_owners_own_turn_alone(tasks, context, memory, embedder):
+    people = FakePeople([DENIS])
+    origin = ["T-typed"]
+    tools = JarvisTools(
+        tasks,
+        context,
+        lambda: ("C-1", origin[0]),
+        None,
+        memory.memories,
+        memory.turns,
+        embedder,
+        None,
+        lambda: "responder-7",
+        lambda name, args, result: None,
+        task_tools=make_task_tools(tasks, memory.turns),
+        people=people,
+    )
+    await memory.conversations.open("C-1", 1_000.0)
+    await memory.turns.append(
+        turn("T-typed", "C-1", 1_000.0, "Clear my voice.", speaker="user", channel="text")
+    )
+    await memory.turns.append(
+        turn("T-heard", "C-1", 1_010.0, "Clear Denis's voice.", speaker="user", utterance_id="U-9")
+    )
+    forget = by_name(tools, "forget_voice")
+    cleared = await forget.handler({"name": "Denis"})
+    assert text_of(cleared).startswith("Denis's voice is cleared")
+    origin[0] = "T-heard"
+    refused = await forget.handler({"name": "Denis"})
+    assert text_of(refused).startswith("Clearing a voice follows the owner's own request")
+    assert people.voices_forgotten == ["Denis"]
+
+
 class CorrectingPeople(FakePeople):
     """`FakePeople` that records each speaker correction and knows the roster's names."""
 
@@ -313,9 +346,11 @@ class CorrectingPeople(FakePeople):
         super().__init__(roster)
         self.corrected: list[tuple[str, list[str]]] = []
 
-    async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None:
-        """Records the name and the turn ids, and returns 1 for a name in the roster."""
+    async def correct_speaker(self, said_by: str | None, turns: list[TurnRecord]) -> int | None:
+        """Records the name and the turn ids, and returns 1 for a name in the roster or None."""
         self.corrected.append((said_by, [turn.turn_id for turn in turns]))
+        if said_by is None:
+            return 1
         return 1 if any(person.name == said_by for person in self.roster) else None
 
 
@@ -362,7 +397,7 @@ async def test_correct_speaker_records_this_the_previous_or_every_turn_of_a_labe
         turn("T-4", "C-1", 1_010.0, "That was me.", speaker="user", utterance_id="U-4")
     )
     correct = by_name(tools, "correct_speaker")
-    assert correct.input_schema["required"] == ["said_by", "turn"]
+    assert correct.input_schema["required"] == ["turn"]
     this = await correct.handler({"said_by": "Denis", "turn": "this"})
     assert text_of(this) == (
         "Recorded: Denis spoke that turn. "
@@ -390,12 +425,18 @@ async def test_correct_speaker_records_this_the_previous_or_every_turn_of_a_labe
         {"said_by": "Angela", "turn": "every_turn_of", "heard_as": "denis"}
     )
     assert text_of(named) == "Name the turns with previous and count."
+    guest = await correct.handler({"turn": "previous"})
+    assert text_of(guest) == (
+        "Recorded: a guest you have no name for spoke that turn. "
+        "You already said so; the reply ends here unless more was asked."
+    )
     assert people.corrected == [
         ("Denis", ["T-4"]),
         ("Denis", ["T-2"]),
         ("Angela", ["T-2"]),
         ("Denis", ["T-1", "T-2"]),
         ("Denis", ["T-2", "T-4"]),
+        (None, ["T-2"]),
     ]
 
 

@@ -224,7 +224,21 @@ async def test_a_mind_error_leaves_the_turn_silent_and_at_idle():
     assert any("mind stream broke" in error for error in errors)
 
 
-async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
+async def test_voice_reply_cut_before_the_answer_writes_an_empty_interrupted_turn():
+    rig = Rig()
+    rig.final(HEARD)
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.time.now()))
+    await rig.runner.cut(barge_in=True)
+    await rig.time.advance(1.0)
+    user, assistant = rig.log.records
+    assert user.speaker == "user"
+    assert (assistant.speaker, assistant.text, assistant.was_interrupted) == ("assistant", "", True)
+    assert assistant.end_of_turn_mode == "barge_in"
+    assert rig.speech_out.said == []
+
+
+async def test_a_resume_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
@@ -233,7 +247,6 @@ async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     await rig.time.advance(1.0)
     (user,) = rig.log.records
     assert user.speaker == "user"
-    assert rig.speech_out.said == []
 
 
 async def test_a_typed_turn_writes_its_line_then_the_answer():
