@@ -22,7 +22,10 @@ CONTROLS = (
     "a,button,input,select,textarea,summary,[role=button],[role=link],[role=menuitem],"
     "[role=tab],[onclick]"
 )
-FIELDS = "input:not([type=hidden]),textarea,select"
+FIELDS = (
+    "input:not([type=hidden]),textarea,select,"
+    "[contenteditable]:not([contenteditable=false]),[role=textbox]"
+)
 FORMS = "form,button[type=submit],input[type=submit],input[type=image]"
 WEIGHTY = re.compile(
     r"\b(pay|buy|order|checkout|check out|purchase|post|send|publish|delete|confirm|submit)",
@@ -218,7 +221,8 @@ CLICK = (
 
 FILL = (
     "safari_fill",
-    "Types a value into a field of a Safari page: a text box, a text area or a menu. The form "
+    "Types a value into a field of a Safari page: a text box, a text area, a rich-text message "
+    "box or a menu; the value replaces the field's contents. The form "
     "stays unsent; safari_submit sends it.",
     {
         "type": "object",

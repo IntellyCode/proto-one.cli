@@ -1,6 +1,21 @@
 import json
+import shutil
+import subprocess
+
+import pytest
 
 from jarvis.mac.safari_page import CLICK, PRELUDE, SafariPage
+
+PAGE_STUB = """const log=[];globalThis.location={host:"www.linkedin.com"};
+function el(tag,attrs,editable){return {tagName:tag,isContentEditable:editable,value:"",
+innerText:"",type:"",name:"",id:"",form:null,getAttribute:k=>attrs[k]??null,
+closest:()=>null,focus(){log.push("focus")},dispatchEvent(ev){log.push(ev.type)}};}
+const target=%s;
+globalThis.document={querySelectorAll:()=>[target],
+getSelection:()=>({selectAllChildren(n){log.push(n===target?"select":"select other")}}),
+execCommand(command,ui,text){log.push(command+":"+text);return true;}};
+const answer=JSON.parse(%s);
+console.log(JSON.stringify({log:log,value:target.value,tag:answer.tag}));"""
 
 
 class FakeApp:
@@ -30,6 +45,31 @@ async def test_wait_polls_the_load_state_until_complete():
     assert await SafariPage(app).wait("7:1", 0) is False
     assert app.codes == [("7:1", "document.readyState")]
     assert await SafariPage(FakeApp("complete")).wait("7:1", 5) is True
+
+
+async def fill_in_node(target: str) -> dict:
+    """Runs the fill script on a stub page holding `target` and returns what the page saw."""
+    app = FakeApp("null")
+    await SafariPage(app).fill("7:1", "[role=textbox]", "", 0, "Hi Matthew")
+    script = PAGE_STUB % (target, app.codes[0][1])
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="runs the fill script under node")
+async def test_fill_inserts_text_into_a_rich_text_box():
+    seen = await fill_in_node('el("DIV",{role:"textbox",contenteditable:"true"},true)')
+    assert seen == {
+        "log": ["focus", "select", "insertText:Hi Matthew"],
+        "value": "",
+        "tag": "div",
+    }
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="runs the fill script under node")
+async def test_fill_sets_the_value_of_a_plain_input():
+    seen = await fill_in_node('el("INPUT",{role:"textbox"},false)')
+    assert seen == {"log": ["focus", "input", "change"], "value": "Hi Matthew", "tag": "input"}
 
 
 async def test_no_matching_element_answers_none():

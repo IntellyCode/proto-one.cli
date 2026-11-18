@@ -31,11 +31,15 @@ CONFIRM_DESCRIPTION = (
     "carries the exact read-back, and read-backs come from those lines alone: read the action "
     "back to him in your own words with every detail that line holds, in the turn the line "
     "reaches you, wait for his answer, and call this when his words mean yes. It acts on the "
-    "action the gate put to you and approves it when his first words after you began the "
-    "read-back are his own, typed or in his recognised voice. It returns the read-back it "
+    "action the gate put to you and approves it on his latest own words after you began the "
+    "read-back, typed or in his recognised voice; words of other voices are skipped. When his "
+    "latest own words decline, call drop_action. It returns the read-back it "
     "approved. The action then runs in the background, its outcome comes back to you as the "
-    "task's next result, and the next staged action reaches you as a new [Approval] line."
+    "task's next result, and the next staged action reaches you as a new [Approval] line. When "
+    "it finds his answer unclear, the action keeps waiting for his next answer."
 )
+
+REFUSED = "{owner}'s answer is unclear, and the action is still waiting."
 
 DROP_DESCRIPTION = (
     "Ends the staged send or delete the gate has put to you, once you have read its [Approval] "
@@ -52,8 +56,11 @@ class ApprovalGate:
     call (`bind` makes each handler such a call). The first queued action is presented: the gate
     puts its read-back to System 1 as an `[Approval]` question through `ask`. `present` binds it
     to the System 1 turn that spoke the question; `unpresented` offers an unheard question once
-    more. `confirm_action` approves the presented action when the owner's first turn after that
-    turn began is his own, and runs it in the background; `report` sends the outcome to the task.
+    more. `confirm_action` approves the presented action on the owner's latest own turn after
+    that turn began, and runs it in the background; turns of other or unrecognised voices are
+    skipped, and with no turn of the owner's the action waits, the reply calls the answer
+    unclear, and the log names the speaker and band of the latest answer.
+    `report` sends the outcome to the task.
     `drop_action` ends it and tells the task. `run` expires an action older than `expiry_s`;
     `end_task` removes a stopped or relaunched task's actions. `close` waits up to `wait_s` for
     running actions. Staged actions live in memory.
@@ -268,19 +275,23 @@ class ApprovalGate:
             *await self._turns.since(action.read_ts, "voice"),
             *await self._turns.since(action.read_ts, "text"),
         ]
-        first = min(turns, key=lambda turn: turn.t_start, default=None)
-        if first is None:
+        if not turns:
             return text(f"{owner} has yet to answer the read-back; wait for his words.")
-        if not await self._owner.holds(first.turn_id):
-            return text(f"The first words after the read-back came from another voice; only "
-                         f"{owner} approves.")
+        newest = sorted(turns, key=lambda turn: turn.t_start, reverse=True)
+        reasons = [await self._owner.refusal(turn.turn_id) for turn in newest]
+        latest = next(
+            (turn for turn, reason in zip(newest, reasons, strict=True) if reason is None), None
+        )
+        if latest is None:
+            logger.info("Approval of {} waits: {}", action.action_id, reasons[0])
+            return text(REFUSED.format(owner=owner))
         if self._presented() is not action:
             return text(self._waiting_none())
         del self._staged[action.action_id]
         self._settle(action)
         self._launch(self._carry(action))
         self._advance()
-        logger.info("Confirmed {} on turn {}", action.action_id, first.turn_id)
+        logger.info("Confirmed {} on turn {}", action.action_id, latest.turn_id)
         return text(
             f"Approved: «{_spoken(action.readback)}» runs now. Its outcome comes back to you as "
             "the task's next result."

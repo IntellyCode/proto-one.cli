@@ -29,10 +29,13 @@ DESCRIBE = """const e=pick(q)[q.n];return JSON.stringify(e?describe(e,q.n):null)
 CLICK = """const e=pick(q)[q.n];if(!e)return JSON.stringify(null);
 e.scrollIntoView({block:"center"});e.click();return JSON.stringify(describe(e,q.n));"""
 FILL = """const e=pick(q)[q.n];if(!e)return JSON.stringify(null);e.focus();
-const d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),"value");
+if(e.isContentEditable||(e.getAttribute("role")==="textbox"&&
+!/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))){document.getSelection().selectAllChildren(e);
+document.execCommand("insertText",false,q.value);}
+else{const d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),"value");
 if(d&&d.set)d.set.call(e,q.value);else e.value=q.value;
 e.dispatchEvent(new Event("input",{bubbles:true}));
-e.dispatchEvent(new Event("change",{bubbles:true}));
+e.dispatchEvent(new Event("change",{bubbles:true}));}
 return JSON.stringify(describe(e,q.n));"""
 SUBMIT = """const e=pick(q)[q.n];if(!e)return JSON.stringify(null);const d=describe(e,q.n);
 const f=e.tagName==="FORM"?e:(e.form||e.closest("form"));
@@ -81,7 +84,13 @@ class SafariPage:
     async def fill(
         self, ref: str, selector: str, text: str, n: int, value: str
     ) -> dict[str, Any] | None:
-        """Sets the value of the field picked, with its input and change events."""
+        """Puts `value` into the field picked.
+
+        A rich-text box, contenteditable or of role `textbox`, has its contents selected and
+        replaced through `document.execCommand("insertText")`, which fires the editor's input
+        events; any other field takes `value` through its value setter, with input and change
+        events.
+        """
         return await self._run(ref, FILL, selector=selector, text=text, n=n, value=value)
 
     async def submit(self, ref: str, selector: str, text: str, n: int) -> dict[str, Any] | None:

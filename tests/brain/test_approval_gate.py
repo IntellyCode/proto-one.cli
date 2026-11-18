@@ -8,9 +8,13 @@ from loguru import logger
 from jarvis.brain.approval_gate import (
     CURRENT,
     EXPIRY_TICK_S,
+    REFUSED,
     UNBOUND,
     ApprovalGate,
 )
+from jarvis.brain.owner_turn import OwnerTurn
+from jarvis.contracts import Heard, HeardRun
+from jarvis.memory.person_store import OWNER as PERSON_OWNER
 from tests.memory.samples import turn
 
 EXPIRY_S = 60.0
@@ -64,9 +68,9 @@ class FakeOwner:
     def __init__(self, *own: str):
         self.own = set(own)
 
-    async def holds(self, turn_id: str | None) -> bool:
-        """Returns whether `turn_id` is among the owner's turns."""
-        return turn_id in self.own
+    async def refusal(self, turn_id: str | None) -> str | None:
+        """Returns None for one of the owner's turns, and a guest's line for any other."""
+        return None if turn_id in self.own else f'Guest 1 said "Yes." in turn {turn_id}'
 
 
 class FakeReport:
@@ -216,11 +220,182 @@ async def test_a_guest_turn_after_the_read_back_refuses():
 
     reply = await call(gate, "confirm_action")
 
-    assert reply == (
-        "The first words after the read-back came from another voice; only Denis approves."
-    )
+    assert reply == REFUSED.format(owner=OWNER)
     assert action_id in gate._staged
     assert runner.calls == 0
+
+
+async def test_the_owners_yes_after_a_guests_yes_approves():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("G-1", 120.0))
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+    await call(gate, "confirm_action")
+    turns.turns.append(user_turn("T-2", 125.0, channel="voice"))
+
+    reply = await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert reply == approved("Send to Anna: the slides.")
+    assert runner.calls == 1
+
+
+async def test_a_typed_yes_after_a_guests_yes_approves():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("G-1", 120.0, channel="voice"))
+    report = FakeReport()
+    gate = make_gate(turns, clock=clock, report=report)
+    gate._owner = OwnerTurn(ReplayTurns(turns), ReplaySpeakers({}))
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+    await call(gate, "confirm_action")
+    turns.turns.append(user_turn("T-2", 125.0))
+
+    reply = await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert reply == approved("Send to Anna: the slides.")
+    assert runner.calls == 1
+
+
+async def test_a_no_after_a_refused_yes_drops_the_action():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("G-1", 120.0))
+    gate = make_gate(turns, "T-2", clock=clock)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+    await call(gate, "confirm_action")
+    turns.turns.append(user_turn("T-2", 125.0, channel="voice"))
+
+    reply = await call(gate, "drop_action")
+
+    assert reply == "Dropped «Send to Anna: the slides.»; the task hears it."
+    assert action_id not in gate._staged
+    assert runner.calls == 0
+
+
+async def test_the_owners_yes_before_a_guests_remark_approves():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(user_turn("T-2", 115.0, channel="voice"), user_turn("G-1", 120.0))
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    reply = await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert reply == approved("Send to Anna: the slides.")
+    assert runner.calls == 1
+
+
+async def test_the_owners_no_after_his_yes_declines():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(
+        user_turn("T-2", 115.0, channel="voice"), user_turn("T-3", 120.0, channel="voice")
+    )
+    report = FakeReport()
+    gate = make_gate(turns, "T-2", "T-3", clock=clock, report=report)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 130.0
+
+    reply = await call(gate, "drop_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert reply == "Dropped «Send to Anna: the slides.»; the task hears it."
+    assert action_id not in gate._staged
+    assert runner.calls == 0
+
+
+class ReplayTurns:
+    """`TurnLog` stand-in over a `FakeTurnLog`, adding lookup by turn id."""
+
+    def __init__(self, log: FakeTurnLog):
+        self._log = log
+
+    async def since(self, ts: float, channel: str):
+        """Returns the held user turns of `channel` that start after `ts`, in start order."""
+        return await self._log.since(ts, channel)
+
+    async def get(self, turn_id: str):
+        """Returns the held turn with `turn_id`, or None."""
+        return next((one for one in self._log.turns if one.turn_id == turn_id), None)
+
+
+class ReplaySpeakers:
+    """`SpeakerRuns` stand-in returning the `Heard` of each utterance id."""
+
+    short_run_s = 1.5
+
+    def __init__(self, heard: dict[str, Heard]):
+        self._heard = heard
+
+    def of(self, utterance_id: str | None):
+        """Returns the `Heard` of `utterance_id`, or None."""
+        return self._heard.get(utterance_id)
+
+
+def denis(band: str, score_text: str, speech_s: float) -> Heard:
+    return Heard(
+        runs=[
+            HeardRun(
+                person_id=PERSON_OWNER,
+                display="Denis",
+                band=band,
+                text=score_text,
+                start_ts=0.0,
+                end_ts=speech_s,
+                speech_s=speech_s,
+            )
+        ]
+    )
+
+
+async def test_a_tentative_yes_waits_and_the_known_yes_after_it_approves():
+    clock = FakeClock(100.0)
+    turns = FakeTurnLog(
+        turn("T-2", "C-1", 130.0, "Yes, go ahead.", speaker="user", channel="voice",
+             utterance_id="U-2")
+    )
+    speakers = ReplaySpeakers({"U-2": denis("tentative", "Yes, go ahead.", 1.05)})
+    report = FakeReport()
+    gate = make_gate(turns, clock=clock, report=report)
+    gate._owner = OwnerTurn(ReplayTurns(turns), speakers)
+    runner = Runner()
+    action_id = stage(gate, "Type the message to Matthew.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 132.0
+
+    first = await call(gate, "confirm_action")
+
+    assert first == REFUSED.format(owner=OWNER)
+    assert action_id in gate._staged
+    assert runner.calls == 0
+
+    later = "Yes, Jarvis, go ahead and send it, it's allowed, I approve."
+    turns.turns.append(
+        turn("T-4", "C-1", 150.0, later, speaker="user", channel="voice", utterance_id="U-4")
+    )
+    speakers._heard["U-4"] = denis("known", later, 3.6)
+    clock.now = 155.0
+
+    second = await call(gate, "confirm_action")
+    await asyncio.wait_for(report.arrived.wait(), 1)
+
+    assert second == approved("Type the message to Matthew.")
+    assert runner.calls == 1
 
 
 async def test_a_confirm_before_the_read_back_waits():
