@@ -10,6 +10,7 @@ from jarvis.lexicon.phonetic_key import PhoneticKey
 
 SENTENCE_MARKS = ".!?"
 WINDOW = 2
+TYPED_WORD_S = 0.3
 
 type Span = tuple[str, float, float, float]
 type NameWindow = tuple[int, int]
@@ -22,17 +23,16 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence`; with `vocative_only` true, whose punctuation also addresses the name: a
-    comma directly follows it, a comma directly precedes it, or it forms a whole sentence with its
-    own sentence mark. With `vocative_only` false, every window at the confidence floor is a
-    hit. Its sentence starts at the first word after a sentence mark or
+    `name_confidence` whose punctuation also addresses the name: a comma directly follows it, or
+    a sentence mark directly follows it and a comma or a sentence mark directly precedes it. Its
+    sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
     punctuation before and after it, the deciding pass and the decision, and one DEBUG line with
     the words. `match_new` searches a growing partial from the first token of the previous
     search's last word, with `wake_back_s` of earlier tokens as context, judges a name once a
     word or a punctuation mark follows it, and judges each name window once; `reset` starts
-    again for a new muted segment.
+    again for a new muted segment. `addresses` reads a typed line by the same rule.
     """
 
     def __init__(self, config: ListenConfig, lexicon: LexiconMatcher):
@@ -44,7 +44,6 @@ class NameGate:
         self._back_s = config.wake_back_s
         self._searched = 0
         self._judged_ts: float | None = None
-        self.vocative_only = True
 
     def reset(self):
         """Returns the searched position to the start of a muted segment."""
@@ -81,6 +80,22 @@ class NameGate:
         """
         return self._judge(tokens, source, None, settled_only=False)[0]
 
+    def addresses(self, text: str) -> bool:
+        """Returns whether the typed line `text` addresses the name.
+
+        Each word of `text` becomes one token of confidence 1.0 and `TYPED_WORD_S` seconds.
+        """
+        typed = [
+            Token(
+                text=f" {word}",
+                start_ts=index * TYPED_WORD_S,
+                end_ts=(index + 1) * TYPED_WORD_S,
+                confidence=1.0,
+            )
+            for index, word in enumerate(text.split())
+        ]
+        return bool(typed) and self.match(typed, "typed") is not None
+
     def _judge(
         self,
         tokens: list[Token],
@@ -112,7 +127,7 @@ class NameGate:
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
                 continue
-            if self.vocative_only and not _vocative(spans, start, size):
+            if not _vocative(spans, start, size):
                 continue
             _log_decision(source, spans, start, size, woke=True)
             return self._hit(spans, start, window), window[-1][2]
@@ -178,9 +193,9 @@ def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: b
 
 def _vocative(spans: list[Span], start: int, size: int) -> bool:
     before, after = _marks(spans, start, size)
-    if "," in (before, after):
+    if after == ",":
         return True
-    return before in SENTENCE_MARKS and after in SENTENCE_MARKS
+    return after in SENTENCE_MARKS and (before == "," or before in SENTENCE_MARKS)
 
 
 def _exact(spans: list[Span], name: str) -> list[NameWindow]:

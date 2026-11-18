@@ -249,8 +249,8 @@ class ContextAssembler:
             for thing in await self._untold(text, now)
         ]
         replies = [record for record in earlier if record.speaker == "assistant"]
-        if replies and replies[-1].was_interrupted:
-            fixed.append(_line("Context", _interruption(replies[-1], earlier, self._owner.label)))
+        if replies and replies[-1].was_interrupted and replies[-1].text:
+            fixed.append(_line("Context", _interruption(replies[-1])))
         thought_lines, taken = self._take_thoughts(conversation_id)
         fixed += thought_lines
         if self._waiting is not None:
@@ -320,15 +320,21 @@ class ContextAssembler:
     def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]:
         """Returns the turn's speech lines, one per run of `heard`.
 
-        A typed turn reads `[Typed]`, a run of a guest without a name `[Guest N]`, every other run
-        `[Person: name]`. A spoken turn without `heard` is the owner's words.
+        A typed run, and a typed turn without `heard`, reads `[Typed]`, a run of a guest without
+        a name `[Guest N]`, every other run `[Person: name]`. A spoken turn without `heard` is
+        the owner's words.
         """
-        if turn.channel == "text":
+        if heard is not None:
+            lines = [
+                SignalLine(tag="Typed", label=None, text=run.text)
+                if run.typed
+                else _speech(run.display, run.text)
+                for run in heard.runs
+            ]
+        elif turn.channel == "text":
             lines = [SignalLine(tag="Typed", label=None, text=turn.text)]
-        elif heard is None:
-            lines = [SignalLine(tag="Person", label=self._owner.label, text=turn.text)]
         else:
-            lines = [_speech(run.display, run.text) for run in heard.runs]
+            lines = [SignalLine(tag="Person", label=self._owner.label, text=turn.text)]
         return [RENDERER.render([line]) for line in lines]
 
     def _said_aloud(self, conversation_id: str, replies: list[TurnRecord]) -> list[SignalLine]:
@@ -677,26 +683,8 @@ def _line(tag: SignalTag, text: str) -> SignalLine:
     return SignalLine(tag=tag, label=None, text=text)
 
 
-def _interruption(reply: TurnRecord, earlier: list[TurnRecord], owner: str) -> str:
-    """Returns the note on the interrupted `reply`: what was heard and what stayed unsaid.
-
-    A reply that spoke nothing names the latest earlier user request it was answering.
-    """
-    if not reply.text:
-        request = next(
-            (
-                record.text
-                for record in reversed(earlier)
-                if record.speaker == "user" and record.t_start <= reply.t_start
-            ),
-            None,
-        )
-        if request is None:
-            return "Your previous answer was cut before any words."
-        return (
-            f'You had started answering {owner}\'s request "{request}" '
-            "and had said nothing yet when you were interrupted."
-        )
+def _interruption(reply: TurnRecord) -> str:
+    """Returns the note on the interrupted `reply`: what was heard and what stayed unsaid."""
     note = f'Your previous answer was interrupted; what was heard: "{reply.text}"'
     unsaid = " ".join((reply.raw_text or "").split()[len(reply.text.split()) :])
     return f'{note}; still unsaid: "{unsaid}"' if unsaid else note

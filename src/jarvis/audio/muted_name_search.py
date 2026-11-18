@@ -54,8 +54,6 @@ class MutedNameSearch:
     and the `SpeechSegment` from `hit.keep_start_ts` to the offset when the segment had stopped,
     and publishes `NameHeard`.
 
-    `set_vocative_only(value)` sets whether `gate` asks for the name's punctuation.
-
     `reset()` clears the segment and returns the VAD edge to silence.
     """
 
@@ -135,10 +133,6 @@ class MutedNameSearch:
         hit = self._gate.match_new(tokens, "streaming")
         if hit is not None:
             self._reopen(hit)
-
-    def set_vocative_only(self, value: bool):
-        """Sets whether `gate` asks for a comma beside the name or a sentence of its own."""
-        self._gate.vocative_only = value
 
     def reset(self):
         """Clears the segment in progress and returns the VAD edge to silence."""

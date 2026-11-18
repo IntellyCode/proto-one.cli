@@ -291,7 +291,7 @@ async def test_echo_listening_keeps_a_reopened_utterance_on_deactivation(monkeyp
         await Feeder()(tone(0.9), tone(0.9), tone(0.9), tone(0.9))
         assert len(FakeTranscriber.last.began) == 1
         await events.drain()
-        await hear("tell me more Jarvis about that", 100.2)
+        await hear("Jarvis, tell me more about that", 100.2)
         [heard] = of_type(await events.drain(), NameHeard)
         playback = False
         speech.set_echo_listening(False)

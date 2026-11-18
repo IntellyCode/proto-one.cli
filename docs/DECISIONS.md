@@ -6145,10 +6145,10 @@ embeddings follows the dense core of a voice. Denis corrects runs of turns in on
 tools, writes and owner-only actions.
 
 **Chosen option:** Each `HeardRun` carries `speech_s`, the summed length of its labelled
-segments. `OwnerTurn` judges a voice turn by its runs of at least `LONG_RUN_S` (1.5 s) of
-speech, the speakers of the request, and by all its runs when none is that long; the turn is the
-owner's own when every judged run is the owner's at band `known` or `tentative`. A typed turn stays the
-owner's. `OwnerTurn.refusal` names the run that keeps a turn from the owner, and `start_task`
+segments. `OwnerTurn` judges a voice turn by its runs of at least `people.short_run_s` (1.5 s)
+of speech, the speakers of the request, and by all its runs when none is that long; the turn is the
+owner's own when every judged run is the owner's at band `known`; a `tentative` band labels the speaker and the tools need `known`. A
+typed turn stays the owner's. `OwnerTurn.refusal` names the run that keeps a turn from the owner, and `start_task`
 logs `Task <id> starts without the owner's tools: <reason>` for a System 1 task.
 
 **Reason:** Two of Denis's requests started tasks without panel, Mac,
@@ -6161,3 +6161,58 @@ the long runs carry the identity of the request; a guest who asks speaks a long 
 second of speech, rides with the owner's request.
 
 **Status:** decided by the orchestrator (Gatekeeper).
+
+## D-445 Speech during a reply waits for the next reply; direct address cuts
+
+**Context:** Denis asks Jarvis a question and, while Jarvis thinks, speaks to someone else
+in the room. The reply stopped at that speech and Denis lost his
+answer (research/notes/r14_queue_reply.md).
+
+**Chosen option:** Speech that arrives while a reply runs is held in `QueuedSpeech`, in arrival
+order, with no cap; the next reply writes every held utterance and typed line as its own user
+turn, oldest first, and System 1 answers them all in one `mind()` query whose speakers are the
+runs of every held item, joined by `SpeakerRuns.join`. An idle tick replies to held speech alone;
+a commit or typed line carries it ahead of its own turn. Speech that addresses Jarvis by the wake
+rule of `NameGate` cuts the reply from the name's sentence. Speech inside the resume window
+continues the owner's turn and cuts, as before. Held spoken turns carry no end-of-turn mode,
+since the `turns` CHECK holds the existing modes.
+
+1. The comma rule applies during playback too: echo listening wakes by the same rule as the
+   muted gate, because Denis asked that only direct address interrupts.
+2. Typed lines follow the addressing rule: "Jarvis, …" or an empty line cuts, and every other
+   typed line queues.
+3. Additions after the resume window queue; "Jarvis, actually…" redirects.
+4. Speech during playback without the name stays unheard.
+5. A cut while System 1 thinks, before any word plays, writes no assistant turn and adds no
+   note; System 1 reads the request and then the addressing line. The interruption note covers a
+   cut during speech: what was heard and what stayed unsaid.
+6. The name addresses Jarvis when a comma follows it, or when a sentence mark follows it and a
+   comma or sentence mark precedes it. "Jarvis, stop.", "Okay, Jarvis, look", "Thanks,
+   Jarvis.", "So, Jarvis?" and "Jarvis." address him; "by the way, Jarvis is going to look at
+   that now", "I told Jarvis." and "you know how cool Jarvis is" mention him. One rule serves
+   waking, cutting and typed lines.
+7. Each held turn keeps its own speaker; the owner checks judge only the request turn's own
+   runs, and the mind reads the held runs as context. A key stop and an idle tick while muted
+   write the held turns with no reply. A write that fails returns the items to the hold.
+8. A name cut after the resume window writes the commit as standing, the end of the owner's
+   turn.
+
+**Measurement:** of 18 logged name cuts during playback (data/logs/jarvis.log, 2026-11-08 to
+2026-11-18), 16 carried vocative punctuation and pass the rule; the other 2 named Jarvis inside a
+sentence, which now queue.
+
+**Decided by:** Denis, 2026-11-18.
+
+## D-446 Speech during a reply queues, and the prompt carries no open-question rule
+
+**Context:** Speech that arrives while System 1 is thinking or speaking queues on the running
+reply and reaches System 1 together after it; only speech that addresses Jarvis cuts the reply
+(D-445 records the queue mechanism).
+
+**Chosen option:** `config/prompts/responder.md` carries no rule about keeping the owner's
+question open while others speak. The queue delivers the owner's answer before System 1 hears the
+room talk. The interruption note stays: a cut during speech tells System 1 which part of its
+generated reply the owner heard and which part stayed unsaid. A cut during thinking adds nothing:
+System 1's history shows the request and then the addressing line.
+
+**Decided by:** Denis, 2026-11-18.

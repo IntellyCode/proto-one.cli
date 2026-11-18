@@ -60,10 +60,11 @@ class TurnRecorder:
         return await self._clock.touch(now)
 
     async def voice_user(
-        self, turn_id: str, mode: EndOfTurnMode, final: FinalTranscript, heard: Heard
+        self, turn_id: str, mode: EndOfTurnMode | None, final: FinalTranscript, heard: Heard
     ) -> list[TurnRecord]:
         """Writes and returns one user turn per run of `heard`, the runs of `final`, in order.
 
+        `mode` is the end of turn that committed the speech, None for speech held during a reply.
         Each turn carries its run's person, text and span and the utterance id of `final`; the
         last is turn `turn_id`. A single run carries the raw heard text and the corrections of
         `final`; each run of several carries the raw text of its words and the corrections
@@ -103,8 +104,10 @@ class TurnRecorder:
             records.append(record)
         return records
 
-    async def text_user(self, text: str, now: float) -> TurnRecord:
-        """Writes and returns the owner's user turn of `text` typed at `now`."""
+    async def text_user(
+        self, text: str, now: float, utterance_id: str | None = None
+    ) -> TurnRecord:
+        """Writes and returns the owner's user turn of `text` typed at `now`, of `utterance_id`."""
         record = TurnRecord(
             turn_id=new_id("T"),
             conversation_id=await self._clock.touch(now),
@@ -122,6 +125,7 @@ class TurnRecorder:
             task_id=None,
             **self._affect(),
             created_ts=now,
+            utterance_id=utterance_id,
             person_id=OWNER,
             off_record=self._off_record(),
         )
@@ -162,7 +166,6 @@ class TurnRecorder:
         filler: SpokenResult | None = None,
         failed: bool = False,
         channel: Channel | None = None,
-        silenced: bool = False,
         **fields: Any,
     ) -> TurnRecord | None:
         """Writes and returns the assistant turn of the words heard in `results`.
@@ -173,16 +176,14 @@ class TurnRecorder:
         audio counts toward the turn's span. The latency runs from `last_word_end` to the first
         audio. A stopped result marks the turn interrupted, with mode `barge_in` when
         `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
-        A `silenced` reply, cut before any word played, is written with empty text as interrupted,
-        with mode `barge_in` when `end_of_turn_mode` is unset.
         A result with a cut and `was_stopped` false is the reply's own cut: the turn keeps where
         the cut fell and reads `was_interrupted` false. Each spoken result that playback cut ends
         in `CUT_MARK` inside the turn's text, so the text shows where speech stopped.
         """
         text = " ".join(_marked(r) for r in results if r.text_spoken)
-        if not text and not failed and not silenced:
+        if not text and not failed:
             return None
-        stopped = failed or silenced or any(r.was_stopped for r in results)
+        stopped = failed or any(r.was_stopped for r in results)
         cut = next((r.cut for r in results if r.cut is not None), None)
         timed = [*results, filler] if filler is not None else results
         first_audio = min((r.first_audio_ts for r in timed if r.first_audio_ts), default=None)

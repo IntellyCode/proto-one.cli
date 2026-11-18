@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from loguru import logger
 
+from jarvis.audio.name_gate import NameGate
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
@@ -37,12 +38,11 @@ from jarvis.contracts import (
     WorkerEvent,
     WorkerNotice,
 )
-from jarvis.ids import new_id
 from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.signals.thought_lines import owner_words, second_thought, speech_cut
+from jarvis.signals.thought_lines import second_thought, speech_cut
 from jarvis.turns.backchannel_guard import BackchannelGuard
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
@@ -55,6 +55,7 @@ from jarvis.turns.pause_audio_store import PauseAudioStore
 from jarvis.turns.pause_judge import PauseJudge
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.proposal_queue import ProposalQueue
+from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.smart_turn_model import SmartTurnModel
 from jarvis.turns.speaker_runs import SpeakerRuns
@@ -87,17 +88,19 @@ class TurnController:
     the pool until it is read, and a result with no speech, which the owner sees for himself,
     proposes nothing. A worker's question becomes a proposal for System 1, and the
     questions and results of a round the owner started stay with the owner.
-    The pause recorder's resume window is the policy's. A
-    speech start
-    while nothing plays in a speaking state,
-    as while the mind thinks, waits for the backchannel guard. Speech the guard finds complete
-    joins the turn: while the responder generates, its words steer the reply as the owner's line
-    and are written as the owner's user turn, and a wordless sound leaves the turn with Jarvis;
-    both drop the utterance. Speech that runs past `backchannel_ms`, and complete words that the
-    reply takes no steer for, are a voice barge-in from the onset, or the start of an utterance
-    once the reply has ended. Playback that begins before the verdict drops the speech. Time
-    comes from `now` and waits from `sleep`. With `echo_cancel` set, the name heard while the
-    reply plays cuts it and opens the owner's utterance from the name's sentence.
+    The pause recorder's resume window is the policy's; a speech start inside it cuts the reply
+    and continues the owner's turn. A later speech start while nothing plays in a speaking state,
+    as while the mind thinks, waits for the backchannel guard while `gate` reads each partial: a
+    name that addresses Jarvis by the wake rule is a voice barge-in from the name's sentence.
+    Speech that stops and settles in a speaking state is flushed and held, with its speaker runs,
+    and a wordless sound is dropped; playback that begins with words heard holds them the same
+    way. Once the reply has ended, the guard's speech is the start of an utterance. A typed line
+    in a speaking state that addresses Jarvis by `gate`'s rule cuts the reply and is answered;
+    every other typed line is held. The next reply takes everything held; an idle tick with
+    speech held replies to it, and writes it with no reply while `muted` holds. A key stop
+    writes the held speech with no reply. Time comes from
+    `now` and waits from `sleep`. With `echo_cancel` set, the name heard by the wake rule while
+    the reply plays cuts it and opens the owner's utterance from the name's sentence.
     """
 
     def __init__(
@@ -122,6 +125,7 @@ class TurnController:
         policy: EndOfTurnPolicy,
         audio_store: PauseAudioStore | None,
         quiet_hours: Callable[[float], bool],
+        gate: NameGate,
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         cut_in: bool = False,
@@ -129,8 +133,12 @@ class TurnController:
         presented: Callable[[str, str, float], None] = lambda question_id, turn_id, ts: None,
         unpresented: Callable[[str], None] = lambda question_id: None,
         ended: Callable[[str], bool] = lambda question_id: False,
+        muted: Callable[[], bool] = lambda: False,
     ):
         self._tick_s = config.tick_ms / 1000
+        self._gate = gate
+        self._muted = muted
+        self._held = QueuedSpeech()
         self._bus = bus
         self._audio = audio_config
         self._speech_in = speech_in
@@ -168,6 +176,7 @@ class TurnController:
             typed,
             responder,
             self._resolve,
+            self._held,
             now,
             sleep,
         )
@@ -238,7 +247,10 @@ class TurnController:
     async def barge_in(self, source: Literal["key", "voice"]):
         """Stops the speech in progress; does nothing outside the speaking states."""
         async with self._lock:
-            await self._interruption.barge_in(source, self._now())
+            if source == "key":
+                await self._stop(self._now())
+            else:
+                await self._interruption.barge_in(source, self._now())
 
     async def drop_utterance(self):
         """Drops the user's utterance and returns to `idle`; does nothing in the other states.
@@ -275,11 +287,11 @@ class TurnController:
             case NameHeard():
                 await self._on_name_heard(event, now)
             case PartialTranscript():
-                self._on_partial(event, now)
+                await self._on_partial(event, now)
             case UserTextSubmitted():
                 await self._submit_text(event.text, now)
             case StopRequested():
-                await self._interruption.barge_in("key", now)
+                await self._stop(now)
             case WorkerEvent(
                 status="done" | "waiting" | "failed", started_by="quick", quiet=False
             ):
@@ -303,6 +315,8 @@ class TurnController:
             return
         speaking = self._machine.state in SPEAKING
         if self._guard.pending or (speaking and not self._speech_out.is_playing()):
+            if not self._guard.pending:
+                self._gate.reset()
             self._guard.started(onset_ts)
         elif not speaking:
             await self._utterance.speech_started(onset_ts, now)
@@ -328,23 +342,34 @@ class TurnController:
     async def _settle_guard(self, now: float):
         if not self._guard.pending:
             return
+        speaking = self._machine.state in SPEAKING
         if self._speech_out.is_playing():
+            heard = self._guard.heard
             self._guard.clear()
+            if speaking and heard.strip():
+                await self._hold_speech()
             return
         verdict = self._guard.verdict(now)
-        if verdict is None:
+        if verdict is None or (speaking and verdict == "speech"):
             return
         onset_ts, offset_ts, heard = self._guard.onset_ts, self._guard.offset_ts, self._guard.heard
         self._guard.clear()
-        if verdict == "complete":
-            if not heard.strip():
-                logger.info("Wordless sound in {} left the turn with Jarvis", self._machine.state)
-                self._speech_in.abandon()
-                return
-            if self._responder.generating:
-                self._spawn(self._steer_words(heard, onset_ts, offset_ts))
-                return
+        if verdict == "complete" and not heard.strip():
+            logger.info("Wordless sound in {} left the turn with Jarvis", self._machine.state)
+            self._speech_in.abandon()
+            return
+        if speaking:
+            await self._hold_speech()
+            return
         await self._take_turn(onset_ts, offset_ts, now)
+
+    async def _hold_speech(self):
+        """Flushes the speech heard during the reply and holds it with its speaker runs."""
+        final = await self._speech_in.flush()
+        if not final.text.strip():
+            return
+        logger.info("Held {} words heard in {}", len(final.text.split()), self._machine.state)
+        self._held.hold_voice(final, self._runs.heard(final))
 
     async def _take_turn(self, onset_ts: float, offset_ts: float | None, now: float):
         if self._machine.state in SPEAKING:
@@ -354,36 +379,15 @@ class TurnController:
         if offset_ts is not None:
             self._utterance.stopped(offset_ts)
 
-    async def _steer_words(self, text: str, onset_ts: float, offset_ts: float):
-        """Steers the generating reply with the owner's `text`, said from `onset_ts` to `offset_ts`.
-
-        Runs as a task: it awaits the steer outside the controller's lock and takes the lock
-        after the steer returns. A reply that takes the steer drops the utterance and writes
-        `text` as the owner's user turn, whose id the injection carries. A refused or failed
-        steer makes the speech a voice barge-in from `onset_ts`, or the start of an utterance
-        once the reply has ended.
-        """
-        run = self._runs.owner_heard(text, onset_ts).runs[0]
-        run = run.model_copy(update={"end_ts": offset_ts})
-        turn_id = new_id("T")
-        line = SignalRenderer().render([owner_words(run.display, run.text)])
-        injection = Injection(kind="owner_words", lines=[line], source_ref=turn_id)
-        try:
-            steered = await self._runner.steer(injection)
-        except Exception:
-            logger.exception("The owner's words failed to steer")
-            steered = False
-        async with self._lock:
-            if not steered:
-                await self._take_turn(onset_ts, offset_ts, self._now())
-                return
-            logger.info("The owner's words in {} steered the reply", self._machine.state)
-            self._speech_in.abandon()
-            await self._recorder.heard_user(turn_id, run)
-
-    def _on_partial(self, event: PartialTranscript, now: float):
+    async def _on_partial(self, event: PartialTranscript, now: float):
         if self._guard.pending:
             self._guard.hear(event.text)
+            hit = self._gate.match_new(event.tokens)
+            if hit is not None and self._machine.state in SPEAKING:
+                logger.info("Addressed by name in {}", self._machine.state)
+                offset_ts = self._guard.offset_ts
+                self._guard.clear()
+                await self._take_turn(hit.sentence_start_ts, offset_ts, now)
         state = self._machine.state
         if state in SPEAKING:
             self._duplex.hear(event.raw_text.split())
@@ -407,13 +411,31 @@ class TurnController:
         if self._machine.state in PAUSED:
             await self._utterance.decide(now)
         await self._route_seconds(now)
-        if self._machine.state == "idle":
-            accepted = self._queue.retry(now)
-            if accepted is not None:
-                self._interject(accepted, now)
+        if self._machine.state != "idle":
+            return
+        if self._held.pending:
+            if self._muted():
+                self._spawn(self._replies.write_held(now))
+                return
+            self._machine.enter("answer_speaking", now)
+            self._runner.start(self._replies.queued(now))
+            return
+        accepted = self._queue.retry(now)
+        if accepted is not None:
+            self._interject(accepted, now)
+
+    async def _stop(self, now: float):
+        """Stops the reply by key and writes the held speech with no reply."""
+        await self._interruption.barge_in("key", now)
+        if self._held.pending:
+            self._spawn(self._replies.write_held(now))
 
     async def _submit_text(self, text: str, now: float):
         if self._machine.state in SPEAKING:
+            if not self._gate.addresses(text):
+                logger.info("Held a typed line in {}", self._machine.state)
+                self._held.hold_text(text)
+                return
             await self._interruption.barge_in("key", now)
         self._machine.enter("answer_speaking", now)
         self._runner.start(self._replies.text(text, now))

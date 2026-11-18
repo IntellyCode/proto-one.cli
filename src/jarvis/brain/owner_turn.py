@@ -3,16 +3,15 @@ from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.speaker_runs import SpeakerRuns
 
-LONG_RUN_S = 1.5
-
 
 class OwnerTurn:
     """Tells whether a turn is the owner's own.
 
     A turn is the owner's own when it is typed, or when the owner's voice with identity band
-    `known` or `tentative` speaks it. A voice turn is judged by its runs of at least
-    `LONG_RUN_S` seconds of labelled speech, the speakers of its request, and by all its runs
-    when none is that long; every judged run is the owner's at band `known` or `tentative`.
+    `known` speaks it; a `tentative` band labels the speaker. A voice turn is judged by its runs
+    of at least `SpeakerRuns.short_run_s` seconds of labelled speech, the speakers of its
+    request, and by all its runs when none is that long; every judged run is the owner's at
+    band `known`.
     `refusal` names what keeps a turn from the owner. `present` tells whether a conversation is
     open and its latest user turn, ended within a time limit, is the owner's own.
     """
@@ -51,7 +50,8 @@ class OwnerTurn:
         heard = self._speakers.of(turn.utterance_id) if self._speakers else None
         if heard is None or not heard.runs:
             return f"the speakers of turn {turn_id} are unknown"
-        judged = [run for run in heard.runs if run.speech_s >= LONG_RUN_S] or heard.runs
+        long_s = self._speakers.short_run_s
+        judged = [run for run in heard.runs if run.speech_s >= long_s] or heard.runs
         other = next((run for run in judged if not _owner_known(run)), None)
         if other is None:
             return None
@@ -62,4 +62,4 @@ class OwnerTurn:
 
 
 def _owner_known(run: HeardRun) -> bool:
-    return run.person_id == OWNER and run.band in ("known", "tentative")
+    return run.person_id == OWNER and run.band == "known"

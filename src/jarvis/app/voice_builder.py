@@ -8,6 +8,7 @@ from loguru import logger
 
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
+from jarvis.audio.name_gate import NameGate
 from jarvis.config import JarvisConfig
 from jarvis.contracts import SystemStatus, SystemStatusChanged, TypedMode
 from jarvis.people.owner_voice import OwnerVoice
@@ -199,9 +200,11 @@ class VoiceBuilder:
             EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(parts.calibration)),
             PauseAudioStore(paths.data_dir / "pause_audio", config.turns.eot.pause_audio_cap),
             lambda now: parts.quiet.contains(datetime.fromtimestamp(now)),
+            NameGate(config.listen, parts.lexicon.name_matcher),
             cut_in=config.reflection.cut_in,
             off_record=lambda: parts.off_record.on,
             presented=parts.gate.present,
             unpresented=parts.gate.unpresented,
             ended=parts.gate.ended,
+            muted=lambda: parts.listening is not None and parts.listening.muted,
         )

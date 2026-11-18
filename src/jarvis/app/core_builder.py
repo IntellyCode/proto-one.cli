@@ -167,7 +167,7 @@ class CoreBuilder:
             memory, parts.reader, parts.gateway, parts.prompts, parts.owner, config
         )
         parts.people = People(memory, parts.bus, parts.speaker_embedder, parts.owner, config)
-        parts.runs = SpeakerRuns(parts.people, parts.owner)
+        parts.runs = SpeakerRuns(parts.people, parts.owner, config.people.short_run_s)
         parts.cores = CoreNames()
         if parts.resume is not None:
             parts.people.restore(parts.resume.people)

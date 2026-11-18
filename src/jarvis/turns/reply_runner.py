@@ -40,7 +40,6 @@ class ReplyRunner:
         self._sleep = sleep
         self._task: asyncio.Task[None] | None = None
         self._reply: SpokenReply | None = None
-        self._barged: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
 
     def start(self, coroutine: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
@@ -62,10 +61,6 @@ class ReplyRunner:
     def is_current(self, task: asyncio.Task[None] | None) -> bool:
         """Returns whether `task` is the current reply."""
         return self._task is task
-
-    def barged_in(self, task: asyncio.Task[None] | None) -> bool:
-        """Returns whether a barge-in cut `task`'s reply."""
-        return self._barged is task
 
     def attach(self, task: asyncio.Task[None] | None, reply: SpokenReply):
         """Makes `reply` the steerable reply when `task` is the current one."""
@@ -109,10 +104,8 @@ class ReplyRunner:
         await word.wait()
         return self._speech_out.stop()
 
-    async def cut(self, barge_in: bool = False):
-        """Drops the current reply and silences it; a `barge_in` marks the reply as barged in."""
-        if barge_in:
-            self._barged = self._task
+    async def cut(self):
+        """Drops the current reply and silences it."""
         self._task = None
         self._reply = None
         self._speech_out.stop()

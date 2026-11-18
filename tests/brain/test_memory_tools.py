@@ -232,6 +232,8 @@ class FakeBus:
 class FakeSpeakers:
     """`SpeakerRuns` stand-in over fixed `Heard` values by utterance."""
 
+    short_run_s = 1.5
+
     def __init__(self):
         self.heard: dict[str, Heard] = {}
 

@@ -74,8 +74,9 @@ class Responder:
     """System 1, the quick self: answers every turn and injection, one session per conversation.
 
     System 1 hears each turn as paradigm lines: the `[Context]` lines of who spoke and who is
-    present, then one speech line per speaker's run, read from `speakers` for a voice turn whose
-    runs it built, and the owner's words for every other voice turn. It answers `<|nothing|>` for
+    present, then one speech line per speaker's run, read from `speakers.with_held` for a turn
+    whose runs it built or joined with the speech held before it, and the owner's words for every
+    other voice turn. It answers `<|nothing|>` for
     speech meant for someone else, calls a tool when the turn needs an action, and answers with
     speech for every other turn. `mind()` and `inject()` stream the reply as complete answer
     sentences, spoken as written. Each exchange joins the conversation's lines and the catch-up
@@ -588,7 +589,7 @@ class Responder:
         async with self._lock:
             session = await self._connected()
             self._origin = (turn.conversation_id, turn.turn_id)
-            heard = None if self._speakers is None else self._speakers.of(turn.utterance_id)
+            heard = None if self._speakers is None else self._speakers.with_held(turn.utterance_id)
             present = [] if self._speakers is None else self._speakers.present()
             speech = self._context.speech(turn, heard)
             lines = self._context.speakers(turn, heard, present)

@@ -114,7 +114,6 @@ def test_the_name_split_over_two_words_matches(gate):
         "Jarvis?",
         "I asked. Jarvis? Please",
         "Hey Jarvis, you there?",
-        "I told Max, Jarvis is great",
     ],
 )
 def test_the_name_spoken_to_jarvis_wakes(gate, text):
@@ -127,6 +126,7 @@ def test_the_name_spoken_to_jarvis_wakes(gate, text):
         "Jarvis",
         "Jarvis what time is it",
         "I told Max about Jarvis",
+        "I told Max, Jarvis is great",
         "Is that Jarvis?",
         "Jarvis is great, Max",
         "Look alive Jarvis",
@@ -138,13 +138,39 @@ def test_the_name_mentioned_stays_asleep(gate, text):
     assert gate.match(tokens(text, 100.0)) is None
 
 
-def test_the_name_mid_sentence_wakes_without_the_vocative_rule(gate):
-    spoken = tokens("tell me more Jarvis about that", 100.0)
-    assert gate.match(spoken) is None
-    gate.vocative_only = False
-    hit = gate.match(spoken)
-    assert hit is not None
-    assert hit.token == "Jarvis"
+@pytest.mark.parametrize(
+    ("text", "wakes"),
+    [
+        ("Jarvis, stop.", True),
+        ("Okay, Jarvis, look at this", True),
+        ("Thanks, Jarvis.", True),
+        ("So, Jarvis?", True),
+        ("Jarvis.", True),
+        ("by the way, Jarvis is going to look at that now", False),
+        ("I told Jarvis.", False),
+        ("you know how cool Jarvis is", False),
+    ],
+)
+def test_the_name_wakes_with_a_comma_after_it_or_a_sentence_mark_after_a_break(
+    gate, text, wakes
+):
+    assert (gate.match(tokens(text, 100.0)) is not None) is wakes
+
+
+@pytest.mark.parametrize(
+    ("text", "addressed"),
+    [
+        ("Jarvis, stop.", True),
+        ("Jarvis.", True),
+        ("Jarvis, actually make it Tuesday", True),
+        ("by the way, Jarvis is going to look at that now", False),
+        ("you know how cool Jarvis is", False),
+        ("and the weather", False),
+        ("", False),
+    ],
+)
+def test_a_typed_line_addresses_the_name_by_the_wake_rule(gate, text, addressed):
+    assert gate.addresses(text) is addressed
 
 
 def test_a_comma_spaced_before_the_name_wakes(gate):
@@ -152,6 +178,7 @@ def test_a_comma_spaced_before_the_name_wakes(gate):
     spans += [
         Token(text=" ,", start_ts=100.0, end_ts=100.1, confidence=0.9),
         Token(text=" Jarvis", start_ts=100.2, end_ts=100.4, confidence=0.9),
+        Token(text="?", start_ts=100.4, end_ts=100.5, confidence=0.9),
     ]
     assert gate.match(spans) is not None
 

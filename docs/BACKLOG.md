@@ -196,3 +196,5 @@ B14. **Heartbeat line names a book by title.** The heartbeat tick line shows a b
 H16. **Speech starts as text streams.** Text-to-speech begins on the first words System 1 streams, without waiting for the first complete sentence, so the voice starts as soon as text appears.
 
 H17. **Transcription streams by sentence.** Speech-to-text transcribes each sentence as soon as its full stop, question mark or exclamation mark arrives, and continues on the remainder, so a long utterance reaches System 1 sentence by sentence.
+
+B15. **Held speech flushes under the controller lock.** Speech held during a reply runs its batch transcription inside the turn controller's lock, so events and ticks wait for that pass (about 100 ms for a few seconds of speech). A flush outside the lock keeps the order with echo listening (D-445).

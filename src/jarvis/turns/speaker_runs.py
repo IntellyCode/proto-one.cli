@@ -33,26 +33,40 @@ class SpeakerRuns:
     words is one run of the owner, displayed by the label of `owner` at the run, band `assumed`,
     as is `owner_heard()`. The
     `Heard` of each of the latest `KEPT_UTTERANCES` utterances built by `heard()` stays for
-    `of()`, which the mind and the owner checks read a turn's speakers from.
+    `of()`, which the owner checks read a turn's own speakers from. `join()` keeps the runs of
+    several turns, in order, under one utterance for `with_held()`, which the mind reads, and
+    `of()` keeps each turn's own runs.
     `present()` lists the labels of the people present, and `bands()` the identity band of each
-    speaker of the latest built turn, by person id.
+    speaker of the latest built turn, by person id. `short_run_s` is the length in seconds under
+    which a run counts as short.
     """
 
-    def __init__(self, people: PeoplePort, owner: OwnerName):
+    def __init__(self, people: PeoplePort, owner: OwnerName, short_run_s: float = 1.5):
         self._people = people
+        self.short_run_s = short_run_s
         self._owner = owner
         self._latest: tuple[str, Heard] | None = None
         self._kept: dict[str, Heard] = {}
+        self._joined: dict[str, Heard] = {}
 
     def heard(self, final: FinalTranscript) -> Heard:
         """Returns the runs of `final` and keeps them as the utterance's `Heard`."""
         heard = self._runs(final, final.t_start, final.t_end)
         self._latest = (final.utterance_id, heard)
-        self._kept.pop(final.utterance_id, None)
-        self._kept[final.utterance_id] = heard
-        if len(self._kept) > KEPT_UTTERANCES:
-            del self._kept[next(iter(self._kept))]
+        _keep(self._kept, final.utterance_id, heard)
         return heard
+
+    def join(self, utterance_id: str, heards: list[Heard]) -> Heard:
+        """Returns the runs of `heards`, in order, kept as what the mind hears at `utterance_id`."""
+        heard = Heard(runs=[run for heard in heards for run in heard.runs])
+        _keep(self._joined, utterance_id, heard)
+        return heard
+
+    def with_held(self, utterance_id: str | None) -> Heard | None:
+        """Returns the joined `Heard` of `utterance_id`, else its kept `Heard`, or None."""
+        if utterance_id is None:
+            return None
+        return self._joined.get(utterance_id) or self._kept.get(utterance_id)
 
     def partial(self, partial: PartialTranscript) -> Heard:
         """Returns the runs of `partial`, the utterance's words so far."""
@@ -61,7 +75,8 @@ class SpeakerRuns:
 
     def owner_heard(self, text: str, ts: float, typed: bool = False) -> Heard:
         """Returns `text` at `ts` as one run of the owner, marked `typed` when typed."""
-        return Heard(runs=[self._owner_run(text, ts, ts)], typed=typed)
+        run = self._owner_run(text, ts, ts).model_copy(update={"typed": typed})
+        return Heard(runs=[run], typed=typed)
 
     def of(self, utterance_id: str | None) -> Heard | None:
         """Returns the kept `Heard` of `utterance_id`, or None."""
@@ -142,6 +157,14 @@ class SpeakerRuns:
             start_ts=start_ts,
             end_ts=end_ts,
         )
+
+
+def _keep(kept: dict[str, Heard], utterance_id: str, heard: Heard):
+    """Keeps `heard` as the latest entry of `kept`, at most `KEPT_UTTERANCES` entries."""
+    kept.pop(utterance_id, None)
+    kept[utterance_id] = heard
+    if len(kept) > KEPT_UTTERANCES:
+        del kept[next(iter(kept))]
 
 
 def _labels(labels: list[SpeakerLabel], words: list[Word]) -> list[SpeakerLabel]:

@@ -35,6 +35,14 @@ from jarvis.turns.turn_features import TurnFeatures
 WORD_S = 0.1
 
 
+class PlainMatcher:
+    """`LexiconMatcher` that leaves the words as they are."""
+
+    def correct_words(self, words: list[Word]) -> tuple[str, list]:
+        """Returns the words joined as they came, with no corrections."""
+        return " ".join(word.text for word in words), []
+
+
 class FakePeople:
     """People whose labels and roster are set by the test; `introduce` and `forget` record.
 
@@ -559,6 +567,10 @@ class FakeTurnLog:
     async def append(self, record: TurnRecord):
         """Stores `record`."""
         self.records.append(record)
+
+    async def get(self, turn_id: str) -> TurnRecord | None:
+        """Returns turn `turn_id`, or None."""
+        return next((r for r in self.records if r.turn_id == turn_id), None)
 
     async def conversation(self, conversation_id: str) -> list[TurnRecord]:
         """Returns the turns of one conversation."""

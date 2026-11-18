@@ -23,6 +23,8 @@ class StubTurns:
 class StubSpeakers:
     """`SpeakerRuns` stand-in returning one fixed `Heard` for every utterance."""
 
+    short_run_s = 1.5
+
     def __init__(self, heard: Heard | None):
         self._heard = heard
 
@@ -65,11 +67,13 @@ async def test_the_owners_request_after_a_stray_guest_label_is_the_owners():
     assert await check.refusal("T-1") is None
 
 
-async def test_the_owners_tentative_voice_is_the_owners():
+async def test_the_owners_tentative_voice_fails_the_gate():
     check = await owner_check(
         spoken("Denis", OWNER, "tentative", "open the panel and show me the plot", 2.6)
     )
-    assert await check.holds("T-1") is True
+    assert await check.refusal("T-1") == (
+        'Denis (band tentative, 2.60 s) said "open the panel and show me the plot" in turn T-1'
+    )
 
 
 async def test_a_guests_request_is_the_guests():

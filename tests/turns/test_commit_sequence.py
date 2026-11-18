@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
+from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     AnswerUnit,
@@ -21,6 +22,7 @@ from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.pause_recorder import PauseRecorder
+from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
@@ -83,6 +85,8 @@ class Rig:
             TURNS, self.speech_in, self.pauses, clock, None, TURNS.eot.resume_window_ms
         )
         self.people = FakePeople()
+        self.runs = SpeakerRuns(self.people, owner())
+        self.held = QueuedSpeech()
         self.resolved: list[tuple[str, str | None, str | None]] = []
         self.resolved_at: list[int] = []
         self.sequence = CommitSequence(
@@ -91,11 +95,12 @@ class Rig:
             recorder,
             self.pause,
             self.speech_in,
-            SpeakerRuns(self.people, owner()),
+            self.runs,
             self.speech_out,
             self.typed,
             self.responder,
             self.resolved_fate,
+            self.held,
             self.time.now,
             self.time.sleep,
         )
@@ -224,17 +229,15 @@ async def test_a_mind_error_leaves_the_turn_silent_and_at_idle():
     assert any("mind stream broke" in error for error in errors)
 
 
-async def test_voice_reply_cut_before_the_answer_writes_an_empty_interrupted_turn():
+async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
     rig.runner.start(rig.sequence.voice("T-1", "confident", rig.time.now()))
-    await rig.runner.cut(barge_in=True)
+    await rig.runner.cut()
     await rig.time.advance(1.0)
-    user, assistant = rig.log.records
+    (user,) = rig.log.records
     assert user.speaker == "user"
-    assert (assistant.speaker, assistant.text, assistant.was_interrupted) == ("assistant", "", True)
-    assert assistant.end_of_turn_mode == "barge_in"
     assert rig.speech_out.said == []
 
 
@@ -492,3 +495,73 @@ async def test_a_hold_expired_commit_keeps_the_words_the_final_dropped():
     assert (user.text, user.end_of_turn_mode) == (HEARD, "hold_expired")
     assert rig.responder.calls == [user]
     assert assistant.text == REPLY
+
+
+def guest_final(text: str, end: float) -> FinalTranscript:
+    """Returns the final transcript of `text`, said by a guest for 2 s up to `end`."""
+    return FinalTranscript(
+        ts=end,
+        utterance_id="U-G",
+        text=text,
+        raw_text=text,
+        words=words(text, end),
+        tokens=tokens(text, end),
+        corrections=[],
+        t_start=end - 2.0,
+        t_end=end,
+        mean_confidence=None,
+    )
+
+
+def hold_guest(rig: Rig, text: str = "can I see it too"):
+    """Holds 2 s of a guest's speech ending now."""
+    now = rig.time.now()
+    rig.people.by_utterance["U-G"] = [label("Guest 1", now - 2.0, now, person_id="PG-1")]
+    final = guest_final(text, now)
+    rig.held.hold_voice(final, rig.runs.heard(final))
+
+
+async def test_a_held_guest_run_leaves_the_owners_request_with_his_tools():
+    rig = Rig()
+    hold_guest(rig)
+    await rig.time.advance(1.0)
+    end = rig.time.now()
+    rig.people.by_utterance["U-1"] = [label("Denis", end - 2.0, end)]
+    await rig.committed()
+    await rig.time.advance(2.0)
+    guest, request, assistant = rig.log.records
+    gate = OwnerTurn(rig.log, rig.runs)
+    assert await gate.refusal(request.turn_id) is None
+    assert guest.person_id == "PG-1"
+    assert await gate.refusal(guest.turn_id) is not None
+    assert rig.responder.calls == [request]
+    assert [run.display for run in rig.runs.with_held("U-1").runs] == ["Guest 1", "Denis"]
+    assert assistant.speaker == "assistant"
+
+
+async def test_a_held_guest_line_before_a_held_typed_line_stays_the_guests():
+    rig = Rig()
+    hold_guest(rig)
+    rig.held.hold_text("and the weather")
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.queued(rig.time.now()))
+    await rig.time.advance(2.0)
+    guest, typed, assistant = rig.log.records
+    gate = OwnerTurn(rig.log, rig.runs)
+    assert (guest.person_id, typed.channel) == ("PG-1", "text")
+    assert await gate.refusal(guest.turn_id) is not None
+    assert await gate.refusal(typed.turn_id) is None
+    assert rig.responder.calls == [typed]
+
+
+async def test_a_failed_write_returns_the_held_items_to_the_hold():
+    rig = Rig()
+    rig.held.hold_text("and the weather")
+
+    async def broken(record):
+        raise RuntimeError("disk full")
+
+    rig.log.append = broken
+    with pytest.raises(RuntimeError):
+        await rig.sequence.write_held(rig.time.now())
+    assert rig.held.take() == ["and the weather"]

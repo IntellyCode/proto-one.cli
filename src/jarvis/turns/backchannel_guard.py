@@ -6,10 +6,10 @@ from jarvis.config.turns_config import TurnsConfig
 class BackchannelGuard:
     """The timing of speech that starts while Jarvis holds the turn and nothing plays.
 
-    The speech runs from its first onset; a later start before the verdict continues it. It is
-    `speech` once it has run `backchannel_ms` without stopping. Stopped within `backchannel_ms`,
+    The speech runs from its first onset; a later start before the verdict continues it. Stopped,
     it is `complete` once `backchannel_settle_ms` have passed since the stop, which leaves time
-    for the transcript of its last words. `heard` holds the text of its latest partial transcript.
+    for the transcript of its last words. Until then it is `speech` once it has run
+    `backchannel_ms`. `heard` holds the text of its latest partial transcript.
     """
 
     def __init__(self, config: TurnsConfig):
@@ -47,11 +47,11 @@ class BackchannelGuard:
         """Returns the verdict at `now`, or None while it is open."""
         if self.onset_ts is None:
             return None
+        if self.offset_ts is not None and now - self.offset_ts >= self._settle_s:
+            return "complete"
         end = now if self.offset_ts is None else self.offset_ts
         if end - self.onset_ts >= self._max_s:
             return "speech"
-        if self.offset_ts is not None and now - self.offset_ts >= self._settle_s:
-            return "complete"
         return None
 
     def clear(self):

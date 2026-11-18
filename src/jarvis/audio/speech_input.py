@@ -154,18 +154,15 @@ class SpeechInput:
         self._silences.clear()
 
     def set_echo_listening(self, active: bool):
-        """Routes blocks to the name search, with the name alone waking, while `active` is true.
+        """Routes blocks to the name search, waking by the comma rule, while `active` is true.
 
-        Activating drops an open utterance and clears the search, with the comma rule lifted;
-        deactivating restores the comma rule and clears a search with no utterance open,
-        leaving an utterance reopened by a name hit in place.
+        Activating drops an open utterance and clears the search; deactivating clears a search
+        with no utterance open, leaving an utterance reopened by a name hit in place.
         """
         self._echo_listening = active
         if active:
             self.abandon()
-            self._search.set_vocative_only(False)
             return
-        self._search.set_vocative_only(True)
         if self._buffer.utterance_id is None:
             self._search.reset()
 

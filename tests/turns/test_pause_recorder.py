@@ -92,23 +92,22 @@ async def test_an_uncensored_end_and_a_resume_inside_the_window():
     assert not await pauses.resume(START + 5.1)
 
 
-async def test_speech_after_the_window_before_the_answer_is_an_uncensored_false_commit():
+async def test_a_cut_after_the_window_before_the_answer_ends_the_turn_as_committed():
     pauses, log = recorder()
     await commit(pauses, START)
     await pauses.watch(START + 0.5, True)
     await pauses.taken_back(START + 1.66)
     (record,) = log.records
-    assert (record.outcome, record.ended_ts) == ("committed_then_resumed", START + 1.66)
-    assert not record.censored
+    assert record.outcome == "committed"
+    await pauses.watch(START + 5.0, False)
+    assert len(log.records) == 1
 
 
-async def test_speech_after_the_window_once_the_answer_began_leaves_the_commit():
+async def test_a_cut_after_the_window_once_the_answer_began_ends_the_turn_as_committed():
     pauses, log = recorder()
     await commit(pauses, START)
     pauses.answered()
     await pauses.taken_back(START + 1.66)
-    assert log.records == []
-    await pauses.watch(START + 1.7, False)
     assert [record.outcome for record in log.records] == ["committed"]
 
 

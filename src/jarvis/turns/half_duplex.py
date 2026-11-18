@@ -7,10 +7,10 @@ class HalfDuplex:
     """The microphone side of playback.
 
     The microphone is guarded while a lane plays and for `mute_tail_ms` after playback ends.
-    Guarded, it feeds the name search while `echo_cancel` is set, with the name alone waking the
-    utterance; with `voice_barge_in` set it takes the barge-in mode while the barge-in detector
-    reads the VAD frames against the words heard since the last speaking state began; with both
-    unset it is muted.
+    Guarded, it feeds the name search while `echo_cancel` is set, with the name waking the
+    utterance by the comma rule; with `voice_barge_in` set it takes the barge-in mode while the
+    barge-in detector reads the VAD frames against the words heard since the last speaking
+    state began; with both unset it is muted.
     """
 
     def __init__(

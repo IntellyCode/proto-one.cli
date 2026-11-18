@@ -142,19 +142,20 @@ class PauseRecorder:
         return True
 
     async def taken_back(self, now: float):
-        """Writes the committed pause as resumed when the user takes the turn back at `now`.
+        """Writes the committed pause when the user takes the turn back at `now`.
 
-        Inside the window it is a resume; before the answer has begun it is an uncensored false
-        commit; otherwise the pause stays as it is.
+        Inside the window it is a resume; after the window the commit stands and the pause is
+        written as committed, the end of the user's turn.
         """
         record = self._committed
         if record is None:
             return
         if (now - record.ended_ts) * 1000 <= self._window_ms:
             await self._resumed(record, now, record.censored)
-        elif not self._answered:
-            logger.info("False commit: speech {:.2f} s after the commit", now - record.ended_ts)
-            await self._resumed(record, now, False)
+            return
+        logger.info("Commit stands: a new turn {:.2f} s after it", now - record.ended_ts)
+        self._committed = None
+        await self._pauses.append(record)
 
     async def _resumed(self, record: PauseRecord, now: float, censored: bool):
         self._committed = None

@@ -20,6 +20,8 @@ QUICK_STARTED = (
 class GuestSpeakers:
     """`SpeakerRuns` stand-in whose utterance carries the owner and a guest."""
 
+    short_run_s = 1.5
+
     def of(self, utterance_id: str | None) -> Heard:
         """Returns one known owner run and one known guest run."""
         return Heard(
