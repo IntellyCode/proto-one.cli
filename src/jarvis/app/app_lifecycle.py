@@ -76,6 +76,8 @@ class AppLifecycle:
         parts.tasks.append(asyncio.create_task(self._follow_roster(), name="roster"))
         if parts.listening is not None:
             parts.tasks.append(asyncio.create_task(parts.listening.run(), name="listening"))
+        if parts.wake_cue is not None:
+            parts.tasks.append(asyncio.create_task(parts.wake_cue.run(), name="wake_cue"))
         self._terminal = asyncio.create_task(parts.ui.run(), name="terminal")
         reload_check = ReloadPreflight(paths.config_dir.parent)
         self._reload_watch = asyncio.create_task(

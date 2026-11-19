@@ -47,7 +47,9 @@ class SpeechOutput:
     `PlaybackChanged` on `bus`; an utterance stays open to the player from `say()` until every
     clause has played. `SYSTEMS` names the startup system of each engine. The player buffers
     `tts.qwen_lead_ms` of a Qwen clause before it plays and after it runs dry, and starts and
-    resumes a Pocket clause on its first samples.
+    resumes a Pocket clause on its first samples. `play_cue()` mixes a short sound into the same
+    stream without a lane, so `is_playing()` and the playback events ignore it; before `start()`
+    and after `close()` it plays nothing.
     """
 
     def __init__(
@@ -172,6 +174,11 @@ class SpeechOutput:
                 )
                 first = first or cut
         return first
+
+    def play_cue(self, samples: np.ndarray) -> None:
+        """Plays 24 kHz float32 mono samples once, outside the lanes and their events."""
+        if self._player is not None:
+            self._player.play_cue(samples)
 
     def is_playing(self) -> bool:
         """Returns whether a clause is playing or waiting in either lane."""

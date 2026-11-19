@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Self
 
 from pydantic import BaseModel, model_validator
@@ -14,7 +15,9 @@ class ListenConfig(BaseModel):
     muted transcription of a speech segment starts `preroll_s` before the VAD onset and holds
     pauses shorter than `muted_pause_s` inside the same segment. A muted segment that runs
     `muted_window_s` seconds rolls over into a new transcription that starts `wake_back_s`
-    before the roll.
+    before the roll. `wake_sound` is the absolute path of the audio file that plays at
+    `wake_sound_gain_db` decibels when the owner's name opens the closed gate; null switches the
+    cue off.
     """
 
     idle_s: int
@@ -27,6 +30,17 @@ class ListenConfig(BaseModel):
     preroll_s: float
     muted_pause_s: float
     muted_window_s: float
+    wake_sound: Path | None
+    wake_sound_gain_db: float
+
+    @model_validator(mode="after")
+    def _absolute_sound(self) -> Self:
+        sound = self.wake_sound
+        if sound is not None and not sound.is_absolute():
+            raise ValueError(f"listen.wake_sound needs an absolute path, got {sound}")
+        if sound is not None and not sound.is_file():
+            raise ValueError(f"listen.wake_sound needs an existing file, got {sound}")
+        return self
 
     @model_validator(mode="after")
     def _windows(self) -> Self:

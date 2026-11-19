@@ -14,6 +14,7 @@ from jarvis.people.owner_voice import OwnerVoice
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
+from jarvis.speech.wake_cue import WakeCue
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.ui import TerminalUI
@@ -27,14 +28,14 @@ class VoiceBuilder:
 
     `build` sets the typed-mode flag, Pocket TTS in voice mode, the speech output (the router of
     speech and text in voice mode, the text output in text mode), the terminal UI, and, in voice
-    mode, registers the VAD load that sets the speech input. `controller` runs the second startup
-    round, then sets the conversation clock and the turn controller. It reads the parts of
-    `CoreBuilder`, `WorkerBuilder` and `MindBuilder`; its wiring lambdas read the UI, the turn
-    controller and the speech output at call time. With `audio.echo_cancel` on and the default input
-    and output devices, `build` starts a `VoiceProcessingEngine` and passes its streams to the
-    speech input and output; a configured device or a failed start logs one line and clears
-    `echo_cancel`. The engine's silent-microphone report publishes the `microphone` system as failed
-    with the detail `SILENT_MICROPHONE`.
+    mode, the `WakeCue` when `listen.wake_sound` is set, and registers the VAD load that sets the
+    speech input. `controller` runs the second startup round, then sets the conversation clock and
+    the turn controller. It reads the parts of `CoreBuilder`, `WorkerBuilder` and `MindBuilder`;
+    its wiring lambdas read the UI, the turn controller and the speech output at call time.
+    With `audio.echo_cancel` on and the default input and output devices, `build` starts a
+    `VoiceProcessingEngine` and passes its streams to the speech input and output; a configured
+    device or a failed start logs one line and clears `echo_cancel`. The engine's silent-microphone
+    report publishes the `microphone` system as failed with the detail `SILENT_MICROPHONE`.
     """
 
     def __init__(
@@ -99,6 +100,17 @@ class VoiceBuilder:
             )
             if self._voice
             else TextSpeechOutput(lambda line: parts.ui.write(line), config.tts, parts.bus)
+        )
+        sound = config.listen.wake_sound
+        parts.wake_cue = (
+            WakeCue(
+                sound,
+                config.listen.wake_sound_gain_db,
+                parts.bus,
+                lambda samples: parts.tts.play_cue(samples),
+            )
+            if self._voice and sound is not None
+            else None
         )
         parts.ui = TerminalUI(
             parts.bus,

@@ -39,7 +39,7 @@ audio:
   vad_barge_in: 0.85
   pre_roll_ms: 300
   stt_engine: parakeet
-  stt_chunk_s: 0.5
+  stt_chunk_s: 1.0
   stt_context: [256, 256]
   # The longest audio a final pass transcribes in one window.
   final_window_s: 30.0
@@ -92,6 +92,9 @@ listen:
   muted_pause_s: 1.0
   # The longest stretch of unbroken muted speech one transcription covers; see D-168.
   muted_window_s: 120.0
+  # The cue that plays when the name wakes a muted Jarvis; null switches it off.
+  wake_sound: /System/Library/Sounds/Tink.aiff
+  wake_sound_gain_db: -6
 
 tts:
   engine: pocket

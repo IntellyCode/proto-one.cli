@@ -44,6 +44,7 @@ from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
+from jarvis.speech.wake_cue import WakeCue
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.off_record import OffRecord
@@ -111,6 +112,7 @@ class AppParts:
     character: Character
     typed: TypedMode
     tts: SpeechOutput | None
+    wake_cue: WakeCue | None
     speech_out: SpeechRouter | TextSpeechOutput
     ui: TerminalUI
     speech_in: SpeechInput | None

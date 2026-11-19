@@ -86,6 +86,8 @@ class AudioPlayer:
         self._progress: dict[str, float] = {}
         self._queued: dict[str, int] = {}
         self._fading: dict[str, int] = {}
+        self._cue = np.zeros(0, np.float32)
+        self._cue_at = 0
         self._stream = stream_factory(
             samplerate=SAMPLE_RATE,
             blocksize=blocksize,
@@ -99,6 +101,16 @@ class AudioPlayer:
         except BaseException:
             self._stream.close()
             raise
+
+    def play_cue(self, samples: np.ndarray):
+        """Mixes 24 kHz float32 mono samples into the output from the next block.
+
+        A cue stays outside the lanes: it leaves `active()`, the progress of clauses and the
+        events of playback untouched, and a cue that is still sounding gives way to a new one.
+        """
+        with self._lock:
+            self._cue = samples
+            self._cue_at = 0
 
     def begin_utterance(self, utterance_id: str):
         """Keeps playback from reporting idle between the clauses of an utterance."""
@@ -322,6 +334,10 @@ class AudioPlayer:
                     self._starved.add(clause_id)
                     break
             outdata[filled:] = 0
+            if self._cue_at < len(self._cue):
+                cue = self._cue[self._cue_at : self._cue_at + frames]
+                outdata[: len(cue), 0] = np.clip(outdata[: len(cue), 0] + cue, -1.0, 1.0)
+                self._cue_at += len(cue)
             drained = filled == 0 and self._current is None and not self._open
             if drained and self._playing is not None and not any(self._lanes.values()):
                 notices.append(("idle", None, self._playing, time.time(), None))

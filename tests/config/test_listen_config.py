@@ -15,3 +15,10 @@ def test_every_field_is_required():
             wake_back_s=10.0,
             preroll_s=1.0,
         )
+
+
+def test_a_missing_wake_sound_file_is_refused():
+    from tests.config.test_jarvis_config import EXPECTED
+
+    with pytest.raises(ValidationError, match="existing file"):
+        ListenConfig(**{**EXPECTED["listen"], "wake_sound": "/nowhere/tink.aiff"})

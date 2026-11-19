@@ -645,3 +645,21 @@ async def test_a_cancelled_say_stops_the_audio_and_closes_the_utterance(speech):
     assert not output.is_playing()
     assert output._clauses == {}
     assert output._jobs == {}
+
+
+async def test_a_cue_sounds_on_the_stream_and_leaves_the_reply_state_alone(speech):
+    output, _, stream = await speech()
+    output.play_cue(np.full(CHUNK, 0.25, np.float32))
+    assert not output.is_playing()
+    assert pull(stream, CHUNK).tolist() == pytest.approx([0.25] * CHUNK)
+    assert not output.is_playing()
+    assert not pull(stream, CHUNK).any()
+    assert output._bus.events == []
+
+
+async def test_a_cue_before_start_and_after_close_plays_nothing(speech):
+    started, _, _ = await speech()
+    unstarted = SpeechOutput(TTS, RecordingBus())
+    unstarted.play_cue(np.ones(CHUNK, np.float32))
+    await started.close()
+    started.play_cue(np.ones(CHUNK, np.float32))
