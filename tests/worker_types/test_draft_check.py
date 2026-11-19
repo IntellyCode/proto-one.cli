@@ -110,14 +110,12 @@ def test_a_when_line_outside_its_shape_is_dropped():
         assert reason == "its when line is one line of 1 to 160 characters"
 
 
-def test_a_skill_text_outside_its_length_is_dropped():
+def test_an_empty_skill_text_is_dropped():
     check_ = check()
 
     empty, _ = check_.new(new([], skill=" "), [], [], lambda slug: False)
-    long, _ = check_.new(new([], skill="s" * 6001), [], [], lambda slug: False)
 
-    assert empty == "its skill text holds 0 characters, outside 1 to 6000"
-    assert long == "its skill text holds 6001 characters, outside 1 to 6000"
+    assert empty == "its skill text is empty"
 
 
 def test_a_new_type_with_too_few_open_tasks_is_dropped():

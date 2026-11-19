@@ -245,6 +245,8 @@ workers:
   escalation_budget_usd: 2.0
   # Folders whose project settings and CLAUDE.md files load; the repository is always trusted.
   trusted_folders: []
+  # The owner's plugin root (holding `skills`) every worker session loads; null loads none.
+  plugin_dir: null
   # Seconds a worker session stays open after its last activity.
   idle_close_s: 300
   # Seconds the session of a held on_ask result stays open after its last activity.
@@ -527,7 +529,6 @@ worker_types:
   max_new: 2  # new types one pass writes, a runaway guard
   max_revisions: 5  # revisions one pass writes, a runaway guard
   max_escalations: 2  # items one pass hands to Opus, a runaway guard
-  max_skill_chars: 6000  # longest skill text a pass writes
   menu_max: 50  # types listed in System 1's session prompt, most recently used first
   budget_usd: 3.50  # session cap of the pass, ten times its estimated cost of 0.34
 

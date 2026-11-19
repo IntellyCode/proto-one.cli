@@ -7,7 +7,6 @@ from loguru import logger
 from jarvis.worker_types.skill_file import front_matter, read_skill, skill_text
 from jarvis.worker_types.worker_type import SLUG, WorkerType
 
-CUT = "[The rest of this skill text stays in its SKILL.md file.]"
 RETIRED = ".retired"
 
 
@@ -16,23 +15,20 @@ class WorkerTypeStore:
 
     Each type is one `<slug>/SKILL.md`, active at the root and retired under `.retired` with the
     owner's reason in `<slug>.reason`. Every read scans the folders again, so a hand edit reaches
-    the next read. A read for a session cuts a skill text at `max_chars` characters and adds the
-    line `CUT`. Writes replace a file in one atomic step with mode 0o600, and a revision first
+    the next read. Writes replace a file in one atomic step with mode 0o600, and a revision first
     copies the current file to `history/v<version>.md`. Retire and restore move the folder
     between the two places with `os.rename`.
     """
 
-    def __init__(self, root: Path, max_chars: int):
+    def __init__(self, root: Path):
         self.root = root
-        self.max_chars = max_chars
 
     def scan(self) -> tuple[list[WorkerType], list[tuple[str, str]]]:
         """Returns the readable types, latest revision first, and the unreadable folders.
 
         Each unreadable entry pairs the folder name with the first line of its error. An active
         type reads with an empty `retired`; a retired one reads with its reason file's text, or
-        `retired by the owner` when that file is gone. A skill text past `max_chars` characters
-        reads as its first `max_chars` characters and the line `CUT`.
+        `retired by the owner` when that file is gone.
         """
         kinds: list[WorkerType] = []
         unreadable: list[tuple[str, str]] = []
@@ -55,10 +51,6 @@ class WorkerTypeStore:
                 else:
                     retired = "retired by the owner"
                 kind = kind.model_copy(update={"retired": retired})
-                if len(kind.skill) > self.max_chars:
-                    kind = kind.model_copy(
-                        update={"skill": kind.skill[: self.max_chars].rstrip() + "\n\n" + CUT}
-                    )
                 kinds.append(kind)
         kinds.sort(key=lambda kind: (-kind.updated_ts, kind.slug))
         return kinds, unreadable

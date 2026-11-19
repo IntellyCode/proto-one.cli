@@ -33,8 +33,9 @@ def test_plan_c_literals_are_exported():
         "intention",
         "question",
         "owner_words",
+        "status",
     )
-    assert get_args(ProposalSource) == ("worker", "heartbeat", "intention", "question")
+    assert get_args(ProposalSource) == ("worker", "heartbeat", "intention", "question", "status")
     assert get_args(TaskDelivery) == ("now", "on_ask")
     assert get_args(IntentionStatus) == ("open", "done", "dropped")
     assert get_args(WorkerNoticeKind) == ("quiet", "question", "owner_message")

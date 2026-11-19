@@ -8,6 +8,7 @@ from claude_agent_sdk import tool
 
 from jarvis.app.app_parts import AppParts
 from jarvis.app.owner_ask import OwnerAsk
+from jarvis.app.preflight import Preflight
 from jarvis.app.task_presence import TaskPresence
 from jarvis.app.worker_builder import WorkerBuilder
 from jarvis.brain.approval_gate import CURRENT, ApprovalGate
@@ -369,6 +370,34 @@ async def test_the_show_keeps_the_folders_of_the_resumed_tasks(
     try:
         assert (show_dir / "K-9").is_dir()
         assert not (show_dir / "K-8").exists()
+    finally:
+        await parts.pool.close()
+        await parts.memory.close()
+
+
+async def test_without_a_skills_folder_the_worker_loads_no_plugin(
+    config: JarvisConfig, tmp_path: Path
+):
+    parts = await _parts(config, tmp_path)
+    try:
+        assert parts.owner_skills is None
+        assert parts.worker._plugin is None
+    finally:
+        await parts.pool.close()
+        await parts.memory.close()
+
+
+async def test_a_plugin_dir_gives_the_worker_that_plugin_and_writes_nothing_under_data(
+    config: JarvisConfig, tmp_path: Path
+):
+    plugin = tmp_path / "plugins"
+    (plugin / "skills").mkdir(parents=True)
+    workers = config.workers.model_copy(update={"plugin_dir": plugin})
+    parts = await _parts(config.model_copy(update={"workers": workers}), tmp_path)
+    try:
+        assert parts.worker._plugin == plugin
+        assert sorted(path.name for path in plugin.iterdir()) == ["skills"]
+        assert Preflight().check_writes(config) == []
     finally:
         await parts.pool.close()
         await parts.memory.close()

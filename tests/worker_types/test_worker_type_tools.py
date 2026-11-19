@@ -23,7 +23,7 @@ async def refresh():
 
 
 def store_at(tmp_path: Path) -> WorkerTypeStore:
-    return WorkerTypeStore(tmp_path / "worker_types", 6000)
+    return WorkerTypeStore(tmp_path / "worker_types")
 
 
 def hands(store: WorkerTypeStore, check) -> WorkerTypeTools:

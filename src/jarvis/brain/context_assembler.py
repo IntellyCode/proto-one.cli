@@ -44,6 +44,7 @@ from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.signals.thought_lines import background_thought, second_thought
 
 if TYPE_CHECKING:
+    from jarvis.owner_skills import OwnerSkills
     from jarvis.worker_types import WorkerTypes
 
 FINISHED_WINDOW_S = 86_400
@@ -70,7 +71,8 @@ class ContextAssembler:
     `[Background thought]` lines of findings close to a turn's words. `present` returns the bands
     of the turn's speakers, which the recall's privacy rule reads. `worker_types` adds the
     `## My worker types` section to every session prompt and a task's type section to its worker
-    prompt.
+    prompt. `owner_skills` adds the `## My skills` section after it and a task's skills section
+    to its worker prompt.
     """
 
     def __init__(
@@ -97,8 +99,10 @@ class ContextAssembler:
         *,
         present: Callable[[], dict[str, IdentityBand]],
         worker_types: "WorkerTypes | None" = None,
+        owner_skills: "OwnerSkills | None" = None,
     ):
         self._worker_types = worker_types
+        self._owner_skills = owner_skills
         self._listening = listening
         self._thoughts = thoughts
         self._places = places
@@ -359,7 +363,8 @@ class ContextAssembler:
 
         The file holds, in order: the constitution sections of `core.md` byte for byte,
         `responder.md`, "## Who I am now", "## My body" and "## Where I live" from the running
-        config, the `## My worker types` section with `worker_types`, one `[Core]` line per core
+        config, the `## My worker types` section with `worker_types`, the `## My skills` section
+        with `owner_skills`, one `[Core]` line per core
         memory in rank order, one `[Index]` line per topic of the `MemoryIndex`, the terms line,
         and, for a session that continues a conversation, "## This conversation so far" with
         `summary` and the `carried` lines word for word. A
@@ -386,6 +391,8 @@ class ContextAssembler:
         parts += [self._body.body(), self._body.home()]
         if self._worker_types is not None:
             parts.append(self._worker_types.menu())
+        if self._owner_skills is not None:
+            parts.append(self._owner_skills.menu())
         memory_parts, memory_ids = await self._layers.learned("mind")
         parts += memory_parts
         ids += memory_ids
@@ -411,8 +418,9 @@ class ContextAssembler:
         """Writes the system prompt of a worker task and returns it with the task's user prompt.
 
         The system prompt holds the enclave, `worker.md`, the section of the task's worker type
-        when it names an active one, "## Where I live", the learned core and the memory map of
-        `CoreLayers`, the principles scoped `wiki_fact` or `wiki_summary` outside the core,
+        when it names an active one, the skills section of `owner_skills`, "## Where I live", the
+        learned core and the memory map of `CoreLayers`, the principles scoped `wiki_fact` or
+        `wiki_summary` outside the core,
         and the time block. The user prompt is paradigm lines: the owner's words as the
         first `[Intent]` when the request carries them, the task as the next `[Intent]`,
         what done looks like as the `[Intent]` after it when the request carries it, the
@@ -433,6 +441,8 @@ class ContextAssembler:
         if self._worker_types is not None and request.worker_type is not None:
             if section := self._worker_types.section(request.worker_type):
                 system.append(section)
+        if self._owner_skills is not None:
+            system.append(self._owner_skills.section(request.skills))
         system += [self._body.home(), *learned]
         if block.ids:
             system.append(f"## Your principles for wiki answers\n{block.text}")

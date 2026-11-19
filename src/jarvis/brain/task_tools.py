@@ -12,15 +12,15 @@ from jarvis.brain.task_schema import (
     ANSWER_TASK_SCHEMA,
     MESSAGE_TASK_SCHEMA,
     RELAUNCH_TASK_SCHEMA,
-    START_TASK_SCHEMA,
-    START_TYPED_TASK_SCHEMA,
     TASK_ID_SCHEMA,
+    start_task_schema,
 )
 from jarvis.contracts import TaskMessageSender, TaskPort, TaskRequest
 from jarvis.ids import new_id
 from jarvis.sdk.tool_reply import READ_ONLY, text
 
 if TYPE_CHECKING:
+    from jarvis.owner_skills import OwnerSkills
     from jarvis.worker_types import WorkerTypes
 
 
@@ -46,7 +46,8 @@ class TaskTools:
     `relaunch_task` and
     `answer_task` from System 1 on the owner's own turn; System 2 and a guest's turn receive a
     refusal line. With `types`, System 1's `start_task` takes a `worker_type`, which
-    `WorkerTypes.admit` resolves to an active type.
+    `WorkerTypes.admit` resolves to an active type. With `skills`, `start_task` takes `skills`,
+    the names `OwnerSkills.admit` resolves to the owner's skills.
     """
 
     def __init__(
@@ -60,6 +61,7 @@ class TaskTools:
         clock: Callable[[], float] = time.time,
         types: "WorkerTypes | None" = None,
         screen: bool = False,
+        skills: "OwnerSkills | None" = None,
     ):
         self._tasks = tasks
         self._admission = admission
@@ -71,6 +73,7 @@ class TaskTools:
         self._clock = clock
         self._types = types
         self._screen = screen
+        self._skills = skills
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns the task tools, in the order they are served."""
@@ -83,9 +86,7 @@ class TaskTools:
             else "Starts a background task of your own; its result starts your next pass. `said` "
             "holds the words of the person the task serves."
         )
-        start_schema = (
-            START_TYPED_TASK_SCHEMA if self._types is not None else START_TASK_SCHEMA
-        )
+        start_schema = start_task_schema(self._types is not None, self._skills is not None)
         if not self._screen:
             start_schema = {
                 **start_schema,
@@ -161,6 +162,9 @@ class TaskTools:
         worker_type, type_line = None, None
         if self._types is not None and args.get("worker_type"):
             worker_type, type_line = self._types.admit(args["worker_type"])
+        skills, skills_line = [], None
+        if self._skills is not None and args.get("skills"):
+            skills, skills_line = self._skills.admit(args["skills"])
         screen = (
             self._screen
             and bool(args.get("screen"))
@@ -195,6 +199,7 @@ class TaskTools:
             screen=screen,
             persistent=persistent,
             worker_type=worker_type,
+            skills=skills,
         )
         record = await self._tasks.submit(request)
         if record.status == "failed":
@@ -211,7 +216,7 @@ class TaskTools:
                 f"Task {record.task_id} is {record.status}; "
                 "its full result starts your next pass."
             )
-        return text(" ".join(part for part in (started, line, type_line) if part))
+        return text(" ".join(part for part in (started, line, type_line, skills_line) if part))
 
     async def _task_result(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]

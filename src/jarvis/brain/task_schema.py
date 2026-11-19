@@ -89,10 +89,27 @@ WORKER_TYPE_PROPERTY = {
     ),
 }
 
-START_TYPED_TASK_SCHEMA = {
-    **START_TASK_SCHEMA,
-    "properties": {**START_TASK_SCHEMA["properties"], "worker_type": WORKER_TYPE_PROPERTY},
+SKILLS_PROPERTY = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": (
+        "The names from '## My skills' whose text goes into the worker's instructions from the "
+        "start. Name only skills whose work the task needs."
+    ),
 }
+
+
+def start_task_schema(typed: bool, skilled: bool) -> dict:
+    """Returns the `start_task` schema.
+
+    The base properties gain `worker_type` when `typed` and `skills` when `skilled`.
+    """
+    properties = dict(START_TASK_SCHEMA["properties"])
+    if typed:
+        properties["worker_type"] = WORKER_TYPE_PROPERTY
+    if skilled:
+        properties["skills"] = SKILLS_PROPERTY
+    return {**START_TASK_SCHEMA, "properties": properties}
 
 MESSAGE_TASK_SCHEMA = {
     "type": "object",

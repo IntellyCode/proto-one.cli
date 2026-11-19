@@ -49,6 +49,7 @@ def assembler(
     retriever: object | None = None,
     present: object | None = None,
     worker_types: object | None = None,
+    owner_skills: object | None = None,
 ) -> ContextAssembler:
     named = owner() if named is None else named
     if budget_tokens is not None:
@@ -79,6 +80,7 @@ def assembler(
         waiting=waiting,
         present=dict if present is None else present,
         worker_types=worker_types,
+        owner_skills=owner_skills,
     )
 
 
@@ -119,6 +121,22 @@ class FakeWorkerTypes:
     def admit(self, slug: str) -> tuple[str | None, str | None]:
         """Returns the slug as an active type."""
         return slug, None
+
+
+class FakeOwnerSkills:
+    """`OwnerSkills` stand-in with a fixed menu and a section that names the chosen skills."""
+
+    def __init__(self):
+        self.chosen: list[list[str]] = []
+
+    def menu(self) -> str:
+        """Returns the fixed menu."""
+        return "## My skills\n- probe-skill: probes."
+
+    def section(self, names: list[str]) -> str:
+        """Records the names and returns a section that lists them."""
+        self.chosen.append(names)
+        return "## Your skills\n" + "\n".join(f"## Your skill: {name}" for name in names)
 
 
 def thought(thought_id: str, level: str, text: str, grounds: str | None = None) -> Thought:
@@ -673,6 +691,60 @@ async def test_a_task_of_a_named_type_carries_its_section_after_the_worker_text(
         < system.index("## Your way of working: Email drafts")
         < system.index("## Where I live")
     )
+
+
+async def test_a_worker_prompt_holds_the_skills_section_after_the_type_section(
+    config, memory, tasks
+):
+    types = FakeWorkerTypes(section="## Your way of working: Email drafts\nDraft.")
+    skills = FakeOwnerSkills()
+    request = TaskRequest(
+        task_id="K-13",
+        conversation_id=None,
+        origin_turn_id="T-1",
+        question="Draft a reply.",
+        effort="medium",
+        created_ts=time.time(),
+        started_by="quick",
+        worker_type="email-drafts",
+        skills=["probe-skill"],
+    )
+    context = assembler(config, memory, tasks, worker_types=types, owner_skills=skills)
+    system = (await context.for_task(request)).system_prompt_path.read_text()
+    assert skills.chosen == [["probe-skill"]]
+    assert (
+        system.index("## Your way of working: Email drafts")
+        < system.index("## Your skills")
+        < system.index("## Your skill: probe-skill")
+        < system.index("## Where I live")
+    )
+
+
+async def test_a_worker_prompt_without_owner_skills_holds_no_skills_section(
+    config, memory, tasks
+):
+    request = TaskRequest(
+        task_id="K-14",
+        conversation_id=None,
+        origin_turn_id="T-1",
+        question="Draft a reply.",
+        effort="medium",
+        created_ts=time.time(),
+        started_by="quick",
+    )
+    system = (await assembler(config, memory, tasks).for_task(request)).system_prompt_path
+    assert "## Your skills" not in system.read_text()
+
+
+async def test_the_session_prompt_lists_the_skills_after_the_worker_types(config, memory, tasks):
+    types = FakeWorkerTypes(menu="## My worker types\nNone yet.")
+    context = assembler(
+        config, memory, tasks, worker_types=types, owner_skills=FakeOwnerSkills()
+    )
+    text = (await context.session_prompt("responder-5", None, [])).path.read_text()
+    assert text.index("## My worker types") < text.index("## My skills")
+    plain = await assembler(config, memory, tasks).session_prompt("responder-6", None, [])
+    assert "## My skills" not in plain.path.read_text()
 
 
 async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):

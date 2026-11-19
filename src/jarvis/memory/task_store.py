@@ -42,6 +42,7 @@ TASK_COLUMNS = (
     "screen",
     "worker_type",
     "persistent",
+    "skills",
 )
 
 _UPDATED_COLUMNS = ", ".join(
@@ -74,6 +75,7 @@ class TaskStore:
                     "sources": json.dumps(record.sources),
                     "injected_ids": json.dumps(record.injected_ids),
                     "writes": json.dumps(record.writes),
+                    "skills": json.dumps(record.skills),
                     "evidence": json.dumps([item.model_dump() for item in record.evidence]),
                     "evidence_misses": json.dumps(record.evidence_misses),
                     "places": json.dumps([place.model_dump() for place in record.places]),
@@ -165,6 +167,7 @@ def _task(row: sqlite3.Row) -> WorkerTaskRecord:
             "sources": json.loads(row["sources"]),
             "injected_ids": json.loads(row["injected_ids"]),
             "writes": json.loads(row["writes"]),
+            "skills": json.loads(row["skills"]),
             "evidence": json.loads(row["evidence"]),
             "evidence_misses": json.loads(row["evidence_misses"]),
             "places": json.loads(row["places"]),

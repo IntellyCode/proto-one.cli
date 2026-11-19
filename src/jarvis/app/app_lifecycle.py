@@ -12,7 +12,17 @@ from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
-from jarvis.contracts import ConversationEnded, HandoverState, SpeakerLabelled, TaskRequest
+from jarvis.contracts import (
+    ConversationEnded,
+    HandoverState,
+    Injection,
+    SignalLine,
+    SpeakerLabelled,
+    SpeechProposal,
+    TaskRequest,
+)
+from jarvis.ids import new_id
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.sleep.maintenance_jobs import attempt
 from jarvis.speech.speech_output import SYSTEMS
 from jarvis.vision.model_files import VisionModelFiles
@@ -21,6 +31,8 @@ from jarvis.workers.worker_supervisor import WorkerSupervisor
 WORKER_GRACE_S = 5.0
 MAINTENANCE_TIMEOUT_S = 120.0
 RELOAD_CODE = 3
+RELOADED_EXPIRY_S = 1800.0
+RELOADED = "The reload succeeded. Continue where you stopped."
 
 
 class AppLifecycle:
@@ -30,13 +42,15 @@ class AppLifecycle:
     voice mode, the terminal, the reload watch and the shutdown watch, registers the third
     startup round (Parakeet and the configured TTS engine in voice mode, the memory text
     embedder, the camera when vision runs, the reflection and the mind, then the input, the
-    microphone in voice mode and the heartbeat when it runs), runs it, starts the loop watch and
-    the background components, and resumes a saved reload state. Starting the mind registers its
-    shutdown steps: the end of the conversation with its maintenance drain, the brain's sessions
-    and the workers. `wait` returns the exit code once the terminal, the reload watch, the
-    shutdown watch or a background component ends. `close` shows the closing state, runs every
-    shutdown step with the cancel of the background components and the seed registered last, and
-    closes the terminal with its final line.
+    microphone in voice mode and the heartbeat when it runs), refreshes the worker types and the
+    owner's skills so the first session prompt holds both menus, runs it, starts the loop watch
+    and the background components, and resumes a saved reload state, which ends with a status
+    proposal whose `[Context]` line tells System 1 the reload succeeded. Starting the mind registers
+    its shutdown steps: the end of the conversation with its maintenance drain, the brain's
+    sessions and the workers. `wait` returns the exit code once the terminal, the reload watch,
+    the shutdown watch or a background component ends. `close` shows the closing state, runs
+    every shutdown step with the cancel of the background components and the seed registered
+    last, and closes the terminal with its final line.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool, parts: AppParts):
@@ -98,6 +112,9 @@ class AppLifecycle:
         if config.heartbeat.enabled:
             parts.heartbeat = MaintenanceBuilder(config).heartbeat(parts)
             parts.startup.register_open("heartbeat", self._start_heartbeat)
+        await parts.worker_types.refresh()
+        if parts.owner_skills is not None:
+            await parts.owner_skills.refresh()
         await parts.startup.run()
         if parts.resume is None:
             await parts.places.survey_if_empty(parts.pool.submit)
@@ -123,29 +140,12 @@ class AppLifecycle:
                 parts.worker, parts.bus, config.workers.quiet_s
             ).run(),
         }
+        if parts.owner_skills is not None:
+            background["owner_skills"] = parts.owner_skills.run()
         if parts.gateway.usage is not None:
             background["usage"] = parts.gateway.usage.run(parts.gateway.probe)
         parts.tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
-        resume = parts.resume
-        if resume is not None:
-            await asyncio.sleep(0)
-            if resume.conversation_id is not None:
-                parts.clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
-            if parts.listening is not None and resume.muted:
-                parts.listening.set_owner_muted(True)
-            parts.typed.on = resume.typed
-            self._restore_companions(resume)
-            for request in resume.tasks:
-                await parts.pool.submit(request)
-            await self._adopt_companions(resume)
-            if resume.conversation_id is not None:
-                parts.ui.show_history(await parts.memory.turns.conversation(resume.conversation_id))
-            logger.info(
-                "Resumed conversation {} with {} tasks and {} companions",
-                resume.conversation_id,
-                len(resume.tasks),
-                len(resume.companions),
-            )
+        await self._resume()
         logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
 
     async def wait(self) -> int:
@@ -228,6 +228,45 @@ class AppLifecycle:
     async def _start_vision(self):
         await asyncio.to_thread(VisionModelFiles(self._config.paths.models_dir).ensure)
         await self._parts.vision.start()
+
+    async def _resume(self):
+        parts = self._parts
+        resume = parts.resume
+        if resume is None:
+            return
+        await asyncio.sleep(0)
+        if resume.conversation_id is not None:
+            parts.clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
+        if parts.listening is not None and resume.muted:
+            parts.listening.set_owner_muted(True)
+        parts.typed.on = resume.typed
+        self._restore_companions(resume)
+        for request in resume.tasks:
+            await parts.pool.submit(request)
+        await self._adopt_companions(resume)
+        if resume.conversation_id is not None:
+            parts.ui.show_history(await parts.memory.turns.conversation(resume.conversation_id))
+        logger.info(
+            "Resumed conversation {} with {} tasks and {} companions",
+            resume.conversation_id,
+            len(resume.tasks),
+            len(resume.companions),
+        )
+        await parts.controller.propose_speech(self._reloaded(time.time()))
+
+    def _reloaded(self, now: float) -> SpeechProposal:
+        line = SignalRenderer().render([SignalLine(tag="Context", label=None, text=RELOADED)])
+        ref = new_id("R")
+        return SpeechProposal(
+            proposal_id=new_id("Q"),
+            source="status",
+            source_ref=ref,
+            priority=2,
+            injection=Injection(kind="status", lines=[line], source_ref=ref),
+            evidence_ids=[],
+            created_ts=now,
+            expires_ts=now + RELOADED_EXPIRY_S,
+        )
 
     def _restore_companions(self, resume: ReloadState):
         parts = self._parts

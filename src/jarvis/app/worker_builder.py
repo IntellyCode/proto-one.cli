@@ -6,6 +6,7 @@ from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.config import JarvisConfig
 from jarvis.mac import Mac
+from jarvis.owner_skills import OwnerSkills
 from jarvis.show import Show
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -31,6 +32,9 @@ class WorkerBuilder:
         each staged action's approval question to System 1 through the task worker and removes
         it when the action ends. A cancelled or failed task's staged actions leave the gate; an
         idle close keeps them. The gate puts one staged action at a time to System 1.
+
+        With `workers.plugin_dir` set, it builds `OwnerSkills` on that plugin root, and the task
+        worker opens every session with the plugin.
 
         Args:
             parts: The run's parts, with the parts of `CoreBuilder` set.
@@ -105,6 +109,8 @@ class WorkerBuilder:
                 parts.resume.companions
             )
         parts.show.sweep(keep)
+        plugin_dir = config.workers.plugin_dir
+        parts.owner_skills = None if plugin_dir is None else OwnerSkills(plugin_dir, parts.owner)
         parts.worker = TaskWorker(
             parts.gateway,
             lambda request: parts.brain.context.for_task(request),
@@ -132,6 +138,7 @@ class WorkerBuilder:
             summarise=ConversationSummarizer(
                 parts.gateway, parts.prompts, config.responder.summary_budget_usd
             ).summarize,
+            plugin=plugin_dir,
         )
         async def end(task_id: str):
             await parts.show.end(task_id)

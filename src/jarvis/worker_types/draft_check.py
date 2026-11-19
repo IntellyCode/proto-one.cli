@@ -14,7 +14,7 @@ class DraftCheck:
     """The evidence and size rules a draft of the skill pass meets before it is written.
 
     A new type needs a name that is a free slug of up to 40 characters, a `when` line of one
-    line and 1 to 160 characters, a skill text of 1 to `max_skill_chars` characters, and at
+    line and 1 to 160 characters, a non-empty skill text, and at
     least `min_tasks` cited tasks of type none that sit outside every type's `tasks` list, started
     on at least `min_days` different days.
     A revision needs an active type, the same line and text sizes, and one cited task that ran
@@ -121,8 +121,7 @@ class DraftCheck:
         return f"its when line is one line of 1 to {DRAFT_WHEN_CHARS} characters"
 
     def _skill_reason(self, skill: str) -> str | None:
-        """Returns the reason a skill text falls outside its length, or None."""
-        maximum = self._config.max_skill_chars
-        if 1 <= len(skill) <= maximum:
+        """Returns the reason a skill text is empty, or None."""
+        if skill:
             return None
-        return f"its skill text holds {len(skill)} characters, outside 1 to {maximum}"
+        return "its skill text is empty"

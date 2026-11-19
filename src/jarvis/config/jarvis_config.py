@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Any, Self
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from jarvis.config.access_config import AccessConfig
 from jarvis.config.audio_config import AudioConfig
@@ -63,6 +63,18 @@ class JarvisConfig(BaseModel):
     ui: UiConfig
     time: TimeConfig
     logging: LoggingConfig
+
+    @model_validator(mode="after")
+    def _plugin_outside_data(self) -> Self:
+        plugin_dir, data_dir = self.workers.plugin_dir, self.paths.data_dir
+        if plugin_dir is not None and (
+            plugin_dir.is_relative_to(data_dir) or data_dir.is_relative_to(plugin_dir)
+        ):
+            raise ValueError(
+                f"workers.plugin_dir {plugin_dir} and paths.data_dir {data_dir} must be separate "
+                "folders; the owner's plugin lives outside paths.data_dir"
+            )
+        return self
 
     @classmethod
     def load(cls, path: Path, override: Path | None = None) -> Self:

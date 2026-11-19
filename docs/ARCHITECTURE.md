@@ -4849,7 +4849,7 @@ class WorkerType(BaseModel):       # worker_type.py; slug, name, when (descripti
     ...                            # version, updated_ts, tasks, retired, skill
     def section(self, owner: str, name: str) -> str: ...
 class WorkerTypeStore:             # worker_type_store.py
-    def __init__(self, root: Path, max_chars: int): ...
+    def __init__(self, root: Path): ...
     def scan(self) -> tuple[list[WorkerType], list[tuple[str, str]]]: ...
     def all(self) -> list[WorkerType]: ...
     def get(self, slug: str) -> WorkerType | None: ...
@@ -4930,9 +4930,8 @@ between the two places with `os.rename`, and a restore unlinks the reason file. 
 temporary file named `SKILL.md.tmp` and `os.replace`, mode 0o600, in a folder of mode 0o700, so a
 worker starting mid-write reads the old file or the new one whole. `WorkerTypes` serves the menu,
 the section and `admit` from a cached list: `refresh` scans off the event loop every 60 seconds and
-after each pass, and the list starts empty and fills at the first refresh. A read for a session
-cuts a skill text past `max_skill_chars` characters to its first `max_skill_chars` characters,
-right-stripped, and adds the line `CUT`; writes read the whole file. `scan` returns the readable
+after each pass, and the list starts empty and fills at the first refresh. Reads and writes
+take the whole skill text. `scan` returns the readable
 types by `updated_ts` descending, then by slug, and pairs each unreadable slug folder with the
 first line of its error. A folder whose name is a slug and whose `SKILL.md` reads is a type.
 
@@ -4991,8 +4990,7 @@ effort medium, session cap `worker_types.budget_usd`), escalation through `Worke
    `mkdir`.
 6. Each revision passes `DraftCheck.revision` and `SkillVerify.kept`, one revision per type and
    at most `max_revisions`. A revision whose `when` and text equal the current ones, each line's
-   trailing spaces stripped and its blank lines left out, leaves the file as it is. A revision
-   longer than `max_skill_chars`, or of a type that loads cut, logs and leaves the file as it is.
+   trailing spaces stripped and its blank lines left out, leaves the file as it is.
    `WorkerTypeStore.revise` keeps the earlier text in `history/` and writes the new version.
 7. Once its main query returns, the pass stamps `worker_types.last_pass_ts` and publishes
    `MaintenanceFinished(role="skills", summary=...)` with the summed `PassCost`, which carries the
@@ -5040,11 +5038,11 @@ tasks of the type ran since its last revision.
 
 The guards. A new type rests on 3 open tasks (each with an empty `worker_type`, unlisted by every
 type) started on 2 different days; one pass writes at most 2 new types and 5 revisions and
-escalates at most 2 items; a skill text holds at most 6000 characters. `DraftCheck` applies its
+escalates at most 2 items. `DraftCheck` applies its
 rules in a fixed order and returns the first reason a draft breaks: a name that fails the slug
 check (`SLUG.fullmatch`, lower-case letters, digits and hyphens, at most 40 characters), a slug
-already taken, a `when` line of 1 to 160 characters on one line, a skill text outside 1 to
-`max_skill_chars`, fewer cited tasks than `min_tasks`, tasks spanning fewer than `min_days` days;
+already taken, a `when` line of 1 to 160 characters on one line, an empty skill text, fewer cited tasks than `min_tasks`, tasks spanning fewer than
+`min_days` days;
 for a revision, an unknown type, a retired type, the line and text sizes, and a cited task that ran
 under the type after its latest revision. The model proposes and code checks the counts, the sizes
 and the slugs; the prompt carries the judgement about which work repeats and how a text reads.

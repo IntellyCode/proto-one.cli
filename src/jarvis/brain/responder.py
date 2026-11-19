@@ -57,7 +57,7 @@ EMPTY = TurnContext(text="", injected_ids=[])
 END = object()
 ENTRY = re.compile(r"\n(?=\[[A-Z])")
 OWN_LINES = ("[Said aloud]", "[Style]", "[Second thought]", "[Background thought]")
-SHOWN_INJECTIONS = ("task", "heartbeat", "intention", "question")
+SHOWN_INJECTIONS = ("task", "heartbeat", "intention", "question", "status")
 UNHEARD = RENDERER.render(
     [
         SignalLine(

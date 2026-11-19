@@ -9,7 +9,7 @@ def test_the_shipped_block_loads():
     config = WorkerTypesConfig.model_validate(EXPECTED["worker_types"])
     assert (config.window_days, config.max_tasks, config.min_tasks) == (30, 60, 3)
     assert (config.min_days, config.max_new, config.max_revisions) == (2, 2, 5)
-    assert (config.max_escalations, config.max_skill_chars, config.menu_max) == (2, 6000, 50)
+    assert (config.max_escalations, config.menu_max) == (2, 50)
     assert config.budget_usd == 3.50
 
 

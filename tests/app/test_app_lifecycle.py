@@ -8,7 +8,7 @@ from jarvis.app.shutdown import Shutdown
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import HandoverState, PeopleState
+from jarvis.contracts import HandoverState, PeopleState, SpeechProposal
 from jarvis.cores import CoreNames
 from tests.workers.samples import request
 
@@ -209,3 +209,44 @@ async def test_a_shutdown_ends_every_companion(config: JarvisConfig):
     )
     await lifecycle._close_workers()
     assert pool.ends == [True]
+
+
+class ProposingController:
+    """A stand-in for the turn controller that keeps every speech proposal."""
+
+    def __init__(self):
+        self.proposals: list[SpeechProposal] = []
+
+    async def propose_speech(self, proposal: SpeechProposal) -> str:
+        """Keeps the proposal and accepts it."""
+        self.proposals.append(proposal)
+        return "accepted"
+
+
+def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
+    return SimpleNamespace(
+        resume=resume,
+        listening=None,
+        typed=SimpleNamespace(on=False),
+        pool=SimpleNamespace(submit=lambda request: asyncio.sleep(0)),
+        worker=SimpleNamespace(restore=lambda task_id, state: None),
+        controller=ProposingController(),
+    )
+
+
+async def test_a_resume_after_a_reload_proposes_one_status_line(config: JarvisConfig):
+    resume = resume_state({}).model_copy(update={"conversation_id": None, "tasks": []})
+    parts = resuming_parts(resume)
+    await AppLifecycle(config, False, parts)._resume()
+    [proposal] = parts.controller.proposals
+    assert proposal.source == "status"
+    assert proposal.injection.kind == "status"
+    assert proposal.injection.lines == [
+        "[Context]: The reload succeeded. Continue where you stopped."
+    ]
+
+
+async def test_a_cold_start_proposes_nothing(config: JarvisConfig):
+    parts = resuming_parts(None)
+    await AppLifecycle(config, False, parts)._resume()
+    assert parts.controller.proposals == []

@@ -29,6 +29,7 @@ from jarvis.mac import Mac
 from jarvis.memory import MemoryStore
 from jarvis.memory.embedder import Embedder
 from jarvis.night import Night
+from jarvis.owner_skills import OwnerSkills
 from jarvis.people import People
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.speaker_embedder import SpeakerEmbedder
@@ -107,6 +108,7 @@ class AppParts:
     quiet: QuietHours
     night: Night
     worker_types: WorkerTypes
+    owner_skills: OwnerSkills | None
     brain: Brain
     character: Character
     typed: TypedMode

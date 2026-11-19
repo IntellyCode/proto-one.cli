@@ -48,9 +48,7 @@ class WorkerTypes:
         escalate: Callable[[EscalationRequest], Awaitable[EscalationResult]] | None,
     ):
         zone = config.time.zone
-        self.store = WorkerTypeStore(
-            config.paths.data_dir / "worker_types", config.worker_types.max_skill_chars
-        )
+        self.store = WorkerTypeStore(config.paths.data_dir / "worker_types")
         self._owner = owner
         self._name = config.listen.name
         self._menu_max = config.worker_types.menu_max

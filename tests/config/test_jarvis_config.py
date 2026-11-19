@@ -252,6 +252,7 @@ EXPECTED = {
         "tool_search": True,
         "escalation_budget_usd": 2.0,
         "trusted_folders": [],
+        "plugin_dir": None,
         "idle_close_s": 300.0,
         "held_close_s": 3600.0,
         "quiet_s": 300.0,
@@ -546,7 +547,6 @@ EXPECTED = {
         "max_new": 2,
         "max_revisions": 5,
         "max_escalations": 2,
-        "max_skill_chars": 6000,
         "menu_max": 50,
         "budget_usd": 3.50,
     },
@@ -759,3 +759,50 @@ def test_a_file_search_count_of_zero_is_refused():
 def test_zero_max_turns_are_refused():
     with pytest.raises(ValidationError):
         HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "max_turns": 0})
+
+
+def test_plugin_dir_defaults_to_none_and_accepts_a_folder_holding_skills(tmp_path):
+    assert WorkersConfig.model_validate(EXPECTED["workers"]).plugin_dir is None
+    (tmp_path / "skills").mkdir()
+    workers = {**EXPECTED["workers"], "plugin_dir": tmp_path}
+    assert WorkersConfig.model_validate(workers).plugin_dir == tmp_path.resolve()
+
+
+def test_a_plugin_dir_without_a_skills_folder_is_refused_with_its_path(tmp_path):
+    for plugin in (tmp_path / "gone", tmp_path):
+        with pytest.raises(ValidationError, match=str(plugin)):
+            WorkersConfig.model_validate({**EXPECTED["workers"], "plugin_dir": plugin})
+
+
+def test_a_plugin_dir_inside_the_data_dir_is_refused(tmp_path):
+    data = tmp_path / "data"
+    (data / "plugin" / "skills").mkdir(parents=True)
+    (data / "skills").mkdir()
+    override = tmp_path / "override.yaml"
+    for inside in (data, data / "plugin"):
+        override.write_text(f"paths:\n  data_dir: {data}\nworkers:\n  plugin_dir: {inside}\n")
+        with pytest.raises(ValidationError, match="must be separate"):
+            JarvisConfig.load(DEFAULTS, override)
+
+
+def test_a_plugin_dir_holding_the_data_dir_is_refused(tmp_path):
+    data = tmp_path / "plugin" / "data"
+    data.mkdir(parents=True)
+    (tmp_path / "plugin" / "skills").mkdir()
+    (data / "skills").mkdir()
+    override = tmp_path / "override.yaml"
+    for plugin in (tmp_path / "plugin", data):
+        override.write_text(f"paths:\n  data_dir: {data}\nworkers:\n  plugin_dir: {plugin}\n")
+        with pytest.raises(ValidationError, match="must be separate"):
+            JarvisConfig.load(DEFAULTS, override)
+
+
+def test_a_plugin_dir_beside_the_data_dir_loads(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "plugins" / "skills").mkdir(parents=True)
+    override = tmp_path / "override.yaml"
+    override.write_text(
+        f"paths:\n  data_dir: {tmp_path / 'data'}\nworkers:\n  plugin_dir: {tmp_path / 'plugins'}\n"
+    )
+    plugin_dir = JarvisConfig.load(DEFAULTS, override).workers.plugin_dir
+    assert plugin_dir == tmp_path.resolve() / "plugins"

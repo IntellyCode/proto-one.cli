@@ -137,9 +137,9 @@ class TaskEvidence:
         config = self._config
         return (
             f"Limits: a new type rests on at least {config.min_tasks} tasks of type none, "
-            f"listed by no type, from at least {config.min_days} different days; a skill text "
-            f"holds at most {config.max_skill_chars} characters; every line of a skill text "
-            f"cites {self._owner.label}'s words in one task or at least {config.min_tasks} tasks."
+            f"listed by no type, from at least {config.min_days} different days; "
+            f"every line of a skill text cites {self._owner.label}'s words in one task or at "
+            f"least {config.min_tasks} tasks."
         )
 
     def _type_section(self, cases: list[TaskCase], kinds: list[WorkerType]) -> str:
@@ -156,8 +156,7 @@ class TaskEvidence:
             else f"retired by {self._owner.label}: {quoted(kind.retired)}"
         )
         lines = [
-            f"[type {kind.slug}] version {kind.version} | {state} | {len(kind.skill)} of "
-            f"{self._config.max_skill_chars} characters",
+            f"[type {kind.slug}] version {kind.version} | {state} | {len(kind.skill)} characters",
             f"name: {quoted(kind.name)}",
             f"when: {quoted(kind.when)}",
         ]

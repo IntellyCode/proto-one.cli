@@ -224,6 +224,7 @@ class MindBuilder:
             speakers=parts.runs,
             thoughts=parts.reflector.thoughts,
             worker_types=parts.worker_types,
+            owner_skills=parts.owner_skills,
             extra=[
                 *parts.places.tools(),
                 *FileSearchTools(parts.file_search).tools,

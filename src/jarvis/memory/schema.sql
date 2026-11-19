@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS worker_tasks (
   owner_started INTEGER NOT NULL DEFAULT 0,
   screen INTEGER NOT NULL DEFAULT 0,
   worker_type TEXT,
-  persistent INTEGER NOT NULL DEFAULT 0
+  persistent INTEGER NOT NULL DEFAULT 0,
+  skills TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS task_messages (

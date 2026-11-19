@@ -6216,3 +6216,33 @@ generated reply the owner heard and which part stayed unsaid. A cut during think
 System 1's history shows the request and then the addressing line.
 
 **Decided by:** Denis, 2026-11-18.
+
+## D-447 Workers carry the owner's skills as a skills-only plugin
+
+**Context:** The owner writes skills for working with Claude. Jarvis's workers carry them, so they
+work the way he works, while permissions, folders and gates stay Jarvis's.
+
+**Chosen option:** `workers.plugin_dir` (default null) names the owner's Claude Code plugin root,
+which must hold a `skills` folder; null means the workers' skill list is empty and no plugin
+loads. The root is the repository's `plugins/` folder (gitignored), which the owner fills
+himself: a `skills` symlink to his skills folder and any other plugin parts he wants, with
+`.claude-plugin/plugin.json` optional. Jarvis writes nothing into it. Every worker
+session (first start, companion, relaunch) loads it through the `plugins` option and holds the
+`Skill` tool in `tools` and `allowed_tools`, in `safe` and `auto` mode. System 1, System 2 and
+every internal pass run with their own tool lists. The plugin carries what the owner puts in it,
+and `setting_sources`, the permission mode, the deny rules and `FolderPolicyHook` are Jarvis's.
+`plugin_dir` lies outside `paths.data_dir`, so every symlink under `data/` stays inside it.
+
+System 1's prompt carries `## My skills`, one line per skill with its description. `start_task`
+takes `skills`, a list of names from that section (the skills of `<plugin_dir>/skills`); `OwnerSkills.admit` keeps the known names and
+the reply names the unknown ones. The chosen names persist on the task as `worker_tasks.skills`
+(schema version 17, JSON list), and the worker's system prompt carries `## Your skills`, the
+folder of the skills, followed by one `## Your skill: <name>` block with the skill's text per
+chosen name, after the worker type's section. The worker prompt names the real skills folder,
+which lies inside the read root.
+
+Skill texts of worker types carry any length: `worker_types.max_skill_chars`, the truncation in
+`WorkerTypeStore` and the length check of the skill pass leave the code. The other draft checks
+stay, and every worker type keeps a non-empty skill text.
+
+**Decided by:** Denis, 2026-11-18.

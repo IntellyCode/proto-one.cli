@@ -26,7 +26,7 @@ from jarvis.worker_types.task_case import TaskCase
 from jarvis.worker_types.task_evidence import TaskEvidence
 from jarvis.worker_types.type_revision import TypeRevision
 from jarvis.worker_types.worker_type import WorkerType
-from jarvis.worker_types.worker_type_store import CUT, WorkerTypeStore
+from jarvis.worker_types.worker_type_store import WorkerTypeStore
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_result import EscalationResult
 
@@ -268,14 +268,6 @@ class SkillPass:
         if when == kind.when.strip() and _normal(skill) == _normal(kind.skill):
             logger.info(
                 "Skill pass drops revision of {}: its text equals the current one", kind.slug
-            )
-            return False
-        if len(skill) > self._config.max_skill_chars or kind.skill.endswith(CUT):
-            logger.warning(
-                "Skill pass drops the revision of {}: the type loads cut or the text passes the "
-                "limit of {} characters",
-                kind.slug,
-                self._config.max_skill_chars,
             )
             return False
         written = await asyncio.to_thread(self._store.revise, kind.slug, when, skill, now)

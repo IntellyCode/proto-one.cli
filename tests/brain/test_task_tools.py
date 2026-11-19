@@ -105,6 +105,7 @@ def make_tools(
     auto: bool = True,
     types=None,
     screen: bool = True,
+    skills=None,
 ) -> TaskTools:
     async def origin() -> TaskOrigin:
         return TaskOrigin(
@@ -121,6 +122,7 @@ def make_tools(
         clock=lambda: NOW,
         types=types,
         screen=screen,
+        skills=skills,
     )
 
 
@@ -680,3 +682,66 @@ async def test_an_answer_to_a_reading_task_needs_no_owner(tasks, guest_turns, tm
     assert tasks.answers == [("K-1", "The 2019 edition.")]
     unknown = await call(tools, "answer_task", {"task_id": "K-9", "answer": "Anything."})
     assert unknown == "Task K-9 is unknown."
+
+
+class FakeSkills:
+    """`OwnerSkills` stand-in that admits the names it was built with."""
+
+    def __init__(self, known: tuple[str, ...] = ("probe-skill",)):
+        self.known = known
+        self.asked: list[list[str]] = []
+
+    def admit(self, names: list[str]) -> tuple[list[str], str | None]:
+        """Records the names and returns the known ones with the line for the rest."""
+        self.asked.append(names)
+        unknown = [name for name in names if name not in self.known]
+        line = f"No skill is called {', '.join(unknown)}; the task runs without them."
+        return [name for name in names if name in self.known], line if unknown else None
+
+
+def start_schema(typed: bool, skilled: bool, tasks, owner_turns, tmp_path) -> dict:
+    tools = make_tools(
+        "quick",
+        tasks,
+        owner_turns,
+        tmp_path,
+        types=FakeTypes() if typed else None,
+        skills=FakeSkills() if skilled else None,
+    )
+    return schema_of(tools)
+
+
+@pytest.mark.parametrize(
+    ("typed", "skilled"), [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_start_task_offers_worker_type_and_skills_by_what_exists(
+    typed, skilled, tasks, owner_turns, tmp_path
+):
+    properties = start_schema(typed, skilled, tasks, owner_turns, tmp_path)["properties"]
+    assert ("worker_type" in properties) is typed
+    assert ("skills" in properties) is skilled
+    if skilled:
+        assert properties["skills"]["type"] == "array"
+
+
+def test_start_task_without_types_or_skills_is_the_base_schema(tasks, owner_turns, tmp_path):
+    assert start_schema(False, False, tasks, owner_turns, tmp_path) == START_TASK_SCHEMA
+
+
+async def test_admitted_skills_reach_the_request_and_unknown_ones_get_a_line(
+    tasks, owner_turns, tmp_path
+):
+    skills = FakeSkills()
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, skills=skills)
+    reply = await call(tools, "start_task", {**BRIEF, "skills": ["probe-skill", "ghost"]})
+    [made] = tasks.records
+    assert made.skills == ["probe-skill"]
+    assert skills.asked == [["probe-skill", "ghost"]]
+    assert reply.endswith("No skill is called ghost; the task runs without them.")
+
+
+async def test_a_task_without_skills_carries_none(tasks, owner_turns, tmp_path):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, skills=FakeSkills())
+    await call(tools, "start_task", BRIEF)
+    [made] = tasks.records
+    assert made.skills == []

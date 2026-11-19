@@ -21,7 +21,8 @@ class TaskRequest(BaseModel):
     from the owner's own turn; its worker carries the Mac tools and Chrome. `screen` is true for
     a task System 1 started from the owner's own turn for work at his screen; its worker also
     carries the screen tools. `worker_type` is the slug of the worker type whose skill text the
-    worker's system prompt carries, or None. `persistent` is true for a companion: work that
+    worker's system prompt carries, or None. `skills` lists the names of the owner's skills whose
+    text the worker's system prompt carries. `persistent` is true for a companion: work that
     stays with the owner; each round ends in `waiting` and the task ends only when System 1 ends
     it, after `workers.persistent_idle_s` without a message, or at the full shutdown.
     """
@@ -43,5 +44,6 @@ class TaskRequest(BaseModel):
     owner_started: bool = False
     screen: bool = False
     worker_type: str | None = None
+    skills: list[str] = []
     round: int = 1
     persistent: bool = False

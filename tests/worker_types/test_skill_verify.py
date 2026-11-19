@@ -30,7 +30,6 @@ def settings(**overrides: Any) -> WorkerTypesConfig:
         "max_new": 2,
         "max_revisions": 5,
         "max_escalations": 2,
-        "max_skill_chars": 6000,
         "menu_max": 12,
         "budget_usd": 3.5,
     }

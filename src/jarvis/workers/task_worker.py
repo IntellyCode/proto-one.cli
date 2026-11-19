@@ -112,6 +112,9 @@ class TaskWorker:
     with the CLI's auto-compaction off and `persistent_budget_usd` as its cap. `warm` opens a
     restored task's session, `snapshot` and `restore` carry a companion's rolling state across a
     reload, and `drop` closes and forgets it.
+
+    With `plugin`, every session the worker opens, companions and relaunches included, loads
+    the owner's plugin at that root and holds the `Skill` tool.
     """
 
     def __init__(
@@ -135,6 +138,7 @@ class TaskWorker:
         screen_view: Callable[[str, str | None], Awaitable[list[dict[str, Any]]]] | None = None,
         show_tools: Callable[[str, str, ReadCheck], list[SdkMcpTool[Any]]] | None = None,
         summarise: Callable[[str | None, list[str], str], Awaitable[str]] | None = None,
+        plugin: Path | None = None,
     ):
         self._gateway = gateway
         self._context = context
@@ -153,6 +157,7 @@ class TaskWorker:
         self._screen_view = screen_view
         self._show_tools = show_tools
         self._summarise = summarise
+        self._plugin = plugin
         self._builtin_tools = [
             *READ_TOOLS, *AGENT_TOOLS, *(WEB_TOOLS if config.allow_web else [])
         ]
@@ -649,6 +654,7 @@ class TaskWorker:
             chrome=self._chrome if owned else None,
             auto_compact=not rolling,
             tool_search=self._config.tool_search,
+            plugin=self._plugin,
         )
 
     def _tools(

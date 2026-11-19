@@ -410,3 +410,27 @@ def test_mind_and_reflection_options_carry_no_tool_search(role):
     options = ClientFactory(CONFIG.claude).options(role, effort, system_prompt=PROMPT, **kwargs)
     assert "ToolSearch" not in options.tools
     assert "ENABLE_TOOL_SEARCH" not in options.env
+
+
+@pytest.mark.parametrize("permissions", ["safe", "auto"])
+def test_a_worker_with_a_plugin_loads_it_and_holds_the_skill_tool(permissions, tmp_path):
+    claude = CONFIG.claude.model_copy(update={"permissions": permissions})
+    factory = ClientFactory(claude)
+    with_plugin = factory.options(
+        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, tools=WORKER_TOOLS, plugin=tmp_path
+    )
+    without = factory.options(
+        "worker", "medium", system_prompt=PROMPT, cwd=WIKI, tools=WORKER_TOOLS
+    )
+    assert with_plugin.plugins == [{"type": "local", "path": str(tmp_path)}]
+    assert "Skill" in with_plugin.tools
+    assert "Skill" in with_plugin.allowed_tools
+    assert without.plugins == []
+    assert "Skill" not in without.tools
+    assert "Skill" not in without.allowed_tools
+
+
+def test_a_writing_auto_worker_with_a_plugin_keeps_the_write_tools_beside_skill(tmp_path):
+    options = auto_worker(writes=True, plugin=tmp_path)
+    assert options.tools == [*WORKER_TOOLS, "Skill", *MUTATING]
+    assert options.allowed_tools == ["Read", "Glob", "Grep", "Skill"]

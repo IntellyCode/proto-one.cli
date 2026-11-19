@@ -101,6 +101,7 @@ async def test_the_brief_and_session_fields_round_trip(database: Database):
             "owner_started": True,
             "screen": True,
             "worker_type": "email-drafts",
+            "skills": ["probe-skill", "pdf-notes"],
             "evidence": [Evidence(path="a.md", line=1, quote="q")],
             "evidence_note": "1 of 1 found",
             "evidence_misses": ["r"],
@@ -117,7 +118,8 @@ async def test_the_brief_and_session_fields_round_trip(database: Database):
         stored.owner_started,
         stored.screen,
         stored.worker_type,
-    ) == ("sonnet", 2, True, True, "email-drafts")
+        stored.skills,
+    ) == ("sonnet", 2, True, True, "email-drafts", ["probe-skill", "pdf-notes"])
 
 
 async def test_a_persistent_record_reads_back_persistent(database: Database):

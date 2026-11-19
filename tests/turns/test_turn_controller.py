@@ -862,6 +862,25 @@ async def test_heartbeat_proposal_after_three_idle_seconds_is_accepted(make):
     assert rig.turns.records[-1].task_id is None
 
 
+async def test_status_proposal_after_a_second_of_idle_starts_one_turn(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    status = proposal("status", 2, rig.time.now(), ref="R-1").model_copy(
+        update={
+            "injection": Injection(
+                kind="status",
+                lines=["[Context]: The reload succeeded. Continue where you stopped."],
+                source_ref="R-1",
+            )
+        }
+    )
+    outcome = await rig.controller.propose_speech(status)
+    await rig.time.advance(1.0)
+    assert outcome == "accepted"
+    assert [injection.kind for injection in rig.responder.injected] == ["status"]
+    assert rig.turns.records[-1].task_id is None
+
+
 async def test_deferred_proposal_expires(make):
     rig = await make()
     rig.faces.state = human(activity="typing")

@@ -1,6 +1,7 @@
+from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, PositiveFloat, PositiveInt, model_validator
+from pydantic import BaseModel, PositiveFloat, PositiveInt, field_validator, model_validator
 
 from jarvis.config.paths_config import AbsolutePath
 from jarvis.contracts.literals import Effort, WorkerModel
@@ -13,6 +14,11 @@ class WorkersConfig(BaseModel):
     escalation session. `trusted_folders` lists the extra folders whose project settings and
     CLAUDE.md files load. `tool_search` opens each worker session with its tool schemas deferred
     behind `ToolSearch`.
+    `plugin_dir` is the owner's Claude Code plugin root, an existing directory holding a `skills`
+    folder; every worker session loads the plugin, and its `skills` folder is the owner's skills.
+    The owner fills the root himself: `skills` (a folder or a symlink to one) and any other
+    plugin parts, with `.claude-plugin/plugin.json` optional. None leaves the workers' skill
+    list empty and loads no plugin.
     `idle_close_s` is the idle time after which a worker session closes. `held_close_s` is the
     idle time after which the session of a held `on_ask` result closes. `quiet_s` is the silence
     after which a running worker is reported quiet. `view_entries` is the number of entries of
@@ -30,6 +36,7 @@ class WorkersConfig(BaseModel):
     tool_search: bool
     escalation_budget_usd: PositiveFloat
     trusted_folders: list[AbsolutePath] = []
+    plugin_dir: AbsolutePath | None = None
     idle_close_s: PositiveFloat
     held_close_s: PositiveFloat = 3600.0
     quiet_s: PositiveFloat
@@ -41,6 +48,15 @@ class WorkersConfig(BaseModel):
     handover_at: int
     force_at: int
     context_window: int
+
+    @field_validator("plugin_dir")
+    @classmethod
+    def _plugin_dir_holds_skills(cls, value: Path | None) -> Path | None:
+        if value is not None and not (value / "skills").is_dir():
+            raise ValueError(
+                f"workers.plugin_dir {value} is not a directory holding a skills folder"
+            )
+        return value
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:

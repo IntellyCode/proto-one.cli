@@ -2,11 +2,11 @@ import stat
 from pathlib import Path
 
 from jarvis.worker_types.skill_file import front_matter
-from jarvis.worker_types.worker_type_store import CUT, WorkerTypeStore
+from jarvis.worker_types.worker_type_store import WorkerTypeStore
 
 
 def store_at(tmp_path: Path) -> WorkerTypeStore:
-    return WorkerTypeStore(tmp_path / "worker_types", 6000)
+    return WorkerTypeStore(tmp_path / "worker_types")
 
 
 def test_scan_reads_the_active_types_and_the_retired_ones(tmp_path: Path):
@@ -37,14 +37,14 @@ def test_an_unreadable_folder_is_listed_with_its_error(tmp_path: Path):
     assert [slug for slug, _ in unreadable] == ["bad", "no-file"]
 
 
-def test_a_long_skill_text_reads_cut_with_the_marker(tmp_path: Path):
+def test_a_long_skill_text_reads_whole(tmp_path: Path):
     store = store_at(tmp_path)
     (store.root / "long").mkdir(parents=True)
     (store.root / "long" / "SKILL.md").write_text(
         "---\nname: Long\nwhen: Long work.\n---\n" + "x" * 7000
     )
 
-    assert store.get("long").skill == "x" * 6000 + "\n\n" + CUT
+    assert store.get("long").skill == "x" * 7000
 
 
 def test_create_writes_version_one_in_a_private_folder(tmp_path: Path):

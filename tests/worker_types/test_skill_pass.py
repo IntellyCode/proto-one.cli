@@ -113,7 +113,6 @@ def settings(**overrides: Any) -> WorkerTypesConfig:
         "max_new": 2,
         "max_revisions": 5,
         "max_escalations": 2,
-        "max_skill_chars": 6000,
         "menu_max": 12,
         "budget_usd": 3.5,
     }
@@ -170,7 +169,7 @@ def skill_passes(
     evidence = evidence or FakeEvidence(cases)
     return SkillPass(
         gateway,
-        store or WorkerTypeStore(tmp_path / "worker_types", 6000),
+        store or WorkerTypeStore(tmp_path / "worker_types"),
         evidence,
         SkillVerify(
             SentenceCheck(
@@ -191,7 +190,7 @@ def skill_passes(
 
 
 def kind_store(tmp_path: Path) -> WorkerTypeStore:
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     store.create(
         "email-drafts",
         "Email drafts",
@@ -232,7 +231,7 @@ async def test_a_pass_writes_a_new_type_resting_on_three_tasks(tmp_path: Path, c
     gateway = FakeClaudeGateway()
     gateway.script("skills", reply({"new": [NEW], "revise": [], "escalate": []}))
     gateway.script("verifier", reply(verdicts(1)))
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     kv = FakeKv()
     bus = EventBus(asyncio.get_running_loop())
     subscription = bus.subscribe(MaintenanceFinished)
@@ -258,7 +257,7 @@ async def test_a_new_type_with_two_tasks_is_dropped(tmp_path: Path, clock: float
         "skills",
         reply({"new": [{**NEW, "tasks": ["K-1", "K-2"]}], "revise": [], "escalate": []}),
     )
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     cases = [case("K-1"), case("K-2", day=date(2026, 11, 11))]
 
     await skill_passes(
@@ -351,37 +350,13 @@ async def test_a_revision_equal_to_the_current_text_writes_nothing(
     assert "revised 0" in finished.summary
 
 
-async def test_a_too_long_revision_writes_nothing(tmp_path: Path, clock: float):
-    gateway = FakeClaudeGateway()
-    store = kind_store(tmp_path)
-    new = "Always cc the team on every reply you draft."
-    gateway.script(
-        "skills", reply(revision("## The work\n" + new, [{"rule": new, **OWNER_CITE}]))
-    )
-    gateway.script("verifier", reply(verdicts(1)))
-
-    await skill_passes(
-        tmp_path,
-        gateway,
-        [case("K-1", worker_type="email-drafts", finished_ts=200.0)],
-        FakeKv(),
-        EventBus(asyncio.get_running_loop()),
-        settings(max_skill_chars=60),
-        store=store,
-    ).run()
-
-    kind = store.get("email-drafts")
-    assert (kind.version, kind.skill) == (1, "## The work\nDraft the email.")
-    assert not (store.root / "email-drafts" / "history").exists()
-
-
 async def test_an_existing_folder_keeps_its_file(
     tmp_path: Path, clock: float, monkeypatch: pytest.MonkeyPatch
 ):
     gateway = FakeClaudeGateway()
     gateway.script("skills", reply({"new": [NEW], "revise": [], "escalate": []}))
     gateway.script("verifier", reply(verdicts(1)))
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     owner_file = "---\nname: Mine\nwhen: My own.\n---\nOWNER TEXT\n"
     original = SkillVerify.kept
 
@@ -421,7 +396,7 @@ async def test_an_unreadable_reply_leaves_the_stamp(tmp_path: Path, clock: float
             ),
         ],
     )
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     kv = FakeKv({LAST_KEY: "600.0"})
 
     await skill_passes(
@@ -520,7 +495,7 @@ async def test_an_escalated_item_is_answered_by_opus(tmp_path: Path, clock: floa
 
 async def test_max_new_and_max_revisions_stop_the_loop(tmp_path: Path, clock: float):
     gateway = FakeClaudeGateway()
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     for slug in ("email-drafts", "reply-drafts"):
         store.create(slug, slug, "A kind of work.", "## The work\nDraft it.", [], 100.0)
     new_line = "Draft the email from the thread."
@@ -591,7 +566,7 @@ async def test_a_repeated_when_with_surrounding_spaces_writes_nothing(
     tmp_path: Path, clock: float
 ):
     gateway = FakeClaudeGateway()
-    store = WorkerTypeStore(tmp_path / "worker_types", 6000)
+    store = WorkerTypeStore(tmp_path / "worker_types")
     store.create(
         "email-drafts",
         "Email drafts",

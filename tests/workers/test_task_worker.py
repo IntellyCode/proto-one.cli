@@ -112,6 +112,7 @@ async def test_each_task_opens_a_confined_worker_session_at_its_effort(
         "model": None,
         "auto_compact": True,
         "tool_search": config.workers.tool_search,
+        "plugin": None,
         "persist": True,
         "session_id": "s-1",
         "replay": True,
@@ -866,3 +867,16 @@ async def test_drop_closes_the_companions_handover_and_forgets_it(
     assert gateway.sessions[0].closed
 
 
+
+
+async def test_every_session_of_the_worker_opens_with_the_plugin(
+    config: JarvisConfig, context, policy, bus, tmp_path
+):
+    gateway = FakeClaudeGateway()
+    gateway.script("worker", echoed(BRIEF, answer_reply()))
+    worker = TaskWorker(
+        gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus, plugin=tmp_path
+    )
+    await worker.run(running())
+    [opened] = gateway.opens
+    assert opened["plugin"] == tmp_path
