@@ -573,6 +573,6 @@ class JarvisTui(App[None]):
                 corrections = state.partial_corrections.get(utterance_id, [])
                 segments.extend(self._printer.segments(text, corrections))
         rows = self._printer.partial_rows(segments, width, ROWS) if segments else []
-        follow = self.transcript.is_vertical_scroll_end
+        follow = self.transcript.following
         if self.live.show(label, color, ink, rows) and follow:
             self.call_after_refresh(self.transcript.scroll_end, duration=SLIDE_S)

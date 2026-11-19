@@ -16,6 +16,7 @@ from jarvis.contracts import (
     WorkerEvent,
     WorkerStream,
 )
+from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 from jarvis.ui.worker_picker import WorkerPicker
@@ -292,3 +293,59 @@ async def test_the_worker_log_rewraps_to_the_new_width_on_resize():
 
         await asyncio.wait_for(wide(), 5)
         assert max(len(line.rstrip()) for line in log_text(app)) <= 160
+
+
+async def open_log(pilot: Pilot, app: JarvisTui, bus: EventBus) -> FollowingLog:
+    bus.publish(worker("K-1"))
+    await settle(pilot)
+    app.open_worker("K-1")
+    await relayout(pilot)
+    return app.worker.query_one(FollowingLog)
+
+
+async def test_consecutive_tool_calls_share_one_line_showing_the_latest():
+    async with running() as (bus, app, pilot, published, calls):
+        await open_log(pilot, app, bus)
+        for seq, tool in enumerate(["Grep", "Glob", "Edit"], start=3):
+            app.worker.add(stream(seq, "call", tool))
+            await relayout(pilot)
+        tools = [line.strip() for line in log_text(app) if line.strip() in {"Grep", "Glob", "Edit"}]
+        assert tools == ["Edit"]
+
+
+async def test_a_text_block_starts_a_new_entry_and_the_next_tool_opens_a_new_line():
+    async with running() as (bus, app, pilot, published, calls):
+        await open_log(pilot, app, bus)
+        app.worker.add(stream(3, "call", "Grep"))
+        app.worker.add(stream(4, "call", "Edit"))
+        app.worker.add(stream(5, "text", "Found it."))
+        app.worker.add(stream(6, "call", "Bash"))
+        app.worker.add(stream(7, "call", "Write"))
+        await relayout(pilot)
+        lines = [line.strip() for line in log_text(app)]
+        assert [line for line in lines if line in {"Grep", "Edit", "Bash", "Write"}] == [
+            "Edit", "Write"
+        ]
+        assert any("Found it." in line for line in lines)
+
+
+async def test_the_log_follows_new_entries_and_holds_its_place_after_a_scroll_up():
+    async with running() as (bus, app, pilot, published, calls):
+        log = await open_log(pilot, app, bus)
+        for seq in range(3, 83):
+            app.worker.add(stream(seq, "text", f"line {seq}"))
+        await relayout(pilot)
+        assert log.max_scroll_y > 0 and log.max_scroll_y - log.scroll_y <= 1
+        log.scroll_to(y=3, animate=False, immediate=True)
+        await relayout(pilot)
+        for seq in range(83, 93):
+            app.worker.add(stream(seq, "text", f"line {seq}"))
+        app.worker.add(stream(93, "call", "Read"))
+        app.worker.add(stream(94, "call", "Edit"))
+        await relayout(pilot)
+        assert log.scroll_y == 3
+        log.scroll_end(animate=False, immediate=True)
+        await relayout(pilot)
+        app.worker.add(stream(95, "text", "after the return"))
+        await relayout(pilot)
+        assert log.max_scroll_y - log.scroll_y <= 1

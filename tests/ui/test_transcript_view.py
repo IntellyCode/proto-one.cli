@@ -1,4 +1,6 @@
 from textual.app import App, ComposeResult
+from textual.containers import Vertical
+from textual.widgets import Static
 
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 
@@ -40,3 +42,87 @@ async def test_relabel_redraws_every_line_of_a_corrected_turn():
         view.relabel(["t1", "t3"], "Denis")
         await pilot.pause()
     assert view.printed == ["Denis: first", "Jarvis: reply", "Denis: second", "[task] note"]
+
+
+class Stacked(App[None]):
+    """Mounts a transcript pane above a pane that changes height."""
+
+    def compose(self) -> ComposeResult:
+        """Yields the pane and the live area."""
+        with Vertical():
+            yield TranscriptView(id="transcript")
+            yield Static("", id="live")
+
+
+async def fill(app: App[None], pilot, count: int = 30) -> TranscriptView:
+    view = app.query_one(TranscriptView)
+    for i in range(count):
+        view.add_turn("Denis", f"turn {i}")
+        await pilot.pause()
+    await pilot._wait_for_screen()
+    return view
+
+
+async def test_the_pane_follows_turns_that_arrive_while_the_live_area_changes_height():
+    app = Stacked()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        live = app.query_one("#live", Static)
+        for k in range(6):
+            live.update("\n".join(f"partial {j}" for j in range(1 + k % 3)))
+            view.scroll_end(duration=0.15)
+            await pilot.pause(0.02)
+            view.add_turn("Denis", f"during {k}")
+        await pilot.pause(0.4)
+        assert view.max_scroll_y - view.scroll_y <= 1
+
+
+async def test_the_pane_holds_its_place_after_scrolling_up():
+    app = Host()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        view.scroll_to(y=3, animate=False, immediate=True)
+        await pilot.pause()
+        for i in range(5):
+            view.add_turn("Denis", f"later {i}")
+        await pilot.pause()
+        assert view.scroll_y == 3
+        assert not view.following
+
+
+async def test_the_pane_resumes_following_at_the_bottom():
+    app = Host()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        view.scroll_to(y=3, animate=False, immediate=True)
+        await pilot.pause()
+        view.add_turn("Denis", "while above")
+        view.scroll_end(animate=False, immediate=True)
+        await pilot.pause()
+        view.add_turn("Denis", "after the return")
+        await pilot.pause()
+        assert view.following
+        assert view.max_scroll_y - view.scroll_y <= 1
+
+
+async def test_a_resize_keeps_the_place_above_the_bottom():
+    app = Host()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        view.scroll_to(y=3, animate=False, immediate=True)
+        await pilot.pause()
+        await pilot.resize_terminal(50, 12)
+        await pilot.pause()
+        await pilot.pause()
+        assert view.scroll_y == 3
+        assert not view.following
+
+
+async def test_a_resize_at_the_bottom_stays_at_the_bottom():
+    app = Host()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        await pilot.resize_terminal(50, 12)
+        await pilot.pause()
+        await pilot.pause()
+        assert view.max_scroll_y - view.scroll_y <= 1

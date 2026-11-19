@@ -5,10 +5,11 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.events import Click
-from textual.widgets import Button, RichLog, Static
+from textual.widgets import Button, Static
 
 from jarvis.contracts import WorkerEvent, WorkerStream
 from jarvis.ui.feed_row import JARVIS, FeedRow
+from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.palette import BG, BRASS, INK_DIM, WARM
 
 WORKER_PAGE = "worker"
@@ -22,8 +23,10 @@ class WorkerFeedView(Vertical):
     later entry of that task once, in `seq` order; `note` appends a line from Jarvis about the
     owner's message. The log reads as a conversation of two columns, name and text: the queries
     sent to the worker and its replies as Jarvis, the owner's messages as You, and each tool
-    call as a grey line with the tool's short name.
-    The log keeps its latest `max_lines` lines.
+    call as a grey line with the tool's short name. Consecutive tool calls share one line that
+    shows the latest tool; the next text or agent line starts a new entry, and the next tool
+    after it opens a new tool line. The log keeps its latest `max_lines` lines, follows its tail
+    while the owner is at the bottom and holds its place while he reads above.
 
     A sub-agent the worker launches shows as a grey `Agent · description` line in the worker's
     log and as an entry on the agent line, which appears with the first sub-agent. Each agent
@@ -50,6 +53,7 @@ class WorkerFeedView(Vertical):
         self.task_id: str | None = None
         self._seq = 0
         self._rows: dict[str | None, deque[RenderableType]] = {}
+        self._tool_tail: dict[str | None, bool] = {}
         self._labels: dict[str, str] = {}
         self._shown: str | None = None
         self._cursor = 0
@@ -72,7 +76,7 @@ class WorkerFeedView(Vertical):
             yield Button("← Back", id="worker-back", compact=True)
             yield Static("", id="worker-head")
         yield Static("", id="worker-agents")
-        yield RichLog(
+        yield FollowingLog(
             id="worker-log", wrap=True, markup=False, min_width=20, max_lines=self._max_lines
         )
 
@@ -83,8 +87,10 @@ class WorkerFeedView(Vertical):
         """
         self.task_id = task_id
         self._rows = {None: deque(maxlen=self._max_lines)}
+        self._tool_tail = {}
         self._labels = {}
         self._shown = None
+        self.query_one(FollowingLog).following = True
         self._cursor = 0
         self._filled = False
         for entry in entries:
@@ -148,30 +154,41 @@ class WorkerFeedView(Vertical):
         if entry.kind == "agent":
             self._labels[entry.agent] = entry.text
             self._rows[entry.agent] = deque(maxlen=self._max_lines)
+            self._tool_tail.pop(entry.agent, None)
         row = _line(entry)
-        if row is not None:
-            self._append(row, None if entry.kind == "agent" else entry.agent)
+        if row is None:
+            return
+        page = None if entry.kind == "agent" else entry.agent
+        if entry.kind == "call" and self._tool_tail.get(page):
+            self._rows[page][-1] = row
+            if self._filled and page == self._shown:
+                self._fill()
+            return
+        self._append(row, page, tool=entry.kind == "call")
 
-    def _append(self, row: RenderableType, page: str | None) -> None:
+    def _append(self, row: RenderableType, page: str | None, tool: bool = False) -> None:
+        self._tool_tail[page] = tool
         self._rows.setdefault(page, deque(maxlen=self._max_lines)).append(row)
         if self._filled and page == self._shown:
             self._write(row)
 
     def _open_page(self, page: str | None) -> None:
         self._shown = page
+        self.query_one(FollowingLog).following = True
         self._filled = False
         self._draw_agents()
         self.call_after_refresh(self._fill)
 
     def _fill(self) -> None:
-        log = self.query_one(RichLog)
-        log.clear()
-        for row in self._rows.get(self._shown, ()):
-            self._write(row)
+        def draw() -> None:
+            for row in self._rows.get(self._shown, ()):
+                self._write(row)
+
+        self.query_one(FollowingLog).redraw(draw)
         self._filled = True
 
     def _write(self, row: RenderableType) -> None:
-        log = self.query_one(RichLog)
+        log = self.query_one(FollowingLog)
         log.write(row, width=log.scrollable_content_region.width)
 
     def _draw_agents(self) -> None:

@@ -298,3 +298,22 @@ async def test_the_transcript_rewraps_to_the_new_width_on_resize():
         widths = [len(strip.text.rstrip()) for strip in app.transcript.lines]
         assert max(widths) <= 160
         assert len(widths) < 8
+
+
+async def test_the_transcript_follows_turns_that_arrive_between_partials():
+    words = "so what did Knight write about the grant " * 4
+    async with running() as (bus, app, pilot, _):
+        app.show_view("transcript")
+        await relayout(pilot)
+        for k in range(60):
+            app.transcript.add_turn("Jarvis", f"turn {k}")
+        await relayout(pilot)
+        transcript = app.transcript
+        assert transcript.max_scroll_y - transcript.scroll_y <= 1
+        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
+        for k in range(1, 9):
+            bus.publish(partial("U-1", words[: 20 * k]))
+            await pilot.pause(0.03)
+            transcript.add_turn("Jarvis", f"later {k}")
+        await relayout(pilot)
+        assert transcript.max_scroll_y - transcript.scroll_y <= 1

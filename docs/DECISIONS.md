@@ -6246,3 +6246,5 @@ Skill texts of worker types carry any length: `worker_types.max_skill_chars`, th
 stay, and every worker type keeps a non-empty skill text.
 
 **Decided by:** Denis, 2026-11-18.
+
+r15 ANE measurement (agent Fluid, 2026-11-19): downloaded FluidInference/parakeet-tdt-0.6b-v3-coreml at 7dd20fe6 (Preprocessor, Encoder, Decoder, JointDecisionv3; 475 MB) and built FluidAudio v0.18.3 (c8b41f98) with its NemoTextProcessing v0.3.1 artifact (checksum verified) in the session scratchpad /private/tmp/session/scratchpad/ane/; coremltools 9.0 ran ephemerally through uv run --with; the repository and pyproject.toml stay unchanged; results in research/notes/r15_ane_parakeet.md.

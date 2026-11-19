@@ -3,8 +3,8 @@ from typing import Any
 
 from rich.table import Table
 from rich.text import Text
-from textual.widgets import RichLog
 
+from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, STEEL, WARM
 
 LABEL_WIDTH = 10
@@ -12,7 +12,7 @@ JARVIS = "Jarvis"
 PEOPLE = (WARM, BRASS, "#a8b58a", "#b88a8a", "#9a8ab8", "#8ab8aa")
 
 
-class TranscriptView(RichLog):
+class TranscriptView(FollowingLog):
     """The transcript pane: the lines of the session, in order, kept for the whole session.
 
     A turn is a speaker label in a column of `LABEL_WIDTH` cells and the words beside it; a
@@ -45,7 +45,7 @@ class TranscriptView(RichLog):
             line, style=INK_DIM if dim else _style(line)
         )
         self.printed.append(text.plain)
-        self.write(text, width=self._render_width(), scroll_end=self.is_vertical_scroll_end)
+        self.write(text, width=self._render_width())
 
     def relabel(self, turn_ids: list[str], display: str) -> None:
         """Shows `display` as the speaker of every turn in `turn_ids` and redraws the pane."""
@@ -55,13 +55,16 @@ class TranscriptView(RichLog):
         entries = self._entries
         self._entries = []
         self.printed.clear()
-        self.clear()
-        for entry in entries:
-            if entry[0] == "line":
-                self.add(entry[1], entry[2])
-            else:
-                _, label, words, turn_id = entry
-                self.add_turn(relabeled(label, turn_id), words, turn_id)
+
+        def draw() -> None:
+            for entry in entries:
+                if entry[0] == "line":
+                    self.add(entry[1], entry[2])
+                else:
+                    _, label, words, turn_id = entry
+                    self.add_turn(relabeled(label, turn_id), words, turn_id)
+
+        self.redraw(draw)
 
     def add_turn(self, label: str, words: str | Text, turn_id: str | None = None) -> None:
         """Appends the turn of the speaker `label`; `words` may carry its own styles.
@@ -75,9 +78,7 @@ class TranscriptView(RichLog):
         grid.add_column(ratio=1, overflow="fold")
         grid.add_row(Text(label, style=f"bold {self._color(label)}"), text)
         self.printed.append(f"{label}: {text.plain}")
-        self.write(
-            grid, width=self._render_width(), expand=True, scroll_end=self.is_vertical_scroll_end
-        )
+        self.write(grid, width=self._render_width(), expand=True)
 
     def on_resize(self) -> None:
         """Redraws every line at the pane's content width when that width changes."""
