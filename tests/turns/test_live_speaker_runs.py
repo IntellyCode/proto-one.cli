@@ -166,8 +166,7 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
     print(f"answer: {answer!r}")
     print("turn rows:", [(row.person_id, names[row.person_id], row.text) for row in stored])
     stepping_back = (
-        "Speech that belongs elsewhere gets the reply `<|nothing|>` together with a call to "
-        "`mute`"
+        "Speech that belongs elsewhere gets one `mute` call as the whole reply, with no text."
     )
     assert "[tag]: text" in system and stepping_back in system
     assert asked[-1].startswith("[Context]: Channel: spoken.\n[Context]: Present: Denis, Varga.")
