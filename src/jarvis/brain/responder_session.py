@@ -109,6 +109,12 @@ class ResponderSession:
                     logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
                 case RunResult():
                     self.result = message
+                    logger.info(
+                        "Responder usage: input {} cache_read {} cache_creation {}",
+                        message.input_tokens,
+                        message.cache_read_tokens,
+                        message.cache_creation_tokens,
+                    )
         if not self._cut:
             for unit in answer.flush():
                 yield AnswerUnit(text=unit)

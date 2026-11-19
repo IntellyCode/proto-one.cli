@@ -639,3 +639,18 @@ async def test_abandon_clears_the_fixed_sentences(setup):
     feed.n = 200
     await feed(tone(0.9), tone(0.9))
     assert (await speech.flush()).raw_text == "hello"
+
+
+async def test_a_run_on_stream_near_timed_s_cuts_at_its_latest_silence(setup):
+    speech, _ = setup
+    transcriber = FakeTranscriber.last
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, *[tone(0.9)] * 550, *[SILENCE] * 8, *[tone(0.9)] * 30)
+    origin = transcriber.began[0][1]
+    silence_start = 100.0 + (20 + 550) * BLOCK_S
+    await partial(speech, ("run", 0.2, 9.5), ("on", 9.6, 10.0))
+    assert len(transcriber.began) == 1
+    await partial(speech, ("run", 0.2, 9.5), ("on", 9.6, 19.0), ("stream", 19.1, 19.9))
+    assert len(transcriber.began) == 2
+    assert transcriber.began[-1][1] == pytest.approx(silence_start + 4 * BLOCK_S)
+    assert transcriber.began[-1][1] - origin < transcriber.timed_s

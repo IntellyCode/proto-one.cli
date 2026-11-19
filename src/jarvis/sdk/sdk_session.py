@@ -323,6 +323,7 @@ class SdkSession:
                             agent=message.parent_tool_use_id,
                         )
             case ResultMessage():
+                call = _last_call(message.usage)
                 yield RunResult(
                     session_id=message.session_id,
                     num_turns=message.num_turns,
@@ -331,7 +332,10 @@ class SdkSession:
                     subtype=message.subtype,
                     is_error=message.is_error,
                     result=message.result,
-                    context_tokens=_context_tokens(message.usage),
+                    context_tokens=None if call is None else sum(call),
+                    input_tokens=None if call is None else call[0],
+                    cache_read_tokens=None if call is None else call[1],
+                    cache_creation_tokens=None if call is None else call[2],
                 )
 
     async def _next(self) -> Message | None:
@@ -423,11 +427,13 @@ def _result_text(content: str | list[dict[str, Any]] | None) -> str:
     )
 
 
-def _context_tokens(usage: dict[str, Any] | None) -> int | None:
+def _last_call(usage: dict[str, Any] | None) -> tuple[int, int, int] | None:
+    """Returns the input, cache-read and cache-creation tokens of the query's last model call."""
     if usage is None:
         return None
     call = (usage.get("iterations") or [usage])[-1]
-    return sum(
-        call.get(key, 0)
-        for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    return (
+        call.get("input_tokens", 0),
+        call.get("cache_read_input_tokens", 0),
+        call.get("cache_creation_input_tokens", 0),
     )

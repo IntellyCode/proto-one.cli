@@ -67,7 +67,7 @@ EXPECTED = {
         "vad_barge_in": 0.85,
         "pre_roll_ms": 300,
         "stt_engine": "parakeet",
-        "stt_chunk_s": 0.5,
+        "stt_chunk_s": 1.0,
         "stt_context": (256, 256),
         "partial_tail_words": 50,
         "final_window_s": 30.0,

@@ -34,6 +34,7 @@ from jarvis.ids import new_id
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 
 PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
+NEAR_TIMED_S = 2.0
 
 
 class SpeechInput:
@@ -57,7 +58,9 @@ class SpeechInput:
     The open utterance streams to Parakeet. When a partial within the stream's `timed_s` shows a
     sentence mark that a word follows, the audio up to the gap after the mark takes a batch pass
     whose transcript `SentenceFixer` keeps as a fixed sentence, and the stream starts again at
-    that cut; one such pass runs at a time. Each partial is published as `PartialTranscript`
+    that cut; one such pass runs at a time. A stream that comes within 2 s of `timed_s` with no
+    sentence cut is cut at the middle of its latest non-speech stretch of at least 200 ms.
+    Each partial is published as `PartialTranscript`
     with the fixed sentences and the live words after them, its raw text, tokens and lexicon
     corrections. `transcript()` returns the lexicon-corrected `FinalTranscript` of the utterance
     so far: the fixed sentences joined with a batch pass over the audio after the latest cut.
@@ -346,12 +349,16 @@ class SpeechInput:
                 audio_end_ts=audio_end_ts,
             )
         )
-        if (
-            self._fixing is None
-            and audio_end_ts - self._stream_start() <= self._transcriber.timed_s
-            and (cut_ts := self._fixer.cut(words)) is not None
-        ):
-            self._cut(utterance_id, cut_ts)
+        if self._fixing is None:
+            age = audio_end_ts - self._stream_start()
+            cut_ts = self._fixer.cut(words) if age <= self._transcriber.timed_s else None
+            if cut_ts is None and age >= self._transcriber.timed_s - NEAR_TIMED_S:
+                cut_ts = self._fixer.silence_cut(
+                    self._silences_between(self._stream_start(), self._audio_end()),
+                    self._stream_start(),
+                )
+            if cut_ts is not None:
+                self._cut(utterance_id, cut_ts)
 
     def _stream_start(self) -> float:
         """Returns the time of the first sample after the latest cut, or the utterance start."""

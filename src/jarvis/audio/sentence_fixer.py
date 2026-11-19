@@ -1,5 +1,6 @@
 import numpy as np
 
+from jarvis.audio.streaming_transcriber import MIN_SILENCE_S
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
@@ -15,8 +16,9 @@ class SentenceFixer:
     from the end of the sentence before it, or the utterance start, to its cut. `end_ts` is the
     cut that ends the latest fixed sentence. `cut()` places the next cut in the middle of the
     inter-word gap of at least `MIN_GAP_S` after the latest sentence-final word that another word
-    follows. `running()` joins the fixed sentences with the live words of the audio after them,
-    and `join()` joins passes into one transcript.
+    follows, and `silence_cut()` places it in the middle of the latest non-speech stretch of at
+    least `MIN_SILENCE_S`. `running()` joins the fixed sentences with the live words of the audio
+    after them, and `join()` joins passes into one transcript.
     """
 
     def __init__(self):
@@ -45,6 +47,18 @@ class SentenceFixer:
                 if self.end_ts is not None and cut_ts <= self.end_ts:
                     return None
                 return cut_ts
+        return None
+
+    def silence_cut(self, silences: list[tuple[float, float]], start_ts: float) -> float | None:
+        """Returns the midpoint of the latest stretch of `silences` after `start_ts`.
+
+        `silences` are `(start_ts, end_ts)` stretches in time order; a stretch qualifies when
+        it lasts `MIN_SILENCE_S` after `start_ts`. Returns None when none qualifies.
+        """
+        for start, end in reversed(silences):
+            start = max(start, start_ts)
+            if end - start >= MIN_SILENCE_S:
+                return (start + end) / 2
         return None
 
     def running(
