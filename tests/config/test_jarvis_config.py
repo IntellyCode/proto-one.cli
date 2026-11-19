@@ -103,7 +103,7 @@ EXPECTED = {
         "muted_pause_s": 1.0,
         "muted_window_s": 120.0,
         "wake_sound": Path("/System/Library/Sounds/Tink.aiff"),
-        "wake_sound_gain_db": -6,
+        "wake_sound_gain_db": 0,
     },
     "tts": {
         "engine": "pocket",
