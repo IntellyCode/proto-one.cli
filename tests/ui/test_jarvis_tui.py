@@ -276,3 +276,25 @@ async def test_the_loop_stays_on_time_while_listening_and_speaking_animate():
         lateness = await max_lateness_ms(bus, pilot)
     print(f"loop lateness {lateness:.2f} ms over {FRAMES} frames")
     assert lateness < LOOP_P99_MS
+
+
+async def test_the_transcript_rewraps_to_the_new_width_on_resize():
+    words = " ".join(f"word{k}" for k in range(60))
+    async with running() as (bus, app, pilot, _):
+        app.show_view("transcript")
+        await relayout(pilot)
+        await pilot.resize_terminal(60, 42)
+        await relayout(pilot)
+        app.transcript.add_turn("Jarvis", words)
+        app.transcript.add(words)
+        await relayout(pilot)
+        await pilot.resize_terminal(160, 42)
+
+        async def wide() -> None:
+            while max((len(s.text.rstrip()) for s in app.transcript.lines), default=0) <= 100:
+                await pilot.pause()
+
+        await asyncio.wait_for(wide(), 5)
+        widths = [len(strip.text.rstrip()) for strip in app.transcript.lines]
+        assert max(widths) <= 160
+        assert len(widths) < 8

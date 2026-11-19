@@ -253,3 +253,42 @@ async def test_a_line_typed_with_a_sub_agent_open_goes_to_the_worker_addressed_t
         await pilot.press(*"use 2024", "enter")
         await asyncio.wait_for(wait_for_log(pilot, app, SENT), 5)
         assert calls == [("K-1", 'For your sub-agent "check the dates": use 2024')]
+
+
+async def test_clicking_an_agent_line_entry_opens_its_log():
+    async with running() as (bus, app, pilot, published, calls):
+        bus.publish(worker("K-1"))
+        await settle(pilot)
+        app.open_worker("K-1")
+        await settle(pilot)
+        bus.publish(stream(3, "agent", "check the dates", "a1"))
+        bus.publish(stream(5, "text", "Friday it is.", "a1"))
+        await relayout(pilot)
+        await pilot.click("#worker-agents", offset=(8 + 2 + 6 + 3 + 4, 0))
+        await relayout(pilot)
+        assert app.worker.agent == "a1"
+        assert "Friday it is." in "".join(log_text(app))
+        await pilot.click("#worker-agents", offset=(10, 0))
+        await relayout(pilot)
+        assert app.worker.agent is None
+
+
+async def test_the_worker_log_rewraps_to_the_new_width_on_resize():
+    long = " ".join(f"word{k}" for k in range(60))
+    async with running() as (bus, app, pilot, published, calls):
+        bus.publish(worker("K-1"))
+        await settle(pilot)
+        await pilot.resize_terminal(60, 42)
+        await relayout(pilot)
+        app.open_worker("K-1")
+        await relayout(pilot)
+        app.worker.note(long)
+        await relayout(pilot)
+        await pilot.resize_terminal(160, 42)
+
+        async def wide() -> None:
+            while max((len(line.rstrip()) for line in log_text(app)), default=0) <= 100:
+                await pilot.pause()
+
+        await asyncio.wait_for(wide(), 5)
+        assert max(len(line.rstrip()) for line in log_text(app)) <= 160

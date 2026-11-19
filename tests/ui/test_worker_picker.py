@@ -116,3 +116,14 @@ async def test_enter_opens_the_selected_worker():
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "worker"
         assert app.worker.task_id == "K-1"
+
+
+async def test_clicking_a_worker_row_opens_its_worker_view():
+    async with running() as (bus, app, pilot):
+        bus.publish(worker("K-1"))
+        app.show_view("work")
+        await relayout(pilot)
+        await pilot.click(WorkerRow, offset=(5, 0))
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "worker"
+        assert app.worker.task_id == "K-1"

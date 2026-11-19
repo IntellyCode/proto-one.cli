@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 from rich.table import Table
@@ -23,7 +24,7 @@ class TranscriptView(RichLog):
     """
 
     DEFAULT_CSS = f"""
-    TranscriptView {{ background: {BG}; color: {INK}; scrollbar-size: 1 1; }}
+    TranscriptView {{ width: 1fr; background: {BG}; color: {INK}; scrollbar-size: 1 1; }}
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -48,6 +49,9 @@ class TranscriptView(RichLog):
 
     def relabel(self, turn_ids: list[str], display: str) -> None:
         """Shows `display` as the speaker of every turn in `turn_ids` and redraws the pane."""
+        self._replay(lambda label, turn_id: display if turn_id in turn_ids else label)
+
+    def _replay(self, relabeled: Callable[[str, str | None], str]) -> None:
         entries = self._entries
         self._entries = []
         self.printed.clear()
@@ -57,7 +61,7 @@ class TranscriptView(RichLog):
                 self.add(entry[1], entry[2])
             else:
                 _, label, words, turn_id = entry
-                self.add_turn(display if turn_id in turn_ids else label, words, turn_id)
+                self.add_turn(relabeled(label, turn_id), words, turn_id)
 
     def add_turn(self, label: str, words: str | Text, turn_id: str | None = None) -> None:
         """Appends the turn of the speaker `label`; `words` may carry its own styles.
@@ -76,8 +80,11 @@ class TranscriptView(RichLog):
         )
 
     def on_resize(self) -> None:
-        """Remembers the pane's content width while it has one."""
-        self._width = self.scrollable_content_region.width or self._width
+        """Redraws every line at the pane's content width when that width changes."""
+        width = self.scrollable_content_region.width
+        if width and width != self._width:
+            self._width = width
+            self._replay(lambda label, turn_id: label)
 
     def _render_width(self) -> int | None:
         """Returns the pane's content width, the last one seen while the pane is hidden."""

@@ -4,6 +4,7 @@ from rich.console import RenderableType
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
+from textual.events import Click
 from textual.widgets import Button, RichLog, Static
 
 from jarvis.contracts import WorkerEvent, WorkerStream
@@ -27,9 +28,10 @@ class WorkerFeedView(Vertical):
     A sub-agent the worker launches shows as a grey `Agent · description` line in the worker's
     log and as an entry on the agent line, which appears with the first sub-agent. Each agent
     keeps its own log: the worker's, and one per sub-agent holding its calls and text.
-    `move` shifts the cursor along the agent line, `enter` opens the agent under the cursor, and
-    `back` returns from a sub-agent's log to the worker's. `agent` is the id of the open
-    sub-agent, `None` while the worker's log is open, and `label` is its description.
+    `move` shifts the cursor along the agent line, `enter` opens the agent under the cursor, a
+    click on an entry of the agent line opens that agent's log, and `back` returns from a
+    sub-agent's log to the worker's. `agent` is the id of the open sub-agent, `None`
+    while the worker's log is open, and `label` is its description.
     """
 
     DEFAULT_CSS = f"""
@@ -39,7 +41,7 @@ class WorkerFeedView(Vertical):
         text-style: bold; }}
     #worker-head {{ width: 1fr; height: 1; color: {INK_DIM}; padding: 0 2; }}
     #worker-agents {{ height: 1; color: {INK_DIM}; display: none; }}
-    #worker-log {{ height: 1fr; background: {BG}; }}
+    #worker-log {{ width: 1fr; height: 1fr; background: {BG}; }}
     """
 
     def __init__(self, max_lines: int, id: str | None = None) -> None:
@@ -52,6 +54,7 @@ class WorkerFeedView(Vertical):
         self._shown: str | None = None
         self._cursor = 0
         self._filled = False
+        self._spans: list[range] = []
 
     @property
     def agent(self) -> str | None:
@@ -129,6 +132,18 @@ class WorkerFeedView(Vertical):
         if self.task_id is not None:
             self.call_after_refresh(self._fill)
 
+    def on_click(self, event: Click) -> None:
+        """Opens the log of the agent-line entry under a click."""
+        if event.widget is not self.query_one("#worker-agents"):
+            return
+        for index, span in enumerate(self._spans):
+            if event.x in span:
+                self._cursor = index
+                self.enter()
+                self._draw_agents()
+                event.stop()
+                return
+
     def _place(self, entry: WorkerStream) -> None:
         if entry.kind == "agent":
             self._labels[entry.agent] = entry.text
@@ -164,11 +179,14 @@ class WorkerFeedView(Vertical):
         line.display = bool(self._labels)
         text = Text("agents  ")
         pages = [None, *self._labels]
+        self._spans = []
         for index, page in enumerate(pages):
             name = WORKER_PAGE if page is None else self._labels[page]
             open_ = page == self._shown
             style = f"{'bold ' if open_ else ''}{BRASS if index == self._cursor else INK_DIM}"
+            start = text.cell_len
             text.append(f"{'▸ ' if open_ else '  '}{name}", style=style)
+            self._spans.append(range(start, text.cell_len))
             text.append("   ")
         line.update(text)
 
