@@ -16,6 +16,7 @@ from jarvis.contracts import (
     Correction,
     Event,
     FinalTranscript,
+    PartialTranscript,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
@@ -74,6 +75,8 @@ class FakeTranscriber:
         self.began: list[tuple[str, float]] = []
         self.fed: list[np.ndarray] = []
         self.abandoned = 0
+        self.texts: list[str] = []
+        self.finals: list[tuple[float, int, list[tuple[float, float]]]] = []
         FakeTranscriber.last = self
 
     def start(self, on_partial):
@@ -88,23 +91,34 @@ class FakeTranscriber:
         """Records the fed audio."""
         self.fed.append(audio)
 
-    def finish(
-        self, audio: np.ndarray, silences: tuple[tuple[float, float], ...] = ()
+    timed_s = 20.48
+
+    def final(
+        self,
+        audio: np.ndarray,
+        start_ts: float,
+        silences: tuple[tuple[float, float], ...] = (),
     ) -> Future[FinalTranscript]:
-        """Returns a resolved future holding the final transcript "hello"."""
-        utterance_id, start_ts = self.began[-1]
+        """Records the pass and returns a resolved future holding the next of `texts`.
+
+        The text is "hello" once `texts` runs out; the transcript holds one word over `audio`.
+        """
+        utterance_id = self.began[-1][0]
+        text = self.texts.pop(0) if self.texts else "hello"
+        self.finals.append((start_ts, len(audio), list(silences)))
+        end_ts = start_ts + len(audio) / SAMPLE_RATE
         future: Future[FinalTranscript] = Future()
         future.set_result(
             FinalTranscript(
                 ts=0.0,
                 utterance_id=utterance_id,
-                text="hello",
-                raw_text="hello",
-                words=[],
+                text=text,
+                raw_text=text,
+                words=[Word(text=text, start_ts=start_ts, end_ts=end_ts)] if text else [],
                 tokens=[],
                 corrections=[],
                 t_start=start_ts,
-                t_end=start_ts + len(audio) / SAMPLE_RATE,
+                t_end=end_ts,
                 mean_confidence=None,
             )
         )
@@ -545,3 +559,83 @@ def test_a_two_word_term_keeps_its_correction_as_it_settles(spoken: str):
         whole, _ = PairLexicon().correct_words(every[:end])
         assert text == whole
         assert all(text[c.start : c.end] == c.term for c in corrections)
+
+
+async def partial(speech: SpeechInput, *spans: tuple[str, float, float]):
+    """Delivers a partial of `spans`, times from the utterance start, and lets the loop run."""
+    origin = FakeTranscriber.last.began[0][1]
+    words = [Word(text=text, start_ts=origin + a, end_ts=origin + b) for text, a, b in spans]
+    text = " ".join(text for text, _, _ in spans)
+    FakeTranscriber.last.on_partial(text, words, [], words[-1].end_ts)
+    for _ in range(3):
+        await asyncio.sleep(0)
+
+
+async def three_sentences(speech: SpeechInput, transcriber: FakeTranscriber) -> float:
+    """Speaks three sentences cut at 1.0 s and 2.0 s; returns the utterance start."""
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, *[tone(0.9)] * 100)
+    transcriber.texts = ["One.", "Two."]
+    origin = transcriber.began[0][1]
+    await partial(speech, ("One.", 0.2, 0.9), ("Two", 1.1, 1.4))
+    await partial(speech, ("Two.", 1.1, 1.9), ("Three", 2.1, 2.4))
+    transcriber.texts = ["Three"]
+    return origin
+
+
+async def test_three_sentences_compose_their_fixes_into_one_transcript(setup, matcher):
+    speech, events = setup
+    transcriber = FakeTranscriber.last
+    origin = await three_sentences(speech, transcriber)
+    [*_, partial_event] = [e for e in await events.drain() if isinstance(e, PartialTranscript)]
+    assert partial_event.raw_text == "One. Two. Three"
+    final = await speech.flush()
+    assert [start - origin for start, _, _ in transcriber.finals] == pytest.approx([0.0, 1.0, 2.0])
+    assert [round(samples / SAMPLE_RATE, 3) for _, samples, _ in transcriber.finals[:2]] == [
+        1.0,
+        1.0,
+    ]
+    assert matcher.received[-1].raw_text == final.raw_text == "One. Two. Three"
+    assert [word.text for word in final.words] == ["One.", "Two.", "Three"]
+    assert final.t_start == pytest.approx(origin)
+
+
+async def test_a_cut_lands_in_the_gap_and_the_stream_starts_there(setup):
+    speech, _ = setup
+    transcriber = FakeTranscriber.last
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, *[tone(0.9)] * 60)
+    origin = transcriber.began[0][1]
+    await partial(speech, ("One.", 0.2, 0.8), ("Two", 1.2, 1.4))
+    utterance_id, cut_ts = transcriber.began[-1]
+    assert cut_ts - origin == pytest.approx(1.0)
+    assert utterance_id == transcriber.began[0][0]
+    total = len(speech.recent_audio(60.0))
+    assert len(transcriber.fed[-1]) == total - round(1.0 * SAMPLE_RATE)
+
+
+async def test_transcript_during_a_pause_returns_the_text_so_far_and_keeps_it_open(setup):
+    speech, events = setup
+    transcriber = FakeTranscriber.last
+    await three_sentences(speech, transcriber)
+    feed = Feeder()
+    feed.n = 120
+    await feed(SILENCE, SILENCE)
+    final = await speech.transcript()
+    assert final.raw_text == "One. Two. Three"
+    assert not [e for e in await events.drain() if isinstance(e, FinalTranscript)]
+    assert len(speech.recent_audio(60.0)) > 0
+    transcriber.texts = ["Three four"]
+    assert (await speech.transcript()).raw_text == "One. Two. Three four"
+
+
+async def test_abandon_clears_the_fixed_sentences(setup):
+    speech, _ = setup
+    transcriber = FakeTranscriber.last
+    await three_sentences(speech, transcriber)
+    speech.abandon()
+    transcriber.texts = []
+    feed = Feeder()
+    feed.n = 200
+    await feed(tone(0.9), tone(0.9))
+    assert (await speech.flush()).raw_text == "hello"

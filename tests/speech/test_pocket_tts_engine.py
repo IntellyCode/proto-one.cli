@@ -41,6 +41,31 @@ def test_synthesize_passes_frames_after_eos_to_the_model(monkeypatch):
     assert [chunk.dtype for chunk in chunks] == [np.float32, np.float32]
 
 
+def _synthesize(monkeypatch, chunks):
+    model = FakeModel()
+    model.generate_audio_stream = lambda state, text, **kwargs: iter(chunks)
+    monkeypatch.setattr(pocket_tts.TTSModel, "load_model", lambda: model)
+    engine = PocketTtsEngine("stuart_bell", 2)
+    engine.load()
+    return list(engine.synthesize("Hi.", threading.Event()))
+
+
+def test_clause_starts_20_ms_before_the_first_loud_sample(monkeypatch):
+    noise = torch.full((7200,), 0.001)
+    tone = torch.full((2400,), 0.2)
+    chunks = _synthesize(monkeypatch, [noise[:3000], noise[3000:], tone[:1000], tone[1000:]])
+    audio = np.concatenate(chunks)
+    assert len(audio) == 480 + 2400
+    assert audio[479] == pytest.approx(0.001)
+    assert audio[480] == pytest.approx(0.2)
+
+
+def test_quiet_clause_is_unchanged(monkeypatch):
+    quiet = [torch.full((480,), 0.001), torch.full((480,), 0.001)]
+    chunks = _synthesize(monkeypatch, quiet)
+    assert [len(chunk) for chunk in chunks] == [480, 480]
+
+
 @pytest.mark.models
 def test_synthesizes_a_sentence_and_stops_mid_way():
     engine = PocketTtsEngine("stuart_bell", 2)

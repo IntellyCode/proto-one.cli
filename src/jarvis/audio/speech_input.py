@@ -1,17 +1,20 @@
 import asyncio
 import time
 from collections.abc import Callable
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import sounddevice
+from loguru import logger
 
 from jarvis.audio.foreground_gate import ForegroundGate, OwnerMatch
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
+from jarvis.audio.sentence_fixer import SentenceFixer
 from jarvis.audio.silence_log import SilenceLog
-from jarvis.audio.streaming_transcriber import StreamingTranscriber
+from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.audio.vad_model import VadModel
@@ -50,10 +53,16 @@ class SpeechInput:
     pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
     `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
     the utterance open, so resumed speech continues the same utterance. Non-speech stretches of
-    at least 200 ms are kept with the utterance and travel with its audio to the final pass. The
-    open utterance streams to Parakeet, and each partial is published as `PartialTranscript` with
-    its raw text, tokens and lexicon corrections. `flush()` closes the utterance and publishes
-    its lexicon-corrected `FinalTranscript`. Implements `SpeechInputPort`.
+    at least 200 ms are kept with the utterance and travel with its audio to the batch passes.
+    The open utterance streams to Parakeet. When a partial within the stream's `timed_s` shows a
+    sentence mark that a word follows, the audio up to the gap after the mark takes a batch pass
+    whose transcript `SentenceFixer` keeps as a fixed sentence, and the stream starts again at
+    that cut; one such pass runs at a time. Each partial is published as `PartialTranscript`
+    with the fixed sentences and the live words after them, its raw text, tokens and lexicon
+    corrections. `transcript()` returns the lexicon-corrected `FinalTranscript` of the utterance
+    so far: the fixed sentences joined with a batch pass over the audio after the latest cut.
+    `flush()` closes the utterance and publishes that same composition. Implements
+    `SpeechInputPort`.
 
     Every block that passes the half-duplex gate while nothing plays and no admitted utterance
     is open feeds the `ForegroundGate`'s noise floor. With `foreground_gate` on, an utterance
@@ -100,6 +109,8 @@ class SpeechInput:
         self._settled_count = 0
         self._settled_corrections: list[Correction] = []
         self._silences = SilenceLog()
+        self._fixer = SentenceFixer()
+        self._fixing: tuple[Future[FinalTranscript], float] | None = None
         self._transcriber = StreamingTranscriber(
             models_dir / PARAKEET_DIR,
             config.stt_chunk_s,
@@ -176,26 +187,47 @@ class SpeechInput:
         """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
         return self._buffer.audio(seconds)
 
-    async def flush(self) -> FinalTranscript:
-        """Closes the current utterance, publishes its corrected final transcript and returns it.
+    async def transcript(self) -> FinalTranscript:
+        """Returns the corrected transcript of the open utterance so far, which stays open.
 
-        The greedy batch final passes through `LexiconMatcher.correct` on the event loop.
+        The fixed sentences join a batch pass over the audio after the latest cut, and the
+        joined transcript passes through `LexiconMatcher.correct` on the event loop.
         """
-        audio = self._buffer.audio()
-        silences = self._silences.to(self._buffer.start_ts + len(audio) / SAMPLE_RATE)
-        future = self._transcriber.finish(audio, silences)
-        self._buffer.clear()
-        self._silences.clear()
-        self._reset_partial_correction()
-        self._hysteresis.reset()
-        final = self._lexicon.correct(await asyncio.wrap_future(future))
+        return self._lexicon.correct(await self._composed(*self._passes()))
+
+    async def flush(self) -> FinalTranscript:
+        """Closes the current utterance, publishes its corrected transcript and returns it.
+
+        The transcript is the composition `transcript()` returns; the utterance closes when the
+        call is made, and queued partial jobs are dropped.
+        """
+        passes = self._passes()
+        self._reset_utterance()
+        final = self._lexicon.correct(await self._composed(*passes))
         self._bus.publish(final)
         return final
+
+    def close(self, final: FinalTranscript):
+        """Closes the current utterance on `final`, a transcript `transcript()` returned.
+
+        `final` is published, and queued partial jobs are dropped.
+        """
+        self._reset_utterance()
+        self._bus.publish(final)
+
+    def _reset_utterance(self):
+        self._transcriber.abandon()
+        self._buffer.clear()
+        self._silences.clear()
+        self._reset_sentences()
+        self._reset_partial_correction()
+        self._hysteresis.reset()
 
     def abandon(self):
         """Drops the current utterance and any wake segment in progress."""
         self._transcriber.abandon()
         self._buffer.clear()
+        self._reset_sentences()
         self._reset_partial_correction()
         self._hysteresis.reset()
         self._search.reset()
@@ -235,6 +267,7 @@ class SpeechInput:
         self._track_silence(edge)
         if edge == "start" and self._buffer.utterance_id is None:
             self._buffer.begin(new_id("U"))
+            self._reset_sentences()
             self._reset_partial_correction()
             self._silences.clear()
             self._transcriber.begin(self._buffer.utterance_id, self._buffer.start_ts)
@@ -298,19 +331,106 @@ class SpeechInput:
         if self._pending:
             self._held_partial = (text, words, tokens, audio_end_ts)
             return
-        corrected, corrections = self._correct_partial(words)
+        utterance_id = self._buffer.utterance_id
+        raw_text, running_words, running_tokens = self._fixer.running(text, words, tokens)
+        corrected, corrections = self._correct_partial(running_words)
         self._bus.publish(
             PartialTranscript(
                 ts=time.time(),
-                utterance_id=self._buffer.utterance_id,
+                utterance_id=utterance_id,
                 text=corrected,
-                words=words,
-                tokens=tokens,
-                raw_text=text,
+                words=running_words,
+                tokens=running_tokens,
+                raw_text=raw_text,
                 corrections=corrections,
                 audio_end_ts=audio_end_ts,
             )
         )
+        if (
+            self._fixing is None
+            and audio_end_ts - self._stream_start() <= self._transcriber.timed_s
+            and (cut_ts := self._fixer.cut(words)) is not None
+        ):
+            self._cut(utterance_id, cut_ts)
+
+    def _stream_start(self) -> float:
+        """Returns the time of the first sample after the latest cut, or the utterance start."""
+        if self._fixing is not None:
+            return self._fixing[1]
+        end_ts = self._fixer.end_ts
+        return self._buffer.start_ts if end_ts is None else end_ts
+
+    def _audio_end(self) -> float:
+        """Returns the time just after the open utterance's last sample."""
+        return self._buffer.start_ts + len(self._buffer.audio()) / SAMPLE_RATE
+
+    def _cut(self, utterance_id: str, cut_ts: float):
+        """Queues the batch pass on the sentence that ends at `cut_ts` and streams from the cut."""
+        start_ts = self._stream_start()
+        future = self._transcriber.final(
+            self._buffer.between(start_ts, cut_ts),
+            start_ts,
+            self._silences_between(start_ts, cut_ts),
+        )
+        self._fixing = (future, cut_ts)
+        future.add_done_callback(
+            lambda done: self._loop.call_soon_threadsafe(self._fixed, done)
+        )
+        self._transcriber.begin(utterance_id, cut_ts)
+        self._transcriber.feed(self._buffer.between(cut_ts, self._audio_end()))
+        logger.debug("Sentence cut at {:.2f} s", cut_ts - self._buffer.start_ts)
+
+    def _fixed(self, future: Future[FinalTranscript]):
+        """Keeps the sentence pass of the cut in flight as fixed when `future` is that pass."""
+        if self._fixing is None or self._fixing[0] is not future:
+            return
+        self._fixing = None
+        if future.exception() is not None:
+            logger.warning("sentence transcription failed: {}", future.exception())
+            return
+        self._fixer.fix(future.result())
+        self._reset_partial_correction()
+
+    def _passes(
+        self,
+    ) -> tuple[list[FinalTranscript], Future[FinalTranscript] | None, Future[FinalTranscript]]:
+        """Queues the pass after the latest cut; returns it with the fixed and in-flight passes."""
+        start_ts = self._stream_start()
+        end_ts = self._audio_end()
+        remainder = self._transcriber.final(
+            self._buffer.between(start_ts, end_ts),
+            start_ts,
+            self._silences_between(start_ts, end_ts),
+        )
+        in_flight = None if self._fixing is None else self._fixing[0]
+        return list(self._fixer.sentences), in_flight, remainder
+
+    async def _composed(
+        self,
+        sentences: list[FinalTranscript],
+        in_flight: Future[FinalTranscript] | None,
+        remainder: Future[FinalTranscript],
+    ) -> FinalTranscript:
+        """Returns the fixed sentences, the in-flight sentence and the remainder joined."""
+        if in_flight is not None:
+            sentences = [*sentences, await asyncio.wrap_future(in_flight)]
+        return SentenceFixer.join([*sentences, await asyncio.wrap_future(remainder)])
+
+    def _silences_between(self, start_ts: float, end_ts: float) -> list[tuple[float, float]]:
+        """Returns the non-speech stretches inside `start_ts`..`end_ts`, the open one included."""
+        stretches = list(self._silences.stretches)
+        if self._silences.start is not None and end_ts - self._silences.start >= MIN_SILENCE_S:
+            stretches.append((self._silences.start, end_ts))
+        return [
+            (max(start, start_ts), min(end, end_ts))
+            for start, end in stretches
+            if end > start_ts and start < end_ts
+        ]
+
+    def _reset_sentences(self):
+        """Drops the fixed sentences and the sentence pass in flight."""
+        self._fixer.clear()
+        self._fixing = None
 
     def _track_silence(self, edge: str | None):
         """Records the non-speech stretch between a stop edge and the next start edge."""

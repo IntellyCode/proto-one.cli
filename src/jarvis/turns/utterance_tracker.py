@@ -1,38 +1,28 @@
 from loguru import logger
 
+from jarvis.brain.reply import Reply
 from jarvis.config.turns_config import TurnsConfig
-from jarvis.contracts import PartialTranscript, ResponderPort, Token
+from jarvis.contracts import FinalTranscript, PartialTranscript, ResponderPort, SpeechInputPort
 from jarvis.turns.commit_sequence import CommitSequence
-from jarvis.turns.eot_verdict import EotVerdict
-from jarvis.turns.pause_judge import PauseJudge
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 
 
-def _verdict_line(verdict: EotVerdict, reason: str | None) -> str:
-    """Returns the verdict's p_end, required silence, action and `reason` on one line."""
-    p_end = "none" if verdict.p_end is None else f"{verdict.p_end:.2f}"
-    return (
-        f"p_end {p_end} required {verdict.required_ms:.0f}ms "
-        f"action {verdict.action} reason {reason}"
-    )
-
-
 class UtteranceTracker:
-    """The user's utterance, from its start to the end-of-turn verdict on its pause.
+    """The user's utterance, from its start to the reply System 1 starts at its pause.
 
-    The utterance keeps its start, its VAD stop and the latest partial with its raw tokens and its
-    corrected text. Silence is clocked from the VAD stop alone: `silence_enter_ms` after it,
-    `user_speaking` opens a pause in `user_paused`. Each decision asks the pause judge; a commit
-    runs the commit sequence and a hold in `user_paused` enters `user_thinking`. A speech start in
-    a paused state writes the pause as resumed.
-
-    At the pause onset the responder starts its reply from the speaker runs of the partial, read
-    by `SpeakerRuns`, together with the time the partial's audio reaches; a partial with changed
-    words during the pause starts it again. A speech start in a paused state withdraws the reply.
-    The speaker of the pause is the person of the partial's last run at the pause onset, and None
-    without a partial.
+    The utterance keeps its start, its VAD stop and the latest partial. Silence is clocked from the
+    VAD stop alone: `start_silence_s` after it, `user_speaking` opens a pause in `user_paused`,
+    reads the speech input's transcript of the utterance so far and starts the responder's reply on
+    its speaker runs. Once the reply is ready, words or a held tool call commit the turn on that
+    transcript; a reply of `<|nothing|>` enters `user_thinking` and keeps the utterance open, and
+    the silence reaching `silent_close_s` commits it, the reply still `<|nothing|>`. A reply that
+    commits on a held tool call or on `<|nothing|>` has begun its answer at the commit, so speech
+    after it follows the speaking states' rules; after a commit on words, speech before the first
+    audio resumes the turn. A pause whose transcript holds no words starts nothing, and at
+    `silent_close_s` the utterance is dropped. A speech start in a paused state withdraws the reply,
+    writes the pause as resumed and the utterance goes on.
     """
 
     def __init__(
@@ -40,48 +30,45 @@ class UtteranceTracker:
         config: TurnsConfig,
         machine: TurnStateMachine,
         pause: PauseRecorder,
-        judge: PauseJudge,
         commits: CommitSequence,
         responder: ResponderPort,
         runs: SpeakerRuns,
+        speech_in: SpeechInputPort | None,
     ):
-        self._silence_enter_ms = config.silence_enter_ms
+        self._start_silence_s = config.start_silence_s
+        self._silent_close_s = config.silent_close_s
         self._machine = machine
         self._pause = pause
-        self._judge = judge
         self._commits = commits
         self._responder = responder
         self._runs = runs
+        self._speech_in = speech_in
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
         self._partial: PartialTranscript | None = None
-        self._tokens: list[Token] = []
-        self._text = ""
-        self._drafted = ""
-        self._verdict: EotVerdict | None = None
-        self._speaker: str | None = None
+        self._final: FinalTranscript | None = None
+        self._reply: Reply | None = None
 
     def begin(self, start_ts: float):
         """Starts a new utterance at `start_ts`."""
         self._start_ts = start_ts
         self._vad_stop_ts = None
         self._partial = None
-        self._tokens = []
-        self._text = ""
-        self._drafted = ""
+        self._final = None
+        self._reply = None
 
     async def speech_started(self, onset_ts: float, now: float):
         """Enters `user_speaking` on a speech start at `onset_ts` outside the speaking states.
 
-        From `idle` a new utterance begins; from a paused state the draft is discarded, the pause
+        From `idle` a new utterance begins; from a paused state the reply is withdrawn, the pause
         closes as resumed and the utterance goes on.
         """
         state = self._machine.state
         if state in PAUSED:
             self._responder.withdraw()
-            self._drafted = ""
-            if self._verdict is not None:
-                logger.info("Pause resume: {}", _verdict_line(self._verdict, "user_resumed"))
+            self._final = None
+            self._reply = None
+            logger.info("Pause resume: the speaker went on")
             await self._pause.close(now, "resume", None, None, "user_resumed")
         elif state == "idle":
             self.begin(onset_ts)
@@ -94,46 +81,51 @@ class UtteranceTracker:
             self._vad_stop_ts = offset_ts
 
     def heard(self, partial: PartialTranscript):
-        """Keeps the latest partial, its raw tokens and its corrected text.
-
-        In a paused state, changed words draft the first line again.
-        """
+        """Keeps the latest partial."""
         self._partial = partial
-        self._tokens = partial.tokens
-        self._text = partial.text
-        if self._machine.state in PAUSED:
-            self._draft()
 
-    def open_pause(self, now: float):
-        """Opens a pause and drafts the first line once `silence_enter_ms` follows the VAD stop."""
+    async def close_unanswered(self) -> FinalTranscript | None:
+        """Withdraws the reply and closes the utterance; returns its words, or None without any."""
+        self._responder.withdraw()
+        final = self._final or await self._speech_in.transcript()
+        self._speech_in.close(final)
+        self.begin(self._start_ts)
+        return final if final.text.strip() else None
+
+    async def open_pause(self, now: float):
+        """Opens a pause and starts the reply once `start_silence_s` follows the VAD stop."""
         stop = self._vad_stop_ts
-        if self._machine.state == "user_speaking" and stop is not None:
-            if (now - stop) * 1000 >= self._silence_enter_ms:
-                self._pause.open(stop)
-                self._judge.reset()
-                self._verdict = None
-                partial = self._partial
-                runs = None if partial is None else self._runs.partial(partial).runs
-                self._speaker = None if runs is None else runs[-1].person_id
-                self._machine.enter("user_paused", now)
-                self._draft()
+        if self._machine.state != "user_speaking" or stop is None:
+            return
+        if now - stop < self._start_silence_s:
+            return
+        self._pause.open(stop)
+        self._machine.enter("user_paused", now)
+        final = await self._speech_in.transcript()
+        if not final.text.strip():
+            return
+        self._final = final
+        self._reply = self._responder.anticipate(self._runs.heard(final), final.t_end)
 
-    async def decide(self, now: float):
-        """Acts on the pause judge's verdict at `now`."""
-        state = self._machine.state
-        verdict = await self._judge.decide(
-            now, state, self._tokens, self._start_ts, self._speaker
-        )
-        self._verdict = verdict
-        if verdict.action == "commit":
-            logger.info("Pause commit: {}", _verdict_line(verdict, verdict.mode))
-            await self._commits.commit(verdict.mode, now, self._vad_stop_ts, self._partial)
-        elif verdict.action == "hold" and state == "user_paused":
-            self._machine.enter("user_thinking", now)
-
-    def _draft(self):
-        if self._text and self._text != self._drafted:
-            self._responder.anticipate(
-                self._runs.partial(self._partial), self._partial.audio_end_ts
-            )
-            self._drafted = self._text
+    async def advance(self, now: float):
+        """Commits the paused turn once its reply is ready, or closes it after a silence."""
+        silent = now - (self._vad_stop_ts or now) >= self._silent_close_s
+        reply = self._reply
+        if reply is None:
+            if silent:
+                logger.info("Utterance with no words dropped after {:.1f} s", self._silent_close_s)
+                self._speech_in.abandon()
+                self._machine.enter("idle", now)
+            return
+        if not reply.ready.is_set():
+            return
+        if reply.outcome == "nothing" and not silent:
+            if self._machine.state == "user_paused":
+                logger.info("Reply of nothing: the utterance stays open")
+                self._machine.enter("user_thinking", now)
+            return
+        logger.info("Pause commit: reply ready ({})", reply.outcome)
+        final, self._final, self._reply = self._final, None, None
+        await self._commits.commit("confident", now, self._vad_stop_ts, final)
+        if reply.outcome != "words":
+            self._pause.answered()

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Literal
 
 from loguru import logger
@@ -11,9 +12,10 @@ from jarvis.turns.utterance_tracker import UtteranceTracker
 class Interruption:
     """The user taking the turn back from Jarvis.
 
-    A speech start within the resume window of a commit, in any state, is a resume: it writes the
-    pause as `committed_then_resumed`, cuts the reply, starts a new utterance at the onset and
-    enters `user_speaking`. A barge-in in a speaking state cuts the reply and enters
+    A speech start after a commit and before the answer has begun, its audio not yet `playing`, in
+    any state, is a resume:
+    it writes the pause as `committed_then_resumed`, cuts the reply, starts a new utterance at the
+    onset and enters `user_speaking`. A barge-in in a speaking state cuts the reply and enters
     `user_speaking` (voice), first writing the committed pause as taken back and starting a new
     utterance, or `idle` (key).
     """
@@ -24,7 +26,9 @@ class Interruption:
         pause: PauseRecorder,
         utterance: UtteranceTracker,
         runner: ReplyRunner,
+        playing: Callable[[], bool],
     ):
+        self._playing = playing
         self._machine = machine
         self._pause = pause
         self._utterance = utterance
@@ -32,9 +36,9 @@ class Interruption:
 
     async def resume(self, onset_ts: float, now: float) -> bool:
         """Resumes the committed turn on a speech start at `onset_ts`; returns whether it did."""
-        if not await self._pause.resume(now):
+        if not await self._pause.resume(now, self._playing()):
             return False
-        logger.info("Resumed within the window after a commit, in {}", self._machine.state)
+        logger.info("Resumed before the answer began, in {}", self._machine.state)
         await self._runner.cut()
         self._utterance.begin(onset_ts)
         self._machine.enter("user_speaking", now)
@@ -51,7 +55,7 @@ class Interruption:
             return
         logger.info("Barge-in by {} in {}", source, self._machine.state)
         if source == "voice":
-            await self._pause.taken_back(now)
+            await self._pause.taken_back(now, self._playing())
             self._utterance.begin(now if onset_ts is None else onset_ts)
         await self._runner.cut()
         self._machine.enter("user_speaking" if source == "voice" else "idle", now)

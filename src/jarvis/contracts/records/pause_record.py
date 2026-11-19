@@ -6,11 +6,10 @@ from jarvis.contracts.literals import EndOfTurnMode, EotMode
 
 
 class PauseRecord(BaseModel):
-    """One user pause and the end-of-turn ticks that decided it.
+    """One user pause and the ticks recorded during it.
 
-    Each tick holds that tick's features, `p_audio`, `p_end`, `silence_ms`, `required_ms`, raw
-    tokens and action. `censored` marks a committed pause whose answer played its first sample
-    within `resume_window_ms` after the commit.
+    The first tick carries the utterance's raw tokens. `censored` marks a committed pause whose
+    answer played its first sample before the pause was written.
     """
 
     pause_id: str

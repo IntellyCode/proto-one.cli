@@ -1,5 +1,4 @@
 import asyncio
-from pathlib import Path
 from typing import Any
 
 from jarvis.app.loop_watch import LoopWatch
@@ -48,7 +47,6 @@ from jarvis.speech.text_speech_output import TextSpeechOutput
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.off_record import OffRecord
-from jarvis.turns.smart_turn_model import SmartTurnModel
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.ui import TerminalUI
 from jarvis.vision import VisionService
@@ -116,9 +114,7 @@ class AppParts:
     speech_out: SpeechRouter | TextSpeechOutput
     ui: TerminalUI
     speech_in: SpeechInput | None
-    smart_turn: SmartTurnModel | None
     clock: ConversationClock
-    calibration: Path
     controller: TurnController
     runner: MaintenanceRunner
     heartbeat: Heartbeat

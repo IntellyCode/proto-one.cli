@@ -1,12 +1,9 @@
 from pydantic import BaseModel
 
-from jarvis.contracts.literals import HoldReason, TurnState
+from jarvis.contracts.literals import TurnState
 
 
 class TurnView(BaseModel):
-    """The turn controller's current state, end-of-turn probability and hold, for display."""
+    """The turn controller's current state, for display."""
 
     state: TurnState
-    p_end: float | None
-    hold_reason: HoldReason | None
-    held_since_ts: float | None

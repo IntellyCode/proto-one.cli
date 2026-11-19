@@ -13,7 +13,6 @@ BLOCK_SYSTEMS = {
     "database": "memory",
     "lexicon": "ear",
     "vad": "ear",
-    "smart_turn": "ear",
     "parakeet": "ear",
     "microphone": "ear",
     "embedder": "ear",

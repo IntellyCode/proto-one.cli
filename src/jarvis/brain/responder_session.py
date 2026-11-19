@@ -1,5 +1,5 @@
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 from loguru import logger
@@ -28,7 +28,8 @@ class ResponderSession:
     returns the context set by the latest `stream()` call. `stream()` yields the answer as
     complete sentences; the start of a tool call releases the sentence written before it. The
     first text logs its time since the query started, and each tool outcome its time since the
-    tool call started.
+    tool call started. `on_tool` receives the name of each tool call as it starts, after the
+    sentence written before it.
     `interrupt()` interrupts the running query and drains it to its result; the cut query's
     stream yields no further sentence and ends early. `result` holds the `RunResult` of the
     latest completed query.
@@ -44,6 +45,7 @@ class ResponderSession:
         settings: Path,
         cwd: Path,
         job_id: str,
+        on_tool: Callable[[str], None],
     ):
         self._gateway = gateway
         self._tools = tools
@@ -53,6 +55,7 @@ class ResponderSession:
         self._settings = settings
         self._cwd = cwd
         self._job_id = job_id
+        self._on_tool = on_tool
         self._pending = ""
         self._cut = False
         self._session: SdkSession
@@ -100,6 +103,7 @@ class ResponderSession:
                 case ToolStarted():
                     for unit in answer.flush():
                         yield AnswerUnit(text=unit + " ")
+                    self._on_tool(message.name)
                     started_ts = time.monotonic()
                 case ToolOutcome():
                     logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)

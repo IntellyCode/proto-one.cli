@@ -199,7 +199,6 @@ def make_responder(
     warm: bool = False,
     speakers: SpeakerRuns | None = None,
     thoughts=None,
-    early_reply: bool = True,
 ):
     holder = []
     tools = JarvisTools(
@@ -218,9 +217,7 @@ def make_responder(
     )
     cwd = config.paths.data_dir / "run" / "responder"
     summarizer = summarizer or FakeSummarizer()
-    settings = config.responder.model_copy(
-        update={"warm_at_start": warm, "early_reply": early_reply}
-    )
+    settings = config.responder.model_copy(update={"warm_at_start": warm})
     holder.append(
         Responder(
             gateway,
@@ -698,17 +695,90 @@ async def test_an_early_reply_whose_words_cover_the_commit_is_adopted(responder,
     assert responder.last_humour_types == []
 
 
-async def test_a_pause_starts_no_early_reply_when_the_switch_is_off(
-    gateway, context, tasks, config, bus, memory
-):
-    responder = make_responder(gateway, context, tasks, config, bus, memory, early_reply=False)
-    gateway.script("responder", reply("Fine."))
+async def test_an_early_reply_is_ready_with_words_at_its_first_sentence(responder, gateway):
+    gateway.script("responder", [TextDelta(text="Fine. "), Hold()])
     await responder.start()
-    responder.anticipate(HELLO, audio_end_ts=10.0)
-    assert responder._early is None
-    assert responder._tools.hold is None
-    assert gateway.sessions[0].prompts == []
-    await responder.close()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await asyncio.wait_for(started.ready.wait(), 2.0)
+    assert started.outcome == "words"
+    stream = responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.0)
+    assert (await anext(stream)).text == "Fine. "
+    await responder.interrupt()
+    assert await collect_mind(stream) == []
+
+
+async def test_an_early_reply_is_ready_as_nothing_and_its_withdrawal_adds_no_unheard_line(
+    responder, gateway
+):
+    gateway.script("responder", reply("<|nothing|>"), reply("Fine."))
+    await responder.start()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await asyncio.wait_for(started.ready.wait(), 2.0)
+    assert started.outcome == "nothing"
+    responder.withdraw()
+    assert await collect_mind(responder.mind(user_turn("T-1"))) == ["Fine."]
+    assert gateway.sessions[0].prompts[1] == asked()
+
+
+async def test_an_early_reply_is_ready_at_a_held_tool_call_and_the_tool_runs_on_adoption(
+    responder, gateway, tasks
+):
+    tool = next(tool for tool in responder._tools.tools if tool.name == "start_task")
+    args = {"said": "q", "question": "q", "done_when": "it", "effort": "low", "model": "sonnet"}
+    call = RunTool("start_task", tool.handler, args)
+    gateway.script(
+        "responder",
+        [
+            ToolStarted(name="Read"),
+            ToolStarted(name="mcp__jarvis__start_task"),
+            call,
+            TextDelta(text="Started."),
+            RESULT,
+        ],
+    )
+    await responder.start()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await asyncio.wait_for(started.ready.wait(), 2.0)
+    assert started.outcome == "tool"
+    assert tasks.records == []
+    mind = responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.0)
+    assert await collect_mind(mind) == ["Started."]
+    assert len(tasks.records) == 1
+
+
+async def test_a_read_tool_call_leaves_an_early_reply_unready(responder, gateway):
+    gateway.script("responder", [ToolStarted(name="Read"), Hold()])
+    await responder.start()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions[0].prompts)
+    await drain()
+    assert not started.ready.is_set()
+
+
+async def test_an_early_reply_that_fails_is_ready_as_ended(responder, gateway):
+    gateway.script("responder", [Fail(CLIConnectionError("gone"))])
+    await responder.start()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await asyncio.wait_for(started.ready.wait(), 2.0)
+    assert started.outcome == "ended"
+
+
+async def test_a_withdrawal_before_ready_leaves_no_event_and_puts_the_thoughts_back(
+    responder, gateway, context
+):
+    thought = a_thought()
+    thoughts = FakeThoughts(thought)
+    context._thoughts = thoughts
+    responder._thoughts = thoughts
+    gateway.script("responder", [Hold()])
+    await responder.start()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await until(lambda: gateway.sessions[0].prompts)
+    responder.withdraw()
+    await asyncio.wait_for(asyncio.gather(*responder._stopping), 2.0)
+    assert not started.ready.is_set()
+    assert started.outcome is None
+    assert thoughts.put_backs == [[thought]]
 
 
 async def test_an_early_reply_is_dropped_when_speech_went_on(responder, gateway):

@@ -45,18 +45,12 @@ def parakeet(config: JarvisConfig) -> Path:
     return path
 
 
-def with_models(config: JarvisConfig) -> JarvisConfig:
-    (config.paths.models_dir / "smart-turn-v3.2-cpu.onnx").write_bytes(b"w")
-    return config
-
-
 def escape(config: JarvisConfig, link: Path, target: Path) -> str:
     paths = config.paths
     return f"symlink {link} resolves to {target}, outside {paths.data_dir} and {paths.models_dir}"
 
 
 def test_clean_environment_passes_both_modes(config: JarvisConfig):
-    with_models(config)
     assert config.claude.config_dir is None
     assert Preflight().check(config, "voice") == []
     assert Preflight().check(config, "text") == []
@@ -69,19 +63,12 @@ def test_reports_an_api_key_in_the_environment(
     assert [error for error in Preflight().check(config, "text") if "ANTHROPIC_API_KEY" in error]
 
 
-def test_reports_missing_smart_turn_in_voice_mode_and_parakeet_in_both(
-    config: JarvisConfig, parakeet: Path
-):
-    smart_turn = config.paths.models_dir / "smart-turn-v3.2-cpu.onnx"
-    assert Preflight().check(config, "voice") == [
-        f"{smart_turn} is missing; run `jarvis fetch-models`"
-    ]
+def test_reports_missing_parakeet_in_both_modes(config: JarvisConfig, parakeet: Path):
     assert Preflight().check(config, "text") == []
     parakeet.rmdir()
-    assert Preflight().check(config, "text") == [
-        f"{parakeet} is missing; run `jarvis fetch-models`"
-    ]
-    assert len(Preflight().check(config, "voice")) == 2
+    missing = [f"{parakeet} is missing; run `jarvis fetch-models`"]
+    assert Preflight().check(config, "text") == missing
+    assert Preflight().check(config, "voice") == missing
 
 
 def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):

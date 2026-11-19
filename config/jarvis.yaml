@@ -141,53 +141,12 @@ vision:
   debounce_s: 2.0
 
 turns:
-  silence_enter_ms: 200
+  # System 1 starts its reply once the speaker has been silent this long.
+  start_silence_s: 0.4
+  # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
+  silent_close_s: 8.0
   tick_ms: 100
-  smart_turn_every_ms: 400
   conversation_idle_s: 600
-  smart_turn_threads: 4
-  eot:
-    mode: normal
-    t_min_ms: 850
-    t_max_ms: 2800
-    t_short_utterance_ms: 600
-    lo: 0.4
-    hi: 0.5
-    lo_bounds: [0.1, 0.5]
-    hi_bounds: [0.5, 0.95]
-    resume_window_ms: 2050
-    resume_bounds_ms: [1000, 3000]
-    false_commit_band: [0.03, 0.05]
-    hard_cap_ms: 6000
-    patient_commit_ms: 3000
-    weights:
-      bias: -3.3581
-      p_audio: 3.6277
-      ellipsis: -0.425
-      comma: 0.1506
-      period: 0.0921
-      question: 0.4461
-      exclamation: 0.0
-      n_words: 0.0181
-      utterance_s: -0.0607
-      short_utterance: -0.3
-      pitch_slope_st_s: -0.0005
-      rms_drop_db: 0.0061
-      final_word_ratio: -0.3687
-      rate_ratio: 0.2466
-    bounds:
-      t_min_ms: [400, 900]
-      t_max_ms: [1500, 4000]
-      t_short_utterance_ms: [600, 1500]
-    max_step_ms: 150
-    min_pauses: 150
-    min_resumed: 20
-    store_audio: true
-    pause_audio_cap: 500
-    rule_version: eot-4
-    fit_rule_versions: [eot-3, eot-4]
-    fit_window_days: 14
-    person_prior_pauses: 30
   commit_fast_ms: 250
   commit_late_ms: 800
   hold_expire_ms: 2500
@@ -207,10 +166,6 @@ responder:
     - "The connection dropped, {owner}. Ask me again when it's back."
   thinking: adaptive
   warm_at_start: true
-  # System 1 starts a reply at each pause from the words heard so far; false answers at end of turn.
-  early_reply: false
-  # An early reply is kept when its transcript reaches the end of the speech within this margin.
-  early_tolerance_ms: 120
   context_budget_tokens: 1730
   carry_verbatim: 128000
   handover_at: 500000

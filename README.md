@@ -80,34 +80,27 @@ lists names and terms Jarvis spells right in what it hears; add your own there. 
 ## Commands
 
 ```
-usage: jarvis [-h] [--text] [--no-heartbeat] [--patient] [--config CONFIG]
-              [--data-dir DATA_DIR]
-              {fetch-models,calibrate} ...
+usage: jarvis [-h] [--text] [--no-heartbeat] [--config CONFIG] [--data-dir DATA_DIR]
+              {fetch-models} ...
 
 A local voice assistant for your Mac.
 
 positional arguments:
-  {fetch-models,calibrate}
+  {fetch-models}
     fetch-models        download the local model weights
-    calibrate           fit the end-of-turn timing from the logged pauses
 
 options:
   -h, --help            show this help message and exit
   --text                typed input, replies as text
   --no-heartbeat        run without the heartbeat
-  --patient             wait longer before taking the turn
   --config CONFIG       YAML file overriding config/jarvis.yaml;
                         config/local.yaml when left out
   --data-dir DATA_DIR   directory of the database and logs
 ```
 
-`uv run jarvis fetch-models [parakeet|smart-turn|embedder|pocket-tts|speaker|qwen ...]` fetches
-the named models; a bare run fetches every model. `uv run jarvis calibrate` fits the end-of-turn
-timing to your own pauses once Jarvis has logged 150 of them with 20 resumed ones, and prints how
-the fitted timing replays on them; with fewer it prints the counts and leaves the timing as it is.
-`--patient` waits 3 seconds
-of silence before taking the turn and records each pause's audio, which gives calibration clean
-examples. `--no-heartbeat` leaves out Jarvis's own reading between conversations.
+`uv run jarvis fetch-models [parakeet|embedder|pocket-tts|speaker|qwen ...]` fetches the named
+models; a bare run fetches every model. `--no-heartbeat` leaves out Jarvis's own reading between
+conversations.
 
 `--text` runs the same mind with typed input and written replies, without microphone or voice.
 It still needs the Parakeet weights, since the lexicon reads Parakeet's vocabulary.
@@ -177,7 +170,6 @@ line below, Enter to send, an empty Enter to stop speech, Ctrl-D to quit.
 | `data/run/` | generated system prompts and the working folders of Claude sessions |
 | `data/personality/traits.md` | Jarvis's current traits; a hand edit there is read back nightly and outranks evolution |
 | `data/backups/` | the snapshot taken before a schema migration |
-| `data/pause_audio/`, `data/turn_calibration.json` | pause recordings and the fitted end-of-turn timing |
 | `models/` | local model weights |
 
 `--data-dir` moves everything under `data/`. Outside the repository Jarvis writes only to the

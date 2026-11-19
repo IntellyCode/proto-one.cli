@@ -36,7 +36,7 @@ def test_transcribes_the_test_wav():
                 raise
         streamed_s = received[-1][0] - started
         started = time.perf_counter()
-        final = transcriber.finish(audio).result(timeout=30.0)
+        final = transcriber.final(audio, 1000.0).result(timeout=30.0)
         final_s = time.perf_counter() - started
     finally:
         transcriber.stop()

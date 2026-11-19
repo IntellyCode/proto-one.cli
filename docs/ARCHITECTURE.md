@@ -98,7 +98,7 @@ flowchart LR
   SL -- SpeakerLabelled --> BUS
 
   subgraph System1[System 1]
-    TC[TurnController<br/>EndOfTurnPolicy + SmartTurnModel<br/>+ FeatureExtractor, SpeakerRuns, BackchannelGuard,<br/>BargeInDetector, ProposalGate, ConversationClock]
+    TC[TurnController<br/>UtteranceTracker + SpeakerRuns, BackchannelGuard,<br/>BargeInDetector, ProposalGate, ConversationClock]
   end
 
   BUS --> TC
@@ -147,7 +147,6 @@ flowchart LR
   MRN --> CH[Character<br/>appraise, duel, accumulate,<br/>weekly character pass, probes]
   MRN --> LX
   MRN --> CP[CorePass, IdentityPass]
-  MRN --> CAL[TurnCalibrator<br/>code]
   SA -- episode, fact, stance, gist --> MR
   LC -- preference, lesson --> MR
   CH -- appraisals, traits, versions --> PS[PersonalityStore]
@@ -170,16 +169,13 @@ flowchart LR
    assigns tracks to people, and `SpeakerLabelled` carries the person or the `Guest N` label and
    the identity band (3.22).
 2. `TurnController` follows the user's partials and utterances.
-3. After 200 ms of silence the controller enters `user_paused`, computes the pause features once
-   (closing mark of the last token, length, final pitch and energy), and every 100 ms asks the
-   end-of-turn policy for the silence it requires given Smart Turn's probability. A low `p_end`
-   holds the floor in `user_thinking`, shown as HOLDING. Every pause is written to the `pauses`
-   table.
-4. On commit `CommitSequence.voice` enters `answer_speaking` and starts these at once: the final
-   transcript pass, which the lexicon matcher corrects; and `Responder.mind(turn,
-   speech_end_ts)`, whose reply starts from the words heard at the pause (`Responder.anticipate`,
-   3.8.3) and is adopted when the partial's audio end reaches the VAD stop time within
-   `responder.early_tolerance_ms`. `SpeakerRuns` joins the final's word times with the segment labels
+3. After `turns.start_silence_s` of silence the controller enters `user_paused`, reads the
+   transcript so far (`SpeechInput.transcript()`) and starts System 1 on it; the pause shows as
+   HOLDING until the reply is ready. Every pause is written to the `pauses` table.
+4. On commit `CommitSequence.voice` enters `answer_speaking`, closes the speech input's utterance
+   on the transcript the reply started on at the pause (`Responder.anticipate`, 3.8.3), and
+   starts `Responder.mind(turn, speech_end_ts)`, which adopts that reply when the committed turn's
+   speech lines equal its own. `SpeakerRuns` joins the final's word times with the segment labels
    into `Heard` runs, and `TurnRecorder` writes one user turn per run with its `person_id`. Speech
    that resumes within the resume window of the commit cancels the reply and keeps the floor with
    the speaker.
@@ -231,7 +227,7 @@ Jarvis is one OS process. Each Claude SDK client is a child process running the 
 | `vision` thread | `threading.Thread` | camera, MediaPipe face and pose, EmotiEffLib, `StateAggregator`; started only when `JarvisApp` is built with `vision=True`, which the CLI never does in the current stage | `FaceRingBuffer` (single writer), `EventBus.publish_threadsafe` |
 | `db` thread | `ThreadPoolExecutor(max_workers=1)` | the one `sqlite3` connection (WAL), the schema migrator at open | `Database.run(fn)` awaitables |
 | `loop-watch` thread | `threading.Thread`, daemon | the event-loop watch: wakes every `turns.loop_stall_s / 4` seconds and appends every thread's stack to `data/logs/stalls.log` when the loop's beat stands still past the stall length, one dump per stall | the stall dump and one ERROR line; a resume line at INFO |
-| Default executor | `asyncio.to_thread` | Smart Turn ONNX (4 intra-op threads), CAM++ speaker embeddings (sherpa-onnx, one thread per call), fastembed embeddings, librosa pYIN in `ProsodyMeter`, FLAC writes of pause audio, wiki page reads, the scikit-learn fit of `TurnCalibrator` | awaited calls |
+| Default executor | `asyncio.to_thread` | CAM++ speaker embeddings (sherpa-onnx, one thread per call), fastembed embeddings, wiki page reads | awaited calls |
 | Claude CLI children | OS processes | one per `ClaudeSDKClient` | SDK stdio transport |
 
 Startup order (the builders of `app/`, `app/app_lifecycle.py`, `app/startup.py`): `Startup` runs registered load steps,
@@ -426,11 +422,9 @@ stay `safe`. In both modes `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVER
    tracker calls `Responder.withdraw`, the held reply stays unheard, and the pause closes as
    `user_resumed`. Segment S2 scores `unknown`; `Enrolment` gives it the temporary label
    `Guest 1` for this conversation.
-5. Silence again. The policy commits. `mind()` assembles the turn's context from both runs
-   through `ContextAssembler.for_turn`; the held reply's audio end sits before the VAD stop time
-   by more than `responder.early_tolerance_ms`, so `mind()` withdraws it.
-6. `CommitSequence` flushes the final transcript; when the final holds an empty text, the words
-   of the last partial stand in. `SpeakerRuns` builds the `Heard` runs and
+5. Silence again. The tracker starts a reply on the transcript of both runs, and the turn commits
+   once that reply is ready; `mind()` adopts it, its speech lines matching the turn's.
+6. `CommitSequence` closes the utterance on that transcript. `SpeakerRuns` builds the `Heard` runs and
    `TurnRecorder` writes one user turn per run with its `person_id`. System 1 reads
    `[Person: {owner}]: ...` and `[Guest 1]: ...` with the `[Context]` lines and returns
    `<|nothing|>`. Jarvis stays silent and the controller returns to `idle`.
@@ -468,7 +462,6 @@ Pure data and interfaces shared by every component. No behaviour beyond pydantic
 TurnState = Literal["idle", "user_speaking", "user_paused", "user_thinking",
                     "answer_speaking", "interjecting"]
 EotMode = Literal["normal", "patient"]
-HoldReason = Literal["low_p_end"]
 SignalTag = Literal["Person", "Guest", "Typed", "Context", "Said aloud", "Unspoken", "Thinking",
                     "Intent", "Style", "Core", "Index", "Memory", "Task", "Hearing", "Action",
                     "SecondThought", "BackgroundThought", "Reflection", "Tasks", "Worker question",
@@ -538,7 +531,7 @@ suffix (`_ms`, `_s`).
 | `heard_run.py`, `heard.py` | `HeardRun`, `Heard` | `HeardRun(person_id \| None, display, band, text, start_ts, end_ts)`; `Heard(runs: list[HeardRun])`, the speakers of a committed turn in spoken order |
 | `system_status.py` | `SystemStatus` | `system: SystemName`, `status: SystemPhase`, `detail: str \| None`, `took_s: float \| None` |
 | `name_hit.py` | `NameHit` | `token: str`, `start_ts`, `end_ts`, `sentence_start_ts`, `keep_start_ts`, `confidence: float` (lowest token confidence of the match) |
-| `turn_view.py` | `TurnView` | `state: TurnState`, `p_end: float \| None`, `hold_reason: HoldReason \| None`, `held_since_ts: float \| None` |
+| `turn_view.py` | `TurnView` | `state: TurnState` |
 | `gist_draft.py` | `GistDraft` | `text: str` (60 to 170 words, two paragraphs), `cues: list[str]` (3 to 8), `relation: Literal["defines", "extends", "applies", "challenges"] \| None`, `concept_slugs: list[str]` |
 | `wiki_page.py` | `WikiPage` | `path: str` (relative to the root folder), `section: str` (the wiki folder the file lies in, or `""` outside every wiki), `level: Literal["concept", "source", "other"]`, `title: str`, `authors: list[str]`, `year: int \| None`, `tags: list[str]`, `links: list[str]`, `sha256: str`, `text: str` (body without front matter) |
 | `lexicon_term.py` | `LexiconTerm` | `term_id`, `person_id: str = "owner"`, `term: str` (canonical spelling), `kind: Literal["name", "term", "phrase"]`, `source: Literal["seed", "wiki", "owner_typed", "correction", "cited"]`, `state: LexiconState`, `hits: int`, `created_ts`, `last_seen_ts` |
@@ -551,7 +544,7 @@ suffix (`_ms`, `_s`).
 | `face_frame.py` | `FaceFrame` | `ts`, `face_present: bool`, `gaze: Gaze \| None`, `gaze_conf: float`, `head_yaw_deg: float \| None`, `head_pitch_deg: float \| None`, `jaw_open`, `brow_lowerer`, `eyes_closed`, `lip_corner_pull`, `upper_lip_raiser`, `mouth_funnel_or_pucker` (all `float \| None`, 0..1) |
 | `expression.py` | `Expression` | `top_label: str \| None`, `valence: float \| None` (-1..1), `arousal: float \| None` (0..1), `conf: float` (0..1, 0 when no face over 60 px) |
 | `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`), `humour_types: list[HumourType] = []` (the responder's tagged humour attempts in an assistant turn, stored in `humour_attempts`) |
-| `pause_record.py` | `PauseRecord` | `pause_id`, `conversation_id`, `turn_id: str \| None`, `started_ts`, `ended_ts`, `verdict: Literal["commit", "resume"]`, `end_of_turn_mode: EndOfTurnMode \| None`, `ticks: list[dict]` (each tick's features, `p_audio`, `p_end`, `silence_ms`, `required_ms`, raw tokens and action), `outcome: Literal["committed", "user_resumed", "committed_then_resumed"]`, `mode: EotMode = "normal"`, `rule_version: str = "fusion-1"` (the controller writes `eot.rule_version`, `eot-3`), `audio_path: str \| None = None`, `censored: bool = False` (the answer played its first sample within `resume_window_ms` after the commit) |
+| `pause_record.py` | `PauseRecord` | `pause_id`, `conversation_id`, `turn_id: str \| None`, `started_ts`, `ended_ts`, `verdict: Literal["commit", "resume"]`, `end_of_turn_mode: EndOfTurnMode \| None`, `ticks: list[dict]` (the first tick carries the raw tokens), `outcome: Literal["committed", "user_resumed", "committed_then_resumed"]`, `mode: EotMode = "normal"`, `rule_version: str = "fusion-1"` (the controller writes `eot.rule_version`, `eot-3`), `audio_path: str \| None = None`, `censored: bool = False` (the answer played its first sample before the speaker resumed) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
 | `memory_op.py` | `MemoryOp` | `op: Literal["add", "update", "archive", "touch", "annotate"]`, `kind: MemoryKind`, `target_id: str \| None`, `text: str \| None`, `attrs: dict = {}`, `importance: float \| None`, `confidence: float \| None`, `source_turn_ids: list[str] = []`, `scope: str \| None`, `speaker_id: str \| None = None`, `subject_id: str \| None = None`, `visibility: Visibility = "shared"` |
 | `recalled_item.py` | `RecalledItem` | `ref: str` (memory id or turn id), `source: Literal["memory", "turn"]`, `kind: str`, `text`, `created_ts`, `confidence: float`, `score: float`, `cosine: float = 0.0` (the similarity the recall search produced) |
@@ -729,8 +722,7 @@ the YAML defaults):
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
 | `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480` (at least 48, the samples of one clip-edge fade), `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`), `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) and `qwen_lead_ms=300` (the audio a Qwen clause buffers before it plays and again after it runs dry) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
-| `TurnsConfig` | `silence_enter_ms=200`, `tick_ms=100`, `smart_turn_every_ms=400`, `conversation_idle_s=600`, `smart_turn_threads=4`, `eot: EotConfig`; `commit_fast_ms=250`, `commit_gaze_ms=500`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule` baseline that `PauseReplay` scores; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
-| `EotConfig` | `mode="normal"`, `t_min_ms=450`, `t_max_ms=2350`, `t_short_utterance_ms=750`, `lo=0.3`, `hi=0.9`, `lo_bounds=(0.1, 0.5)`, `hi_bounds=(0.5, 0.95)`, `resume_window_ms=1650`, `resume_bounds_ms=(1000, 3000)`, `risk_budget=0.05`, `hard_cap_ms=6000`, `patient_commit_ms=3000`, `weights` (`bias`, `p_audio`, one weight per closing mark `ellipsis`, `comma`, `period`, `question`, `exclamation`, then `n_words`, `utterance_s`, `short_utterance`, `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio`, `rate_ratio`; the YAML holds the latest fitted values), `bounds` (`t_min_ms` 400-900, `t_max_ms` 1500-4000, `t_short_utterance_ms` 600-1500), `max_step_ms=150`, `min_pauses=150`, `min_resumed=20`, `store_audio=True`, `pause_audio_cap=500`, `rule_version="eot-3"` |
+| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `tick_ms=100`, `conversation_idle_s=600`; `commit_fast_ms=250`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule`; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
 | `ReflectionConfig` | `effort="medium"`, `bar_window=30`, `max_cases=6`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order) |
 | `WorkersConfig` | `max_concurrent=2`, `max_budget_usd={"low": 5.0, "medium": 10.0, "high": 20.0}`, `allow_web=True`, `escalation_budget_usd=2.0`, `trusted_folders=[]`, `idle_close_s=300, held_close_s=3600.0`, `quiet_s=300` |
@@ -1051,41 +1043,13 @@ proactive-speech gate, conversation boundaries, and the per-turn and per-pause r
 It is the only writer to the audio path.
 
 ```python
-class WhisperLogMel:                   # whisper_log_mel.py; numpy, 80 mel bins, n_fft 400, hop 160, 8 s -> (80, 800)
-    def __call__(self, audio: np.ndarray) -> np.ndarray: ...
-
-class SmartTurnModel:                  # smart_turn_model.py; models/smart-turn-v3.2-cpu.onnx, 4 intra-op threads
-    def probability(self, audio: np.ndarray) -> float: ...      # last 8 s, front zero-padded; sigmoid of the logit
-
-class ProsodyMeter:                    # prosody_meter.py; librosa pYIN, warmed at start-up
-    def measure(self, audio: np.ndarray) -> tuple[float | None, float]: ...  # pitch slope st/s, RMS drop dB, last 0.5 s
-
-class FeatureExtractor:                # feature_extractor.py
-    def at_onset(self, tokens: list[Token], audio: np.ndarray, utterance_start_ts: float,
-                 vad_stop_ts: float) -> TurnFeatures: ...
-
-class EndOfTurnPolicy:                 # end_of_turn_policy.py; pure
-    def __init__(self, eot: EotConfig, calibration: TurnCalibration | None): ...
-    def p_end(self, features: TurnFeatures, p_audio: float) -> float: ...
-    def decide(self, features: TurnFeatures, p_audio: float | None, silence_ms: float,
-               state: TurnState) -> EotVerdict: ...
-
 class SpeakerRuns:                     # speaker_runs.py; joins word times with the segment labels
     def heard(self, final: FinalTranscript) -> Heard: ...       # the committed turn's runs of person and text
     def partial(self, partial: PartialTranscript) -> Heard: ... # the runs of the partial so far
     # `_labels` is one vectorized nearest-label pass; `_text` advances the index by at least one word per correction
 
-class PauseAudioStore:                 # pause_audio_store.py; 16 kHz FLAC under data/pause_audio/, capped
-    def save(self, pause_id: str, audio: np.ndarray) -> str: ...
-
-class TurnCalibrator:                  # turn_calibrator.py; code job, no model call
-    def run(self) -> CalibrationReport: ...
-
-class PauseReplay:                     # pause_replay.py; scores FusionRule and EndOfTurnPolicy on the log
-    def compare(self, pauses: list[PauseRecord]) -> ReplayReport: ...
-
-class FaceCues: ...                    # face_cues.py; camera stage, used by the FusionRule baseline
-class FusionRule: ...                  # fusion_rule.py; round-1 rule, kept as the replay baseline
+class FaceCues: ...                    # face_cues.py; camera stage, kept with the vision code
+class FusionRule: ...                  # fusion_rule.py; round-1 rule, kept with the vision code
 
 class BargeInDetector:                 # barge_in_detector.py; pure, voice barge-in mode only
     def update(self, vad_prob: float, ts: float, partial_words: list[str], clause_text: str | None) -> bool: ...
@@ -1108,8 +1072,6 @@ class TurnController:                  # turn_controller.py; implements Proposal
                  speech_in: SpeechInputPort | None, speech_out: SpeechOutputPort,
                  faces: FaceSourcePort | None, responder: ResponderPort,
                  turns: TurnLog, pauses: PauseLog, proposals: ProposalStore, clock: ConversationClock,
-                 smart_turn: SmartTurnModel | None, features: FeatureExtractor,
-                 policy: EndOfTurnPolicy, audio_store: PauseAudioStore | None,
                  quiet_hours: Callable[[float], bool], now=time.time, sleep=asyncio.sleep,
                  cut_in: bool = False, off_record: Callable[[], bool] = lambda: False): ...
     async def run(self) -> None: ...
@@ -1122,21 +1084,13 @@ class TurnController:                  # turn_controller.py; implements Proposal
     def view(self) -> TurnView: ...                             # read by TerminalUI every redraw
 ```
 
-`TurnFeatures` (`closing_mark: str | None` (the entry of `CLOSING_MARKS` the transcript ends
-with: `ellipsis`, `comma`, `period`, `question`, `exclamation`), `n_words: int`,
-`utterance_s: float`, `short_utterance: bool` (3 words or fewer), `pitch_slope_st_s: float | None`,
-`rms_drop_db: float`, `final_word_ratio: float | None`, `rate_ratio: float | None`), `EotVerdict`
-(`action: Literal["wait", "commit", "hold"]`, `mode: EndOfTurnMode | None`, `p_end: float | None`,
-`required_ms: float`, `hold_reason: HoldReason | None`), `TurnCalibration` (`weights`,
-`thresholds`, `n_pauses`, `n_resumed`, `fitted_ts`, `false_commit_rate`), `CalibrationReport`,
-`ReplayReport`, the baseline's `FusionInputs`, `FusionVerdict`, `FaceSummary`, and `GateContext`
-(`state`, `idle_for_s`, `human: HumanState | None`, `now`, `last_proactive_ts`, `quiet_hours: bool`,
+The baseline's `FusionInputs`, `FusionVerdict`, `FaceSummary`, and `GateContext` (`state`,
+`idle_for_s`, `human: HumanState | None`, `now`, `last_proactive_ts`, `quiet_hours: bool`,
 `delivered_refs: set[str]`) are pydantic models in `turns/`, one per file.
 
 `TurnController` (253 lines) wires one class per concern, each in its own file:
-`TurnStateMachine` (state and `TurnStateChanged`), `UtteranceTracker` (speech onsets, partials,
-pause opening and the commit decision), `PauseJudge` (the per-tick verdict, Smart Turn every
-400 ms, patient mode, `view`), `PauseRecorder` (the pause record, its label, censoring and audio),
+`TurnStateMachine` (state and `TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause,
+the reply started at it and the commit), `PauseRecorder` (the pause record and its label),
 `CommitSequence` (the reply to a committed or typed turn, 3.7.5), `ReplyRunner` (the one current
 reply, its cut and `cut_at_word`), `TurnRecorder` (user and assistant
 turns), `Interruption` (resume and barge-in), `BackchannelGuard`, `HalfDuplex` (mute and barge-in
@@ -1146,121 +1100,50 @@ expiry and delivery ledger). `run()` subscribes to `VadFrame`, `SpeechStarted`, 
 
 #### 3.7.1 States
 
-`idle` -> `user_speaking` on `SpeechStarted`. `user_speaking` -> `user_paused` after
-`silence_enter_ms` without speech. `user_paused` -> `user_speaking` on `SpeechStarted`, ->
-`user_thinking` on a hold verdict, -> commit. `user_thinking` -> `user_speaking` on `SpeechStarted`,
--> commit. Commit -> `answer_speaking`. `answer_speaking` -> `idle` at the end of the reply. Speech in a speaking state while nothing plays
-goes to the backchannel guard (2.5). A `SpeechStarted` within `resume_window_ms` of a commit, in any
-state, is a resume: the controller stops playback, interrupts the responder, marks the pause
-`committed_then_resumed`, and enters `user_speaking`; the resumed speech
-becomes the next user turn. Any speaking state -> `user_speaking` (voice) or `idle` (key) on
-barge-in. `idle` -> `interjecting` on an accepted proposal -> `idle`. Every change publishes
-`TurnStateChanged`.
+`idle` -> `user_speaking` on `SpeechStarted`. `user_speaking` -> `user_paused` once
+`start_silence_s` passes after the VAD stop: the tracker reads `SpeechInput.transcript()` and
+starts System 1's reply on its runs (`Responder.anticipate`). `user_paused` -> commit when that
+reply is ready with words or a held tool call; -> `user_thinking` when it is ready with
+`<|nothing|>`, the utterance staying open. `user_paused` and `user_thinking` -> `user_speaking` on
+`SpeechStarted`, withdrawing the reply. `user_thinking` -> commit once the silence reaches
+`silent_close_s`; a pause whose transcript holds no words drops the utterance there. Commit ->
+`answer_speaking` -> `idle` at the end of the reply. Speech in a speaking state while nothing
+plays goes to the backchannel guard (2.5). After a commit on words, a `SpeechStarted` before the
+answer's first audio is a resume: the controller stops the reply, marks the pause
+`committed_then_resumed` and enters `user_speaking`; a commit on a held tool call or on
+`<|nothing|>` has begun its answer at the commit. Any speaking state -> `user_speaking` (voice) or
+`idle` (key) on barge-in. `idle` -> `interjecting` on an accepted proposal -> `idle`. Every change
+publishes `TurnStateChanged`.
 
-#### 3.7.2 End-of-turn policy
+#### 3.7.2 Pause records
 
-At a pause onset and silence, a stop and a hold sound the same; the decision is a prediction from
-what the speaker said and how it was said just before the silence (research/notes/turn_taking_v2.md
-R1). Let `s` be the silence in ms since the VAD stop; word timestamps feed the features only. The
-decision holds no word list: its inputs are Smart Turn, prosody, length and the closing
-punctuation mark of the transcript, a fixed set held as the code constant `CLOSING_MARKS`
-(ellipsis, trailing comma, full stop, question mark, exclamation mark), the same across European
-languages. `FeatureExtractor.at_onset` computes `TurnFeatures` once, when the pause opens, from
-the raw tokens of the latest partial and the last 0.5 s of audio. `p_audio` (Smart Turn) is
-computed when `s` first reaches 200 ms and every 400 ms after.
-
-1. `p_end = sigmoid(bias + w_p_audio * p_audio + sum of w_k * x_k)` over `FEATURES`: `p_audio`,
-   one indicator per closing mark, `n_words`, `utterance_s`, `short_utterance`,
-   `pitch_slope_st_s`, `rms_drop_db`, `final_word_ratio` and `rate_ratio`. Weights come from
-   `data/turn_calibration.json` when its `rule_version` and feature names match the running
-   policy (a missing weight comes from `eot.weights`, an unknown name is dropped) and from
-   `eot.weights` otherwise. The calibrator learns every weight, so a cue without predictive value
-   fades to a near-zero weight. With `p_audio` still unset, `p_end` is unset and the policy waits.
-2. The required silence is `T = t_max - (t_max - t_min) * clip((p_end - lo) / (hi - lo), 0, 1)`;
-   `lo` and `hi` are fitted thresholds (the config starts at 0.3 and 0.9).
-3. `p_end < lo` gives the verdict `hold` with reason `low_p_end` and `T = t_max`.
-4. A `short_utterance` raises `T` to at least `t_short_utterance_ms`.
-5. Every `T` lies in `[t_min_ms, hard_cap_ms]`.
-6. The verdict is `commit` once `s >= T`: mode `confident` from `user_paused`, `hold_expired` from
-   `user_thinking`. A hold verdict moves `user_paused` to `user_thinking`, which the UI shows as
-   HOLDING; `held_since_ts` and `hold_reason` feed `TurnView`.
-7. In `patient` mode the controller commits only at `s >= patient_commit_ms`, mode `late_commit`,
-   and stores every pause's audio; this gives fully observed hold and end labels for calibration.
-
-Every tick appends the features, `p_audio`, `p_end`, `s`, `T`, the raw tokens and the action to
-the pause, which is written to `pauses` with `mode` and `rule_version` (`eot-3`) when it ends.
-
-#### 3.7.3 Pause labels and audio
-
-A pause is a hold when speech resumed before any commit, a false commit when it was committed and
-speech resumed within `resume_window_ms` (`committed_then_resumed`), and an end when it was
-committed and the microphone stayed live for `resume_window_ms` with no speech. `PauseRecorder`
-holds a committed pause open until its window closes and the answer begins; a tick that sees
-`speech_out.audio_started()` meanwhile (the answer's first sample has played) stores it
-`censored=True`. A resume while Jarvis thinks or synthesises, with nothing audible yet, stays
-uncensored. The calibrator counts a censored commit as an end and leaves out a censored resume. A
-voice barge-in after the window but before the answer begins stores an uncensored
-`committed_then_resumed`. With `store_audio` on or in patient mode, `PauseAudioStore` writes the
-last 8 s before the pause closes as 16 kHz FLAC in `data/pause_audio/<pause_id>.flac` and keeps the
-newest `pause_audio_cap` files of that directory.
-
-#### 3.7.4 Calibration
-
-`TurnCalibrator.run()` is a code job with no model call. It runs in the daily maintenance tier and
-from `jarvis calibrate`, which also prints the `PauseReplay` report.
-
-1. Each uncensored pause becomes one sample: its onset features and `p_audio` at 200 ms, its label
-   (end, or hold and false commit with the silence at which speech resumed).
-2. An L2 logistic regression (scikit-learn) fits `P(end | features)`; its coefficients become the
-   policy weights.
-3. A grid over the thresholds named in `eot.bounds` (`t_min_ms`, `t_max_ms`,
-   `t_short_utterance_ms`), inside their bounds and within `max_step_ms` of the current values,
-   and over `lo` and `hi` (steps across `lo_bounds` and `hi_bounds`, `lo` below `hi`), replays
-   every sample: a hold or false commit whose resume silence exceeds the replayed `T` counts as a
-   false commit. The chosen point has the lowest median required silence on ends among points
-   whose false-commit rate is at most `risk_budget` (0.05, the one dial), and the lowest
-   false-commit rate when none qualifies. `resume_window_ms` moves towards the 90th percentile of
-   commit-to-resume gaps, by at most `max_step_ms` and inside `resume_bounds_ms`.
-4. The job writes `data/turn_calibration.json` (weights, thresholds, sample counts, fit time,
-   replayed false-commit rate, `rule_version`, feature names) only when the log holds at least
-   `min_pauses` samples with at least `min_resumed` holds and false commits; otherwise it reports
-   the counts and writes nothing.
-
-The controller loads the file at start-up. `PauseReplay` compares Smart Turn alone against Smart
-Turn plus the closing marks on the same samples (`EndOfTurnPolicy.with_features`): false-commit
-rate and median and 90th-percentile commit silence on ends, split leave-one-session-out with a
-bootstrap 95 % interval on the difference. `PauseSample` reads each logged pause's closing mark from the stored token copy, cut to its first
-tick's `token_count` when the tick holds one, so pauses logged under an earlier rule version
-replay under the running features.
+Each pause is written to `pauses` with rule version `start-1`: `user_resumed` when speech resumed
+before a commit, `committed_then_resumed` when it resumed after a commit and before the answer
+began, and `committed` once the answer's first audio plays or the answer begins without audio.
 
 #### 3.7.5 Commit sequence
 
-`UtteranceTracker` starts the turn's reply while the speaker pauses: at the pause onset it calls
-`Responder.anticipate(heard, audio_end_ts)` with the `Heard` runs of the latest partial and the
-end of the audio that partial covers. `CommitSequence.commit(mode,
-now, speech_end_ts, partial)` enters `answer_speaking`, starts `voice()` as the current reply
-through `ReplyRunner`, and closes the pause as committed. The last partial travels with the
-commit as the fallback for the final transcript. `voice()` (`turns/commit_sequence.py`):
+`UtteranceTracker` starts the turn's reply while the speaker pauses: at the pause it calls
+`Responder.anticipate(heard, audio_end_ts)` with the `Heard` runs of the transcript so far and
+its end. `CommitSequence.commit(mode, now, speech_end_ts, final)` enters `answer_speaking`, starts
+`voice()` on that transcript as the current reply through `ReplyRunner`, and closes the pause as
+committed. `voice()` (`turns/commit_sequence.py`):
 
-1. starts `speech_in.flush()` as a task and starts the reply from the responder's
-   `mind(turn, speech_end_ts)`, which assembles the turn's context through
-   `ContextAssembler.for_turn`. A reply
-   `anticipate` started in the same conversation is adopted when its `audio_end_ts` reaches the
-   VAD stop time within `responder.early_tolerance_ms` and streams its held sentences from the
-   first one; any other is withdrawn and stays unheard.
-2. awaits the corrected `FinalTranscript`, splits it with `SpeakerRuns` into the `Heard` runs of
+1. closes the speech input's utterance on the committed transcript and starts the reply from the
+   responder's `mind(turn, speech_end_ts)`. A reply `anticipate` started in the same conversation
+   is adopted when its speech lines equal the turn's and streams its held sentences from the
+   first one; any other is withdrawn and stays unheard, and the turn's context is assembled
+   through `ContextAssembler.for_turn`.
+2. splits the committed `FinalTranscript` with `SpeakerRuns` into the `Heard` runs of
    each speaker and writes one user `TurnRecord` per run with its `person_id` (text, times, mean
    confidence, mode, the latest presence rollup's affect), publishing each. `utterance_id`,
    `raw_text` and `corrections` stay unset on a voice turn; the final's raw text and corrections
-   reach `HearingNotes` on the bus. A final with an empty text and a last partial holding words
-   gives way to `_from_partial(partial)`, and the commit logs at WARNING `Final transcript empty;
-   committing the last partial ({} words)`. A final and a partial both holding an empty text end
-   the commit: it logs at INFO `Nothing heard; no turn committed`, ends with the user turn
-   unrecorded and returns before the assistant turn is recorded.
+   reach `HearingNotes` on the bus. A transcript with an empty text ends the commit: it logs at
+   INFO `Nothing heard; no turn committed` and returns with no turn recorded.
 3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit through
    `Voice.speak` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
-   current; the mind answers each run as it was read. The first answer text, or the reply's end,
-   tells the pause recorder that the answer began.
+   current; the mind answers each run as it was read. The reply's end tells the pause recorder
+   that the answer ended.
 4. writes the assistant `TurnRecord`: the words of every utterance the reply spoke, its audio
    counted in the span and in `latency_to_first_audio_ms` (from the last word end to the first
    audio), the mind's sentences in `raw_text`; `addressee_id` is the person of the run the reply
@@ -1352,11 +1235,9 @@ delivered, expired, refused).
 With the camera off, a missing human state counts as present here; a heartbeat proposal reaches the
 gate only after the heartbeat's own presence rule admitted its tick (3.15).
 
-Reads: bus, `SpeechInput` audio, `data/turn_calibration.json`. Writes: `turns`, `pauses`,
-`proposals`, `conversations`, `data/pause_audio/`. Latency: policy tick under 1 ms; feature
-extraction once per pause, pYIN 18 to 30 ms on a worker thread `[measured]`; Smart Turn 16 to 20 ms
-at 4 threads `[measured]`; commit `t_min_ms` after the VAD stop at the earliest and `t_max_ms` after
-a low-`p_end` hold; barge-in under 100 ms.
+Reads: bus, `SpeechInput` transcripts. Writes: `turns`, `pauses`, `proposals`, `conversations`.
+Latency: the reply starts `start_silence_s` after the VAD stop and the transcript read, and the
+turn commits when the reply is ready; barge-in under 100 ms.
 
 ### 3.8 Brain (`jarvis.brain`, exports `Brain`)
 
@@ -1747,9 +1628,8 @@ decides, so a discarded reply reaches no tool and no history. `withdraw()` (a `S
 a paused state) marks the reply unheard and interrupts a query already streaming; the next query
 opens with a `[Context]` line saying the person went on speaking and the reply stayed unheard.
 
-`mind(turn, speech_end_ts)` adopts the early reply when `early.audio_end_ts >= speech_end_ts -
-responder.early_tolerance_ms / 1000`, the reply belongs to the same conversation and it carries
-its withdrawn mark unset; on every other turn it assembles the turn's context through
+`mind(turn, speech_end_ts)` adopts the early reply when its speech lines equal the turn's and the
+reply belongs to the same conversation; on every other turn it assembles the turn's context through
 `ContextAssembler.for_turn`. `mind` releases the adopted reply's held events and streams the rest
 of the answer as they arrive, so the first complete sentence plays as the turn's first sound. A
 reply whose `audio_end_ts` sits before the tolerance is withdrawn and the committed turn answers
@@ -2700,7 +2580,7 @@ weekly (D-024). Every cap below is a config key (D-040).
 | End | at the first step and after each `ConversationEnded`, over every conversation its pending query returns | `SleepAgent.ingest` over `pending_ingest`, `LessonsConsolidator.capture` over `pending_capture`, then `Character.appraise` over the conversations of this run whose ingest and capture both finished (`AppraisalQueue`) | `sleep_agent` Sonnet medium, `sleep.ingest_budget_usd`; `verifier` Haiku low checks; `lessons` Sonnet low, `lessons.capture_budget_usd`; `personality` Sonnet low, `character.appraise_budget_usd` |
 | Light | `light_every_min` (5) after the previous light run while work waits; `light_after_worker_s` (60) after a `WorkerEvent(done)` with sources. Work waits from the start, after a `HeartbeatTicked` with a gist draft, after such a worker event, and after a voice user turn | `GistLightPass.run`, `Lexicon.curate` | `sleep_light` Sonnet low, `sleep.gist_budget_usd` and `lexicon.curate_budget_usd`; `verifier` Haiku low checks |
 | Long | `long_every_min` (90) after the later of the last long run and the start; at once at start when the last is older than `long_stale_h` (2) or absent | the end drain, `GistLongPass.run` | `sleep_agent` Sonnet low (rewrites) and medium (revisions), `sleep.gist_budget_usd`; `verifier` checks |
-| Daily | once the local time passes `daily_at` (03:30) on a date later than the last daily run's | the end drain, `DailyPass.run`, `TurnCalibrator.run`, `Lexicon.harvest`, `Character.duel`, `Character.accumulate`, `Character.export` | `sleep_agent` Sonnet medium, `sleep.daily_budget_usd`; `personality` Sonnet low duel, `character.duel_budget_usd`; the rest code only |
+| Daily | once the local time passes `daily_at` (03:30) on a date later than the last daily run's | the end drain, `DailyPass.run`, `Lexicon.harvest`, `Character.duel`, `Character.accumulate`, `Character.export` | `sleep_agent` Sonnet medium, `sleep.daily_budget_usd`; `personality` Sonnet low duel, `character.duel_budget_usd`; the rest code only |
 | Weekly | once the local time passes `character.weekly_at` (`Sun 05:00`) after the last weekly run; after the background seed finishes | `Character.weekly` (character pass, verify, probes, monthly portrait on the first Sunday) | `personality` Sonnet medium, `character.weekly_budget_usd`; `verifier` Haiku low verify; `probe` Haiku answers with a `personality` Sonnet low judge; one flagged item to Opus high through `WorkerPool.escalate` |
 
 A job that raises is logged, and the drain or the tier goes on with its next job; the job's
@@ -3215,7 +3095,7 @@ leading `…`, then `> `. Each `PartialTranscript` stores its text under its `ut
 a late partial of a closed utterance stays hidden; the final then prints above the prompt through
 `patch_stdout`, and scrollback holds finals only. While the view's state is `user_paused` or
 `user_thinking` the line ends in a dim `…listening`. The status line, the bottom toolbar redrawn
-every 0.5 s, shows the state word of `phase()` with `p_end` when set, running tasks and the
+every 0.5 s, shows the state word of `phase()`, running tasks and the
 systems still loading, and a presence segment when a human state exists.
 
 ### 3.17 Application (`jarvis.app`, exports `JarvisApp`) and CLI
@@ -3306,7 +3186,7 @@ engine's voice through `check_voice`, one line naming the voice, the place Jarvi
 names available (D-280).
 `write_locations` is the single registry of every place Jarvis writes or runs a Claude session
 (D-043): the data directory with `jarvis.db` and its `-wal` and `-shm` files, `backups`,
-`pause_audio`, `personality` and `personality/traits.md`, `turn_calibration.json`, `logs` with
+`personality` and `personality/traits.md`, `logs` with
 `jarvis.log` and `native.log`, `run` and each of its `RUN_DIRS` (responder, worker,
 escalation, sleep, sleep_agent, sleep_light, verifier, lessons, personality, probe, lexicon,
 prompts), the models directory, the Hugging Face hub and xet caches, `~/.cache/pocket_tts`, the
@@ -3321,13 +3201,12 @@ or for the Qwen weights `jarvis fetch-models qwen`. `check_voice` reads the Qwen
 words from `tts.voices_dir` and the Pocket engine's name from Pocket TTS's own voice set.
 
 `jarvis` starts voice mode; `jarvis --text` runs the same brain with typed input and
-`TextSpeechOutput`, without `SpeechInput`; the voice counts written text as instant. `--no-heartbeat`, `--patient` (sets
-`turns.eot.mode` to `patient`), `--config PATH` (the override file) and `--data-dir PATH` adjust
-the run. The subcommands run `check_writes` only. `jarvis fetch-models [NAME ...]` downloads
-`parakeet`, `smart-turn`, `embedder`, `pocket-tts`, `speaker` (the CAM++ model) and `qwen` (the
+`TextSpeechOutput`, without `SpeechInput`; the voice counts written text as instant.
+`--no-heartbeat`, `--config PATH` (the override file) and `--data-dir PATH` adjust the run. The
+subcommand runs `check_writes` only. `jarvis fetch-models [NAME ...]` downloads `parakeet`,
+`embedder`, `pocket-tts`, `speaker` (the CAM++ model) and `qwen` (the
 Qwen3-TTS snapshot at the path `tts.qwen_model` names) by default; `vision` stays a valid name for
-code that passes it (D-283). `jarvis calibrate` runs `TurnCalibrator` and prints its report and the
-`PauseReplay` report. Errors print as `jarvis: <error>` on stderr with exit code 1. The log goes to
+code that passes it (D-283). Errors print as `jarvis: <error>` on stderr with exit code 1. The log goes to
 `<data_dir>/logs/jarvis.log` at `logging.level` (`INFO` in the shipped config), rotated at 10 MB, 7
 files kept, with `diagnose=False` and `enqueue=True`; the directory is `0o700` and each log file
 `0o600`. The camera starts only with
@@ -5090,8 +4969,6 @@ A revision whose `when` equals the type's own passes the line rule.
 | `data/personality/traits.md` | exported trait list, one line per trait; the owner's hand edits are read back nightly | `TraitExport`, the owner |
 | `data/jarvis.db` (+ `-wal`, `-shm`) | all state, schema below | `MemoryStore` |
 | `data/backups/jarvis-v1-<UTC>.db` | snapshot taken before the schema migration | `Migrator` |
-| `data/pause_audio/<pause_id>.flac` | pause audio for calibration, capped at 500 files | `PauseAudioStore` |
-| `data/turn_calibration.json` | fitted end-of-turn weights and thresholds, with `rule_version` and feature names | `TurnCalibrator` |
 | `data/run/` | generated system-prompt files per session, task and pass, rendered prompts under `run/prompts/`; empty `cwd` for the responder, reflect and Sonnet passes | `ContextAssembler`, `ReflectionPrompt`, `PromptLibrary`, `ClientFactory` |
 | `data/logs/jarvis.log` | loguru log at `logging.level` (`INFO` by default), rotated at 10 MB, 7 files | all |
 | `data/logs/native.log` | fd 2 output of native libraries while the interface runs, and interface crash traces | `TerminalUI` |

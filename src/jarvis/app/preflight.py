@@ -7,7 +7,6 @@ from huggingface_hub import constants
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
-from jarvis.turns.smart_turn_model import MODEL_FILE
 
 RUN_DIRS = (
     "responder",
@@ -35,7 +34,7 @@ class Preflight:
     missing, a symlink under the data or models directory resolving outside both, a
     hard-linked file there, the data directory unwritable, the Parakeet directory missing
     under `models_dir` (the lexicon reads its vocabulary in both modes), and in voice mode the
-    Smart Turn file missing there, the Qwen model folder missing when the engine is Qwen, and
+    Qwen model folder missing when the engine is Qwen, and
     the voice of the engine in use: the Qwen voice's clip or words missing from `tts.voices_dir`,
     or a Pocket voice name outside Pocket TTS's own voice set.
 
@@ -59,12 +58,9 @@ class Preflight:
         existing = next(path for path in (data_dir, *data_dir.parents) if path.exists())
         if not os.access(existing, os.W_OK):
             errors.append(f"data directory {paths.data_dir} is unwritable")
-        weights = [paths.models_dir / PARAKEET_DIR]
-        if mode == "voice":
-            weights.append(paths.models_dir / MODEL_FILE)
-        for path in weights:
-            if not path.exists():
-                errors.append(f"{path} is missing; run `jarvis fetch-models`")
+        parakeet = paths.models_dir / PARAKEET_DIR
+        if not parakeet.exists():
+            errors.append(f"{parakeet} is missing; run `jarvis fetch-models`")
         if mode == "voice" and config.tts.engine == "qwen" and not config.tts.qwen_model.exists():
             errors.append(f"{config.tts.qwen_model} is missing; run `jarvis fetch-models qwen`")
         if mode == "voice":
@@ -127,8 +123,8 @@ class Preflight:
         """Returns every location Jarvis writes or runs a Claude session in, keyed by name.
 
         The locations are the data directory with the database file and its WAL journal, the
-        backups, pause audio, personality, show, artifacts and worker types directories, the
-        traits file, the turn calibration file, the log directory with the log, native log and
+        backups, personality, show, artifacts and worker types directories, the traits file, the
+        log directory with the log, native log and
         panel log files, the panel directory that holds the content-rule store, the `run`
         directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
         caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login
@@ -145,10 +141,8 @@ class Preflight:
             "database WAL file": data_dir / "jarvis.db-wal",
             "database shared-memory file": data_dir / "jarvis.db-shm",
             "backups directory": data_dir / "backups",
-            "pause audio directory": data_dir / "pause_audio",
             "personality directory": data_dir / "personality",
             "traits file": data_dir / "personality" / "traits.md",
-            "turn calibration file": data_dir / "turn_calibration.json",
             "show directory": data_dir / "show",
             "artifacts directory": data_dir / "artifacts",
             "worker types directory": data_dir / "worker_types",

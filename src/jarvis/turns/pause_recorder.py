@@ -1,46 +1,28 @@
-import asyncio
 from typing import Any, Literal
 
 from loguru import logger
 
-from jarvis.config.turns_config import TurnsConfig
-from jarvis.contracts import EndOfTurnMode, PauseRecord, SpeechInputPort, Token
+from jarvis.contracts import EndOfTurnMode, PauseRecord, Token
 from jarvis.ids import new_id
 from jarvis.memory.pause_log import PauseLog
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.pause_audio_store import PauseAudioStore
 
-PAUSE_AUDIO_S = 8.0
+RULE_VERSION = "start-1"
 
 
 class PauseRecorder:
     """The record of each pause, from its onset to the pause log.
 
     A pause collects one entry per tick and one copy of the utterance's tokens. A resumed pause is
-    written to the pause log when it closes. A committed pause waits for `window_ms` after the
-    commit and for the answer to begin: the answer's first sample played meanwhile marks it
-    `censored`, a resume inside the window writes it as `committed_then_resumed` with the resume
-    time as its end, and once both have passed it is written as `committed`. The user taking the
-    turn back before the answer has begun, at any time, writes it as an uncensored
-    `committed_then_resumed`, a false commit. Each record carries `mode`, `rule_version` and, when
-    `store_audio` is on or the mode is `patient`, the path of its last 8 s of audio.
+    written to the pause log when it closes. A committed pause waits for the answer's first audio
+    or for `answered`, called when the answer begins without audio or the reply ends: the user
+    resuming before either writes the pause as `committed_then_resumed` with the resume time as
+    its end, and either writes it as `committed`. Each record carries `RULE_VERSION`.
     """
 
-    def __init__(
-        self,
-        config: TurnsConfig,
-        speech_in: SpeechInputPort | None,
-        pauses: PauseLog,
-        clock: ConversationClock,
-        audio_store: PauseAudioStore | None,
-        window_ms: float,
-    ):
-        self._eot = config.eot
-        self._speech_in = speech_in
+    def __init__(self, pauses: PauseLog, clock: ConversationClock):
         self._pauses = pauses
         self._clock = clock
-        self._audio_store = audio_store
-        self._window_ms = window_ms
         self._pause_id: str | None = None
         self._started_ts = 0.0
         self._ticks: list[dict[str, Any]] = []
@@ -80,12 +62,8 @@ class PauseRecorder:
         turn_id: str | None,
         outcome: Literal["committed", "user_resumed"],
     ):
-        """Closes the current pause at `now`; a commit waits for its resume window."""
-        audio = self._speech_in.recent_audio(PAUSE_AUDIO_S)
+        """Closes the current pause at `now`; a commit waits for the answer's first audio."""
         pause_id, self._pause_id = self._pause_id, None
-        audio_path = None
-        if self._audio_store is not None and (self._eot.store_audio or self._eot.mode == "patient"):
-            audio_path = await asyncio.to_thread(self._audio_store.save, pause_id, audio)
         if self._ticks:
             self._ticks[0]["tokens"] = self._tokens
         record = PauseRecord(
@@ -98,9 +76,7 @@ class PauseRecorder:
             end_of_turn_mode=mode,
             ticks=self._ticks,
             outcome=outcome,
-            mode=self._eot.mode,
-            rule_version=self._eot.rule_version,
-            audio_path=audio_path,
+            rule_version=RULE_VERSION,
         )
         if verdict == "commit":
             self._committed = record
@@ -108,56 +84,47 @@ class PauseRecorder:
             await self._pauses.append(record)
 
     def answered(self):
-        """Records that the answer to the committed turn has begun."""
+        """Records that the answer to the committed turn began without audio or ended."""
         self._answered = True
 
     async def watch(self, now: float, playing: bool):
-        """Writes the committed pause once its window and the answer's start have passed.
+        """Writes the committed pause once the answer has begun or plays.
 
-        Censors it while `playing`, and logs the time from the commit to the first tick that
-        finds the answer playing.
+        Logs the time from the commit to the first tick that finds the answer playing.
         """
         record = self._committed
-        if record is None:
+        if record is None or not (self._answered or playing):
             return
-        if self._answered and (now - record.ended_ts) * 1000 >= self._window_ms:
-            self._committed = None
-            await self._pauses.append(record)
-        elif playing:
-            if not record.censored:
-                logger.info(
-                    "Reply audio {:.2f} s after the owner's turn ended", now - record.ended_ts
-                )
-            record.censored = True
+        if playing:
+            logger.info("Reply audio {:.2f} s after the owner's turn ended", now - record.ended_ts)
+        self._committed = None
+        await self._pauses.append(record)
 
-    async def resume(self, now: float) -> bool:
-        """Writes the committed pause as resumed at `now` when inside its window.
+    async def resume(self, now: float, playing: bool) -> bool:
+        """Writes the committed pause as resumed at `now` while its answer has not begun.
 
-        Returns whether it was.
+        The answer has begun once its audio is `playing` or `answered` was called. Returns whether
+        the pause was written as resumed.
         """
         record = self._committed
-        if record is None or (now - record.ended_ts) * 1000 > self._window_ms:
+        if record is None or self._answered or playing:
             return False
-        await self._resumed(record, now, record.censored)
+        self._committed = None
+        update = {"outcome": "committed_then_resumed", "ended_ts": now}
+        await self._pauses.append(record.model_copy(update=update))
         return True
 
-    async def taken_back(self, now: float):
+    async def taken_back(self, now: float, playing: bool):
         """Writes the committed pause when the user takes the turn back at `now`.
 
-        Inside the window it is a resume; after the window the commit stands and the pause is
+        Before the answer has begun it is a resume; after, the commit stands and the pause is
         written as committed, the end of the user's turn.
         """
+        if await self.resume(now, playing):
+            return
         record = self._committed
         if record is None:
-            return
-        if (now - record.ended_ts) * 1000 <= self._window_ms:
-            await self._resumed(record, now, record.censored)
             return
         logger.info("Commit stands: a new turn {:.2f} s after it", now - record.ended_ts)
         self._committed = None
         await self._pauses.append(record)
-
-    async def _resumed(self, record: PauseRecord, now: float, censored: bool):
-        self._committed = None
-        update = {"outcome": "committed_then_resumed", "ended_ts": now, "censored": censored}
-        await self._pauses.append(record.model_copy(update=update))

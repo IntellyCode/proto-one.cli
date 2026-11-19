@@ -87,11 +87,16 @@ class FakeTranscriber:
         """Records the fed audio."""
         self.fed.append(audio)
 
-    def finish(
-        self, audio: np.ndarray, silences: tuple[tuple[float, float], ...] = ()
+    timed_s = 20.48
+
+    def final(
+        self,
+        audio: np.ndarray,
+        start_ts: float,
+        silences: tuple[tuple[float, float], ...] = (),
     ) -> Future[FinalTranscript]:
-        """Returns a resolved future holding the final transcript of the latest generation."""
-        utterance_id, start_ts = self.began[-1]
+        """Returns a resolved future holding the final transcript "hello" of `audio`."""
+        utterance_id = self.began[-1][0]
         future: Future[FinalTranscript] = Future()
         future.set_result(
             FinalTranscript(

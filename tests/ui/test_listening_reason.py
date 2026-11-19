@@ -10,7 +10,7 @@ from jarvis.ui.ui_sources import UiSources
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 REDUCER = BrainReducer(show_partials=True)
-IDLE = TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
+IDLE = TurnView(state="idle")
 
 
 def changed(muted: bool, reason: str) -> ListeningChanged:

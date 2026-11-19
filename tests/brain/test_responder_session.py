@@ -59,6 +59,7 @@ async def opened(
         settings=tmp_path / "read.settings.json",
         cwd=tmp_path,
         job_id="responder-1",
+        on_tool=lambda name: None,
     )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
     return session

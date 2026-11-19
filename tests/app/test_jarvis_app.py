@@ -375,7 +375,6 @@ async def test_shutdown_stops_every_component_when_earlier_steps_raise(
     monkeypatch.setattr(
         app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
     )
-    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     monkeypatch.setattr(voice_builder, "TurnController", FailingController)
     monkeypatch.setattr(WorkerPool, "close", fail)
     monkeypatch.setattr(Brain, "close", fail)
@@ -427,7 +426,6 @@ async def test_startup_failure_shuts_down_every_started_component(
     monkeypatch.setattr(
         app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
     )
-    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     monkeypatch.setattr(Brain, "close", record_brain)
     monkeypatch.setattr(MemoryStore, "close", record_database)
     vision = config.vision.model_copy(update={"enabled": True})
@@ -472,7 +470,6 @@ async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch,
     monkeypatch.setattr(
         app_lifecycle, "VisionModelFiles", lambda *args: FakeDevice("files", stopped)
     )
-    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
@@ -498,7 +495,6 @@ async def test_speech_input_and_brain_share_one_lexicon_and_the_camera_stays_off
         "lexicon",
         "people",
         "vad",
-        "smart_turn",
         "parakeet",
         "pocket_tts",
         "embedder",
@@ -508,10 +504,10 @@ async def test_speech_input_and_brain_share_one_lexicon_and_the_camera_stays_off
         "microphone",
     ]
     ready = systems(events, "ready")
-    rounds = [{"database"}, {"lexicon", "people", "vad", "smart_turn"}]
+    rounds = [{"database"}, {"lexicon", "people", "vad"}]
     rounds += [{"parakeet", "pocket_tts", "embedder", "reflection", "mind"}]
     rounds += [{"input"}, {"microphone"}]
-    starts = [0, 1, 5, 10, 11]
+    starts = [0, 1, 4, 9, 10]
     assert [set(ready[i : i + len(r)]) for i, r in zip(starts, rounds, strict=True)] == rounds
 
 
@@ -627,7 +623,6 @@ async def test_the_runner_gets_every_tier_s_jobs(
         "DailyPass.run",
         "LessonsConsolidator.nightly",
         "WorkerTypes.learn",
-        "TurnCalibrator.run",
         "IdentityPass.run",
         "Lexicon.harvest",
         "Character.duel",

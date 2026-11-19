@@ -19,6 +19,7 @@ from jarvis.contracts.records.word import Word
 
 STOP_TIMEOUT_S = 5.0
 MIN_SILENCE_S = 0.2
+ENCODER_FRAME_S = 0.08
 
 
 class StreamingTranscriber:
@@ -28,10 +29,11 @@ class StreamingTranscriber:
     submission order. `feed` cuts the utterance audio into fixed `chunk_s` chunks and queues one
     partial job per chunk; each partial job reports the running transcript through `on_partial`.
     A partial job that finds further partial jobs of its generation already queued transcribes
-    their audio in one pass. `begin`, `finish` and `abandon` start a new generation, and queued
-    partial jobs of an earlier generation are dropped. `finish` closes the stream and runs one
-    greedy batch pass on the whole utterance in bounded windows; the final carries every token
-    with its confidence, and `mean_confidence` is the mean token confidence.
+    their audio in one pass. `begin` and `abandon` start a new generation, and queued partial
+    jobs of an earlier generation are dropped. `final` runs one greedy batch pass on a stretch of
+    the utterance in bounded windows, after closing a stream of an earlier generation; the final
+    carries every token with its confidence, and `mean_confidence` is the mean token confidence.
+    A stream's partial words hold the utterance clock over its first `timed_s` seconds.
     """
 
     def __init__(
@@ -70,8 +72,13 @@ class StreamingTranscriber:
         self._thread.start()
         loaded.result()
 
+    @property
+    def timed_s(self) -> float:
+        """The stream length in seconds over which partial word times hold the utterance clock."""
+        return self._context[0] * ENCODER_FRAME_S
+
     def begin(self, utterance_id: str, start_ts: float):
-        """Starts utterance `utterance_id`, whose first sample is at wall-clock `start_ts`."""
+        """Starts a stream of utterance `utterance_id` whose first sample is at `start_ts`."""
         self._generation += 1
         self._utterance_id = utterance_id
         self._start_ts = start_ts
@@ -110,21 +117,21 @@ class StreamingTranscriber:
         )
         return future
 
-    def finish(
+    def final(
         self,
         audio: np.ndarray,
+        start_ts: float,
         silences: Sequence[tuple[float, float]] = (),
     ) -> Future[FinalTranscript]:
-        """Queues the batch pass on `audio`, the whole utterance, and drops queued partial jobs.
+        """Queues the batch pass on `audio`, utterance audio whose first sample is at `start_ts`.
 
-        `silences` holds the non-speech stretches inside `audio`, on the utterance's clock.
+        The future holds the pass's `FinalTranscript`, and the pass runs whatever begins after
+        it is queued. `silences` holds the non-speech stretches inside `audio`, on the
+        utterance's clock.
         """
-        self._generation += 1
         future: Future[FinalTranscript] = Future()
         self._jobs.put(
-            partial(
-                self._final, self._utterance_id, self._start_ts, audio, future, silences
-            )
+            partial(self._final, self._utterance_id, start_ts, audio, future, silences)
         )
         return future
 
@@ -248,7 +255,8 @@ class StreamingTranscriber:
         future: Future[FinalTranscript],
         silences: Sequence[tuple[float, float]],
     ):
-        self._close_stream()
+        if self._stream_generation != self._generation:
+            self._close_stream()
         try:
             text, words, tokens = self._windowed(audio, start_ts, silences)
         except Exception as error:

@@ -50,15 +50,6 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
                 "local_dir": models / "parakeet-tdt-0.6b-v3",
             },
         ),
-        (
-            "snapshot_download",
-            "pipecat-ai/smart-turn-v3",
-            {
-                "revision": model_fetcher.SMART_TURN_REVISION,
-                "allow_patterns": ["smart-turn-v3.2-cpu.onnx"],
-                "local_dir": models,
-            },
-        ),
         ("Embedder", "nomic-ai/nomic-embed-text-v1.5", models),
         ("load",),
         ("PocketTtsEngine", "stuart_bell", 2),
@@ -123,11 +114,8 @@ def test_snapshot_downloads_pass_the_pinned_revisions(
         downloads.append((repo_id, kwargs["revision"]))
 
     monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
-    ModelFetcher(config).fetch(["parakeet", "smart-turn"])
-    assert downloads == [
-        (model_fetcher.PARAKEET_REPO, model_fetcher.PARAKEET_REVISION),
-        (model_fetcher.SMART_TURN_REPO, model_fetcher.SMART_TURN_REVISION),
-    ]
+    ModelFetcher(config).fetch(["parakeet"])
+    assert downloads == [(model_fetcher.PARAKEET_REPO, model_fetcher.PARAKEET_REVISION)]
 
 
 def at_models(base_config: JarvisConfig, models_dir) -> JarvisConfig:

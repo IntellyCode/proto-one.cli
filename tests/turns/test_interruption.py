@@ -12,12 +12,12 @@ class Pause:
         self.open = open_window
         self.resumes: list[float] = []
 
-    async def resume(self, now: float) -> bool:
+    async def resume(self, now: float, playing: bool) -> bool:
         """Records the call and returns `open`."""
         self.resumes.append(now)
         return self.open
 
-    async def taken_back(self, now: float):
+    async def taken_back(self, now: float, playing: bool):
         """Records the call."""
         self.resumes.append(now)
 
@@ -48,7 +48,8 @@ def interruption(state: str, open_window: bool):
     machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
     machine.enter(state, NOW)
     pause, utterance, runner = Pause(open_window), Utterance(), Runner()
-    return Interruption(machine, pause, utterance, runner), machine, pause, utterance, runner
+    cut_in = Interruption(machine, pause, utterance, runner, lambda: False)
+    return cut_in, machine, pause, utterance, runner
 
 
 async def test_speech_inside_the_window_resumes_from_any_state():

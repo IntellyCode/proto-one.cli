@@ -11,7 +11,6 @@ from jarvis.contracts import (
     AnswerUnit,
     FinalTranscript,
     Injection,
-    PartialTranscript,
     SpokenClause,
     SpokenResult,
     TurnStateChanged,
@@ -81,9 +80,7 @@ class Rig:
             self.log, self.bus, clock, "voice", self.time.now
         )
         self.pauses = FakePauseLog()
-        self.pause = PauseRecorder(
-            TURNS, self.speech_in, self.pauses, clock, None, TURNS.eot.resume_window_ms
-        )
+        self.pause = PauseRecorder(self.pauses, clock)
         self.people = FakePeople()
         self.runs = SpeakerRuns(self.people, owner())
         self.held = QueuedSpeech()
@@ -127,18 +124,6 @@ class Rig:
         )
         return end
 
-    def partial(self, text: str) -> PartialTranscript:
-        """Returns the last partial of `text` ending now."""
-        end = self.time.now()
-        return PartialTranscript(
-            ts=end,
-            utterance_id="U-1",
-            text=text,
-            words=words(text, end),
-            tokens=tokens(text, end),
-            audio_end_ts=end,
-        )
-
     def empty_final(self) -> float:
         """Sets an empty final transcript ending now; returns its end."""
         end = self.time.now()
@@ -162,7 +147,7 @@ class Rig:
         self.pause.open(end)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
-        await self.sequence.commit("confident", self.time.now())
+        await self.sequence.commit("confident", self.time.now(), None, self.speech_in.final)
         return end
 
 
@@ -233,7 +218,7 @@ async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.time.now()))
+    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now()))
     await rig.runner.cut()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
@@ -245,7 +230,7 @@ async def test_a_resume_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.time.now()))
+    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now()))
     await rig.runner.cut()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
@@ -271,7 +256,7 @@ async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     rig.pause.open(end)
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
-    await rig.sequence.commit("confident", rig.time.now(), end)
+    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final)
     await rig.time.advance(2.0)
     assert rig.responder.speech_ends == [end]
 
@@ -457,44 +442,6 @@ async def test_the_steered_fates_map_to_voiced_declined_and_returned():
     ]
     assert rig.resolved_at == [2, 2, 2]
     assert rig.machine.state == "idle"
-
-
-async def test_an_empty_final_commits_the_last_partial():
-    rig = Rig()
-    partial = rig.partial(HEARD)
-    warnings = []
-    sink = logger.add(warnings.append, level="WARNING")
-    end = rig.empty_final()
-    rig.pause.open(end)
-    rig.machine.enter("user_paused", end)
-    await rig.time.advance(0.6)
-    await rig.sequence.commit("confident", rig.time.now(), None, partial)
-    await rig.time.advance(2.0)
-    logger.remove(sink)
-    user, assistant = rig.log.records
-    assert user.text == HEARD
-    assert rig.responder.calls == [user]
-    assert assistant.text == REPLY
-    assert any(
-        "Final transcript empty; committing the last partial (4 words)" in warning
-        for warning in warnings
-    )
-
-
-async def test_a_hold_expired_commit_keeps_the_words_the_final_dropped():
-    """The final pass returns none for speech a long held silence follows."""
-    rig = Rig()
-    partial = rig.partial(HEARD)
-    end = rig.empty_final()
-    rig.pause.open(end)
-    rig.machine.enter("user_thinking", end)
-    await rig.time.advance(4.0)
-    await rig.sequence.commit("hold_expired", rig.time.now(), None, partial)
-    await rig.time.advance(2.0)
-    user, assistant = rig.log.records
-    assert (user.text, user.end_of_turn_mode) == (HEARD, "hold_expired")
-    assert rig.responder.calls == [user]
-    assert assistant.text == REPLY
 
 
 def guest_final(text: str, end: float) -> FinalTranscript:

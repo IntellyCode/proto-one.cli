@@ -17,8 +17,6 @@ from jarvis.contracts import (
 from jarvis.memory import MemoryStore
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
-from jarvis.turns.feature_extractor import FeatureExtractor
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
@@ -27,9 +25,7 @@ from tests.turns.fakes import (
     FakePauseLog,
     FakePeople,
     FakeProposalStore,
-    FakeProsodyMeter,
     FakeResponder,
-    FakeSmartTurn,
     FakeSpeechInput,
     FakeSpeechOutput,
     FakeThoughts,
@@ -126,10 +122,6 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         FakePauseLog(),
         FakeProposalStore(),
         clock,
-        FakeSmartTurn(0.95),
-        FeatureExtractor(FakeProsodyMeter()),
-        EndOfTurnPolicy(config.turns.eot, None),
-        None,
         lambda now: False,
     )
     lines: list[str] = []

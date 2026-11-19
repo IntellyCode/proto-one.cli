@@ -30,7 +30,6 @@ from jarvis.contracts import (
     TurnRecord,
     Word,
 )
-from jarvis.turns.turn_features import TurnFeatures
 
 WORD_S = 0.1
 
@@ -205,7 +204,10 @@ class RecordingBus:
 
 
 class FakeSpeechInput:
-    """Speech input whose `flush()` returns `final`; records mute, barge-in, echo and abandons."""
+    """Speech input whose `transcript()` and `flush()` return `final`.
+
+    Records mute, barge-in, echo, the transcripts read, the utterances closed and the abandons.
+    """
 
     def __init__(self):
         self.muted: list[bool] = []
@@ -213,6 +215,8 @@ class FakeSpeechInput:
         self.echo_listening: list[bool] = []
         self.final: FinalTranscript | None = None
         self.flushes = 0
+        self.transcripts = 0
+        self.closed: list[FinalTranscript] = []
         self.abandons = 0
 
     def set_muted(self, muted: bool):
@@ -231,6 +235,15 @@ class FakeSpeechInput:
         """Returns `seconds` of silence."""
         return np.zeros(int(seconds * 16_000), np.float32)
 
+    async def transcript(self) -> FinalTranscript:
+        """Returns `final`."""
+        self.transcripts += 1
+        return self.final
+
+    def close(self, final: FinalTranscript):
+        """Records the transcript the utterance closed on."""
+        self.closed.append(final)
+
     async def flush(self) -> FinalTranscript:
         """Returns `final`."""
         self.flushes += 1
@@ -244,7 +257,8 @@ class FakeSpeechInput:
 class FakeSpeechOutput:
     """Speech output that plays each utterance for `WORD_S` virtual seconds per word.
 
-    `stop()` cuts the latest playing utterance at half its words.
+    The first clause sounds `lead_s` after it arrives. `stop()` cuts the latest playing utterance
+    at half its words.
     """
 
     def __init__(self, clock: VirtualClock):
@@ -259,6 +273,7 @@ class FakeSpeechOutput:
         self.said: list[tuple[Lane, str]] = []
         self.stops = 0
         self.gap = False
+        self.lead_s = 0.0
 
     async def say(
         self, clauses: AsyncIterator[SpokenClause], utterance_id: str
@@ -276,6 +291,10 @@ class FakeSpeechOutput:
                 self.said.append((clause.lane, text))
                 texts.append(text)
                 if not first_audio:
+                    if self.lead_s:
+                        await first(self._clock.sleep(self.lead_s), stop.wait())
+                        if stop.is_set():
+                            return
                     first_audio.append(self._clock.now())
                     self._sounded.add(utterance_id)
                 self._playing[utterance_id] = text
@@ -412,11 +431,25 @@ class FakeVoice(EchoVoice):
             yield SpokenClause(text=self.worded, lane="answer")
 
 
+class FakeReply:
+    """A started reply: `ready` and the `outcome` it names."""
+
+    def __init__(self):
+        self.ready = asyncio.Event()
+        self.outcome: str | None = None
+
+    def mark_ready(self, outcome: str):
+        """Sets `ready` with `outcome`."""
+        self.outcome = outcome
+        self.ready.set()
+
+
 class FakeResponder:
     """Responder that streams `reply` after `delay_s` virtual seconds.
 
     `interrupt` ends the stream; `more` units follow `reply`. With `wait_for_steer`, the stream
-    holds after them until `steer` is called and then yields each of `steered`.
+    holds after them until `steer` is called and then yields each of `steered`. Each started
+    reply is ready at once with `start_outcome`, or waits for the test when it is None.
     """
 
     def __init__(self, clock: VirtualClock, reply: str):
@@ -427,6 +460,8 @@ class FakeResponder:
         self.speech_ends: list[float | None] = []
         self.anticipated: list[Heard] = []
         self.anticipated_audio: list[float] = []
+        self.started: list[FakeReply] = []
+        self.start_outcome: str | None = "words"
         self.withdrawn = 0
         self.error: Exception | None = None
         self.injected: list[Injection] = []
@@ -446,10 +481,15 @@ class FakeResponder:
         self._interrupted = asyncio.Event()
         self._steer = asyncio.Event()
 
-    def anticipate(self, heard: Heard, audio_end_ts: float):
-        """Records the heard words and the audio they cover."""
+    def anticipate(self, heard: Heard, audio_end_ts: float) -> FakeReply:
+        """Records the heard words and the audio they cover, and returns the started reply."""
         self.anticipated.append(heard)
         self.anticipated_audio.append(audio_end_ts)
+        reply = FakeReply()
+        if self.start_outcome is not None:
+            reply.mark_ready(self.start_outcome)
+        self.started.append(reply)
+        return reply
 
     def withdraw(self):
         """Counts the call."""
@@ -545,19 +585,6 @@ class FakeThoughts:
         return self.queued.pop(thought_id, None)
 
 
-class FakeSmartTurn:
-    """Smart Turn returning `p` and counting its calls."""
-
-    def __init__(self, p: float):
-        self.p = p
-        self.calls = 0
-
-    def probability(self, audio: np.ndarray) -> float:
-        """Returns `p`."""
-        self.calls += 1
-        return self.p
-
-
 class FakeTurnLog:
     """In-memory turn log."""
 
@@ -598,25 +625,6 @@ class FakePauseLog:
     async def all(self, mode: str | None = None) -> list[PauseRecord]:
         """Returns every record."""
         return self.records
-
-
-class FakeProsodyMeter:
-    """Prosody meter returning `slope` and `drop`; counts its warm-ups."""
-
-    def __init__(self, slope: float | None = None, drop: float = 0.0):
-        self.slope = slope
-        self.drop = drop
-        self.warms = 0
-        self.lengths: list[int] = []
-
-    def measure(self, audio: np.ndarray) -> tuple[float | None, float]:
-        """Records the audio length and returns `slope` and `drop`."""
-        self.lengths.append(len(audio))
-        return self.slope, self.drop
-
-    def warm(self):
-        """Counts the call."""
-        self.warms += 1
 
 
 class FakeProposalStore:
@@ -760,58 +768,3 @@ def tokens(text: str, end_ts: float, punctuation_lag_s: float = 0.0) -> list[Tok
             lag = end + punctuation_lag_s
             result.append(Token(text=mark, start_ts=lag, end_ts=lag + 0.08, confidence=0.9))
     return result
-
-
-def features(**overrides: object) -> TurnFeatures:
-    """Returns pause features of a plain six-word statement, with `overrides` applied."""
-    values = {
-        "closing_mark": None,
-        "n_words": 6,
-        "utterance_s": 1.5,
-        "short_utterance": False,
-        "pitch_slope_st_s": None,
-        "rms_drop_db": 0.0,
-        "final_word_ratio": 1.0,
-        "rate_ratio": 1.0,
-    }
-    return TurnFeatures.model_validate(values | overrides)
-
-
-def pause(
-    outcome: str,
-    p_audio: float,
-    resume_ms: float | None = None,
-    text: str = "what is the plan",
-    session: str = "C-1",
-    censored: bool = False,
-    pause_id: str = "P-1",
-    **overrides: object,
-) -> PauseRecord:
-    """Returns an `eot-3` pause record whose first tick carries `features(**overrides)`.
-
-    A resumed or false-commit pause ends `resume_ms` after its start; an end ends at 600 ms.
-    """
-    started = 1000.0
-    tick = {
-        "ts": started + 0.2,
-        "state": "user_paused",
-        "silence_ms": 200.0,
-        "p_audio": p_audio,
-        "features": features(**overrides).model_dump(),
-        "tokens": [t.model_dump() for t in tokens(text, started)],
-        "action": "wait",
-    }
-    ended = started + (0.6 if resume_ms is None else resume_ms / 1000)
-    return PauseRecord(
-        pause_id=pause_id,
-        conversation_id=session,
-        turn_id=None,
-        started_ts=started,
-        ended_ts=ended,
-        verdict="resume" if outcome == "user_resumed" else "commit",
-        end_of_turn_mode=None if outcome == "user_resumed" else "confident",
-        ticks=[tick],
-        outcome=outcome,
-        rule_version="eot-3",
-        censored=censored,
-    )

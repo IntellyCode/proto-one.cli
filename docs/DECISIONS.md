@@ -6248,3 +6248,27 @@ stay, and every worker type keeps a non-empty skill text.
 **Decided by:** Denis, 2026-11-18.
 
 r15 ANE measurement (agent Fluid, 2026-11-19): downloaded FluidInference/parakeet-tdt-0.6b-v3-coreml at 7dd20fe6 (Preprocessor, Encoder, Decoder, JointDecisionv3; 475 MB) and built FluidAudio v0.18.3 (c8b41f98) with its NemoTextProcessing v0.3.1 artifact (checksum verified) in the session scratchpad /private/tmp/session/scratchpad/ane/; coremltools 9.0 ran ephemerally through uv run --with; the repository and pyproject.toml stay unchanged; results in research/notes/r15_ane_parakeet.md.
+
+## D-448 System 1 starts at every pause; end-of-turn prediction leaves the turn path
+
+**Date:** 2026-11-19
+
+**Decision:** How Jarvis decides when to reply to speech.
+
+**Chosen option:** Speech is transcribed sentence by sentence. After `turns.start_silence_s`
+(0.4 s) of silence the tracker reads the transcript so far and starts System 1's reply on it; the
+turn commits on that transcript once the reply is ready with words or a held tool call, and
+Claude's own first-token time is the pause before Jarvis speaks. A reply of `<|nothing|>` keeps
+the utterance open: the same speaker's next words continue it, and silence reaching
+`turns.silent_close_s` (8 s) records it with no reply. A responder prompt line asks for
+`<|nothing|>` while a thought is clearly unfinished. Speech before a words commit's first audio
+resumes the turn; a commit on a held tool call or on `<|nothing|>` has begun its answer, and
+speech after it follows D-445. Smart Turn, the end-of-turn judge, policy, features, calibration,
+replay and pause audio leave the code; the fusion and face modules stay with the vision code. The
+pause log keeps one record per pause under rule version `start-1`. Pocket TTS clauses start 20 ms
+before their first sample above -45 dBFS.
+
+**Basis:** research/notes/r15_voice_latency.md and r15_turn_taking_advice.md; Wave 0 measured a
+6 ms interrupt-to-drained time on one warm session, so one session carries the started replies.
+
+**Status:** decided by Denis

@@ -25,7 +25,7 @@ from tests.fakes.held_events import take_held
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
-IDLE = TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
+IDLE = TurnView(state="idle")
 SENT = "Sent to K-1; it reads it at its next step, and its reply comes with this round's result."
 
 KEPT = [

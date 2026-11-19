@@ -32,9 +32,8 @@ async def test_a_text_mode_run_gets_the_text_output_and_a_controller_after_round
     finally:
         await parts.pool.close()
         await parts.memory.close()
-    assert (parts.tts, parts.speech_in, parts.smart_turn) == (None, None, None)
+    assert (parts.tts, parts.speech_in) == (None, None)
     assert isinstance(parts.speech_out, TextSpeechOutput)
-    assert parts.calibration == config.paths.data_dir / "turn_calibration.json"
     phases = {system: status.status for system, status in parts.startup.systems.items()}
     assert (phases["lexicon"], phases["people"]) == ("ready", "ready")
     assert parts.controller.view.state == "idle"
@@ -81,7 +80,6 @@ async def test_echo_cancel_hands_the_engine_streams_to_the_senses(
     monkeypatch.setattr(voice_processing_engine, "VoiceProcessingEngine", FakeEngine)
     monkeypatch.setattr(voice_builder, "SpeechOutput", speech_output)
     monkeypatch.setattr(voice_builder, "SpeechInput", speech_input)
-    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     try:
         VoiceBuilder(config, True, object, object).build(parts)
         await parts.startup.run()
@@ -125,7 +123,6 @@ async def test_a_failed_start_keeps_the_injected_streams_and_turns_echo_cancel_o
     monkeypatch.setattr(voice_processing_engine, "VoiceProcessingEngine", FailingEngine)
     monkeypatch.setattr(voice_builder, "SpeechOutput", speech_output)
     monkeypatch.setattr(voice_builder, "SpeechInput", speech_input)
-    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     try:
         VoiceBuilder(config, True, input_stream, output_stream).build(parts)
         await parts.startup.run()

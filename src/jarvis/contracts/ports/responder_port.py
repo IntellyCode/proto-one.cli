@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from jarvis.contracts.literals import HumourType
 from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
@@ -8,14 +8,18 @@ from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.turn_record import TurnRecord
 
+if TYPE_CHECKING:
+    from jarvis.brain.reply import Reply
+
 
 class ResponderPort(Protocol):
     """System 1, the conversational self that answers turns and injections."""
 
-    def anticipate(self, heard: Heard, audio_end_ts: float) -> None:
-        """Starts the reply to the words `heard` so far, replacing an earlier one.
+    def anticipate(self, heard: Heard, audio_end_ts: float) -> "Reply":
+        """Starts the reply to the words `heard` so far, replacing an earlier one, and returns it.
 
-        `heard` covers the audio up to `audio_end_ts`.
+        `heard` covers the audio up to `audio_end_ts`. The reply's `ready` is set at its first
+        answer sentence, its first held tool call or its end; its `outcome` names which.
         """
         ...
 

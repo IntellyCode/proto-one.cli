@@ -10,7 +10,7 @@ from jarvis.ui.ui_sources import UiSources
 CONFIG = UiConfig(
     show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto"
 )
-IDLE = TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
+IDLE = TurnView(state="idle")
 
 
 async def test_systems_reported_between_construction_and_mount_leave_loading():

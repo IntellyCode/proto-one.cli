@@ -12,7 +12,6 @@ TurnState = Literal[
 ]
 SPEAKING_STATES: frozenset[TurnState] = frozenset({"answer_speaking", "interjecting"})
 EotMode = Literal["normal", "patient"]
-HoldReason = Literal["low_p_end"]
 SignalTag = Literal[
     "Person",
     "Guest",

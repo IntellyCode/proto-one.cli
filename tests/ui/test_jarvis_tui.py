@@ -49,12 +49,7 @@ async def relayout(pilot: Pilot) -> None:
     await settle(pilot)
 
 
-def held(p_end: float | None = None) -> TurnView:
-    return TurnView(state="idle", p_end=p_end, hold_reason="low_p_end" if p_end else None,
-                    held_since_ts=None)
-
-
-IDLE = held()
+IDLE = TurnView(state="idle")
 
 
 @asynccontextmanager
@@ -186,7 +181,7 @@ async def test_the_transcript_pane_holds_the_printed_lines():
 
 async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transcript_only():
     clauses: list[str | None] = [None]
-    async with running(lambda: clauses[-1], held(0.31)) as (bus, app, pilot, _):
+    async with running(lambda: clauses[-1], IDLE) as (bus, app, pilot, _):
         live = app.query_one("#live", Static)
         assert not live.display
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
@@ -271,7 +266,7 @@ async def max_lateness_ms(bus: EventBus, pilot: Pilot) -> float:
 
 @pytest.mark.perf
 async def test_the_loop_stays_on_time_while_listening_and_speaking_animate():
-    async with running(lambda: "Knight calls it uncertainty.", held(0.31)) as (bus, _, pilot, _):
+    async with running(lambda: "Knight calls it uncertainty.", IDLE) as (bus, _, pilot, _):
         bus.publish(worker("running"))
         lateness = await max_lateness_ms(bus, pilot)
     print(f"loop lateness {lateness:.2f} ms over {FRAMES} frames")

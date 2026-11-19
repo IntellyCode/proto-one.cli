@@ -31,7 +31,6 @@ from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.sleep.pass_retry import PassRetry
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.sleep.use_pass import UsePass
-from jarvis.turns.turn_calibrator import TurnCalibrator
 
 
 class MaintenanceBuilder:
@@ -103,9 +102,6 @@ class MaintenanceBuilder:
                 DailyPass(parts.gateway, memory, parts.prompts, gist_long, config).run,
                 lessons.nightly,
                 parts.worker_types.learn,
-                TurnCalibrator(
-                    memory.pauses, memory.turns, config.turns.eot, parts.calibration
-                ).run,
                 IdentityPass(
                     SpeakerCorrectionStore(memory.database),
                     parts.people.gallery,

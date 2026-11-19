@@ -84,7 +84,7 @@ class StatusLine:
         """Returns the status line.
 
         Args:
-            view: The turn controller's view; its `p_end` follows the state word when set.
+            view: The turn controller's view.
             human: The latest human state; None leaves the presence segment out.
             running: The queued and running worker tasks.
             playing: Whether audio reaches the device.
@@ -106,7 +106,7 @@ def _state(view: TurnView, playing: bool, systems: dict[str, SystemStatus]) -> s
     text = f"{glyph} {word}"
     if word in ("LOADING", "CLOSING"):
         text += f" {tally(systems)}"
-    return text if view.p_end is None else f"{text} (p={view.p_end:.2f})"
+    return text
 
 
 def _presence(human: HumanState) -> str:

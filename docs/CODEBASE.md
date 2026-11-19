@@ -80,18 +80,17 @@ The path of one spoken question, with the file that does each step.
    against `people/voice_gallery.py`, places it on a track (`people/track_assigner.py`) and
    publishes `SpeakerLabelled` with the person or `Guest N` and the identity band.
 2. **Following the speakers.** `turns/turn_controller.py` subscribes to these events and hands them to
-   `turns/utterance_tracker.py`. After 200 ms of silence the state is `user_paused`;
-   `turns/pause_judge.py` asks `turns/end_of_turn_policy.py` every 100 ms for the silence it
-   requires, from Smart Turn (`smart_turn_model.py`) and the pause features
-   (`feature_extractor.py`: closing punctuation mark, length, pitch, energy, rate). A low `p_end`
-   holds the floor in `user_thinking`. At the pause onset `utterance_tracker.py` calls
-   `Responder.anticipate` with the speaker runs of the partial (`turns/speaker_runs.py`); a
-   resume calls `Responder.withdraw`.
+   `turns/utterance_tracker.py`. After `turns.start_silence_s` of silence the state is
+   `user_paused`: the tracker reads `SpeechInput.transcript()` (the sentences fixed so far plus
+   the remainder) and calls `Responder.anticipate` with its speaker runs
+   (`turns/speaker_runs.py`). The turn commits once that reply is ready; a reply of
+   `<|nothing|>` holds the utterance open in `user_thinking`, and a resume calls
+   `Responder.withdraw`.
 3. **Commit.** `turns/commit_sequence.py` `CommitSequence.commit` enters `answer_speaking` and runs
-   `voice()` as the current reply (`reply_runner.py`). `voice()` starts `SpeechInput.flush()` (the
-   final transcript, corrected by `lexicon/lexicon_matcher.py`), and `Responder.mind()`, which
-   assembles the turn's context (`ContextAssembler.for_turn`) and adopts the reply started at the
-   pause when its words cover the committed words. On the conversation's first turn,
+   `voice()` as the current reply (`reply_runner.py`). `voice()` closes the utterance on the
+   transcript the reply started on (`SpeechInput.close`) and runs `Responder.mind()`, which adopts
+   the reply started at the pause when its speech lines equal the turn's, and otherwise assembles
+   the turn's context (`ContextAssembler.for_turn`). On the conversation's first turn,
    `DayLines.lines` (`brain/day_lines.py`) adds the `[Last time]`, `[Today]` and `[Briefing ready]`
    lines to that context.
 4. **System 1.** `turns/speaker_runs.py` splits the final into `Heard` runs and
@@ -389,7 +388,7 @@ classes that read it:
 | `listen` | `Listening`, `NameGate`, `SpeechInput` and `MutedNameSearch` (the wake path and the muted window) |
 | `tts` | `SpeechOutput` (`engine`, `voice`, `pocket_volume_db`, `qwen_volume_db`, the output stream, and the Qwen model that `qwen_size` selects, `voices_dir`, `qwen_voice` and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
 | `vision` | `JarvisApp` (always off from the CLI), `VisionService`, `GazeClassifier`, `BodyFacts` |
-| `turns`, `turns.eot` | `TurnController` and its parts (`UtteranceTracker`, `PauseJudge`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `EndOfTurnPolicy`, `TurnCalibrator`, `PauseReplay`, `cli.py` (`--patient`), `LoopWatch` (`turns.loop_stall_s`) |
+| `turns` | `TurnController` and its parts (`UtteranceTracker` with `start_silence_s` and `silent_close_s`, `PauseRecorder`, `BackchannelGuard`, `ConversationClock`), `FusionRule`, `LoopWatch` (`turns.loop_stall_s`) |
 | `responder` | `ResponderSession` (effort, `read_files`), `Responder` (handover thresholds, warm-up, connection line), `ContextAssembler` (budgets), `BodyFacts` (effort), `Brain` (summary cap) |
 | `reflection` | `ReflectionSession` (effort, handover thresholds), `Calibration` (`bar_window`, `max_cases`), `ReflectionPrompt`, `TurnController` (`cut_in`), `VoiceBuilder` (`cut_in`) |
 | `workers` | `WorkerPool` (`persistent_model`), `TaskWorker` (`allow_web`, `persistent_idle_s`, `persistent_budget_usd`, the rolling quartet `carry_verbatim`, `handover_at`, `force_at` and `context_window`), `WorkerPolicy` (`trusted_folders`), `WorkerSession` (`idle_close_s`), `WorkerSupervisor` (`quiet_s`), `TaskAdmission` (`trusted_folders`), `WorkerBuilder` (escalation cap; `plugin_dir` builds `OwnerSkills` and is the plugin every `TaskWorker` session loads) |
@@ -463,7 +462,7 @@ playback edges; `tools/timeline_report.py` merges them with the log lines and th
 into one table.
 
 ```
-cp data/jarvis.db data/turn_calibration.json <scratch>/data/
+cp data/jarvis.db <scratch>/data/
 uv run python -m tools.voice_harness --data-dir <scratch>/data \
     data/pause_audio/<a>.flac 0.4 data/pause_audio/<b>.flac 8 data/pause_audio/<c>.flac
 ```

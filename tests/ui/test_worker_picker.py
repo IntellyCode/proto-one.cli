@@ -18,7 +18,7 @@ from tests.contracts.samples import TS
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
-IDLE = TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
+IDLE = TurnView(state="idle")
 
 
 def worker(task_id: str, ts: float = TS, **fields) -> WorkerEvent:

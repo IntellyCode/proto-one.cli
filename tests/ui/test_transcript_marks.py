@@ -28,7 +28,7 @@ CORRECTION = Correction(
     start=4,
     end=10,
 )
-IDLE = TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
+IDLE = TurnView(state="idle")
 
 
 def sources() -> UiSources:

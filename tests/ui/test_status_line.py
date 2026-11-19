@@ -4,8 +4,8 @@ from tests.brain.fakes import HUMAN_STATE
 from tests.workers.samples import running
 
 
-def view(state: str, p_end: float | None = None) -> TurnView:
-    return TurnView(state=state, p_end=p_end, hold_reason=None, held_since_ts=None)
+def view(state: str) -> TurnView:
+    return TurnView(state=state)
 
 
 def system(name: str, status: str) -> tuple[str, SystemStatus]:
@@ -22,9 +22,9 @@ def test_renders_state_presence_and_tasks_by_core_name():
     assert line == "▶ SPEAKING | present, screen, typing | tasks: Core 1 low running"
 
 
-def test_shows_p_end_with_the_state_and_a_user_pause_reads_holding():
-    line = StatusLine().render(view("user_thinking", 0.314), None, [], False, UP)
-    assert line.startswith("◐ HOLDING (p=0.31) | ")
+def test_a_user_pause_reads_holding():
+    line = StatusLine().render(view("user_thinking"), None, [], False, UP)
+    assert line.startswith("◐ HOLDING | ")
 
 
 def test_the_word_follows_playback_and_the_reply():

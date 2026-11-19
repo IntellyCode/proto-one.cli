@@ -9,7 +9,6 @@ from jarvis.contracts import (
     EndOfTurnMode,
     FinalTranscript,
     Heard,
-    PartialTranscript,
     ResponderPort,
     SpeechInputPort,
     SpeechOutputPort,
@@ -33,14 +32,12 @@ class CommitSequence:
     """The reply to a committed user turn, run as the current reply.
 
     A voice commit enters `answer_speaking`, starts the reply and closes the pause as committed.
-    The reply starts the responder's
-    `mind` at commit while the final transcript pass runs; the responder adopts the reply it
-    began at the pause when its transcript reaches the end of the committed speech within
-    `responder.early_tolerance_ms`. `SpeakerRuns` splits the final
-    transcript into the runs of each speaker and one user turn per run is written; the mind
-    answers the last. The voice speaks the answer sentences as the mind wrote them, on the
-    answer lane while the reply is current. The first answer sentence, or the reply's end, tells
-    the pause recorder that the answer has begun.
+    The reply closes the speech input's utterance on the transcript the reply started at the
+    pause read, and the responder's `mind` adopts that reply when the committed turn's speech
+    lines equal its own. `SpeakerRuns` splits the transcript into the runs of each speaker and
+    one user turn per run is written; the mind answers the last. The voice speaks the answer
+    sentences as the mind wrote them, on the answer lane while the reply is current. The reply's
+    end tells the pause recorder that the answer has ended.
 
     A steer, routed by the reply runner, drops the sentences that wait, lets the playing sentence
     finish and speaks the steered answer as the next utterance of the same reply. The assistant
@@ -106,13 +103,12 @@ class CommitSequence:
         self,
         mode: EndOfTurnMode,
         now: float,
-        speech_end_ts: float | None = None,
-        partial: PartialTranscript | None = None,
+        speech_end_ts: float | None,
+        final: FinalTranscript,
     ):
-        """Commits the paused user turn at `now` as `mode`.
+        """Commits the paused user turn at `now` as `mode`, on the transcript `final`.
 
-        `speech_end_ts` is the VAD stop time of the speech the turn covers. `partial` is the
-        last partial transcript heard; its words stand in when the final pass returns none.
+        `speech_end_ts` is the VAD stop time of the speech the turn covers.
         """
         turn_id = new_id("T")
         logger.info("Committed turn {} ({})", turn_id, mode)
@@ -121,9 +117,9 @@ class CommitSequence:
             self.voice(
                 turn_id,
                 mode,
+                final,
                 commit_ts=now,
                 speech_end_ts=speech_end_ts,
-                partial=partial,
             )
         )
         try:
@@ -135,11 +131,11 @@ class CommitSequence:
         self,
         turn_id: str,
         mode: EndOfTurnMode,
+        final: FinalTranscript,
         commit_ts: float,
         speech_end_ts: float | None = None,
-        partial: PartialTranscript | None = None,
     ):
-        """Replies to the spoken turn `turn_id`, committed at `commit_ts` as `mode`."""
+        """Replies to the spoken turn `turn_id` on `final`, committed at `commit_ts` as `mode`."""
         self._typed.on = False
         me = asyncio.current_task()
         reply = self._reply(me)
@@ -149,11 +145,9 @@ class CommitSequence:
             finals: list[FinalTranscript] = []
             turns: list[TurnRecord] = []
             broken: list[BaseException] = []
-            flush = asyncio.create_task(self._speech_in.flush())
+            self._speech_in.close(final)
             written = asyncio.create_task(
-                self._written(
-                    turn_id, mode, flush, commit_ts, finals, turns, broken, held, partial
-                )
+                self._written(turn_id, mode, final, commit_ts, finals, turns, broken, held)
             )
             reply.start(self._mind(me, written, None if held else speech_end_ts))
             results = await self._answer(me, turn_id, reply)
@@ -268,7 +262,7 @@ class CommitSequence:
         reply = SpokenReply(
             self._speech_out,
             self._responder.voice,
-            self._pause.answered,
+            lambda: None,
             self._responder.heard,
             self._sleep,
         )
@@ -279,35 +273,25 @@ class CommitSequence:
         self,
         turn_id: str,
         mode: EndOfTurnMode,
-        flush: asyncio.Task[FinalTranscript],
+        final: FinalTranscript,
         commit_ts: float,
         finals: list[FinalTranscript],
         turns: list[TurnRecord],
         broken: list[BaseException],
         held: list[QueuedItem],
-        partial: PartialTranscript | None = None,
     ) -> TurnRecord | None:
-        """Returns the last user turn once the flush and its runs' writes complete.
+        """Returns the last user turn of `final` once its runs' writes complete.
 
-        The final pass supplies the words; when it returns none and the last partial holds
-        words, the partial's transcript stands in for it. A turn with no words from either
-        source records no user turn and returns `held` to the hold. The `held` items are
-        written first, and their runs and the turn's are kept as the turn's speakers.
+        A transcript with no words records no user turn and returns `held` to the hold. The
+        `held` items are written first, and their runs and the turn's are kept as the turn's
+        speakers.
 
         Returns:
             The turn the mind answers, or None when nothing was heard or on failure.
         """
         pending = held
         try:
-            final = await flush
-            if final is None or not final.text.strip():
-                if partial is not None and partial.text.strip():
-                    logger.warning(
-                        "Final transcript empty; committing the last partial ({} words)",
-                        len(partial.words),
-                    )
-                    final = _from_partial(partial)
-            if final is None or not final.text.strip():
+            if not final.text.strip():
                 logger.info("Nothing heard; no turn committed")
                 self._held.put_back(held)
                 return None
@@ -394,25 +378,6 @@ class CommitSequence:
 
 async def _prepared(turn: TurnRecord) -> TurnRecord:
     return turn
-
-
-def _from_partial(partial: PartialTranscript) -> FinalTranscript:
-    """Returns the final transcript of the words the last partial holds."""
-    words = partial.words
-    t_start = words[0].start_ts if words else partial.ts
-    t_end = partial.audio_end_ts or (words[-1].end_ts if words else partial.ts)
-    return FinalTranscript(
-        ts=partial.ts,
-        utterance_id=partial.utterance_id,
-        text=partial.text,
-        raw_text=partial.raw_text or partial.text,
-        words=words,
-        tokens=partial.tokens,
-        corrections=partial.corrections,
-        t_start=t_start,
-        t_end=t_end,
-        mean_confidence=None,
-    )
 
 
 async def _one(text: str) -> AsyncIterator[SpokenClause]:

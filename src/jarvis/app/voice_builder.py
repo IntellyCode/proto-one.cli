@@ -1,4 +1,3 @@
-import asyncio
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -17,12 +16,6 @@ from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.end_of_turn_policy import EndOfTurnPolicy
-from jarvis.turns.feature_extractor import FeatureExtractor
-from jarvis.turns.pause_audio_store import PauseAudioStore
-from jarvis.turns.prosody_meter import ProsodyMeter
-from jarvis.turns.smart_turn_model import MODEL_FILE, SmartTurnModel
-from jarvis.turns.turn_calibration import TurnCalibration
 from jarvis.ui import TerminalUI
 from jarvis.ui.ui_sources import UiSources
 
@@ -34,15 +27,14 @@ class VoiceBuilder:
 
     `build` sets the typed-mode flag, Pocket TTS in voice mode, the speech output (the router of
     speech and text in voice mode, the text output in text mode), the terminal UI, and, in voice
-    mode, registers the VAD and Smart Turn loads that set the speech input and the Smart Turn
-    model. `controller` runs the second startup round, then sets the conversation clock, the
-    calibration path and the turn controller. It reads the parts of `CoreBuilder`,
-    `WorkerBuilder` and `MindBuilder`; its wiring lambdas read the UI, the turn controller and
-    the speech output at call time. With `audio.echo_cancel` on and the default input and output
-    devices, `build` starts a `VoiceProcessingEngine` and passes its streams to the speech input
-    and output; a configured device or a failed start logs one line and clears `echo_cancel`. The
-    engine's silent-microphone report publishes the `microphone` system as failed with the detail
-    `SILENT_MICROPHONE`.
+    mode, registers the VAD load that sets the speech input. `controller` runs the second startup
+    round, then sets the conversation clock and the turn controller. It reads the parts of
+    `CoreBuilder`, `WorkerBuilder` and `MindBuilder`; its wiring lambdas read the UI, the turn
+    controller and the speech output at call time. With `audio.echo_cancel` on and the default input
+    and output devices, `build` starts a `VoiceProcessingEngine` and passes its streams to the
+    speech input and output; a configured device or a failed start logs one line and clears
+    `echo_cancel`. The engine's silent-microphone report publishes the `microphone` system as failed
+    with the detail `SILENT_MICROPHONE`.
     """
 
     def __init__(
@@ -126,7 +118,7 @@ class VoiceBuilder:
             mute if self._voice else None,
             lambda task_id, text: parts.pool.steer(task_id, text, parts.owner.label),
         )
-        parts.speech_in = parts.smart_turn = None
+        parts.speech_in = None
         if self._voice:
 
             def load_vad():
@@ -148,15 +140,7 @@ class VoiceBuilder:
                     None if owner_voice is None else owner_voice.match,
                 )
 
-            async def load_smart_turn():
-                parts.smart_turn = await asyncio.to_thread(
-                    SmartTurnModel,
-                    paths.models_dir / MODEL_FILE,
-                    config.turns.smart_turn_threads,
-                )
-
             parts.startup.register("vad", load_vad)
-            parts.startup.register("smart_turn", load_smart_turn)
 
     def _microphone_silent(self, parts: AppParts):
         status = SystemStatus(
@@ -174,11 +158,9 @@ class VoiceBuilder:
             parts: The run's parts, with the parts of `build` set.
         """
         config = self._config
-        paths = config.paths
         memory = parts.memory
         await parts.startup.run()
         parts.clock = ConversationClock(config.turns, parts.bus, memory.conversations, memory.turns)
-        parts.calibration = paths.data_dir / "turn_calibration.json"
         parts.controller = TurnController(
             config.turns,
             config.audio,
@@ -195,10 +177,6 @@ class VoiceBuilder:
             memory.pauses,
             memory.proposals,
             parts.clock,
-            parts.smart_turn,
-            FeatureExtractor(ProsodyMeter()),
-            EndOfTurnPolicy(config.turns.eot, TurnCalibration.load(parts.calibration)),
-            PauseAudioStore(paths.data_dir / "pause_audio", config.turns.eot.pause_audio_cap),
             lambda now: parts.quiet.contains(datetime.fromtimestamp(now)),
             NameGate(config.listen, parts.lexicon.name_matcher),
             cut_in=config.reflection.cut_in,

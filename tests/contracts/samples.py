@@ -265,9 +265,7 @@ CORRECTION = Correction(
     end_ts=TS + 0.4,
 )
 
-TURN_VIEW = TurnView(
-    state="user_thinking", p_end=0.42, hold_reason="low_p_end", held_since_ts=TS
-)
+TURN_VIEW = TurnView(state="user_thinking")
 
 GIST_DRAFT = GistDraft(
     text="Knight separates risk from uncertainty.\n\nThe page argues the distinction matters.",

@@ -82,7 +82,7 @@ class CoreBuilder:
             "speaker_embedder",
             "lexicon",
             "people",
-            *(("vad", "smart_turn", "parakeet", SYSTEMS[config.tts.engine]) if self._voice else ()),
+            *(("vad", "parakeet", SYSTEMS[config.tts.engine]) if self._voice else ()),
             "embedder",
             *(("vision",) if config.vision.enabled else ()),
             "mind",

@@ -42,7 +42,7 @@ CONFIG = UiConfig(
 
 
 def view(state: str) -> TurnView:
-    return TurnView(state=state, p_end=None, hold_reason=None, held_since_ts=None)
+    return TurnView(state=state)
 
 
 def partial(

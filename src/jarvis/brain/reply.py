@@ -7,6 +7,7 @@ from jarvis.contracts import Heard, Injection, Thought
 from jarvis.turns.answer_queue import drop_answer_units
 
 ReplyState = Literal["early", "live", "withdrawn"]
+ReplyOutcome = Literal["words", "tool", "nothing", "ended"]
 
 
 def words(heard: Heard) -> str:
@@ -22,6 +23,11 @@ class Reply:
     the commit adopts it (`live`) or withdraws it (`withdrawn`). Every other reply is `live`
     from the start. `generating` is true while a query of the reply streams, `steers` holds
     the injections that cut it, and `cut` marks a query an interrupt or a withdrawal cut.
+
+    `ready` is set once an early reply knows what it does, and `outcome` names it: `words` when
+    its first answer sentence carries speech, `nothing` when that sentence is `<|nothing|>`,
+    `tool` when it reaches a held tool call first, and `ended` when its run ends with neither,
+    on an error or a cut. A withdrawn reply leaves `ready` as it stands.
 
     `exchange` holds the lines of the reply, `words` the heard words an early reply answers,
     `audio_end_ts` the time of the last audio sample they cover, and `conversation_id` the
@@ -55,6 +61,8 @@ class Reply:
         self.generating = False
         self.steers: list[Injection] = []
         self.cut = False
+        self.ready = asyncio.Event()
+        self.outcome: ReplyOutcome | None = None
 
     @property
     def deferred(self) -> bool:
@@ -72,6 +80,12 @@ class Reply:
         self.state = "withdrawn"
         if not self.hold.done():
             self.hold.set_result(False)
+
+    def mark_ready(self, outcome: ReplyOutcome):
+        """Sets `ready` with `outcome` while the reply is early and `ready` is clear."""
+        if self.state == "early" and not self.ready.is_set():
+            self.outcome = outcome
+            self.ready.set()
 
     def drop_units(self):
         """Removes every answer sentence waiting in `queue` and keeps its other items."""

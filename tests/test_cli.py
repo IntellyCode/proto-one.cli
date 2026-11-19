@@ -60,18 +60,16 @@ def test_plain_run_starts_voice_mode_with_heartbeat_and_no_vision_flag(rig, tmp_
     app = rig.apps[0]
     assert (app.mode, app.heartbeat, app.options) == ("voice", True, {})
     assert app.config.paths.data_dir == tmp_path
-    assert app.config.turns.eot.mode == "normal"
     assert (tmp_path / "logs" / "jarvis.log").exists()
 
 
 def test_every_flag_reaches_the_app(rig, tmp_path: Path):
     override = tmp_path / "override.yaml"
     override.write_text("ui:\n  show_partials: false\n")
-    argv = ["--text", "--no-heartbeat", "--patient", "--config", str(override)]
+    argv = ["--text", "--no-heartbeat", "--config", str(override)]
     assert main([*argv, "--data-dir", str(tmp_path)]) == 0
     app = rig.apps[0]
     assert (app.mode, app.heartbeat, app.options) == ("text", False, {})
-    assert app.config.turns.eot.mode == "patient"
     assert app.config.ui.show_partials is False
     assert app.config.ui.status_line is True
 

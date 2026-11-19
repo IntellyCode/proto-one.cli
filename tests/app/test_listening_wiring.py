@@ -142,7 +142,6 @@ def recording_devices(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
     )
-    monkeypatch.setattr(voice_builder, "SmartTurnModel", lambda *args: object())
     monkeypatch.setattr(TurnSignalDetector, "run", idle)
     return stopped
 

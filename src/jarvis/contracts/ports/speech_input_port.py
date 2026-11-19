@@ -35,6 +35,14 @@ class SpeechInputPort(Protocol):
         """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
         ...
 
+    async def transcript(self) -> FinalTranscript:
+        """Returns the corrected transcript of the open utterance so far, which stays open."""
+        ...
+
+    def close(self, final: FinalTranscript) -> None:
+        """Closes the current utterance on `final`, a transcript `transcript()` returned."""
+        ...
+
     async def flush(self) -> FinalTranscript:
         """Closes the current utterance and returns its final transcript."""
         ...

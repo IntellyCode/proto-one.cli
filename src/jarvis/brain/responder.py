@@ -55,6 +55,7 @@ PRIME = "This session continues the conversation above. Reply with the single wo
 WARM = "Reply with the single word: ready."
 EMPTY = TurnContext(text="", injected_ids=[])
 END = object()
+HELD_TOOLS = "mcp__jarvis__"
 ENTRY = re.compile(r"\n(?=\[[A-Z])")
 OWN_LINES = ("[Said aloud]", "[Style]", "[Second thought]", "[Background thought]")
 SHOWN_INJECTIONS = ("task", "heartbeat", "intention", "question", "status")
@@ -87,11 +88,13 @@ class Responder:
     without error, and return to the queue when it fails first; an adopted early reply absorbs
     its thoughts, and a withdrawn one returns them.
 
-    With `early_reply` on, `anticipate()` starts the reply at the person's pause from the words
-    heard so far and records how much audio they cover; `mind()` adopts it when that audio
-    reaches the end of the committed speech within `early_tolerance_ms`, and `withdraw()`
-    interrupts it when the person speaks on,
-    the next query opening with a `[Context]` line that it stayed unheard. `inject()` sends
+    `anticipate()` starts the reply at the person's pause from the words heard so far and returns
+    it; its `ready` event is set at its first answer sentence, at its first held tool call, or
+    at the end of its run, with `outcome` naming which and telling `<|nothing|>` from speech.
+    `mind()` adopts it when the speech lines of the committed voice turn equal the speech lines
+    it started on, and `withdraw()` interrupts it when the person speaks on, the next query
+    opening with a `[Context]` line that it stayed unheard; a reply that answered `<|nothing|>`
+    leaves that line out. `inject()` sends
     signal lines that carry no speech: a finished task, a heartbeat or a second thought. A second
     thought's exchange carries its `[Context]` lines, so System 2 reads where a cut stopped the
     speech. Each generation, the reply started at the pause included, is one `Reply`, and each
@@ -329,23 +332,25 @@ class Responder:
             RENDERER.render([SignalLine(tag="Action", label=None, text=call)])
         )
 
-    def anticipate(self, heard: Heard, audio_end_ts: float):
-        """Starts the reply to `heard` at a pause, replacing the earlier one.
+    def anticipate(self, heard: Heard, audio_end_ts: float) -> Reply:
+        """Starts the reply to `heard` at a pause, replacing the earlier one, and returns it.
 
         `heard` covers the audio up to `audio_end_ts`. The reply's events wait for the commit;
-        its tool calls wait for `mind()` to adopt it. With `early_reply` off it returns at once and
-        the turn is answered from the final transcript.
+        its tool calls wait for `mind()` to adopt it. Its `ready` is set when it queues its first
+        answer sentence, reaches a held tool call or ends, and its `outcome` says which.
         """
-        if not self._config.early_reply:
-            return
         self.withdraw()
         early = Reply(
             Exchange(self._bus, always=True), self._origin[0], "early", words(heard), audio_end_ts
+        )
+        early.speech = self._context.speech(
+            TurnRecord.model_construct(channel="voice", text=early.words), heard
         )
         early.task = asyncio.create_task(self._early_run(early, heard))
         logger.info("Early reply started, covers audio to {:.2f}", audio_end_ts)
         self._tools.hold = early.hold
         self._early = early
+        return early
 
     def withdraw(self):
         """Drops the reply started at the pause: it is interrupted and stays unheard."""
@@ -356,10 +361,8 @@ class Responder:
         if early.thoughts:
             self._put_back(early.thoughts)
             early.thoughts = []
-        if early.streaming:
+        if early.streaming and early.outcome != "nothing":
             self._catch_up.append(UNHEARD)
-        if self._tools.hold is early.hold:
-            self._tools.hold = None
         stop = asyncio.create_task(self._stop_early(early))
         self._stopping.add(stop)
         stop.add_done_callback(self._stopping.discard)
@@ -369,10 +372,11 @@ class Responder:
     ) -> AsyncIterator[AnswerUnit]:
         """Streams System 1's reply to `turn` as complete sentences.
 
-        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn. A reply
-        started at the pause streams its held events and then the rest as they arrive.
+        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn and a turn
+        joined with held speech. A voice turn whose speech lines equal those of the reply started
+        at the pause adopts it: its held events stream, then the rest as they arrive.
         """
-        if not self._adopts(turn.conversation_id, speech_end_ts):
+        if not self._adopts(turn, speech_end_ts):
             async for unit in self._exchange(turn):
                 yield unit
             return
@@ -528,7 +532,6 @@ class Responder:
                 session = await self._connected()
                 turn = TurnRecord.model_construct(channel="voice", text=early.words)
                 present = [] if self._speakers is None else self._speakers.present()
-                early.speech = self._context.speech(turn, heard)
                 lines = self._context.speakers(turn, heard, present)
                 context = await self._context.for_turn(
                     early.conversation_id or "",
@@ -560,6 +563,8 @@ class Responder:
                             time.monotonic() - early.started_ts,
                         )
                     early.queue.put_nowait(item)
+                    if early.state != "withdrawn":
+                        early.mark_ready("nothing" if NOTHING in item.text else "words")
         except (UsagePausedError, ConnectionTroubleError) as error:
             if early.state != "withdrawn":
                 logger.warning("Early reply failed (role responder): {}", error)
@@ -572,18 +577,21 @@ class Responder:
                 early.queue.put_nowait(error)
         finally:
             early.queue.put_nowait(END)
+            if early.state != "withdrawn":
+                early.mark_ready("ended")
 
     async def _stop_early(self, early: Reply):
-        """Interrupts the withdrawn reply's query and waits for its run to end."""
-        if early.task is None:
-            return
-        if early.streaming and not early.task.done():
-            if self._running is not None:
-                self._running.cut = True
-            session = self._handover.session
-            if session is not None:
-                await session.interrupt()
-        await asyncio.gather(early.task, return_exceptions=True)
+        """Interrupts the withdrawn reply's query, waits for its run to end, then lifts its hold."""
+        if early.task is not None:
+            if early.streaming and not early.task.done():
+                if self._running is not None:
+                    self._running.cut = True
+                session = self._handover.session
+                if session is not None:
+                    await session.interrupt()
+            await asyncio.gather(early.task, return_exceptions=True)
+        if self._tools.hold is early.hold:
+            self._tools.hold = None
 
     async def _exchange(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
         async with self._lock:
@@ -769,23 +777,25 @@ class Responder:
         if thoughts and self._thoughts is not None:
             self._thoughts.put_back(thoughts)
 
-    def _adopts(self, conversation_id: str, speech_end_ts: float | None) -> bool:
+    def _adopts(self, turn: TurnRecord, speech_end_ts: float | None) -> bool:
         early = self._early
         if early is None:
             logger.info("Early reply absent")
             return False
-        tolerance_s = self._config.early_tolerance_ms / 1000.0
-        covered = speech_end_ts is not None and early.audio_end_ts >= speech_end_ts - tolerance_s
-        if early.conversation_id in (None, conversation_id) and covered:
+        heard = None if self._speakers is None else self._speakers.with_held(turn.utterance_id)
+        same = speech_end_ts is not None and self._context.speech(turn, heard) == early.speech
+        if early.conversation_id in (None, turn.conversation_id) and same:
             logger.info("Early reply adopted")
             return True
-        logger.info(
-            "Early reply dropped: covers {:.2f}, speech ended {:.2f}",
-            early.audio_end_ts,
-            0.0 if speech_end_ts is None else speech_end_ts,
-        )
+        logger.info("Early reply dropped: the committed words differ from its words")
         self.withdraw()
         return False
+
+    def _tool_started(self, name: str):
+        """Marks the running early reply ready at the start of a call to a held tool."""
+        early = self._early
+        if early is not None and early is self._running and name.startswith(HELD_TOOLS):
+            early.mark_ready("tool")
 
     def _prompt_ids(self) -> list[str]:
         return [] if self._prompt is None else self._prompt.injected_ids
@@ -883,6 +893,7 @@ class Responder:
             self._settings,
             self._cwd,
             job_id,
+            self._tool_started,
         )
         await session.open(prompt)
         return session, job_id, prompt

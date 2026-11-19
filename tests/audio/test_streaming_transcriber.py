@@ -170,7 +170,9 @@ def test_final_is_a_batch_pass_on_the_stt_thread(transcriber, model, partials):
     transcriber.begin("U-1", 1000.0)
     transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
     partials.get(timeout=1.0)
-    final = transcriber.finish(np.zeros(SAMPLE_RATE, dtype=np.float32)).result(timeout=1.0)
+    future = transcriber.final(np.zeros(SAMPLE_RATE, dtype=np.float32), 1000.0)
+    transcriber.abandon()
+    final = future.result(timeout=1.0)
     assert final.utterance_id == "U-1"
     assert final.text == "the quick"
     assert [w.text for w in final.words] == ["the", "quick"]
@@ -187,16 +189,36 @@ def test_final_is_a_batch_pass_on_the_stt_thread(transcriber, model, partials):
     assert model.threads == {"stt"}
 
 
-def test_partial_jobs_queued_behind_a_final_are_dropped(transcriber, model, partials):
+def test_a_final_mid_utterance_keeps_the_stream_and_its_partials(transcriber, model, partials):
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    partials.get(timeout=1.0)
+    final = transcriber.final(np.zeros(SAMPLE_RATE, dtype=np.float32), 1000.5).result(timeout=1.0)
+    transcriber.feed(np.zeros(CHUNK, dtype=np.float32))
+    text, _, _, audio_end_ts = partials.get(timeout=1.0)
+    assert (final.t_start, final.t_end) == (1000.5, 1001.5)
+    assert model.stream_open_at_final is True
+    assert (text, audio_end_ts) == ("w0 w1", 1001.0)
+    assert len(model.streams) == 1
+
+
+def test_a_final_runs_after_a_new_stream_begins_and_drops_its_queued_partials(
+    transcriber, model, partials
+):
     model.gate.clear()
     transcriber.begin("U-1", 1000.0)
     transcriber.feed(np.zeros(3 * CHUNK, dtype=np.float32))
     assert model.started.wait(1.0)
-    future = transcriber.finish(np.zeros(3 * CHUNK, dtype=np.float32))
+    future = transcriber.final(np.zeros(3 * CHUNK, dtype=np.float32), 1000.0)
+    transcriber.begin("U-1", 1001.5)
     model.gate.set()
     assert future.result(timeout=1.0).text == "the quick"
     assert len(model.streams[0].chunks) == 1
     assert partials.empty()
+
+
+def test_timed_s_is_the_left_context_in_encoder_frames(transcriber):
+    assert transcriber.timed_s == pytest.approx(256 * 0.08)
 
 
 def test_waiting_partials_merge_into_one_pass(transcriber, model, partials):
