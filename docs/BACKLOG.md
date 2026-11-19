@@ -198,3 +198,6 @@ H16. **Speech starts as text streams.** Text-to-speech begins on the first words
 H17. **Transcription streams by sentence.** Speech-to-text transcribes each sentence as soon as its full stop, question mark or exclamation mark arrives, and continues on the remainder, so a long utterance reaches System 1 sentence by sentence.
 
 B15. **Held speech flushes under the controller lock.** Speech held during a reply runs its batch transcription inside the turn controller's lock, so events and ticks wait for that pass (about 100 ms for a few seconds of speech). A flush outside the lock keeps the order with echo listening (D-445).
+
+B16. **Silence cuts at a stream start.** A silence cut picks a quiet stretch at least 1 s into the stream, so leftover silence from the previous cut never becomes the cut point (sentence_fixer.py silence_cut).
+B17. **Run-on speech past the timed limit.** A stream with no 200 ms pause before `timed_s` keeps drifting word times until the next pause; a hard cut at `timed_s` in the quietest frame bounds it.
