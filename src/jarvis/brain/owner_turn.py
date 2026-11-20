@@ -1,7 +1,11 @@
-from jarvis.contracts import HeardRun
+from typing import TYPE_CHECKING
+
+from jarvis.contracts import Heard, HeardRun
 from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
-from jarvis.turns.speaker_runs import SpeakerRuns
+
+if TYPE_CHECKING:
+    from jarvis.turns.speaker_runs import SpeakerRuns
 
 
 class OwnerTurn:
@@ -12,11 +16,12 @@ class OwnerTurn:
     of at least `SpeakerRuns.short_run_s` seconds of labelled speech, the speakers of its
     request, and by all its runs when none is that long; every judged run is the owner's at
     band `known`.
-    `refusal` names what keeps a turn from the owner. `present` tells whether a conversation is
+    `refusal` names what keeps a turn from the owner, and `run_refusal` what keeps the speakers
+    of a speech from him. `present` tells whether a conversation is
     open and its latest user turn, ended within a time limit, is the owner's own.
     """
 
-    def __init__(self, turns: TurnLog, speakers: SpeakerRuns | None):
+    def __init__(self, turns: TurnLog, speakers: "SpeakerRuns | None"):
         self._turns = turns
         self._speakers = speakers
 
@@ -48,6 +53,10 @@ class OwnerTurn:
         if turn.channel == "text":
             return None
         heard = self._speakers.of(turn.utterance_id) if self._speakers else None
+        return self.run_refusal(heard, turn_id)
+
+    def run_refusal(self, heard: Heard | None, turn_id: str) -> str | None:
+        """Returns what keeps the speakers `heard` of turn `turn_id` from the owner, or None."""
         if heard is None or not heard.runs:
             return f"the speakers of turn {turn_id} are unknown"
         long_s = self._speakers.short_run_s

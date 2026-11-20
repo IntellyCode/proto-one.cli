@@ -28,6 +28,7 @@ from jarvis.contracts import (
     VadFrame,
     WorkerEvent,
     WorkerNotice,
+    WorkerViewChanged,
 )
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
@@ -103,6 +104,9 @@ class Rig:
         self.thoughts = FakeThoughts()
         self.people = FakePeople()
         self.muted = False
+        self.steered: list[tuple[str, str]] = []
+        self.steer_gate: asyncio.Event | None = None
+        self.live = True
         self.turns = FakeTurnLog()
         self.pauses = FakePauseLog()
         self.proposals = LedgerProposalStore()
@@ -140,6 +144,8 @@ class Rig:
             cut_in=cut_in,
             unpresented=self.unpresented.append,
             muted=lambda: self.muted,
+            steer=self.steer,
+            live=self.is_live,
         )
         subscription = self.bus.subscribe(Event)
         opened = asyncio.Event()
@@ -154,6 +160,17 @@ class Rig:
             asyncio.create_task(self.controller.run(opened)),
             asyncio.create_task(self.clock.run()),
         ]
+
+    async def steer(self, task_id: str, text: str) -> str:
+        """Records a message sent to a worker."""
+        if self.steer_gate is not None:
+            await self.steer_gate.wait()
+        self.steered.append((task_id, text))
+        return "Sent."
+
+    async def is_live(self, task_id: str) -> bool:
+        """Returns whether the worker has neither cancelled nor failed."""
+        return self.live
 
     def of[E](self, kind: type[E]) -> list[E]:
         """Returns the published events of `kind`."""
@@ -1424,3 +1441,65 @@ async def test_another_typed_line_while_paused_waits_for_the_spoken_turns_reply(
     assert second_call.text == "and the weather too"
     users = [t.text for t in rig.turns.records if t.speaker == "user"]
     assert users == [QUESTION, "and the weather too"]
+
+
+async def test_owner_speech_on_the_worker_view_reaches_the_worker_and_starts_no_reply(make):
+    rig = await make()
+    rig.publish(WorkerViewChanged(ts=rig.time.now(), task_id="K-1"))
+    await settle()
+    rig.people.by_utterance["U-1"] = [label("Denis", rig.time.now() - 1, rig.time.now() + 3)]
+    await rig.speak()
+    await advance_until(rig, lambda: rig.steered, limit_s=2.0)
+    await rig.time.advance(1.0)
+    assert rig.steered == [("K-1", QUESTION)]
+    assert [(t.speaker, t.task_id, t.text) for t in rig.turns.records] == [
+        ("user", "K-1", QUESTION)
+    ]
+    assert rig.responder.anticipated == []
+    assert rig.speech_out.said == []
+    assert rig.controller.state == "idle"
+
+
+@pytest.mark.parametrize(
+    ("speaker", "text"),
+    [("Guest 1", QUESTION), ("Denis", "Jarvis, what is the plan for today?")],
+)
+async def test_a_guest_or_a_call_by_name_on_the_worker_view_goes_to_system_1(make, speaker, text):
+    rig = await make()
+    rig.publish(WorkerViewChanged(ts=rig.time.now(), task_id="K-1"))
+    await settle()
+    person = "owner" if speaker == "Denis" else "PG-1"
+    rig.people.by_utterance["U-1"] = [
+        label(speaker, rig.time.now() - 1, rig.time.now() + 3, person_id=person)
+    ]
+    await rig.speak(text)
+    await advance_until(rig, lambda: rig.responder.anticipated, limit_s=2.0)
+    assert rig.steered == []
+    assert [spoken(h) for h in rig.responder.anticipated] == [text]
+
+
+async def test_speech_for_a_cancelled_worker_goes_to_system_1(make):
+    rig = await make()
+    rig.live = False
+    rig.publish(WorkerViewChanged(ts=rig.time.now(), task_id="K-1"))
+    await settle()
+    rig.people.by_utterance["U-1"] = [label("Denis", rig.time.now() - 1, rig.time.now() + 3)]
+    await rig.speak()
+    await advance_until(rig, lambda: rig.responder.anticipated, limit_s=2.0)
+    assert rig.steered == []
+
+
+async def test_a_slow_steer_leaves_the_controller_free(make):
+    rig = await make()
+    rig.steer_gate = asyncio.Event()
+    rig.publish(WorkerViewChanged(ts=rig.time.now(), task_id="K-1"))
+    await settle()
+    rig.people.by_utterance["U-1"] = [label("Denis", rig.time.now() - 1, rig.time.now() + 3)]
+    await rig.speak()
+    await advance_until(rig, lambda: rig.turns.records, limit_s=2.0)
+    await rig.time.advance(0.5)
+    assert rig.controller.state == "idle"
+    assert rig.steered == []
+    rig.steer_gate.set()
+    await advance_until(rig, lambda: rig.steered, limit_s=1.0)
+    assert rig.steered == [("K-1", QUESTION)]

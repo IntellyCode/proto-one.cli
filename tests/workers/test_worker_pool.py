@@ -15,6 +15,7 @@ from jarvis.contracts import Evidence, TaskPort, WorkerEvent, WorkerNotice, Work
 from jarvis.cores import CoreNames
 from jarvis.memory.task_store import TaskStore
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.speech.wake_cue import WakeCue
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -723,6 +724,34 @@ async def test_steer_sends_the_owners_words_and_tells_system_2(
     assert done.by_owner is True
     assert done.deliver == "now"
     assert (await tasks.get("K-1")).held is True
+
+
+async def test_a_delivered_owner_message_plays_one_cue_and_x(
+    config, context, tasks: TaskStore, gateway, bus, escalations, policy
+):
+    prompt = "[Lead] Maya writes to you directly: use the 2024 figures"
+    gateway.script(
+        "worker",
+        echoed(BRIEF, answer_reply(cost=0.1)),
+        echoed(prompt, answer_reply(cost=0.2)),
+    )
+    worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
+    pool = pool_of(worker, escalations, tasks, gateway, bus, config)
+    played: list[object] = []
+    cue = WakeCue(Path("/System/Library/Sounds/Tink.aiff"), -6, bus, played.append)
+    cue_task = asyncio.create_task(cue.run())
+    stream = aiter(bus.subscribe(WorkerEvent))
+    await pool.submit(request())
+    await take(stream, 3)
+    await pool.steer("K-1", "use the 2024 figures", "Maya")
+    await take(stream, 2)
+    await drain()
+    assert len(played) == 1
+    await pool.cancel("K-1")
+    await pool.steer("K-1", "use the 2023 figures", "Maya")
+    await drain()
+    assert len(played) == 1
+    cue_task.cancel()
 
 
 async def test_a_round_jarvis_starts_after_an_owner_round_is_delivered_now(

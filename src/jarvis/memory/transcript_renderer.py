@@ -49,8 +49,9 @@ class TranscriptRenderer:
         appearance within the rendered turns. An assistant turn reads `[Said aloud]: <text>`, a
         delivered task answer `[Said aloud]: [<turn_id>] (delivered answer of task <task_id>)
         <text>`. Each task of `tasks` follows the turn that started it as `[Task]: started task
-        <task_id> (effort <effort>): <question>`. A user turn typed at the keyboard has its text
-        opened by `(typed at the keyboard)`.
+        <task_id> (effort <effort>): <question>`. A user turn addressed to a worker has its text
+        opened by `(said to task <task_id>)`, a user turn typed at the keyboard by
+        `(typed at the keyboard)`.
         """
         started = defaultdict(list)
         for task in tasks:
@@ -62,6 +63,8 @@ class TranscriptRenderer:
             text = turn.text
             if turn.end_of_turn_mode == "proactive" and turn.task_id is not None:
                 text = f"(delivered answer of task {turn.task_id}) {text}"
+            if turn.speaker == "user" and turn.task_id is not None:
+                text = f"(said to task {turn.task_id}) {text}"
             if turn.speaker == "user" and turn.channel == "text":
                 text = f"{TYPED} {text}"
             if with_ids:

@@ -284,10 +284,16 @@ class WorkerPool:
         if task_id in self._active:
             await self._worker.flush(task_id)
 
+    async def live(self, task_id: str) -> bool:
+        """Returns whether `task_id` is a known task that has not cancelled or failed."""
+        record = self._ledger.get(task_id) or await self._tasks.get(task_id)
+        return record is not None and record.status not in ("cancelled", "failed")
+
     async def steer(self, task_id: str, text: str, owner: str) -> str:
         """Sends the owner's own words to the task and returns the line the caller reads.
 
-        For a known task, publishes `WorkerNotice(kind="owner_message")`. A running, waiting or
+        For a known task that has not cancelled or failed, publishes
+        `WorkerNotice(kind="owner_message")`. A running, waiting or
         finished task's running or next round becomes the owner's round. When the task has an open
         question, the words answer it; at every other time they go through `message`, headed
         so the worker reads them as `owner`'s. With `messages`, the owner's words to a live task
@@ -298,15 +304,16 @@ class WorkerPool:
         if record is None:
             return await self.message(task_id, words)
         core = record.core or task_id
-        self._bus.publish(
-            WorkerNotice(
-                ts=self._clock(),
-                task_id=task_id,
-                core=record.core,
-                kind="owner_message",
-                text=f"{owner} wrote to {core}: {text}",
+        if record.status not in ("cancelled", "failed"):
+            self._bus.publish(
+                WorkerNotice(
+                    ts=self._clock(),
+                    task_id=task_id,
+                    core=record.core,
+                    kind="owner_message",
+                    text=f"{owner} wrote to {core}: {text}",
+                )
             )
-        )
         if record.status in ("running", "waiting", "done"):
             self._owner_rounds.add(task_id)
         if self._messages is not None and record.status not in ("cancelled", "failed"):

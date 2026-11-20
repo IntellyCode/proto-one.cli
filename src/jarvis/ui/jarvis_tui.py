@@ -44,6 +44,7 @@ from jarvis.contracts import (
     VadFrame,
     WorkerEvent,
     WorkerStream,
+    WorkerViewChanged,
 )
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ui.brain_reducer import BrainReducer
@@ -341,6 +342,7 @@ class JarvisTui(App[None]):
     def show_view(self, name: str) -> None:
         """Opens the view `name`; the worker view closes."""
         self.worker.task_id = None
+        self._bus.publish(WorkerViewChanged(ts=time.time(), task_id=None))
         self.query_one(ContentSwitcher).current = name
         self.query_one(Tabs).active = f"tab-{name}"
         self.plate.wake()
@@ -353,9 +355,15 @@ class JarvisTui(App[None]):
     def open_worker(self, task_id: str) -> None:
         """Opens the live worker view of `task_id`; the input line then talks to the worker."""
         self.worker.open(task_id, self._sources.feed(task_id))
+        self._bus.publish(WorkerViewChanged(ts=time.time(), task_id=task_id))
         self.query_one(ContentSwitcher).current = "worker"
         self.query_one(MessageBox).focus()
         self._redraw()
+
+    def _publish_worker_view(self) -> None:
+        """Publishes the worker whose own log shows, or None while a sub-agent's log shows."""
+        task_id = self.worker.task_id if self.worker.agent is None else None
+        self._bus.publish(WorkerViewChanged(ts=time.time(), task_id=task_id))
 
     def close_worker(self) -> None:
         """Returns from the worker view to the work page with the worker list focused."""
@@ -401,6 +409,7 @@ class JarvisTui(App[None]):
         """
         if self.query_one(ContentSwitcher).current == "worker":
             if self.worker.back():
+                self._publish_worker_view()
                 self._redraw()
             else:
                 self.close_worker()
@@ -459,6 +468,7 @@ class JarvisTui(App[None]):
         """
         on_worker = self.query_one(ContentSwitcher).current == "worker"
         if on_worker and not event.value.strip() and self.worker.enter():
+            self._publish_worker_view()
             self._redraw()
             return
         if on_worker and event.value.strip():

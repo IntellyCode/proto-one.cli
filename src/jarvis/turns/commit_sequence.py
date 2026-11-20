@@ -28,6 +28,10 @@ from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
 
 
+async def _no_steer(task_id: str, text: str) -> str:
+    return ""
+
+
 class CommitSequence:
     """The reply to a committed user turn, run as the current reply.
 
@@ -66,7 +70,9 @@ class CommitSequence:
     leaves the reply started at the pause unadopted. A spoken turn with no words returns its held
     speech to the hold, as does a write that fails. Each held turn keeps its own speaker, and
     the owner checks read the request turn's own runs. `queued` replies to the held speech alone,
-    and `write_held` writes it with no reply.
+    and `write_held` writes it with no reply. `to_worker` writes the owner's speech as turns
+    addressed to a worker and sends it through `steer` as a task that follows the worker's
+    earlier sends.
     """
 
     def __init__(
@@ -84,7 +90,10 @@ class CommitSequence:
         held: QueuedSpeech,
         now: Callable[[], float],
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        steer: Callable[[str, str], Awaitable[str]] = _no_steer,
     ):
+        self._steer = steer
+        self._sends: dict[str, asyncio.Task[None]] = {}
         self._held = held
         self._machine = machine
         self._runner = runner
@@ -126,6 +135,41 @@ class CommitSequence:
             await self._pause.close(now, "commit", mode, turn_id, "committed")
         except Exception:
             logger.exception("Closing the pause of {} failed", turn_id)
+
+    async def to_worker(self, final: FinalTranscript, heard: Heard, task_id: str):
+        """Delivers the owner's speech `final` to the worker `task_id` and returns to `idle`.
+
+        The speech is written as the user turns of `heard` with `task_id` set and no end-of-turn
+        mode, the pause closes as committed and the words go through the steer callable.
+        """
+        now = self._now()
+        try:
+            turns = await self._recorder.voice_user(new_id("T"), None, final, heard, task_id)
+            self._speech_in.close(final)
+            await self._pause.close(now, "commit", None, turns[-1].turn_id, "committed")
+            self._pause.answered()
+            self._send(task_id, final.text)
+        except Exception:
+            logger.exception("Delivery to worker {} failed", task_id)
+        finally:
+            self._machine.enter("idle", now)
+
+    def _send(self, task_id: str, text: str):
+        """Starts the steer of `text` after the worker's earlier sends and returns at once."""
+        previous = self._sends.get(task_id)
+        task = asyncio.create_task(self._steered(task_id, text, previous))
+        self._sends[task_id] = task
+        task.add_done_callback(
+            lambda done: self._sends.get(task_id) is done and self._sends.pop(task_id)
+        )
+
+    async def _steered(self, task_id: str, text: str, previous: asyncio.Task[None] | None):
+        if previous is not None:
+            await asyncio.wait([previous])
+        try:
+            logger.info("Spoken to worker {}: {}", task_id, await self._steer(task_id, text))
+        except Exception:
+            logger.exception("Steer of worker {} failed", task_id)
 
     async def voice(
         self,
