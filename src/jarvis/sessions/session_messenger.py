@@ -6,6 +6,8 @@ from collections.abc import Callable
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_registry import SessionRegistry
 
+PEER_LABEL = "jarvis"
+
 
 class SessionMessenger:
     """Writes peer messages to a session's socket and watches the receiver's status."""
@@ -36,7 +38,7 @@ class SessionMessenger:
             raise ConnectionError(f"{session.name} has no messaging socket")
         line: dict[str, object] = {
             "type": "user",
-            "from": "jarvis",
+            "from": PEER_LABEL,
             "message": {"role": "user", "content": text},
         }
         if interrupt:

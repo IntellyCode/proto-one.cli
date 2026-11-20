@@ -8,7 +8,7 @@ from jarvis.sessions.session_transcript import SessionTranscript
 
 def _write(transcript, session, lines):
     path = transcript.path(session)
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
 
 
@@ -102,3 +102,15 @@ def test_final_report_finds_the_last_turn_beyond_the_first_block(tmp_path, sessi
     )
 
     assert transcript.final_report(session) == "tail answer"
+
+
+def test_started_by_jarvis_reads_the_origin_of_the_last_prompt(tmp_path, session):
+    transcript = SessionTranscript(tmp_path)
+    origin = {"kind": "peer", "from": "jarvis"}
+    peer = {"type": "user", "origin": origin, "message": {"content": "x"}}
+    typed = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "y"}}
+    _write(transcript, session, [peer, {"type": "assistant", **_assistant("a")}])
+    assert transcript.started_by_jarvis(session)
+
+    _write(transcript, session, [peer, typed, {"type": "assistant", **_assistant("b")}])
+    assert not transcript.started_by_jarvis(session)

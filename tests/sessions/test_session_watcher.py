@@ -47,6 +47,11 @@ class FakeTranscript:
 
     report = "the report"
     turn_id = "u0"
+    by_jarvis = True
+
+    def started_by_jarvis(self, session):
+        """Tells whether Jarvis opened the turn."""
+        return self.by_jarvis
 
     def final_report(self, session):
         """Returns the report."""
@@ -106,3 +111,15 @@ async def test_repeated_flips_publish_one_event_per_turn_and_an_empty_report_non
     transcript.turn_id = "u2"
     await flips("busy", "idle")
     assert [e.report for e in bus.events] == ["PONG", "PONG"]
+
+
+async def test_a_turn_the_owner_typed_publishes_nothing():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.by_jarvis = False
+    watcher = SessionWatcher(registry, transcript, bus, 1.0)
+
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert bus.events == []

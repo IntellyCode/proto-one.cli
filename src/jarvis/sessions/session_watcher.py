@@ -14,7 +14,8 @@ from jarvis.sessions.session_transcript import SessionTranscript
 class SessionWatcher:
     """Publishes `SessionFinished` when one of the owner's sessions turns from busy to idle.
 
-    A finish carries the final report of the turn. A session whose turn holds no assistant text
+    A finish carries the final report of a turn that Jarvis started with a message or interrupt.
+    A turn the owner typed stays silent. A session whose turn holds no assistant text
     stays silent, and a turn publishes once per session: the id of the last published turn's final
     entry is held in memory.
 
@@ -75,6 +76,8 @@ class SessionWatcher:
         self._status = {s.session_id: s.status for s in sessions}
 
     def _final(self, session: ClaudeSession) -> tuple[str, str]:
+        if not self._transcript.started_by_jarvis(session):
+            return ("", "")
         return (
             self._transcript.final_report(session),
             self._transcript.final_report_id(session),

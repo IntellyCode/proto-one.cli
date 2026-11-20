@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
+from jarvis.sessions.session_messenger import PEER_LABEL
 from jarvis.sessions.transcript_line import TranscriptLine
 
 _READ_TYPES = {"user", "assistant", "system"}
@@ -51,6 +52,16 @@ class SessionTranscript:
         """
         lines = self._final_lines(session)
         return (lines[-1].uuid or "") if lines else ""
+
+    def started_by_jarvis(self, session: ClaudeSession) -> bool:
+        """True when the last turn opened with a peer message that Jarvis sent.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        lines = self._tail_lines(session)
+        start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
+        return start is not None and lines[start].peer == PEER_LABEL
 
     def _final_lines(self, session: ClaudeSession) -> list[TranscriptLine]:
         lines = self._tail_lines(session)
