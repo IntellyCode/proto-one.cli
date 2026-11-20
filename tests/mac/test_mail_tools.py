@@ -159,6 +159,10 @@ class FakeEditor:
         """Records that the caret went to the body of the window in front."""
         self.draft_calls.append(("focus",))
 
+    async def finish_window(self, draft_id: int):
+        """Records that the window of the draft was saved and hidden."""
+        self.draft_calls.append(("finish", draft_id))
+
     async def edit_draft(self, *args: Any) -> str:
         """Records the draft change and returns a line."""
         self.draft_calls.append(("edit", *args))
@@ -222,7 +226,6 @@ class FakeEditor:
         sender: str = "",
         attachments: list[str] | None = None,
         signature: str = "",
-        save: bool = False,
     ) -> tuple[int, str]:
         """Records the draft and returns its id and a line naming it."""
         self.compose_calls.append(
@@ -817,16 +820,18 @@ async def test_mail_compose_opens_reply_forward_and_changed_drafts():
     stage = FakeStage()
     typer = FakeTyper()
     compose = find(mail_tools(editor=editor, stage=stage, typer=typer), "mail_compose")
-    await compose.handler({"reply_to": 7, "reply_all": True, "save": True})
+    await compose.handler({"reply_to": 7, "reply_all": True})
     await compose.handler({"forward_of": 7, "to": ["bo@example.com"]})
     await compose.handler({"draft_id": 9, "subject": "New", "cc": []})
     refused = await compose.handler({"subject": "Only"})
     assert stage.readbacks == []
     assert typer.puts == []
     assert editor.draft_calls == [
-        ("reply", 7, "", "inbox", True, True),
-        ("forward", 7, "", "inbox", ["bo@example.com"], False),
-        ("edit", 9, {"subject": "New", "cc": []}, [], False),
+        ("reply", 7, "", "inbox", True),
+        ("finish", 9),
+        ("forward", 7, "", "inbox", ["bo@example.com"]),
+        ("finish", 10),
+        ("edit", 9, {"subject": "New", "cc": []}, []),
     ]
     assert refused["content"][0]["text"].startswith("A new draft takes to, body;")
 
@@ -844,7 +849,9 @@ async def test_a_reply_or_forward_body_is_pasted_into_mail_after_each_window_ope
         )
     finally:
         logger.remove(sink)
-    assert [call[0] for call in editor.draft_calls] == ["reply", "focus", "forward", "focus"]
+    assert [call[0] for call in editor.draft_calls] == [
+        "reply", "focus", "finish", "forward", "focus", "finish"
+    ]
     assert typer.puts == [("Friday works.", "com.apple.mail"), ("Zur Info.", "com.apple.mail")]
     assert reply["content"][0]["text"].endswith("Pasted 13 characters into Mail.")
     assert forward["content"][0]["text"].endswith("Pasted 9 characters into Mail.")
@@ -904,7 +911,7 @@ async def test_changing_a_draft_this_task_did_not_open_stages():
     ]
     assert editor.draft_calls == []
     await stage.runs[0]()
-    assert editor.draft_calls == [("edit", 4, {"body": "Rewritten."}, [], False)]
+    assert editor.draft_calls == [("edit", 4, {"body": "Rewritten."}, [])]
 
 
 async def test_a_draft_with_an_unreadable_body_reads_back_the_window_and_the_quote():

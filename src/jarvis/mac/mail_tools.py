@@ -364,24 +364,25 @@ MAIL_SEND = (
 
 MAIL_COMPOSE = (
     "mail_compose",
-    "Opens a message in a Mail window for the owner to read, change and send himself, or "
-    "changes one already open. Call it when he asks for a draft, or when he wants to look at a "
-    "message before it goes; Mail comes to the front with the draft. A new message takes "
+    "Saves a message in the Drafts mailbox for the owner to open, change and send himself, or "
+    "changes a draft already made. Call it when he asks for a draft, or when he wants to look "
+    "at a message before it goes; the draft is saved in Drafts and the owner opens it there. "
+    "A new message takes "
     "`to`, `cc` and `bcc` arrays of addresses such as ['anna@example.com'], `subject`, `body`, "
     "`from`, `signature` and `attachments` as absolute paths, each a file inside a folder this "
-    "task may read. `reply_to`, a message's id with its `account` and `mailbox`, opens Mail's "
-    "own reply window to it, threaded and with the original quoted, `reply_all` true "
-    "answering every recipient; `forward_of`, a message's id, opens Mail's forward window of "
-    "it to `to`. The workflow for a reply or a forward: the window opens in front, a `body` "
-    "given is pasted above Mail's quote (above the forwarded block for a forward), and the "
-    "owner reads it, edits it and presses Send himself. Several mails open one window each, "
-    "and each `body` is pasted right after its window opens. `draft_id`, the number after "
+    "task may read. `reply_to`, a message's id with its `account` and `mailbox`, saves Mail's "
+    "own reply to it in Drafts, threaded and with the original quoted, `reply_all` true "
+    "answering every recipient; `forward_of`, a message's id, saves Mail's forward of "
+    "it to `to` in Drafts. The workflow for a reply or a forward: Mail's window shows for a "
+    "moment while a `body` given is pasted above Mail's quote (above the forwarded block for a "
+    "forward), then the draft is saved, the window hides and the owner opens the draft in "
+    "Drafts, edits it and presses Send himself. `draft_id`, the number after "
     "`draft:`, changes that open draft, at once for a draft this task opened and after the "
     "owner's yes for any other: "
     "each of `subject`, `from` and `signature` given replaces its own, `body` replaces the "
     "text of a new message; `to`, `cc` and `bcc` given replace that recipient list; "
-    "`attachments` adds files. `save` true also saves the draft in the Drafts mailbox. "
-    "Returns a line naming the draft and its `draft:` id.",
+    "`attachments` adds files; the changed draft is saved. Returns a line naming the draft "
+    "and its `draft:` id.",
     {
         "type": "object",
         "properties": {
@@ -404,10 +405,6 @@ MAIL_COMPOSE = (
             },
             "account": ACCOUNT,
             "mailbox": MAILBOX,
-            "save": {
-                "type": "boolean",
-                "description": "True saves the draft in the Drafts mailbox.",
-            },
         },
     },
 )
@@ -464,10 +461,11 @@ class MailTools:
     Reading tools return one message per line, `id:<message id>` first. `mail_read` heads the
     body with the sender the last listing gave. Acting tools call the reader, the editor or the
     sender with the arguments they take; `mail_copy` copies one message into another mailbox and
-    `mail_compose` opens a filled-in draft, a reply draft or a forward draft for the owner to
-    finish and send himself, or changes an open draft. A reply or forward opens Mail's own
-    window in front, and a `body` given is pasted at the caret through `TextTyper`, above Mail's
-    quote; each opening is logged without the body, and opening needs no approval.
+    `mail_compose` saves a filled-in draft, a reply draft or a forward draft in Drafts for the
+    owner to finish and send himself, or changes a draft. A new draft is made in the background.
+    A reply or forward opens Mail's own window, a `body` given is pasted at the caret through
+    `TextTyper`, above Mail's quote, and the editor then saves the draft, hides the window and
+    returns the front; each opening is logged without the body, and opening needs no approval.
     `mail_drafts` lists the open drafts and `mail_discard` stages closing one without saving.
     Staging tools read the message's header, call `stage` once with a read-back naming the
     message, and return the staging reply; the send, redirect or delete runs when the owner
@@ -778,21 +776,19 @@ class MailTools:
 
     async def _compose(self, args: dict[str, Any]) -> dict[str, Any]:
         attachments = await self._attachments(args.get("attachments") or [])
-        save = args.get("save", False)
         if "draft_id" in args:
-            return await self._edit_draft(args["draft_id"], args, attachments, save)
+            return await self._edit_draft(args["draft_id"], args, attachments)
         if "reply_to" in args:
             draft_id, line = await self._editor.reply_draft(
                 args["reply_to"],
                 _account(args),
                 _mailbox(args),
                 args.get("reply_all", False),
-                save,
             )
             line = await self._pasted(draft_id, line, args)
         elif "forward_of" in args:
             draft_id, line = await self._editor.forward_draft(
-                args["forward_of"], _account(args), _mailbox(args), args.get("to") or [], save
+                args["forward_of"], _account(args), _mailbox(args), args.get("to") or []
             )
             line = await self._pasted(draft_id, line, args)
         else:
@@ -811,7 +807,6 @@ class MailTools:
                 sender=args.get("from", ""),
                 attachments=attachments,
                 signature=args.get("signature", ""),
-                save=save,
             )
         self._opened.setdefault(self._task(), set()).add(draft_id)
         return text(line)
@@ -819,28 +814,29 @@ class MailTools:
     async def _pasted(self, draft_id: int, line: str, args: dict[str, Any]) -> str:
         logger.info("Mail window opened: draft:{} of message {}", draft_id, _message(args))
         body = args.get("body")
-        if not body:
-            return line
-        await self._editor.focus_body()
-        result = await self._typer.put(body, MAIL_BUNDLE)
-        logger.info("Mail window draft:{} paste: {}", draft_id, result)
-        return f"{line} {result}"
+        try:
+            if not body:
+                return line
+            await self._editor.focus_body()
+            result = await self._typer.put(body, MAIL_BUNDLE)
+            logger.info("Mail window draft:{} paste: {}", draft_id, result)
+            return f"{line} {result}"
+        finally:
+            await self._editor.finish_window(draft_id)
 
     async def _edit_draft(
-        self, draft_id: int, args: dict[str, Any], attachments: list[str], save: bool
+        self, draft_id: int, args: dict[str, Any], attachments: list[str]
     ) -> dict[str, Any]:
         fields = {key: args[key] for key in DRAFT_FIELDS if key in args}
 
         async def run() -> str:
-            return await self._editor.edit_draft(draft_id, fields, attachments, save)
+            return await self._editor.edit_draft(draft_id, fields, attachments)
 
         if draft_id in self._opened.get(self._task(), set()):
             return text(await run())
         draft = await self._editor.draft(draft_id)
         changes = [f"{key} to {value}" for key, value in fields.items()]
         changes += [f"attach {Path(path).name}" for path in attachments]
-        if save:
-            changes.append("save it in Drafts")
         readback = (
             f"Change the open draft draft:{draft_id} «{draft['subject']}» to "
             f"{_names(draft['to'])}: {'; '.join(changes) or 'no change'}."

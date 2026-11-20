@@ -47,7 +47,7 @@ const m=message(box(mail,a[0],a[1]),a[2]);
 mail.duplicate(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
 
 COMPOSE = OUTGOING + """function run(a){const mail=Application("com.apple.mail");
-const msg=outgoing(mail,a,true);mail.activate();return String(msg.id())}"""
+const msg=outgoing(mail,a,false);mail.save(msg);return String(msg.id())}"""
 
 DRAFTS = """function run(a){const mail=Application("com.apple.mail");
 return JSON.stringify(mail.outgoingMessages().map(function(m){return {id:m.id(),
@@ -62,8 +62,8 @@ bcc:m.bccRecipients.address(),attachments:m.content.attachments.length})}"""
 DISCARD = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
 draft(mail,a[0]).close({saving:"no"});return "ok"}"""
 
-SAVE_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
-mail.save(draft(mail,a[0]));return "ok"}"""
+HIDE_SAVE = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+const m=draft(mail,a[0]);mail.save(m);m.visible=false;return "ok"}"""
 
 EDIT_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
 const m=draft(mail,a[0]);const f=JSON.parse(a[1]);
@@ -80,18 +80,18 @@ const files=JSON.parse(a[2]);
 for(let i=0;i<files.length;i++){m.content.attachments.push(
 mail.Attachment({fileName:files[i]}),
 {at:m.content.paragraphs[m.content.paragraphs.length-1]});}
-mail.activate();return "ok"}"""
+mail.save(m);return "ok"}"""
 
 REPLY_DRAFT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 const r=mail.reply(m,{openingWindow:true,replyToAll:(a[3]==="true")});
-mail.activate();return String(r.id())}"""
+return String(r.id())}"""
 
 FORWARD_DRAFT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 const r=mail.forward(m,{openingWindow:true});const to=JSON.parse(a[3]);
 for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
-mail.activate();return String(r.id())}"""
+return String(r.id())}"""
 
 FOCUS_BODY = """function run(a){const p=Application("System Events").processes.byName("Mail");
 const all=p.attributes.byName("AXFocusedWindow").value().entireContents();
@@ -141,27 +141,30 @@ BACKGROUND_COLORS = ("blue", "gray", "green", "orange", "purple", "red", "yellow
 class MailEditor:
     """Marks, files, copies and moves Mail messages, manages mailboxes, drafts and attachments.
 
-    Every call starts a closed Mail hidden; the draft calls leave Mail in front with the draft,
-    and every other call gives the front back to the app that held it. `mark(message_id,
-    account, mailbox, read, flagged, flag_color, junk, color)` sets each state given and returns
-    a line naming the changes; `flag_color` is one of `FLAG_COLORS` and `color` one of
-    `BACKGROUND_COLORS`. `move(message_id, account, mailbox, to_account, to_mailbox)` files one
-    message in another mailbox; `copy` copies one message into another mailbox.
+    Every call starts a closed Mail hidden and gives the front back to the app that held it;
+    `reply_draft` and `forward_draft` keep Mail's window up until `finish_window` runs.
+    `mark(message_id, account, mailbox, read, flagged, flag_color, junk, color)` sets each state
+    given and returns a line naming the changes; `flag_color` is one of `FLAG_COLORS` and `color`
+    one of `BACKGROUND_COLORS`. `move(message_id, account, mailbox, to_account, to_mailbox)`
+    files one message in another mailbox; `copy` copies one message into another mailbox.
     `is_trash(to_account, to_mailbox)` tells whether a destination is a trash mailbox.
     `check(account, sync)` asks Mail for new mail, or synchronizes one account.
     `add_mailbox(account, name)`, `rename_mailbox`, `move_mailbox` and `import_mailbox` create,
     rename, move and import mailboxes. `compose(to, cc, bcc, subject, body, sender, attachments,
-    signature)` opens a new message in a Mail window, filled in, for the owner to send himself;
-    `reply_draft` and `forward_draft` open a reply or a forward of a message the same way, and
-    `edit_draft` changes an open draft. The three that open a draft return its id with a line
-    naming it, and `save` saves the draft in Drafts. `draft(draft_id)` reads one open draft,
-    `drafts()` lists the open drafts and `discard(draft_id)` closes one without saving it.
+    signature)` saves a new message, filled in, in Drafts in the background for the owner to open
+    and send himself; `reply_draft` and `forward_draft` open Mail's reply or forward window of a
+    message, and `finish_window(draft_id)` saves that draft in Drafts, hides its window and
+    gives the front back to the app that held it before the window opened. `edit_draft` changes
+    an open draft and saves it. The four that make a draft return its id with a line naming it.
+    `draft(draft_id)` reads one open draft, `drafts()` lists the open drafts and
+    `discard(draft_id)` closes one without saving it.
     `save_attachments` saves a message's attachments into a folder.
     """
 
     def __init__(self, app: MailApp, keeper: FocusKeeper):
         self._app = app
         self._keeper = keeper
+        self._fronts: dict[int, tuple[int, str] | None] = {}
 
     async def mark(
         self,
@@ -281,11 +284,9 @@ class MailEditor:
         sender: str = "",
         attachments: list[str] | None = None,
         signature: str = "",
-        save: bool = False,
     ) -> tuple[int, str]:
-        """Opens a filled-in draft in a Mail window and returns its id and a line naming it."""
-        await self._app.start()
-        draft_id = await self._app.ask(
+        """Saves a filled-in draft in Drafts and returns its id and a line naming it."""
+        draft_id = await self._ask(
             COMPOSE,
             json.dumps(to),
             json.dumps(cc),
@@ -296,7 +297,7 @@ class MailEditor:
             json.dumps(attachments or []),
             signature,
         )
-        return int(draft_id), await self._opened(int(draft_id), save)
+        return int(draft_id), await self._opened(int(draft_id))
 
     async def reply_draft(
         self,
@@ -304,14 +305,12 @@ class MailEditor:
         account: str,
         mailbox: str,
         reply_all: bool,
-        save: bool = False,
     ) -> tuple[int, str]:
-        """Opens Mail's reply to one message in a window in front, the original quoted."""
-        await self._app.start()
-        draft_id = await self._app.ask_loaded(
+        """Opens Mail's reply to one message in a window, the original quoted."""
+        draft_id = await self._open_window(
             REPLY_DRAFT, account, mailbox, str(message_id), _flag(reply_all)
         )
-        return int(draft_id), await self._opened(int(draft_id), save)
+        return draft_id, await self._opened(draft_id)
 
     async def forward_draft(
         self,
@@ -319,14 +318,23 @@ class MailEditor:
         account: str,
         mailbox: str,
         to: list[str],
-        save: bool = False,
     ) -> tuple[int, str]:
-        """Opens Mail's forward of one message to `to` in a window in front, the original below."""
-        await self._app.start()
-        draft_id = await self._app.ask_loaded(
+        """Opens Mail's forward of one message to `to` in a window, the original below."""
+        draft_id = await self._open_window(
             FORWARD_DRAFT, account, mailbox, str(message_id), json.dumps(to)
         )
-        return int(draft_id), await self._opened(int(draft_id), save)
+        return draft_id, await self._opened(draft_id)
+
+    async def finish_window(self, draft_id: int) -> None:
+        """Saves a reply or forward draft in Drafts and hides its window.
+
+        The front returns to the app that held it before the window opened.
+        """
+        before = self._fronts.pop(draft_id, None)
+        try:
+            await self._app.ask(HIDE_SAVE, str(draft_id))
+        finally:
+            await self._keeper.restore(before, BUNDLE)
 
     async def focus_body(self):
         """Puts the caret in the message body of the Mail window in front, through Accessibility."""
@@ -337,17 +345,15 @@ class MailEditor:
         draft_id: int,
         fields: dict[str, Any],
         attachments: list[str],
-        save: bool = False,
     ) -> str:
-        """Changes an open draft and returns a line naming it.
+        """Changes an open draft, saves it and returns a line naming it.
 
         `fields` holds the parts that change: `subject`, `body`, `from`, `signature`, and
         `to`, `cc` and `bcc`, each list replacing the draft's recipients of that kind.
         `attachments` adds files to the draft.
         """
-        await self._app.start()
-        await self._app.ask(EDIT_DRAFT, str(draft_id), json.dumps(fields), json.dumps(attachments))
-        return await self._opened(draft_id, save)
+        await self._ask(EDIT_DRAFT, str(draft_id), json.dumps(fields), json.dumps(attachments))
+        return await self._opened(draft_id)
 
     async def draft(self, draft_id: int) -> dict[str, Any]:
         """Returns an open draft's sender, recipients, subject, body and attachment count.
@@ -387,15 +393,19 @@ class MailEditor:
             )
         return paths
 
-    async def _opened(self, draft_id: int, save: bool) -> str:
+    async def _open_window(self, script: str, *args: str) -> int:
+        before = await self._keeper.front()
+        await self._app.start()
+        draft_id = int(await self._app.ask_loaded(script, *args))
+        self._fronts[draft_id] = before
+        return draft_id
+
+    async def _opened(self, draft_id: int) -> str:
         draft = await self.draft(draft_id)
-        if save:
-            await self._app.ask(SAVE_DRAFT, str(draft_id))
-        saved = " and saved in Drafts" if save else ""
         return (
             f"The draft draft:{draft_id} «{draft['subject']}» to "
-            f"{', '.join(draft['to']) or 'nobody yet'} is open in Mail{saved} for the owner "
-            "to finish and send."
+            f"{', '.join(draft['to']) or 'nobody yet'} is saved in Drafts for the owner to "
+            "open, finish and send."
         )
 
     async def _ask(self, script: str, *args: str) -> str:

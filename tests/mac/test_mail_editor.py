@@ -12,6 +12,7 @@ from jarvis.mac.mail_editor import (
     EDIT_DRAFT,
     FOCUS_BODY,
     FORWARD_DRAFT,
+    HIDE_SAVE,
     IMPORT_MAILBOX,
     IS_TRASH,
     MARK,
@@ -20,7 +21,6 @@ from jarvis.mac.mail_editor import (
     RENAME_MAILBOX,
     REPLY_DRAFT,
     SAVE_ATTACHMENTS,
-    SAVE_DRAFT,
     TRASH_NAMES,
     MailEditor,
 )
@@ -155,7 +155,7 @@ def a_draft(draft_id: int = 4, subject: str = "Plans") -> str:
     )
 
 
-async def test_compose_opens_a_visible_draft_and_leaves_the_front():
+async def test_compose_saves_a_hidden_draft_and_returns_the_front():
     runner = FakeRunner(["4", a_draft()])
     keeper = FakeKeeper()
     draft_id, line = await editor(runner, keeper=keeper).compose(
@@ -185,25 +185,41 @@ async def test_compose_opens_a_visible_draft_and_leaves_the_front():
         ),
         (DRAFT, ("4",), None),
     ]
-    assert keeper.restored == []
+    assert keeper.restored == [((1, "com.apple.Terminal"), "com.apple.mail")]
     assert draft_id == 4
     assert line == (
-        "The draft draft:4 «Plans» to ann@example.com is open in Mail for the owner to finish "
-        "and send."
+        "The draft draft:4 «Plans» to ann@example.com is saved in Drafts for the owner to "
+        "open, finish and send."
     )
 
 
-async def test_a_reply_draft_opens_and_saves_on_request():
-    runner = FakeRunner(["9", a_draft(9, "Re: Plans")])
-    draft_id, line = await editor(runner).reply_draft(12, "work", "inbox", True, save=True)
+def test_compose_and_edit_save_the_draft_and_leave_the_front_alone():
+    assert "outgoing(mail,a,false)" in COMPOSE
+    assert "mail.save(msg)" in COMPOSE
+    assert "mail.save(m)" in EDIT_DRAFT
+    for script in (COMPOSE, EDIT_DRAFT, REPLY_DRAFT, FORWARD_DRAFT):
+        assert "activate" not in script
+
+
+async def test_a_reply_window_stays_up_until_finished_and_the_front_returns():
+    runner = FakeRunner(["9", a_draft(9, "Re: Plans"), "ok"])
+    keeper = FakeKeeper()
+    mail = editor(runner, keeper=keeper)
+    draft_id, line = await mail.reply_draft(12, "work", "inbox", True)
     assert draft_id == 9
+    assert keeper.restored == []
+    assert "draft:9 «Re: Plans»" in line
+    await mail.finish_window(9)
     assert [call[:2] for call in runner.calls] == [
         (REPLY_DRAFT, ("work", "inbox", "12", "true")),
         (DRAFT, ("9",)),
-        (SAVE_DRAFT, ("9",)),
+        (HIDE_SAVE, ("9",)),
     ]
-    assert "draft:9 «Re: Plans»" in line
-    assert "saved in Drafts" in line
+    assert keeper.restored == [((1, "com.apple.Terminal"), "com.apple.mail")]
+
+
+def test_hide_save_saves_the_draft_then_hides_its_window():
+    assert "mail.save(m);m.visible=false" in HIDE_SAVE
 
 
 async def test_a_forward_draft_passes_the_recipients_as_json():
