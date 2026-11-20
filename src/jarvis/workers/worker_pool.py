@@ -561,11 +561,16 @@ class WorkerPool:
         await self._worker.drop(task_id)
         await self._change(record, quiet=True, status="done", finished_ts=time.time())
         self._stop(task_id)
+        self._cores.free(task_id)
         await self._end(task_id)
         logger.info("Task {} ended", task_id)
 
     async def _closed(self, task_id: str):
-        """Publishes one quiet `done` event for a finished task whose session closed."""
+        """Publishes one quiet `done` event for a finished task whose session closed.
+
+        The task's core number returns to the free numbers.
+        """
+        self._cores.free(task_id)
         record = self._ledger.get(task_id)
         if record is not None and record.status == "done":
             await self._change(record, quiet=True, held=record.held)
@@ -826,6 +831,7 @@ class WorkerPool:
             self._records.pop(record.task_id, None)
         if record.status in ("cancelled", "failed"):
             self._stop(record.task_id)
+            self._cores.free(record.task_id)
         logger.info("Task {} {}", record.task_id, record.status)
         self._bus.publish(self._event(record, quiet, by_owner, time.time()))
         return record

@@ -407,6 +407,9 @@ async def test_all_lists_every_accepted_task_with_the_self_that_started_it(
 async def test_pool_runs_at_most_max_concurrent_and_queues_the_rest(
     config, tasks: TaskStore, gateway, bus, escalations
 ):
+    config = config.model_copy(
+        update={"workers": config.workers.model_copy(update={"max_concurrent": 2})}
+    )
     worker = GatedWorker()
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     for task_id in ["K-1", "K-2", "K-3"]:
@@ -448,7 +451,7 @@ async def test_a_finished_task_keeps_its_core_and_the_next_task_takes_a_new_one(
     await pool.close()
 
 
-async def test_a_failed_and_a_cancelled_task_keep_their_cores(
+async def test_a_failed_and_a_cancelled_task_free_their_cores_for_the_next_tasks(
     config, tasks: TaskStore, gateway, bus, escalations
 ):
     worker = GatedWorker()
@@ -461,8 +464,8 @@ async def test_a_failed_and_a_cancelled_task_keep_their_cores(
     await until(lambda: len(worker.started) == 2)
     assert await pool.cancel("K-2")
     await until(lambda: pool._ledger["K-1"].status == "failed")
-    third = await pool.submit(request("K-3"))
-    assert third.core == "Core 3"
+    assert (await pool.submit(request("K-3"))).core == "Core 1"
+    assert (await pool.submit(request("K-4"))).core == "Core 2"
     await pool.close()
 
 
@@ -788,6 +791,9 @@ async def test_the_owner_round_of_a_running_task_is_held(
 async def test_a_queued_tasks_first_round_is_delivered_normally(
     config, tasks: TaskStore, gateway, bus, escalations
 ):
+    config = config.model_copy(
+        update={"workers": config.workers.model_copy(update={"max_concurrent": 2})}
+    )
     worker = GatedWorker()
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     stream = aiter(bus.subscribe(WorkerEvent))

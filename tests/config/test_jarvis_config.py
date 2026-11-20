@@ -199,7 +199,7 @@ EXPECTED = {
         "min_cosine": 0.68,
     },
     "workers": {
-        "max_concurrent": 2,
+        "max_concurrent": 16,
         "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 20.0},
         "allow_web": True,
         "tool_search": True,
