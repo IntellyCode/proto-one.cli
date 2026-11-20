@@ -203,3 +203,5 @@ B16. **Silence cuts at a stream start.** A silence cut picks a quiet stretch at 
 B17. **Run-on speech past the timed limit.** A stream with no 200 ms pause before `timed_s` keeps drifting word times until the next pause; a hard cut at `timed_s` in the quietest frame bounds it.
 
 B18. **Pass replies that fail their schema.** The nightly faithfulness check (`SentenceVerdicts`) and the lessons capture pass (`CaptureResult`, a `None` category) fail Pydantic validation on some model replies; the live log shows 97 and 4 such failures. Each pass parses its reply defensively and retries once.
+
+B19. **Structured passes answer through a result tool.** Each structured pass ends by calling a tool whose argument schema is its result, so the SDK validates the shape inside the model's own loop; this replaces parsing the final text and the corrective retry. Taken up when parse failures recur.
