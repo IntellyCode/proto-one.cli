@@ -505,7 +505,7 @@ EXPECTED = {
         "owner_plugin_dir": None,
     },
     "sessions": {
-        "enabled": False,
+        "enabled": True,
         "registry_dir": Path.home() / ".claude" / "sessions",
         "projects_dir": Path.home() / ".claude" / "projects",
         "poll_s": 1.0,

@@ -58,7 +58,38 @@ async def test_ask_parses_the_reply_and_closes_the_session(tmp_path):
 
 async def test_ask_raises_value_error_for_an_unparsable_reply(tmp_path):
     gateway = FakeClaudeGateway()
-    gateway.script("verifier", [AssistantText(text="No object here."), RESULT])
+    gateway.script(
+        "verifier",
+        [AssistantText(text="No object here."), RESULT],
+        [AssistantText(text="Still none."), RESULT],
+    )
     with pytest.raises(ValueError):
         await shot(gateway, tmp_path, []).ask("Is it supported?", Verdict, "J-1")
+    assert gateway.sessions[0].closed
+
+
+async def test_ask_sends_the_validation_error_and_parses_the_corrected_reply(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "verifier",
+        [AssistantText(text='{"verdict": true}'), RESULT],
+        [AssistantText(text='{"supported": true}'), RESULT],
+    )
+    reply, _ = await shot(gateway, tmp_path, []).ask("Is it supported?", Verdict, "J-1")
+    assert reply == Verdict(supported=True)
+    assert len(gateway.sessions) == 1
+    assert "supported" in gateway.sessions[0].prompts[1]
+    assert gateway.sessions[0].closed
+
+
+async def test_ask_raises_when_the_corrected_reply_fails_too(tmp_path):
+    gateway = FakeClaudeGateway()
+    gateway.script(
+        "verifier",
+        [AssistantText(text='{"verdict": true}'), RESULT],
+        [AssistantText(text='{"verdict": false}'), RESULT],
+    )
+    with pytest.raises(ValueError):
+        await shot(gateway, tmp_path, []).ask("Is it supported?", Verdict, "J-1")
+    assert len(gateway.sessions[0].prompts) == 2
     assert gateway.sessions[0].closed

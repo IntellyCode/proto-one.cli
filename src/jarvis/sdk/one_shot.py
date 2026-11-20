@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
+from loguru import logger
 from pydantic import BaseModel
 
 from jarvis.contracts.literals import Effort, Role
@@ -45,6 +46,9 @@ class OneShot:
     ) -> tuple[T, RunResult]:
         """Asks `prompt` and returns the reply parsed into `reply` and the run's result.
 
+        A reply that fails to parse gets one follow-up message in the same session carrying the
+        validation error; the corrected reply is parsed.
+
         Args:
             prompt: The question sent to the session.
             reply: The pydantic model the reply's JSON object describes.
@@ -54,10 +58,30 @@ class OneShot:
             The parsed reply and the run's result.
 
         Raises:
-            ValueError: When `JsonReply.parse` finds no valid object in the reply.
+            ValueError: When `JsonReply.parse` finds no valid object in the corrected reply.
         """
-        text, result = await self.text(prompt, job_id)
-        return JsonReply.parse(text, reply), result
+        self._cwd.mkdir(parents=True, exist_ok=True)
+        session = await self._gateway.open(
+            self._role,
+            self._effort,
+            job_id,
+            system_prompt=self._system_prompt(),
+            cwd=self._cwd,
+            max_budget_usd=self._max_budget_usd,
+        )
+        try:
+            text, result = await session.text(prompt)
+            try:
+                return JsonReply.parse(text, reply), result
+            except ValueError as error:
+                logger.warning("Reply of {} failed its schema; asking once more: {}", job_id, error)
+                text, result = await session.text(
+                    f"The reply failed validation:\n{error}\n"
+                    "Send the reply again in the required format."
+                )
+                return JsonReply.parse(text, reply), result
+        finally:
+            await session.close()
 
     async def text(self, prompt: str, job_id: str) -> tuple[str, RunResult]:
         """Asks `prompt` and returns the reply's text and the run's result.

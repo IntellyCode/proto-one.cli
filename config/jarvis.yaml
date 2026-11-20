@@ -493,8 +493,8 @@ skills:
   owner_plugin_dir: null  # the owner's plugin root (holding `skills`) every worker session loads; null loads none
 
 sessions:
-  # The bridge to the owner's own Claude Code sessions; the owner enables it in local.yaml.
-  enabled: false
+  # The bridge to the owner's own Claude Code sessions; local.yaml can switch it off.
+  enabled: true
   registry_dir: ~/.claude/sessions
   projects_dir: ~/.claude/projects
   poll_s: 1.0
