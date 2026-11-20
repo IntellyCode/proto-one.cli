@@ -571,7 +571,7 @@ class JarvisTui(App[None]):
                 if segments:
                     segments.append(("", " "))
                 corrections = state.partial_corrections.get(utterance_id, [])
-                segments.extend(self._printer.segments(text, corrections))
+                segments.extend(self._printer.live_segments(text, corrections))
         rows = self._printer.partial_rows(segments, width, ROWS) if segments else []
         follow = self.transcript.following
         if self.live.show(label, color, ink, rows) and follow:

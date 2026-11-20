@@ -126,3 +126,22 @@ def test_the_reply_reveals_each_clause_across_its_seconds():
     reply += [("five six", 12.0, None), ("seven eight", 12.5, 1.0)]
     assert PRINTER.revealed(reply, 12.5) == "one two three four five six"
     assert PRINTER.revealed(reply, 13.0) == "one two three four five six seven"
+
+
+def test_the_live_partial_drops_the_sentence_mark_at_its_end():
+    assert PRINTER.live_segments("so today.", []) == [("", "so today")]
+    assert PRINTER.live_segments("Is it?", []) == [("", "Is it")]
+    assert PRINTER.live_segments("today. And", []) == [("", "today. And")]
+
+
+def test_the_live_partial_clips_a_correction_to_the_shown_text():
+    correction = JARVIS.model_copy(update={"start": 4, "end": 11})
+    assert PRINTER.live_segments("hi, Jarvis.", [correction]) == [
+        ("", "hi, "),
+        ("class:corrected", "Jarvis"),
+    ]
+
+
+def test_a_voice_final_keeps_its_marks():
+    user = TURN_RECORD.model_copy(update={"speaker": "user", "text": "Today."})
+    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Today."

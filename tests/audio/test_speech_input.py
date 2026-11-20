@@ -75,6 +75,7 @@ class FakeTranscriber:
         self.began: list[tuple[str, float]] = []
         self.fed: list[np.ndarray] = []
         self.abandoned = 0
+        self.drained = 0
         self.texts: list[str] = []
         self.finals: list[tuple[float, int, list[tuple[float, float]]]] = []
         FakeTranscriber.last = self
@@ -90,6 +91,10 @@ class FakeTranscriber:
     def feed(self, audio: np.ndarray):
         """Records the fed audio."""
         self.fed.append(audio)
+
+    def drain(self):
+        """Counts the call."""
+        self.drained += 1
 
     timed_s = 20.48
 
@@ -291,6 +296,19 @@ async def test_speech_stop_publishes_the_segment_from_onset_to_offset(setup):
     assert segment.start_ts == pytest.approx(100.0 + 20 * BLOCK_S)
     assert segment.end_ts == stopped.offset_ts == pytest.approx(100.0 + 23 * BLOCK_S)
     np.testing.assert_allclose(segment.samples, np.concatenate([tone(0.9)] * 3))
+
+
+async def test_speech_stop_drains_the_stream_tail_once(setup):
+    speech, events = setup
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE)
+    transcriber = FakeTranscriber.last
+    assert transcriber.drained == 0
+    await feed(SILENCE, SILENCE)
+    assert transcriber.drained == 1
+    final = await speech.transcript()
+    assert final.text == "Hello"
+    assert transcriber.drained == 1
 
 
 async def test_flush_publishes_the_corrected_final_and_closes_the_utterance(setup, matcher):

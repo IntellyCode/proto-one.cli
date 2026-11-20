@@ -288,6 +288,7 @@ class SpeechInput:
             else:
                 self._bus.publish(started)
         elif edge == "stop":
+            self._transcriber.drain()
             ended = [
                 SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts),
                 SpeechSegment(

@@ -50,9 +50,9 @@ class FakeStream:
 
     @property
     def result(self) -> AlignedResult:
-        """Returns the words `w0`, `w1`, ... for the recorded audio."""
+        """Returns the words `w0`, `w1`, ... one per started 0.5 s of recorded audio."""
         total = sum(len(chunk) for chunk in self.chunks)
-        return result([f" w{i}" for i in range(total // CHUNK)])
+        return result([f" w{i}" for i in range(-(-total // CHUNK))])
 
 
 class FakeModel:
@@ -138,6 +138,36 @@ def test_flush_transcribes_the_tail_padded_to_a_chunk(transcriber, model, partia
     assert len(chunk) == CHUNK
     assert chunk[: CHUNK // 2].min() == pytest.approx(0.1)
     assert not chunk[CHUNK // 2 :].any()
+    assert len(model.streams[0].chunks) == 1
+
+
+def test_drain_transcribes_the_tail_at_its_own_length_once(transcriber, model, partials):
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.full(CHUNK // 2, 0.1, dtype=np.float32))
+    transcriber.drain()
+    transcriber.drain()
+    partials.get(timeout=1.0)
+    assert partials.empty()
+    assert [len(chunk) for chunk in model.streams[0].chunks] == [CHUNK // 2]
+
+
+def test_speech_resuming_after_a_drain_continues_the_stream(transcriber, model, partials):
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.full(CHUNK // 2, 0.1, dtype=np.float32))
+    transcriber.drain()
+    partials.get(timeout=1.0)
+    transcriber.feed(np.full(CHUNK, 0.1, dtype=np.float32))
+    partials.get(timeout=1.0)
+    assert len(model.streams) == 1
+    assert [len(chunk) for chunk in model.streams[0].chunks] == [CHUNK // 2, CHUNK]
+
+
+def test_a_final_after_a_drain_leaves_the_text_to_the_batch_pass(transcriber, model, partials):
+    transcriber.begin("U-1", 1000.0)
+    transcriber.feed(np.full(CHUNK // 2, 0.1, dtype=np.float32))
+    transcriber.drain()
+    final = transcriber.final(np.full(CHUNK, 0.1, dtype=np.float32), 1000.0).result(timeout=1.0)
+    assert final.text == "the quick"
     assert len(model.streams[0].chunks) == 1
 
 

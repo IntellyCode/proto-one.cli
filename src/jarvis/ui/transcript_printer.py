@@ -16,6 +16,7 @@ PARTIAL_PREFIX = "  ... "
 USER_LABEL = "You"
 ASSISTANT_LABEL = "Jarvis"
 ROWS = 3
+SENTENCE_MARKS = ".?!"
 
 
 class TranscriptPrinter:
@@ -27,7 +28,8 @@ class TranscriptPrinter:
     name its turns print under from then on. Text turns print as typed and as
     written by the text speech output. A worker task that ends a round prints its detail and every
     source in full; a quiet event prints its head line alone. `revealed` returns the words of
-    Jarvis's reply spoken so far. `partial_segments`
+    Jarvis's reply spoken so far. `live_segments` drops the
+    sentence mark that ends the live partial. `partial_segments`
     cuts the live partial to one line of the terminal width and `partial_rows` wraps it over the
     latest rows.
     """
@@ -114,6 +116,19 @@ class TranscriptPrinter:
         if at < len(text):
             fragments.append(("", text[at:]))
         return fragments or [("", text)]
+
+    def live_segments(self, text: str, corrections: list[Correction]) -> list[tuple[str, str]]:
+        """Returns the live partial `text` as segments without the sentence mark that ends it.
+
+        A `.`, `?` or `!` shows once a word follows it; corrections clip to the shown text.
+        """
+        shown = text.rstrip(SENTENCE_MARKS)
+        clipped = [
+            correction.model_copy(update={"end": min(correction.end, len(shown))})
+            for correction in corrections
+            if correction.start < len(shown)
+        ]
+        return self.segments(shown, clipped)
 
     def partial_segments(
         self, segments: list[tuple[str, str]], width: int

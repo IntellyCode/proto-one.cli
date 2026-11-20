@@ -99,6 +99,16 @@ class StreamingTranscriber:
         padding = np.zeros(self._chunk_samples - len(self._pending), dtype=np.float32)
         self.feed(padding)
 
+    def drain(self):
+        """Queues a partial job for the pending audio at its own length, without padding.
+
+        The pending audio is consumed, so the stream continues from the next fed audio.
+        """
+        if not len(self._pending):
+            return
+        chunk, self._pending = self._pending, np.zeros(0, dtype=np.float32)
+        self._jobs.put(partial(self._partial, self._generation, self._start_ts, chunk))
+
     def batch(
         self,
         audio: np.ndarray,
