@@ -1,7 +1,13 @@
 from pathlib import Path
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import ProposalResolved, WorkerEvent, WorkerNotice
+from jarvis.contracts import (
+    ProposalResolved,
+    SessionBridgeFault,
+    SessionFinished,
+    WorkerEvent,
+    WorkerNotice,
+)
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import FakeProposalStore, RecordingBus, proposal
@@ -249,3 +255,23 @@ def test_worker_events_become_proposals_with_a_30_min_expiry():
     )
     told = proposals.from_worker(done, NOW)
     assert told.injection.lines == ['[Task]: finished "Find the plan"\nPage four.\nTable 2.']
+
+
+async def test_a_finished_session_proposes_one_session_line_through_the_gate():
+    proposals, _, bus, _ = queue()
+    event = SessionFinished(
+        ts=NOW, session_id="025775a3-aaaa", name="s1-60", cwd="/work", report="Tests pass."
+    )
+    proposal = proposals.from_session(event, NOW)
+    await proposals.propose(proposal, NOW)
+    assert (proposal.source, proposal.injection.kind) == ("session", "session")
+    assert proposal.injection.lines == ["[Session s1-60]: finished: Tests pass."]
+    assert len(outcomes(bus)) == 1
+
+
+def test_a_bridge_fault_proposes_one_status_line():
+    proposals, _, _, _ = queue()
+    proposal = proposals.from_bridge_fault(SessionBridgeFault(ts=NOW, reason="peerProtocol"), NOW)
+    assert proposal.injection.lines == [
+        "[Status]: The session bridge needs an update: peerProtocol"
+    ]

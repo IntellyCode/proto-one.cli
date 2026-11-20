@@ -1,0 +1,86 @@
+import json
+import re
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from jarvis.contracts.records import ClaudeSession
+from jarvis.sessions.session_format_error import SessionFormatError
+from jarvis.sessions.transcript_line import TranscriptLine
+
+_READ_TYPES = {"user", "assistant", "system"}
+_FIRST_BLOCK = 1 << 16
+
+
+class SessionTranscript:
+    """Reads a session's JSONL transcript under the Claude Code projects folder."""
+
+    def __init__(self, projects_dir: Path) -> None:
+        self._dir = projects_dir
+
+    def path(self, session: ClaudeSession) -> Path:
+        """The transcript file: the cwd with every non-alphanumeric character as `-`."""
+        folder = re.sub(r"[^A-Za-z0-9]", "-", session.cwd)
+        return self._dir / folder / f"{session.session_id}.jsonl"
+
+    def final_report(self, session: ClaudeSession) -> str:
+        """The text of the last turn.
+
+        Reads the file's tail in blocks that grow until the last turn start is in view;
+        line numbers in a format error count from the first line read.
+
+        Returns:
+            The text blocks of the assistant entries after the last typed or peer `user`
+            entry, up to its `turn_duration` entry; an empty string when the transcript is
+            absent or holds no turn.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        lines = self._tail_lines(session)
+        start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
+        if start is None:
+            return ""
+        parts: list[str] = []
+        for line in lines[start + 1 :]:
+            if line.type == "system" and line.subtype == "turn_duration":
+                break
+            if line.type == "assistant" and line.message is not None:
+                if text := line.message.text():
+                    parts.append(text)
+        return "\n\n".join(parts)
+
+    def _tail_lines(self, session: ClaudeSession) -> list[TranscriptLine]:
+        path = self.path(session)
+        if not path.exists():
+            return []
+        size = path.stat().st_size
+        block = _FIRST_BLOCK
+        while True:
+            lines = self._parse(path, self._read_tail(path, size, block))
+            if block >= size or any(line.starts_turn for line in lines):
+                return lines
+            block *= 4
+
+    def _read_tail(self, path: Path, size: int, block: int) -> list[str]:
+        with path.open("rb") as file:
+            file.seek(max(0, size - block))
+            raw = file.read().decode(errors="replace").splitlines()
+        return raw if block >= size else raw[1:]
+
+    def _parse(self, path: Path, raw: list[str]) -> list[TranscriptLine]:
+        lines: list[TranscriptLine] = []
+        for number, text in enumerate(raw, start=1):
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as exc:
+                if number == len(raw):
+                    break
+                raise SessionFormatError(path, f"line {number} holds invalid JSON") from exc
+            if not isinstance(data, dict) or data.get("type") not in _READ_TYPES:
+                continue
+            try:
+                lines.append(TranscriptLine.model_validate(data))
+            except ValidationError as exc:
+                raise SessionFormatError.from_validation(path, exc, f"line {number}") from exc
+        return lines

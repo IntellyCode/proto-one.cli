@@ -6308,3 +6308,22 @@ they leave uncovered. System 2's prompt shows the `## My skills` menu.
 **Basis:** plans/PLAN_R16_SKILLS.md.
 
 **Status:** decided by the orchestrator
+
+
+## D-451 The session bridge reaches the owner's Claude Code sessions
+
+**Date:** 2026-11-20
+
+**Decision:** How Jarvis sees and talks to the Claude Code sessions the owner runs himself.
+
+**Chosen option:** `Sessions` (`src/jarvis/sessions/`) reads Claude Code's session registry and
+transcripts and writes to a session's socket. It runs when `sessions.enabled` is true, and both
+selves hold `list_sessions`, `message_session` and `interrupt_session`. `SessionWatcher` publishes
+`SessionFinished` when a session turns from busy to idle; the turn controller proposes it as one
+`[Session <name>]` line (source `session`, priority 2, 30 minute expiry) and the reflection loop
+logs the same line. `SessionBridgeFault` arrives as one `[Status]` line that says the session
+bridge needs an update.
+
+**Basis:** plans/PLAN_R17_SESSIONS.md.
+
+**Status:** decided by the orchestrator

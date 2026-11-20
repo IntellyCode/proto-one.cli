@@ -1,0 +1,36 @@
+from pathlib import PurePath
+from typing import Literal
+
+from pydantic import BaseModel
+
+
+class ClaudeSession(BaseModel):
+    """One live Claude Code session of the owner: its identity, folder, status and socket.
+
+    `name` is the session's own name, or its short id when it has none. `socket_path` is the Unix
+    socket that accepts peer messages, and None when the session has not opened one.
+    """
+
+    session_id: str
+    name: str
+    cwd: str
+    status: Literal["idle", "busy", "waiting"]
+    waiting_for: str | None
+    pid: int
+    socket_path: str | None
+
+    @property
+    def short_id(self) -> str:
+        """The first 8 characters of the session id."""
+        return self.session_id[:8]
+
+    def line(self) -> str:
+        """One line naming the session, its status and its folder.
+
+        Returns:
+            Text such as `s1-60 (025775a3) idle in jarvis`.
+        """
+        status = self.status
+        if self.status == "waiting" and self.waiting_for:
+            status = f"waiting for {self.waiting_for}"
+        return f"{self.name} ({self.short_id}) {status} in {PurePath(self.cwd).name}"

@@ -31,6 +31,7 @@ from jarvis.places.file_search_tools import FileSearchTools
 from jarvis.places.place_store import PlaceStore
 from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
+from jarvis.sessions import Sessions
 from jarvis.skills.learned_skills import LearnedSkills
 from jarvis.vision import VisionService
 
@@ -38,7 +39,8 @@ from jarvis.vision import VisionService
 class MindBuilder:
     """Builds the mind of a run: the brain, the reflection, the character and their tools.
 
-    It sets the place book, the intentions, the reload trigger, the reading switch, the steers,
+    It sets the place book, the `Sessions` bridge when `sessions.enabled`, the intentions, the
+    reload trigger, the reading switch, the steers,
     the shutdown trigger, the camera when vision runs, the voice-mode `Listening` gate, the
     finding shelf, the `Reflector`, the quiet hours, the night, the learned skills, the brain with
     every tool of the mind, the restore of the brain and the reflection from the saved state, and
@@ -108,6 +110,10 @@ class MindBuilder:
             owner,
             conversation=lambda: parts.brain.responder.origin,
         )
+        parts.sessions = (
+            Sessions(config.sessions, parts.bus) if config.sessions.enabled else None
+        )
+        session_tools = [] if parts.sessions is None else parts.sessions.tools
         parts.vision = (
             VisionService(config.vision, paths.models_dir, parts.bus)
             if config.vision.enabled
@@ -162,7 +168,11 @@ class MindBuilder:
             owner=parts.owner,
             skills=parts.skills,
             last_step=parts.worker.last_step,
-            extra=[*parts.places.tools(), *FileSearchTools(parts.file_search).tools],
+            extra=[
+                *parts.places.tools(),
+                *FileSearchTools(parts.file_search).tools,
+                *session_tools,
+            ],
             lines=[parts.intentions.lines],
             wait=parts.shelf.keep,
         )
@@ -238,6 +248,7 @@ class MindBuilder:
                 *FileSearchTools(parts.file_search).tools,
                 *parts.intentions.tools(),
                 *self_tools.tools,
+                *session_tools,
                 *curiosity_tools.tools,
                 *memory_tools.tools,
                 *parts.night.tools(),

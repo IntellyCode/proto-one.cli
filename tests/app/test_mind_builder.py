@@ -80,3 +80,31 @@ async def test_the_mind_holds_the_learned_skills_and_their_tools(
         await parts.memory.close()
     assert isinstance(parts.learned_skills, LearnedSkills)
     assert {"skills", "retire_skill", "restore_skill"} <= names
+
+
+async def test_both_selves_hold_the_session_tools_when_sessions_are_enabled(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    switched = config.model_copy(
+        update={
+            "sessions": config.sessions.model_copy(
+                update={
+                    "enabled": True,
+                    "registry_dir": tmp_path / "registry",
+                    "projects_dir": tmp_path / "projects",
+                }
+            )
+        }
+    )
+    parts = await opened(config, monkeypatch)
+    try:
+        WorkerBuilder(switched).build(parts)
+        MindBuilder(switched, False).build(parts)
+        mind = set(parts.brain.tools.names)
+        reflection = set(parts.reflector._session._tools.names)
+    finally:
+        await parts.pool.close()
+        await parts.memory.close()
+    tools = {"list_sessions", "message_session", "interrupt_session"}
+    assert tools <= mind
+    assert tools <= reflection

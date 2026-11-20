@@ -37,6 +37,8 @@ SignalTag = Literal[
     "Today",
     "Briefing ready",
     "Approval",
+    "Session",
+    "Status",
 ]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 FindingSource = Literal["heartbeat", "thought"]
@@ -91,7 +93,14 @@ ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
 ThoughtOutcome = Literal["welcomed", "taken_up", "waved_off", "rejected", "unclear"]
 ThoughtTarget = Literal["content", "relevance", "timing", "wording", "fidelity", "unclear"]
 InjectionKind = Literal[
-    "task", "second_thought", "heartbeat", "intention", "question", "owner_words", "status"
+    "task",
+    "second_thought",
+    "heartbeat",
+    "intention",
+    "question",
+    "owner_words",
+    "status",
+    "session",
 ]
 TaskStatus = Literal["queued", "running", "waiting", "done", "failed", "cancelled"]
 TERMINAL_STATUSES: frozenset[TaskStatus] = frozenset({"done", "failed", "cancelled"})
@@ -101,7 +110,7 @@ TaskMessageSender = Literal["owner", "quick"]
 IntentionStatus = Literal["open", "done", "dropped"]
 WorkerNoticeKind = Literal["quiet", "question", "owner_message"]
 WorkerStreamKind = Literal["prompt", "text", "call", "result", "question", "agent"]
-ProposalSource = Literal["worker", "heartbeat", "intention", "question", "status"]
+ProposalSource = Literal["worker", "heartbeat", "intention", "question", "status", "session"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
 Lane = Literal["bridge", "answer"]
 MemoryKind = Literal[

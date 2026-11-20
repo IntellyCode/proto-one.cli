@@ -150,6 +150,8 @@ class AppLifecycle:
                 parts.worker, parts.bus, config.workers.quiet_s
             ).run(),
         }
+        if parts.sessions is not None:
+            background["sessions"] = parts.sessions.run()
         if parts.gateway.usage is not None:
             background["usage"] = parts.gateway.usage.run(parts.gateway.probe)
         parts.tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]

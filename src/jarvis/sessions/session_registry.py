@@ -1,0 +1,80 @@
+import json
+import re
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from jarvis.contracts.records import ClaudeSession
+from jarvis.sessions.process_check import ProcessCheck
+from jarvis.sessions.registry_entry import RegistryEntry
+from jarvis.sessions.session_format_error import SessionFormatError
+
+_ENTRY_NAME = re.compile(r"\d+\.json")
+
+
+class SessionRegistry:
+    """The owner's live Claude Code sessions, read from the registry folder."""
+
+    def __init__(self, registry_dir: Path, check: ProcessCheck) -> None:
+        self._dir = registry_dir
+        self._check = check
+
+    async def list(self) -> list[ClaudeSession]:
+        """Reads the registry.
+
+        Returns:
+            The owner's sessions (entrypoint `cli`, process alive), newest first.
+
+        Raises:
+            SessionFormatError: An entry file departs from the schema.
+        """
+        entries = [self._read(path) for path in sorted(self._dir.glob("*.json"))]
+        entries = [e for e in entries if e is not None and e.entrypoint == "cli"]
+        live = [e for e in entries if await self._check.alive(e.pid, e.proc_start)]
+        live.sort(key=lambda e: e.started, reverse=True)
+        return [self._session(e) for e in live]
+
+    async def find(self, ref: str) -> ClaudeSession:
+        """Finds one session.
+
+        Args:
+            ref: The full session id, its first 8 characters, or the session name.
+
+        Returns:
+            The matching session.
+
+        Raises:
+            LookupError: No session matches; the message lists the known names.
+            SessionFormatError: An entry file departs from the schema.
+        """
+        sessions = await self.list()
+        for session in sessions:
+            if ref in (session.session_id, session.short_id, session.name):
+                return session
+        known = ", ".join(s.name for s in sessions) or "none"
+        raise LookupError(f"No session matches {ref!r}; the open sessions are: {known}")
+
+    def _read(self, path: Path) -> RegistryEntry | None:
+        if not _ENTRY_NAME.fullmatch(path.name):
+            return None
+        try:
+            raw = json.loads(path.read_text())
+        except FileNotFoundError:
+            return None
+        except json.JSONDecodeError as exc:
+            raise SessionFormatError(path, f"the file holds invalid JSON ({exc.msg})") from exc
+        try:
+            return RegistryEntry.model_validate(raw)
+        except ValidationError as exc:
+            raise SessionFormatError.from_validation(path, exc) from exc
+
+    def _session(self, entry: RegistryEntry) -> ClaudeSession:
+        return ClaudeSession(
+            session_id=entry.session_id,
+            name=entry.name or entry.session_id[:8],
+            cwd=entry.cwd,
+            status=entry.status,
+            waiting_for=entry.waiting_for,
+            pid=entry.pid,
+            socket_path=entry.socket_path,
+        )

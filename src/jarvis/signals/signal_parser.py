@@ -4,10 +4,12 @@ from typing import get_args
 from jarvis.contracts import SignalLine, SignalTag
 from jarvis.signals.signal_renderer import HEADS
 
-SIGNAL_TAGS = [tag for tag in get_args(SignalTag) if tag not in ("Person", "Guest", "Approval")]
+LABELLED = ("Person", "Guest", "Approval", "Session")
+SIGNAL_TAGS = [tag for tag in get_args(SignalTag) if tag not in LABELLED]
 TAGS_BY_HEAD = {HEADS.get(tag, tag): tag for tag in SIGNAL_TAGS}
 LINE = re.compile(
     r"^\[(?:Person: (?P<person>[^\]]+)|Guest (?P<guest>\d+)|Approval (?P<approval>[^\]]+)|"
+    r"Session (?P<session>[^\]]+)|"
     r"(?P<head>"
     + "|".join(re.escape(head) for head in TAGS_BY_HEAD)
     + r"))\]: ?(?P<text>.*)$"
@@ -41,4 +43,6 @@ def _line(match: re.Match[str]) -> SignalLine:
         return SignalLine(tag="Guest", label=match["guest"], text=match["text"])
     if match["approval"] is not None:
         return SignalLine(tag="Approval", label=match["approval"], text=match["text"])
+    if match["session"] is not None:
+        return SignalLine(tag="Session", label=match["session"], text=match["text"])
     return SignalLine(tag=TAGS_BY_HEAD[match["head"]], label=None, text=match["text"])

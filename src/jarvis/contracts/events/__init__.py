@@ -17,6 +17,8 @@ from jarvis.contracts.events.presence_transition import PresenceTransition
 from jarvis.contracts.events.proposal_resolved import ProposalResolved
 from jarvis.contracts.events.reading_paused import ReadingPaused
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
+from jarvis.contracts.events.session_bridge_fault import SessionBridgeFault
+from jarvis.contracts.events.session_finished import SessionFinished
 from jarvis.contracts.events.speaker_corrected import SpeakerCorrected
 from jarvis.contracts.events.speaker_labelled import SpeakerLabelled
 from jarvis.contracts.events.speech_segment import SpeechSegment
@@ -55,6 +57,8 @@ __all__ = [
     "ProposalResolved",
     "ReadingPaused",
     "SdkRunRecorded",
+    "SessionBridgeFault",
+    "SessionFinished",
     "SpeakerCorrected",
     "SpeakerLabelled",
     "SpeechSegment",

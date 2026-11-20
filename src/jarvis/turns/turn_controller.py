@@ -19,6 +19,8 @@ from jarvis.contracts import (
     PresenceRollup,
     ProposalOutcome,
     ResponderPort,
+    SessionBridgeFault,
+    SessionFinished,
     SpeechInputPort,
     SpeechOutputPort,
     SpeechProposal,
@@ -231,6 +233,8 @@ class TurnController:
             StopRequested,
             WorkerEvent,
             WorkerNotice,
+            SessionFinished,
+            SessionBridgeFault,
             ThoughtPassed,
             PresenceRollup,
         )
@@ -305,6 +309,10 @@ class TurnController:
                 await self._propose(self._queue.from_worker(event, now), now)
             case WorkerNotice(kind="question", by_owner=False):
                 await self._propose(self._queue.from_question(event, now), now)
+            case SessionFinished():
+                await self._propose(self._queue.from_session(event, now), now)
+            case SessionBridgeFault():
+                await self._propose(self._queue.from_bridge_fault(event, now), now)
             case ThoughtPassed(thought=Thought(level="second") as thought):
                 self._seconds.append(thought.thought_id)
                 await self._route_seconds(now)

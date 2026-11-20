@@ -504,6 +504,13 @@ EXPECTED = {
         "budget_usd": 3.50,
         "owner_plugin_dir": None,
     },
+    "sessions": {
+        "enabled": False,
+        "registry_dir": Path.home() / ".claude" / "sessions",
+        "projects_dir": Path.home() / ".claude" / "projects",
+        "poll_s": 1.0,
+        "start_wait_s": 3.0,
+    },
     "heartbeat": {
         "enabled": True,
         "quiet_start": "22:00",

@@ -2,6 +2,7 @@ from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.appraisal import Appraisal
 from jarvis.contracts.records.appraisal_draft import AppraisalDraft
 from jarvis.contracts.records.briefing import Briefing
+from jarvis.contracts.records.claude_session import ClaudeSession
 from jarvis.contracts.records.conversation_record import ConversationRecord
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.evidence import Evidence
@@ -67,6 +68,7 @@ __all__ = [
     "Appraisal",
     "AppraisalDraft",
     "Briefing",
+    "ClaudeSession",
     "ConversationRecord",
     "Correction",
     "Evidence",

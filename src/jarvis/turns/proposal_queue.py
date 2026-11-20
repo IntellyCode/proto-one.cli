@@ -10,6 +10,8 @@ from jarvis.contracts import (
     Injection,
     ProposalOutcome,
     ProposalResolved,
+    SessionBridgeFault,
+    SessionFinished,
     SignalLine,
     SpeechProposal,
     WorkerEvent,
@@ -135,6 +137,42 @@ class ProposalQueue:
                 lines=[SignalRenderer().render([SignalLine(tag="Task", label=None, text=text)])],
                 source_ref=event.task_id,
             ),
+            evidence_ids=[],
+            created_ts=now,
+            expires_ts=now + WORKER_EXPIRY_S,
+        )
+
+    def from_session(self, event: SessionFinished, now: float) -> SpeechProposal:
+        """Returns the proposal for a finished session of the owner, expiring in 30 min.
+
+        The injection is one `[Session <name>]` line `finished: <report>`; the proposal's source
+        ref is the session id with the finish time.
+        """
+        line = SignalLine(
+            tag="Session", label=event.name, text=f"finished: {event.report}"
+        )
+        return self._session_proposal(
+            f"{event.session_id}@{event.ts}", SignalRenderer().render([line]), now
+        )
+
+    def from_bridge_fault(self, event: SessionBridgeFault, now: float) -> SpeechProposal:
+        """Returns the proposal for a session bridge fault, expiring in 30 min.
+
+        The injection is one `[Status]` line that says the session bridge needs an update.
+        """
+        text = f"The session bridge needs an update: {event.reason}"
+        line = SignalLine(tag="Status", label=None, text=text)
+        return self._session_proposal(
+            f"bridge@{event.reason}", SignalRenderer().render([line]), now
+        )
+
+    def _session_proposal(self, ref: str, line: str, now: float) -> SpeechProposal:
+        return SpeechProposal(
+            proposal_id=new_id("Q"),
+            source="session",
+            source_ref=ref,
+            priority=2,
+            injection=Injection(kind="session", lines=[line], source_ref=ref),
             evidence_ids=[],
             created_ts=now,
             expires_ts=now + WORKER_EXPIRY_S,

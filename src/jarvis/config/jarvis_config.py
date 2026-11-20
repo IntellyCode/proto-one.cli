@@ -3,7 +3,7 @@ from typing import Any, Self
 
 import yaml
 from loguru import logger
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from jarvis.config.access_config import AccessConfig
 from jarvis.config.audio_config import AudioConfig
@@ -22,6 +22,7 @@ from jarvis.config.paths_config import PathsConfig
 from jarvis.config.people_config import PeopleConfig
 from jarvis.config.reflection_config import ReflectionConfig
 from jarvis.config.responder_config import ResponderConfig
+from jarvis.config.sessions_config import SessionsConfig
 from jarvis.config.show_config import ShowConfig
 from jarvis.config.skills_config import SkillsConfig
 from jarvis.config.sleep_config import SleepConfig
@@ -58,6 +59,7 @@ class JarvisConfig(BaseModel):
     character: CharacterConfig
     lessons: LessonsConfig
     skills: SkillsConfig
+    sessions: SessionsConfig = Field(default_factory=SessionsConfig)
     heartbeat: HeartbeatConfig
     budget: BudgetConfig
     usage: UsageConfig

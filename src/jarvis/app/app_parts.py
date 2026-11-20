@@ -38,6 +38,7 @@ from jarvis.places.file_search import FileSearch
 from jarvis.reflection import Reflector
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.sessions import Sessions
 from jarvis.show import Show
 from jarvis.skills.learned_skills import LearnedSkills
 from jarvis.skills.skills import Skills
@@ -101,6 +102,7 @@ class AppParts:
     steers: Steers
     shutdown_trigger: ShutdownTrigger
     vision: VisionService | None
+    sessions: Sessions | None
     listening: Listening | None
     shelf: FindingShelf
     reflector: Reflector

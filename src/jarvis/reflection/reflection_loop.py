@@ -9,6 +9,7 @@ from jarvis.bus.subscription import Subscription
 from jarvis.contracts import (
     ConversationEnded,
     ExchangeRecorded,
+    SessionFinished,
     SignalLine,
     SystemStatusChanged,
     ThoughtResolved,
@@ -83,6 +84,7 @@ class ReflectionLoop:
             ExchangeRecorded,
             WorkerEvent,
             WorkerNotice,
+            SessionFinished,
             ThoughtResolved,
             TurnRecorded,
             ConversationEnded,
@@ -133,6 +135,14 @@ class ReflectionLoop:
                     return
                 if self._routing.consume(event):
                     self._trigger()
+            case SessionFinished():
+                if not self._conversation_id:
+                    return
+                text = f"finished: {event.report}"
+                self._log.append(
+                    [RENDERER.render([SignalLine(tag="Session", label=event.name, text=text)])]
+                )
+                self._trigger()
             case WorkerNotice():
                 if not self._routing.notice(event):
                     return
