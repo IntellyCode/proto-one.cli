@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from textual.pilot import Pilot
-from textual.widgets import ContentSwitcher, Input, Static
+from textual.widgets import ContentSwitcher, Static
 
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -23,6 +23,7 @@ from jarvis.contracts import (
     VadFrame,
 )
 from jarvis.ui.jarvis_tui import FUNCTION_VIEWS, VIEWS, JarvisTui
+from jarvis.ui.message_box import MessageBox
 from jarvis.ui.transcript_printer import TranscriptPrinter
 from jarvis.ui.ui_sources import UiSources
 from tests.contracts.samples import HEARTBEAT_RECORD, TS, TURN_RECORD
@@ -98,7 +99,7 @@ async def test_clicking_each_block_opens_its_view_and_ctrl_b_returns():
             await settle(pilot)
             assert current(app) == FUNCTION_VIEWS[function]
             assert app.plate.selected == function
-            assert app.focused is app.query_one(Input)
+            assert app.focused is app.query_one(MessageBox)
             await pilot.press("ctrl+b")
             await relayout(pilot)
             assert current(app) == "brain"
@@ -120,7 +121,7 @@ async def test_keys_reach_every_view_and_back():
         assert current(app) == "work"
         await pilot.press("ctrl+b", "h", "left")
         assert current(app) == "brain"
-        assert app.query_one(Input).cursor_position == 0
+        assert app.query_one(MessageBox).cursor_location == (0, 0)
 
 
 async def test_the_input_line_publishes_under_every_view_and_ctrl_d_quits():
@@ -138,6 +139,22 @@ async def test_the_input_line_publishes_under_every_view_and_ctrl_d_quits():
         assert app.return_code is None
 
 
+async def test_the_message_box_grows_to_three_rows_and_submits_its_newlines():
+    async with running() as (_, app, pilot, published):
+        box = app.query_one(MessageBox)
+        await pilot.press("a", "ctrl+j", "b", "shift+enter", "c")
+        await relayout(pilot)
+        assert box.size.height == 3
+        await pilot.press("ctrl+j", "d", "ctrl+j", "e")
+        await relayout(pilot)
+        assert box.size.height == 3 and box.scroll_offset.y > 0
+        await pilot.press("enter", "enter")
+        await settle(pilot)
+        events = drained(published)
+        assert events[0].text == "a\nb\nc\nd\ne"
+        assert isinstance(events[1], StopRequested) and events[1].source == "key"
+
+
 async def test_ctrl_c_requests_the_quit_and_the_closing_state_shows_the_brain():
     async with running() as (_, app, pilot, _):
         app.show_view("work")
@@ -145,7 +162,7 @@ async def test_ctrl_c_requests_the_quit_and_the_closing_state_shows_the_brain():
         assert app.quit_requested.is_set()
         app.show_closing()
         await settle(pilot)
-        assert current(app) == "brain" and app.query_one(Input).disabled
+        assert current(app) == "brain" and app.query_one(MessageBox).disabled
         assert status(app).endswith("closing") or "closing" in status(app)
         assert app.return_code is None
 
@@ -208,7 +225,7 @@ async def test_m_toggles_the_mute_from_every_view_in_voice_mode():
         calls.append(muted)
 
     async with running(mute=mute) as (_, app, pilot, _):
-        field = app.query_one(Input)
+        field = app.query_one(MessageBox)
         assert not app.state.user_muted and "MUTED" not in status(app)
         assert "esc m mute" in str(app.query_one("#keys", Static).render())
         for view in VIEWS:
@@ -232,7 +249,7 @@ async def test_m_types_in_the_focused_input_line_in_voice_mode():
     async with running(mute=mute) as (_, app, pilot, _):
         await pilot.press("m", "M")
         await settle(pilot)
-        assert app.query_one(Input).value == "mM"
+        assert app.query_one(MessageBox).value == "mM"
         assert calls == [] and not app.state.user_muted
 
 

@@ -13,7 +13,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.events import Key
-from textual.widgets import Button, ContentSwitcher, Input, Static, Tab, Tabs
+from textual.widgets import Button, ContentSwitcher, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -52,6 +52,7 @@ from jarvis.ui.die_captions import DieCaptions
 from jarvis.ui.die_plate import DiePlate
 from jarvis.ui.line_ui import PROMPT
 from jarvis.ui.live_text import ROWS, LiveText
+from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_bar import MARGIN, StatusBar
 from jarvis.ui.status_line import PENDING, loading
@@ -178,7 +179,7 @@ class JarvisTui(App[None]):
 
     CSS = f"""
     Screen {{ background: {BG}; color: {INK}; }}
-    Screen.booting #top, Screen.booting #status, Screen.booting Input, Screen.booting #keys {{
+    Screen.booting #top, Screen.booting #status, Screen.booting MessageBox, Screen.booting #keys {{
         visibility: hidden;
     }}
     #top {{ height: 1; margin-top: 1; background: {BG}; padding: 0 {MARGIN}; }}
@@ -193,8 +194,10 @@ class JarvisTui(App[None]):
     #die {{ height: 1fr; }}
     #transcript {{ padding: 1 {TRANSCRIPT_MARGIN}; }}
     #log {{ height: 1fr; }}
-    Input {{ border: none; height: 1; padding: 0 {MARGIN}; background: {BG}; color: {INK}; }}
-    Input:focus {{ border: none; }}
+    MessageBox {{ border: none; height: auto; min-height: 1; max-height: 3; padding: 0 {MARGIN};
+        background: {BG}; color: {INK}; }}
+    MessageBox:focus {{ border: none; }}
+    MessageBox .text-area--cursor-line {{ background: {BG}; }}
     #keys {{ height: auto; max-height: 2; color: {INK_FAINT}; padding: 0 {MARGIN};
         margin-bottom: 1; }}
     """
@@ -276,13 +279,13 @@ class JarvisTui(App[None]):
                 yield self.live
             yield WorkView(id="work")
             yield self.worker
-        yield Input(placeholder=PLACEHOLDER, disabled=loading(self.state.systems), id="input")
+        yield MessageBox(PLACEHOLDER, loading(self.state.systems), "input")
         yield Static(KEYS if self._mute is None else KEYS + MUTE_KEY, id="keys")
 
     def on_mount(self) -> None:
         """Focuses the input line, subscribes to the bus and starts the poll and the timer."""
         self.query_one(Tabs).can_focus = False
-        self.query_one(Input).focus()
+        self.query_one(MessageBox).focus()
         self._subscription = self._bus.subscribe(*EVENTS, queue_size=QUEUE_SIZE)
         self._seed_systems()
         self.run_worker(self._follow(), name="bus")
@@ -351,7 +354,7 @@ class JarvisTui(App[None]):
         """Opens the live worker view of `task_id`; the input line then talks to the worker."""
         self.worker.open(task_id, self._sources.feed(task_id))
         self.query_one(ContentSwitcher).current = "worker"
-        self.query_one(Input).focus()
+        self.query_one(MessageBox).focus()
         self._redraw()
 
     def close_worker(self) -> None:
@@ -361,7 +364,7 @@ class JarvisTui(App[None]):
 
     def action_agent(self, delta: int) -> None:
         """Moves the worker view's agent cursor by `delta` while the input line is empty."""
-        field = self.query_one(Input)
+        field = self.query_one(MessageBox)
         if self.query_one(ContentSwitcher).current != "worker" or field.value:
             raise SkipAction()
         self.worker.move(delta)
@@ -371,7 +374,7 @@ class JarvisTui(App[None]):
 
         On the worker view the arrows move the cursor.
         """
-        field = self.query_one(Input)
+        field = self.query_one(MessageBox)
         current = self.query_one(ContentSwitcher).current or "brain"
         if self.focused is not field or field.value or current == "worker":
             raise SkipAction()
@@ -402,7 +405,7 @@ class JarvisTui(App[None]):
             else:
                 self.close_worker()
             return
-        field = self.query_one(Input)
+        field = self.query_one(MessageBox)
         if self.focused is not field:
             field.focus()
             return
@@ -422,15 +425,15 @@ class JarvisTui(App[None]):
     def on_die_plate_opened(self, event: DiePlate.Opened) -> None:
         """Opens the view of an opened block and returns focus to the input line."""
         self.show_view(FUNCTION_VIEWS[event.function])
-        self.query_one(Input).focus()
+        self.query_one(MessageBox).focus()
 
     def on_key(self, event: Key) -> None:
         """Sends a printable key pressed outside the input line to the input line."""
-        field = self.query_one(Input)
+        field = self.query_one(MessageBox)
         typing = event.is_printable and event.character and not field.disabled
         if typing and self.focused is not field:
             field.focus()
-            field.insert_text_at_cursor(event.character)
+            field.insert(event.character)
             event.stop()
 
     def on_die_plate_selected(self, event: DiePlate.Selected) -> None:
@@ -448,7 +451,7 @@ class JarvisTui(App[None]):
         if event.button.id == "worker-back":
             self.close_worker()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    def on_message_box_submitted(self, event: MessageBox.Submitted) -> None:
         """Publishes a typed line, or a stop for an empty one, and records it as typed.
 
         On the worker view a non-empty line goes to the worker, addressed to the open sub-agent
@@ -460,7 +463,7 @@ class JarvisTui(App[None]):
             return
         if on_worker and event.value.strip():
             text = event.value.strip()
-            event.input.clear()
+            event.box.clear()
             self.worker.note(text, "You")
             words = text if self.worker.agent is None else AGENT_ADDRESS.format(
                 label=self.worker.label, text=text
@@ -468,7 +471,7 @@ class JarvisTui(App[None]):
             self.run_worker(self._steer(self.worker.task_id, words), group="steer")
             return
         self.transcript.add_turn(USER_LABEL, PROMPT + event.value)
-        event.input.clear()
+        event.box.clear()
         text = event.value.strip()
         if text:
             self._bus.publish(UserTextSubmitted(ts=time.time(), text=text))
@@ -559,7 +562,7 @@ class JarvisTui(App[None]):
             self.query_one("#clock", Static).update(clock)
 
     def _gate(self) -> None:
-        field = self.query_one(Input)
+        field = self.query_one(MessageBox)
         booting = loading(self.state.systems)
         open_ = not self.state.closing and not booting
         self.screen.set_class(booting, "booting")

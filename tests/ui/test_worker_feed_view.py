@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from textual.pilot import Pilot
-from textual.widgets import ContentSwitcher, Input, RichLog
+from textual.widgets import ContentSwitcher, RichLog
 
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -18,6 +18,7 @@ from jarvis.contracts import (
 )
 from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.jarvis_tui import JarvisTui
+from jarvis.ui.message_box import MessageBox
 from jarvis.ui.ui_sources import UiSources
 from jarvis.ui.worker_picker import WorkerPicker
 from tests.contracts.samples import TS
@@ -116,7 +117,7 @@ async def test_enter_on_the_highlighted_row_opens_the_view():
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "worker"
         assert app.worker.task_id == "K-1"
-        assert app.focused is app.query_one(Input)
+        assert app.focused is app.query_one(MessageBox)
 
 
 @pytest.mark.parametrize("exit_", ["ctrl+t", "escape", "#worker-back"])

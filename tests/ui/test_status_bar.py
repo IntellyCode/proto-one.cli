@@ -1,5 +1,3 @@
-from textual.widgets import Input
-
 from jarvis.contracts import (
     OffRecordChanged,
     PlaybackChanged,
@@ -11,6 +9,7 @@ from jarvis.contracts import (
 )
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
+from jarvis.ui.message_box import MessageBox
 from tests.contracts.samples import TS
 from tests.ui.test_jarvis_tui import running, settle
 
@@ -51,7 +50,7 @@ async def test_the_screen_starts_empty_and_the_input_waits_for_the_mind():
         for name in NAMES:
             bus.publish(status(name, "waiting"))
         await settle(pilot)
-        field = app.query_one(Input)
+        field = app.query_one(MessageBox)
         assert app.screen.has_class("booting") and field.disabled and field.placeholder == ""
         assert all(not painted(app, y).strip() for y in range(app.plate.size.height))
         bus.publish(status("reflection", "ready", 0.4))
