@@ -65,12 +65,10 @@ class TurnRecorder:
         mode: EndOfTurnMode | None,
         final: FinalTranscript,
         heard: Heard,
-        task_id: str | None = None,
     ) -> list[TurnRecord]:
         """Writes and returns one user turn per run of `heard`, the runs of `final`, in order.
 
         `mode` is the end of turn that committed the speech, None for speech held during a reply.
-        `task_id` names the worker the speech is addressed to.
         Each turn carries its run's person, text and span and the utterance id of `final`; the
         last is turn `turn_id`. A single run carries the raw heard text and the corrections of
         `final`; each run of several carries the raw text of its words and the corrections
@@ -95,7 +93,7 @@ class TurnRecorder:
                 end_of_turn_mode=mode,
                 bridge_source=None,
                 bridge_text=None,
-                task_id=task_id,
+                task_id=None,
                 **self._affect(),
                 created_ts=self._now(),
                 utterance_id=final.utterance_id,

@@ -6,7 +6,6 @@ from typing import Any, Literal
 from loguru import logger
 
 from jarvis.audio.name_gate import NameGate
-from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
@@ -14,8 +13,6 @@ from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     Event,
     FaceSourcePort,
-    FinalTranscript,
-    Heard,
     Injection,
     NameHeard,
     PartialTranscript,
@@ -40,7 +37,6 @@ from jarvis.contracts import (
     VadFrame,
     WorkerEvent,
     WorkerNotice,
-    WorkerViewChanged,
 )
 from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
@@ -61,14 +57,6 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, SPEAKING, TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
-
-
-async def _no_steer(task_id: str, text: str) -> str:
-    return ""
-
-
-async def _always_live(task_id: str) -> bool:
-    return True
 
 
 class TurnController:
@@ -107,9 +95,7 @@ class TurnController:
     every other typed line is held. While the owner pauses, a typed line that addresses Jarvis
     withdraws the reply started at the pause, holds the spoken words so far as their own turn and
     is answered after them; every other typed line waits for the spoken turn's reply and is then
-    held. While a worker view is open, the owner's speech that does not address Jarvis by
-    `gate`'s rule goes to that worker through `steer`, while it has not cancelled or failed, and
-    starts no reply. A key stop while the
+    held. A key stop while the
     owner pauses withdraws the reply and drops the utterance. The next
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. A key stop
@@ -145,12 +131,7 @@ class TurnController:
         unpresented: Callable[[str], None] = lambda question_id: None,
         ended: Callable[[str], bool] = lambda question_id: False,
         muted: Callable[[], bool] = lambda: False,
-        steer: Callable[[str, str], Awaitable[str]] = _no_steer,
-        live: Callable[[str], Awaitable[bool]] = _always_live,
     ):
-        self._live = live
-        self._worker_view: str | None = None
-        self._owner = OwnerTurn(turns, runs)
         self._tick_s = config.tick_ms / 1000
         self._start_silence_s = config.start_silence_s
         self._transcript_lead_s = config.transcript_lead_s
@@ -193,7 +174,6 @@ class TurnController:
             self._held,
             now,
             sleep,
-            steer,
         )
         self._utterance = UtteranceTracker(
             config,
@@ -203,7 +183,6 @@ class TurnController:
             responder,
             runs,
             speech_in,
-            self._worker_target,
         )
         self._interruption = Interruption(
             self._machine, self._pause, self._utterance, self._runner, speech_out.audio_started
@@ -252,7 +231,6 @@ class TurnController:
             StopRequested,
             WorkerEvent,
             WorkerNotice,
-            WorkerViewChanged,
             ThoughtPassed,
             PresenceRollup,
         )
@@ -325,8 +303,6 @@ class TurnController:
                 ):
                     return
                 await self._propose(self._queue.from_worker(event, now), now)
-            case WorkerViewChanged():
-                self._worker_view = event.task_id
             case WorkerNotice(kind="question", by_owner=False):
                 await self._propose(self._queue.from_question(event, now), now)
             case ThoughtPassed(thought=Thought(level="second") as thought):
@@ -334,15 +310,6 @@ class TurnController:
                 await self._route_seconds(now)
             case PresenceRollup():
                 self._recorder.rollup = event
-
-    async def _worker_target(self, final: FinalTranscript, heard: Heard) -> str | None:
-        """Returns the open worker view's task when `final` is the owner's speech for it."""
-        task_id = self._worker_view
-        if task_id is None or self._gate.match(final.tokens, "batch") is not None:
-            return None
-        if self._owner.run_refusal(heard, final.utterance_id) is not None:
-            return None
-        return task_id if await self._live(task_id) else None
 
     async def _on_speech_started(self, onset_ts: float, now: float):
         self._speaking_stop_ts = None

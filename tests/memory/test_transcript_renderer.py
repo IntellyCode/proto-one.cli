@@ -159,14 +159,3 @@ def test_evidence_holds_transcript_records_and_stored_memories():
         'answers."'
     )
     assert renderer.notes([]) == "none"
-
-
-def test_render_marks_a_user_turn_said_to_a_worker():
-    turns = [
-        turn("T-1", "C-1", 1.0, "Use the 2024 figures.", speaker="user").model_copy(
-            update={"task_id": "K-1"}
-        )
-    ]
-    assert TranscriptRenderer(owner()).render(turns, with_ids=False) == (
-        "[Person: Denis]: (said to task K-1) Use the 2024 figures."
-    )

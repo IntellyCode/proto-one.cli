@@ -34,7 +34,6 @@ from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.worker_event import WorkerEvent
 from jarvis.contracts.events.worker_notice import WorkerNotice
 from jarvis.contracts.events.worker_stream import WorkerStream
-from jarvis.contracts.events.worker_view_changed import WorkerViewChanged
 
 __all__ = [
     "ClauseStarted",
@@ -73,5 +72,4 @@ __all__ = [
     "WorkerEvent",
     "WorkerNotice",
     "WorkerStream",
-    "WorkerViewChanged",
 ]

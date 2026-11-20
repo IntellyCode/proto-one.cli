@@ -1,5 +1,4 @@
 import asyncio
-from collections.abc import Awaitable, Callable
 
 from loguru import logger
 
@@ -7,7 +6,6 @@ from jarvis.brain.reply import Reply
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     FinalTranscript,
-    Heard,
     PartialTranscript,
     ResponderPort,
     SpeechInputPort,
@@ -16,10 +14,6 @@ from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
-
-
-async def _no_target(final: FinalTranscript, heard: Heard) -> str | None:
-    return None
 
 
 class UtteranceTracker:
@@ -35,9 +29,7 @@ class UtteranceTracker:
     and the silence reaching `silent_close_s` commits it, the reply still `<|nothing|>`. A reply
     that commits on a held tool call or on `<|nothing|>` has begun its answer at the commit, so
     speech after it follows the speaking states' rules; after a commit on words, speech before
-    the first audio resumes the turn. While a worker view is open, a pause whose
-    speech is the owner's own and does not address Jarvis by name goes to that worker through
-    `to_worker` and starts no reply. A pause whose transcript holds no words starts nothing,
+    the first audio resumes the turn. A pause whose transcript holds no words starts nothing,
     and at `silent_close_s` the utterance is dropped. A speech start in a paused state withdraws
     the reply, writes the pause as resumed and the utterance goes on.
     """
@@ -51,9 +43,7 @@ class UtteranceTracker:
         responder: ResponderPort,
         runs: SpeakerRuns,
         speech_in: SpeechInputPort | None,
-        worker_target: Callable[[FinalTranscript, Heard], Awaitable[str | None]] = _no_target,
     ):
-        self._worker_target = worker_target
         self._start_silence_s = config.start_silence_s
         self._silent_close_s = config.silent_close_s
         self._machine = machine
@@ -145,13 +135,8 @@ class UtteranceTracker:
             final = await self._speech_in.transcript()
         if not final.text.strip():
             return
-        heard = self._runs.heard(final)
-        task_id = await self._worker_target(final, heard)
-        if task_id is not None:
-            await self._commits.to_worker(final, heard, task_id)
-            return
         self._final = final
-        self._reply = self._responder.anticipate(heard, final.t_end)
+        self._reply = self._responder.anticipate(self._runs.heard(final), final.t_end)
 
     async def advance(self, now: float):
         """Commits the paused turn once its reply is ready, or closes it after a silence."""

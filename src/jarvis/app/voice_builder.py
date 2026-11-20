@@ -199,6 +199,4 @@ class VoiceBuilder:
             unpresented=parts.gate.unpresented,
             ended=parts.gate.ended,
             muted=lambda: parts.listening is not None and parts.listening.muted,
-            steer=lambda task_id, text: parts.pool.steer(task_id, text, parts.owner.label),
-            live=parts.pool.live,
         )

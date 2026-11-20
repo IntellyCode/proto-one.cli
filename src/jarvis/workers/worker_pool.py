@@ -284,11 +284,6 @@ class WorkerPool:
         if task_id in self._active:
             await self._worker.flush(task_id)
 
-    async def live(self, task_id: str) -> bool:
-        """Returns whether `task_id` is a known task that has not cancelled or failed."""
-        record = self._ledger.get(task_id) or await self._tasks.get(task_id)
-        return record is not None and record.status not in ("cancelled", "failed")
-
     async def steer(self, task_id: str, text: str, owner: str) -> str:
         """Sends the owner's own words to the task and returns the line the caller reads.
 

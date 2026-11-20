@@ -35,7 +35,6 @@ from jarvis.contracts.events import (
     WorkerEvent,
     WorkerNotice,
     WorkerStream,
-    WorkerViewChanged,
 )
 from jarvis.contracts.literals import (
     Activity,
@@ -311,7 +310,6 @@ __all__ = [
     "WorkerNoticeKind",
     "WorkerQuestion",
     "WorkerStream",
-    "WorkerViewChanged",
     "WorkerStreamKind",
     "WorkerTaskRecord",
 ]
