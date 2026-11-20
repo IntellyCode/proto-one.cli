@@ -190,7 +190,9 @@ NAVIGATE = (
 SCROLL = (
     "safari_scroll",
     "Scrolls a Safari page to its top or bottom, to an element, or by a number of pixels, and "
-    "returns the scroll position, the page height and the view height.",
+    "returns the pixels moved, the scroll position, the scrolled area's height, the view height "
+    "and how many links the area holds and newly loaded. The scrolled area is the element's "
+    "scrolling container, or the page's main one.",
     {
         "type": "object",
         "properties": {
@@ -494,8 +496,9 @@ class SafariTools:
         if place is None:
             return text(MISSING)
         return text(
-            f"Scrolled to {place['y']} of {place['height']} pixels; the view shows "
-            f"{place['view']}."
+            f"Scrolled {place['moved']} pixels to {place['y']} of {place['height']}; the view "
+            f"shows {place['view']}. The scrolled area holds {place['links']} links, "
+            f"{place['links'] - place['before']} newly loaded."
         )
 
     async def _click(self, args: dict[str, Any]) -> dict[str, Any]:

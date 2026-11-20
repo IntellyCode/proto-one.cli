@@ -6,11 +6,15 @@ from typing import Any
 from jarvis.mac.safari_app import SafariApp
 
 POLL_S = 0.25
+SETTLE_S = 1.5
 
 PRELUDE = """function label(e){const v=e.type==="password"?"":(e.value||"");
 return ((e.innerText||"")+" "+v+" "+(e.getAttribute("aria-label")||"")+" "+
 (e.getAttribute("title")||"")+" "+(e.getAttribute("placeholder")||"")).replace(/\\s+/g," ").trim();}
-function pick(q){let els=Array.from(document.querySelectorAll(q.selector));
+function all(s){const out=[];const walk=r=>{out.push(...r.querySelectorAll(s));
+r.querySelectorAll("*").forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot);});};walk(document);
+return out;}
+function pick(q){let els=all(q.selector);
 const txt=(q.text||"").toLowerCase();
 if(txt)els=els.filter(e=>label(e).toLowerCase().includes(txt));return els;}
 function describe(e,n){const f=e.tagName==="FORM"?e:(e.form||e.closest("form"));
@@ -22,12 +26,18 @@ fields:f?Array.from(f.elements).filter(x=>x.name&&x.value&&x.type!=="hidden").ma
 """
 FIND = """const els=pick(q);return JSON.stringify({host:location.host,count:els.length,
 items:els.slice(0,q.limit).map((e,i)=>describe(e,i))});"""
-LINKS = """const els=Array.from(document.querySelectorAll("a[href]"));
+LINKS = """const els=all("a[href]");
 return JSON.stringify({host:location.host,count:els.length,
 items:els.slice(0,q.limit).map(e=>({text:label(e).slice(0,160),href:e.href}))});"""
 DESCRIBE = """const e=pick(q)[q.n];return JSON.stringify(e?describe(e,q.n):null);"""
 CLICK = """const e=pick(q)[q.n];if(!e)return JSON.stringify(null);
-e.scrollIntoView({block:"center"});e.click();return JSON.stringify(describe(e,q.n));"""
+e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();
+const at={bubbles:true,cancelable:true,composed:true,view:window,button:0,
+clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:"mouse",isPrimary:true};
+for(const t of ["pointerdown","mousedown","pointerup","mouseup","click"]){
+const Kind=t.startsWith("pointer")?PointerEvent:MouseEvent;
+e.dispatchEvent(new Kind(t,{...at,buttons:t.endsWith("down")?1:0}));}
+return JSON.stringify(describe(e,q.n));"""
 FILL = """const e=pick(q)[q.n];if(!e)return JSON.stringify(null);e.focus();
 if(e.isContentEditable||(e.getAttribute("role")==="textbox"&&
 !/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))){document.getSelection().selectAllChildren(e);
@@ -42,12 +52,30 @@ const f=e.tagName==="FORM"?e:(e.form||e.closest("form"));
 if(e.tagName!=="FORM"&&(e.type==="submit"||e.type==="image"))e.click();
 else if(f){if(f.requestSubmit)f.requestSubmit();else f.submit();}else e.click();
 return JSON.stringify(d);"""
-SCROLL = """if(q.to==="top")window.scrollTo(0,0);
-else if(q.to==="bottom")window.scrollTo(0,document.documentElement.scrollHeight);
-else if(q.selector){const e=pick(q)[q.n];if(!e)return JSON.stringify(null);
-e.scrollIntoView({block:"center"});}else window.scrollBy(0,q.by||0);
-return JSON.stringify({y:Math.round(window.scrollY),height:document.documentElement.scrollHeight,
-view:window.innerHeight});"""
+SCROLLER = """function scrolls(x){return x.scrollHeight>x.clientHeight+1&&
+/(auto|scroll|overlay)/.test(getComputedStyle(x).overflowY);}
+function scroller(e){for(let x=e;x;x=x.parentElement||x.getRootNode().host||null)
+if(scrolls(x))return x;const d=document.scrollingElement;
+if(d.scrollHeight>innerHeight+1&&getComputedStyle(document.body).overflowY!=="hidden")return d;
+let best=d,area=0;for(const x of all("*"))if(scrolls(x)){const r=x.getBoundingClientRect();
+if(r.width*r.height>area){area=r.width*r.height;best=x;}}return best;}
+function size(c){return {height:c.scrollHeight,links:c.querySelectorAll("a[href]").length};}
+"""
+SCROLL = (
+    SCROLLER
+    + """const e=q.selector?pick(q)[q.n]:null;if(q.selector&&!e)return JSON.stringify(null);
+const c=scroller(e&&e.parentElement);const from=c.scrollTop;const before=size(c).links;
+if(e)e.scrollIntoView({block:"center"});
+else c.scrollTo({top:q.to==="top"?0:q.to==="bottom"?c.scrollHeight:from+(q.by||0),
+behavior:"instant"});
+return JSON.stringify({y:Math.round(c.scrollTop),moved:Math.round(c.scrollTop-from),
+view:c.clientHeight,before:before,...size(c)});"""
+)
+MEASURE = (
+    SCROLLER
+    + """const e=q.selector?pick(q)[q.n]:null;
+return JSON.stringify(size(scroller(e&&e.parentElement)));"""
+)
 
 
 class SafariPage:
@@ -56,7 +84,8 @@ class SafariPage:
     `wait(ref, seconds)` polls the page's load state every `POLL_S` seconds.
 
     Each method runs one fixed page function of this module in the tab named `ref`, with its
-    query as a JSON literal. A query picks the elements matching `selector` whose visible text,
+    query as a JSON literal. A query picks the elements matching `selector`, in the document and
+    in every open shadow root, whose visible text,
     value, label, title or placeholder holds `text`, and `n` counts among them from 0; password
     values stay out of every answer. Each method returns the page function's JSON answer, None
     when no element matches.
@@ -78,7 +107,11 @@ class SafariPage:
         return await self._run(ref, DESCRIBE, selector=selector, text=text, n=n)
 
     async def click(self, ref: str, selector: str, text: str, n: int) -> dict[str, Any] | None:
-        """Clicks the element picked and returns it described."""
+        """Clicks the element picked and returns it described.
+
+        The element scrolls into view and receives pointerdown, mousedown, pointerup, mouseup
+        and click at its centre.
+        """
         return await self._run(ref, CLICK, selector=selector, text=text, n=n)
 
     async def fill(
@@ -100,8 +133,23 @@ class SafariPage:
     async def scroll(
         self, ref: str, to: str, by: int, selector: str, text: str, n: int
     ) -> dict[str, Any] | None:
-        """Scrolls to the top or bottom, to the element picked, or by `by` pixels."""
-        return await self._run(ref, SCROLL, to=to, by=by, selector=selector, text=text, n=n)
+        """Scrolls a container to its top or bottom, to the element picked, or by `by` pixels.
+
+        The container is the element's nearest scrollable ancestor, else the page when it
+        scrolls, else the page's largest scrollable element. Returns its scroll position `y`, the
+        pixels `moved`, its `view` and `height`, and its count of `links`, read again every
+        `POLL_S` seconds for up to `SETTLE_S` seconds until more links load; `before` is the
+        count before the scroll.
+        """
+        query = {"to": to, "by": by, "selector": selector, "text": text, "n": n}
+        place = await self._run(ref, SCROLL, **query)
+        if place is None:
+            return None
+        end = time.monotonic() + SETTLE_S
+        while place["links"] <= place["before"] and time.monotonic() < end:
+            await asyncio.sleep(POLL_S)
+            place |= await self._run(ref, MEASURE, **query)
+        return place
 
     async def wait(self, ref: str, seconds: float) -> bool:
         """Reads the page's `document.readyState` until it is `complete` or `seconds` pass.
