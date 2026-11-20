@@ -497,7 +497,7 @@ sessions:
   enabled: true
   registry_dir: ~/.claude/sessions
   projects_dir: ~/.claude/projects
-  poll_s: 1.0
+  poll_s: 5.0  # seconds between reads of the session registry
   start_wait_s: 3.0  # seconds a sent message watches the receiver's status
 
 heartbeat:
