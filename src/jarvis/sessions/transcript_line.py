@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ContentBlock(BaseModel):
@@ -29,10 +29,12 @@ class TranscriptMessage(BaseModel):
 class TranscriptLine(BaseModel):
     """The fields the bridge reads from one `user`, `assistant` or `system` transcript entry."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     type: str
     subtype: str | None = None
+    uuid: str | None = None
+    is_sidechain: bool = Field(default=False, alias="isSidechain")
     origin: dict[str, Any] | None = None
     message: TranscriptMessage | None = None
 

@@ -37,18 +37,33 @@ class SessionTranscript:
         Raises:
             SessionFormatError: A line departs from the schema.
         """
+        return "\n\n".join(line.message.text() for line in self._final_lines(session) if line.message)
+
+    def final_report_id(self, session: ClaudeSession) -> str:
+        """The `uuid` of the last assistant entry that holds the final report's text.
+
+        Returns:
+            The uuid; an empty string when the last turn holds no assistant text.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        lines = self._final_lines(session)
+        return (lines[-1].uuid or "") if lines else ""
+
+    def _final_lines(self, session: ClaudeSession) -> list[TranscriptLine]:
         lines = self._tail_lines(session)
         start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
         if start is None:
-            return ""
-        parts: list[str] = []
+            return []
+        found: list[TranscriptLine] = []
         for line in lines[start + 1 :]:
             if line.type == "system" and line.subtype == "turn_duration":
                 break
-            if line.type == "assistant" and line.message is not None:
-                if text := line.message.text():
-                    parts.append(text)
-        return "\n\n".join(parts)
+            if line.type == "assistant" and not line.is_sidechain and line.message is not None:
+                if line.message.text():
+                    found.append(line)
+        return found
 
     def _tail_lines(self, session: ClaudeSession) -> list[TranscriptLine]:
         path = self.path(session)

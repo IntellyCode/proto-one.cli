@@ -5,6 +5,7 @@ from loguru import logger
 
 from jarvis.bus.event_bus import EventBus
 from jarvis.contracts.events import SessionBridgeFault, SessionFinished
+from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
@@ -12,6 +13,10 @@ from jarvis.sessions.session_transcript import SessionTranscript
 
 class SessionWatcher:
     """Publishes `SessionFinished` when one of the owner's sessions turns from busy to idle.
+
+    A finish carries the final report of the turn. A session whose turn holds no assistant text
+    stays silent, and a turn publishes once per session: the id of the last published turn's final entry is held
+    in memory.
 
     A format mismatch publishes one `SessionBridgeFault` per distinct reason, and the watcher
     keeps polling.
@@ -30,6 +35,7 @@ class SessionWatcher:
         self._poll_s = poll_s
         self._status: dict[str, str] = {}
         self._fault: str | None = None
+        self._published: dict[str, str] = {}
 
     async def run(self) -> None:
         """Polls the registry every `poll_s` seconds until cancelled."""
@@ -42,7 +48,7 @@ class SessionWatcher:
         try:
             sessions = await self._registry.list()
             finished = {
-                s.session_id: await asyncio.to_thread(self._transcript.final_report, s)
+                s.session_id: await asyncio.to_thread(self._final, s)
                 for s in sessions
                 if s.status == "idle" and self._status.get(s.session_id) in ("busy", "waiting")
             }
@@ -54,14 +60,22 @@ class SessionWatcher:
             return
         self._fault = None
         for session in sessions:
-            if session.session_id in finished:
+            report, turn_id = finished.get(session.session_id, ("", ""))
+            if report and turn_id != self._published.get(session.session_id):
+                self._published[session.session_id] = turn_id
                 self._bus.publish(
                     SessionFinished(
                         ts=time.time(),
                         session_id=session.session_id,
                         name=session.name,
                         cwd=session.cwd,
-                        report=finished[session.session_id],
+                        report=report,
                     )
                 )
         self._status = {s.session_id: s.status for s in sessions}
+
+    def _final(self, session: ClaudeSession) -> tuple[str, str]:
+        return (
+            self._transcript.final_report(session),
+            self._transcript.final_report_id(session),
+        )

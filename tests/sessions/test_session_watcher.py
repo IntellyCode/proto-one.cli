@@ -45,10 +45,17 @@ class FakeTranscript:
 
     """Gives a fixed report."""
 
+    report = "the report"
+    turn_id = "u0"
+
     def final_report(self, session):
         """Returns the report."""
         """Returns the report."""
-        return "the report"
+        return self.report
+
+    def final_report_id(self, session):
+        """Returns the id of the final entry."""
+        return self.turn_id
 
 
 async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
@@ -77,3 +84,25 @@ async def test_a_format_mismatch_publishes_one_fault_across_polls():
     assert len(bus.events) == 1
     assert isinstance(bus.events[0], SessionBridgeFault)
     assert "peerProtocol" in bus.events[0].reason
+
+
+async def test_repeated_flips_publish_one_event_per_turn_and_an_empty_report_none():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    watcher = SessionWatcher(registry, transcript, bus, 1.0)
+
+    async def flips(*statuses):
+        for status in statuses:
+            registry.status = status
+            await watcher.poll()
+
+    transcript.report, transcript.turn_id = "", ""
+    await flips("busy", "idle")
+    assert bus.events == []
+
+    transcript.report, transcript.turn_id = "PONG", "u1"
+    await flips("busy", "idle", "busy", "idle", "busy", "idle")
+    assert len(bus.events) == 1
+
+    transcript.turn_id = "u2"
+    await flips("busy", "idle")
+    assert [e.report for e in bus.events] == ["PONG", "PONG"]

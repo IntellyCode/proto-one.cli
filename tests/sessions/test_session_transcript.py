@@ -44,6 +44,36 @@ def test_final_report_is_the_last_turns_text(tmp_path, session):
     assert transcript.final_report(session) == "looking\n\nthe result"
 
 
+def test_final_report_of_an_interrupted_orchestrator_turn_skips_sidechain_and_tool_lines(
+    tmp_path, session
+):
+    transcript = SessionTranscript(tmp_path)
+    prompt = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "go"}}
+    interrupt = {"type": "user", "message": {"content": [{"type": "text", "text": "[x]"}]}}
+    _write(
+        transcript,
+        session,
+        [
+            prompt,
+            {"type": "assistant", "message": {"content": [{"type": "thinking"}]}},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t"}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},
+            {"type": "assistant", "isSidechain": True, **_assistant("subagent chatter")},
+            interrupt,
+        ],
+    )
+
+    assert transcript.final_report(session) == ""
+    assert transcript.final_report_id(session) == ""
+
+    with transcript.path(session).open("a") as file:
+        file.write(json.dumps({"uuid": "u9", **_assistant("To your questions: yes.")}) + "\n")
+        file.write(json.dumps({"type": "system", "subtype": "turn_duration"}) + "\n")
+
+    assert transcript.final_report(session) == "To your questions: yes."
+    assert transcript.final_report_id(session) == "u9"
+
+
 def test_final_report_of_an_absent_transcript_is_empty(tmp_path, session):
     assert SessionTranscript(tmp_path).final_report(session) == ""
 
