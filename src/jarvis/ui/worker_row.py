@@ -27,7 +27,7 @@ HINT = "⏎ open the worker · ← fold"
 
 
 class WorkerRow(Static):
-    """One worker task of the work page: its core, a readable sentence and its status.
+    """One worker task of the work page: its core, a sentence and its status.
 
     The row has a core column, a summary column and a status column that ends in a `▸` mark.
     Collapsed, the summary is one line. Expanded, it holds the whole sentence set, the task's
@@ -80,7 +80,9 @@ class WorkerRow(Static):
         selected = self.has_class("-selected")
         grid = Table.grid(expand=True, padding=(0, 1, 0, 0))
         grid.add_column(width=1)
-        grid.add_column(width=CORE_WIDTH, no_wrap=True, overflow="ellipsis")
+        named = bool(event.core)
+        if named:
+            grid.add_column(width=CORE_WIDTH, no_wrap=True, overflow="ellipsis")
         grid.add_column(ratio=1)
         grid.add_column(width=META_WIDTH, justify="right", no_wrap=True)
         sentence = Text(summary.text(), style=WARM if selected else INK)
@@ -90,7 +92,7 @@ class WorkerRow(Static):
             body.append("\n" + summary.facts(), style=INK_DIM)
             body.append("\n" + HINT, style=INK_FAINT)
         else:
-            body = sentence
+            body = sentence if named else Text(summary.question() or event.task_id, style=INK)
             body.no_wrap = True
             body.overflow = "ellipsis"
         meta = Text(f"{glyph} {word} ", style=color)
@@ -98,12 +100,10 @@ class WorkerRow(Static):
         if worked is not None:
             meta.append(f"{worked} ", style=INK_DIM)
         meta.append("▾" if self.expanded else "▸", style=INK_DIM)
-        grid.add_row(
-            Text("▌" if selected else " ", style=BRASS),
-            Text(event.core or event.task_id, style=f"bold {WARM}"),
-            body,
-            meta,
-        )
+        cells = [Text("▌" if selected else " ", style=BRASS), body, meta]
+        if named:
+            cells.insert(1, Text(event.core, style=f"bold {WARM}"))
+        grid.add_row(*cells)
         self.update(grid)
 
     def on_click(self, event: Click) -> None:

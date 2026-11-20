@@ -31,6 +31,7 @@ WEIGHTY = re.compile(
     r"\b(pay|buy|order|checkout|check out|purchase|post|send|publish|delete|confirm|submit)",
     re.IGNORECASE,
 )
+COMPOSER = re.compile(r"^(message|send a message\b.*)$", re.IGNORECASE)
 MISSING = "No element of the page matches; safari_find lists the elements with their n."
 WEB = ("http", "https")
 PAGE_SCHEMES = ("", "http", "https", "javascript")
@@ -622,8 +623,13 @@ def _weighty(element: dict[str, Any]) -> bool:
         element["submit"]
         or urlsplit(element["href"]).scheme.lower() not in PAGE_SCHEMES
         or (control and element["method"] == "post")
-        or WEIGHTY.search(words) is not None
+        or (WEIGHTY.search(words) is not None and not opens_composer(element))
     )
+
+
+def opens_composer(element: dict[str, Any]) -> bool:
+    """Returns whether `element` is a plain control labelled "Message" or "Send a message ..."."""
+    return COMPOSER.match(element["text"].strip()) is not None
 
 
 def _element(item: dict[str, Any]) -> str:

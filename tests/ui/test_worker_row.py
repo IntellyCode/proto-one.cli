@@ -33,6 +33,17 @@ async def test_a_done_row_shows_the_spoken_result_and_the_word_done_once():
         assert row.count("done") == 1
 
 
+async def test_an_ended_row_without_a_core_names_itself_by_its_question():
+    ended = worker("K-01M7WS1", status="done", core="", speech="Due Friday.",
+                   summary="done: read the grant budget and report")
+    async with running(recent=[ended]) as (bus, app, pilot):
+        app.show_view("work")
+        await relayout(pilot)
+        row = text_of(app.query_one(WorkerRow))
+        assert "read the grant budget and report" in row and "K-01M7WS1" not in row
+        assert "done" in row and "Due Friday." not in row
+
+
 async def test_a_waiting_row_reads_with_you():
     async with running() as (bus, app, pilot):
         bus.publish(worker("K-1", status="waiting", speech="The slide is tidy."))

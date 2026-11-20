@@ -189,6 +189,21 @@ async def test_weighty_and_post_form_clicks_stage_and_click_after_the_yes():
         assert page.clicks == [("7:2", page.clicks[0][1], "x", 0)]
 
 
+async def test_opening_a_composer_clicks_and_every_send_stages():
+    for label in ("Message", "Send a message to Ana"):
+        page, gate = FakePage(element(label, tag="a", type_="")), Gate()
+        reply = await call(tools(FakeApp(), page, gate), "safari_click", {"text": label})
+        assert reply.startswith("Clicked") and gate.staged == []
+    for target in (
+        element("Send"),
+        element("Send now"),
+        element("Message", type_="submit", method="post"),
+    ):
+        page, gate = FakePage(target), Gate()
+        reply = await call(tools(FakeApp(), page, gate), "safari_click", {"text": "x"})
+        assert reply.startswith("Staged") and page.clicks == []
+
+
 async def test_submit_stages_with_host_action_and_field_names():
     page, gate = FakePage(element("Pay", type_="submit", method="post")), Gate()
     await call(tools(FakeApp(), page, gate), "safari_submit", {"tab": "7:2"})
