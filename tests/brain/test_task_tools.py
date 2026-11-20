@@ -75,27 +75,6 @@ def record(
     )
 
 
-class FakeTypes:
-    """`WorkerTypes` stand-in with one fixed admission and a record of every slug."""
-
-    def __init__(self, admitted: tuple[str | None, str | None] = (None, None)):
-        self.admitted = admitted
-        self.slugs: list[str] = []
-
-    def menu(self) -> str:
-        """Returns the menu."""
-        return "## My worker types\nNone yet; the skill pass makes them."
-
-    def section(self, slug: str) -> str | None:
-        """Returns no section."""
-        return None
-
-    def admit(self, slug: str) -> tuple[str | None, str | None]:
-        """Records the slug and returns the fixed admission."""
-        self.slugs.append(slug)
-        return self.admitted
-
-
 def make_tools(
     started_by: str,
     tasks: FakeTasks,
@@ -103,7 +82,6 @@ def make_tools(
     root,
     speakers=None,
     auto: bool = True,
-    types=None,
     screen: bool = True,
     skills=None,
     requester: str | None = "T-1",
@@ -121,7 +99,6 @@ def make_tools(
         started_by,
         owner_label="Denis",
         clock=lambda: NOW,
-        types=types,
         screen=screen,
         skills=skills,
     )
@@ -311,42 +288,6 @@ async def test_a_screen_flag_with_the_switch_off_drops_the_flag(tasks, owner_tur
     await call(tools, "start_task", {**BRIEF, "screen": True})
     [made] = tasks.records
     assert made.screen is False
-
-
-def test_start_task_offers_worker_type_only_with_types(tasks, owner_turns, tmp_path):
-    typed = make_tools("quick", tasks, owner_turns, tmp_path, types=FakeTypes())
-    schema = next(
-        definition.input_schema
-        for definition in typed.tools()
-        if definition.name == "start_task"
-    )
-    assert schema["properties"]["worker_type"]["type"] == "string"
-    plain = make_tools("quick", tasks, owner_turns, tmp_path)
-    schema = next(
-        definition.input_schema
-        for definition in plain.tools()
-        if definition.name == "start_task"
-    )
-    assert "worker_type" not in schema["properties"]
-
-
-async def test_a_named_type_reaches_the_request(tasks, owner_turns, tmp_path):
-    types = FakeTypes(("email-drafts", None))
-    tools = make_tools("quick", tasks, owner_turns, tmp_path, types=types)
-    reply = await call(tools, "start_task", {**BRIEF, "worker_type": "email-drafts"})
-    [made] = tasks.records
-    assert made.worker_type == "email-drafts"
-    assert types.slugs == ["email-drafts"]
-    assert reply == QUICK_STARTED.format(task_id=made.task_id, model=made.model)
-
-
-async def test_a_refused_type_leaves_the_task_without_one(tasks, owner_turns, tmp_path):
-    line = "No worker type is called x; the task runs without one."
-    tools = make_tools("quick", tasks, owner_turns, tmp_path, types=FakeTypes((None, line)))
-    reply = await call(tools, "start_task", {**BRIEF, "worker_type": "x"})
-    [made] = tasks.records
-    assert made.worker_type is None
-    assert reply.endswith(line)
 
 
 def test_start_task_requires_the_model_and_names_no_kind():
@@ -700,33 +641,56 @@ class FakeSkills:
         return [name for name in names if name in self.known], line if unknown else None
 
 
-def start_schema(typed: bool, skilled: bool, tasks, owner_turns, tmp_path) -> dict:
+def start_schema(started_by: str, skilled: bool, tasks, owner_turns, tmp_path) -> dict:
     tools = make_tools(
-        "quick",
+        started_by,
         tasks,
         owner_turns,
         tmp_path,
-        types=FakeTypes() if typed else None,
         skills=FakeSkills() if skilled else None,
     )
     return schema_of(tools)
 
 
-@pytest.mark.parametrize(
-    ("typed", "skilled"), [(False, False), (True, False), (False, True), (True, True)]
-)
-def test_start_task_offers_worker_type_and_skills_by_what_exists(
-    typed, skilled, tasks, owner_turns, tmp_path
+@pytest.mark.parametrize("started_by", ["quick", "reflection"])
+def test_both_selves_offer_skills_when_the_skills_exist(
+    started_by, tasks, owner_turns, tmp_path
 ):
-    properties = start_schema(typed, skilled, tasks, owner_turns, tmp_path)["properties"]
-    assert ("worker_type" in properties) is typed
-    assert ("skills" in properties) is skilled
-    if skilled:
-        assert properties["skills"]["type"] == "array"
+    properties = start_schema(started_by, True, tasks, owner_turns, tmp_path)["properties"]
+    assert properties["skills"]["type"] == "array"
+    assert "worker_type" not in properties
+    assert "skills" not in start_schema(started_by, False, tasks, owner_turns, tmp_path)[
+        "properties"
+    ]
 
 
-def test_start_task_without_types_or_skills_is_the_base_schema(tasks, owner_turns, tmp_path):
-    assert start_schema(False, False, tasks, owner_turns, tmp_path) == START_TASK_SCHEMA
+def test_system_2_start_task_lacks_screen_and_persistent(tasks, owner_turns, tmp_path):
+    properties = start_schema("reflection", True, tasks, owner_turns, tmp_path)["properties"]
+    assert "screen" not in properties
+    assert "persistent" not in properties
+    quick = start_schema("quick", True, tasks, owner_turns, tmp_path)["properties"]
+    assert "screen" in quick
+    assert "persistent" in quick
+
+
+async def test_system_1_cannot_message_cancel_or_relaunch_a_reflection_task(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record("K-1", "running").model_copy(update={"started_by": "reflection"}))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    outside = "That task is outside the tasks I can see."
+    assert await call(tools, "message_task", {"task_id": "K-1", "text": "Hi."}) == outside
+    assert await call(tools, "cancel_task", {"task_id": "K-1"}) == outside
+    assert await call(tools, "relaunch_task", {"task_id": "K-1", "note": "Again."}) == outside
+    assert tasks.messages == []
+    assert tasks.cancelled == []
+
+
+async def test_system_2_messages_a_quick_task(tasks, owner_turns, tmp_path):
+    tasks.records.append(record("K-1", "running"))
+    tools = make_tools("reflection", tasks, owner_turns, tmp_path)
+    await call(tools, "message_task", {"task_id": "K-1", "text": "Hi."})
+    assert tasks.messages == [("K-1", "Hi.")]
 
 
 async def test_admitted_skills_reach_the_request_and_unknown_ones_get_a_line(

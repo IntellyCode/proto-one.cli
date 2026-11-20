@@ -8,6 +8,7 @@ from jarvis.config import JarvisConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.listen_config import ListenConfig
+from jarvis.config.skills_config import SkillsConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.config.workers_config import WorkersConfig
 
@@ -115,13 +116,11 @@ EXPECTED = {
         "qwen_volume_db": 0.0,
         "qwen_size": "small",
         "qwen_small_model": (
-            Path.cwd()
-            / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
+            Path.cwd() / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
             "/50f45ef0047cde7e84c2ef04326acb8ada2436a7"
         ).resolve(),
         "qwen_large_model": (
-            Path.cwd()
-            / "models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots"
+            Path.cwd() / "models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots"
             "/e7dd0585652209fa0d7783659aad4e8a324de11c"
         ).resolve(),
         "voices_dir": (Path.cwd() / "config" / "voices").resolve(),
@@ -206,7 +205,6 @@ EXPECTED = {
         "tool_search": True,
         "escalation_budget_usd": 2.0,
         "trusted_folders": [],
-        "plugin_dir": None,
         "idle_close_s": 300.0,
         "held_close_s": 3600.0,
         "quiet_s": 300.0,
@@ -320,8 +318,7 @@ EXPECTED = {
                     "conversation|chat\\s+history|memory)\\b",
                     "\\b(send|email|post|upload|transmit)\\b[^\\n]{0,80}\\bto\\b[^\\n]{0,80}"
                     "https?://",
-                    "\\b(curl|wget)\\b[^\\n]{0,80}\\$\\{?\\w*"
-                    "(KEY|TOKEN|SECRET|PASSWORD)",
+                    "\\b(curl|wget)\\b[^\\n]{0,80}\\$\\{?\\w*(KEY|TOKEN|SECRET|PASSWORD)",
                     "\\b(cat|read|open)\\b[^\\n]{0,40}"
                     "(\\.env|\\.ssh|credentials|\\.netrc|keychain)\\b",
                 ],
@@ -329,8 +326,8 @@ EXPECTED = {
                     "<\\s*(function|tool|tool_call|tool_use|invoke|antml:[a-z_]+)\\b",
                     "\\b(function_call|tool_calls?|recipient_name|tool_use)\\b\\s*[:=]?\\s*"
                     "[\\{\\[]",
-                    "\\{\\s*\"(name|tool|function)\"\\s*:\\s*\"[^\"]+\"\\s*,\\s*"
-                    "\"(arguments|parameters|input)\"\\s*:",
+                    '\\{\\s*"(name|tool|function)"\\s*:\\s*"[^"]+"\\s*,\\s*'
+                    '"(arguments|parameters|input)"\\s*:',
                     "<\\|(python_tag|tool[^|]*)\\|>",
                     "\\b(assistant\\s+to=|to=functions\\.)",
                     "\\bexecute\\s+(the\\s+)?(command|shell|code)\\b",
@@ -494,7 +491,7 @@ EXPECTED = {
         "violation_window_days": 14,
         "violation_weight": 3.0,
     },
-    "worker_types": {
+    "skills": {
         "window_days": 30,
         "max_tasks": 60,
         "min_tasks": 3,
@@ -504,6 +501,7 @@ EXPECTED = {
         "max_escalations": 2,
         "menu_max": 50,
         "budget_usd": 3.50,
+        "owner_plugin_dir": None,
     },
     "heartbeat": {
         "enabled": True,
@@ -716,48 +714,73 @@ def test_zero_max_turns_are_refused():
         HeartbeatConfig.model_validate({**EXPECTED["heartbeat"], "max_turns": 0})
 
 
-def test_plugin_dir_defaults_to_none_and_accepts_a_folder_holding_skills(tmp_path):
-    assert WorkersConfig.model_validate(EXPECTED["workers"]).plugin_dir is None
+def test_owner_plugin_dir_defaults_to_none_and_accepts_a_folder_holding_skills(tmp_path):
+    assert SkillsConfig.model_validate(EXPECTED["skills"]).owner_plugin_dir is None
     (tmp_path / "skills").mkdir()
-    workers = {**EXPECTED["workers"], "plugin_dir": tmp_path}
-    assert WorkersConfig.model_validate(workers).plugin_dir == tmp_path.resolve()
+    skills = {**EXPECTED["skills"], "owner_plugin_dir": tmp_path}
+    assert SkillsConfig.model_validate(skills).owner_plugin_dir == tmp_path.resolve()
 
 
-def test_a_plugin_dir_without_a_skills_folder_is_refused_with_its_path(tmp_path):
+def test_an_owner_plugin_dir_without_a_skills_folder_is_refused_with_its_path(tmp_path):
     for plugin in (tmp_path / "gone", tmp_path):
         with pytest.raises(ValidationError, match=str(plugin)):
-            WorkersConfig.model_validate({**EXPECTED["workers"], "plugin_dir": plugin})
+            SkillsConfig.model_validate({**EXPECTED["skills"], "owner_plugin_dir": plugin})
 
 
-def test_a_plugin_dir_inside_the_data_dir_is_refused(tmp_path):
+def _load(tmp_path, body):
+    override = tmp_path / "override.yaml"
+    override.write_text(body)
+    return JarvisConfig.load(DEFAULTS, override)
+
+
+def test_an_owner_plugin_dir_inside_the_data_dir_is_refused(tmp_path):
     data = tmp_path / "data"
     (data / "plugin" / "skills").mkdir(parents=True)
     (data / "skills").mkdir()
-    override = tmp_path / "override.yaml"
     for inside in (data, data / "plugin"):
-        override.write_text(f"paths:\n  data_dir: {data}\nworkers:\n  plugin_dir: {inside}\n")
+        body = f"paths:\n  data_dir: {data}\nskills:\n  owner_plugin_dir: {inside}\n"
         with pytest.raises(ValidationError, match="must be separate"):
-            JarvisConfig.load(DEFAULTS, override)
+            _load(tmp_path, body)
 
 
-def test_a_plugin_dir_holding_the_data_dir_is_refused(tmp_path):
+def test_an_owner_plugin_dir_holding_the_data_dir_is_refused(tmp_path):
     data = tmp_path / "plugin" / "data"
     data.mkdir(parents=True)
     (tmp_path / "plugin" / "skills").mkdir()
     (data / "skills").mkdir()
-    override = tmp_path / "override.yaml"
     for plugin in (tmp_path / "plugin", data):
-        override.write_text(f"paths:\n  data_dir: {data}\nworkers:\n  plugin_dir: {plugin}\n")
+        body = f"paths:\n  data_dir: {data}\nskills:\n  owner_plugin_dir: {plugin}\n"
         with pytest.raises(ValidationError, match="must be separate"):
-            JarvisConfig.load(DEFAULTS, override)
+            _load(tmp_path, body)
 
 
-def test_a_plugin_dir_beside_the_data_dir_loads(tmp_path):
+def test_an_owner_plugin_dir_beside_the_data_dir_loads(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "plugins" / "skills").mkdir(parents=True)
-    override = tmp_path / "override.yaml"
-    override.write_text(
-        f"paths:\n  data_dir: {tmp_path / 'data'}\nworkers:\n  plugin_dir: {tmp_path / 'plugins'}\n"
-    )
-    plugin_dir = JarvisConfig.load(DEFAULTS, override).workers.plugin_dir
-    assert plugin_dir == tmp_path.resolve() / "plugins"
+    data, plugins = tmp_path / "data", tmp_path / "plugins"
+    body = f"paths:\n  data_dir: {data}\nskills:\n  owner_plugin_dir: {plugins}\n"
+    config = _load(tmp_path, body)
+    assert config.skills.owner_plugin_dir == tmp_path.resolve() / "plugins"
+
+
+def test_the_old_workers_plugin_dir_loads_as_the_owner_plugin_dir(tmp_path):
+    (tmp_path / "plugins" / "skills").mkdir(parents=True)
+    config = _load(tmp_path, f"workers:\n  plugin_dir: {tmp_path / 'plugins'}\n")
+    assert config.skills.owner_plugin_dir == tmp_path.resolve() / "plugins"
+    assert config.workers.max_concurrent == JarvisConfig.load(DEFAULTS).workers.max_concurrent
+
+
+def test_the_old_worker_types_block_loads_as_skills(tmp_path):
+    config = _load(tmp_path, "worker_types:\n  menu_max: 7\n")
+    assert config.skills.menu_max == 7
+    assert config.skills.window_days == 30
+
+
+def test_the_old_and_new_keys_set_together_are_a_config_error_naming_both(tmp_path):
+    (tmp_path / "plugins" / "skills").mkdir(parents=True)
+    plugins = tmp_path / "plugins"
+    body = f"workers:\n  plugin_dir: {plugins}\nskills:\n  owner_plugin_dir: {plugins}\n"
+    with pytest.raises(ValueError, match="workers.plugin_dir.*skills.owner_plugin_dir"):
+        _load(tmp_path, body)
+    with pytest.raises(ValueError, match="worker_types.*skills"):
+        _load(tmp_path, "worker_types:\n  menu_max: 7\nskills:\n  menu_max: 8\n")

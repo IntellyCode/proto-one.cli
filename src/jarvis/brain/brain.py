@@ -38,8 +38,7 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.voice import Voice
 
 if TYPE_CHECKING:
-    from jarvis.owner_skills import OwnerSkills
-    from jarvis.worker_types import WorkerTypes
+    from jarvis.skills.skills import Skills
 
 
 class Brain:
@@ -86,8 +85,7 @@ class Brain:
         day: Callable[[str, float], Awaitable[list[SignalLine]]] | None = None,
         waiting: Callable[[str, str], Awaitable[list[SignalLine]]] | None = None,
         off_record: Callable[[], bool] = lambda: False,
-        worker_types: "WorkerTypes | None" = None,
-        owner_skills: "OwnerSkills | None" = None,
+        skills: "Skills | None" = None,
     ):
         run_dir = config.paths.data_dir / "run"
         prompts = PromptLibrary(
@@ -115,8 +113,7 @@ class Brain:
             day=day,
             waiting=waiting,
             present=speakers.bands if speakers is not None else dict,
-            worker_types=worker_types,
-            owner_skills=owner_skills,
+            skills=skills,
         )
         async def origin() -> TaskOrigin:
             conversation_id, turn_id = self.responder.origin
@@ -137,8 +134,7 @@ class Brain:
             origin,
             "quick",
             owner_label=owner.label,
-            types=worker_types,
-            skills=owner_skills,
+            skills=skills,
             screen=config.automation.screen,
         )
         self.tools = JarvisTools(

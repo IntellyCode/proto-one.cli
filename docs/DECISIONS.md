@@ -6290,3 +6290,21 @@ results stay unread.
 **Basis:** live measurement of WhatsApp's accessibility tree on this machine.
 
 **Status:** decided by the orchestrator
+
+
+## D-450 One concept, skills; one `start_task` for both selves
+
+**Date:** 2026-11-20
+
+**Decision:** How skills, tasks and the two selves relate.
+
+**Chosen option:** "Skills" is the one concept. Learned skills live in `data/skills`; the owner's
+come from `skills.owner_plugin_dir`. `start_task` is one tool for System 1 and System 2, and each
+self acts on the tasks it can list. A task records the skill slugs it started with in `skills`;
+a skill's recency is the latest start of a task that names it, so a used skill stays active. The
+skill pass reads the owner's skill names and descriptions as read-only context and learns what
+they leave uncovered. System 2's prompt shows the `## My skills` menu.
+
+**Basis:** plans/PLAN_R16_SKILLS.md.
+
+**Status:** decided by the orchestrator

@@ -1,5 +1,5 @@
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from claude_agent_sdk import SdkMcpTool
 
@@ -30,6 +30,9 @@ from jarvis.reflection.thought_queue import ThoughtQueue
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.turns.speaker_runs import SpeakerRuns
+
+if TYPE_CHECKING:
+    from jarvis.skills.skills import Skills
 
 
 class Reflector:
@@ -64,6 +67,8 @@ class Reflector:
         extra: Tools served beside System 2's own.
         lines: Sources of further room lines for each pass, each read at the pass time.
         wait: Stores an expired background thought as a finding that waits for its moment.
+        skills: The skills, whose menu joins the session prompt and whose names `start_task`
+            takes.
     """
 
     def __init__(
@@ -88,6 +93,7 @@ class Reflector:
         extra: Sequence[SdkMcpTool[Any]] = (),
         lines: Sequence[Callable[[float], Awaitable[list[str]]]] = (),
         wait: Callable[[str, str, str], Awaitable[Any]] | None = None,
+        skills: "Skills | None" = None,
     ):
         log = RoomLog()
         self._log = log
@@ -109,6 +115,7 @@ class Reflector:
             origin,
             "reflection",
             owner_label="the owner" if owner is None else owner.label,
+            skills=skills,
         )
         tools = ReflectionTools(
             config.reflection,
@@ -122,7 +129,7 @@ class Reflector:
         )
         holder.append(tools)
         prompt = ReflectionPrompt(
-            prompts, constitution, blocks, calibration, config.paths.data_dir / "run"
+            prompts, constitution, blocks, calibration, config.paths.data_dir / "run", skills
         )
         self._session = ReflectionSession(
             gateway,

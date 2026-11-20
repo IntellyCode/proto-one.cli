@@ -6,8 +6,8 @@ from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.config import JarvisConfig
 from jarvis.mac import Mac
-from jarvis.owner_skills import OwnerSkills
 from jarvis.show import Show
+from jarvis.skills.skills import Skills
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_runner import EscalationRunner
 from jarvis.workers.task_worker import TaskWorker
@@ -33,8 +33,9 @@ class WorkerBuilder:
         it when the action ends. A cancelled or failed task's staged actions leave the gate; an
         idle close keeps them. The gate puts one staged action at a time to System 1.
 
-        With `workers.plugin_dir` set, it builds `OwnerSkills` on that plugin root, and the task
-        worker opens every session with the plugin.
+        It builds `Skills` on the learned plugin root `data/skills` and, with
+        `skills.owner_plugin_dir` set, the owner's plugin root, and the task worker opens every
+        session with the plugin roots that exist.
 
         Args:
             parts: The run's parts, with the parts of `CoreBuilder` set.
@@ -109,8 +110,14 @@ class WorkerBuilder:
                 parts.resume.companions
             )
         parts.show.sweep(keep)
-        plugin_dir = config.workers.plugin_dir
-        parts.owner_skills = None if plugin_dir is None else OwnerSkills(plugin_dir, parts.owner)
+        parts.skills = Skills(
+            paths.data_dir / "skills",
+            config.skills.owner_plugin_dir,
+            parts.owner,
+            config.listen.name,
+            config.skills.menu_max,
+            parts.memory.tasks.type_uses,
+        )
         parts.worker = TaskWorker(
             parts.gateway,
             lambda request: parts.brain.context.for_task(request),
@@ -138,7 +145,7 @@ class WorkerBuilder:
             summarise=ConversationSummarizer(
                 parts.gateway, parts.prompts, config.responder.summary_budget_usd
             ).summarize,
-            plugin=plugin_dir,
+            plugins=parts.skills.plugins,
         )
         async def end(task_id: str):
             await parts.show.end(task_id)

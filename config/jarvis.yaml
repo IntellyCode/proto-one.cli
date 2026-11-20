@@ -203,8 +203,6 @@ workers:
   escalation_budget_usd: 2.0
   # Folders whose project settings and CLAUDE.md files load; the repository is always trusted.
   trusted_folders: []
-  # The owner's plugin root (holding `skills`) every worker session loads; null loads none.
-  plugin_dir: null
   # Seconds a worker session stays open after its last activity.
   idle_close_s: 300
   # Seconds the session of a held on_ask result stays open after its last activity.
@@ -481,16 +479,17 @@ lessons:
   violation_window_days: 14  # window of the violation weight
   violation_weight: 3.0  # violation weight that flags a rule for a concrete rewording
 
-worker_types:
+skills:
   window_days: 30  # finished tasks the skill pass reads, by age
   max_tasks: 60  # most recent of them in one pass, a runaway guard
-  min_tasks: 3  # open tasks of one kind a new type rests on
+  min_tasks: 3  # open tasks of one kind a new skill rests on
   min_days: 2  # different days those tasks started on
-  max_new: 2  # new types one pass writes, a runaway guard
+  max_new: 2  # new skills one pass writes, a runaway guard
   max_revisions: 5  # revisions one pass writes, a runaway guard
   max_escalations: 2  # items one pass hands to Opus, a runaway guard
-  menu_max: 50  # types listed in System 1's session prompt, most recently used first
+  menu_max: 50  # skills listed in a session prompt, most recently used first
   budget_usd: 3.50  # session cap of the pass, ten times its estimated cost of 0.34
+  owner_plugin_dir: null  # the owner's plugin root (holding `skills`) every worker session loads; null loads none
 
 heartbeat:
   enabled: true

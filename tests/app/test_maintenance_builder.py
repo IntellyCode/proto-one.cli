@@ -51,7 +51,7 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
         "MaintenanceJobs.drain_end",
         "DailyPass.run",
         "LessonsConsolidator.nightly",
-        "WorkerTypes.learn",
+        "LearnedSkills.learn",
         "IdentityPass.run",
         "Lexicon.harvest",
         "Character.duel",

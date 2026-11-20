@@ -48,8 +48,7 @@ def assembler(
     waiting: object | None = None,
     retriever: object | None = None,
     present: object | None = None,
-    worker_types: object | None = None,
-    owner_skills: object | None = None,
+    skills: object | None = None,
 ) -> ContextAssembler:
     named = owner() if named is None else named
     if budget_tokens is not None:
@@ -79,8 +78,7 @@ def assembler(
         day=day,
         waiting=waiting,
         present=dict if present is None else present,
-        worker_types=worker_types,
-        owner_skills=owner_skills,
+        skills=skills,
     )
 
 
@@ -101,30 +99,8 @@ class FakeThoughts:
         return None
 
 
-class FakeWorkerTypes:
-    """`WorkerTypes` stand-in with one menu, one section and one admission."""
-
-    def __init__(self, menu: str = "", section: str | None = None):
-        self._menu = menu
-        self._section = section
-        self.sections: list[str] = []
-
-    def menu(self) -> str:
-        """Returns the fixed menu."""
-        return self._menu
-
-    def section(self, slug: str) -> str | None:
-        """Records the slug and returns the fixed section."""
-        self.sections.append(slug)
-        return self._section
-
-    def admit(self, slug: str) -> tuple[str | None, str | None]:
-        """Returns the slug as an active type."""
-        return slug, None
-
-
-class FakeOwnerSkills:
-    """`OwnerSkills` stand-in with a fixed menu and a section that names the chosen skills."""
+class FakeSkills:
+    """`Skills` stand-in with a fixed menu and a section that names the chosen skills."""
 
     def __init__(self):
         self.chosen: list[list[str]] = []
@@ -667,37 +643,10 @@ async def test_task_context_carries_the_enclave_core_index_principles_and_time(
     assert task.present == {}
 
 
-async def test_a_task_of_a_named_type_carries_its_section_after_the_worker_text(
+async def test_a_worker_prompt_holds_the_skills_section_after_the_worker_text(
     config, memory, tasks
 ):
-    types = FakeWorkerTypes(
-        section="## Your way of working: Email drafts\nDraft in Denis's voice."
-    )
-    request = TaskRequest(
-        task_id="K-12",
-        conversation_id=None,
-        origin_turn_id="T-1",
-        question="Draft a reply to Maya about the urn page.",
-        effort="medium",
-        created_ts=time.time(),
-        started_by="quick",
-        worker_type="email-drafts",
-    )
-    task = await assembler(config, memory, tasks, worker_types=types).for_task(request)
-    system = task.system_prompt_path.read_text()
-    assert types.sections == ["email-drafts"]
-    assert (
-        system.index("Answer as JSON.")
-        < system.index("## Your way of working: Email drafts")
-        < system.index("## Where I live")
-    )
-
-
-async def test_a_worker_prompt_holds_the_skills_section_after_the_type_section(
-    config, memory, tasks
-):
-    types = FakeWorkerTypes(section="## Your way of working: Email drafts\nDraft.")
-    skills = FakeOwnerSkills()
+    skills = FakeSkills()
     request = TaskRequest(
         task_id="K-13",
         conversation_id=None,
@@ -706,14 +655,13 @@ async def test_a_worker_prompt_holds_the_skills_section_after_the_type_section(
         effort="medium",
         created_ts=time.time(),
         started_by="quick",
-        worker_type="email-drafts",
         skills=["probe-skill"],
     )
-    context = assembler(config, memory, tasks, worker_types=types, owner_skills=skills)
+    context = assembler(config, memory, tasks, skills=skills)
     system = (await context.for_task(request)).system_prompt_path.read_text()
     assert skills.chosen == [["probe-skill"]]
     assert (
-        system.index("## Your way of working: Email drafts")
+        system.index("Answer as JSON.")
         < system.index("## Your skills")
         < system.index("## Your skill: probe-skill")
         < system.index("## Where I live")
@@ -736,15 +684,12 @@ async def test_a_worker_prompt_without_owner_skills_holds_no_skills_section(
     assert "## Your skills" not in system.read_text()
 
 
-async def test_the_session_prompt_lists_the_skills_after_the_worker_types(config, memory, tasks):
-    types = FakeWorkerTypes(menu="## My worker types\nNone yet.")
-    context = assembler(
-        config, memory, tasks, worker_types=types, owner_skills=FakeOwnerSkills()
-    )
+async def test_the_session_prompt_lists_the_skills(config, memory, tasks):
+    context = assembler(config, memory, tasks, skills=FakeSkills())
     text = (await context.session_prompt("responder-5", None, [])).path.read_text()
-    assert text.index("## My worker types") < text.index("## My skills")
+    assert "- probe-skill: probes." in text
     plain = await assembler(config, memory, tasks).session_prompt("responder-6", None, [])
-    assert "## My skills" not in plain.path.read_text()
+    assert "- probe-skill" not in plain.path.read_text()
 
 
 async def test_a_read_only_task_is_told_it_reads_only(config, memory, tasks):

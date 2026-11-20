@@ -81,14 +81,6 @@ START_TASK_SCHEMA = {
     "required": ["said", "question", "done_when", "effort", "model"],
 }
 
-WORKER_TYPE_PROPERTY = {
-    "type": "string",
-    "description": (
-        "The slug of the worker type from '## My worker types' whose kind of work this task "
-        "is. Leave it out when none fits."
-    ),
-}
-
 SKILLS_PROPERTY = {
     "type": "array",
     "items": {"type": "string"},
@@ -99,17 +91,20 @@ SKILLS_PROPERTY = {
 }
 
 
-def start_task_schema(typed: bool, skilled: bool) -> dict:
+def start_task_schema(system_one: bool, skilled: bool) -> dict:
     """Returns the `start_task` schema.
 
-    The base properties gain `worker_type` when `typed` and `skills` when `skilled`.
+    The base properties hold `screen` and `persistent` for `system_one` only, and the base
+    properties gain `skills` when `skilled`.
     """
     properties = dict(START_TASK_SCHEMA["properties"])
-    if typed:
-        properties["worker_type"] = WORKER_TYPE_PROPERTY
+    if not system_one:
+        properties.pop("screen")
+        properties.pop("persistent")
     if skilled:
         properties["skills"] = SKILLS_PROPERTY
     return {**START_TASK_SCHEMA, "properties": properties}
+
 
 MESSAGE_TASK_SCHEMA = {
     "type": "object",

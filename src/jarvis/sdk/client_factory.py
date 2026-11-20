@@ -103,7 +103,7 @@ class ClientFactory:
         thinking: Literal["adaptive", "disabled"] | None = None,
         auto_compact: bool = True,
         tool_search: bool = False,
-        plugin: Path | None = None,
+        plugins: Sequence[Path] = (),
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
 
@@ -143,8 +143,8 @@ class ClientFactory:
                 `DISABLE_AUTO_COMPACT=1` in the env.
             tool_search: Whether the session defers its tool schemas behind `ToolSearch`; True
                 adds `ToolSearch` to `tools` and sets `ENABLE_TOOL_SEARCH=true` in the env.
-            plugin: The root of the owner's plugin; the session loads it and holds the `Skill`
-                tool, allowed in both permission modes. A worker-role option.
+            plugins: The plugin roots the session loads; with any, the session holds the
+                `Skill` tool, allowed in both permission modes. A worker-role option.
 
         Returns:
             The client options.
@@ -179,7 +179,7 @@ class ClientFactory:
         if tool_search:
             env["ENABLE_TOOL_SEARCH"] = "true"
             tools = [*tools, "ToolSearch"]
-        if plugin is not None:
+        if plugins:
             tools = [*tools, "Skill"]
         session_tools = [*tools, *(DISALLOWED_TOOLS if writes else [])] if auto else list(tools)
         mcp_names = [f"mcp__jarvis__{name}" for name in mcp_tools]
@@ -259,5 +259,5 @@ class ClientFactory:
             forward_subagent_text=True,
             thinking=None if thinking is None else {"type": thinking},
             max_buffer_size=MAX_BUFFER_SIZE,
-            plugins=[] if plugin is None else [{"type": "local", "path": str(plugin)}],
+            plugins=[{"type": "local", "path": str(root)} for root in plugins],
         )

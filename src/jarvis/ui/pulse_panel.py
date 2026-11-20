@@ -32,7 +32,7 @@ ABOUT = {
     "sleep_agent": "Turns conversations into memories.",
     "sleep_light": "Turns what Jarvis read into gists and learns your names and terms.",
     "lessons": "Distills lessons from past work.",
-    "skills": "Learns worker types from work that repeats.",
+    "skills": "Learns skills from work that repeats.",
     "personality": "Keeps Jarvis's character steady.",
     "verifier": "Checks claims against their sources.",
     "escalation": "Hands deep questions to a stronger model.",

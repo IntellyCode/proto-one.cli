@@ -101,7 +101,7 @@ class MaintenanceBuilder:
                 jobs.drain_end,
                 DailyPass(parts.gateway, memory, parts.prompts, gist_long, config).run,
                 lessons.nightly,
-                parts.worker_types.learn,
+                parts.learned_skills.learn,
                 IdentityPass(
                     SpeakerCorrectionStore(memory.database),
                     parts.people.gallery,

@@ -138,10 +138,15 @@ async def test_type_uses_give_each_types_latest_start(database: Database):
         task("K-2", "C-1", 300.0, None, worker_type="email-drafts"),
         task("K-3", "C-1", 200.0, None, worker_type="derivation-review"),
         task("K-4", "C-1", 400.0, None),
+        task("K-5", "C-1", 500.0, None, skills=["email-drafts", "mail-triage"]),
     )
     for record in records:
         await store.upsert(record)
-    assert await store.type_uses() == {"email-drafts": 300.0, "derivation-review": 200.0}
+    assert await store.type_uses() == {
+        "email-drafts": 500.0,
+        "derivation-review": 200.0,
+        "mail-triage": 500.0,
+    }
 
 
 async def test_held_returns_only_held_results(database: Database):

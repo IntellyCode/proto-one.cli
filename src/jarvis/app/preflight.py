@@ -123,7 +123,7 @@ class Preflight:
         """Returns every location Jarvis writes or runs a Claude session in, keyed by name.
 
         The locations are the data directory with the database file and its WAL journal, the
-        backups, personality, show, artifacts and worker types directories, the traits file, the
+        backups, personality, show, artifacts and skills directories, the traits file, the
         log directory with the log, native log and
         panel log files, the panel directory that holds the content-rule store, the `run`
         directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
@@ -145,7 +145,8 @@ class Preflight:
             "traits file": data_dir / "personality" / "traits.md",
             "show directory": data_dir / "show",
             "artifacts directory": data_dir / "artifacts",
-            "worker types directory": data_dir / "worker_types",
+            "skills directory": data_dir / "skills",
+            "skills plugin directory": data_dir / "skills" / ".claude-plugin",
             "log directory": data_dir / "logs",
             "log file": data_dir / "logs" / "jarvis.log",
             "native log file": data_dir / "logs" / "native.log",

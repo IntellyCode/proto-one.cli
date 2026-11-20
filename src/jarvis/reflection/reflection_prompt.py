@@ -1,18 +1,23 @@
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.reflection.calibration import Calibration
+
+if TYPE_CHECKING:
+    from jarvis.skills.skills import Skills
 
 
 class ReflectionPrompt:
     """Writes the system-prompt file of a reflection session.
 
     The file holds, in order: the constitution, `reflect.md` with the common and reflection parts
-    of the paradigm, the `blocks` (the `[Core]` lines of the learned principles), the parts of
-    `Calibration` (the owner's principles for System 2 and the calibration block), and, for a
-    session that continues a conversation, "## This conversation so far" with the summary and the
-    carried lines word for word. Files go to `<run_dir>/reflect/`.
+    of the paradigm, the `## My skills` menu of `skills`, the `blocks` (the `[Core]` lines of the
+    learned principles), the parts of `Calibration` (the owner's principles for System 2 and
+    the calibration block), and, for a session that continues a conversation,
+    "## This conversation so far" with the summary and the carried lines word for word.
+    Files go to `<run_dir>/reflect/`.
     """
 
     def __init__(
@@ -22,7 +27,9 @@ class ReflectionPrompt:
         blocks: Callable[[], Awaitable[list[str]]],
         calibration: Calibration,
         run_dir: Path,
+        skills: "Skills | None" = None,
     ):
+        self._skills = skills
         self._prompts = prompts
         self._constitution = constitution
         self._blocks = blocks
@@ -34,6 +41,7 @@ class ReflectionPrompt:
         parts = [
             self._constitution(),
             self._prompts.text("reflect").strip(),
+            *([] if self._skills is None else [self._skills.menu()]),
             *await self._blocks(),
             *await self._calibration.blocks(),
         ]

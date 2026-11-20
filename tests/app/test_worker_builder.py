@@ -380,24 +380,40 @@ async def test_without_a_skills_folder_the_worker_loads_no_plugin(
 ):
     parts = await _parts(config, tmp_path)
     try:
-        assert parts.owner_skills is None
-        assert parts.worker._plugin is None
+        assert parts.worker._plugins() == []
     finally:
         await parts.pool.close()
         await parts.memory.close()
 
 
-async def test_a_plugin_dir_gives_the_worker_that_plugin_and_writes_nothing_under_data(
+async def test_an_owner_plugin_dir_gives_the_worker_that_plugin_and_writes_nothing_under_data(
     config: JarvisConfig, tmp_path: Path
 ):
     plugin = tmp_path / "plugins"
     (plugin / "skills").mkdir(parents=True)
-    workers = config.workers.model_copy(update={"plugin_dir": plugin})
-    parts = await _parts(config.model_copy(update={"workers": workers}), tmp_path)
+    skills = config.skills.model_copy(update={"owner_plugin_dir": plugin})
+    parts = await _parts(config.model_copy(update={"skills": skills}), tmp_path)
     try:
-        assert parts.worker._plugin == plugin
+        assert parts.worker._plugins() == [plugin]
         assert sorted(path.name for path in plugin.iterdir()) == ["skills"]
         assert Preflight().check_writes(config) == []
+    finally:
+        await parts.pool.close()
+        await parts.memory.close()
+
+
+async def test_the_worker_loads_the_learned_root_and_the_owner_root_when_both_exist(
+    config: JarvisConfig, tmp_path: Path
+):
+    plugin = tmp_path / "plugins"
+    (plugin / "skills").mkdir(parents=True)
+    skills = config.skills.model_copy(update={"owner_plugin_dir": plugin})
+    changed = config.model_copy(update={"skills": skills})
+    parts = await _parts(changed, tmp_path)
+    try:
+        learned = changed.paths.data_dir / "skills"
+        learned.mkdir(parents=True, exist_ok=True)
+        assert parts.worker._plugins() == [learned, plugin]
     finally:
         await parts.pool.close()
         await parts.memory.close()

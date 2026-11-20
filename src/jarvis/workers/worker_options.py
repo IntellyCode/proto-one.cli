@@ -13,7 +13,7 @@ class WorkerOptions(BaseModel):
     `mcp_tools` names the tools `worker_mcp` serves. `chrome` carries the Claude in Chrome tools
     into the session, Chrome opening on the first browser call. `auto_compact` turns the CLI's
     compaction of the conversation near its window on. `tool_search` defers the tool schemas
-    behind `ToolSearch`. `plugin` is the root of the owner's plugin the session loads.
+    behind `ToolSearch`. `plugins` are the plugin roots the session loads.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -37,4 +37,4 @@ class WorkerOptions(BaseModel):
     chrome: Callable[[], Awaitable[bool]] | None = None
     auto_compact: bool = True
     tool_search: bool = False
-    plugin: Path | None = None
+    plugins: list[Path] = []

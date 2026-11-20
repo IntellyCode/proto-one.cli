@@ -31,8 +31,8 @@ from jarvis.places.file_search_tools import FileSearchTools
 from jarvis.places.place_store import PlaceStore
 from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
+from jarvis.skills.learned_skills import LearnedSkills
 from jarvis.vision import VisionService
-from jarvis.worker_types import WorkerTypes
 
 
 class MindBuilder:
@@ -40,7 +40,7 @@ class MindBuilder:
 
     It sets the place book, the intentions, the reload trigger, the reading switch, the steers,
     the shutdown trigger, the camera when vision runs, the voice-mode `Listening` gate, the
-    finding shelf, the `Reflector`, the quiet hours, the night, the worker types, the brain with
+    finding shelf, the `Reflector`, the quiet hours, the night, the learned skills, the brain with
     every tool of the mind, the restore of the brain and the reflection from the saved state, and
     the `Character`.
     It reads the parts of `CoreBuilder` and `WorkerBuilder`; its wiring lambdas read the brain,
@@ -160,6 +160,7 @@ class MindBuilder:
             turns=memory.turns,
             speakers=parts.runs,
             owner=parts.owner,
+            skills=parts.skills,
             last_step=parts.worker.last_step,
             extra=[*parts.places.tools(), *FileSearchTools(parts.file_search).tools],
             lines=[parts.intentions.lines],
@@ -204,7 +205,7 @@ class MindBuilder:
             parts.intentions.open,
             parts.night.ready,
         )
-        parts.worker_types = WorkerTypes(
+        parts.learned_skills = LearnedSkills(
             parts.gateway,
             memory,
             parts.bus,
@@ -212,6 +213,9 @@ class MindBuilder:
             config,
             parts.prompts,
             parts.pool.escalate,
+            parts.skills.refresh,
+            parts.skills.owner_names,
+            parts.skills.owner_menu,
         )
         parts.brain = Brain(
             config,
@@ -228,8 +232,7 @@ class MindBuilder:
             people=parts.people,
             speakers=parts.runs,
             thoughts=parts.reflector.thoughts,
-            worker_types=parts.worker_types,
-            owner_skills=parts.owner_skills,
+            skills=parts.skills,
             extra=[
                 *parts.places.tools(),
                 *FileSearchTools(parts.file_search).tools,
@@ -244,7 +247,7 @@ class MindBuilder:
                 ),
                 *parts.gate.tools(),
                 *parts.show.mind_tools(),
-                *parts.worker_types.tools(owner),
+                *parts.learned_skills.tools(owner),
             ],
             places=parts.places.brief,
             day=day_lines.lines,

@@ -117,14 +117,23 @@ class TaskStore:
         return await self._select("finished_ts > ? ORDER BY finished_ts", (ts,))
 
     async def type_uses(self) -> dict[str, float]:
-        """Returns the latest task start of each worker type, by slug."""
+        """Returns the latest task start of each skill, by slug.
+
+        A task counts for every slug in its `skills` and for its `worker_type` of before skills.
+        """
         rows = await self._database.run(
             lambda connection: connection.execute(
-                "SELECT worker_type, MAX(created_ts) AS used FROM worker_tasks "
-                "WHERE worker_type IS NOT NULL GROUP BY worker_type"
+                "SELECT worker_type, skills, created_ts FROM worker_tasks"
             ).fetchall()
         )
-        return {row["worker_type"]: row["used"] for row in rows}
+        uses: dict[str, float] = {}
+        for row in rows:
+            slugs = json.loads(row["skills"])
+            if row["worker_type"]:
+                slugs.append(row["worker_type"])
+            for slug in slugs:
+                uses[slug] = max(uses.get(slug, 0.0), row["created_ts"])
+        return uses
 
     async def ungisted_done(self) -> list[WorkerTaskRecord]:
         """Returns the done tasks whose `gisted_ts` is unset, in finishing order."""

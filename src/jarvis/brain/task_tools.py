@@ -20,15 +20,20 @@ from jarvis.ids import new_id
 from jarvis.sdk.tool_reply import READ_ONLY, text
 
 if TYPE_CHECKING:
-    from jarvis.owner_skills import OwnerSkills
-    from jarvis.worker_types import WorkerTypes
+    from jarvis.skills.skills import Skills
+
+
+OUTSIDE = "That task is outside the tasks I can see."
 
 
 class TaskTools:
     """The task tools both selves serve.
 
     `start_task`, `task_result`, `message_task`, `cancel_task` and `relaunch_task` serve both
-    selves; System 1 also answers a task's question with `answer_task`.
+    selves; System 1 also answers a task's question with `answer_task`. System 1 lists the tasks
+    it started (`quick`) and System 2 lists every task; `message_task`, `cancel_task` and
+    `relaunch_task` act on the tasks the serving self lists and answer any other task id with
+    one line.
 
     `origin` returns where a request comes from. A `cwd` and `writes` pass `TaskAdmission`; a
     request with `writes`, and a message or relaunch to a task that writes, needs the requester's
@@ -45,9 +50,8 @@ class TaskTools:
     with `screen` takes `message_task`,
     `relaunch_task` and
     `answer_task` from System 1 on the owner's own turn; System 2 and a guest's turn receive a
-    refusal line. With `types`, System 1's `start_task` takes a `worker_type`, which
-    `WorkerTypes.admit` resolves to an active type. With `skills`, `start_task` takes `skills`,
-    the names `OwnerSkills.admit` resolves to the owner's skills.
+    refusal line. With `skills`, both selves' `start_task` takes `skills`, the names `Skills.admit`
+    resolves to learned and owner skills.
     """
 
     def __init__(
@@ -59,9 +63,8 @@ class TaskTools:
         started_by: Literal["quick", "reflection"],
         owner_label: str,
         clock: Callable[[], float] = time.time,
-        types: "WorkerTypes | None" = None,
         screen: bool = False,
-        skills: "OwnerSkills | None" = None,
+        skills: "Skills | None" = None,
     ):
         self._tasks = tasks
         self._admission = admission
@@ -71,7 +74,6 @@ class TaskTools:
         self._sender: TaskMessageSender | None = "quick" if started_by == "quick" else None
         self._owner_label = owner_label
         self._clock = clock
-        self._types = types
         self._screen = screen
         self._skills = skills
 
@@ -86,7 +88,7 @@ class TaskTools:
             else "Starts a background task of your own; its result starts your next pass. `said` "
             "holds the words of the person the task serves."
         )
-        start_schema = start_task_schema(self._types is not None, self._skills is not None)
+        start_schema = start_task_schema(self._started_by == "quick", self._skills is not None)
         if not self._screen:
             start_schema = {
                 **start_schema,
@@ -94,15 +96,6 @@ class TaskTools:
                     name: value
                     for name, value in start_schema["properties"].items()
                     if name != "screen"
-                },
-            }
-        if self._started_by == "reflection":
-            start_schema = {
-                **start_schema,
-                "properties": {
-                    name: value
-                    for name, value in start_schema["properties"].items()
-                    if name != "persistent"
                 },
             }
         tools = [
@@ -159,9 +152,6 @@ class TaskTools:
             )
         except ValueError as refusal:
             return text(str(refusal))
-        worker_type, type_line = None, None
-        if self._types is not None and args.get("worker_type"):
-            worker_type, type_line = self._types.admit(args["worker_type"])
         skills, skills_line = [], None
         if self._skills is not None and args.get("skills"):
             skills, skills_line = self._skills.admit(args["skills"])
@@ -198,7 +188,6 @@ class TaskTools:
             owner_started=self._started_by == "quick" and owner_turn,
             screen=screen,
             persistent=persistent,
-            worker_type=worker_type,
             skills=skills,
         )
         record = await self._tasks.submit(request)
@@ -216,13 +205,15 @@ class TaskTools:
                 f"Task {record.task_id} is {record.status}; "
                 "its full result starts your next pass."
             )
-        return text(" ".join(part for part in (started, line, type_line, skills_line) if part))
+        return text(" ".join(part for part in (started, line, skills_line) if part))
 
     async def _task_result(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
         record = await self._tasks.get(task_id)
         if record is None:
             return text(f"Task {task_id} is unknown.")
+        if not self._lists(record):
+            return text(OUTSIDE)
         if record.held and self._started_by == "quick":
             await self._tasks.release(task_id)
         if record.status in ("queued", "running"):
@@ -240,6 +231,8 @@ class TaskTools:
         record = await self._tasks.get(task_id)
         if record is None:
             return text(f"Task {task_id} is unknown.")
+        if not self._lists(record):
+            return text(OUTSIDE)
         if record.screen and self._started_by != "quick":
             return text(self._screen_refusal(task_id))
         if (record.screen or record.writes) and not await self._owner_holds():
@@ -254,6 +247,9 @@ class TaskTools:
 
     async def _cancel_task(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]
+        record = await self._tasks.get(task_id)
+        if record is not None and not self._lists(record):
+            return text(OUTSIDE)
         if await self._tasks.cancel(task_id):
             return text(f"Task {task_id} is cancelled.")
         return text(f"Task {task_id} has ended.")
@@ -263,6 +259,8 @@ class TaskTools:
         record = await self._tasks.get(task_id)
         if record is None:
             return text(f"Task {task_id} is unknown.")
+        if not self._lists(record):
+            return text(OUTSIDE)
         if record.screen and self._started_by != "quick":
             return text(self._screen_refusal(task_id))
         if (record.screen or record.writes) and not await self._owner_holds():
@@ -307,11 +305,17 @@ class TaskTools:
         record = await self._tasks.get(task_id)
         if record is None:
             return text(f"Task {task_id} is unknown.")
+        if not self._lists(record):
+            return text(OUTSIDE)
         if (record.screen or record.writes) and not await self._owner_holds():
             return text(self._owner_refusal(task_id))
         if await self._tasks.answer(task_id, args["answer"], sender=self._sender):
             return text(f"Answered; {task_id} continues.")
         return text(f"{task_id} is asking nothing at the moment.")
+
+    def _lists(self, record: Any) -> bool:
+        """Returns whether the serving self lists the task; System 1 lists its own, System 2 all."""
+        return self._started_by == "reflection" or record.started_by == "quick"
 
     async def _owner_holds(self) -> bool:
         origin = await self._origin()

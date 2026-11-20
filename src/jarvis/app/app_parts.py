@@ -28,7 +28,6 @@ from jarvis.mac import Mac
 from jarvis.memory import MemoryStore
 from jarvis.memory.embedder import Embedder
 from jarvis.night import Night
-from jarvis.owner_skills import OwnerSkills
 from jarvis.people import People
 from jarvis.people.owner_name import OwnerName
 from jarvis.people.speaker_embedder import SpeakerEmbedder
@@ -40,6 +39,8 @@ from jarvis.reflection import Reflector
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.show import Show
+from jarvis.skills.learned_skills import LearnedSkills
+from jarvis.skills.skills import Skills
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
@@ -52,7 +53,6 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.ui import TerminalUI
 from jarvis.vision import VisionService
 from jarvis.wiki import WikiReader
-from jarvis.worker_types import WorkerTypes
 from jarvis.workers import WorkerPool
 from jarvis.workers.task_worker import TaskWorker
 
@@ -106,8 +106,8 @@ class AppParts:
     reflector: Reflector
     quiet: QuietHours
     night: Night
-    worker_types: WorkerTypes
-    owner_skills: OwnerSkills | None
+    skills: Skills
+    learned_skills: LearnedSkills
     brain: Brain
     character: Character
     typed: TypedMode

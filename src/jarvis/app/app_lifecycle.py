@@ -24,6 +24,7 @@ from jarvis.contracts import (
 )
 from jarvis.ids import new_id
 from jarvis.signals.signal_renderer import SignalRenderer
+from jarvis.skills.skill_migration import SkillMigration
 from jarvis.sleep.maintenance_jobs import attempt
 from jarvis.speech.speech_output import SYSTEMS
 from jarvis.vision.model_files import VisionModelFiles
@@ -43,7 +44,7 @@ class AppLifecycle:
     voice mode, the terminal, the reload watch and the shutdown watch, registers the third
     startup round (Parakeet and the configured TTS engine in voice mode, the memory text
     embedder, the camera when vision runs, the reflection and the mind, then the input, the
-    microphone in voice mode and the heartbeat when it runs), refreshes the worker types and the
+    microphone in voice mode and the heartbeat when it runs), refreshes the learned and
     owner's skills so the first session prompt holds both menus, runs it, starts the loop watch
     and the background components, and resumes a saved reload state, which ends with a status
     proposal whose `[Context]` line tells System 1 the reload succeeded. The status turn carries the
@@ -116,9 +117,14 @@ class AppLifecycle:
         if config.heartbeat.enabled:
             parts.heartbeat = MaintenanceBuilder(config).heartbeat(parts)
             parts.startup.register_open("heartbeat", self._start_heartbeat)
-        await parts.worker_types.refresh()
-        if parts.owner_skills is not None:
-            await parts.owner_skills.refresh()
+        await parts.skills.refresh()
+        migration = SkillMigration(
+            config.paths.data_dir / "worker_types",
+            parts.learned_skills.store,
+            parts.skills.owner_names(),
+        )
+        await asyncio.to_thread(migration.run)
+        await parts.skills.refresh()
         await parts.startup.run()
         if parts.resume is None:
             await parts.places.survey_if_empty(parts.pool.submit)
@@ -139,13 +145,11 @@ class AppLifecycle:
             "intentions": parts.intentions.run(),
             "off_record": parts.off_record.follow(),
             "night": parts.night.run(),
-            "worker_types": parts.worker_types.run(),
+            "skills": parts.skills.run(),
             "workers_watch": WorkerSupervisor(
                 parts.worker, parts.bus, config.workers.quiet_s
             ).run(),
         }
-        if parts.owner_skills is not None:
-            background["owner_skills"] = parts.owner_skills.run()
         if parts.gateway.usage is not None:
             background["usage"] = parts.gateway.usage.run(parts.gateway.probe)
         parts.tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
