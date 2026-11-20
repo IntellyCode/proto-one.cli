@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from jarvis.contracts import HandoverState, PeopleState, TaskRequest
+from jarvis.contracts import HandoverState, Heard, PeopleState, TaskRequest
 
 
 class ReloadState(BaseModel):
@@ -12,7 +12,8 @@ class ReloadState(BaseModel):
     microphone gate, `people` holds the voice tracks, temporary guests and people present,
     `tasks` are the requests of the queued and running tasks with `cores` their numbers,
     `companions` holds the rolling state of every living persistent task by task id, and `typed`
-    is the typed-mode flag.
+    is the typed-mode flag, and `requester_turn_id` is the turn that asked for the reload, with
+    `requester_heard` the runs of its speakers.
     """
 
     saved_ts: float
@@ -27,3 +28,5 @@ class ReloadState(BaseModel):
     cores: dict[str, int]
     companions: dict[str, HandoverState] = {}
     typed: bool = False
+    requester_turn_id: str | None = None
+    requester_heard: Heard | None = None

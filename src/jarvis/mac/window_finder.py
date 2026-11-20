@@ -11,8 +11,10 @@ class WindowFinder:
     """Finds the front app's front window.
 
     The first on-screen window of layer 0 that the front process owns, at least 40 points on
-    each side. `front()` returns None when the front process is unknown, and a `WindowInfo`
-    with no window number when the front app shows no window.
+    each side. The `WindowInfo` carries the window's layer, sharing state and on-screen flag.
+    `front()` returns None when the front
+    process is unknown, and a `WindowInfo` with no window number when the front app shows no
+    window.
     """
 
     def __init__(self, keeper: FocusKeeper, quartz: Any):
@@ -46,6 +48,9 @@ class WindowFinder:
                 title=entry.get(quartz.kCGWindowName) or "",
                 window_id=int(entry[quartz.kCGWindowNumber]),
                 bounds=(bounds["X"], bounds["Y"], bounds["Width"], bounds["Height"]),
+                layer=entry.get(quartz.kCGWindowLayer),
+                sharing=entry.get(quartz.kCGWindowSharingState),
+                on_screen=entry.get(quartz.kCGWindowIsOnscreen),
             )
         return WindowInfo(
             app=bundle_id,

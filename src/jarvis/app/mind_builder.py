@@ -94,7 +94,12 @@ class MindBuilder:
         async def owner() -> bool:
             return await owner_turn.holds(parts.brain.responder.origin[1])
 
-        self_tools = SelfTools(parts.trigger, parts.shutdown_trigger, owner)
+        self_tools = SelfTools(
+            parts.trigger,
+            parts.shutdown_trigger,
+            owner,
+            lambda: parts.brain.responder.origin[1],
+        )
         curiosity_tools = CuriosityTools(
             IntentionStore(memory.database),
             parts.reading,

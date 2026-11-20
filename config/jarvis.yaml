@@ -249,6 +249,8 @@ automation:
   # Safari for the workers: tabs, page text, links, bookmarks, clicks and fills; submits, weighty
   # clicks, closing the owner's tabs and JavaScript wait for his yes.
   safari: false
+  # WhatsApp for the workers: chats, messages, files and calls; sends and calls wait for his yes.
+  whatsapp: false
   # Apple Books for the workers: the library, a book's contents and text, highlights and notes;
   # books_guard bounds one text reply, books_download_s the wait for an iCloud download.
   books: false

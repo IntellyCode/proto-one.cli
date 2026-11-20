@@ -31,6 +31,8 @@ def fake_quartz(windows: list[dict]) -> SimpleNamespace:
         kCGWindowOwnerName="kCGWindowOwnerName",
         kCGWindowName="kCGWindowName",
         kCGWindowNumber="kCGWindowNumber",
+        kCGWindowSharingState="kCGWindowSharingState",
+        kCGWindowIsOnscreen="kCGWindowIsOnscreen",
         kCGWindowListOptionOnScreenOnly=1,
         kCGWindowListExcludeDesktopElements=16,
         kCGNullWindowID=0,
@@ -46,12 +48,14 @@ def window(
     name: str | None = "Re: Budget",
     app: str = "Mail",
     bounds: tuple[float, float, float, float] = (10.0, 20.0, 800.0, 600.0),
+    sharing: int = 1,
 ) -> dict:
     """Builds one window-list entry as Quartz reports it."""
     entry = {
         "kCGWindowOwnerPID": pid,
         "kCGWindowLayer": layer,
         "kCGWindowNumber": number,
+        "kCGWindowSharingState": sharing,
         "kCGWindowOwnerName": app,
         "kCGWindowBounds": {
             "X": bounds[0],
@@ -111,3 +115,11 @@ async def test_an_unknown_front_process_reads_none_without_the_window_list():
     assert await finder.front() is None
     assert keeper.calls == 1
     assert quartz.calls == []
+
+
+async def test_the_window_carries_its_layer_sharing_state_and_on_screen_flag():
+    entry = window(number=11, sharing=0) | {"kCGWindowIsOnscreen": True}
+    finder = WindowFinder(FakeKeeper((501, "com.apple.mail")), fake_quartz([entry]))
+    info = await finder.front()
+    assert info is not None
+    assert (info.window_id, info.layer, info.sharing, info.on_screen) == (11, 0, 0, True)

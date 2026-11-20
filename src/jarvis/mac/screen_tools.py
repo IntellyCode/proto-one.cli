@@ -7,6 +7,7 @@ from typing import Any
 from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
+from jarvis.mac.access_error import AccessError
 from jarvis.mac.screen_shot import ScreenShot
 from jarvis.mac.text_typer import TextTyper
 from jarvis.mac.tool_reply import guarded
@@ -149,12 +150,16 @@ class ScreenTools:
     async def view(self) -> list[dict[str, Any]]:
         """Returns the owner's front window as message content blocks: the note and the image.
 
-        The list is empty while `absence` names a cause.
+        The list is empty while `absence` names a cause and when the capture fails.
         """
         if await self._absence():
             return []
         window = await self._windows.front()
-        jpeg, width, height = await self._shot.take(window, "window")
+        try:
+            jpeg, width, height = await self._shot.take(window, "window")
+        except (AccessError, RuntimeError) as error:
+            logger.warning("Screen view failed: {}", error)
+            return []
         caption = self._caption(window, "window", width, height)
         note = VIEW_NOTE.format(owner=self._owner_label)
         return [

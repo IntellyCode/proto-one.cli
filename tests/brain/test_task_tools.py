@@ -106,10 +106,11 @@ def make_tools(
     types=None,
     screen: bool = True,
     skills=None,
+    requester: str | None = "T-1",
 ) -> TaskTools:
     async def origin() -> TaskOrigin:
         return TaskOrigin(
-            conversation_id="C-1", origin_turn_id="T-1", requester_turn_id="T-1"
+            conversation_id="C-1", origin_turn_id="T-1", requester_turn_id=requester
         )
 
     return TaskTools(
@@ -745,3 +746,39 @@ async def test_a_task_without_skills_carries_none(tasks, owner_turns, tmp_path):
     await call(tools, "start_task", BRIEF)
     [made] = tasks.records
     assert made.skills == []
+
+
+async def test_a_message_to_a_task_without_the_owners_tools_names_the_way_to_get_them(
+    tasks, owner_turns, tmp_path
+):
+    tasks.records.append(record(owner_started=False))
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    reply = await call(tools, "message_task", {"task_id": "K-1", "text": "Retry."})
+    assert tasks.messages == [("K-1", "Retry.")]
+    assert reply.endswith(
+        "Task K-1 runs without Denis's tools; a new task started from Denis's current turn "
+        "carries them."
+    )
+
+
+async def test_a_message_to_an_owner_started_task_adds_no_line(tasks, owner_turns, tmp_path):
+    tasks.records.append(record())
+    tools = make_tools("quick", tasks, owner_turns, tmp_path)
+    reply = await call(tools, "message_task", {"task_id": "K-1", "text": "Retry."})
+    assert reply == "Sent to K-1; its reply comes back like a result."
+
+
+async def test_a_task_started_after_a_reload_asked_by_the_owner_gets_the_owner_tools(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, requester="T-1")
+    await call(tools, "start_task", BRIEF)
+    assert tasks.records[0].owner_started is True
+
+
+async def test_a_task_started_after_a_reload_with_no_requesting_turn_gets_none(
+    tasks, owner_turns, tmp_path
+):
+    tools = make_tools("quick", tasks, owner_turns, tmp_path, requester=None)
+    await call(tools, "start_task", BRIEF)
+    assert tasks.records[0].owner_started is False

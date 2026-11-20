@@ -34,6 +34,7 @@ def automation(**changes) -> AutomationConfig:
         "music": False,
         "spotify": False,
         "safari": False,
+        "whatsapp": False,
         "books": False,
         "books_guard": 40000,
         "books_download_s": 120.0,
@@ -265,3 +266,17 @@ async def test_screen_on_builds_the_screen_tools(monkeypatch):
         definition.name for definition in mac.tools.worker_tools()
     }
     assert board.texts == []
+
+
+async def test_whatsapp_adds_its_six_tools_when_on_and_none_when_off():
+    on = make_mac(automation(whatsapp=True))
+    names = {definition.name for definition in on.tools.worker_tools()}
+    assert {name for name in names if name.startswith("whatsapp_")} == {
+        "whatsapp_chats",
+        "whatsapp_open",
+        "whatsapp_scroll",
+        "whatsapp_send",
+        "whatsapp_send_file",
+        "whatsapp_call",
+    }
+    assert make_mac(automation()).tools.worker_tools() == []

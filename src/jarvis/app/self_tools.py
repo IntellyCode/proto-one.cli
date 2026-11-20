@@ -12,7 +12,8 @@ class SelfTools:
     """The tools System 1 uses on Jarvis itself.
 
     `reload` asks the `ReloadTrigger` for a restart, which reaches the Ctrl-R path: the trigger's
-    `wait` hands the request to `ReloadWatch`, and `clear` readies the next one. `shut_down` asks
+    `wait` hands the request to `ReloadWatch`, and `clear` readies the next one. The request
+    carries the turn System 1 is answering, from `turn`. `shut_down` asks
     the `ShutdownTrigger` to close Jarvis when the owner's own turn asks for it; the lifecycle
     closes once the turn is idle.
     """
@@ -22,10 +23,12 @@ class SelfTools:
         trigger: ReloadTrigger,
         shutdown: ShutdownTrigger,
         owner: Callable[[], Awaitable[bool]],
+        turn: Callable[[], str | None],
     ) -> None:
         self._trigger = trigger
         self._shutdown = shutdown
         self._owner = owner
+        self._turn = turn
 
     @property
     def tools(self) -> list[SdkMcpTool[Any]]:
@@ -48,7 +51,7 @@ class SelfTools:
         ]
 
     async def _reload(self, args: dict[str, Any]) -> dict[str, Any]:
-        self._trigger.request()
+        self._trigger.request(self._turn())
         return text("Reloading once the room is quiet.")
 
     async def _shut_down(self, args: dict[str, Any]) -> dict[str, Any]:

@@ -21,9 +21,10 @@ class Mac:
     copy run while `absence` returns an empty string, and System 1's copy runs on System 1's own
     owner check. Mail alerts of the calendar go to the addresses of Mail's accounts, read through
     the Mail reader while `mail` is on. `readable` returns None for a readable path and the
-    policy's reason for any other; `mail_send` and `mail_compose` ask it for each attachment,
-    and the Books tools for every database and book file they open. `writable` returns None for
-    a path inside the task's write folders and the policy's reason for any other; the iWork tools
+    policy's reason for any other; `mail_send`, `mail_compose` and `whatsapp_send_file` ask it
+    for each attachment, and the Books tools for every database and book file they open.
+    `writable` returns None for a path inside the task's write folders and the policy's reason
+    for any other; the iWork tools
     ask it for every document they create, change, save, export to or move to the Trash,
     `mail_read` for the folder it saves attachments into, and
     `task` names the task of the running tool call. `end(task_id)` stops the slideshow a task
@@ -160,6 +161,31 @@ class Mac:
             from jarvis.mac.spotify_tools import SpotifyTools
 
             sets.append(SpotifyTools(player, SpotifyRemote(runner, launcher, keeper)))
+        if config.whatsapp:
+            import AppKit
+            import ApplicationServices
+            import Quartz
+
+            from jarvis.mac.clipboard import Clipboard
+            from jarvis.mac.whatsapp_app import WhatsAppApp
+            from jarvis.mac.whatsapp_tools import WhatsAppTools
+
+            sets.append(
+                WhatsAppTools(
+                    WhatsAppApp(
+                        ApplicationServices,
+                        AppKit,
+                        Quartz,
+                        Clipboard(AppKit.NSPasteboard.generalPasteboard()),
+                        config.poll_s,
+                        config.osa_timeout_s,
+                    ),
+                    keeper,
+                    stage,
+                    owner_label,
+                    readable,
+                )
+            )
         if config.safari:
             from jarvis.mac.safari_app import SafariApp
             from jarvis.mac.safari_bookmarks import BOOKMARKS, SafariBookmarks

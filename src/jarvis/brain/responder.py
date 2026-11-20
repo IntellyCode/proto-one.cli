@@ -313,6 +313,10 @@ class Responder:
         self._catch_up = list(state.pending)
         self._origin = (conversation_id, None)
 
+    def resume_turn(self, turn_id: str):
+        """Sets the answered turn of the open conversation to `turn_id`."""
+        self._origin = (self._origin[0], turn_id)
+
     def connection_line(self) -> str:
         """Returns the next connection-trouble line and records it as said."""
         lines = self._config.connection_line

@@ -56,6 +56,7 @@ def automation(**changes) -> AutomationConfig:
         "music": False,
         "spotify": False,
         "safari": False,
+        "whatsapp": False,
         "books": False,
         "books_guard": 40000,
         "books_download_s": 120.0,

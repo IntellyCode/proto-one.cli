@@ -6,8 +6,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 import cv2
+from loguru import logger
 
 from jarvis.mac.access_error import AccessError
+from jarvis.mac.osa_error import OsaError
 from jarvis.mac.osa_runner import OsaRunner
 from jarvis.mac.window_info import WindowInfo
 
@@ -21,6 +23,7 @@ SCREEN_ACCESS = (
     "reopens that app."
 )
 ASLEEP = "The display is asleep, so the screen holds nothing to see until it wakes."
+CAPTURE_FAILED = "The capture failed ({reason}); look_at_screen again to retry."
 EMPTY = "The capture came back empty."
 TIMED_OUT = "The screen capture ran past its time limit."
 
@@ -45,8 +48,10 @@ class ScreenShot:
         """Captures `window` or its display and returns the base64 JPEG, width and height.
 
         `scope` "window" captures the window itself when it holds a window number, and the
-        window's display when the window holds none; "screen" captures the display. The
-        capture runs into a temporary file that is removed after the read.
+        window's display when the window holds none; "screen" captures the display. A capture that
+        `screencapture` refuses logs one warning with the window's facts, the display and the exit
+        code, and raises `RuntimeError` with a line that asks for a retry. The capture runs into a
+        temporary file that is removed after the read.
         """
         quartz = self._quartz
         if not quartz.CGPreflightScreenCaptureAccess():
@@ -65,7 +70,31 @@ class ScreenShot:
                 await self._runner.run("screencapture", *command)
             except TimeoutError as error:
                 raise RuntimeError(TIMED_OUT) from error
+            except OsaError as error:
+                logger.warning(
+                    "Screen capture failed: window {} of {} (pid {}) «{}», layer {}, sharing {}, "
+                    "on screen {}, bounds {}, display {}, screencapture exit {}: {}",
+                    *self._facts(window),
+                    display,
+                    error.returncode,
+                    error,
+                )
+                raise RuntimeError(CAPTURE_FAILED.format(reason=error)) from error
             return await asyncio.to_thread(self._encode, path)
+
+    def _facts(self, window: WindowInfo | None) -> tuple[Any, ...]:
+        if window is None:
+            return (None, None, None, "", None, None, None, None)
+        return (
+            window.window_id,
+            window.app,
+            window.pid,
+            window.title,
+            window.layer,
+            window.sharing,
+            window.on_screen,
+            window.bounds,
+        )
 
     def _display(self, window: WindowInfo | None) -> int:
         quartz = self._quartz

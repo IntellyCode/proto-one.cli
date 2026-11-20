@@ -8,7 +8,8 @@ from loguru import logger
 class ReloadTrigger:
     """A reload request from the keyboard or from System 1's `reload` tool.
 
-    `request` sets the trigger's own event and logs the request. `wait` returns when the UI's
+    `request` records the turn that asked, sets the trigger's own event and logs the request.
+    `requester_turn_id` is that turn, or None for a keyboard request. `wait` returns when the UI's
     request or the trigger's own event is set. `clear` clears both, ready for the next request.
     """
 
@@ -18,9 +19,11 @@ class ReloadTrigger:
         self._ui_wait = ui_wait
         self._ui_clear = ui_clear
         self._requested = asyncio.Event()
+        self.requester_turn_id: str | None = None
 
-    def request(self) -> None:
-        """Sets the trigger's own reload request."""
+    def request(self, turn_id: str | None) -> None:
+        """Sets the trigger's own reload request, asked during the owner turn `turn_id`."""
+        self.requester_turn_id = turn_id
         logger.info("Reload requested by the mind")
         self._requested.set()
 
@@ -39,3 +42,4 @@ class ReloadTrigger:
         """Clears the UI's request and the trigger's own."""
         self._ui_clear()
         self._requested.clear()
+        self.requester_turn_id = None

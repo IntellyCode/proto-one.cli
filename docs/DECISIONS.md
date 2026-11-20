@@ -6272,3 +6272,21 @@ before their first sample above -45 dBFS.
 6 ms interrupt-to-drained time on one warm session, so one session carries the started replies.
 
 **Status:** decided by Denis
+
+## D-449 WhatsApp runs through the Accessibility API; sends and calls are staged
+
+**Date:** 2026-11-20
+
+**Decision:** How the workers reach the WhatsApp desktop app.
+
+**Chosen option:** `WhatsAppApp` drives the app's window with pyobjc (`ApplicationServices`
+Accessibility, `AppKit`, Quartz key and scroll events) and pastes text through the `Clipboard`.
+`WhatsAppTools` serves `whatsapp_chats`, `whatsapp_open`, `whatsapp_scroll`, `whatsapp_send`,
+`whatsapp_send_file` and `whatsapp_call` behind `automation.whatsapp` (off by default).
+Navigation runs at once; a message, a file and a call stage through the approval gate with a
+read-back and run after the owner's yes. Chat rows are read by name; previews and message search
+results stay unread.
+
+**Basis:** live measurement of WhatsApp's accessibility tree on this machine.
+
+**Status:** decided by the orchestrator

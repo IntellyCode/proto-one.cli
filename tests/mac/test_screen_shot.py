@@ -4,8 +4,10 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import pytest
+from loguru import logger
 
 from jarvis.mac.access_error import AccessError
+from jarvis.mac.osa_error import OsaError
 from jarvis.mac.screen_shot import TIMED_OUT, ScreenShot
 from jarvis.mac.window_info import WindowInfo
 
@@ -18,15 +20,21 @@ class FakeRunner:
     """Stand-in for `OsaRunner` that records each command and writes a synthetic capture."""
 
     def __init__(
-        self, size: tuple[int, int] | None = (800, 600), error: Exception | None = None
+        self,
+        size: tuple[int, int] | None = (800, 600),
+        error: Exception | None = None,
+        window_error: Exception | None = None,
     ):
         self._size = size
         self._error = error
+        self._window_error = window_error
         self.calls = []
 
     async def run(self, *command: str, timeout_s: float | None = None):
         """Records the call, raises the configured error or writes the synthetic capture."""
         self.calls.append(command)
+        if self._window_error is not None and "-l" in command:
+            raise self._window_error
         if self._error is not None:
             raise self._error
         if self._size is None:
@@ -68,6 +76,9 @@ def window(
         title="Re: Budget",
         window_id=window_id,
         bounds=bounds,
+        layer=0,
+        sharing=1,
+        on_screen=True,
     )
 
 
@@ -113,3 +124,31 @@ async def test_a_capture_past_its_limit_raises_a_sentence():
     with pytest.raises(RuntimeError, match="time limit") as caught:
         await ScreenShot(runner, quartz()).take(None, "screen")
     assert str(caught.value) == TIMED_OUT
+
+
+async def test_a_refused_window_capture_logs_its_facts_and_asks_for_a_retry():
+    runner = FakeRunner(
+        window_error=OsaError("could not create image from window", returncode=1)
+    )
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="WARNING")
+    try:
+        with pytest.raises(RuntimeError, match="look_at_screen again to retry"):
+            await ScreenShot(runner, quartz()).take(window((100, 100, 800, 600)), "window")
+    finally:
+        logger.remove(sink)
+    assert [call[2] for call in runner.calls] == ["-o"]
+    [line] = lines
+    for fact in (
+        "window 42",
+        "Mail (pid 501)",
+        "«Re: Budget»",
+        "layer 0",
+        "sharing 1",
+        "on screen True",
+        "bounds (100.0, 100.0, 800.0, 600.0)",
+        "display 1",
+        "exit 1",
+        "could not create image from window",
+    ):
+        assert fact in line

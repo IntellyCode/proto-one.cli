@@ -16,6 +16,8 @@ class AutomationConfig(BaseModel):
     unless a call names more; `mail_search_box_s` is the seconds one inbox may take for one
     search script. `music` serves the Apple Music tools and `spotify` the Spotify tools.
     `safari` serves the Safari tools to the workers: tabs, pages, bookmarks and staged page acts.
+    `whatsapp` serves the WhatsApp tools to the workers: chats found, opened and scrolled, and
+    messages, files and calls staged for the owner's yes.
     `books` serves the Apple Books tools to the workers: the library, a book's contents and text,
     and its highlights; `books_guard` is the most characters of book text one reply returns, and
     `books_download_s` how long a read waits for a book iCloud keeps online only.
@@ -45,6 +47,7 @@ class AutomationConfig(BaseModel):
     music: bool
     spotify: bool
     safari: bool
+    whatsapp: bool
     books: bool
     books_guard: PositiveInt
     books_download_s: PositiveFloat

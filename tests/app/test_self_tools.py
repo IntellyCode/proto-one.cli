@@ -29,12 +29,13 @@ async def test_the_reload_tool_ends_the_reload_watch():
     )
     definition = next(
         definition
-        for definition in SelfTools(trigger, ShutdownTrigger(), owner).tools
+        for definition in SelfTools(trigger, ShutdownTrigger(), owner, lambda: "T-9").tools
         if definition.name == "reload"
     )
     await definition.handler({})
     await asyncio.wait_for(watch, 1.0)
     assert checks == [1]
+    assert trigger.requester_turn_id == "T-9"
 
 
 async def test_shut_down_from_the_owner_requests_a_shutdown():
@@ -43,7 +44,7 @@ async def test_shut_down_from_the_owner_requests_a_shutdown():
     shutdown = ShutdownTrigger(poll_s=0)
     definition = next(
         definition
-        for definition in SelfTools(trigger, shutdown, owner).tools
+        for definition in SelfTools(trigger, shutdown, owner, lambda: None).tools
         if definition.name == "shut_down"
     )
     assert definition.input_schema == {"type": "object", "properties": {}}
@@ -58,7 +59,7 @@ async def test_shut_down_from_another_voice_leaves_jarvis_running():
     shutdown = ShutdownTrigger(poll_s=0)
     definition = next(
         definition
-        for definition in SelfTools(trigger, shutdown, guest).tools
+        for definition in SelfTools(trigger, shutdown, guest, lambda: None).tools
         if definition.name == "shut_down"
     )
     result = await definition.handler({})

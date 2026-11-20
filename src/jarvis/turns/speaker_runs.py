@@ -68,6 +68,10 @@ class SpeakerRuns:
             return None
         return self._joined.get(utterance_id) or self._kept.get(utterance_id)
 
+    def seed(self, utterance_id: str, heard: Heard):
+        """Keeps `heard` as the runs of `utterance_id`, for the owner checks to read."""
+        _keep(self._kept, utterance_id, heard)
+
     def partial(self, partial: PartialTranscript) -> Heard:
         """Returns the runs of `partial`, the utterance's words so far."""
         words = partial.words

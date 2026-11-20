@@ -1,16 +1,37 @@
 import asyncio
+import time
 from types import SimpleNamespace
 
-from jarvis.app.app_lifecycle import AppLifecycle
+from jarvis.app.app_lifecycle import RELOADED_EXPIRY_S, AppLifecycle
 from jarvis.app.app_parts import AppParts
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.shutdown import Shutdown
 from jarvis.app.shutdown_trigger import ShutdownTrigger
+from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import HandoverState, PeopleState, SpeechProposal
+from jarvis.contracts import HandoverState, Heard, HeardRun, PeopleState, SpeechProposal
 from jarvis.cores import CoreNames
+from jarvis.turns.speaker_runs import SpeakerRuns
+from tests.memory.samples import turn
+from tests.reflection.fakes import FakeTurns
 from tests.workers.samples import request
+
+VOICE_TURN = turn(
+    "T-7", "C-1", 90.0, "Reload.", speaker="user", channel="voice", utterance_id="U-7"
+)
+
+
+def run(person_id: str, display: str) -> HeardRun:
+    return HeardRun(
+        person_id=person_id,
+        display=display,
+        band="known",
+        text="Reload.",
+        start_ts=0.0,
+        end_ts=2.0,
+        speech_s=2.0,
+    )
 
 
 async def test_close_after_a_failed_start_cancels_the_seed_and_runs_every_shutdown_step(
@@ -171,12 +192,14 @@ def test_a_reload_saves_the_companion_states(config: JarvisConfig):
             snapshot=lambda: PeopleState(tracks=[], current=None, guests={}, present=[])
         ),
         typed=SimpleNamespace(on=False),
+        trigger=SimpleNamespace(requester_turn_id="T-7"),
     )
     lifecycle = AppLifecycle(config, False, parts)
     lifecycle._companions = {"K-2": state}
-    lifecycle._save_reload_state()
+    lifecycle._save_reload_state(None)
     assert store.state is not None
     assert store.state.companions == {"K-2": state}
+    assert store.state.requester_turn_id == "T-7"
 
 
 async def test_a_resume_restores_the_companions_and_adopts_the_one_left_out(
@@ -231,6 +254,11 @@ def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
         pool=SimpleNamespace(submit=lambda request: asyncio.sleep(0)),
         worker=SimpleNamespace(restore=lambda task_id, state: None),
         controller=ProposingController(),
+        brain=SimpleNamespace(
+            responder=SimpleNamespace(resumed=[], resume_turn=lambda turn_id: None)
+        ),
+        memory=SimpleNamespace(turns=FakeTurns(VOICE_TURN)),
+        runs=SpeakerRuns(SimpleNamespace(), SimpleNamespace()),
     )
 
 
@@ -250,3 +278,54 @@ async def test_a_cold_start_proposes_nothing(config: JarvisConfig):
     parts = resuming_parts(None)
     await AppLifecycle(config, False, parts)._resume()
     assert parts.controller.proposals == []
+
+
+def resumed_turns(saved_ts: float, requester: str | None) -> list[str]:
+    resume = resume_state({}).model_copy(
+        update={
+            "conversation_id": None,
+            "tasks": [],
+            "saved_ts": saved_ts,
+            "requester_turn_id": requester,
+        }
+    )
+    parts = resuming_parts(resume)
+    turns: list[str] = []
+    parts.brain.responder.resume_turn = turns.append
+    asyncio.run(AppLifecycle(JarvisConfig.model_construct(), False, parts)._resume())
+    return turns
+
+
+def test_a_resume_gives_the_status_turn_the_requesting_turn():
+    assert resumed_turns(time.time(), "T-7") == ["T-7"]
+
+
+def test_a_resume_without_a_requesting_turn_gives_none():
+    assert resumed_turns(time.time(), None) == []
+
+
+def test_a_resume_past_the_expiry_gives_none():
+    assert resumed_turns(time.time() - RELOADED_EXPIRY_S - 1, "T-7") == []
+
+
+async def refusal_after_resume(person_id: str, display: str) -> str | None:
+    resume = resume_state({}).model_copy(
+        update={
+            "conversation_id": None,
+            "tasks": [],
+            "saved_ts": time.time(),
+            "requester_turn_id": "T-7",
+            "requester_heard": Heard(runs=[run(person_id, display)]),
+        }
+    )
+    parts = resuming_parts(resume)
+    await AppLifecycle(JarvisConfig.model_construct(), False, parts)._resume()
+    return await OwnerTurn(parts.memory.turns, parts.runs).refusal("T-7")
+
+
+async def test_a_voice_turn_of_the_owner_that_asked_for_the_reload_stays_his_after_the_resume():
+    assert await refusal_after_resume("owner", "Denis") is None
+
+
+async def test_a_voice_turn_of_a_guest_that_asked_for_the_reload_stays_refused_after_resume():
+    assert await refusal_after_resume("guest-1", "Guest 1") is not None

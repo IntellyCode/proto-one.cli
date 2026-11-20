@@ -244,7 +244,13 @@ class TaskTools:
             return text(self._screen_refusal(task_id))
         if (record.screen or record.writes) and not await self._owner_holds():
             return text(self._owner_refusal(task_id))
-        return text(await self._tasks.message(task_id, args["text"], sender=self._sender))
+        sent = await self._tasks.message(task_id, args["text"], sender=self._sender)
+        if self._started_by == "quick" and not record.owner_started:
+            sent += (
+                f" Task {task_id} runs without {self._owner_label}'s tools; a new task started "
+                f"from {self._owner_label}'s current turn carries them."
+            )
+        return text(sent)
 
     async def _cancel_task(self, args: dict[str, Any]) -> dict[str, Any]:
         task_id = args["task_id"]

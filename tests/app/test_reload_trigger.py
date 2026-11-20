@@ -24,5 +24,13 @@ async def test_the_ui_request_ends_wait():
 
 async def test_the_tool_request_ends_wait():
     rig = Rig()
-    rig.trigger.request()
+    rig.trigger.request(None)
     await asyncio.wait_for(rig.trigger.wait(), 1.0)
+
+
+async def test_the_request_keeps_its_turn_until_clear():
+    rig = Rig()
+    rig.trigger.request("T-1")
+    assert rig.trigger.requester_turn_id == "T-1"
+    rig.trigger.clear()
+    assert rig.trigger.requester_turn_id is None

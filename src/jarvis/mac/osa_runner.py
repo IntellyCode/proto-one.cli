@@ -72,5 +72,5 @@ class OsaRunner:
             raise
         logger.debug("{} took {:.2f} s", command[0], time.monotonic() - started)
         if process.returncode != 0:
-            raise OsaError(stderr.decode().strip())
+            raise OsaError(stderr.decode().strip(), process.returncode)
         return stdout.decode().strip()

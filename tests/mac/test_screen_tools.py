@@ -179,3 +179,20 @@ def test_both_text_schemas_take_at_least_one_character():
     screen = screen_tools()
     for name in ("type_text", "copy_text"):
         assert find(screen, name).input_schema["properties"]["text"]["minLength"] == 1
+
+
+async def test_a_failed_capture_leaves_the_view_empty():
+    screen = screen_tools(shot=FakeShot(error=RuntimeError("could not create image from window")))
+    assert await screen.view() == []
+
+
+async def test_a_failed_window_look_answers_the_error_line_and_the_tool_stays_usable():
+    shot = FakeShot(error=RuntimeError("The capture failed (boom); look_at_screen again to retry."))
+    screen = screen_tools(shot=shot)
+    first = await find(screen, "look_at_screen").handler({})
+    shot._error = None
+    second = await find(screen, "look_at_screen").handler({})
+    assert first["content"][0]["text"] == (
+        "The capture failed (boom); look_at_screen again to retry."
+    )
+    assert second["content"][1]["type"] == "image"

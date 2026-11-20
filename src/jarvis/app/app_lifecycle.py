@@ -15,6 +15,7 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     ConversationEnded,
     HandoverState,
+    Heard,
     Injection,
     SignalLine,
     SpeakerLabelled,
@@ -45,7 +46,8 @@ class AppLifecycle:
     microphone in voice mode and the heartbeat when it runs), refreshes the worker types and the
     owner's skills so the first session prompt holds both menus, runs it, starts the loop watch
     and the background components, and resumes a saved reload state, which ends with a status
-    proposal whose `[Context]` line tells System 1 the reload succeeded. Starting the mind registers
+    proposal whose `[Context]` line tells System 1 the reload succeeded. The status turn carries the
+    turn that asked for the reload, within `RELOADED_EXPIRY_S`. Starting the mind registers
     its shutdown steps: the end of the conversation with its maintenance drain, the brain's
     sessions and the workers. `wait` returns the exit code once the terminal, the reload watch,
     the shutdown watch or a background component ends. `close` shows the closing state, runs
@@ -254,7 +256,13 @@ class AppLifecycle:
             len(resume.tasks),
             len(resume.companions),
         )
-        await parts.controller.propose_speech(self._reloaded(time.time()))
+        now = time.time()
+        if resume.requester_turn_id is not None and now - resume.saved_ts <= RELOADED_EXPIRY_S:
+            parts.brain.responder.resume_turn(resume.requester_turn_id)
+            turn = await parts.memory.turns.get(resume.requester_turn_id)
+            if turn is not None and resume.requester_heard is not None:
+                parts.runs.seed(turn.utterance_id, resume.requester_heard)
+        await parts.controller.propose_speech(self._reloaded(now))
 
     def _reloaded(self, now: float) -> SpeechProposal:
         line = SignalRenderer().render([SignalLine(tag="Context", label=None, text=RELOADED)])
@@ -282,7 +290,13 @@ class AppLifecycle:
             if task_id not in carried:
                 await parts.pool.adopt(task_id)
 
-    def _save_reload_state(self):
+    async def _requester_heard(self) -> Heard | None:
+        parts = self._parts
+        turn_id = parts.trigger.requester_turn_id
+        turn = None if turn_id is None else await parts.memory.turns.get(turn_id)
+        return None if turn is None else parts.runs.of(turn.utterance_id)
+
+    def _save_reload_state(self, requester_heard: Heard | None):
         parts = self._parts
         parts.reload_store.save(
             ReloadState(
@@ -298,6 +312,8 @@ class AppLifecycle:
                 cores=self._task_cores,
                 companions=self._companions,
                 typed=parts.typed.on,
+                requester_turn_id=parts.trigger.requester_turn_id,
+                requester_heard=requester_heard,
             )
         )
         logger.info("Reload state saved for {}", parts.clock.conversation_id)
@@ -305,7 +321,7 @@ class AppLifecycle:
     async def _end_conversation(self):
         parts = self._parts
         if self._reloading:
-            self._save_reload_state()
+            self._save_reload_state(await self._requester_heard())
             return
         if parts.clock.conversation_id is None:
             return

@@ -8,8 +8,8 @@ class BodyFacts:
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
     text-to-speech engines, the voice, the embedding model, whether the camera is on, the Mac
-    areas switched on (`calendar`, `mail`, `music`, `spotify`, `screen`, `chrome`, `safari` and
-    `books`), and the folder's path.
+    areas switched on (`calendar`, `mail`, `music`, `spotify`, `whatsapp`, `screen`, `chrome`,
+    `safari` and `books`), and the folder's path.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -60,12 +60,17 @@ class BodyFacts:
         ]
         if browsers:
             lines.append(f"My background tasks browse in your own {' and '.join(browsers)}.")
+        if config.automation.whatsapp:
+            lines.append(
+                "My background tasks use your WhatsApp: they find and open chats, scroll, send "
+                "messages, files and photos, and start calls."
+            )
         if config.automation.books:
             lines.append(
                 "My background tasks read your Apple Books library: its books, your progress, "
                 "and your highlights and notes."
             )
-        if areas or browsers:
+        if areas or browsers or config.automation.whatsapp:
             lines.append("A send or a delete waits for your yes to my read-back.")
         return "## My body\n" + " ".join(lines)
 
