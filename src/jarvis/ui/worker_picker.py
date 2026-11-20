@@ -1,6 +1,7 @@
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
+from textual.events import Key
 from textual.message import Message
 from textual.widgets import Static
 
@@ -11,10 +12,15 @@ from jarvis.ui.worker_row import WorkerRow
 from jarvis.ui.worker_summary import WorkerSummary
 
 EMPTY = "No workers yet. Ask Jarvis to look something up and a core picks it up here."
+TICK_S = 1.0
 
 
 class WorkerPicker(VerticalScroll):
-    """The scrolling worker list of the work page: every worker task of the run, newest first.
+    """A scrolling worker list of the work page, newest first.
+
+    The live picker lists the tasks at work or waiting for the owner; the recent picker, built
+    with `resumable`, lists the tasks that ended, and its `r` key posts `Resume`. A once-a-second
+    tick redraws the run time of the running rows.
 
     Each row is a `WorkerRow`. The selection rests on the top row until the owner moves it; Up
     and Down move the brass selection, Right expands the selected row and Left folds it, and
@@ -49,8 +55,16 @@ class WorkerPicker(VerticalScroll):
             super().__init__()
             self.task_id = task_id
 
-    def __init__(self, id: str | None = None) -> None:
+    class Resume(Message):
+        """The owner asked to resume the ended task `task_id`."""
+
+        def __init__(self, task_id: str) -> None:
+            super().__init__()
+            self.task_id = task_id
+
+    def __init__(self, id: str | None = None, resumable: bool = False) -> None:
         super().__init__(id=id)
+        self._resumable = resumable
         self._rows: dict[str, WorkerRow] = {}
         self._order: list[str] = []
         self._selected: str | None = None
@@ -59,6 +73,10 @@ class WorkerPicker(VerticalScroll):
     def compose(self) -> ComposeResult:
         """Yields the line shown while no worker exists."""
         yield Static(EMPTY, id="workers-empty")
+
+    def on_mount(self) -> None:
+        """Starts the once-a-second tick of the running rows."""
+        self.set_interval(TICK_S, self._tick)
 
     @property
     def selected(self) -> str | None:
@@ -90,6 +108,16 @@ class WorkerPicker(VerticalScroll):
         self.query_one("#workers-empty").display = not self._rows
         if not self._chosen and self._order and self._selected != self._order[0]:
             self._select(self._order[0])
+
+    def _tick(self) -> None:
+        for row in self._rows.values():
+            row.tick()
+
+    def on_key(self, event: Key) -> None:
+        """Posts `Resume` for the selected row when `r` is pressed in a resumable picker."""
+        if event.key == "r" and self._resumable and self._selected is not None:
+            event.stop()
+            self.post_message(self.Resume(self._selected))
 
     def action_move(self, delta: int) -> None:
         """Moves the selection by `delta` rows."""

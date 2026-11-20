@@ -13,7 +13,8 @@ class WorkerEvent(Event):
     marks the end of a round the owner started from the worker view; System 1 holds its result,
     and no self wakes for it. `quiet` marks a status change that carries no result: a companion's
     end or its return after a reload; such an event holds no speech, detail, sources, evidence or
-    places.
+    places. `started_ts` and `finished_ts` are the task record's start and end timestamps, `None`
+    while the task has not started or has not ended.
     """
 
     task_id: str
@@ -38,3 +39,5 @@ class WorkerEvent(Event):
     places: list[PlaceNote] = []
     by_owner: bool = False
     quiet: bool = False
+    started_ts: float | None = None
+    finished_ts: float | None = None

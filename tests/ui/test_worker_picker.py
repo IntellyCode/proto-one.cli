@@ -53,6 +53,8 @@ def text_of(widget: Widget) -> str:
 @asynccontextmanager
 async def running(
     message_worker: Callable[[str, str], Awaitable[str]] | None = None,
+    resume_worker: Callable[[str], Awaitable[str]] | None = None,
+    recent: list[WorkerEvent] | None = None,
     size: tuple[int, int] = SIZE,
 ) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot]]:
     bus = EventBus(asyncio.get_running_loop())
@@ -67,7 +69,13 @@ async def running(
         feed=lambda task_id: [],
         feed_size=500,
     )
-    app = JarvisTui(bus, CONFIG, sources, "truecolor", message_worker=message_worker)
+    async def recent_workers(since: float) -> list[WorkerEvent]:
+        return recent or []
+
+    app = JarvisTui(
+        bus, CONFIG, sources, "truecolor", message_worker=message_worker,
+        resume_worker=resume_worker, recent_workers=recent_workers,
+    )
     async with app.run_test(size=size) as pilot:
         app._poll()
         await settle(pilot)
@@ -95,7 +103,7 @@ async def test_every_worker_is_listed_beyond_six_newest_first():
 
 async def test_right_expands_and_left_folds_the_selected_row():
     async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1", status="done", speech="Done.", sources=["a.md"]))
+        bus.publish(worker("K-1", status="waiting", speech="Done.", sources=["a.md"]))
         app.show_view("work")
         await relayout(pilot)
         app.query_one(WorkerPicker).focus()
@@ -127,3 +135,26 @@ async def test_clicking_a_worker_row_opens_its_worker_view():
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "worker"
         assert app.worker.task_id == "K-1"
+
+
+async def test_ended_tasks_leave_the_live_list_for_recent_and_r_resumes_one():
+    resumed: list[str] = []
+
+    async def resume(task_id: str) -> str:
+        resumed.append(task_id)
+        return "Task K-1 will run."
+
+    ended = worker("K-1", status="done", speech="Found it.", started_ts=TS, finished_ts=TS + 65)
+    async with running(resume_worker=resume, recent=[ended]) as (bus, app, pilot):
+        bus.publish(worker("K-2", TS + 1, started_ts=TS))
+        bus.publish(worker("K-3", TS + 2, status="done"))
+        app.show_view("work")
+        await relayout(pilot)
+        live, recent = app.query_one("#workers"), app.query_one("#recent")
+        assert [row.task_id for row in live.query(WorkerRow)] == ["K-2"]
+        assert [row.task_id for row in recent.query(WorkerRow)] == ["K-1"]
+        assert "1m05s" in text_of(recent.query_one(WorkerRow))
+        recent.focus()
+        await pilot.press("r")
+        await settle(pilot)
+        assert resumed == ["K-1"]

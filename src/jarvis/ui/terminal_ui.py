@@ -13,7 +13,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
-from jarvis.contracts import TurnRecord
+from jarvis.contracts import TurnRecord, WorkerEvent
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.line_ui import LineUI
 from jarvis.ui.status_line import StatusLine
@@ -39,7 +39,9 @@ class TerminalUI:
     UI runs with descriptor 2 on `native_log` too, returned to the terminal when its run ends
     on any path, and renders its status line from `sources`. `write` shows one clause of
     Jarvis's speech in the active UI. `mute`, set in voice mode, is the brain view's microphone
-    mute. `message_worker`, set in the app, carries the owner's words from the worker view.
+    mute. `message_worker`, set in the app, carries the owner's words from the worker view;
+    `resume_worker` resumes an ended task on his request and `recent_workers` lists the tasks
+    that ended since a time.
     """
 
     def __init__(
@@ -50,6 +52,8 @@ class TerminalUI:
         native_log: Path,
         mute: Callable[[bool], Awaitable[None]] | None = None,
         message_worker: Callable[[str, str], Awaitable[str]] | None = None,
+        resume_worker: Callable[[str], Awaitable[str]] | None = None,
+        recent_workers: Callable[[float], Awaitable[list[WorkerEvent]]] | None = None,
     ) -> None:
         self._native_log = native_log
         self._stack = ExitStack()
@@ -60,7 +64,14 @@ class TerminalUI:
         self._view: JarvisTui | LineUI
         if config.mode == "plate" and sys.stdout.isatty():
             self._view = JarvisTui(
-                bus, config, sources, _color_system(config.color_system), mute, message_worker
+                bus,
+                config,
+                sources,
+                _color_system(config.color_system),
+                mute,
+                message_worker,
+                resume_worker,
+                recent_workers,
             )
         else:
             status = StatusLine()

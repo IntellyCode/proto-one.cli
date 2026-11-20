@@ -1,3 +1,4 @@
+import time
 from collections import deque
 
 from rich.console import RenderableType
@@ -8,6 +9,7 @@ from textual.events import Click
 from textual.widgets import Button, Static
 
 from jarvis.contracts import WorkerEvent, WorkerStream
+from jarvis.ui.elapsed import clock, run_time
 from jarvis.ui.feed_row import JARVIS, FeedRow
 from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.palette import BG, BRASS, INK_DIM, WARM
@@ -55,6 +57,8 @@ class WorkerFeedView(Vertical):
         self._rows: dict[str | None, deque[RenderableType]] = {}
         self._tool_tail: dict[str | None, bool] = {}
         self._labels: dict[str, str] = {}
+        self._launched: dict[str, float] = {}
+        self._ended: float | None = None
         self._shown: str | None = None
         self._cursor = 0
         self._filled = False
@@ -89,6 +93,8 @@ class WorkerFeedView(Vertical):
         self._rows = {None: deque(maxlen=self._max_lines)}
         self._tool_tail = {}
         self._labels = {}
+        self._launched = {}
+        self._ended = None
         self._shown = None
         self.query_one(FollowingLog).following = True
         self._cursor = 0
@@ -153,6 +159,7 @@ class WorkerFeedView(Vertical):
     def _place(self, entry: WorkerStream) -> None:
         if entry.kind == "agent":
             self._labels[entry.agent] = entry.text
+            self._launched[entry.agent] = entry.ts
             self._rows[entry.agent] = deque(maxlen=self._max_lines)
             self._tool_tail.pop(entry.agent, None)
         row = _line(entry)
@@ -195,6 +202,7 @@ class WorkerFeedView(Vertical):
         line = self.query_one("#worker-agents", Static)
         line.display = bool(self._labels)
         text = Text("agents  ")
+        end = time.time() if self._ended is None else self._ended
         pages = [None, *self._labels]
         self._spans = []
         for index, page in enumerate(pages):
@@ -202,19 +210,27 @@ class WorkerFeedView(Vertical):
             open_ = page == self._shown
             style = f"{'bold ' if open_ else ''}{BRASS if index == self._cursor else INK_DIM}"
             start = text.cell_len
-            text.append(f"{'▸ ' if open_ else '  '}{name}", style=style)
+            worked = "" if page is None else f" {clock(end - self._launched[page])}"
+            text.append(f"{'▸ ' if open_ else '  '}{name}{worked}", style=style)
             self._spans.append(range(start, text.cell_len))
             text.append("   ")
         line.update(text)
 
     def head(self, event: WorkerEvent | None) -> None:
-        """Shows the task's core, model, effort and status from its latest event.
+        """Shows the task's core, model, effort, status and run time from its latest event.
 
-        An open sub-agent's description follows.
+        An open sub-agent's description follows. The agent line's times advance with the call.
         """
+        self._ended = None
+        if event is not None and event.status != "running":
+            self._ended = event.finished_ts or event.ts
+        self._draw_agents()
         text = "" if event is None else (
             f"{event.core or event.task_id} · {event.model or '—'} {event.effort} · "
             f"{event.status}")
+        worked = None if event is None else run_time(event, time.time())
+        if worked is not None:
+            text += f" · {worked}"
         if self.label is not None:
             text += f" · sub-agent {self.label}"
         self.query_one("#worker-head", Static).update(text)

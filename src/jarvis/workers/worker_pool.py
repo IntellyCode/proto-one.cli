@@ -18,6 +18,7 @@ from jarvis.contracts import (
     WorkerNotice,
     WorkerTaskRecord,
 )
+from jarvis.contracts.literals import TERMINAL_STATUSES
 from jarvis.cores import CoreNames
 from jarvis.memory.task_message_log import TaskMessageLog
 from jarvis.memory.task_store import TaskStore
@@ -197,6 +198,18 @@ class WorkerPool:
         record = await self._change(record.model_copy(update={"core": core}))
         self._active[record.task_id] = asyncio.create_task(self._execute(record.task_id, None))
         return record
+
+    async def recent(self, since: float) -> list[WorkerEvent]:
+        """Returns the events of the tasks finished after `since`, newest first.
+
+        A task that reads `done`, `failed` or `cancelled` in the store is listed.
+        """
+        finished = await self._tasks.finished_since(since)
+        return [
+            self._event(record, False, False, record.finished_ts or record.created_ts)
+            for record in reversed(finished)
+            if record.status in TERMINAL_STATUSES
+        ]
 
     def running(self) -> list[WorkerTaskRecord]:
         """Returns the records of queued and running tasks, oldest first."""
@@ -814,34 +827,40 @@ class WorkerPool:
         if record.status in ("cancelled", "failed"):
             self._stop(record.task_id)
         logger.info("Task {} {}", record.task_id, record.status)
-        self._bus.publish(
-            WorkerEvent(
-                ts=time.time(),
-                task_id=record.task_id,
-                conversation_id=record.conversation_id,
-                origin_turn_id=record.origin_turn_id,
-                status=record.status,
-                effort=record.effort,
-                summary=f"{record.status}: {' '.join(record.question.split())}",
-                speech=None if quiet else record.speech,
-                detail=None if quiet else record.detail,
-                sources=[] if quiet else record.sources,
-                priority=3 if record.status == "done" else 2,
-                cost_usd=record.cost_usd,
-                error=record.error,
-                core=record.core,
-                model=record.model or self._default_model,
-                started_by=record.started_by,
-                round=record.round,
-                deliver=record.deliver,
-                evidence_note=None if quiet else record.evidence_note,
-                evidence_misses=[] if quiet else record.evidence_misses,
-                places=[] if quiet else record.places,
-                by_owner=by_owner,
-                quiet=quiet,
-            )
-        )
+        self._bus.publish(self._event(record, quiet, by_owner, time.time()))
         return record
+
+    def _event(
+        self, record: WorkerTaskRecord, quiet: bool, by_owner: bool, ts: float
+    ) -> WorkerEvent:
+        """Returns the `WorkerEvent` of `record` stamped `ts`."""
+        return WorkerEvent(
+            ts=ts,
+            task_id=record.task_id,
+            conversation_id=record.conversation_id,
+            origin_turn_id=record.origin_turn_id,
+            status=record.status,
+            effort=record.effort,
+            summary=f"{record.status}: {' '.join(record.question.split())}",
+            speech=None if quiet else record.speech,
+            detail=None if quiet else record.detail,
+            sources=[] if quiet else record.sources,
+            priority=3 if record.status == "done" else 2,
+            cost_usd=record.cost_usd,
+            error=record.error,
+            core=record.core,
+            model=record.model or self._default_model,
+            started_by=record.started_by,
+            round=record.round,
+            deliver=record.deliver,
+            evidence_note=None if quiet else record.evidence_note,
+            evidence_misses=[] if quiet else record.evidence_misses,
+            places=[] if quiet else record.places,
+            by_owner=by_owner,
+            quiet=quiet,
+            started_ts=record.started_ts,
+            finished_ts=record.finished_ts,
+        )
 
     def _stop(self, task_id: str):
         """Runs `on_stop` for the task unless it is being relaunched."""

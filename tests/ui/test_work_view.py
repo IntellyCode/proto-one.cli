@@ -7,13 +7,13 @@ from tests.ui.test_worker_picker import relayout, running, text_of, worker
 
 async def test_the_page_shows_the_pulse_above_the_workers_with_a_count():
     async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1", TS, status="done"))
+        bus.publish(worker("K-1", TS, status="waiting"))
         bus.publish(worker("K-2", TS + 1))
         app.show_view("work")
         await relayout(pilot)
         page = app.query_one(WorkView)
         head = text_of(page.query_one("#workers-head"))
-        assert "Workers" in head and "2 in all · 1 at work" in head
+        assert "Workers" in head and "2 open · 1 at work" in head
         assert page.pulse.region.y < page.query_one(WorkerPicker).region.y
 
 

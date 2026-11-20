@@ -24,8 +24,8 @@ async def test_a_row_reads_in_sentences_with_its_status_once():
 
 
 async def test_a_done_row_shows_the_spoken_result_and_the_word_done_once():
-    async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1", status="done", speech="The grant is due Friday."))
+    ended = worker("K-1", status="done", speech="The grant is due Friday.")
+    async with running(recent=[ended]) as (bus, app, pilot):
         app.show_view("work")
         await relayout(pilot)
         row = text_of(app.query_one(WorkerRow))
@@ -45,7 +45,7 @@ async def test_a_waiting_row_reads_with_you():
 
 async def test_the_detail_is_folded_until_the_status_column_is_clicked():
     async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1", status="done", speech="The grant is due Friday.",
+        bus.publish(worker("K-1", status="waiting", speech="The grant is due Friday.",
                            detail="The long form of the result.", sources=["a.md", "b.md"],
                            model="sonnet"))
         app.show_view("work")
@@ -64,8 +64,8 @@ async def test_the_detail_is_folded_until_the_status_column_is_clicked():
 
 async def test_an_expanded_row_names_the_question_above_the_result():
     async with running() as (bus, app, pilot):
-        bus.publish(worker("K-1", status="done", speech="The grant is due Friday.",
-                           summary="done: What is due?"))
+        bus.publish(worker("K-1", status="waiting", speech="The grant is due Friday.",
+                           summary="waiting: What is due?"))
         app.show_view("work")
         await relayout(pilot)
         row = app.query_one(WorkerRow)

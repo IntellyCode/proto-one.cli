@@ -97,6 +97,13 @@ class BrainReducer:
                 if event.status == "cancelled" or (event.quiet and event.status == "done"):
                     state.workers.pop(event.task_id, None)
                 else:
+                    previous = state.workers.get(event.task_id)
+                    if event.status == "running" and (
+                        previous is None or previous.status != "running"
+                    ):
+                        event = event.model_copy(update={"started_ts": event.ts})
+                    elif previous is not None and previous.started_ts is not None:
+                        event = event.model_copy(update={"started_ts": previous.started_ts})
                     state.workers[event.task_id] = event
                 state.pulses["hands"] = now
             case HeartbeatTicked(record=record):

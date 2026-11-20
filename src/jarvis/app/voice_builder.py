@@ -129,6 +129,8 @@ class VoiceBuilder:
             paths.data_dir / "logs" / "native.log",
             mute if self._voice else None,
             lambda task_id, text: parts.pool.steer(task_id, text, parts.owner.label),
+            lambda task_id: parts.brain.task_tools.relaunch_for_owner(task_id),
+            lambda since: parts.pool.recent(since),
         )
         parts.speech_in = None
         if self._voice:

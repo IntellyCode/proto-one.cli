@@ -261,23 +261,36 @@ class TaskTools:
             return text(f"Task {task_id} is unknown.")
         if not self._lists(record):
             return text(OUTSIDE)
+        return text(await self._relaunch(record, args, await self._owner_holds()))
+
+    async def relaunch_for_owner(self, task_id: str, note: str | None = None) -> str:
+        """Relaunches the task on the owner's own request and returns the line he reads.
+
+        The request passes the same admission as `relaunch_task` with the owner's authority.
+        """
+        record = await self._tasks.get(task_id)
+        if record is None:
+            return f"Task {task_id} is unknown."
+        return await self._relaunch(record, {"task_id": task_id, "note": note}, True)
+
+    async def _relaunch(self, record: Any, args: dict[str, Any], owner: bool) -> str:
+        """Admits and runs the relaunch of `record`; `owner` tells whether the owner asked."""
+        task_id = record.task_id
         if record.screen and self._started_by != "quick":
-            return text(self._screen_refusal(task_id))
-        if (record.screen or record.writes) and not await self._owner_holds():
-            return text(self._owner_refusal(task_id))
+            return self._screen_refusal(task_id)
+        if (record.screen or record.writes) and not owner:
+            return self._owner_refusal(task_id)
         requested = args.get("writes") or []
         if not requested:
-            return text(
-                await self._tasks.relaunch(
-                    task_id,
-                    args.get("effort"),
-                    args.get("model"),
-                    args.get("note"),
-                    sender=self._sender,
-                )
+            return await self._tasks.relaunch(
+                task_id,
+                args.get("effort"),
+                args.get("model"),
+                args.get("note"),
+                sender=self._sender,
             )
-        if not record.owner_started or not await self._owner_holds():
-            return text(
+        if not record.owner_started or not owner:
+            return (
                 f"Task {task_id} was started by someone other than {self._owner_label}, so it "
                 "stays read-only."
             )
@@ -286,18 +299,16 @@ class TaskTools:
                 record.cwd, sorted({*record.writes, *requested}), True
             )
         except ValueError as refusal:
-            return text(str(refusal))
+            return str(refusal)
         if line is not None:
-            return text(line)
-        return text(
-            await self._tasks.relaunch(
-                task_id,
-                args.get("effort"),
-                args.get("model"),
-                args.get("note"),
-                writes,
-                sender=self._sender,
-            )
+            return line
+        return await self._tasks.relaunch(
+            task_id,
+            args.get("effort"),
+            args.get("model"),
+            args.get("note"),
+            writes,
+            sender=self._sender,
         )
 
     async def _answer_task(self, args: dict[str, Any]) -> dict[str, Any]:

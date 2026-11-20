@@ -358,6 +358,19 @@ async def test_a_relaunch_of_a_writing_task_needs_the_owner(
     assert tasks.relaunched == [("K-1", "high", "opus", None)]
 
 
+async def test_the_owner_relaunches_a_writing_task_from_the_ui_through_the_same_admission(
+    tasks, guest_turns, tmp_path
+):
+    tasks.records.append(record(writes=[str(tmp_path)]))
+    tools = make_tools("quick", tasks, guest_turns, tmp_path, GuestSpeakers())
+    await tools.relaunch_for_owner("K-1")
+    assert tasks.relaunched == [("K-1", None, None, None)]
+    screen = make_tools("reflection", tasks, guest_turns, tmp_path)
+    tasks.records[0] = record().model_copy(update={"screen": True})
+    assert await screen.relaunch_for_owner("K-1") == SCREEN_REFUSAL
+    assert len(tasks.relaunched) == 1
+
+
 async def test_a_message_from_the_reflection_to_a_screen_task_is_refused(
     tasks, owner_turns, tmp_path
 ):

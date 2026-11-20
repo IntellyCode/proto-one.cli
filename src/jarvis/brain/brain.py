@@ -123,7 +123,7 @@ class Brain:
                 requester_turn_id=turn_id,
             )
 
-        task_tools = TaskTools(
+        self.task_tools = task_tools = TaskTools(
             tasks,
             TaskAdmission(
                 root=config.paths.wiki_dir,

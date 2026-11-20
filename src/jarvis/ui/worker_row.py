@@ -1,3 +1,5 @@
+import time
+
 from rich.table import Table
 from rich.text import Text
 from textual.events import Click
@@ -5,11 +7,12 @@ from textual.message import Message
 from textual.widgets import Static
 
 from jarvis.contracts import WorkerEvent
+from jarvis.ui.elapsed import run_time
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.worker_summary import WorkerSummary
 
 CORE_WIDTH = 10
-META_WIDTH = 14
+META_WIDTH = 22
 HOVER = "#181611"
 SELECTED = "#211d15"
 LOOKS = {
@@ -28,7 +31,9 @@ class WorkerRow(Static):
 
     The row has a core column, a summary column and a status column that ends in a `▸` mark.
     Collapsed, the summary is one line. Expanded, it holds the whole sentence set, the task's
-    facts and the key hint. `show` takes the task's latest event and `WorkerSummary`. A click
+    facts and the key hint. The status column shows the task's run time: it counts up while the
+    task runs, and `tick` redraws a running row once a second; an ended row shows its total.
+    `show` takes the task's latest event and `WorkerSummary`. A click
     on the status column posts `Clicked` with `fold` set, a click elsewhere posts it with
     `fold` clear. The `-selected` class draws the brass bar and the raised background.
     """
@@ -63,6 +68,11 @@ class WorkerRow(Static):
         self._summary = summary
         self.redraw()
 
+    def tick(self) -> None:
+        """Draws the row again while its task runs, which advances the run time."""
+        if self._event is not None and self._event.status == "running":
+            self.redraw()
+
     def redraw(self) -> None:
         """Draws the row from the last event and summary with the current expansion."""
         event, summary = self._event, self._summary
@@ -84,6 +94,9 @@ class WorkerRow(Static):
             body.no_wrap = True
             body.overflow = "ellipsis"
         meta = Text(f"{glyph} {word} ", style=color)
+        worked = run_time(event, time.time())
+        if worked is not None:
+            meta.append(f"{worked} ", style=INK_DIM)
         meta.append("▾" if self.expanded else "▸", style=INK_DIM)
         grid.add_row(
             Text("▌" if selected else " ", style=BRASS),

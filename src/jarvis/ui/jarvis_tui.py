@@ -106,6 +106,7 @@ EVENTS = (
 )
 QUEUE_SIZE = 1024
 POLL_S = 0.25
+RECENT_S = 7 * 24 * 3600
 KEYS = (
     "esc map ↔ input · ←/→ views · ⏎ open worker · "
     "ctrl+t/b/w tabs · ctrl+r reload · ctrl+d quit"
@@ -145,7 +146,11 @@ class JarvisTui(App[None]):
     the brain and the work view. A printable key pressed in a view goes to the input line, and
     opening a block returns focus there. On the work page the worker list takes the arrows,
     Right expands the selected row and Left folds it, and a click on a row's status
-    column expands or folds it;
+    column expands or folds it; Tab moves between the live list and the Recent list of ended
+    tasks, where `r` resumes the selected task through `resume_worker` and the line it returns
+    shows as a notice. `recent_workers` returns the events of the tasks that ended within the
+    last `RECENT_S` seconds, newest first, and is read when the app starts and on every
+    `WorkerEvent`; a once-a-second timer advances the run times on the work and worker pages.
     Enter, a click or a double-click on a row opens the live worker view, where the input line
     sends to that worker, Esc or Back returns to the work page, and the left and right arrows
     move the input cursor. Once the worker launches sub-agents, an agent line lists them; with
@@ -216,10 +221,15 @@ class JarvisTui(App[None]):
         color_system: str,
         mute: Callable[[bool], Awaitable[None]] | None = None,
         message_worker: Callable[[str, str], Awaitable[str]] | None = None,
+        resume_worker: Callable[[str], Awaitable[str]] | None = None,
+        recent_workers: Callable[[float], Awaitable[list[WorkerEvent]]] | None = None,
     ) -> None:
         super().__init__(driver_class=TerminalDriver)
         self._mute = mute
         self._message_worker = message_worker
+        self._resume_worker = resume_worker
+        self._recent_workers = recent_workers
+        self._recent: list[WorkerEvent] = []
         self._sources = sources
         self.console._color_system = COLOR_SYSTEMS[color_system]
         self.terminal: TextIO = sys.__stderr__
@@ -278,6 +288,8 @@ class JarvisTui(App[None]):
         self.run_worker(self._follow(), name="bus")
         self.set_interval(POLL_S, self._poll)
         self.set_interval(1 / self._fps, self._tick)
+        self.set_interval(1.0, self._tick_worker)
+        self._refresh_recent()
         self._redraw()
 
     def on_unmount(self) -> None:
@@ -463,6 +475,33 @@ class JarvisTui(App[None]):
         else:
             self._bus.publish(StopRequested(ts=time.time(), source="key"))
 
+    def on_worker_picker_resume(self, event: WorkerPicker.Resume) -> None:
+        """Resumes the ended task of the selected recent row."""
+        event.stop()
+        if self._resume_worker is not None:
+            self.run_worker(self._resume(event.task_id), group="resume")
+
+    async def _resume(self, task_id: str) -> None:
+        try:
+            line = await self._resume_worker(task_id)
+        except Exception as error:
+            logger.exception("Resume of {} failed", task_id)
+            line = f"Resuming {task_id} failed: {error}"
+        self.notify(line)
+
+    def _refresh_recent(self) -> None:
+        if self._recent_workers is not None:
+            self.run_worker(self._load_recent(), group="recent", exclusive=True)
+
+    async def _load_recent(self) -> None:
+        self._recent = await self._recent_workers(time.time() - RECENT_S)
+        if self.query_one(ContentSwitcher).current == "work":
+            self._redraw()
+
+    def _tick_worker(self) -> None:
+        if self.query_one(ContentSwitcher).current == "worker":
+            self.worker.head(self.state.workers.get(self.worker.task_id))
+
     async def _steer(self, task_id: str, text: str) -> None:
         try:
             line = await self._message_worker(task_id, text)
@@ -477,6 +516,8 @@ class JarvisTui(App[None]):
             self.plate.wake()
             if isinstance(event, VadFrame):
                 continue
+            if isinstance(event, WorkerEvent):
+                self._refresh_recent()
             if isinstance(event, SystemStatusChanged):
                 self.plate.restyle()
             match event:
@@ -547,7 +588,7 @@ class JarvisTui(App[None]):
         if current == "worker":
             self.worker.head(self.state.workers.get(self.worker.task_id))
         elif current == "work":
-            self.query_one(WorkView).show(self.state, self._digests)
+            self.query_one(WorkView).show(self.state, self._digests, self._recent)
 
     def _marked(self, record: TurnRecord) -> Text:
         marked = Text(style=INK)
