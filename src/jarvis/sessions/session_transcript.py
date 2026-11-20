@@ -37,7 +37,8 @@ class SessionTranscript:
         Raises:
             SessionFormatError: A line departs from the schema.
         """
-        return "\n\n".join(line.message.text() for line in self._final_lines(session) if line.message)
+        lines = self._final_lines(session)
+        return "\n\n".join(line.message.text() for line in lines if line.message)
 
     def final_report_id(self, session: ClaudeSession) -> str:
         """The `uuid` of the last assistant entry that holds the final report's text.

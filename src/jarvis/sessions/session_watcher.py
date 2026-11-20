@@ -15,8 +15,8 @@ class SessionWatcher:
     """Publishes `SessionFinished` when one of the owner's sessions turns from busy to idle.
 
     A finish carries the final report of the turn. A session whose turn holds no assistant text
-    stays silent, and a turn publishes once per session: the id of the last published turn's final entry is held
-    in memory.
+    stays silent, and a turn publishes once per session: the id of the last published turn's final
+    entry is held in memory.
 
     A format mismatch publishes one `SessionBridgeFault` per distinct reason, and the watcher
     keeps polling.
