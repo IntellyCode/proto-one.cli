@@ -373,10 +373,10 @@ MAIL_COMPOSE = (
     "task may read. `reply_to`, a message's id with its `account` and `mailbox`, saves Mail's "
     "own reply to it in Drafts, threaded and with the original quoted, `reply_all` true "
     "answering every recipient; `forward_of`, a message's id, saves Mail's forward of "
-    "it to `to` in Drafts. The workflow for a reply or a forward: Mail's window shows for a "
-    "moment while a `body` given is pasted above Mail's quote (above the forwarded block for a "
-    "forward), then the draft is saved, the window hides and the owner opens the draft in "
-    "Drafts, edits it and presses Send himself. `draft_id`, the number after "
+    "it to `to` in Drafts. The workflow for a reply or a forward: Mail's window opens in front, "
+    "a `body` given is pasted above Mail's quote (above the forwarded block for a forward), the "
+    "draft is saved, and the window stays open for the owner to read, edit and send himself. "
+    "`draft_id`, the number after "
     "`draft:`, changes that open draft, at once for a draft this task opened and after the "
     "owner's yes for any other: "
     "each of `subject`, `from` and `signature` given replaces its own, `body` replaces the "
@@ -464,8 +464,8 @@ class MailTools:
     `mail_compose` saves a filled-in draft, a reply draft or a forward draft in Drafts for the
     owner to finish and send himself, or changes a draft. A new draft is made in the background.
     A reply or forward opens Mail's own window, a `body` given is pasted at the caret through
-    `TextTyper`, above Mail's quote, and the editor then saves the draft, hides the window and
-    returns the front; each opening is logged without the body, and opening needs no approval.
+    `TextTyper`, above Mail's quote, and the editor then saves the draft and leaves the window
+    open in front; each opening is logged without the body, and opening needs no approval.
     `mail_drafts` lists the open drafts and `mail_discard` stages closing one without saving.
     Staging tools read the message's header, call `stage` once with a read-back naming the
     message, and return the staging reply; the send, redirect or delete runs when the owner
@@ -822,7 +822,7 @@ class MailTools:
             logger.info("Mail window draft:{} paste: {}", draft_id, result)
             return f"{line} {result}"
         finally:
-            await self._editor.finish_window(draft_id)
+            await self._editor.save_window(draft_id)
 
     async def _edit_draft(
         self, draft_id: int, args: dict[str, Any], attachments: list[str]

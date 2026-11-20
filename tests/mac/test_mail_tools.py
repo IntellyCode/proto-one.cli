@@ -159,9 +159,9 @@ class FakeEditor:
         """Records that the caret went to the body of the window in front."""
         self.draft_calls.append(("focus",))
 
-    async def finish_window(self, draft_id: int):
-        """Records that the window of the draft was saved and hidden."""
-        self.draft_calls.append(("finish", draft_id))
+    async def save_window(self, draft_id: int):
+        """Records that the window of the draft was saved."""
+        self.draft_calls.append(("save", draft_id))
 
     async def edit_draft(self, *args: Any) -> str:
         """Records the draft change and returns a line."""
@@ -828,9 +828,9 @@ async def test_mail_compose_opens_reply_forward_and_changed_drafts():
     assert typer.puts == []
     assert editor.draft_calls == [
         ("reply", 7, "", "inbox", True),
-        ("finish", 9),
+        ("save", 9),
         ("forward", 7, "", "inbox", ["bo@example.com"]),
-        ("finish", 10),
+        ("save", 10),
         ("edit", 9, {"subject": "New", "cc": []}, []),
     ]
     assert refused["content"][0]["text"].startswith("A new draft takes to, body;")
@@ -850,7 +850,7 @@ async def test_a_reply_or_forward_body_is_pasted_into_mail_after_each_window_ope
     finally:
         logger.remove(sink)
     assert [call[0] for call in editor.draft_calls] == [
-        "reply", "focus", "finish", "forward", "focus", "finish"
+        "reply", "focus", "save", "forward", "focus", "save"
     ]
     assert typer.puts == [("Friday works.", "com.apple.mail"), ("Zur Info.", "com.apple.mail")]
     assert reply["content"][0]["text"].endswith("Pasted 13 characters into Mail.")

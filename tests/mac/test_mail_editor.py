@@ -12,7 +12,6 @@ from jarvis.mac.mail_editor import (
     EDIT_DRAFT,
     FOCUS_BODY,
     FORWARD_DRAFT,
-    HIDE_SAVE,
     IMPORT_MAILBOX,
     IS_TRASH,
     MARK,
@@ -21,6 +20,7 @@ from jarvis.mac.mail_editor import (
     RENAME_MAILBOX,
     REPLY_DRAFT,
     SAVE_ATTACHMENTS,
+    SAVE_DRAFT,
     TRASH_NAMES,
     MailEditor,
 )
@@ -201,7 +201,7 @@ def test_compose_and_edit_save_the_draft_and_leave_the_front_alone():
         assert "activate" not in script
 
 
-async def test_a_reply_window_stays_up_until_finished_and_the_front_returns():
+async def test_a_reply_window_stays_open_and_the_front_stays_with_mail():
     runner = FakeRunner(["9", a_draft(9, "Re: Plans"), "ok"])
     keeper = FakeKeeper()
     mail = editor(runner, keeper=keeper)
@@ -209,17 +209,18 @@ async def test_a_reply_window_stays_up_until_finished_and_the_front_returns():
     assert draft_id == 9
     assert keeper.restored == []
     assert "draft:9 «Re: Plans»" in line
-    await mail.finish_window(9)
+    await mail.save_window(9)
     assert [call[:2] for call in runner.calls] == [
         (REPLY_DRAFT, ("work", "inbox", "12", "true")),
         (DRAFT, ("9",)),
-        (HIDE_SAVE, ("9",)),
+        (SAVE_DRAFT, ("9",)),
     ]
-    assert keeper.restored == [((1, "com.apple.Terminal"), "com.apple.mail")]
+    assert keeper.restored == []
 
 
-def test_hide_save_saves_the_draft_then_hides_its_window():
-    assert "mail.save(m);m.visible=false" in HIDE_SAVE
+def test_save_draft_saves_the_draft_and_leaves_its_window_visible():
+    assert "mail.save(draft(mail,a[0]))" in SAVE_DRAFT
+    assert "visible" not in SAVE_DRAFT
 
 
 async def test_a_forward_draft_passes_the_recipients_as_json():

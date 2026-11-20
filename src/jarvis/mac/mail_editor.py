@@ -62,8 +62,8 @@ bcc:m.bccRecipients.address(),attachments:m.content.attachments.length})}"""
 DISCARD = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
 draft(mail,a[0]).close({saving:"no"});return "ok"}"""
 
-HIDE_SAVE = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
-const m=draft(mail,a[0]);mail.save(m);m.visible=false;return "ok"}"""
+SAVE_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+mail.save(draft(mail,a[0]));return "ok"}"""
 
 EDIT_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
 const m=draft(mail,a[0]);const f=JSON.parse(a[1]);
@@ -141,8 +141,8 @@ BACKGROUND_COLORS = ("blue", "gray", "green", "orange", "purple", "red", "yellow
 class MailEditor:
     """Marks, files, copies and moves Mail messages, manages mailboxes, drafts and attachments.
 
-    Every call starts a closed Mail hidden and gives the front back to the app that held it;
-    `reply_draft` and `forward_draft` keep Mail's window up until `finish_window` runs.
+    Every call starts a closed Mail hidden and gives the front back to the app that held it,
+    except `reply_draft` and `forward_draft`, which leave Mail's window open in front.
     `mark(message_id, account, mailbox, read, flagged, flag_color, junk, color)` sets each state
     given and returns a line naming the changes; `flag_color` is one of `FLAG_COLORS` and `color`
     one of `BACKGROUND_COLORS`. `move(message_id, account, mailbox, to_account, to_mailbox)`
@@ -153,9 +153,9 @@ class MailEditor:
     rename, move and import mailboxes. `compose(to, cc, bcc, subject, body, sender, attachments,
     signature)` saves a new message, filled in, in Drafts in the background for the owner to open
     and send himself; `reply_draft` and `forward_draft` open Mail's reply or forward window of a
-    message, and `finish_window(draft_id)` saves that draft in Drafts, hides its window and
-    gives the front back to the app that held it before the window opened. `edit_draft` changes
-    an open draft and saves it. The four that make a draft return its id with a line naming it.
+    message, and `save_window(draft_id)` saves that draft in Drafts with its window left open
+    for the owner to read and send. `edit_draft` changes an open draft and saves it.
+    The four that make a draft return its id with a line naming it.
     `draft(draft_id)` reads one open draft, `drafts()` lists the open drafts and
     `discard(draft_id)` closes one without saving it.
     `save_attachments` saves a message's attachments into a folder.
@@ -164,7 +164,6 @@ class MailEditor:
     def __init__(self, app: MailApp, keeper: FocusKeeper):
         self._app = app
         self._keeper = keeper
-        self._fronts: dict[int, tuple[int, str] | None] = {}
 
     async def mark(
         self,
@@ -306,7 +305,7 @@ class MailEditor:
         mailbox: str,
         reply_all: bool,
     ) -> tuple[int, str]:
-        """Opens Mail's reply to one message in a window, the original quoted."""
+        """Opens Mail's reply to one message in a window left open, the original quoted."""
         draft_id = await self._open_window(
             REPLY_DRAFT, account, mailbox, str(message_id), _flag(reply_all)
         )
@@ -319,22 +318,15 @@ class MailEditor:
         mailbox: str,
         to: list[str],
     ) -> tuple[int, str]:
-        """Opens Mail's forward of one message to `to` in a window, the original below."""
+        """Opens Mail's forward of one message to `to` in a window left open, the original below."""
         draft_id = await self._open_window(
             FORWARD_DRAFT, account, mailbox, str(message_id), json.dumps(to)
         )
         return draft_id, await self._opened(draft_id)
 
-    async def finish_window(self, draft_id: int) -> None:
-        """Saves a reply or forward draft in Drafts and hides its window.
-
-        The front returns to the app that held it before the window opened.
-        """
-        before = self._fronts.pop(draft_id, None)
-        try:
-            await self._app.ask(HIDE_SAVE, str(draft_id))
-        finally:
-            await self._keeper.restore(before, BUNDLE)
+    async def save_window(self, draft_id: int) -> None:
+        """Saves a reply or forward draft in Drafts; its window stays open in front."""
+        await self._app.ask(SAVE_DRAFT, str(draft_id))
 
     async def focus_body(self):
         """Puts the caret in the message body of the Mail window in front, through Accessibility."""
@@ -394,11 +386,8 @@ class MailEditor:
         return paths
 
     async def _open_window(self, script: str, *args: str) -> int:
-        before = await self._keeper.front()
         await self._app.start()
-        draft_id = int(await self._app.ask_loaded(script, *args))
-        self._fronts[draft_id] = before
-        return draft_id
+        return int(await self._app.ask_loaded(script, *args))
 
     async def _opened(self, draft_id: int) -> str:
         draft = await self.draft(draft_id)
