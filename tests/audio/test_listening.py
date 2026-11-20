@@ -13,7 +13,6 @@ from jarvis.contracts import (
     NameHeard,
     NameHit,
     TurnRecorded,
-    WorkerViewChanged,
 )
 from tests.turns.fakes import VirtualClock, settle, turn
 
@@ -230,22 +229,3 @@ async def test_a_mute_after_a_false_wake_ends_the_wake(live):
     assert not listening.woken_by_name
 
 
-
-
-async def test_an_open_worker_view_holds_the_idle_close_and_reopens_an_idle_closed_gate(
-    live, config
-):
-    clock, bus, _, _, listening, _, _ = live
-    bus.publish(WorkerViewChanged(ts=clock.now(), task_id="K-1"))
-    await clock.advance(config.listen.idle_s + 5)
-    assert not listening.muted
-    bus.publish(WorkerViewChanged(ts=clock.now(), task_id=None))
-    await clock.advance(config.listen.idle_s + 5)
-    assert listening.muted
-    bus.publish(WorkerViewChanged(ts=clock.now(), task_id="K-1"))
-    await clock.advance(0.1)
-    assert not listening.muted
-    listening.set_owner_muted(True)
-    bus.publish(WorkerViewChanged(ts=clock.now(), task_id="K-2"))
-    await clock.advance(0.1)
-    assert listening.muted

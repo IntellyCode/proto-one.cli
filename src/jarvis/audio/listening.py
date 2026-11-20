@@ -14,7 +14,6 @@ from jarvis.contracts import (
     TurnRecorded,
     TurnState,
     TurnStateChanged,
-    WorkerViewChanged,
 )
 from jarvis.contracts.literals import SPEAKING_STATES as REPLYING
 from jarvis.contracts.records.turn_record import TurnRecord
@@ -39,9 +38,7 @@ class Listening:
     idle deadline at that moment. `woken_by_name` holds from a name that opens the closed gate
     until the next assistant turn or the next change of the gate. Every change publishes
     `ListeningChanged`, logs its reason at INFO and calls `set_user_muted`; a close calls
-    `drop_utterance`. While a worker view is open the idle deadline waits; opening a view reopens
-    a gate the idle deadline closed, and closing it restarts the deadline. An owner's mute stays.
-    Time comes from `now` and waits from `sleep`.
+    `drop_utterance`. Time comes from `now` and waits from `sleep`.
     """
 
     def __init__(
@@ -67,8 +64,6 @@ class Listening:
         self._deferred = False
         self._in_user_turn = False
         self._woken = False
-        self._reason: ListenReason | None = None
-        self._worker_open = False
 
     @property
     def muted(self) -> bool:
@@ -117,24 +112,9 @@ class Listening:
             self._deferred = False
             self._close(IDLE)
 
-    def worker_view(self, open_: bool):
-        """Follows the worker view: an open view reopens an idle-closed gate and holds the deadline.
-
-        A view that closes restarts the idle deadline.
-        """
-        self._worker_open = open_
-        if not open_:
-            self._last_user_ts = self._now()
-            return
-        if self._muted and self._reason == IDLE:
-            self._last_user_ts = self._now()
-            self._apply(False, OWNER)
-
     async def run(self):
         """Follows turns and the name, and closes the gate at the idle deadline."""
-        subscription = self._bus.subscribe(
-            TurnRecorded, NameHeard, TurnStateChanged, WorkerViewChanged
-        )
+        subscription = self._bus.subscribe(TurnRecorded, NameHeard, TurnStateChanged)
         try:
             async with asyncio.TaskGroup() as group:
                 group.create_task(self._follow(subscription))
@@ -149,8 +129,6 @@ class Listening:
                     self.on_turn(record)
                 case NameHeard():
                     self.name_heard()
-                case WorkerViewChanged(task_id=task_id):
-                    self.worker_view(task_id is not None)
                 case TurnStateChanged(old=old, new=new):
                     self._in_user_turn = new in USER_TURN
                     if old in REPLYING and new == "idle" and self._armed is not None:
@@ -161,7 +139,7 @@ class Listening:
             if self._muted:
                 await self._sleep(POLL_S)
                 continue
-            if self._in_user_turn or self._worker_open:
+            if self._in_user_turn:
                 await self._sleep(TICK_S)
                 continue
             remaining = self._last_user_ts + self._idle_s - self._now()
@@ -191,7 +169,6 @@ class Listening:
         if muted == self._muted:
             return
         self._muted = muted
-        self._reason = reason
         self._woken = False
         logger.info("Listening {} by {}", "muted" if muted else "unmuted", reason)
         self._set_user_muted(muted)
