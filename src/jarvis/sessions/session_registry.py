@@ -77,4 +77,5 @@ class SessionRegistry:
             waiting_for=entry.waiting_for,
             pid=entry.pid,
             socket_path=entry.socket_path,
+            status_updated_at=entry.status_updated_at,
         )

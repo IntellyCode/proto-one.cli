@@ -10,8 +10,9 @@ class SessionsConfig(BaseModel):
     """The bridge to the owner's own Claude Code sessions.
 
     `registry_dir` holds one `<pid>.json` file per live session and `projects_dir` holds their
-    transcripts. The watcher and a sent message poll the registry every `poll_s` seconds, and a sent
-    message watches the receiver's status for `start_wait_s` seconds.
+    transcripts. The watcher polls the registry when the directory changes, after `debounce_s`
+    seconds of quiet, and every `resync_s` seconds. A sent message polls the registry every `poll_s`
+    seconds and watches the receiver's status for `start_wait_s` seconds.
     """
 
     model_config = ConfigDict(validate_default=True)
@@ -20,4 +21,6 @@ class SessionsConfig(BaseModel):
     registry_dir: HomePath = Path("~/.claude/sessions")
     projects_dir: HomePath = Path("~/.claude/projects")
     poll_s: float = Field(default=1.0, gt=0)
+    resync_s: float = Field(default=60.0, gt=0)
+    debounce_s: float = Field(default=0.2, gt=0)
     start_wait_s: float = Field(default=3.0, gt=0)

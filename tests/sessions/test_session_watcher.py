@@ -1,3 +1,5 @@
+import asyncio
+
 from jarvis.contracts.events import SessionBridgeFault, SessionFinished
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
@@ -18,6 +20,34 @@ class FakeBus:
         self.events.append(event)
 
 
+class FakeEvents:
+    """Reports one change, then blocks."""
+
+    def __init__(self):
+        self.pending = 1
+        self.started = False
+        self.files = set()
+
+    def start(self):
+        """Marks the watch open."""
+        self.started = True
+
+    def stop(self):
+        """Marks the watch closed."""
+        self.started = False
+
+    def set_files(self, names):
+        """Records the watched names."""
+        self.files = set(names)
+
+    async def wait(self, timeout):
+        """Returns once per pending change, then blocks."""
+        if self.pending:
+            self.pending -= 1
+            return True
+        await asyncio.Event().wait()
+
+
 class FakeRegistry:
     """Lists one session with a settable status, or raises `error`."""
 
@@ -26,10 +56,12 @@ class FakeRegistry:
     def __init__(self):
         self.status = "busy"
         self.error = None
+        self.reads = 0
 
     async def list(self):
         """Returns the session."""
         """Lists the session."""
+        self.reads += 1
         if self.error:
             raise self.error
         return [
@@ -38,6 +70,22 @@ class FakeRegistry:
                 pid=1, socket_path=None,
             )
         ]  # fmt: skip
+
+
+def armed_session(status="busy"):
+    return ClaudeSession(
+        session_id="abc", name="s1", cwd="/w", status=status, waiting_for=None,
+        pid=1, socket_path=None,
+    )  # fmt: skip
+
+
+def make_watcher(registry, transcript=None, events=None, bus=None, resync_s=1.0, arm=True):
+    watcher = SessionWatcher(
+        registry, transcript or FakeTranscript(), bus or FakeBus(), events or FakeEvents(), resync_s
+    )
+    if arm:
+        watcher.arm(armed_session())
+    return watcher
 
 
 class FakeTranscript:
@@ -65,7 +113,7 @@ class FakeTranscript:
 
 async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
     registry, bus = FakeRegistry(), FakeBus()
-    watcher = SessionWatcher(registry, FakeTranscript(), bus, 1.0)
+    watcher = make_watcher(registry, bus=bus)
 
     await watcher.poll()
     registry.status = "idle"
@@ -81,7 +129,7 @@ async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
 async def test_a_format_mismatch_publishes_one_fault_across_polls():
     registry, bus = FakeRegistry(), FakeBus()
     registry.error = SessionFormatError(__file__, "field peerProtocol: bad")
-    watcher = SessionWatcher(registry, FakeTranscript(), bus, 1.0)
+    watcher = make_watcher(registry, bus=bus)
 
     await watcher.poll()
     await watcher.poll()
@@ -93,10 +141,11 @@ async def test_a_format_mismatch_publishes_one_fault_across_polls():
 
 async def test_repeated_flips_publish_one_event_per_turn_and_an_empty_report_none():
     registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
-    watcher = SessionWatcher(registry, transcript, bus, 1.0)
+    watcher = make_watcher(registry, transcript, bus=bus)
 
     async def flips(*statuses):
         for status in statuses:
+            watcher.arm(armed_session(registry.status))
             registry.status = status
             await watcher.poll()
 
@@ -116,10 +165,82 @@ async def test_repeated_flips_publish_one_event_per_turn_and_an_empty_report_non
 async def test_a_turn_the_owner_typed_publishes_nothing():
     registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
     transcript.by_jarvis = False
-    watcher = SessionWatcher(registry, transcript, bus, 1.0)
+    watcher = make_watcher(registry, transcript, bus=bus)
 
     await watcher.poll()
     registry.status = "idle"
     await watcher.poll()
 
     assert bus.events == []
+
+
+async def test_a_change_notice_triggers_a_poll():
+    registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
+    events.pending = 2
+    watcher = make_watcher(registry, events=events, bus=bus, resync_s=60.0)
+    polls = []
+    real_poll = watcher.poll
+
+    async def counted():
+        polls.append(1)
+        if len(polls) == 2:
+            registry.status = "idle"
+        await real_poll()
+
+    watcher.poll = counted
+    task = asyncio.create_task(watcher.run())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert len(polls) == 3
+    assert events.started is False
+
+
+async def test_a_send_arms_the_session_file_and_its_finish_disarms_it():
+    registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
+    watcher = make_watcher(registry, events=events, bus=bus)
+    assert events.files == {"1.json"}
+
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert len(bus.events) == 1
+    assert events.files == set()
+
+
+async def test_two_merged_messages_give_one_finish_and_disarm():
+    registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
+    watcher = make_watcher(registry, events=events, bus=bus)
+    watcher.arm(armed_session())
+
+    for status in ("busy", "idle"):
+        registry.status = status
+        await watcher.poll()
+
+    assert len(bus.events) == 1
+    assert events.files == set()
+
+
+async def test_with_nothing_armed_nothing_is_watched_or_read():
+    registry, events = FakeRegistry(), FakeEvents()
+    watcher = make_watcher(registry, events=events, arm=False)
+
+    await watcher.poll()
+
+    assert events.files == set()
+    assert registry.reads == 0
+
+
+async def test_startup_arms_a_busy_session_whose_turn_jarvis_opened():
+    registry, events = FakeRegistry(), FakeEvents()
+    watcher = make_watcher(registry, events=events, arm=False)
+
+    await watcher.arm_open_turns()
+    assert events.files == {"1.json"}
+
+    registry.status = "idle"
+    other = make_watcher(registry, events=FakeEvents(), arm=False)
+    await other.arm_open_turns()
+    assert other._events.files == set()

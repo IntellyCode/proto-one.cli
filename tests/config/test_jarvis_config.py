@@ -509,6 +509,8 @@ EXPECTED = {
         "registry_dir": Path.home() / ".claude" / "sessions",
         "projects_dir": Path.home() / ".claude" / "projects",
         "poll_s": 5.0,
+        "resync_s": 60.0,
+        "debounce_s": 0.2,
         "start_wait_s": 3.0,
     },
     "heartbeat": {

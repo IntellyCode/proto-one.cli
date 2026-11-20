@@ -10,6 +10,7 @@ from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_tools import SessionTools
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.sessions.session_watcher import SessionWatcher
+from jarvis.watch import DirectoryWatch
 
 
 class Sessions:
@@ -18,10 +19,14 @@ class Sessions:
     def __init__(self, config: SessionsConfig, bus: EventBus) -> None:
         registry = SessionRegistry(config.registry_dir, ProcessCheck())
         messenger = SessionMessenger(registry, config.start_wait_s, config.poll_s)
-        self.tools: list[SdkMcpTool[Any]] = SessionTools(registry, messenger).tools
         self._watcher = SessionWatcher(
-            registry, SessionTranscript(config.projects_dir), bus, config.poll_s
+            registry,
+            SessionTranscript(config.projects_dir),
+            bus,
+            DirectoryWatch(config.registry_dir, config.debounce_s),
+            config.resync_s,
         )
+        self.tools: list[SdkMcpTool[Any]] = SessionTools(registry, messenger, self._watcher).tools
 
     async def run(self) -> None:
         """Watches the sessions until cancelled."""

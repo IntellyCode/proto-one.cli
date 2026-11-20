@@ -23,6 +23,7 @@ class RegistryEntry(BaseModel):
     version: str
     peer_protocol: Literal[1] = Field(alias="peerProtocol")
     proc_start: str = Field(alias="procStart")
+    status_updated_at: int | None = Field(default=None, alias="statusUpdatedAt")
 
     @field_validator("proc_start")
     @classmethod

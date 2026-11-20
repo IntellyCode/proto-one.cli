@@ -15,8 +15,9 @@ class FakeRegistry:
 
     """Answers every lookup with the next scripted status."""
 
-    def __init__(self, statuses):
+    def __init__(self, statuses, updated_at=None):
         self.statuses = list(statuses)
+        self.updated_at = updated_at
 
     async def find(self, ref):
         """Returns the session with the next status."""
@@ -24,7 +25,7 @@ class FakeRegistry:
         status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
         return ClaudeSession(
             session_id=ref, name="s1", cwd="/w", status=status, waiting_for=None, pid=1,
-            socket_path=None,
+            socket_path=None, status_updated_at=self.updated_at,
         )  # fmt: skip
 
 
@@ -74,6 +75,17 @@ async def test_an_idle_session_that_stays_idle_holds_the_message_for_approval(tm
 
     assert "waits for the owner's approval" in reply
     assert "bypass-permissions" in reply
+
+
+async def test_a_fast_turn_back_at_idle_with_an_advanced_timestamp_reports_started(tmp_path):
+    server = await _serve(tmp_path / "s.sock", [])
+    messenger = SessionMessenger(FakeRegistry(["idle"], updated_at=2000), 0.5, 0.01)
+    session = _session(tmp_path / "s.sock", "idle").model_copy(update={"status_updated_at": 1000})
+
+    reply = await messenger.send(session, "x", False)
+    server.close()
+
+    assert "turn has started" in reply
 
 
 async def test_a_message_to_a_busy_session_is_queued(tmp_path):

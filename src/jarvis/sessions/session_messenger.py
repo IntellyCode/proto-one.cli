@@ -64,7 +64,7 @@ class SessionMessenger:
         )
 
     async def _started(self, session: ClaudeSession) -> str:
-        if await self._watch(session, lambda status: status != "idle"):
+        if await self._turn_started(session):
             return "Sent. The turn has started."
         return (
             "Sent. The message waits for the owner's approval in that session's window; Claude "
@@ -73,18 +73,34 @@ class SessionMessenger:
 
     async def _interrupted(self, session: ClaudeSession) -> str:
         if session.status != "busy":
+            if await self._turn_started(session):
+                return "Sent. The session was idle and the message started a turn."
             return (
                 "Sent. The session was idle: the message started a turn, or waits for the "
                 "owner's approval in that session's window."
             )
-        if await self._watch(session, lambda s: s != "busy"):
+        if await self._watch(session, lambda s: s.status != "busy"):
             return "Sent. The running turn was interrupted."
         return f"Sent. The session is still busy after {self._start_wait_s:g} seconds."
 
-    async def _watch(self, session: ClaudeSession, done: Callable[[str], bool]) -> bool:
+    async def _turn_started(self, before: ClaudeSession) -> bool:
+        """True when the status is busy or waiting, or its update time advanced past `before`."""
+
+        def started(now: ClaudeSession) -> bool:
+            if now.status != "idle":
+                return True
+            return (
+                before.status_updated_at is not None
+                and now.status_updated_at is not None
+                and now.status_updated_at > before.status_updated_at
+            )
+
+        return await self._watch(before, started)
+
+    async def _watch(self, session: ClaudeSession, done: Callable[[ClaudeSession], bool]) -> bool:
         deadline = time.monotonic() + self._start_wait_s
         while time.monotonic() < deadline:
             await asyncio.sleep(self._poll_s)
-            if done((await self._registry.find(session.session_id)).status):
+            if done(await self._registry.find(session.session_id)):
                 return True
         return False

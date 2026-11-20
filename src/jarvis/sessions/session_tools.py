@@ -6,6 +6,7 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_messenger import SessionMessenger
 from jarvis.sessions.session_registry import SessionRegistry
+from jarvis.sessions.session_watcher import SessionWatcher
 
 _SEND_SCHEMA = {
     "type": "object",
@@ -21,11 +22,18 @@ _SEND_SCHEMA = {
 
 
 class SessionTools:
-    """The tools that reach the owner's Claude Code sessions."""
+    """The tools that reach the owner's Claude Code sessions.
 
-    def __init__(self, registry: SessionRegistry, messenger: SessionMessenger) -> None:
+    A message or interrupt arms the session in the watcher before it is written, and an
+    unreachable session disarms.
+    """
+
+    def __init__(
+        self, registry: SessionRegistry, messenger: SessionMessenger, watcher: SessionWatcher
+    ) -> None:
         self._registry = registry
         self._messenger = messenger
+        self._watcher = watcher
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "list_sessions",
@@ -65,7 +73,12 @@ class SessionTools:
     async def _send(self, args: dict[str, Any], interrupt: bool) -> str:
         try:
             session = await self._registry.find(args["session_id"])
-            return await self._messenger.send(session, args["text"], interrupt)
+            self._watcher.arm(session)
+            try:
+                return await self._messenger.send(session, args["text"], interrupt)
+            except BaseException:
+                self._watcher.unarm(session.session_id)
+                raise
         except SessionFormatError as exc:
             return f"The session bridge needs an update: {exc}"
         except LookupError as exc:

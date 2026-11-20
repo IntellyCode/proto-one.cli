@@ -46,6 +46,23 @@ class FakeMessenger:
         return "Sent."
 
 
+class FakeWatcher:
+    """Records armed and released sessions."""
+
+    def __init__(self):
+        """Starts with no armed sessions."""
+        self.armed = []
+        self.released = []
+
+    def arm(self, session):
+        """Records an armed session."""
+        self.armed.append(session.session_id)
+
+    def unarm(self, session_id):
+        """Records a released session."""
+        self.released.append(session_id)
+
+
 def _tool(tools, name):
     return next(t for t in tools.tools if t.name == name)
 
@@ -56,14 +73,14 @@ async def _call(tools, name, args=None):
 
 
 async def test_list_sessions_gives_one_line_per_session():
-    tools = SessionTools(FakeRegistry(), FakeMessenger())
+    tools = SessionTools(FakeRegistry(), FakeMessenger(), FakeWatcher())
 
     assert await _call(tools, "list_sessions") == "abc s1 (abc) idle in jarvis"
 
 
 async def test_message_and_interrupt_send_through_the_messenger():
     messenger = FakeMessenger()
-    tools = SessionTools(FakeRegistry(), messenger)
+    tools = SessionTools(FakeRegistry(), messenger, FakeWatcher())
 
     await _call(tools, "message_session", {"session_id": "s1", "text": "hi"})
     await _call(tools, "interrupt_session", {"session_id": "s1", "text": "stop"})
@@ -72,6 +89,8 @@ async def test_message_and_interrupt_send_through_the_messenger():
 
 
 async def test_a_registry_fault_is_answered_as_a_line():
-    tools = SessionTools(FakeRegistry(SessionFormatError(__file__, "field x")), FakeMessenger())
+    tools = SessionTools(
+        FakeRegistry(SessionFormatError(__file__, "field x")), FakeMessenger(), FakeWatcher()
+    )
 
     assert "needs an update" in await _call(tools, "list_sessions")

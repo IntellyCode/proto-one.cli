@@ -9,6 +9,8 @@ class ClaudeSession(BaseModel):
 
     `name` is the session's own name, or its short id when it has none. `socket_path` is the Unix
     socket that accepts peer messages, and None when the session has not opened one.
+    `status_updated_at` is the epoch-millisecond time of the session's last status change, when the
+    registry records one.
     """
 
     session_id: str
@@ -18,6 +20,7 @@ class ClaudeSession(BaseModel):
     waiting_for: str | None
     pid: int
     socket_path: str | None
+    status_updated_at: int | None = None
 
     @property
     def short_id(self) -> str:
