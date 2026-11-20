@@ -146,6 +146,7 @@ vision:
 turns:
   # System 1 starts its reply once the speaker has been silent this long.
   start_silence_s: 0.4
+  transcript_lead_s: 0.15
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
   tick_ms: 100

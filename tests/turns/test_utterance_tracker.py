@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 from jarvis.config import JarvisConfig
@@ -178,3 +179,53 @@ async def test_a_pause_with_no_words_starts_nothing_and_drops_at_the_silent_clos
     assert machine.state == "idle"
     assert speech_in.abandons == 1
     assert commits.commits == []
+
+
+async def test_the_transcript_starts_at_the_stop_and_the_pause_takes_it():
+    utterance, _, _, _, responder, speech_in = tracker()
+    await utterance.speech_started(NOW, NOW)
+    speech_in.final = final("what is the plan", NOW + 1.0)
+    utterance.stopped(NOW + 1.0)
+    await asyncio.sleep(0)
+    assert speech_in.transcripts == 0
+    utterance.start_transcript(NOW + 1.0)
+    await asyncio.sleep(0)
+    assert speech_in.transcripts == 1
+    await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
+    assert speech_in.transcripts == 1
+    assert [text for text, _, _ in responder.started] == ["what is the plan"]
+
+
+async def test_a_resume_before_the_start_silence_discards_the_transcript():
+    utterance, machine, _, _, responder, speech_in = tracker()
+    await utterance.speech_started(NOW, NOW)
+    speech_in.final = final("what is", NOW + 1.0)
+    utterance.stopped(NOW + 1.0)
+    utterance.start_transcript(NOW + 1.0)
+    await asyncio.sleep(0)
+    await utterance.speech_started(NOW + 1.2, NOW + 1.2)
+    await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
+    assert machine.state == "user_speaking"
+    assert responder.started == []
+    speech_in.final = final("what is the plan", NOW + 2.0)
+    utterance.stopped(NOW + 2.0)
+    await utterance.open_pause(NOW + 2.0 + TURNS.start_silence_s)
+    assert [text for text, _, _ in responder.started] == ["what is the plan"]
+
+
+async def test_a_failed_transcript_task_falls_back_to_a_fresh_read():
+    utterance, _, _, _, responder, speech_in = tracker()
+    await utterance.speech_started(NOW, NOW)
+    reads = iter([RuntimeError("batch pass failed"), final("what is the plan", NOW + 1.0)])
+
+    async def transcript() -> FinalTranscript:
+        result = next(reads)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    speech_in.transcript = transcript
+    utterance.stopped(NOW + 1.0)
+    utterance.start_transcript(NOW + 1.0)
+    await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
+    assert [text for text, _, _ in responder.started] == ["what is the plan"]

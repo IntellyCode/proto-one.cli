@@ -156,6 +156,7 @@ EXPECTED = {
     },
     "turns": {
         "start_silence_s": 0.4,
+        "transcript_lead_s": 0.15,
         "silent_close_s": 8.0,
         "tick_ms": 100,
         "conversation_idle_s": 600,

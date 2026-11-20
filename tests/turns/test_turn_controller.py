@@ -287,6 +287,20 @@ async def test_controller_satisfies_proposal_port(make):
     assert port.state == "idle"
 
 
+async def test_the_reply_starts_at_the_stop_plus_the_start_silence_without_a_tick_wait(make):
+    rig = await make()
+    end = await rig.speak()
+    await rig.time.advance(0.03)
+    assert rig.speech_in.transcripts == 0
+    await rig.time.advance(0.15)
+    assert rig.speech_in.transcripts == 1
+    assert rig.responder.anticipated == []
+    await rig.time.advance(0.4 - 0.18)
+    assert rig.time.now() - end == pytest.approx(0.4)
+    assert [spoken(h) for h in rig.responder.anticipated] == [QUESTION]
+    assert rig.speech_in.transcripts == 1
+
+
 async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_ready(make):
     rig = await make()
     end = await rig.speak()

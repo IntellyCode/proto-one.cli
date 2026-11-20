@@ -132,6 +132,8 @@ class TurnController:
         muted: Callable[[], bool] = lambda: False,
     ):
         self._tick_s = config.tick_ms / 1000
+        self._start_silence_s = config.start_silence_s
+        self._transcript_lead_s = config.transcript_lead_s
         self._gate = gate
         self._muted = muted
         self._held = QueuedSpeech()
@@ -321,7 +323,20 @@ class TurnController:
         if self._guard.pending:
             self._guard.stopped(offset_ts)
         else:
-            self._utterance.stopped(offset_ts)
+            self._stopped(offset_ts)
+
+    def _stopped(self, offset_ts: float):
+        """Records the VAD stop and arms its transcript and its pause."""
+        self._utterance.stopped(offset_ts)
+        self._spawn(self._open_pause_at(offset_ts))
+
+    async def _open_pause_at(self, stop_ts: float):
+        await self._sleep(max(0.0, stop_ts + self._transcript_lead_s - self._now()))
+        async with self._lock:
+            self._utterance.start_transcript(stop_ts)
+        await self._sleep(max(0.0, stop_ts + self._start_silence_s - self._now()))
+        async with self._lock:
+            await self._utterance.open_pause(self._now())
 
     async def _on_name_heard(self, event: NameHeard, now: float):
         """Takes the turn at the name heard while the reply plays, with its sentence's stop."""
@@ -371,7 +386,7 @@ class TurnController:
         else:
             await self._utterance.speech_started(onset_ts, now)
         if offset_ts is not None:
-            self._utterance.stopped(offset_ts)
+            self._stopped(offset_ts)
 
     async def _on_partial(self, event: PartialTranscript, now: float):
         if self._guard.pending:
