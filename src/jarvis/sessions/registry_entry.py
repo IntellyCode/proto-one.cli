@@ -14,9 +14,9 @@ class RegistryEntry(BaseModel):
     pid: int
     session_id: str = Field(alias="sessionId")
     cwd: str
-    kind: Literal["interactive", "bg"]
+    kind: str
     entrypoint: str
-    status: Literal["idle", "busy", "waiting"]
+    status: str
     waiting_for: str | None = Field(default=None, alias="waitingFor")
     socket_path: str | None = Field(default=None, alias="messagingSocketPath")
     name: str | None = None

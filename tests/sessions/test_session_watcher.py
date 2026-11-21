@@ -56,6 +56,7 @@ class FakeRegistry:
     def __init__(self):
         self.status = "busy"
         self.error = None
+        self.faults = []
         self.reads = 0
 
     async def list(self):
@@ -138,7 +139,7 @@ async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
 
 async def test_a_format_mismatch_publishes_one_fault_across_polls():
     registry, bus = FakeRegistry(), FakeBus()
-    registry.error = SessionFormatError(__file__, "field peerProtocol: bad")
+    registry.faults = [SessionFormatError(__file__, "field peerProtocol: bad")]
     watcher = make_watcher(registry, bus=bus)
 
     await watcher.poll()

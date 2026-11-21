@@ -11,8 +11,6 @@ from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.watch import DirectoryWatch
 
-_RUNNING = ("busy", "waiting")
-
 
 class SessionWatcher:
     """Publishes `SessionFinished` when a turn that Jarvis opened in a session ends.
@@ -85,7 +83,7 @@ class SessionWatcher:
         """Arms every busy session whose current turn Jarvis opened."""
         try:
             for session in await self._registry.list():
-                if session.status in _RUNNING and await asyncio.to_thread(
+                if session.status != "idle" and await asyncio.to_thread(
                     self._transcript.started_by_jarvis, session
                 ):
                     self._follow(session)
@@ -102,7 +100,10 @@ class SessionWatcher:
         except SessionFormatError as exc:
             self._report(exc)
             return
-        self._fault = None
+        for exc in self._registry.faults:
+            self._report(exc)
+        if not self._registry.faults:
+            self._fault = None
         for session_id in self._pids.keys() - {s.session_id for s in sessions}:
             self._drop(session_id)
         for session in sessions:
@@ -125,7 +126,9 @@ class SessionWatcher:
         self._watch()
 
     def _check(self, session: ClaudeSession) -> tuple[bool, str, str]:
-        flipped = session.status == "idle" and self._status.get(session.session_id) in _RUNNING
+        flipped = (
+            session.status == "idle" and self._status.get(session.session_id, "idle") != "idle"
+        )
         ended = self._transcript.turn_ended(session)
         if not (flipped or ended) or not self._transcript.started_by_jarvis(session):
             return (flipped, "", "")

@@ -1,7 +1,6 @@
 import pytest
 
 from jarvis.sessions.process_check import ProcessCheck
-from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_registry import SessionRegistry
 from tests.sessions.conftest import entry, write_entry
 
@@ -19,6 +18,14 @@ async def test_list_holds_only_the_live_cli_session(tmp_path):
     assert sessions[0].line() == "s1-60 (025775a3) idle in jarvis"
 
 
+async def test_an_unknown_kind_is_skipped_without_a_fault(tmp_path):
+    write_entry(tmp_path, f"{entry()['pid']}.json", entry(kind="daemon-worker"))
+    registry = SessionRegistry(tmp_path, ProcessCheck())
+
+    assert await registry.list() == []
+    assert registry.faults == []
+
+
 async def test_a_pid_with_another_start_time_is_dead(tmp_path):
     data = entry(procStart="Mon Jan  1 00:00:00 2001")
     write_entry(tmp_path, f"{data['pid']}.json", data)
@@ -26,14 +33,27 @@ async def test_a_pid_with_another_start_time_is_dead(tmp_path):
     assert await SessionRegistry(tmp_path, ProcessCheck()).list() == []
 
 
-async def test_an_unknown_peer_protocol_names_the_field(tmp_path):
+async def test_an_unknown_status_lists_the_session_as_working_without_a_fault(tmp_path):
+    write_entry(tmp_path, f"{entry()['pid']}.json", entry(status="shell"))
+    registry = SessionRegistry(tmp_path, ProcessCheck())
+
+    sessions = await registry.list()
+
+    assert [s.status for s in sessions] == ["shell"]
+    assert registry.faults == []
+
+
+async def test_one_malformed_file_leaves_the_other_sessions_listed(tmp_path):
+    write_entry(tmp_path, f"{entry()['pid']}.json", entry())
     write_entry(tmp_path, "7.json", entry(peerProtocol=2))
+    (tmp_path / "8.json").write_text("{")
+    registry = SessionRegistry(tmp_path, ProcessCheck())
 
-    with pytest.raises(SessionFormatError) as raised:
-        await SessionRegistry(tmp_path, ProcessCheck()).list()
+    sessions = await registry.list()
 
-    assert "peerProtocol" in raised.value.reason
-    assert raised.value.source == tmp_path / "7.json"
+    assert [s.name for s in sessions] == ["s1-60"]
+    assert [f.source for f in registry.faults] == [tmp_path / "7.json", tmp_path / "8.json"]
+    assert "peerProtocol" in registry.faults[0].reason
 
 
 async def test_find_takes_name_short_id_or_full_id_and_lists_names_on_a_miss(tmp_path):
