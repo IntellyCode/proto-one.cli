@@ -30,9 +30,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 
     monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
     monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
-    monkeypatch.setattr(
-        model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"onnx").hexdigest()
-    )
+    monkeypatch.setattr(model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"onnx").hexdigest())
     for name in ("Embedder", "PocketTtsEngine", "VisionModelFiles"):
         monkeypatch.setattr(model_fetcher, name, type(name, (Recorder,), {}))
     return calls
@@ -73,9 +71,7 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
     ]
 
 
-def test_qwen_size_large_fetches_the_larger_snapshot(
-    base_config: JarvisConfig, calls: list[tuple]
-):
+def test_qwen_size_large_fetches_the_larger_snapshot(base_config: JarvisConfig, calls: list[tuple]):
     config = base_config.model_copy(
         update={"tts": base_config.tts.model_copy(update={"qwen_size": "large"})}
     )
@@ -97,9 +93,7 @@ def test_fetches_only_the_named_models(config: JarvisConfig, calls: list[tuple])
     assert calls == [("VisionModelFiles", config.paths.models_dir), ("ensure",)]
 
 
-def test_an_unknown_name_raises_before_any_download(
-    config: JarvisConfig, calls: list[tuple]
-):
+def test_an_unknown_name_raises_before_any_download(config: JarvisConfig, calls: list[tuple]):
     with pytest.raises(ValueError, match="Unknown model names"):
         ModelFetcher(config).fetch(["parakeet", "whisper"])
     assert calls == []
@@ -131,11 +125,21 @@ def test_a_speaker_download_with_another_digest_is_refused_and_removed(
         path.write_bytes(b"x")
 
     monkeypatch.setattr(model_fetcher.urllib.request, "urlretrieve", urlretrieve)
-    monkeypatch.setattr(
-        model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"y").hexdigest()
-    )
+    monkeypatch.setattr(model_fetcher, "SPEAKER_SHA256", hashlib.sha256(b"y").hexdigest())
     models = tmp_path / "models"
     with pytest.raises(RuntimeError):
         ModelFetcher(at_models(base_config, models)).fetch(["speaker"])
     assert not (models / model_fetcher.SPEAKER_FILE).exists()
     assert not list(models.glob("*.part"))
+
+
+def test_a_speaker_digest_mismatch_names_file_url_and_both_hashes(
+    config: JarvisConfig, calls: list[tuple], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(model_fetcher, "SPEAKER_SHA256", "expected-hash")
+    actual = hashlib.sha256(b"onnx").hexdigest()
+    with pytest.raises(RuntimeError) as error:
+        ModelFetcher(config).fetch(["speaker"])
+    message = str(error.value)
+    for part in (model_fetcher.SPEAKER_FILE, model_fetcher.SPEAKER_URL, "expected-hash", actual):
+        assert part in message

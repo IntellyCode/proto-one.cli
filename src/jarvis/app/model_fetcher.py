@@ -80,8 +80,8 @@ class ModelFetcher:
                         if digest != SPEAKER_SHA256:
                             part.unlink()
                             raise RuntimeError(
-                                f"Download of {SPEAKER_FILE} has digest {digest}; "
-                                f"expected {SPEAKER_SHA256}"
+                                f"Download of {SPEAKER_FILE} from {SPEAKER_URL} has SHA-256 "
+                                f"{digest}; expected {SPEAKER_SHA256}"
                             )
                         part.replace(target)
                 case "qwen":

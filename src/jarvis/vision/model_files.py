@@ -53,7 +53,8 @@ class VisionModelFiles:
                 if digest != MODEL_SHA256[name]:
                     part.unlink()
                     raise RuntimeError(
-                        f"Download of {name} has digest {digest}; expected {MODEL_SHA256[name]}"
+                        f"Download of {name} from {url} has SHA-256 {digest}; "
+                        f"expected {MODEL_SHA256[name]}"
                     )
                 part.replace(path)
             paths[name] = path
