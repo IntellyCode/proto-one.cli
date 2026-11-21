@@ -578,20 +578,21 @@ def test_access_holds_the_deny_list():
     assert JarvisConfig.load(DEFAULTS).access.deny_read[0] == "~/.ssh/**"
 
 
-def test_load_resolves_every_path_against_the_working_directory(tmp_path, monkeypatch):
+def test_load_resolves_every_path_against_the_project_folder(tmp_path, monkeypatch):
     override = tmp_path / "override.yaml"
     override.write_text("claude:\n  config_dir: data/claude\n")
     monkeypatch.chdir(tmp_path)
     config = JarvisConfig.load(DEFAULTS, override)
     paths = config.paths
+    project = DEFAULTS.parents[1]
     assert (paths.data_dir, paths.models_dir, paths.config_dir) == (
-        tmp_path / "data",
-        tmp_path / "models",
-        tmp_path / "config",
+        project / "data",
+        project / "models",
+        project / "config",
     )
     assert paths.wiki_dir == EXPECTED["paths"]["wiki_dir"]
-    assert config.claude.config_dir == tmp_path / "data" / "claude"
-    assert config.lexicon.seed == tmp_path / "config" / "lexicon.yaml"
+    assert config.claude.config_dir == project / "data" / "claude"
+    assert config.lexicon.seed == project / "config" / "lexicon.yaml"
 
 
 def test_override_changes_one_nested_value(tmp_path):

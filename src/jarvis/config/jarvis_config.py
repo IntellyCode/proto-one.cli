@@ -90,7 +90,7 @@ class JarvisConfig(BaseModel):
 
         Mappings in the override file merge into the defaults key by key; every other value in
         the override replaces the default. Every configured path resolves to an absolute path
-        against the process working directory.
+        against the project folder.
 
         Args:
             path: The defaults file, `config/jarvis.yaml`.

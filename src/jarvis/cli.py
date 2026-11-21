@@ -36,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     override = args.config or (LOCAL if LOCAL.exists() else None)
     config = JarvisConfig.load(DEFAULTS, override)
     if args.data_dir is not None:
-        paths = PathsConfig.model_validate(config.paths.model_dump() | {"data_dir": args.data_dir})
+        data_dir = args.data_dir.resolve()
+        paths = PathsConfig.model_validate(config.paths.model_dump() | {"data_dir": data_dir})
         config = config.model_copy(update={"paths": paths})
     mode = "text" if args.text else "voice"
     if args.command is None:

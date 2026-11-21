@@ -157,3 +157,26 @@ def test_a_turn_without_a_jarvis_message_does_not_count(tmp_path, session):
 
     assert transcript.turn_ended(session)
     assert not transcript.holds_jarvis_message(session)
+
+
+def _chat(transcript, session, count):
+    lines = []
+    for i in range(count):
+        lines.append({"type": "user", "message": {"content": f"q{i}"}})
+        lines.append(_assistant(f"a{i}"))
+    _write(transcript, session, lines)
+
+
+def test_an_offset_past_the_start_returns_no_messages(tmp_path, session):
+    transcript = SessionTranscript(tmp_path)
+    _chat(transcript, session, 5)
+    assert transcript.recent_messages(session, 2, 12, False) == []
+    assert len(transcript.recent_messages(session, 10, 8, False)) == 2
+
+
+def test_first_messages_skips_a_half_written_last_line(tmp_path, session):
+    transcript = SessionTranscript(tmp_path)
+    _chat(transcript, session, 2)
+    with transcript.path(session).open("a") as file:
+        file.write('{"type": "assistant", "mess')
+    assert len(transcript.first_messages(session, 10, 0)) == 4

@@ -257,6 +257,18 @@ async def test_startup_arms_a_busy_session_whose_turn_jarvis_opened():
     assert other._events.files == set()
 
 
+async def test_startup_reports_nothing_for_a_turn_that_already_ended():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.ended = True
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+
+    await watcher.arm_open_turns()
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert bus.events == []
+
+
 async def test_a_transcript_turn_end_while_the_status_stays_busy_publishes_once():
     registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
     transcript = FakeTranscript()

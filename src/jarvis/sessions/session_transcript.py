@@ -105,7 +105,8 @@ class SessionTranscript:
             if assistant_only:
                 found = [m for m in found if m[0] == "assistant"]
             if len(found) >= count + offset or block >= size:
-                return found[max(0, len(found) - offset - count) : len(found) - offset]
+                end = len(found) - offset
+                return found[max(0, end - count) : end] if end > 0 else []
             block *= 4
 
     def first_messages(
@@ -114,7 +115,8 @@ class SessionTranscript:
         """`count` messages of the main thread from the file's start, skipping `offset`.
 
         Streams the file forward and stops once `count` messages are read; labels follow
-        `recent_messages`.
+        `recent_messages`. The file's last line may be half written and is skipped when it
+        holds invalid JSON.
 
         Raises:
             SessionFormatError: A line departs from the schema.
@@ -125,8 +127,12 @@ class SessionTranscript:
         found: list[tuple[str, str]] = []
         skipped = 0
         with path.open(encoding="utf-8", errors="replace") as file:
-            for number, raw in enumerate(file, start=1):
-                line = self._parse_line(path, number, raw, last=False)
+            lines = enumerate(file, start=1)
+            pending = next(lines, None)
+            while pending is not None:
+                number, raw = pending
+                pending = next(lines, None)
+                line = self._parse_line(path, number, raw, last=pending is None)
                 for message in self._messages([line] if line else []):
                     if skipped < offset:
                         skipped += 1

@@ -6,7 +6,7 @@ from jarvis.config.paths_config import AbsolutePath
 class LexiconConfig(BaseModel):
     """Lexicon seed file, matching thresholds and weights, and curation rules.
 
-    A relative `seed` resolves against the process working directory. `curate_budget_usd` caps
+    A relative `seed` resolves against the project folder. `curate_budget_usd` caps
     one curation session in USD.
     """
 

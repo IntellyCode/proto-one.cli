@@ -8,7 +8,7 @@ class ClaudeConfig(BaseModel):
     """Claude CLI login directory and the model alias each role runs on.
 
     An unset `config_dir` uses the CLI's default login. A relative `config_dir` resolves against
-    the process working directory. `permissions` is `safe` (every session read-only), the
+    the project folder. `permissions` is `safe` (every session read-only), the
     default, or `auto` (worker sessions open with project settings, auto permission mode and
     write tools). `request_timeout_s` is the time the CLI waits for the API before it gives up and
     `request_retries` the number of retries it makes; both apply to the responder session.

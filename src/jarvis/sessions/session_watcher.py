@@ -80,13 +80,20 @@ class SessionWatcher:
         self._watch()
 
     async def arm_open_turns(self) -> None:
-        """Arms every busy session whose current turn holds Jarvis's message."""
+        """Arms every busy session whose current turn holds Jarvis's message.
+
+        A turn that already ended at startup counts as reported; the next turn to end publishes.
+        """
         try:
             for session in await self._registry.list():
                 if session.status != "idle" and await asyncio.to_thread(
                     self._transcript.holds_jarvis_message, session
                 ):
                     self._follow(session)
+                    if await asyncio.to_thread(self._transcript.turn_ended, session):
+                        self._published[session.session_id] = await asyncio.to_thread(
+                            self._transcript.final_report_id, session
+                        )
         except SessionFormatError as exc:
             self._report(exc)
 
