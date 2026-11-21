@@ -52,7 +52,7 @@ ALARM_SOUND = {"type": "string",
                "'Basso' or 'Glass'."}
 ALARM_EMAIL = {
     "type": "string",
-    "description": "One of the owner's own addresses, for example 'denis@example.com', which "
+    "description": "One of the owner's own addresses, for example 'alex@example.com', which "
     "receives the mail alerts; required when alarm_kind is 'mail'.",
 }
 ALARM_AT = {

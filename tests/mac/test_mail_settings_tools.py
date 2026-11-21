@@ -32,12 +32,12 @@ class FakeSettings:
     async def items(self, kind: str) -> list[dict[str, Any]]:
         """Returns the two rules, or one signature."""
         if kind == "signature":
-            return [{"name": "Work", "content": "Denis"}]
+            return [{"name": "Work", "content": "Alex"}]
         return [dict(FORWARDING), dict(QUIET)]
 
     async def read(self, kind: str, name: str = "") -> dict[str, Any]:
         """Returns one property."""
-        return {"full_name": "Denis"}
+        return {"full_name": "Alex"}
 
     async def save(self, kind, name, props, conditions=None, new=False) -> str:
         """Records the save and returns a line."""
@@ -72,7 +72,7 @@ class FakeStage:
 async def call(args: dict[str, Any]) -> tuple[str, FakeSettings, FakeStage]:
     settings = FakeSettings()
     stage = FakeStage()
-    tool = MailSettingsTools(settings, stage, "Denis").tools()[0]
+    tool = MailSettingsTools(settings, stage, "Alex").tools()[0]
     result = await tool.handler(args)
     return result["content"][0]["text"], settings, stage
 

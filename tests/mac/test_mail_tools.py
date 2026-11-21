@@ -91,7 +91,7 @@ class FakeReader:
 
     async def addresses(self) -> set[str]:
         """Returns the owner's address."""
-        return {"denis@example.com"}
+        return {"alex@example.com"}
 
     async def header(
         self, message_id: str, account: str = "", mailbox: str = "inbox"
@@ -369,7 +369,7 @@ def mail_tools(
         sender or FakeSender(),
         typer or FakeTyper(),
         stage or FakeStage(),
-        "Denis",
+        "Alex",
         datetime.datetime.fromtimestamp,
         readable or FakeReadable(),
         writable or FakeReadable(),
@@ -383,7 +383,7 @@ def find(tools: MailTools, name: str):
 
 def staged_line(readback: str) -> str:
     return (
-        f"Staged as A-1. The gate reads this back to Denis in its turn, one staged action at a "
+        f"Staged as A-1. The gate reads this back to Alex in its turn, one staged action at a "
         f"time: «{readback}». Finish the parts of the task that stand without his answer, then "
         "end your turn and name the open action in `detail`. A message follows with `A-1 done: "
         "...`, `A-1 failed: ...`, `A-1 dropped: ...` or `A-1 expired: ...`."
@@ -620,8 +620,8 @@ async def test_mail_send_stages_the_whole_message_and_runs_it_on_the_run(tmp_pat
 async def test_an_attachment_outside_the_read_rules_is_refused():
     readable = FakeReadable(
         reasons={
-            "/Users/denis/.ssh/id_rsa": (
-                "/Users/denis/.ssh/id_rsa lies in a folder or file closed to every session"
+            "/Users/alex/.ssh/id_rsa": (
+                "/Users/alex/.ssh/id_rsa lies in a folder or file closed to every session"
             )
         }
     )
@@ -631,12 +631,12 @@ async def test_an_attachment_outside_the_read_rules_is_refused():
             "to": ["anna@example.com"],
             "subject": "Key",
             "body": "Here it is.",
-            "attachments": ["/Users/denis/.ssh/id_rsa"],
+            "attachments": ["/Users/alex/.ssh/id_rsa"],
         }
     )
     assert result["content"][0]["text"] == (
         "Mail attachments come from the task's readable folders: "
-        "/Users/denis/.ssh/id_rsa lies in a folder or file closed to every session."
+        "/Users/alex/.ssh/id_rsa lies in a folder or file closed to every session."
     )
     assert stage.readbacks == []
 

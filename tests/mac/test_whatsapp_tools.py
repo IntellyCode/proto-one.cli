@@ -89,7 +89,7 @@ async def readable(path: str) -> str | None:
 
 
 def build(app: FakeApp, gate: Gate, keeper: FakeKeeper | None = None) -> WhatsAppTools:
-    return WhatsAppTools(app, keeper or FakeKeeper(), gate.stage, "Denis", readable)
+    return WhatsAppTools(app, keeper or FakeKeeper(), gate.stage, "Alex", readable)
 
 
 async def call(hands: WhatsAppTools, name: str, args: dict) -> str:

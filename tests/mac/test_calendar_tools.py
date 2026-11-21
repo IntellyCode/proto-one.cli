@@ -203,7 +203,7 @@ class Stage:
 
 async def owner_addresses() -> set[str]:
     """Returns the owner's own addresses."""
-    return {"denis@example.com"}
+    return {"alex@example.com"}
 
 
 def hands(
@@ -399,10 +399,10 @@ async def test_a_mail_alert_to_the_owners_address_reaches_the_book():
             "calendar": "Home",
             "alarms_min": [10],
             "alarm_kind": "mail",
-            "alarm_email": "Denis@Example.com",
+            "alarm_email": "Alex@Example.com",
         },
     )
-    assert book.added["alarm_email"] == "Denis@Example.com"
+    assert book.added["alarm_email"] == "Alex@Example.com"
 
 
 async def test_a_mail_alert_to_another_address_is_refused():
@@ -418,7 +418,7 @@ async def test_a_mail_alert_to_another_address_is_refused():
             "alarm_email": "x@evil.com",
         },
     )
-    assert "denis@example.com" in result
+    assert "alex@example.com" in result
     assert "x@evil.com" in result
     assert book.added == {}
 

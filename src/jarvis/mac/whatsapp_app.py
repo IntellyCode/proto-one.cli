@@ -7,6 +7,7 @@ from loguru import logger
 
 from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.front_app import FrontApp
+from jarvis.mac.running_app import RunningApp
 from jarvis.mac.text_typer import AX_ACCESS
 
 BUNDLE = "net.whatsapp.WhatsApp"
@@ -70,6 +71,7 @@ class WhatsAppApp:
         self._apps = apps
         self._quartz = quartz
         self._front = FrontApp(apps, quartz)
+        self._app = RunningApp(apps, BUNDLE)
         self._clipboard = clipboard
         self._poll_s = poll_s
         self._timeout_s = timeout_s
@@ -265,10 +267,7 @@ class WhatsAppApp:
             self._ax.AXUIElementSetAttributeValue(window, "AXMain", True)
 
     def _running(self) -> Any:
-        for running in self._apps.NSWorkspace.sharedWorkspace().runningApplications():
-            if running.bundleIdentifier() == BUNDLE:
-                return running
-        return None
+        return self._app.current()
 
     def _is_front(self) -> bool:
         front = self._front.current()
@@ -282,9 +281,11 @@ class WhatsAppApp:
         return self._ax.AXUIElementCreateApplication(self._running().processIdentifier())
 
     def _window(self) -> Any:
-        if self._running() is None:
+        running = self._running()
+        if running is None:
             return None
-        for window in self._attr(self._app_element(), "AXWindows") or []:
+        element = self._ax.AXUIElementCreateApplication(running.processIdentifier())
+        for window in self._attr(element, "AXWindows") or []:
             if self._attr(window, "AXIdentifier") == "SceneWindow":
                 return window
         return None

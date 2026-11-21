@@ -56,7 +56,7 @@ BCC = {
 ATTACHMENTS = {
     "type": "array",
     "items": {"type": "string"},
-    "description": "The attachments' absolute paths, for example ['/Users/denis/slides.pdf'].",
+    "description": "The attachments' absolute paths, for example ['/Users/alex/slides.pdf'].",
 }
 
 DRAFT_FIELDS = ("to", "cc", "bcc", "subject", "body", "from", "signature")
@@ -151,7 +151,7 @@ MAIL_READ = (
             "save_attachments_to": {
                 "type": "string",
                 "description": "An absolute folder inside the task's write folders, for "
-                "example '/Users/denis/Downloads'.",
+                "example '/Users/alex/Downloads'.",
             },
         },
         "required": ["message_id"],
@@ -330,7 +330,7 @@ MAIL_SEND = (
     "of addresses, for example ['anna@example.com']; `subject` is the subject line; `body` is "
     "the whole message text; `from` is an account address to send from, the default account "
     "when left out; `attachments` is an array of absolute paths, for example "
-    "['/Users/denis/slides.pdf']; each path lies inside a folder this task may read, and the "
+    "['/Users/alex/slides.pdf']; each path lies inside a folder this task may read, and the "
     "read-back names each file. A folder is refused; give each file. `signature` is a "
     "signature's name as Mail holds it. `draft_id`, the number after `draft:`, sends that open "
     "draft as it stands, in place of the other arguments. The call returns an id and a "

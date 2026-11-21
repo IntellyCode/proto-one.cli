@@ -788,11 +788,11 @@ async def test_a_mail_alarm_carries_the_address():
         "Home",
         alarms_min=[10],
         alarm_kind="mail",
-        alarm_email="denis@example.com",
+        alarm_email="alex@example.com",
     )
     saved, _ = store.saved[0]
     assert saved.alarms()[0].relativeOffset() == -600.0
-    assert saved.alarms()[0].emailAddress() == "denis@example.com"
+    assert saved.alarms()[0].emailAddress() == "alex@example.com"
 
 
 async def test_rename_and_remove_the_calendar_named():

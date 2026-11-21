@@ -54,7 +54,7 @@ class Harness:
             NumbersDocument(self.numbers),
             IWorkContent(),
             self.stage,
-            "Denis",
+            "Alex",
             check.reason,
             check.write_reason,
             guard,

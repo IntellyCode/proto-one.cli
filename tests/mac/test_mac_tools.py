@@ -99,7 +99,7 @@ async def readable(path: str) -> str | None:
 
 async def own_addresses() -> set[str]:
     """Returns the owner's mail addresses."""
-    return {"denis@example.com"}
+    return {"alex@example.com"}
 
 
 async def guest() -> bool:

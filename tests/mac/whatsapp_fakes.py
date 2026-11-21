@@ -209,6 +209,7 @@ class World:
         self.app.attrs["AXMenuBar"] = self.app.children[0]
         self.ax = FakeAX(self)
         self.quartz = FakeQuartz(self)
+        self.launched = True
         self.apps = self._apps()
         self.refresh()
 
@@ -230,14 +231,16 @@ class World:
                 return "com.apple.Terminal"
 
         workspace = SimpleNamespace(
-            runningApplications=lambda: [Running()],
             frontmostApplication=lambda: Other(),
         )
         return SimpleNamespace(
             NSRunningApplication=SimpleNamespace(
+                runningApplicationsWithBundleIdentifier_=lambda bundle: (
+                    [Running()] if world.launched else []
+                ),
                 runningApplicationWithProcessIdentifier_=lambda pid: (
                     Running() if pid == 7 else Other()
-                )
+                ),
             ),
             NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace),
             NSApplicationActivateIgnoringOtherApps=2,

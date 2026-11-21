@@ -78,10 +78,10 @@ async def test_items_lists_rules_in_snake_case_with_their_conditions():
 
 
 async def test_read_asks_for_an_account_by_name_with_its_type():
-    runner = FakeRunner(['{"accountType": "imap", "fullName": "Denis"}'])
+    runner = FakeRunner(['{"accountType": "imap", "fullName": "Alex"}'])
     assert await settings(runner).read("account", "iCloud") == {
         "account_type": "imap",
-        "full_name": "Denis",
+        "full_name": "Alex",
     }
     script, args = runner.calls[0]
     assert (script, args[:2]) == (READ, ("iCloud", "account"))

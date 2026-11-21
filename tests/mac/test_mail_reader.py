@@ -281,9 +281,9 @@ async def test_accounts_parses_the_listing():
 
 
 async def test_addresses_reads_once_and_lowercases():
-    runner = FakeRunner(['[["Denis@Example.com"], ["d@work.org", "x@y.z"]]'])
+    runner = FakeRunner(['[["Alex@Example.com"], ["d@work.org", "x@y.z"]]'])
     mail = reader(runner)
-    expected = {"denis@example.com", "d@work.org", "x@y.z"}
+    expected = {"alex@example.com", "d@work.org", "x@y.z"}
     assert await mail.addresses() == expected
     assert await mail.addresses() == expected
     assert runner.calls == [(ADDRESSES, (), None)]

@@ -261,3 +261,12 @@ def test_the_front_is_read_from_the_window_list_while_the_workspace_reports_anot
     assert not app._is_front()
     world.front = True
     assert app._is_front()
+
+
+def test_a_whatsapp_launched_after_startup_is_found():
+    world = World()
+    world.launched = False
+    app = driver(world)
+    assert app._window() is None
+    world.launched = True
+    assert app._window() is not None

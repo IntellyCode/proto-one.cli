@@ -289,11 +289,11 @@ async def test_mailbox_rename_move_and_import_pass_their_arguments():
     mail = editor(runner)
     await mail.rename_mailbox("work", "Old", "New")
     await mail.move_mailbox("work", "New", "work", "Archive")
-    await mail.import_mailbox("/Users/denis/old.mbox")
+    await mail.import_mailbox("/Users/alex/old.mbox")
     assert runner.calls == [
         (RENAME_MAILBOX, ("work", "Old", "New"), None),
         (MOVE_MAILBOX, ("work", "New", "", "work", "Archive"), None),
-        (IMPORT_MAILBOX, ("/Users/denis/old.mbox",), None),
+        (IMPORT_MAILBOX, ("/Users/alex/old.mbox",), None),
     ]
 
 

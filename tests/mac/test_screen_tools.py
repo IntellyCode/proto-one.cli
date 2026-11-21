@@ -83,7 +83,7 @@ def screen_tools(
         shot or FakeShot(),
         typer or FakeTyper(),
         absence,
-        "Denis",
+        "Alex",
     )
 
 
@@ -93,7 +93,7 @@ def find(screen: ScreenTools, name: str):
 
 def refusal(reason: str = AWAY) -> str:
     return (
-        "Denis's screen opens on his own words while he is present in the conversation of this "
+        "Alex's screen opens on his own words while he is present in the conversation of this "
         f"task, and {reason}; say so in your report."
     )
 
