@@ -19,14 +19,17 @@ class Sessions:
     def __init__(self, config: SessionsConfig, bus: EventBus) -> None:
         registry = SessionRegistry(config.registry_dir, ProcessCheck())
         messenger = SessionMessenger(registry, config.start_wait_s, config.poll_s)
+        transcript = SessionTranscript(config.projects_dir)
         self._watcher = SessionWatcher(
             registry,
-            SessionTranscript(config.projects_dir),
+            transcript,
             bus,
             DirectoryWatch(config.registry_dir, config.debounce_s),
             config.resync_s,
         )
-        self.tools: list[SdkMcpTool[Any]] = SessionTools(registry, messenger, self._watcher).tools
+        self.tools: list[SdkMcpTool[Any]] = SessionTools(
+            registry, messenger, self._watcher, transcript, config.read_max
+        ).tools
 
     async def run(self) -> None:
         """Watches the sessions until cancelled."""

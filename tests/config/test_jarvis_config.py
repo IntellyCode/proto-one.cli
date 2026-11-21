@@ -509,6 +509,7 @@ EXPECTED = {
         "resync_s": 60.0,
         "debounce_s": 0.2,
         "start_wait_s": 3.0,
+        "read_max": 10,
     },
     "heartbeat": {
         "enabled": True,

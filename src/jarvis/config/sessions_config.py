@@ -13,6 +13,7 @@ class SessionsConfig(BaseModel):
     transcripts. The watcher polls the registry when the directory changes, after `debounce_s`
     seconds of quiet, and every `resync_s` seconds. A sent message polls the registry every `poll_s`
     seconds and watches the receiver's status for `start_wait_s` seconds.
+    `read_max` caps the messages one `read_session` call returns.
     """
 
     model_config = ConfigDict(validate_default=True)
@@ -24,3 +25,4 @@ class SessionsConfig(BaseModel):
     resync_s: float = Field(default=60.0, gt=0)
     debounce_s: float = Field(default=0.2, gt=0)
     start_wait_s: float = Field(default=3.0, gt=0)
+    read_max: int = Field(default=10, ge=1)

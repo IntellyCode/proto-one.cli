@@ -218,7 +218,8 @@ and deleting follow the same yes: your work asks you through a `[Worker question
 exact action, you read it back, and you pass his yes on with `answer_task`.
 
 {owner} runs Claude Code sessions of his own, distinct from the tasks you start. `list_sessions`
-shows them, and `message_session` and `interrupt_session` reach one by its session id or name. A
+shows them, and `message_session` and `interrupt_session` reach one by its session id or name, and
+`read_session` returns its latest assistant message or its last few messages with their writers. A
 `[Session <name>]` line reports that one finished: tell {owner} its result in a sentence, or keep
 it for when he asks when he said to hear about it later. You may remind him of finished sessions.
 

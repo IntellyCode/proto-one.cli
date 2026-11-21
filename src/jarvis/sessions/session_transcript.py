@@ -79,6 +79,74 @@ class SessionTranscript:
             line.type == "system" and line.subtype == "turn_duration" for line in lines[start:]
         )
 
+    def recent_messages(
+        self, session: ClaudeSession, count: int, offset: int, assistant_only: bool
+    ) -> list[tuple[str, str]]:
+        """`count` messages of the main thread, skipping the `offset` most recent, oldest first.
+
+        Reads the file's tail in blocks that grow until `count + offset` messages are in view.
+        A message is the text of an assistant entry, labelled `assistant`, or the text of a typed
+        or peer `user` entry, labelled `owner` or by the peer's name; `assistant_only` keeps the
+        first kind.
+
+        Returns:
+            `(label, text)` pairs; an empty list when the transcript is absent or holds none.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        path = self.path(session)
+        if not path.exists():
+            return []
+        size = path.stat().st_size
+        block = _FIRST_BLOCK
+        while True:
+            found = self._messages(self._parse(path, self._read_tail(path, size, block)))
+            if assistant_only:
+                found = [m for m in found if m[0] == "assistant"]
+            if len(found) >= count + offset or block >= size:
+                return found[max(0, len(found) - offset - count) : len(found) - offset]
+            block *= 4
+
+    def first_messages(
+        self, session: ClaudeSession, count: int, offset: int
+    ) -> list[tuple[str, str]]:
+        """`count` messages of the main thread from the file's start, skipping `offset`.
+
+        Streams the file forward and stops once `count` messages are read; labels follow
+        `recent_messages`.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        path = self.path(session)
+        if not path.exists():
+            return []
+        found: list[tuple[str, str]] = []
+        skipped = 0
+        with path.open(encoding="utf-8", errors="replace") as file:
+            for number, raw in enumerate(file, start=1):
+                line = self._parse_line(path, number, raw, last=False)
+                for message in self._messages([line] if line else []):
+                    if skipped < offset:
+                        skipped += 1
+                        continue
+                    found.append(message)
+                    if len(found) == count:
+                        return found
+        return found
+
+    def _messages(self, lines: list[TranscriptLine]) -> list[tuple[str, str]]:
+        found: list[tuple[str, str]] = []
+        for line in lines:
+            if line.is_sidechain or line.message is None or not line.message.text():
+                continue
+            if line.type == "assistant":
+                found.append(("assistant", line.message.text()))
+            elif line.starts_turn:
+                found.append((line.peer or "owner", line.message.text()))
+        return found
+
     def _final_lines(self, session: ClaudeSession) -> list[TranscriptLine]:
         lines = self._tail_lines(session)
         start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
@@ -112,18 +180,22 @@ class SessionTranscript:
         return raw if block >= size else raw[1:]
 
     def _parse(self, path: Path, raw: list[str]) -> list[TranscriptLine]:
-        lines: list[TranscriptLine] = []
-        for number, text in enumerate(raw, start=1):
-            try:
-                data = json.loads(text)
-            except json.JSONDecodeError as exc:
-                if number == len(raw):
-                    break
-                raise SessionFormatError(path, f"line {number} holds invalid JSON") from exc
-            if not isinstance(data, dict) or data.get("type") not in _READ_TYPES:
-                continue
-            try:
-                lines.append(TranscriptLine.model_validate(data))
-            except ValidationError as exc:
-                raise SessionFormatError.from_validation(path, exc, f"line {number}") from exc
-        return lines
+        parsed = (
+            self._parse_line(path, number, text, last=number == len(raw))
+            for number, text in enumerate(raw, start=1)
+        )
+        return [line for line in parsed if line is not None]
+
+    def _parse_line(self, path: Path, number: int, text: str, last: bool) -> TranscriptLine | None:
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            if last:
+                return None
+            raise SessionFormatError(path, f"line {number} holds invalid JSON") from exc
+        if not isinstance(data, dict) or data.get("type") not in _READ_TYPES:
+            return None
+        try:
+            return TranscriptLine.model_validate(data)
+        except ValidationError as exc:
+            raise SessionFormatError.from_validation(path, exc, f"line {number}") from exc
