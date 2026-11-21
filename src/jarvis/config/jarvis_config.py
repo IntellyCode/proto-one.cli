@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import Any, Self
 
 import yaml
-from loguru import logger
 from pydantic import BaseModel, Field, model_validator
 
 from jarvis.config.access_config import AccessConfig
@@ -141,7 +140,6 @@ def _adopt_old_keys(data: dict[str, Any]) -> dict[str, Any]:
         if skills:
             raise ValueError("`worker_types` and `skills` are both set; the block is `skills`")
         skills = dict(old_block)
-        logger.info("config: `worker_types` is read as `skills`")
     if old_dir is not None:
         if skills.get("owner_plugin_dir") is not None:
             raise ValueError(
@@ -150,6 +148,5 @@ def _adopt_old_keys(data: dict[str, Any]) -> dict[str, Any]:
             )
         skills["owner_plugin_dir"] = old_dir
         data["workers"] = {k: v for k, v in workers.items() if k != "plugin_dir"}
-        logger.info("config: `workers.plugin_dir` is read as `skills.owner_plugin_dir`")
     data["skills"] = skills
     return data
