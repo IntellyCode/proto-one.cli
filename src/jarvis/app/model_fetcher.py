@@ -13,7 +13,8 @@ from jarvis.people.speaker_embedder import SPEAKER_SHA256
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 from jarvis.vision.model_files import VisionModelFiles
 
-MODEL_NAMES = ["parakeet", "embedder", "pocket-tts", "speaker", "qwen"]
+DEFAULT_MODELS = ["parakeet", "embedder", "pocket-tts", "speaker"]
+MODEL_NAMES = [*DEFAULT_MODELS, "qwen", "vision"]
 PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
 PARAKEET_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
 QWEN = {
@@ -36,9 +37,9 @@ class ModelFetcher:
     voice, which fills the Hugging Face cache; `speaker` downloads the CAM++ voiceprint model to
     `models_dir/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx`; `qwen` downloads the
     Qwen3-TTS snapshot of the size `tts.qwen_size` names into the Hugging Face cache under
-    `models_dir`, at the path `tts.qwen_model` names; `vision`, outside the default `MODEL_NAMES`,
-    downloads the three
-    vision model files into `models_dir`. Files already present are kept. Hugging Face
+    `models_dir`, at the path `tts.qwen_model` names; `vision` downloads the three vision model
+    files into `models_dir`. `DEFAULT_MODELS` is the set the default config uses; `qwen` and
+    `vision` are optional and download by name. Files already present are kept. Hugging Face
     downloads take the pinned revisions; direct downloads must match their SHA-256.
     """
 
@@ -46,12 +47,12 @@ class ModelFetcher:
         self._config = config
 
     def fetch(self, names: list[str]) -> None:
-        """Downloads the weights of each name in `names`, a subset of `MODEL_NAMES` and `vision`.
+        """Downloads the weights of each name in `names`, a subset of `MODEL_NAMES`.
 
         Raises:
-            ValueError: A name lies outside `MODEL_NAMES` and `vision`; nothing downloads.
+            ValueError: A name lies outside `MODEL_NAMES`; nothing downloads.
         """
-        unknown = [name for name in names if name not in [*MODEL_NAMES, "vision"]]
+        unknown = [name for name in names if name not in MODEL_NAMES]
         if unknown:
             raise ValueError(f"Unknown model names {unknown}")
         models_dir = self._config.paths.models_dir

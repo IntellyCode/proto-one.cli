@@ -19,10 +19,7 @@ EXPECTED = {
         "data_dir": Path.cwd() / "data",
         "models_dir": Path.cwd() / "models",
         "config_dir": Path.cwd() / "config",
-        "wiki_dir": Path(
-            "/Users/alex/Documents/"
-            "ResearchWikis"
-        ),
+        "wiki_dir": Path.home() / "Documents",
     },
     "access": {
         "deny_read": [

@@ -3,7 +3,7 @@ paths:
   models_dir: models
   config_dir: config
   # wiki_dir: the root folder Jarvis reads anywhere in; the heartbeat finds the wikis inside it
-  wiki_dir: /Users/alex/Documents/ResearchWikis
+  wiki_dir: ~/Documents
 
 access:
   # The folders and files Jarvis never reads on this Mac, by path pattern; every session's file

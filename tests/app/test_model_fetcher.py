@@ -38,7 +38,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 
 def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[tuple]):
     models = config.paths.models_dir
-    ModelFetcher(config).fetch([*MODEL_NAMES, "vision"])
+    ModelFetcher(config).fetch(MODEL_NAMES)
     assert calls == [
         (
             "snapshot_download",

@@ -108,8 +108,9 @@ def test_preflight_errors_stop_the_run(rig, tmp_path: Path, capsys):
 def test_fetch_models_fetches_all_or_the_named_models(rig, tmp_path: Path):
     assert main(["--data-dir", str(tmp_path), "fetch-models"]) == 0
     assert main(["--data-dir", str(tmp_path), "fetch-models", "parakeet", "embedder"]) == 0
-    assert rig.fetched == [cli.MODEL_NAMES, ["parakeet", "embedder"]]
-    assert "qwen" in cli.MODEL_NAMES
+    assert rig.fetched == [cli.DEFAULT_MODELS, ["parakeet", "embedder"]]
+    assert "qwen" not in cli.DEFAULT_MODELS
+    assert {"qwen", "vision"} <= set(cli.MODEL_NAMES)
     assert rig.apps == []
 
 

@@ -4,6 +4,7 @@ from typing import Literal
 
 from huggingface_hub import constants
 
+from jarvis.app.claude_login import ClaudeLogin
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
@@ -31,8 +32,9 @@ class Preflight:
     """The environment checks that run before Jarvis starts.
 
     Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the folder
-    missing, a symlink under the data or models directory resolving outside both, a
-    hard-linked file there, the data directory unwritable, the Parakeet directory missing
+    missing, the Claude Code CLI logged out, a symlink under the data or models directory
+    resolving outside both, a hard-linked file there, the data directory unwritable, the
+    Parakeet directory missing
     under `models_dir` (the lexicon reads its vocabulary in both modes), and in voice mode the
     Qwen model folder missing when the engine is Qwen, and
     the voice of the engine in use: the Qwen voice's clip or words missing from `tts.voices_dir`,
@@ -52,7 +54,12 @@ class Preflight:
                 "ANTHROPIC_API_KEY is set; unset it so Claude runs on the subscription login"
             )
         if not paths.wiki_dir.is_dir():
-            errors.append(f"folder {paths.wiki_dir} is missing")
+            errors.append(
+                f"the folder Jarvis reads, {paths.wiki_dir}, is missing; set paths.wiki_dir in "
+                "config/local.yaml to a folder on this Mac"
+            )
+        if not ClaudeLogin().is_logged_in(config.claude.config_dir):
+            errors.append("Claude is logged out; run `claude` in a terminal and log in")
         errors.extend(self.check_writes(config))
         data_dir = paths.data_dir.resolve()
         existing = next(path for path in (data_dir, *data_dir.parents) if path.exists())
@@ -60,9 +67,12 @@ class Preflight:
             errors.append(f"data directory {paths.data_dir} is unwritable")
         parakeet = paths.models_dir / PARAKEET_DIR
         if not parakeet.exists():
-            errors.append(f"{parakeet} is missing; run `jarvis fetch-models`")
+            errors.append(f"{parakeet} is missing; run `uv run jarvis fetch-models`")
         if mode == "voice" and config.tts.engine == "qwen" and not config.tts.qwen_model.exists():
-            errors.append(f"{config.tts.qwen_model} is missing; run `jarvis fetch-models qwen`")
+            errors.append(
+                f"the Qwen speech model {config.tts.qwen_model} is missing and tts.engine is "
+                "qwen; run `uv run jarvis fetch-models qwen`"
+            )
         if mode == "voice":
             errors.extend(self.check_voice(config.tts))
         return errors

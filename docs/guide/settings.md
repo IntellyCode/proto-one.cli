@@ -18,7 +18,7 @@ Save the file and start Jarvis again for a change to take effect. A list, such a
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `paths.wiki_dir` | (set it) | the root folder Jarvis reads, as a full path beginning `/Users/` |
+| `paths.wiki_dir` | `~/Documents` | the root folder Jarvis reads, as a full path or beginning with `~` |
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
 | `claude.permissions` | `safe` | `safe` reads only; `auto` lets jobs change files in the folders you name |
 | `workers.trusted_folders` | `[]` | extra folders outside the root where jobs may work |
@@ -55,6 +55,19 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
 | `audio.ducking` | `min` | how much other sound, such as music, drops while he listens: `min`, `mid`, `max` or `default` |
 | `reflection.cut_in` | `true` | his second thought may stop a sentence to correct it |
+
+## Optional models
+
+`uv run jarvis fetch-models` installs the default set: Parakeet (speech to text), the voiceprint
+model that recognises who speaks, the memory embedder and the Pocket voice. Two more models
+download by name.
+
+| Model | Command | What it is for | Switch on |
+| --- | --- | --- | --- |
+| `qwen` | `uv run jarvis fetch-models qwen` (about 1.8 GB) | the Qwen3-TTS voice cloned from `config/voices` | `tts.engine: qwen`; `tts.qwen_size` picks `small` or `large` |
+| `vision` | `uv run jarvis fetch-models vision` | the face and pose models of the camera code, which is off | none yet |
+
+With `tts.engine: qwen` and the model absent, Jarvis stops at start and names the command.
 
 ## His own reading
 

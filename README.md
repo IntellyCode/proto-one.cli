@@ -8,7 +8,7 @@ on the Mac itself.
 ## What you need
 
 - A Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later.
-- About 6 GB of free disk space.
+- About 8 GB of free disk space (about 5.5 GB remain after `uv cache clean`).
 - Claude Code, logged in with a Claude Pro or Max subscription. Install it from
   https://docs.claude.com/en/docs/claude-code/setup, then type `claude` in Terminal and `/login`.
 - `uv`, the tool that installs Jarvis's Python parts:
@@ -25,9 +25,10 @@ uv sync
 uv run jarvis fetch-models
 ```
 
-The last line downloads the voice and hearing models, a few gigabytes. Then tell Jarvis which
-folder to read (see [Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files)) and
-start him:
+The last line downloads the default voice, hearing, speaker and memory models, about 3 GB.
+Optional models download by name, see [Settings](docs/guide/settings.md#optional-models). Jarvis
+reads your `~/Documents` folder by default; to change it, see
+[Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files). Start him:
 
 ```
 uv run jarvis

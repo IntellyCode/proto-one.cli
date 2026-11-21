@@ -10,13 +10,14 @@ from loguru import logger
 
 from jarvis.app import JarvisApp
 from jarvis.app.jarvis_app import RELOAD_CODE
-from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
+from jarvis.app.model_fetcher import DEFAULT_MODELS, MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
 from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
 
-DEFAULTS = Path("config/jarvis.yaml")
-LOCAL = Path("config/local.yaml")
+PROJECT = Path(__file__).parents[2]
+DEFAULTS = PROJECT / "config" / "jarvis.yaml"
+LOCAL = PROJECT / "config" / "local.yaml"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -28,7 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     subcommands. After a reload the process replaces itself with the same command line. The log
     goes to `<data_dir>/logs/jarvis.log` at `logging.level`, rotated at 10 MB and kept for 7 files;
     a traceback carries no variable values. The override file is `--config` when given, else
-    `config/local.yaml` when it exists.
+    `config/local.yaml` in the project folder when it exists. `fetch-models` without names
+    downloads `DEFAULT_MODELS`; the optional models download by name.
     """
     args = _parser().parse_args(argv)
     override = args.config or (LOCAL if LOCAL.exists() else None)
@@ -47,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     _log_to(config)
     if args.command == "fetch-models":
-        ModelFetcher(config).fetch(args.names or MODEL_NAMES)
+        ModelFetcher(config).fetch(args.names or DEFAULT_MODELS)
         return 0
     app = JarvisApp(config, mode, heartbeat=not args.no_heartbeat)
     code = asyncio.run(app.run())
@@ -73,7 +75,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", type=Path, help="directory of the database and logs")
     commands = parser.add_subparsers(dest="command")
     fetch = commands.add_parser("fetch-models", help="download the local model weights")
-    fetch.add_argument("names", nargs="*", choices=MODEL_NAMES, help="models to fetch; all if none")
+    fetch.add_argument(
+        "names", nargs="*", choices=MODEL_NAMES, help="models to fetch; the default set if none"
+    )
     return parser
 
 

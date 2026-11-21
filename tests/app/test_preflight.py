@@ -11,6 +11,7 @@ from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
+from jarvis.app import preflight as preflight_module
 from jarvis.app.jarvis_app import JarvisApp
 from jarvis.app.preflight import Preflight
 from jarvis.bus import EventBus
@@ -36,6 +37,11 @@ __all__ = ["rig", "runners"]
 def clean_environment(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def logged_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(preflight_module.ClaudeLogin, "is_logged_in", lambda self, config_dir: True)
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +72,7 @@ def test_reports_an_api_key_in_the_environment(
 def test_reports_missing_parakeet_in_both_modes(config: JarvisConfig, parakeet: Path):
     assert Preflight().check(config, "text") == []
     parakeet.rmdir()
-    missing = [f"{parakeet} is missing; run `jarvis fetch-models`"]
+    missing = [f"{parakeet} is missing; run `uv run jarvis fetch-models`"]
     assert Preflight().check(config, "text") == missing
     assert Preflight().check(config, "voice") == missing
 
@@ -74,7 +80,32 @@ def test_reports_missing_parakeet_in_both_modes(config: JarvisConfig, parakeet: 
 def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):
     paths = config.paths.model_copy(update={"wiki_dir": tmp_path / "absent"})
     errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    assert errors == [f"folder {tmp_path / 'absent'} is missing"]
+    assert errors == [
+        f"the folder Jarvis reads, {tmp_path / 'absent'}, is missing; set paths.wiki_dir in "
+        "config/local.yaml to a folder on this Mac"
+    ]
+
+
+def test_reports_a_logged_out_claude(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        preflight_module.ClaudeLogin, "is_logged_in", lambda self, config_dir: False
+    )
+    assert Preflight().check(config, "text") == [
+        "Claude is logged out; run `claude` in a terminal and log in"
+    ]
+
+
+def test_reports_the_qwen_model_when_the_engine_is_qwen(config: JarvisConfig, tmp_path: Path):
+    tts = config.tts.model_copy(
+        update={"engine": "qwen", "qwen_size": "small", "qwen_small_model": tmp_path / "qwen"}
+    )
+    config = config.model_copy(update={"tts": tts})
+    missing = (
+        f"the Qwen speech model {tts.qwen_model} is missing and tts.engine is qwen; "
+        "run `uv run jarvis fetch-models qwen`"
+    )
+    assert missing in Preflight().check(config, "voice")
+    assert missing not in Preflight().check(config, "text")
 
 
 def test_reports_a_symlinked_log_dir_into_the_wiki(config: JarvisConfig):

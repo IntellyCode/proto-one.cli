@@ -16,7 +16,9 @@ uv sync
 uv run jarvis fetch-models
 ```
 
-`fetch-models` downloads the models for hearing, speaking and memory. It takes a while. If it
+`fetch-models` downloads the default models for hearing, speaking, recognising voices and
+memory, about 3 GB. It takes a while. The optional models download by name; see
+[Settings](settings.md#optional-models). If it
 stops halfway, run it again; it keeps what it already has.
 
 Jarvis uses your Claude subscription login. If your Terminal has the variable
@@ -47,10 +49,9 @@ paths:
   wiki_dir: /Users/your-name/Documents
 ```
 
-The path is the full path, beginning with `/Users/`. To find your own, type `echo $HOME` in
-Terminal: it prints `/Users/your-name`. Add the folder after it, for example
-`/Users/your-name/Documents`. To give Jarvis your whole home folder, use `/Users/your-name`
-alone. Save the file and start Jarvis again.
+Without this setting Jarvis reads `~/Documents`. The path is a full path beginning with `/Users/`
+or with `~`, which means your home folder: `~/Documents`, or `~` alone for the whole home folder.
+Save the file and start Jarvis again.
 
 A tip for finding a path: drag the folder from Finder into the Terminal window. Terminal types
 its full path for you.
@@ -157,8 +158,10 @@ Jarvis checks everything at start and prints one line per problem, beginning `ja
 | Message | What to do |
 | --- | --- |
 | `ANTHROPIC_API_KEY is set; ...` | run `unset ANTHROPIC_API_KEY` and remove it from the file that sets it |
-| `folder <path> is missing` | set `paths.wiki_dir` in `config/local.yaml` to a folder that exists |
-| `<path> is missing; run jarvis fetch-models` | run `uv run jarvis fetch-models` |
+| `the folder Jarvis reads, <path>, is missing` | set `paths.wiki_dir` in `config/local.yaml` to a folder that exists |
+| `<path> is missing; run uv run jarvis fetch-models` | run `uv run jarvis fetch-models` |
+| `the Qwen speech model <path> is missing ...` | run `uv run jarvis fetch-models qwen` |
+| `Claude is logged out; ...` | run `claude` in a terminal and log in |
 | `data directory <path> is unwritable` | start Jarvis from a folder you own |
 
 If Jarvis hears nothing, check the Microphone permission of Terminal. If Claude refuses to
