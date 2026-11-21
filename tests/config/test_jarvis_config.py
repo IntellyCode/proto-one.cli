@@ -8,6 +8,7 @@ from jarvis.config import JarvisConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.listen_config import ListenConfig
+from jarvis.config.paths_config import PROJECT
 from jarvis.config.skills_config import SkillsConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.config.workers_config import WorkersConfig
@@ -16,9 +17,9 @@ DEFAULTS = Path(__file__).parents[2] / "config" / "jarvis.yaml"
 
 EXPECTED = {
     "paths": {
-        "data_dir": Path.cwd() / "data",
-        "models_dir": Path.cwd() / "models",
-        "config_dir": Path.cwd() / "config",
+        "data_dir": PROJECT / "data",
+        "models_dir": PROJECT / "models",
+        "config_dir": PROJECT / "config",
         "wiki_dir": Path.home() / "Documents",
     },
     "access": {
@@ -113,14 +114,14 @@ EXPECTED = {
         "qwen_volume_db": 0.0,
         "qwen_size": "small",
         "qwen_small_model": (
-            Path.cwd() / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
+            PROJECT / "models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots"
             "/50f45ef0047cde7e84c2ef04326acb8ada2436a7"
         ).resolve(),
         "qwen_large_model": (
-            Path.cwd() / "models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots"
+            PROJECT / "models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots"
             "/e7dd0585652209fa0d7783659aad4e8a324de11c"
         ).resolve(),
-        "voices_dir": (Path.cwd() / "config" / "voices").resolve(),
+        "voices_dir": (PROJECT / "config" / "voices").resolve(),
         "qwen_voice": "jarvis",
         "qwen_streaming_interval_s": 0.32,
         "qwen_lead_ms": 300,
@@ -355,7 +356,7 @@ EXPECTED = {
     },
     "lexicon": {
         "enabled": True,
-        "seed": Path.cwd() / "config" / "lexicon.yaml",
+        "seed": PROJECT / "config" / "lexicon.yaml",
         "max_window": 3,
         "min_chars": 4,
         "threshold": 0.30,
@@ -685,7 +686,7 @@ def test_the_tts_block_size_is_at_least_the_ramp():
 
 def test_the_tts_block_names_the_voices_folder_and_the_jarvis_voice():
     tts = JarvisConfig.load(DEFAULTS).tts
-    assert tts.voices_dir == (Path.cwd() / "config" / "voices").resolve()
+    assert tts.voices_dir == (PROJECT / "config" / "voices").resolve()
     assert tts.qwen_voice == "jarvis"
 
 
