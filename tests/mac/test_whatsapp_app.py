@@ -33,6 +33,27 @@ def test_open_presses_the_exact_visible_row_and_returns_the_header():
     assert world.front
 
 
+def test_a_row_that_ignores_its_press_hands_over_to_the_search():
+    world = World()
+    world.dead = {"Family"}
+    assert driver(world).open("Family") == "Family"
+    assert world.log == ["open Family"]
+    assert world.search.attrs.get("AXValue") is None
+
+
+def test_open_leaves_a_search_that_covers_the_chat_list():
+    world = World()
+    world.focused, world.covered = world.search, True
+    assert driver(world).open("Family") == "Family"
+    assert not world.covered and world.log == ["open Family"]
+
+
+def test_a_cleared_search_leaves_the_search_mode():
+    world = World()
+    driver(world).search("anna")
+    assert world.focused is None
+
+
 def test_open_finds_a_chat_outside_the_list_through_search_and_clears_the_search():
     world = World()
     assert driver(world).open("Zoe") == "Zoe"

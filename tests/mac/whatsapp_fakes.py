@@ -162,6 +162,8 @@ class World:
         self.window_open = True
         self.focused: El | None = None
         self.selected = False
+        self.covered = False
+        self.dead: set[str] = set()
         self.clipboard = FakeClipboard()
         self.current = ""
         self.sent: list[str] = []
@@ -257,13 +259,17 @@ class World:
                         "AXButton",
                         desc=MARK + name,
                         value="preview of " + name,
-                        press=lambda name=name: self.open_chat(name),
+                        press=lambda name=name: self._press_row(name),
                     )
                 )
         self.table.children = rows
         self.header.attrs["AXDescription"] = MARK + self.current
         text = self.composer.attrs.get("AXValue")
         self.bar.children = [self.composer] + ([El(ident=SEND, press=self._send)] if text else [])
+
+    def _press_row(self, name: str):
+        if not self.covered and name not in self.dead:
+            self.open_chat(name)
 
     def open_chat(self, name: str):
         self.current = name
@@ -346,6 +352,9 @@ class World:
             focused.attrs["AXValue"] = text
             self.selected = False
             self._after(focused)
+        elif code == 53 and focused is self.search:
+            self.focused = None
+            self.covered = False
         elif code == 0 and flags == CMD:
             self.selected = True
         elif code == 51 and self.selected and focused is not None:

@@ -24,7 +24,7 @@ FRONT = [
     'Application("System Events").processes.whose({bundleIdentifier:"' + BUNDLE + '"})'
     "[0].frontmost=true",
 ]
-KEY_A, KEY_V, KEY_G, KEY_DELETE, KEY_RETURN = 0, 9, 5, 51, 36
+KEY_A, KEY_V, KEY_G, KEY_DELETE, KEY_RETURN, KEY_ESCAPE = 0, 9, 5, 51, 36, 53
 BUBBLE = "WAMessageBubbleTableViewCell"
 SEND_BUTTON = "ChatBar_SendButton"
 COMPOSER = "ChatBar_ComposerTextView"
@@ -54,7 +54,9 @@ class WhatsAppApp:
     window, and posts keys only while it holds the front. A composer that takes no focus gets the
     raise once more. A step that fails raises `RuntimeError` with a plain sentence; `open` raises
     `ValueError` when no chat carries the exact name, listing the closest candidates; the chat
-    header decides whether a row needs its press. Chat rows are read by name only: last message
+    header decides whether a row needs its press and whether a pressed row took effect; a row
+    that leaves the header unchanged hands over to the search. Reading the chat list first
+    leaves the search mode. Chat rows are read by name only: last message
     previews and message search results stay unread.
     """
 
@@ -79,7 +81,7 @@ class WhatsAppApp:
 
     def chats(self) -> list[str]:
         """Returns the visible chat names in list order, the open chat included."""
-        self._activate()
+        self._browse()
         return [name for name, _ in self._rows()]
 
     def search(self, query: str) -> list[str]:
@@ -93,13 +95,15 @@ class WhatsAppApp:
 
     def open(self, name: str) -> str:
         """Opens the chat named exactly `name` and returns the header it shows."""
-        self._activate()
+        self._browse()
         rows = self._rows()
         for row, element in rows:
             if row == name:
-                if self._header() != name:
-                    self._press(element)
-                return self._shows(name)
+                if self._header() == name:
+                    return name
+                self._press(element)
+                if self._until(lambda: self._header() == name):
+                    return name
         names = [row for row, _ in rows]
         self._type_search(name)
         try:
@@ -124,7 +128,7 @@ class WhatsAppApp:
 
     def scroll_chats(self, direction: str, pages: int) -> list[str]:
         """Scrolls the chat list `pages` pages `direction` (up or down); returns the names."""
-        self._activate()
+        self._browse()
         table = self._need("ChatListView_TableView", "chat list")
         action = "AXScrollUpByPage" if direction == "up" else "AXScrollDownByPage"
         for _ in range(pages):
@@ -247,6 +251,14 @@ class WhatsAppApp:
         if not self._until(lambda: self._window() is not None and self._is_front()):
             raise RuntimeError("WhatsApp's window is out of reach.")
         self._raise_window()
+
+    def _browse(self):
+        self._activate()
+        field = self._need(SEARCH_FIELD, "search field")
+        if self._attr(field, "AXFocused"):
+            self._key(KEY_ESCAPE)
+            if not self._until(lambda: not self._attr(field, "AXFocused")):
+                raise RuntimeError("WhatsApp's search stays open.")
 
     def _spawn(self, command: list[str]):
         try:
@@ -415,6 +427,8 @@ class WhatsAppApp:
         self._focused(field, "search field")
         self._key(KEY_A, self._cmd())
         self._key(KEY_DELETE)
+        self._pause(2)
+        self._key(KEY_ESCAPE)
         self._pause(2)
 
     def _header(self) -> str:
