@@ -32,8 +32,9 @@ him for reading: the folder itself, every subfolder, every file. Between convers
 reads in it on his own and remembers what he found.
 
 You choose the root folder in a small file of your own settings, `config/local.yaml`. Jarvis
-loads it by itself at every start, on top of the defaults in `config/jarvis.yaml`. You write in
-it only what you want different.
+loads it by itself at every start, on top of the defaults in `config/jarvis.yaml`, key by key. You write in
+it only what you want different. A misspelled or unknown key is ignored, so check each name
+against [Settings](settings.md).
 
 Create the file in the `jarvis` folder:
 

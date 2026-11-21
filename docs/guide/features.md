@@ -206,7 +206,8 @@ When you run Claude Code yourself, Jarvis can reach those sessions.
   session's current turn, and Jarvis tells you when the session finishes.
 - "Stop that session and tell it to fix the header instead."
 
-Asks for: `sessions.enabled` (on by default).
+Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resync_s`,
+`sessions.debounce_s` and `sessions.read_max` tune it; see [Settings](settings.md).
 
 ## Skills
 

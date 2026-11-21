@@ -42,7 +42,9 @@ A few things to know from the start:
 - Jarvis stops listening after five quiet minutes. Say "Jarvis, ..." with a short pause after
   the name to wake him.
 - Press Enter on an empty input line to stop him speaking.
-- Your own settings go in `config/local.yaml`. The Mac apps (Mail, Calendar, Safari, WhatsApp
+- Your own settings go in `config/local.yaml`, which overrides `config/jarvis.yaml` key by key.
+  A misspelled or unknown key is ignored, so check each name against
+  [Settings](docs/guide/settings.md). The Mac apps (Mail, Calendar, Safari, WhatsApp
   and more) each have a switch there, off at the start.
 
 ## The guide

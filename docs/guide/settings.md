@@ -11,8 +11,11 @@ tts:
   voice: alba
 ```
 
-Save the file and start Jarvis again for a change to take effect. A list, such as
-`access.deny_read`, replaces the default list whole.
+`config/local.yaml` overrides `config/jarvis.yaml` key by key: each setting you write replaces
+that one default, and every setting you leave out keeps its default. Only the exact keys listed
+on this page count. A misspelled or unknown key is ignored without a message, so check each
+name against this page. Save the file and start Jarvis again for a change to take effect. A
+list, such as `access.deny_read`, replaces the default list whole.
 
 ## Files and permissions
 
@@ -23,6 +26,7 @@ Save the file and start Jarvis again for a change to take effect. A list, such a
 | `claude.permissions` | `safe` | `safe` reads only; `auto` lets jobs change files in the folders you name |
 | `workers.trusted_folders` | `[]` | extra folders outside the root where jobs may work |
 | `workers.allow_web` | `true` | jobs search and read the web |
+| `workers.max_concurrent` | `16` | the most background jobs that run at the same time |
 
 ## Mac apps
 
@@ -48,7 +52,8 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | --- | --- | --- |
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
-| `listen.wake_sound` | the macOS Tink sound | the sound when his name wakes him; `null` switches it off |
+| `listen.wake_sound` | `/System/Library/Sounds/Tink.aiff` | the sound file when his name wakes him, as a full path to an existing file (`~` is not expanded here); `null` switches it off |
+| `listen.wake_sound_gain_db` | `0` | the loudness of that sound in decibels; a negative number is quieter |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
@@ -91,7 +96,11 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | --- | --- | --- |
 | `ui.mode` | `plate` | `plate` for the full screen with the chip drawing, `lines` for plain lines of text |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
-| `skills.owner_plugin_dir` | `null` | your Claude Code plugin folder, whose skills every job loads |
+| `sessions.poll_s` | `5.0` | seconds between looks at the session list while a message you sent waits |
+| `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |
+| `sessions.debounce_s` | `0.2` | seconds of quiet after the session list changes before he reads it |
+| `sessions.read_max` | `10` | the most messages he reads back from a session at once |
+| `skills.owner_plugin_dir` | `null` | the full path of your Claude Code plugin folder, which holds a `skills` folder; every job loads its skills |
 | `show.area` | `0.2` | the share of the screen a new show panel takes |
 | `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
 
