@@ -205,10 +205,13 @@ When you run Claude Code yourself, Jarvis can reach those sessions.
 - "Tell the session in my website folder to run the tests." The message runs after the
   session's current turn, and Jarvis tells you when the session replies. A session with
   background agents or commands still running gets a second notice when all its work is done.
+- "What did that session last say?" Jarvis reads the session's latest message; a count and an
+  offset page through earlier messages, and `from_start` counts from the session's first message.
 - "Stop that session and tell it to fix the header instead."
 
 Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resync_s`,
-`sessions.debounce_s` and `sessions.read_max` tune it; see [Settings](settings.md).
+`sessions.debounce_s`, `sessions.start_wait_s`, `sessions.idle_grace_s` and
+`sessions.read_max` tune it; see [Settings](settings.md).
 
 ## Skills
 

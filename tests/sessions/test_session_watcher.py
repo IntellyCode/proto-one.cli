@@ -58,9 +58,12 @@ class FakeRegistry:
         self.error = None
         self.faults = []
         self.reads = 0
+        self.gone = False
 
     async def list(self):
         """Returns the session."""
+        if self.gone:
+            return []
         """Lists the session."""
         self.reads += 1
         if self.error:
@@ -80,9 +83,16 @@ def armed_session(status="busy"):
     )  # fmt: skip
 
 
-def make_watcher(registry, transcript=None, events=None, bus=None, resync_s=1.0, arm=True):
+def make_watcher(
+    registry, transcript=None, events=None, bus=None, resync_s=1.0, arm=True, grace=0.0
+):
     watcher = SessionWatcher(
-        registry, transcript or FakeTranscript(), bus or FakeBus(), events or FakeEvents(), resync_s
+        registry,
+        transcript or FakeTranscript(),
+        bus or FakeBus(),
+        events or FakeEvents(),
+        resync_s,
+        grace,
     )
     if arm:
         watcher.arm(armed_session())
@@ -332,3 +342,51 @@ async def test_a_transcript_turn_end_of_an_owner_turn_stays_silent():
     await watcher.poll()
 
     assert bus.events == []
+
+
+async def test_a_turn_end_followed_by_idle_within_the_grace_publishes_one_both_notice():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.baseline = "old"
+    watcher = make_watcher(registry, transcript, bus=bus, grace=60.0)
+
+    transcript.ended = True
+    await watcher.poll()
+    assert bus.events == []
+    registry.status = "idle"
+    await watcher.poll()
+    await watcher.poll()
+
+    assert [e.stage for e in bus.events] == ["both"]
+
+
+async def test_a_turn_end_still_busy_after_the_grace_publishes_a_reply():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.baseline = "old"
+    watcher = make_watcher(registry, transcript, bus=bus, grace=0.01)
+
+    transcript.ended = True
+    await watcher.poll()
+    await asyncio.sleep(0.02)
+    await watcher.poll()
+
+    assert [e.stage for e in bus.events] == ["reply"]
+
+
+async def test_a_session_that_closes_after_its_reply_publishes_done_saying_so():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.baseline = "old"
+    events = FakeEvents()
+    watcher = make_watcher(registry, transcript, events=events, bus=bus)
+
+    transcript.ended = True
+    await watcher.poll()
+    await watcher.poll()
+    transcript.report = "last words"
+    registry.gone = True
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [
+        ("reply", "the report"),
+        ("done", "The session closed. Its final text: last words"),
+    ]
+    assert events.files == set()

@@ -118,23 +118,42 @@ async def test_names_holding_the_words_come_first_newest_first(tmp_path: Path):
     assert paths(found) == [str(lecture), str(old), str(diary), str(plans)]
 
 
+class StalledProcess:
+    """A search process whose output holds one line and never ends."""
+
+    def __init__(self, line: str):
+        self.stdout = asyncio.StreamReader()
+        self.stdout.feed_data(f"{line}\n".encode())
+        self.returncode: int | None = None
+        self.killed = False
+
+    def kill(self):
+        """Ends the process."""
+        self.killed = True
+        self.returncode = -9
+
+    async def wait(self):
+        """Returns the exit code."""
+        return self.returncode
+
+
 async def test_a_search_past_its_time_keeps_what_arrived_and_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     root = tmp_path / "home"
     note = write(root, "a.md")
-    pid_file = tmp_path / "pid"
-    command = script(
-        tmp_path,
-        f"echo $$ > {pid_file}\nprintf '%s\\n' {note}\nexec tail -f /dev/null",
-    )
-    finder = search(root, command)
-    monkeypatch.setattr(file_search, "SEARCH_S", 0.5)
-    found = await asyncio.wait_for(finder.find("q"), 5)
+    process = StalledProcess(str(note))
+
+    async def spawn(*args, **kwargs):
+        return process
+
+    monkeypatch.setattr(file_search.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(file_search, "SEARCH_S", 0.05)
+    found = await search(root, "mdfind").find("q")
     assert paths(found) == [str(note)]
     assert found.total == 1
     assert found.status == "timed_out"
-    assert not alive(int(pid_file.read_text()))
+    assert process.killed
 
 
 async def test_a_cancelled_search_ends_its_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -201,8 +220,6 @@ async def test_recent_keeps_folders_and_applies_the_rules(tmp_path: Path):
         for path in (notes, data, cached, key)
     )
     command = script(tmp_path, f"printf '%s\\n' {printed}")
-    found = await search(
-        root, command, leave_out=[root / "data"], deny=["**/secrets/**"]
-    ).recent()
+    found = await search(root, command, leave_out=[root / "data"], deny=["**/secrets/**"]).recent()
     assert paths(found) == [str(notes)]
     assert found.entries[0].kind == "folder"

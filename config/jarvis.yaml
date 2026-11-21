@@ -501,6 +501,7 @@ sessions:
   resync_s: 60.0  # seconds between safety reads of the session registry
   debounce_s: 0.2  # seconds of quiet after a registry change before the watcher reads
   start_wait_s: 3.0  # seconds a sent message watches the receiver's status
+  idle_grace_s: 2.0  # seconds a turn end waits for the idle flip before a reply notice
   read_max: 10  # most messages one read_session call returns
 
 heartbeat:

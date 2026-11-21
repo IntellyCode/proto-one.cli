@@ -26,7 +26,6 @@ def folder_of_skills(tmp_path: Path) -> Path:
     return skills
 
 
-
 def test_the_folder_lists_valid_skills_sorted(tmp_path: Path):
     found = SkillSource(folder_of_skills(tmp_path), writable=False).all()
 
@@ -48,7 +47,6 @@ def test_broken_and_descriptionless_skills_are_logged_and_left_out(tmp_path: Pat
     assert any("bare" in message for message in messages)
 
 
-
 def test_unquoted_colons_in_a_description_read_leniently(tmp_path: Path):
     write(
         tmp_path,
@@ -66,3 +64,15 @@ def test_unquoted_colons_in_a_description_read_leniently(tmp_path: Path):
     )
     assert found["orchestrator"].text == "Body"
     assert found["folded"].description == "Line one: a line two: b"
+
+
+def test_a_missing_folder_reads_as_empty_without_a_warning(tmp_path: Path):
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(str(message)), level="WARNING")
+    try:
+        found = SkillSource(tmp_path / "absent", writable=True).all()
+    finally:
+        logger.remove(sink)
+
+    assert found == []
+    assert messages == []

@@ -24,8 +24,12 @@ class SessionWatcher:
     moment gets one notice (stage `both`) and disarms. A session with background work still
     running gets a `reply` notice and stays armed; its later idle flip publishes a `done` notice
     that carries the final assistant text when it changed since the reply, then disarms. A turn
-    the owner typed stays silent. `arm_open_turns` arms the busy sessions whose current turn holds
-    Jarvis's message and keeps a session whose reply is already reported waiting for its `done`.
+    the owner typed stays silent. A turn end that arrives while the status is busy waits up to
+    `idle_grace_s` seconds for the idle flip, so a session without background work gets one
+    `both` notice. A session that closes while waiting for its `done` publishes a `done` notice
+    that says the session closed and carries its final text when it changed. `arm_open_turns`
+    arms the busy sessions whose current turn holds Jarvis's message and keeps a session whose
+    reply is already reported waiting for its `done`.
 
     The watcher polls the registry when `events` reports a change in an armed file, and every
     `resync_s` seconds while a session is armed. A format mismatch publishes one
@@ -39,12 +43,15 @@ class SessionWatcher:
         bus: EventBus,
         events: DirectoryWatch,
         resync_s: float,
+        idle_grace_s: float,
     ) -> None:
         self._registry = registry
         self._transcript = transcript
         self._bus = bus
         self._events = events
         self._resync_s = resync_s
+        self._idle_grace_s = idle_grace_s
+        self._grace: dict[str, float] = {}
         self._status: dict[str, str] = {}
         self._pids: dict[str, int] = {}
         self._armed: dict[str, ClaudeSession] = {}
@@ -60,9 +67,13 @@ class SessionWatcher:
             await self.arm_open_turns()
             while True:
                 await self.poll()
-                await self._events.wait(self._resync_s)
+                await self._events.wait(self._wait_s())
         finally:
             self._events.stop()
+
+    def _wait_s(self) -> float:
+        now = time.monotonic()
+        return min([self._resync_s, *(max(t - now, 0.0) for t in self._grace.values())])
 
     def arm(self, session: ClaudeSession) -> None:
         """Follows `session` until its next turn ends; a turn that already ended is not reported."""
@@ -127,7 +138,7 @@ class SessionWatcher:
         if not self._registry.faults:
             self._fault = None
         for session_id in self._pids.keys() - {s.session_id for s in sessions}:
-            self._drop(session_id)
+            await self._close(session_id)
         for session in sessions:
             sid = session.session_id
             if sid in self._replied:
@@ -138,7 +149,13 @@ class SessionWatcher:
                 continue
             flipped, report, turn_id = results[sid]
             fresh = bool(report) and turn_id != self._published.get(sid)
+            if fresh and session.status != "idle":
+                deadline = self._grace.setdefault(sid, time.monotonic() + self._idle_grace_s)
+                if time.monotonic() < deadline:
+                    self._status[sid] = session.status
+                    continue
             if fresh:
+                self._grace.pop(sid, None)
                 self._published[sid] = turn_id
                 if session.status == "idle":
                     self._publish(session, "both", report)
@@ -149,6 +166,18 @@ class SessionWatcher:
             if (flipped or fresh) and sid not in self._replied:
                 self._drop(sid)
         self._watch()
+
+    async def _close(self, session_id: str) -> None:
+        session = self._armed.get(session_id)
+        if session is not None and session_id in self._replied:
+            try:
+                text = await asyncio.to_thread(self._transcript.final_report, session)
+            except SessionFormatError as exc:
+                self._report(exc)
+                text = self._replied[session_id]
+            changed = f" Its final text: {text}" if text != self._replied[session_id] else ""
+            self._publish(session, "done", f"The session closed.{changed}")
+        self._drop(session_id)
 
     def _publish(self, session: ClaudeSession, stage: str, report: str) -> None:
         self._bus.publish(
@@ -180,6 +209,7 @@ class SessionWatcher:
         self._stale.pop(session_id, None)
         self._armed.pop(session_id, None)
         self._replied.pop(session_id, None)
+        self._grace.pop(session_id, None)
 
     def _watch(self) -> None:
         files = {f"{pid}.json" for pid in self._pids.values()}

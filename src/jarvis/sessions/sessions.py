@@ -26,6 +26,7 @@ class Sessions:
             bus,
             DirectoryWatch(config.registry_dir, config.debounce_s),
             config.resync_s,
+            config.idle_grace_s,
         )
         self.tools: list[SdkMcpTool[Any]] = SessionTools(
             registry, messenger, self._watcher, transcript, config.read_max

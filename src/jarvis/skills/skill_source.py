@@ -22,10 +22,13 @@ class SkillSource:
 
         A subfolder counts when its name starts with a letter or a digit and it holds a
         `SKILL.md` whose front matter reads and carries a `description`. A skill file that fails
-        either check is logged and left out. A missing or unreadable folder reads as empty.
+        either check is logged and left out. A missing folder reads as empty;
+        an unreadable one reads as empty with a warning.
         """
         try:
             folders = sorted(self.root.iterdir())
+        except FileNotFoundError:
+            return []
         except OSError as error:
             logger.warning("Skills folder {} is unreadable: {!r}", self.root, error)
             return []

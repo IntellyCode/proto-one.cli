@@ -99,6 +99,8 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `sessions.poll_s` | `5.0` | seconds between looks at the session list while a message you sent waits |
 | `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |
 | `sessions.debounce_s` | `0.2` | seconds of quiet after the session list changes before he reads it |
+| `sessions.start_wait_s` | `3.0` | seconds a message you sent watches whether the session starts its turn |
+| `sessions.idle_grace_s` | `2.0` | seconds he waits for a session to go idle after its turn ends before he reports a reply with work still running |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
 | `skills.owner_plugin_dir` | `null` | the full path of your Claude Code plugin folder, which holds a `skills` folder; every job loads its skills |
 | `show.area` | `0.2` | the share of the screen a new show panel takes |

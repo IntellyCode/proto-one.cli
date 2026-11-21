@@ -10,7 +10,7 @@ the [README](../../README.md).
 Open Terminal and run:
 
 ```
-git clone https://github.com/example-org/jarvis jarvis
+git clone https://github.com/IntellyCode/jarvis jarvis
 cd jarvis
 uv sync
 uv run jarvis fetch-models
