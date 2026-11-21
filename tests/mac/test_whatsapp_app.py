@@ -212,6 +212,17 @@ def test_a_composer_that_takes_focus_only_after_the_raise_receives_the_text():
     assert world.focused is world.composer
 
 
+def test_a_composer_that_focuses_on_press_only_receives_the_text():
+    world = World()
+    world.focus_needs_raise = True
+    world.composer.press = lambda: setattr(world, "focused", world.composer)
+    app = driver(world)
+    app._raise = lambda: None
+    reply = app.send_message("Anna", "hello")
+    assert world.sent == ["hello"]
+    assert "hello" in reply
+
+
 def test_a_composer_that_never_takes_focus_raises_the_error():
     world = World()
     world.focus_needs_raise = True

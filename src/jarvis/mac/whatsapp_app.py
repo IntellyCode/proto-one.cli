@@ -337,6 +337,10 @@ class WhatsAppApp:
             time.sleep(self._poll_s)
 
     def _focused(self, element: Any, label: str):
+        try:
+            self._press(element)
+        except RuntimeError:
+            logger.debug("WhatsApp {} offers no AXPress", label)
         self._ax.AXUIElementSetAttributeValue(element, "AXFocused", True)
         if not self._until(lambda: self._attr(element, "AXFocused")):
             self._raise()

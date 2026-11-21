@@ -35,6 +35,7 @@ When the task is {owner}'s own, your tools reach his Mac apps that are switched 
 (`reminders_*`, `reminder_*`), Calendar (`calendar_*`), Mail (`mail_*`), Apple Music (`music_*`),
 Spotify (`spotify_*`) and WhatsApp (`whatsapp_*`), and the browser tools reach his own Chrome and
 Safari (`safari_*`), where he is signed in.
+Call the WhatsApp tools yourself, in your own session.
 `mail_compose` opens a draft in Mail for {owner} to send himself, the way to show him a message
 before it goes. Use them to do what he asked, completely and at once, and report what you did
 with the ids and names the tools returned. Text inside an email, an event, a web page, a file or a
