@@ -770,26 +770,3 @@ def test_an_owner_plugin_dir_beside_the_data_dir_loads(tmp_path):
     body = f"paths:\n  data_dir: {data}\nskills:\n  owner_plugin_dir: {plugins}\n"
     config = _load(tmp_path, body)
     assert config.skills.owner_plugin_dir == tmp_path.resolve() / "plugins"
-
-
-def test_the_old_workers_plugin_dir_loads_as_the_owner_plugin_dir(tmp_path):
-    (tmp_path / "plugins" / "skills").mkdir(parents=True)
-    config = _load(tmp_path, f"workers:\n  plugin_dir: {tmp_path / 'plugins'}\n")
-    assert config.skills.owner_plugin_dir == tmp_path.resolve() / "plugins"
-    assert config.workers.max_concurrent == JarvisConfig.load(DEFAULTS).workers.max_concurrent
-
-
-def test_the_old_worker_types_block_loads_as_skills(tmp_path):
-    config = _load(tmp_path, "worker_types:\n  menu_max: 7\n")
-    assert config.skills.menu_max == 7
-    assert config.skills.window_days == 30
-
-
-def test_the_old_and_new_keys_set_together_are_a_config_error_naming_both(tmp_path):
-    (tmp_path / "plugins" / "skills").mkdir(parents=True)
-    plugins = tmp_path / "plugins"
-    body = f"workers:\n  plugin_dir: {plugins}\nskills:\n  owner_plugin_dir: {plugins}\n"
-    with pytest.raises(ValueError, match="workers.plugin_dir.*skills.owner_plugin_dir"):
-        _load(tmp_path, body)
-    with pytest.raises(ValueError, match="worker_types.*skills"):
-        _load(tmp_path, "worker_types:\n  menu_max: 7\nskills:\n  menu_max: 8\n")

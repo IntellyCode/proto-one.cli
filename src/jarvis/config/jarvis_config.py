@@ -66,11 +66,6 @@ class JarvisConfig(BaseModel):
     time: TimeConfig
     logging: LoggingConfig
 
-    @model_validator(mode="before")
-    @classmethod
-    def _adopt_old_keys(cls, data: Any) -> Any:
-        return _adopt_old_keys(data) if isinstance(data, dict) else data
-
     @model_validator(mode="after")
     def _plugin_outside_data(self) -> Self:
         plugin_dir, data_dir = self.skills.owner_plugin_dir, self.paths.data_dir
@@ -103,7 +98,7 @@ class JarvisConfig(BaseModel):
         Raises:
             ValueError: The override file holds something other than a mapping.
         """
-        data = _adopt_old_keys(yaml.safe_load(path.read_text()))
+        data = yaml.safe_load(path.read_text())
         if override is not None:
             loaded = yaml.safe_load(override.read_text()) or {}
             if not isinstance(loaded, dict):
@@ -111,7 +106,7 @@ class JarvisConfig(BaseModel):
                     f"{override} holds a {type(loaded).__name__}; an override file holds a "
                     "mapping of settings."
                 )
-            data = _merge(data, _adopt_old_keys(loaded))
+            data = _merge(data, loaded)
         return cls.model_validate(data)
 
 
@@ -127,26 +122,3 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def _adopt_old_keys(data: dict[str, Any]) -> dict[str, Any]:
-    """Maps the `worker_types:` block and `workers.plugin_dir` onto `skills:`."""
-    workers = data.get("workers")
-    old_dir = workers.get("plugin_dir") if isinstance(workers, dict) else None
-    old_block = data.get("worker_types")
-    if old_block is None and old_dir is None:
-        return data
-    data = {k: v for k, v in data.items() if k != "worker_types"}
-    skills = dict(data.get("skills") or {})
-    if old_block is not None:
-        if skills:
-            raise ValueError("`worker_types` and `skills` are both set; the block is `skills`")
-        skills = dict(old_block)
-    if old_dir is not None:
-        if skills.get("owner_plugin_dir") is not None:
-            raise ValueError(
-                "`workers.plugin_dir` and `skills.owner_plugin_dir` are both set; "
-                "the key is `skills.owner_plugin_dir`"
-            )
-        skills["owner_plugin_dir"] = old_dir
-        data["workers"] = {k: v for k, v in workers.items() if k != "plugin_dir"}
-    data["skills"] = skills
-    return data
