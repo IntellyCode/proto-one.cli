@@ -63,6 +63,20 @@ class SessionTranscript:
         start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
         return start is not None and lines[start].peer == PEER_LABEL
 
+    def turn_ended(self, session: ClaudeSession) -> bool:
+        """True when the last turn holds a `turn_duration` entry.
+
+        Claude Code writes this record at turn end while background agents may still run.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        lines = self._tail_lines(session)
+        start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
+        return start is not None and any(
+            line.type == "system" and line.subtype == "turn_duration" for line in lines[start:]
+        )
+
     def _final_lines(self, session: ClaudeSession) -> list[TranscriptLine]:
         lines = self._tail_lines(session)
         start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)

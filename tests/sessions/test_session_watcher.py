@@ -96,6 +96,16 @@ class FakeTranscript:
     report = "the report"
     turn_id = "u0"
     by_jarvis = True
+    ended = False
+    baseline = ""
+
+    def path(self, session):
+        """Returns the transcript path."""
+        return f"/p/{session.session_id}.jsonl"
+
+    def turn_ended(self, session):
+        """Tells whether the transcript's last turn ended."""
+        return self.ended
 
     def started_by_jarvis(self, session):
         """Tells whether Jarvis opened the turn."""
@@ -108,7 +118,7 @@ class FakeTranscript:
 
     def final_report_id(self, session):
         """Returns the id of the final entry."""
-        return self.turn_id
+        return self.baseline if self.baseline and not self.ended else self.turn_id
 
 
 async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
@@ -200,7 +210,7 @@ async def test_a_change_notice_triggers_a_poll():
 async def test_a_send_arms_the_session_file_and_its_finish_disarms_it():
     registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
     watcher = make_watcher(registry, events=events, bus=bus)
-    assert events.files == {"1.json"}
+    assert events.files == {"1.json", "/p/abc.jsonl"}
 
     await watcher.poll()
     registry.status = "idle"
@@ -238,9 +248,42 @@ async def test_startup_arms_a_busy_session_whose_turn_jarvis_opened():
     watcher = make_watcher(registry, events=events, arm=False)
 
     await watcher.arm_open_turns()
-    assert events.files == {"1.json"}
+    assert events.files == {"1.json", "/p/abc.jsonl"}
 
     registry.status = "idle"
     other = make_watcher(registry, events=FakeEvents(), arm=False)
     await other.arm_open_turns()
     assert other._events.files == set()
+
+
+async def test_a_transcript_turn_end_while_the_status_stays_busy_publishes_once():
+    registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
+    transcript = FakeTranscript()
+    transcript.baseline = "old"
+    watcher = make_watcher(registry, transcript, events=events, bus=bus)
+
+    await watcher.poll()
+    assert bus.events == []
+
+    transcript.ended = True
+    await watcher.poll()
+    await watcher.poll()
+
+    assert len(bus.events) == 1
+    assert bus.events[0].report == "the report"
+    assert events.files == set()
+
+    watcher.arm(armed_session())
+    registry.status = "idle"
+    await watcher.poll()
+    assert len(bus.events) == 1
+
+
+async def test_a_transcript_turn_end_of_an_owner_turn_stays_silent():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.by_jarvis, transcript.ended = False, True
+    watcher = make_watcher(registry, transcript, bus=bus)
+
+    await watcher.poll()
+
+    assert bus.events == []

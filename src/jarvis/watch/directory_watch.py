@@ -17,7 +17,9 @@ class DirectoryWatch:
     """Wakes `wait` when a watched file in a directory changes, using macOS kqueue.
 
     `set_files` names the files to watch. A change is a write to, or the replacement or removal of,
-    one of them, or an entry added or renamed in the directory. The watch holds the directory and
+    one of them, or an entry added or renamed in the directory. A name is relative to the directory
+    or an absolute path; the files of an absolute path are picked up at `set_files` and at each
+    directory change. The watch holds the directory and
     one open descriptor per named file that exists; with no names it holds nothing. The kqueue
     descriptor registers with the running event loop, so a wake costs nothing while the files are
     quiet. A missing or vanished directory is armed at the first `wait` timeout after it exists, and
@@ -108,19 +110,12 @@ class DirectoryWatch:
             self._dir_fd = -1
 
     def _sync_files(self) -> None:
-        try:
-            entries = [
-                e
-                for e in os.scandir(self._directory)
-                if e.name in self._wanted and e.is_file(follow_symlinks=False)
-            ]
-        except OSError:
-            self._disarm()
-            return
         inodes: dict[str, int] = {}
-        for entry in entries:
+        for name in self._wanted:
             try:
-                inodes[entry.name] = entry.stat(follow_symlinks=False).st_ino
+                path = self._directory / name
+                if path.is_file() and not path.is_symlink():
+                    inodes[name] = path.stat().st_ino
             except OSError:
                 continue
         for name, (fd, ino) in list(self._files.items()):

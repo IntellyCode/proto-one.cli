@@ -15,14 +15,17 @@ _RUNNING = ("busy", "waiting")
 
 
 class SessionWatcher:
-    """Publishes `SessionFinished` when a session that Jarvis messaged turns from busy to idle.
+    """Publishes `SessionFinished` when a turn that Jarvis opened in a session ends.
 
     `arm` follows a session from the moment Jarvis sends it a message or interrupt; the watch
-    covers the registry files of armed sessions only. When an armed session turns idle and the turn
+    covers the registry file and the transcript file of armed sessions only. A turn ends when the
+    session turns from busy to idle, or when its transcript's last record is a `turn_duration`
+    entry (a session with background work running stays busy past that record). When the turn
     opened with Jarvis's message, the watcher publishes the final report once per turn (the id of
-    the last published turn's final entry is held in memory) and disarms the session. A session
-    stays armed until it reaches idle, which is when its queue is empty. A turn the owner typed
-    stays silent. `arm_open_turns` arms the busy sessions whose current turn Jarvis opened.
+    the last published turn's final entry is held in memory) and disarms the session. An idle flip
+    disarms the session, which is when its queue is empty; a transcript turn end disarms it once
+    the report is published. A turn the owner typed stays silent. `arm_open_turns` arms the busy
+    sessions whose current turn Jarvis opened.
 
     The watcher polls the registry when `events` reports a change in an armed file, and every
     `resync_s` seconds while a session is armed. A format mismatch publishes one
@@ -44,6 +47,8 @@ class SessionWatcher:
         self._resync_s = resync_s
         self._status: dict[str, str] = {}
         self._pids: dict[str, int] = {}
+        self._armed: dict[str, ClaudeSession] = {}
+        self._stale: dict[str, str] = {}
         self._fault: str | None = None
         self._published: dict[str, str] = {}
 
@@ -59,10 +64,16 @@ class SessionWatcher:
             self._events.stop()
 
     def arm(self, session: ClaudeSession) -> None:
-        """Follows `session` until it reaches idle."""
+        """Follows `session` until its next turn ends; a turn that already ended is not reported."""
+        if session.session_id not in self._pids:
+            self._stale[session.session_id] = self._transcript.final_report_id(session)
+        self._follow(session)
+
+    def _follow(self, session: ClaudeSession) -> None:
         if session.session_id not in self._pids:
             self._status[session.session_id] = session.status
         self._pids[session.session_id] = session.pid
+        self._armed[session.session_id] = session
         self._watch()
 
     def unarm(self, session_id: str) -> None:
@@ -77,7 +88,7 @@ class SessionWatcher:
                 if session.status in _RUNNING and await asyncio.to_thread(
                     self._transcript.started_by_jarvis, session
                 ):
-                    self.arm(session)
+                    self._follow(session)
         except SessionFormatError as exc:
             self._report(exc)
 
@@ -87,11 +98,7 @@ class SessionWatcher:
             return
         try:
             sessions = [s for s in await self._registry.list() if s.session_id in self._pids]
-            finished = {
-                s.session_id: await asyncio.to_thread(self._final, s)
-                for s in sessions
-                if s.status == "idle" and self._status.get(s.session_id) in _RUNNING
-            }
+            results = {s.session_id: await asyncio.to_thread(self._check, s) for s in sessions}
         except SessionFormatError as exc:
             self._report(exc)
             return
@@ -99,8 +106,9 @@ class SessionWatcher:
         for session_id in self._pids.keys() - {s.session_id for s in sessions}:
             self._drop(session_id)
         for session in sessions:
-            report, turn_id = finished.get(session.session_id, ("", ""))
-            if report and turn_id != self._published.get(session.session_id):
+            flipped, report, turn_id = results[session.session_id]
+            fresh = bool(report) and turn_id != self._published.get(session.session_id)
+            if fresh:
                 self._published[session.session_id] = turn_id
                 self._bus.publish(
                     SessionFinished(
@@ -112,27 +120,33 @@ class SessionWatcher:
                     )
                 )
             self._status[session.session_id] = session.status
-            if session.session_id in finished:
+            if flipped or fresh:
                 self._drop(session.session_id)
         self._watch()
+
+    def _check(self, session: ClaudeSession) -> tuple[bool, str, str]:
+        flipped = session.status == "idle" and self._status.get(session.session_id) in _RUNNING
+        ended = self._transcript.turn_ended(session)
+        if not (flipped or ended) or not self._transcript.started_by_jarvis(session):
+            return (flipped, "", "")
+        turn_id = self._transcript.final_report_id(session)
+        if not flipped and turn_id == self._stale.get(session.session_id):
+            return (False, "", "")
+        return (flipped, self._transcript.final_report(session), turn_id)
 
     def _drop(self, session_id: str) -> None:
         self._pids.pop(session_id, None)
         self._status.pop(session_id, None)
+        self._stale.pop(session_id, None)
+        self._armed.pop(session_id, None)
 
     def _watch(self) -> None:
-        self._events.set_files({f"{pid}.json" for pid in self._pids.values()})
+        files = {f"{pid}.json" for pid in self._pids.values()}
+        files |= {str(self._transcript.path(s)) for s in self._armed.values()}
+        self._events.set_files(files)
 
     def _report(self, exc: SessionFormatError) -> None:
         if exc.reason != self._fault:
             self._fault = exc.reason
             logger.warning("Session bridge fault: {}", exc)
             self._bus.publish(SessionBridgeFault(ts=time.time(), reason=str(exc)))
-
-    def _final(self, session: ClaudeSession) -> tuple[str, str]:
-        if not self._transcript.started_by_jarvis(session):
-            return ("", "")
-        return (
-            self._transcript.final_report(session),
-            self._transcript.final_report_id(session),
-        )
