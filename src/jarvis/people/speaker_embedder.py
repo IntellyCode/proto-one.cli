@@ -6,10 +6,10 @@ import sherpa_onnx
 SAMPLE_RATE = 16000
 POOL_SAMPLES = 2 * SAMPLE_RATE
 MODEL_FILE = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
-MODEL_URL = (
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
-    + MODEL_FILE
-)
+SPEAKER_REPO = "csukuangfj/speaker-embedding-models"
+SPEAKER_REVISION = "a8055d6daef723a6a4ecf4de233708575bf4994f"
+# Source: Hugging Face csukuangfj/speaker-embedding-models at commit SPEAKER_REVISION.
+MODEL_URL = f"https://huggingface.co/{SPEAKER_REPO}/resolve/{SPEAKER_REVISION}/{MODEL_FILE}"
 SPEAKER_SHA256 = "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5"
 
 

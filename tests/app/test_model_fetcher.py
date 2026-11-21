@@ -54,8 +54,8 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
         ("load",),
         (
             "urlretrieve",
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
-            "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+            "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/"
+            "a8055d6daef723a6a4ecf4de233708575bf4994f/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
             "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx.part",
         ),
         (
