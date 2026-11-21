@@ -1,0 +1,97 @@
+# Settings
+
+All defaults live in `config/jarvis.yaml`, each with a short comment. Your own settings go in
+`config/local.yaml`, which Jarvis reads at every start on top of the defaults. Write only what
+you want different, with the section name on its own line and the setting indented under it:
+
+```yaml
+listen:
+  idle_s: 600
+tts:
+  voice: alba
+```
+
+Save the file and start Jarvis again for a change to take effect. A list, such as
+`access.deny_read`, replaces the default list whole.
+
+## Files and permissions
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `paths.wiki_dir` | (set it) | the root folder Jarvis reads, as a full path beginning `/Users/` |
+| `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
+| `claude.permissions` | `safe` | `safe` reads only; `auto` lets jobs change files in the folders you name |
+| `workers.trusted_folders` | `[]` | extra folders outside the root where jobs may work |
+| `workers.allow_web` | `true` | jobs search and read the web |
+
+## Mac apps
+
+Each switch is `false` by default. Set it to `true` to use that app.
+
+| Setting | App |
+| --- | --- |
+| `automation.calendar` | Calendar and Reminders |
+| `automation.mail` | Mail |
+| `automation.music` | Apple Music |
+| `automation.spotify` | Spotify |
+| `automation.safari` | Safari |
+| `automation.whatsapp` | WhatsApp |
+| `automation.books` | Apple Books |
+| `automation.iwork` | Pages, Keynote and Numbers |
+| `automation.screen` | looking at your screen, typing at your cursor, the clipboard |
+| `automation.chrome` | Chrome, through the Claude in Chrome extension |
+| `automation.approval_s` | seconds a send or delete waits for your yes (default 600) |
+
+## Listening and voice
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
+| `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
+| `listen.wake_sound` | the macOS Tink sound | the sound when his name wakes him; `null` switches it off |
+| `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
+| `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
+| `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
+| `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
+| `audio.ducking` | `min` | how much other sound, such as music, drops while he listens: `min`, `mid`, `max` or `default` |
+| `reflection.cut_in` | `true` | his second thought may stop a sentence to correct it |
+
+## His own reading
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `heartbeat.enabled` | `true` | he reads in your folder between conversations |
+| `heartbeat.quiet_start`, `heartbeat.quiet_end` | `"22:00"`, `"06:00"` | the night hours when he reads nothing on his own |
+| `time.timezone` | `null` | the timezone he lives in, such as `Europe/Berlin`; `null` uses the Mac's |
+
+## Models
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `claude.roles.responder` | `sonnet` | the model he talks with: `haiku` is quicker, `sonnet` deeper |
+| `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
+| `claude.roles.worker` | `opus` | the usual model of a background job; each job may pick another |
+
+## The rest
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ui.mode` | `plate` | `plate` for the full screen with the chip drawing, `lines` for plain lines of text |
+| `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
+| `skills.owner_plugin_dir` | `null` | your Claude Code plugin folder, whose skills every job loads |
+| `show.area` | `0.2` | the share of the screen a new show panel takes |
+| `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
+
+`config/personality/core.md` describes Jarvis's character in plain words, and you may edit it.
+`config/lexicon.yaml` lists names he spells right in what he hears.
+
+## Starting options
+
+| Command | What it does |
+| --- | --- |
+| `uv run jarvis` | the normal start, with voice |
+| `uv run jarvis --text` | typing only, answers as text |
+| `uv run jarvis --no-heartbeat` | a start without his own reading |
+| `uv run jarvis --config other.yaml` | reads `other.yaml` in place of `config/local.yaml` |
+| `uv run jarvis --data-dir /Users/your-name/jarvis-data` | keeps his memory and logs in that folder |
+| `uv run jarvis fetch-models` | downloads the models again, keeping what is there |
