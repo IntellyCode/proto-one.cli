@@ -13,17 +13,19 @@ from jarvis.watch import DirectoryWatch
 
 
 class SessionWatcher:
-    """Publishes `SessionFinished` when a turn that holds Jarvis's message ends.
+    """Publishes `SessionFinished` for a session Jarvis messaged: its reply, then its completion.
 
     `arm` follows a session from the moment Jarvis sends it a message or interrupt; the watch
     covers the registry file and the transcript file of armed sessions only. A turn ends when the
     session turns from busy to idle, or when its transcript's last record is a `turn_duration`
     entry (a session with background work running stays busy past that record). When the turn
     holds Jarvis's message, the watcher publishes the final report once per turn (the id of
-    the last published turn's final entry is held in memory) and disarms the session. An idle flip
-    disarms the session, which is when its queue is empty; a transcript turn end disarms it once
-    the report is published. A turn the owner typed stays silent. `arm_open_turns` arms the busy
-    sessions whose current turn holds Jarvis's message.
+    the last published turn's final entry is held in memory). A session that is idle at that
+    moment gets one notice (stage `both`) and disarms. A session with background work still
+    running gets a `reply` notice and stays armed; its later idle flip publishes a `done` notice
+    that carries the final assistant text when it changed since the reply, then disarms. A turn
+    the owner typed stays silent. `arm_open_turns` arms the busy sessions whose current turn holds
+    Jarvis's message and keeps a session whose reply is already reported waiting for its `done`.
 
     The watcher polls the registry when `events` reports a change in an armed file, and every
     `resync_s` seconds while a session is armed. A format mismatch publishes one
@@ -49,6 +51,7 @@ class SessionWatcher:
         self._stale: dict[str, str] = {}
         self._fault: str | None = None
         self._published: dict[str, str] = {}
+        self._replied: dict[str, str] = {}
 
     async def run(self) -> None:
         """Polls the registry on each change notice and every `resync_s` seconds until cancelled."""
@@ -94,6 +97,9 @@ class SessionWatcher:
                         self._published[session.session_id] = await asyncio.to_thread(
                             self._transcript.final_report_id, session
                         )
+                        self._replied[session.session_id] = await asyncio.to_thread(
+                            self._transcript.final_report, session
+                        )
         except SessionFormatError as exc:
             self._report(exc)
 
@@ -103,7 +109,16 @@ class SessionWatcher:
             return
         try:
             sessions = [s for s in await self._registry.list() if s.session_id in self._pids]
-            results = {s.session_id: await asyncio.to_thread(self._check, s) for s in sessions}
+            results = {
+                s.session_id: await asyncio.to_thread(self._check, s)
+                for s in sessions
+                if s.session_id not in self._replied
+            }
+            done_text = {
+                s.session_id: await asyncio.to_thread(self._transcript.final_report, s)
+                for s in sessions
+                if s.session_id in self._replied and s.status == "idle"
+            }
         except SessionFormatError as exc:
             self._report(exc)
             return
@@ -114,23 +129,38 @@ class SessionWatcher:
         for session_id in self._pids.keys() - {s.session_id for s in sessions}:
             self._drop(session_id)
         for session in sessions:
-            flipped, report, turn_id = results[session.session_id]
-            fresh = bool(report) and turn_id != self._published.get(session.session_id)
+            sid = session.session_id
+            if sid in self._replied:
+                if session.status == "idle":
+                    text = done_text[sid]
+                    self._publish(session, "done", "" if text == self._replied[sid] else text)
+                    self._drop(sid)
+                continue
+            flipped, report, turn_id = results[sid]
+            fresh = bool(report) and turn_id != self._published.get(sid)
             if fresh:
-                self._published[session.session_id] = turn_id
-                self._bus.publish(
-                    SessionFinished(
-                        ts=time.time(),
-                        session_id=session.session_id,
-                        name=session.name,
-                        cwd=session.cwd,
-                        report=report,
-                    )
-                )
-            self._status[session.session_id] = session.status
-            if flipped or fresh:
-                self._drop(session.session_id)
+                self._published[sid] = turn_id
+                if session.status == "idle":
+                    self._publish(session, "both", report)
+                else:
+                    self._publish(session, "reply", report)
+                    self._replied[sid] = report
+            self._status[sid] = session.status
+            if (flipped or fresh) and sid not in self._replied:
+                self._drop(sid)
         self._watch()
+
+    def _publish(self, session: ClaudeSession, stage: str, report: str) -> None:
+        self._bus.publish(
+            SessionFinished(
+                ts=time.time(),
+                session_id=session.session_id,
+                name=session.name,
+                cwd=session.cwd,
+                stage=stage,
+                report=report,
+            )
+        )
 
     def _check(self, session: ClaudeSession) -> tuple[bool, str, str]:
         flipped = (
@@ -149,6 +179,7 @@ class SessionWatcher:
         self._status.pop(session_id, None)
         self._stale.pop(session_id, None)
         self._armed.pop(session_id, None)
+        self._replied.pop(session_id, None)
 
     def _watch(self) -> None:
         files = {f"{pid}.json" for pid in self._pids.values()}

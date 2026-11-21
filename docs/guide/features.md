@@ -203,7 +203,8 @@ When you run Claude Code yourself, Jarvis can reach those sessions.
 
 - "Which Claude sessions are open?"
 - "Tell the session in my website folder to run the tests." The message runs after the
-  session's current turn, and Jarvis tells you when the session finishes.
+  session's current turn, and Jarvis tells you when the session replies. A session with
+  background agents or commands still running gets a second notice when all its work is done.
 - "Stop that session and tell it to fix the header instead."
 
 Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resync_s`,

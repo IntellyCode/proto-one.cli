@@ -260,12 +260,15 @@ def test_worker_events_become_proposals_with_a_30_min_expiry():
 async def test_a_finished_session_proposes_one_session_line_through_the_gate():
     proposals, _, bus, _ = queue()
     event = SessionFinished(
-        ts=NOW, session_id="025775a3-aaaa", name="s1-60", cwd="/work", report="Tests pass."
+        ts=NOW, session_id="025775a3-aaaa", name="s1-60", cwd="/work", stage="both",
+        report="Tests pass.",
     )
     proposal = proposals.from_session(event, NOW)
     await proposals.propose(proposal, NOW)
     assert (proposal.source, proposal.injection.kind) == ("session", "session")
-    assert proposal.injection.lines == ["[Session s1-60]: finished: Tests pass."]
+    assert proposal.injection.lines == [
+        "[Session s1-60]: replied and finished all its work: Tests pass."
+    ]
     assert len(outcomes(bus)) == 1
 
 

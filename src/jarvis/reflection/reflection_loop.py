@@ -138,9 +138,12 @@ class ReflectionLoop:
             case SessionFinished():
                 if not self._conversation_id:
                     return
-                text = f"finished: {event.report}"
                 self._log.append(
-                    [RENDERER.render([SignalLine(tag="Session", label=event.name, text=text)])]
+                    [
+                        RENDERER.render(
+                            [SignalLine(tag="Session", label=event.name, text=event.text)]
+                        )
+                    ]
                 )
                 self._trigger()
             case WorkerNotice():

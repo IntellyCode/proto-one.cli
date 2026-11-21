@@ -137,6 +137,50 @@ async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
     assert bus.events[0].name == "s1"
 
 
+async def test_reply_then_done_publish_two_notices():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.baseline = "old"
+    watcher = make_watcher(registry, transcript, bus=bus)
+
+    transcript.ended = True
+    await watcher.poll()
+    await watcher.poll()
+    transcript.report = "all done"
+    registry.status = "idle"
+    await watcher.poll()
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [
+        ("reply", "the report"),
+        ("done", "all done"),
+    ]
+
+
+async def test_a_reply_from_an_idle_session_publishes_one_notice():
+    registry, bus = FakeRegistry(), FakeBus()
+    watcher = make_watcher(registry, bus=bus)
+
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+    await watcher.poll()
+
+    assert [e.stage for e in bus.events] == ["both"]
+
+
+async def test_a_restart_between_the_stages_publishes_only_done():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.ended = True
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+
+    await watcher.arm_open_turns()
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [("done", "")]
+
+
 async def test_a_format_mismatch_publishes_one_fault_across_polls():
     registry, bus = FakeRegistry(), FakeBus()
     registry.faults = [SessionFormatError(__file__, "field peerProtocol: bad")]
@@ -257,18 +301,6 @@ async def test_startup_arms_a_busy_session_whose_turn_jarvis_opened():
     assert other._events.files == set()
 
 
-async def test_startup_reports_nothing_for_a_turn_that_already_ended():
-    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
-    transcript.ended = True
-    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
-
-    await watcher.arm_open_turns()
-    registry.status = "idle"
-    await watcher.poll()
-
-    assert bus.events == []
-
-
 async def test_a_transcript_turn_end_while_the_status_stays_busy_publishes_once():
     registry, bus, events = FakeRegistry(), FakeBus(), FakeEvents()
     transcript = FakeTranscript()
@@ -282,14 +314,14 @@ async def test_a_transcript_turn_end_while_the_status_stays_busy_publishes_once(
     await watcher.poll()
     await watcher.poll()
 
-    assert len(bus.events) == 1
+    assert [e.stage for e in bus.events] == ["reply"]
     assert bus.events[0].report == "the report"
-    assert events.files == set()
+    assert events.files != set()
 
-    watcher.arm(armed_session())
     registry.status = "idle"
     await watcher.poll()
-    assert len(bus.events) == 1
+    assert [e.stage for e in bus.events] == ["reply", "done"]
+    assert events.files == set()
 
 
 async def test_a_transcript_turn_end_of_an_owner_turn_stays_silent():

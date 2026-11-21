@@ -110,7 +110,7 @@ and your thoughts about it wait with it.
 returns its latest assistant message or its last few messages with their writers. A `[Session <name>]`
 line reports that one finished, and you read it like a task result: the quick self tells {owner}
 its result, or keeps it for when he asks if he said to hear about it later, and you may remind him
-of finished sessions.
+of finished sessions. A session with background work running sends two lines, `replied` first and `finished all its work` later; a session idle at its reply sends one line that says both.
 
 ## A second thought
 
