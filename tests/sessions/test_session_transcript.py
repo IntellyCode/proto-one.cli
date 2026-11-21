@@ -104,13 +104,56 @@ def test_final_report_finds_the_last_turn_beyond_the_first_block(tmp_path, sessi
     assert transcript.final_report(session) == "tail answer"
 
 
-def test_started_by_jarvis_reads_the_origin_of_the_last_prompt(tmp_path, session):
+def test_holds_jarvis_message_reads_the_origin_of_the_last_prompt(tmp_path, session):
     transcript = SessionTranscript(tmp_path)
     origin = {"kind": "peer", "from": "jarvis"}
     peer = {"type": "user", "origin": origin, "message": {"content": "x"}}
     typed = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "y"}}
     _write(transcript, session, [peer, {"type": "assistant", **_assistant("a")}])
-    assert transcript.started_by_jarvis(session)
+    assert transcript.holds_jarvis_message(session)
 
     _write(transcript, session, [peer, typed, {"type": "assistant", **_assistant("b")}])
-    assert not transcript.started_by_jarvis(session)
+    assert not transcript.holds_jarvis_message(session)
+
+
+def _background_turn():
+    opener = {
+        "type": "user",
+        "origin": {"kind": "peer", "from": "a27b49c509b820fa3"},
+        "message": {"content": "Another Claude session sent a message: report"},
+    }
+    return [opener, {"type": "attachment", "attachment": {"type": "deferred_tools_record"}}]
+
+
+def test_a_jarvis_message_injected_mid_turn_counts_and_the_turn_end_carries_the_report(
+    tmp_path, session
+):
+    transcript = SessionTranscript(tmp_path)
+    injected = {
+        "type": "attachment",
+        "uuid": "u1",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": "reply ECHO. - Jarvis",
+            "origin": {"kind": "peer", "from": "jarvis"},
+        },
+    }
+    lines = [*_background_turn(), injected, {"type": "assistant", **_assistant("ECHO")}]
+    _write(transcript, session, lines)
+    assert transcript.holds_jarvis_message(session)
+    assert not transcript.turn_ended(session)
+
+    _write(transcript, session, [*lines, {"type": "system", "subtype": "turn_duration"}])
+    assert transcript.holds_jarvis_message(session)
+    assert transcript.turn_ended(session)
+    assert transcript.final_report(session) == "ECHO"
+
+
+def test_a_turn_without_a_jarvis_message_does_not_count(tmp_path, session):
+    transcript = SessionTranscript(tmp_path)
+    other = {"type": "attachment", "attachment": {"origin": {"kind": "peer", "from": "a9"}}}
+    lines = [*_background_turn(), other, {"type": "assistant", **_assistant("done")}]
+    _write(transcript, session, [*lines, {"type": "system", "subtype": "turn_duration"}])
+
+    assert transcript.turn_ended(session)
+    assert not transcript.holds_jarvis_message(session)

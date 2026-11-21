@@ -13,17 +13,17 @@ from jarvis.watch import DirectoryWatch
 
 
 class SessionWatcher:
-    """Publishes `SessionFinished` when a turn that Jarvis opened in a session ends.
+    """Publishes `SessionFinished` when a turn that holds Jarvis's message ends.
 
     `arm` follows a session from the moment Jarvis sends it a message or interrupt; the watch
     covers the registry file and the transcript file of armed sessions only. A turn ends when the
     session turns from busy to idle, or when its transcript's last record is a `turn_duration`
     entry (a session with background work running stays busy past that record). When the turn
-    opened with Jarvis's message, the watcher publishes the final report once per turn (the id of
+    holds Jarvis's message, the watcher publishes the final report once per turn (the id of
     the last published turn's final entry is held in memory) and disarms the session. An idle flip
     disarms the session, which is when its queue is empty; a transcript turn end disarms it once
     the report is published. A turn the owner typed stays silent. `arm_open_turns` arms the busy
-    sessions whose current turn Jarvis opened.
+    sessions whose current turn holds Jarvis's message.
 
     The watcher polls the registry when `events` reports a change in an armed file, and every
     `resync_s` seconds while a session is armed. A format mismatch publishes one
@@ -80,11 +80,11 @@ class SessionWatcher:
         self._watch()
 
     async def arm_open_turns(self) -> None:
-        """Arms every busy session whose current turn Jarvis opened."""
+        """Arms every busy session whose current turn holds Jarvis's message."""
         try:
             for session in await self._registry.list():
                 if session.status != "idle" and await asyncio.to_thread(
-                    self._transcript.started_by_jarvis, session
+                    self._transcript.holds_jarvis_message, session
                 ):
                     self._follow(session)
         except SessionFormatError as exc:
@@ -130,7 +130,7 @@ class SessionWatcher:
             session.status == "idle" and self._status.get(session.session_id, "idle") != "idle"
         )
         ended = self._transcript.turn_ended(session)
-        if not (flipped or ended) or not self._transcript.started_by_jarvis(session):
+        if not (flipped or ended) or not self._transcript.holds_jarvis_message(session):
             return (flipped, "", "")
         turn_id = self._transcript.final_report_id(session)
         if not flipped and turn_id == self._stale.get(session.session_id):

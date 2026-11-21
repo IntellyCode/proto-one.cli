@@ -37,12 +37,18 @@ class TranscriptLine(BaseModel):
     is_sidechain: bool = Field(default=False, alias="isSidechain")
     origin: dict[str, Any] | None = None
     message: TranscriptMessage | None = None
+    attachment: dict[str, Any] | None = None
 
     @property
     def peer(self) -> str | None:
-        """The sender of a peer message, and None for any other entry."""
-        if self.origin and self.origin.get("kind") == "peer":
-            return str(self.origin.get("from"))
+        """The sender of a peer message, and None for any other entry.
+
+        A peer message sits in the entry's `origin`; one delivered inside a running turn sits in
+        the `origin` of the entry's `attachment`.
+        """
+        origin = self.origin or (self.attachment or {}).get("origin")
+        if isinstance(origin, dict) and origin.get("kind") == "peer":
+            return str(origin.get("from"))
         return None
 
     @property

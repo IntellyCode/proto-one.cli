@@ -9,7 +9,7 @@ from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_messenger import PEER_LABEL
 from jarvis.sessions.transcript_line import TranscriptLine
 
-_READ_TYPES = {"user", "assistant", "system"}
+_READ_TYPES = {"user", "assistant", "system", "attachment"}
 _FIRST_BLOCK = 1 << 16
 
 
@@ -53,15 +53,17 @@ class SessionTranscript:
         lines = self._final_lines(session)
         return (lines[-1].uuid or "") if lines else ""
 
-    def started_by_jarvis(self, session: ClaudeSession) -> bool:
-        """True when the last turn opened with a peer message that Jarvis sent.
+    def holds_jarvis_message(self, session: ClaudeSession) -> bool:
+        """True when the last turn holds a peer message that Jarvis sent.
+
+        The message opens the turn or arrives inside it as an attachment.
 
         Raises:
             SessionFormatError: A line departs from the schema.
         """
         lines = self._tail_lines(session)
         start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
-        return start is not None and lines[start].peer == PEER_LABEL
+        return start is not None and any(line.peer == PEER_LABEL for line in lines[start:])
 
     def turn_ended(self, session: ClaudeSession) -> bool:
         """True when the last turn holds a `turn_duration` entry.

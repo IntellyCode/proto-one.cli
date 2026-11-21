@@ -108,8 +108,8 @@ class FakeTranscript:
         """Tells whether the transcript's last turn ended."""
         return self.ended
 
-    def started_by_jarvis(self, session):
-        """Tells whether Jarvis opened the turn."""
+    def holds_jarvis_message(self, session):
+        """Tells whether the turn holds Jarvis's message."""
         return self.by_jarvis
 
     def final_report(self, session):
