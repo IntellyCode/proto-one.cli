@@ -96,9 +96,18 @@ class FakeQuartz:
     kCGScrollEventUnitLine = 1
     kCGEventFlagMaskCommand = CMD
     kCGEventFlagMaskShift = SHIFT
+    kCGWindowListOptionOnScreenOnly = 1
+    kCGWindowListExcludeDesktopElements = 16
+    kCGNullWindowID = 0
+    kCGWindowLayer = "layer"
+    kCGWindowOwnerPID = "pid"
 
     def __init__(self, world: "World"):
         self.world = world
+
+    def CGWindowListCopyWindowInfo(self, options: int, window: int) -> list[dict]:
+        pid = 7 if self.world.front else 8
+        return [{"layer": 3, "pid": 9}, {"layer": 0, "pid": pid}, {"layer": 0, "pid": 7}]
 
     def CGEventSourceCreate(self, state: int) -> str:
         return "source"
@@ -109,9 +118,7 @@ class FakeQuartz:
     def CGEventSetFlags(self, event: dict, flags: int):
         event["flags"] = flags
 
-    def CGEventCreateScrollWheelEvent(
-        self, source: Any, unit: int, count: int, lines: int
-    ) -> dict:
+    def CGEventCreateScrollWheelEvent(self, source: Any, unit: int, count: int, lines: int) -> dict:
         return {"scroll": lines}
 
     def CGPointMake(self, x: float, y: float) -> SimpleNamespace:
@@ -224,9 +231,14 @@ class World:
 
         workspace = SimpleNamespace(
             runningApplications=lambda: [Running()],
-            frontmostApplication=lambda: Running() if world.front else Other(),
+            frontmostApplication=lambda: Other(),
         )
         return SimpleNamespace(
+            NSRunningApplication=SimpleNamespace(
+                runningApplicationWithProcessIdentifier_=lambda pid: (
+                    Running() if pid == 7 else Other()
+                )
+            ),
             NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace),
             NSApplicationActivateIgnoringOtherApps=2,
         )
@@ -248,9 +260,7 @@ class World:
         self.table.children = rows
         self.header.attrs["AXDescription"] = MARK + self.current
         text = self.composer.attrs.get("AXValue")
-        self.bar.children = [self.composer] + (
-            [El(ident=SEND, press=self._send)] if text else []
-        )
+        self.bar.children = [self.composer] + ([El(ident=SEND, press=self._send)] if text else [])
 
     def open_chat(self, name: str):
         self.current = name
@@ -292,9 +302,7 @@ class World:
 
     def _popover(self):
         self.log.append("attach")
-        document = El(
-            ident="WAActionSheetController_Document", press=lambda: self._panel("file")
-        )
+        document = El(ident="WAActionSheetController_Document", press=lambda: self._panel("file"))
         photos = El(
             ident="WAActionSheetController_PhotoLibrary", press=lambda: self._panel("photo")
         )

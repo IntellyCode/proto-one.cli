@@ -6,6 +6,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis.mac.clipboard import Clipboard
+from jarvis.mac.front_app import FrontApp
 from jarvis.mac.osa_error import OsaError
 from jarvis.mac.osa_runner import OsaRunner
 
@@ -32,22 +33,21 @@ class TextTyper:
     def __init__(self, ax: Any, apps: Any, quartz: Any, clipboard: Clipboard, runner: OsaRunner):
         self._ax = ax
         self._apps = apps
-        self._quartz = quartz
+        self._front = FrontApp(apps, quartz)
         self._clipboard = clipboard
         self._runner = runner
         self._gate = asyncio.Lock()
 
     async def put(self, text: str, app: str) -> str:
         """Pastes `text` into `app` and returns one line saying where it went."""
-        front = self._front()
+        front = self._front.current()
         if front is None:
             return self._answer(app, "No app is in front, so nothing went in.")
         name = front.localizedName()
         if app.strip().casefold() not in (name.casefold(), front.bundleIdentifier().casefold()):
             return self._answer(
                 name,
-                f"The front app is now {name}, and the text was meant for {app}; "
-                "nothing went in.",
+                f"The front app is now {name}, and the text was meant for {app}; nothing went in.",
             )
         if not self._ax.AXIsProcessTrusted():
             return self._answer(name, AX_ACCESS)
@@ -87,7 +87,7 @@ class TextTyper:
         if cancelled.is_set():
             return ""
         self._clipboard.put(text)
-        now = self._front()
+        now = self._front.current()
         if now is None or now.processIdentifier() != pid:
             changed = "no app" if now is None else now.localizedName()
             return self._answer(
@@ -98,19 +98,6 @@ class TextTyper:
         except (OsaError, TimeoutError) as error:
             return self._answer(name, f"The Command-V into {name} failed ({error}).")
         return self._answer(name, f"Pasted {len(text)} characters into {name}.")
-
-    def _front(self) -> Any:
-        """Returns the running app that owns the frontmost on-screen window, or None."""
-        quartz = self._quartz
-        windows = quartz.CGWindowListCopyWindowInfo(
-            quartz.kCGWindowListOptionOnScreenOnly | quartz.kCGWindowListExcludeDesktopElements,
-            quartz.kCGNullWindowID,
-        )
-        for window in windows:
-            if window.get(quartz.kCGWindowLayer) == 0:
-                pid = window[quartz.kCGWindowOwnerPID]
-                return self._apps.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-        return None
 
     def _answer(self, name: str, line: str) -> str:
         logger.info("Typing into {}: {}", name, line)

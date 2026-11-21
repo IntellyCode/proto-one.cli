@@ -6,6 +6,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis.mac.clipboard import Clipboard
+from jarvis.mac.front_app import FrontApp
 from jarvis.mac.text_typer import AX_ACCESS
 
 BUNDLE = "net.whatsapp.WhatsApp"
@@ -68,6 +69,7 @@ class WhatsAppApp:
         self._ax = ax
         self._apps = apps
         self._quartz = quartz
+        self._front = FrontApp(apps, quartz)
         self._clipboard = clipboard
         self._poll_s = poll_s
         self._timeout_s = timeout_s
@@ -134,9 +136,7 @@ class WhatsAppApp:
         table = self._need("ChatMessagesTableView", "message list")
         position = self._value(table, "AXPosition", self._ax.kAXValueCGPointType)
         size = self._value(table, "AXSize", self._ax.kAXValueCGSizeType)
-        centre = self._quartz.CGPointMake(
-            position.x + size.width / 2, position.y + size.height / 2
-        )
+        centre = self._quartz.CGPointMake(position.x + size.width / 2, position.y + size.height / 2)
         lines = PAGE_LINES if direction == "up" else -PAGE_LINES
         for _ in range(pages):
             self._require_front()
@@ -271,7 +271,7 @@ class WhatsAppApp:
         return None
 
     def _is_front(self) -> bool:
-        front = self._apps.NSWorkspace.sharedWorkspace().frontmostApplication()
+        front = self._front.current()
         return front is not None and front.bundleIdentifier() == BUNDLE
 
     def _require_front(self):

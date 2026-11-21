@@ -179,9 +179,7 @@ def test_a_windowless_app_launches_through_open(monkeypatch: pytest.MonkeyPatch)
     world = World()
     world.window_open = False
 
-    def launch(
-        command: list[str], check: bool, capture_output: bool = True, timeout: float = 1.0
-    ):
+    def launch(command: list[str], check: bool, capture_output: bool = True, timeout: float = 1.0):
         if command[0] == "open":
             assert command == ["open", "-b", "net.whatsapp.WhatsApp"]
             world.window_open, world.front = True, True
@@ -228,7 +226,8 @@ def test_open_presses_a_row_that_looks_selected_while_the_header_shows_another_c
     world.open_chat("Jarvis Testing")
     world.header.attrs["AXDescription"] = MARK + "Zoe"
     row = next(
-        element for element in world.table.children
+        element
+        for element in world.table.children
         if element.attrs.get("AXDescription") == MARK + "Jarvis Testing"
     )
     row.press = lambda: world.open_chat("Jarvis Testing")
@@ -243,3 +242,11 @@ def test_a_hung_system_events_becomes_a_tool_error_line(monkeypatch: pytest.Monk
     monkeypatch.setattr(whatsapp_app.subprocess, "run", hang)
     with pytest.raises(RuntimeError, match="osascript ran past 10 s"):
         driver(World()).chats()
+
+
+def test_the_front_is_read_from_the_window_list_while_the_workspace_reports_another_app():
+    world = World()
+    app = driver(world)
+    assert not app._is_front()
+    world.front = True
+    assert app._is_front()
