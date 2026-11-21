@@ -22,7 +22,7 @@ HUMAN_STATE = HumanState(
     expression=EXPRESSION,
     activity="typing",
     activity_conf=0.7,
-    description="Denis is typing and looking at the screen.",
+    description="Alex is typing and looking at the screen.",
     description_source="template",
     description_age_s=0.5,
 )
@@ -167,7 +167,7 @@ def make_task_tools(
 class FakeLexicon:
     """`Lexicon` stand-in: a fixed terms line and a record of every `correct_now` call."""
 
-    def __init__(self, terms: str = "Names and terms Denis uses: Knightian, Ellsberg"):
+    def __init__(self, terms: str = "Names and terms Alex uses: Knightian, Ellsberg"):
         self.terms = terms
         self.corrections: list[tuple[str, str, str | None]] = []
 

@@ -58,7 +58,7 @@ ESCALATE = [{"question": "Which reading holds?", "reason": "conflict"}]
 OWNER_PRESENT = {"owner": "assumed"}
 VARGA = Person(person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0,
                last_spoken_ts=None)
-SPEAKER_FIX = {"turn_id": "T-2", "speaker": "Denis", "reason": "That was me, not Varga"}
+SPEAKER_FIX = {"turn_id": "T-2", "speaker": "Alex", "reason": "That was me, not Varga"}
 
 
 @pytest.fixture
@@ -166,7 +166,7 @@ async def test_second_ingest_of_an_ingested_conversation_makes_no_claude_call(
 
 async def test_pass_failing_at_its_third_write_leaves_nothing(agent, gateway, store, monkeypatch):
     await store.heartbeats.append(FINDING)
-    gateway.script("sleep_agent", reply(extraction(facts=[fact("Denis plays the cello")])))
+    gateway.script("sleep_agent", reply(extraction(facts=[fact("Alex plays the cello")])))
     gateway.script("verifier", reply(verdicts(2)))
     monkeypatch.setattr(store.conversations, "mark_ingested", failing_mark_ingested)
     with pytest.raises(RuntimeError, match="disk I/O error"):
@@ -186,7 +186,7 @@ async def test_pass_cancelled_in_its_write_phase_leaves_nothing(
         await asyncio.Event().wait()
 
     await store.heartbeats.append(FINDING)
-    gateway.script("sleep_agent", reply(extraction(facts=[fact("Denis plays the cello")])))
+    gateway.script("sleep_agent", reply(extraction(facts=[fact("Alex plays the cello")])))
     gateway.script("verifier", reply(verdicts(2)))
     monkeypatch.setattr(store.heartbeats, "mark_ingested", mark_ingested)
     task = asyncio.create_task(agent.ingest("C-1"))
@@ -201,7 +201,7 @@ async def test_pass_cancelled_in_its_write_phase_leaves_nothing(
 
 async def test_retry_after_a_failed_pass_writes_one_pass(agent, gateway, store, monkeypatch):
     for _ in range(2):
-        gateway.script("sleep_agent", reply(extraction(facts=[fact("Denis plays the cello")])))
+        gateway.script("sleep_agent", reply(extraction(facts=[fact("Alex plays the cello")])))
         gateway.script("verifier", reply(verdicts(2)))
     mark_ingested = store.conversations.mark_ingested
     monkeypatch.setattr(store.conversations, "mark_ingested", failing_mark_ingested)
@@ -218,7 +218,7 @@ async def test_new_fact_is_added_and_near_fact_is_updated_through_query_two(
     agent, gateway, store
 ):
     [old_id] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea every morning", attrs={"subject": "tea"})],
+        [add("fact", "Alex drinks green tea every morning", attrs={"subject": "tea"})],
         "sleep_agent",
         "S-0",
     )
@@ -227,8 +227,8 @@ async def test_new_fact_is_added_and_near_fact_is_updated_through_query_two(
         reply(
             extraction(
                 facts=[
-                    fact("Denis plays the cello on Sundays"),
-                    fact("Denis drinks green tea every morning before work"),
+                    fact("Alex plays the cello on Sundays"),
+                    fact("Alex drinks green tea every morning before work"),
                 ]
             )
         ),
@@ -239,7 +239,7 @@ async def test_new_fact_is_added_and_near_fact_is_updated_through_query_two(
                         "candidate_index": 0,
                         "op": "update",
                         "target_id": old_id,
-                        "text": "Denis drinks green tea every morning before work",
+                        "text": "Alex drinks green tea every morning before work",
                     }
                 ]
             }
@@ -255,18 +255,18 @@ async def test_new_fact_is_added_and_near_fact_is_updated_through_query_two(
     assert old.status == "archived"
     facts = {memory.text: memory for memory in await store.memories.by_kind(["fact"])}
     assert set(facts) == {
-        "Denis plays the cello on Sundays",
-        "Denis drinks green tea every morning before work",
+        "Alex plays the cello on Sundays",
+        "Alex drinks green tea every morning before work",
     }
-    assert facts["Denis drinks green tea every morning before work"].supersedes_id == old_id
-    assert facts["Denis plays the cello on Sundays"].supersedes_id is None
-    assert facts["Denis plays the cello on Sundays"].importance == 0.6
+    assert facts["Alex drinks green tea every morning before work"].supersedes_id == old_id
+    assert facts["Alex plays the cello on Sundays"].supersedes_id is None
+    assert facts["Alex plays the cello on Sundays"].importance == 0.6
     assert report.counts == {"episode.add": 1, "fact.add": 1, "fact.update": 1}
 
 
 async def test_near_identical_facts_of_one_batch_are_stored_once(agent, gateway, store):
-    first = "Denis drinks green tea every morning"
-    second = "Denis drinks green tea every morning before work"
+    first = "Alex drinks green tea every morning"
+    second = "Alex drinks green tea every morning before work"
     gateway.script(
         "sleep_agent",
         reply(extraction(facts=[fact(first), fact(second)])),
@@ -285,11 +285,11 @@ async def test_fact_matching_one_from_another_conversation_updates_it(
 ):
     finished = bus.subscribe(MaintenanceFinished)
     [old_id] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea every morning", attrs={"subject": "habits"})],
+        [add("fact", "Alex drinks green tea every morning", attrs={"subject": "habits"})],
         "sleep_agent",
         "S-other",
     )
-    text = "Denis drinks green tea every morning before work"
+    text = "Alex drinks green tea every morning before work"
     gateway.script(
         "sleep_agent",
         reply(extraction(facts=[fact(text)])),
@@ -338,11 +338,11 @@ async def test_stance_update_clamps_confidence_and_needs_a_new_evidence_ref(
 
 async def test_decision_outside_the_neighbours_is_dropped(agent, gateway, store):
     [old_id] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea every morning")], "sleep_agent", "S-0"
+        [add("fact", "Alex drinks green tea every morning")], "sleep_agent", "S-0"
     )
     gateway.script(
         "sleep_agent",
-        reply(extraction(facts=[fact("Denis drinks green tea every morning before work")])),
+        reply(extraction(facts=[fact("Alex drinks green tea every morning before work")])),
         reply({"decisions": [{"candidate_index": 0, "op": "archive", "target_id": "M-404"}]}),
     )
     gateway.script("verifier", reply(verdicts(2)))
@@ -519,7 +519,7 @@ async def test_a_heartbeat_fact_the_owner_confirms_moves_to_conversation(
         [
             add(
                 "fact",
-                "Denis drinks green tea every morning",
+                "Alex drinks green tea every morning",
                 attrs={"subject": "habits", "source": "heartbeat"},
             )
         ],
@@ -527,7 +527,7 @@ async def test_a_heartbeat_fact_the_owner_confirms_moves_to_conversation(
         "S-0",
     )
     await seed(store, [lz(1, "I drink green tea every morning before work.")])
-    text = "Denis drinks green tea every morning before work"
+    text = "Alex drinks green tea every morning before work"
     gateway.script(
         "sleep_agent",
         reply(extraction(facts=[fact(text)])),
@@ -554,7 +554,7 @@ async def test_pass_marks_conversation_and_heartbeat_findings_ingested(
     gateway.script("verifier", reply(verdicts(1)))
     report = await agent.ingest("C-1")
     assert "[H-1] ellsberg.md: The page reports two urns." in gateway.sessions[0].prompts[0]
-    assert "[Person: Denis]: [T-1] I have green tea" in gateway.sessions[0].prompts[0]
+    assert "[Person: Alex]: [T-1] I have green tea" in gateway.sessions[0].prompts[0]
     assert report.ingested
     assert await ingested_ts(store) is not None
     assert await store.heartbeats.uningested() == []
@@ -621,7 +621,7 @@ async def test_tasks_done_inside_the_conversation_leave_no_open_task(gateway, st
 
     await seed(store, TIDE_TURNS, TIDE_TASKS)
     first = (
-        "Denis asked about risk, two tide models and the political risk premium, and Jarvis "
+        "Alex asked about risk, two tide models and the political risk premium, and Jarvis "
         "sent the last two to background research."
     )
     second = "Two queued research tasks are still open."
@@ -645,16 +645,16 @@ async def test_tasks_done_inside_the_conversation_leave_no_open_task(gateway, st
 async def test_fact_the_verifier_marks_unsupported_is_left_out(agent, gateway, store):
     gateway.script(
         "sleep_agent",
-        reply(extraction(facts=[fact("Denis drinks green tea"), fact("Denis owns a boat")])),
+        reply(extraction(facts=[fact("Alex drinks green tea"), fact("Alex owns a boat")])),
     )
     gateway.script("verifier", reply(verdicts(3, unsupported=[2])))
     report = await agent.ingest("C-1")
     facts = [memory.text for memory in await store.memories.by_kind(["fact"])]
-    assert facts == ["Denis drinks green tea"]
+    assert facts == ["Alex drinks green tea"]
     assert report.counts == {"episode.add": 1, "fact.add": 1}
     [prompt] = gateway.sessions[1].prompts
-    assert "[Memory]: [1] Denis drinks green tea\n[Memory]: [2] Denis owns a boat" in prompt
-    assert "[Person: Denis]: [T-1] I have green tea every morning before work." in prompt
+    assert "[Memory]: [1] Alex drinks green tea\n[Memory]: [2] Alex owns a boat" in prompt
+    assert "[Person: Alex]: [T-1] I have green tea every morning before work." in prompt
 
 
 @pytest.fixture
@@ -676,7 +676,7 @@ async def sleep_log(store: MemoryStore) -> list[dict]:
     return log.attrs["markers"]
 
 
-async def test_denis_example_attaches_the_main_author_to_the_paper_under_discussion(
+async def test_alex_example_attaches_the_main_author_to_the_paper_under_discussion(
     sleeper, gateway, store
 ):
     paper, _ = await gists(store)
@@ -774,7 +774,7 @@ async def test_referent_several_turns_back_is_resolved_from_the_earlier_turn(
     gateway.script("verifier", reply(verdicts(2)))
     await sleeper.ingest(LZ)
     assert (
-        "[Person: Denis]: [T-L1] Moreau wrote the whole appendix" in gateway.sessions[0].prompts[0]
+        "[Person: Alex]: [T-L1] Moreau wrote the whole appendix" in gateway.sessions[0].prompts[0]
     )
     [stored] = await store.memories.by_kind(["fact"])
     assert (stored.text, stored.source_turn_ids) == (text, ["T-L1", "T-L9"])
@@ -837,7 +837,7 @@ async def test_contradiction_with_a_gist_leaves_the_gist_and_asks_next_time(
     ]
     await seed(store, turns)
     marker = await mark(store, turns[2], hint="the year of the paper")
-    reason = "the gist dates the Varga and Moreau paper 2025, and Denis said 2019."
+    reason = "the gist dates the Varga and Moreau paper 2025, and Alex said 2019."
     fields = (
         {"reason": reason}
         if outcome == "unresolved"
@@ -854,7 +854,7 @@ async def test_contradiction_with_a_gist_leaves_the_gist_and_asks_next_time(
     [question] = await store.memories.by_kind(["anticipation"])
     expected = reason if outcome == "unresolved" else UNCLEAR_TARGET
     assert question.text == (
-        'Ask Denis what he meant by "Remember that it came out in 2019.": '
+        'Ask Alex what he meant by "Remember that it came out in 2019.": '
         f"{expected}"
     )
     [record] = await sleep_log(store)
@@ -1064,7 +1064,7 @@ async def test_ambiguous_request_ends_unresolved_with_a_question_for_next_time(
     assert await store.memories.by_kind(["fact"]) == []
     [question] = await store.memories.by_kind(["anticipation"])
     expected = reason if verdict == "unresolved" else UNSUPPORTED
-    assert question.text == f'Ask Denis what he meant by "Remember that.": {expected}'
+    assert question.text == f'Ask Alex what he meant by "Remember that.": {expected}'
     assert question.attrs["note_ids"] == [marker.id]
     query = "the sovereign spreads paper"
     later = await store.retriever.recall(
@@ -1095,7 +1095,7 @@ async def test_two_person_transcript_stores_speaker_subject_and_visibility(
             extraction(
                 facts=[
                     {**fact("Alex is nervous about his knee surgery next week."),
-                     "speaker_id": "Denis", "subject_id": None, "visibility": "private",
+                     "speaker_id": "Alex", "subject_id": None, "visibility": "private",
                      "source_turn_ids": ["T-1"]},
                     {**fact("Viktor thinks the Bell paper is weak."),
                      "speaker_id": "viktor", "subject_id": "Viktor", "visibility": "shared",

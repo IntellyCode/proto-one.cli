@@ -281,7 +281,7 @@ async def test_a_reply_that_raises_after_speaking_keeps_what_was_said():
 
 async def test_a_spent_turn_speaks_the_gate_line():
     rig = Rig()
-    line = "You've hit the Claude usage limit, Denis. I'll start again after 3:15am."
+    line = "You've hit the Claude usage limit, Alex. I'll start again after 3:15am."
     rig.responder.reply = ""
     rig.responder.error = UsagePausedError(line)
     await rig.committed()
@@ -321,13 +321,13 @@ async def test_two_speakers_write_two_user_turns_and_the_reply_addresses_the_las
     rig = Rig()
     end = rig.time.now()
     rig.people.by_utterance["U-1"] = [
-        label("Denis", end - 2, end - 0.5),
+        label("Alex", end - 2, end - 0.5),
         label("Varga", end - 0.5, end, person_id="PN-L"),
     ]
     await rig.committed()
     await rig.time.advance(2.0)
-    denis, varga, assistant = rig.log.records
-    assert [(t.person_id, t.text) for t in (denis, varga)] == [
+    alex, varga, assistant = rig.log.records
+    assert [(t.person_id, t.text) for t in (alex, varga)] == [
         ("owner", "what is"),
         ("PN-L", "the plan"),
     ]
@@ -473,7 +473,7 @@ async def test_a_held_guest_run_leaves_the_owners_request_with_his_tools():
     hold_guest(rig)
     await rig.time.advance(1.0)
     end = rig.time.now()
-    rig.people.by_utterance["U-1"] = [label("Denis", end - 2.0, end)]
+    rig.people.by_utterance["U-1"] = [label("Alex", end - 2.0, end)]
     await rig.committed()
     await rig.time.advance(2.0)
     guest, request, assistant = rig.log.records
@@ -482,7 +482,7 @@ async def test_a_held_guest_run_leaves_the_owners_request_with_his_tools():
     assert guest.person_id == "PG-1"
     assert await gate.refusal(guest.turn_id) is not None
     assert rig.responder.calls == [request]
-    assert [run.display for run in rig.runs.with_held("U-1").runs] == ["Guest 1", "Denis"]
+    assert [run.display for run in rig.runs.with_held("U-1").runs] == ["Guest 1", "Alex"]
     assert assistant.speaker == "assistant"
 
 

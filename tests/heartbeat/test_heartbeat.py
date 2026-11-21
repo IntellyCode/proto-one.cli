@@ -379,7 +379,7 @@ async def test_finding_worth_saying_at_8_proposes_a_priority_1_injection(
     assert (proposal.source, proposal.source_ref) == ("heartbeat", row["tick_id"])
     assert proposal.priority == 1
     assert proposal.injection.kind == "heartbeat"
-    assert proposal.injection.lines == ["[Context]: Tell Denis the two puzzles share a cause."]
+    assert proposal.injection.lines == ["[Context]: Tell Alex the two puzzles share a cause."]
     assert proposal.injection.source_ref == row["tick_id"]
     assert proposal.evidence_ids == [PAGES[0]]
     assert proposal.expires_ts == now + PROPOSAL_TTL_S

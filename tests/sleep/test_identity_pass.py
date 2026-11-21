@@ -13,10 +13,10 @@ from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people.voice_gallery import VoiceGallery
 from jarvis.sleep.identity_pass import IdentityPass, _equal_error
 from tests.db_template import preopened
-from tests.people.voices import DENIS, VARGA, OTHER, STRANGER, voice
+from tests.people.voices import ALEX, OTHER, STRANGER, VARGA, voice
 
 MISHEARD = voice(VARGA, 0.9, towards=STRANGER)
-OWNER_VOICES = [voice(DENIS, c, towards=OTHER) for c in (0.85, 0.88, 0.9, 0.92, 0.95, 1.0)]
+OWNER_VOICES = [voice(ALEX, c, towards=OTHER) for c in (0.85, 0.88, 0.9, 0.92, 0.95, 1.0)]
 VARGA_VOICES = [voice(VARGA, c, towards=OTHER) for c in (0.86, 0.89, 0.91, 0.94, 0.97, 1.0)]
 
 
@@ -34,7 +34,7 @@ async def database(migrated_database: Path, tmp_path: Path, monkeypatch: pytest.
 async def gallery(database: Database, base_config: JarvisConfig) -> VoiceGallery:
     persons = PersonStore(database)
     await persons.seed_owner()
-    await persons.rename("owner", "Denis")
+    await persons.rename("owner", "Alex")
     await persons.add(
         Person(person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0, last_spoken_ts=None)
     )
@@ -69,7 +69,7 @@ async def corrections(database: Database, gallery: VoiceGallery) -> SpeakerCorre
 async def test_a_corrected_segment_moves_to_the_right_gallery(
     gallery: VoiceGallery, corrections: SpeakerCorrectionStore, database: Database, base_config
 ):
-    before = gallery.scores(voice(DENIS))[OWNER]
+    before = gallery.scores(voice(ALEX))[OWNER]
     await IdentityPass(
         corrections,
         gallery,
@@ -81,7 +81,7 @@ async def test_a_corrected_segment_moves_to_the_right_gallery(
     assert len(gallery.embeddings(OWNER)) == len(OWNER_VOICES)
     assert len(gallery.embeddings("PN-L")) == len(VARGA_VOICES) + 1
     assert max(MISHEARD @ e for e in gallery.embeddings("PN-L")) == pytest.approx(1.0)
-    assert gallery.scores(voice(DENIS))[OWNER] > before
+    assert gallery.scores(voice(ALEX))[OWNER] > before
     assert gallery.scores(MISHEARD)[OWNER] == pytest.approx(0.0, abs=1e-6)
     assert await corrections.pending() == []
     assert (await corrections.corrections())[0].applied_ts == 30.0
@@ -110,7 +110,7 @@ async def test_a_lead_of_a_misattribution_widens_the_tie_margin(
     gallery: VoiceGallery, database: Database, base_config
 ):
     store = SpeakerCorrectionStore(database)
-    alike = np.asarray(voice(DENIS, 0.9, towards=VARGA))
+    alike = np.asarray(voice(ALEX, 0.9, towards=VARGA))
     correction = SpeakerCorrection(
         segment_id="SG-8",
         start_ts=10.0,

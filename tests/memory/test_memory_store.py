@@ -30,7 +30,7 @@ async def store(config: JarvisConfig, tmp_path: Path):
 
 async def lessons_pass(store: MemoryStore, fail: bool):
     async with store.pass_scope("C-1", marker="captured") as scope:
-        await scope.apply([add("lesson", "Denis said: be brief")], "lessons", "C-1")
+        await scope.apply([add("lesson", "Alex said: be brief")], "lessons", "C-1")
         [rule_id] = await scope.apply([add("lesson", "Be brief.")], "lessons", "C-1")
         await scope.append_revision(
             PRINCIPLE_REVISION.model_copy(update={"principle_id": rule_id})

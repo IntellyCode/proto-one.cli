@@ -17,8 +17,8 @@ def test_render_labels_the_owner_by_the_name_at_each_render():
     renderer = TranscriptRenderer(named)
     turns = [turn("T-1", "C-1", 1.0, "Hello.", speaker="user", person_id="owner")]
     assert renderer.render(turns, with_ids=False) == "[Person: the owner]: Hello."
-    named.name = "Denis"
-    assert renderer.render(turns, with_ids=False) == "[Person: Denis]: Hello."
+    named.name = "Alex"
+    assert renderer.render(turns, with_ids=False) == "[Person: Alex]: Hello."
 
 
 def test_render_writes_paradigm_lines_with_and_without_ids():
@@ -28,11 +28,11 @@ def test_render_writes_paradigm_lines_with_and_without_ids():
     ]
     renderer = TranscriptRenderer(owner())
     assert renderer.render(turns) == (
-        "[Person: Denis]: [T-1] What is ambiguity aversion?\n"
+        "[Person: Alex]: [T-1] What is ambiguity aversion?\n"
         "[Said aloud]: [T-2] A preference for known risks."
     )
     assert renderer.render(turns, with_ids=False) == (
-        "[Person: Denis]: What is ambiguity aversion?\n[Said aloud]: A preference for known risks."
+        "[Person: Alex]: What is ambiguity aversion?\n[Said aloud]: A preference for known risks."
     )
 
 
@@ -58,10 +58,10 @@ def test_render_labels_each_person_by_name_or_guest_number():
     ]
     lines = TranscriptRenderer(owner()).render(turns, with_ids=False, persons=persons)
     assert lines == (
-        "[Person: Denis]: This is my colleague.\n[Person: Varga]: Hello.\n[Guest 2]: Hi there."
+        "[Person: Alex]: This is my colleague.\n[Person: Varga]: Hello.\n[Guest 2]: Hi there."
     )
     assert [(line.tag, line.label) for line in SignalParser().parse(lines)] == [
-        ("Person", "Denis"),
+        ("Person", "Alex"),
         ("Person", "Varga"),
         ("Guest", "2"),
     ]
@@ -76,7 +76,7 @@ def test_persons_outside_the_store_read_as_guests_lettered_by_first_appearance()
     ]
     lines = TranscriptRenderer(owner()).render(turns, with_ids=False)
     assert lines == (
-        "[Guest A]: Hello.\n[Guest B]: Hi.\n[Person: Denis]: Welcome.\n[Guest A]: Thanks."
+        "[Guest A]: Hello.\n[Guest B]: Hi.\n[Person: Alex]: Welcome.\n[Guest A]: Thanks."
     )
 
 
@@ -121,7 +121,7 @@ def test_evidence_holds_transcript_records_and_stored_memories():
     stored = Memory(
         id="M-1",
         kind="note",
-        text="Denis read both answers.",
+        text="Alex read both answers.",
         attrs={"about": "outcome", "quote": "I read those answers.", "turn_id": "T-KSC"},
         importance=0.9,
         last_accessed_ts=1.0,
@@ -151,11 +151,11 @@ def test_evidence_holds_transcript_records_and_stored_memories():
     ) in evidence
     assert f"Task records, current status:\n{renderer.records(TIDE_TASKS, TIDE_TURNS)}" in evidence
     assert evidence.endswith(
-        "Memories stored from this conversation:\n[M-1] note: Denis read both answers."
+        "Memories stored from this conversation:\n[M-1] note: Alex read both answers."
     )
     assert renderer.presence([]) == "none"
     assert renderer.notes([stored]) == (
-        '[M-1] about outcome, from turn T-KSC: Denis read both answers. Quote: "I read those '
+        '[M-1] about outcome, from turn T-KSC: Alex read both answers. Quote: "I read those '
         'answers."'
     )
     assert renderer.notes([]) == "none"

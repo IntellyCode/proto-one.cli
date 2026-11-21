@@ -19,7 +19,7 @@ class BrainState(BaseModel):
     """Everything the brain view draws, filled from bus events by `BrainReducer`.
 
     `wave` holds the last `WAVE_LENGTH` microphone levels scaled to 0..1; `heard` is set by the
-    first microphone frame. `muted` follows the latest frame; `user_muted` is Denis's microphone
+    first microphone frame. `muted` follows the latest frame; `user_muted` is the owner's microphone
     mute, set by the brain view and by `ListeningChanged`, and `listen_reason` is the gate's
     cause. `connection_trouble` is set while the mind reports a lost connection on the latest
     turn. `partials` maps the open utterances to their

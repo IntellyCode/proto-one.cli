@@ -24,19 +24,19 @@ async def test_core_ranks_conduct_style_open_threads_and_facts(
         "S-1",
     )
     [question] = await store.memories.apply(
-        [memory("anticipation", "Ask Denis what 'the second plan' meant.")], "sleep_agent", "S-2"
+        [memory("anticipation", "Ask Alex what 'the second plan' meant.")], "sleep_agent", "S-2"
     )
     [low, high] = await store.memories.apply(
         [
-            memory("fact", "Denis drinks tea.").model_copy(update={"importance": 0.3}),
-            memory("fact", "Denis founds a startup.").model_copy(update={"importance": 0.8}),
+            memory("fact", "Alex drinks tea.").model_copy(update={"importance": 0.3}),
+            memory("fact", "Alex founds a startup.").model_copy(update={"importance": 0.8}),
         ],
         "sleep_agent",
         "S-3",
     )
     await store.memories.apply(
         [
-            memory("fact", "Denis's diagnosis.").model_copy(update={"visibility": "private"}),
+            memory("fact", "Alex's diagnosis.").model_copy(update={"visibility": "private"}),
             memory("stance", "Robotics is hard.", topic="robotics"),
         ],
         "sleep_agent",
@@ -66,7 +66,7 @@ async def test_core_fills_the_budget_and_clears_the_previous_core(
 
 async def test_a_fact_in_use_enters_the_core(store: MemoryStore, config: JarvisConfig):
     [fact] = await store.memories.apply(
-        [memory("fact", "Denis drinks tea.")], "sleep_agent", "S-1"
+        [memory("fact", "Alex drinks tea.")], "sleep_agent", "S-1"
     )
     await set_column(store, fact, strength=10.0, last_accessed_ts=NOW - 5 * DAY_S)
     core = CorePass(store.memories, config.memory, now=lambda: NOW)
@@ -77,7 +77,7 @@ async def test_a_fact_unused_for_longer_than_its_stability_stays_out(
     store: MemoryStore, config: JarvisConfig
 ):
     [fact] = await store.memories.apply(
-        [memory("fact", "Denis drinks tea.")], "sleep_agent", "S-1"
+        [memory("fact", "Alex drinks tea.")], "sleep_agent", "S-1"
     )
     await set_column(store, fact, strength=2.3, last_accessed_ts=NOW - 10 * DAY_S)
     core = CorePass(store.memories, config.memory, now=lambda: NOW)

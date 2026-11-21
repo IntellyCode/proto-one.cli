@@ -33,7 +33,7 @@ async def database(migrated_database: Path, tmp_path: Path, monkeypatch: pytest.
 async def persons(database: Database) -> PersonStore:
     store = PersonStore(database)
     await store.seed_owner()
-    await store.rename("owner", "Denis")
+    await store.rename("owner", "Alex")
     return store
 
 

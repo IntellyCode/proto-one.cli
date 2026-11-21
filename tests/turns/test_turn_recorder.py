@@ -41,7 +41,7 @@ def one(final: FinalTranscript) -> Heard:
     """Returns `final` heard as one run of the owner."""
     run = HeardRun(
         person_id="owner",
-        display="Denis",
+        display="Alex",
         band="assumed",
         text=final.text,
         start_ts=final.t_start,
@@ -123,7 +123,7 @@ async def test_each_run_is_one_user_turn_with_its_person_words_and_corrections()
         runs=[
             HeardRun(
                 person_id="owner",
-                display="Denis",
+                display="Alex",
                 band="known",
                 text="so what",
                 start_ts=end - 0.8,

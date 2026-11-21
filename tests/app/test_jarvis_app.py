@@ -134,7 +134,7 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
     monkeypatch.setattr(proposal_gate, "WORKER_IDLE_S", 0.05)
     rig.gateway.script(
         "responder",
-        [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT],
+        [TextDelta(text="Hello "), TextDelta(text="Alex."), RESULT],
         [TextDelta(text=ANSWER["speech"]), RESULT],
     )
     rig.gateway.script("worker", answer_reply())
@@ -165,13 +165,13 @@ async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
 
     user, reply, delivered = (event.record for event in of_type(events, TurnRecorded))
     assert (user.speaker, user.channel, user.text) == ("user", "text", "hello Jarvis")
-    assert (reply.speaker, reply.text) == ("assistant", "Hello Denis.")
+    assert (reply.speaker, reply.text) == ("assistant", "Hello Alex.")
     done = [event for event in of_type(events, WorkerEvent) if event.status == "done"]
     assert done[0].origin_turn_id == user.turn_id
     assert (delivered.text, delivered.end_of_turn_mode) == (ANSWER["speech"], "proactive")
     assert delivered.task_id == done[0].task_id
     printed = out.getvalue()
-    assert printed.index("Jarvis: Hello Denis.") < printed.index(f"Jarvis: {ANSWER['speech']}")
+    assert printed.index("Jarvis: Hello Alex.") < printed.index(f"Jarvis: {ANSWER['speech']}")
     ended = of_type(events, ConversationEnded)
     assert [event.conversation_id for event in ended] == [user.conversation_id]
     finished = [
@@ -522,7 +522,7 @@ def systems(events: list[Event], phase: str) -> list[str]:
 async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_for_it(
     config: JarvisConfig, rig: SimpleNamespace
 ):
-    rig.gateway.script("responder", [TextDelta(text="Hello Denis."), RESULT])
+    rig.gateway.script("responder", [TextDelta(text="Hello Alex."), RESULT])
     release = asyncio.Event()
     open_session = rig.gateway.open
 
@@ -695,7 +695,7 @@ def reloads(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 def script_reload_roles(rig: SimpleNamespace):
-    rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Denis."), RESULT])
+    rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Alex."), RESULT])
     rig.gateway.script("sleep_agent", json_reply(extraction()))
     rig.gateway.script("verifier", json_reply(verdicts(1)))
     rig.gateway.script("lessons", json_reply(capture()))
@@ -724,7 +724,7 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
     saved = ReloadState.model_validate_json(path.read_text())
     assert saved.conversation_id == user.conversation_id
     assert any("hello Jarvis" in line for line in saved.mind.lines)
-    assert any("Hello Denis." in line for line in saved.mind.lines)
+    assert any("Hello Alex." in line for line in saved.mind.lines)
 
     rig.gateway.script("responder", [])
     resumed = io.StringIO()
@@ -737,7 +737,7 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
         )
         events = rig.buses[1].events
         await until(lambda: of_type(events, ConversationStarted), app=run)
-        await until(lambda: "Jarvis: Hello Denis." in resumed.getvalue(), app=run)
+        await until(lambda: "Jarvis: Hello Alex." in resumed.getvalue(), app=run)
         assert "You: hello Jarvis" in resumed.getvalue()
         assert not path.exists()
         assert [e.conversation_id for e in of_type(events, ConversationStarted)] == [

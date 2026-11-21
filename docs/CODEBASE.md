@@ -588,7 +588,7 @@ for workers (D-075), the three pages with the status bar (D-076) and the unchang
 voice (D-077). The owner's name is learned by `people/owner_name.py` (OWNER NAME placeholder,
 written when the owner-name package lands). The wave-4 wiring adds `CorePass` and `IdentityPass`
 to the daily list of `app/maintenance_builder.py`. The last section of `research/PROGRESS.md`, "Where we
-left off", states the current step (Denis's hands-on test, a local commit on his yes) and the known
+left off", states the current step (the owner's hands-on test, a local commit on his yes) and the known
 residuals. `docs/BACKLOG.md` lists every idea waiting for a later round; item 33 lists the code
 that exists to carry round-2 data forward.
 

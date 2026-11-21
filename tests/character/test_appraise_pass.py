@@ -77,7 +77,7 @@ async def test_weights_follow_signals_self_lines_and_tasks(appraiser, store, gat
     )
     prompt = gateway.sessions[0].prompts[0]
     assert (
-        "[Person: Denis]: [T-3] Great, that's exactly it.\n[Context]: Turn T-3: signals praise."
+        "[Person: Alex]: [T-3] Great, that's exactly it.\n[Context]: Turn T-3: signals praise."
     ) in prompt
     assert "K-commit-1:" in prompt and "My trait [TR-1], taste_ideas" in prompt
     assert "[Task]: [K-1] finished." in prompt

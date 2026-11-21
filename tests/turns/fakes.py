@@ -83,7 +83,7 @@ class FakePeople:
         return list(self.by_utterance.get(utterance_id, []))
 
 
-def heard(text: str, display: str = "Denis", person_id: str | None = "owner") -> Heard:
+def heard(text: str, display: str = "Alex", person_id: str | None = "owner") -> Heard:
     """Returns `text` as one run of `display`."""
     return Heard(
         runs=[
@@ -687,7 +687,7 @@ def human(present: bool = True, activity: str = "sitting") -> HumanState:
         expression=Expression(top_label=None, valence=None, arousal=None, conf=0.0),
         activity=activity,
         activity_conf=0.9,
-        description="Denis is at the desk.",
+        description="Alex is at the desk.",
         description_source="template",
         description_age_s=0.0,
     )

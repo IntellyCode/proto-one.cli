@@ -95,8 +95,8 @@ def test_candidate_and_retired_entries_take_no_part(matcher: LexiconMatcher):
 
 
 def test_windows_stay_inside_one_clause(matcher: LexiconMatcher):
-    matcher.load([term("Denis Zenios")], [alias("Denny Xenius", "L-Denis Zenios", "active")])
-    assert matcher.correct(final("This is Denny Xenius.")).text == "This is Denis Zenios."
+    matcher.load([term("Alex Moreau")], [alias("Denny Xenius", "L-Alex Moreau", "active")])
+    assert matcher.correct(final("This is Denny Xenius.")).text == "This is Alex Moreau."
     assert matcher.correct(final("Denny, Xenius.")) == final("Denny, Xenius.")
 
 

@@ -52,7 +52,7 @@ def test_text_mode_answers_remembers_and_runs_the_end_jobs(tmp_path: Path):
     os.set_blocking(process.stdout.fileno(), False)
     output = ""
     lines = [
-        "Hi, I'm Denis. What time is it?",
+        "Hi, I'm Alex. What time is it?",
         "Please remember that Knight wrote in 1921.",
     ]
     for n, line in enumerate(lines, start=1):

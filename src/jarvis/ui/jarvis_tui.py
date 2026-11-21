@@ -159,7 +159,7 @@ class JarvisTui(App[None]):
     Esc returns from a sub-agent to its worker. A line typed with a sub-agent open goes to the
     worker, addressed to that sub-agent.
 
-    With `mute` set, which is voice mode, M pressed in a view toggles Denis's microphone mute
+    With `mute` set, which is voice mode, M pressed in a view toggles the owner's microphone mute
     and calls `mute` with the new state; the header then shows the muted indicator and the
     audio ADC and its caption show the muted microphone. While the mind reports a lost
     connection on its latest turn, read on the poll, the header flags `TROUBLE` and the ear
@@ -382,7 +382,7 @@ class JarvisTui(App[None]):
         self.show_view(VIEWS[(index + delta) % len(VIEWS)])
 
     async def action_toggle_mute(self) -> None:
-        """Toggles Denis's microphone mute in voice mode, drawn first; in text mode the key types.
+        """Toggles the owner's microphone mute in voice mode, drawn first; text mode types the key.
 
         The binding reaches this action from a view; the input line keeps M for typing.
         """

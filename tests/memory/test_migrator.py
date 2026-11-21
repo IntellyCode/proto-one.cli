@@ -285,9 +285,9 @@ async def test_a_version_4_owner_takes_the_name_of_the_old_owner_key(
     path, backups = tmp_path / "jarvis.db", tmp_path / "backups"
     await version_4(version_2_database, path, backups)
     before = counts(path)
-    config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Denis\n")
+    config = config_dir(tmp_path / "config", jarvis="owner:\n  name: Alex\n")
     await open_with_config(path, backups, config)
-    assert owner_name(path) == [("owner", "Denis")]
+    assert owner_name(path) == [("owner", "Alex")]
     assert counts(path) == before | {"thoughts": 0, "places": 0, "intentions": 0}
     assert user_version(path) == migrator.SCHEMA_VERSION
     [snapshot] = backups.iterdir()

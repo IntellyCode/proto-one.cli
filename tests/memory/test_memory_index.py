@@ -13,8 +13,8 @@ async def test_index_lists_topics_newest_first_outside_the_core(repository: Memo
         add("fact", "Alex lives in Munich.", attrs={"subject": "home"}),
         add("episode", "We spoke about urns.", attrs={"topics": ["Ellsberg paradox", "urns"]}),
         add("fact", "Alex rents near the river.", attrs={"subject": "Home"}),
-        add("fact", "Denis likes tea.", attrs={"subject": "tea"}),
-        add("fact", "Denis's diagnosis.", attrs={"subject": "health"}, visibility="private"),
+        add("fact", "Alex likes tea.", attrs={"subject": "tea"}),
+        add("fact", "Alex's diagnosis.", attrs={"subject": "health"}, visibility="private"),
         add("reflection", "A quiet day.", attrs={}),
     ]
     ids = [
@@ -33,7 +33,7 @@ async def test_a_memory_flagged_with_an_empty_object_leaves_the_index(
     repository: MemoryRepository, database: Database
 ):
     [memory_id] = await repository.apply(
-        [add("fact", "Denis's diagnosis.", attrs={"subject": "health"})], "sleep_agent", "S-1"
+        [add("fact", "Alex's diagnosis.", attrs={"subject": "health"})], "sleep_agent", "S-1"
     )
     await database.run(
         lambda connection: connection.execute(
@@ -52,7 +52,7 @@ async def test_the_guard_keeps_the_newest_topics_within_its_characters(
         add("fact", "Alex lives in Munich.", attrs={"subject": "home"}),
         add("episode", "We spoke about urns.", attrs={"topics": ["Ellsberg paradox", "urns"]}),
         add("fact", "Alex rents near the river.", attrs={"subject": "Home"}),
-        add("fact", "Denis likes tea.", attrs={"subject": "tea"}),
+        add("fact", "Alex likes tea.", attrs={"subject": "tea"}),
     ]
     ids = [
         (await repository.apply([op], "sleep_agent", f"S-{i}"))[0]

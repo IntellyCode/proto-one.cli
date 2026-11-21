@@ -17,7 +17,7 @@ class StubCalibration:
 
     async def blocks(self) -> list[str]:
         """Returns the two parts."""
-        return ["## What Denis told you about your judgement\n- a rule", "## Your calibration\nbar"]
+        return ["## What Alex told you about your judgement\n- a rule", "## Your calibration\nbar"]
 
 
 class StubSkills:
@@ -36,9 +36,9 @@ def make(tmp_path: Path, skills=None) -> ReflectionPrompt:
 
 
 async def test_a_continued_session_carries_the_summary_and_the_lines(tmp_path: Path):
-    path = await make(tmp_path).write("reflect-2", "They met.", ["[Person: Denis]: Hi."])
+    path = await make(tmp_path).write("reflect-2", "They met.", ["[Person: Alex]: Hi."])
     text = path.read_text()
-    assert text.endswith("Most recently, word for word:\n[Person: Denis]: Hi.\n")
+    assert text.endswith("Most recently, word for word:\n[Person: Alex]: Hi.\n")
     assert "Earlier, in summary:\nThey met." in text
 
 

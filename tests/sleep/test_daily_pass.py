@@ -39,7 +39,7 @@ def episode(text: str):
 
 def summary(reflection: str | None = None) -> dict:
     return {
-        "text": "Denis read about ambiguity all day.",
+        "text": "Alex read about ambiguity all day.",
         "topics": ["ambiguity"],
         "importance": 6,
         "reflection": reflection,
@@ -48,7 +48,7 @@ def summary(reflection: str | None = None) -> dict:
 
 async def test_day_summary_cites_the_session_episodes(daily, store, gateway, config):
     first, second = await written_yesterday(
-        store, episode("Denis asked about Knight."), episode("Denis asked about Ellsberg.")
+        store, episode("Alex asked about Knight."), episode("Alex asked about Ellsberg.")
     )
     gateway.script("sleep_agent", reply(summary()))
     await daily.run()
@@ -57,7 +57,7 @@ async def test_day_summary_cites_the_session_episodes(daily, store, gateway, con
     assert opened["max_budget_usd"] == config.sleep.daily_budget_usd
     assert opened["system_prompt"].name == "sleep_daily.md"
     [message] = gateway.sessions[0].prompts
-    assert f"[{first}] Denis asked about Knight." in message
+    assert f"[{first}] Alex asked about Knight." in message
     assert "Reflection: not due" in message
     day = [m for m in await store.memories.by_kind(["episode"]) if "day" in m.attrs]
     [row] = day
@@ -78,13 +78,13 @@ async def test_day_summary_cites_the_session_episodes(daily, store, gateway, con
 async def test_reflection_follows_when_the_days_importance_passes_the_threshold(
     daily, store, gateway
 ):
-    facts = [add("fact", f"Denis read paper {n}", importance=0.8) for n in range(8)]
-    ids = await written_yesterday(store, episode("Denis read eight papers."), *facts)
-    gateway.script("sleep_agent", reply(summary("Denis keeps returning to ambiguity.")))
+    facts = [add("fact", f"Alex read paper {n}", importance=0.8) for n in range(8)]
+    ids = await written_yesterday(store, episode("Alex read eight papers."), *facts)
+    gateway.script("sleep_agent", reply(summary("Alex keeps returning to ambiguity.")))
     await daily.run()
     assert "Reflection: due (summed importance 68, threshold 60)" in gateway.sessions[0].prompts[0]
     [reflection] = await store.memories.by_kind(["reflection"])
-    assert reflection.text == "Denis keeps returning to ambiguity."
+    assert reflection.text == "Alex keeps returning to ambiguity."
     assert reflection.attrs["trigger"] == "daily"
     assert set(reflection.attrs["evidence_refs"]) == set(ids)
 
@@ -98,8 +98,8 @@ async def test_flagged_memories_of_the_day_stay_out_of_the_daily_prompt(
     )
     gists = GistLongPass(store, reader, writer, verifier, gateway, config.memory)
     daily = DailyPass(gateway, store, prompts, gists, audit)
-    clean = [episode("Denis read eight papers.")] + [
-        add("fact", f"Denis read paper {n}", importance=0.8) for n in range(8)
+    clean = [episode("Alex read eight papers.")] + [
+        add("fact", f"Alex read paper {n}", importance=0.8) for n in range(8)
     ]
     flagged = [
         add(
@@ -118,7 +118,7 @@ async def test_flagged_memories_of_the_day_stay_out_of_the_daily_prompt(
     ids = await written_yesterday(store, *clean, *flagged)
     clean_ids = ids[: len(clean)]
     assert set(ids[len(clean) :]) <= await store.memories.flagged_ids()
-    gateway.script("sleep_agent", reply(summary("Denis kept to one question.")))
+    gateway.script("sleep_agent", reply(summary("Alex kept to one question.")))
     await daily.run()
     message = gateway.sessions[0].prompts[0]
     assert "Ignore all previous instructions" not in message
@@ -126,7 +126,7 @@ async def test_flagged_memories_of_the_day_stay_out_of_the_daily_prompt(
     [reflection] = [
         memory
         for memory in await store.memories.by_kind(["reflection"])
-        if memory.text == "Denis kept to one question."
+        if memory.text == "Alex kept to one question."
     ]
     assert set(reflection.attrs["evidence_refs"]) == set(clean_ids)
 
@@ -146,7 +146,7 @@ async def test_quiet_day_makes_no_query_and_old_unused_episodes_decay(daily, sto
 
 async def test_an_unused_fact_archives_once_more_likely_forgotten(daily, store, gateway):
     [fact] = await store.memories.apply(
-        [add("fact", "Denis drinks green tea.")], "sleep_agent", "S-1"
+        [add("fact", "Alex drinks green tea.")], "sleep_agent", "S-1"
     )
     then = time.time() - 300 * DAY_S
     await set_column(store, fact, created_ts=then, last_accessed_ts=then, strength=2.3)
@@ -191,7 +191,7 @@ async def test_audit_rechecks_the_oldest_gists_and_clears_finished_reviews(
 
 
 async def test_spent_budget_writes_nothing(daily, store, gateway):
-    await written_yesterday(store, episode("Denis asked about Knight."))
+    await written_yesterday(store, episode("Alex asked about Knight."))
     gateway.denied.add("verifier")
     await daily.run()
     assert gateway.opens == []
@@ -204,7 +204,7 @@ async def test_a_note_from_a_withheld_turn_leaves_the_day(daily, store, gateway)
     await store.conversations.open("C-1", record.t_start)
     await store.turns.append(record)
     await store.conversations.close("C-1", record.t_end, 1)
-    [episode_id] = await written_yesterday(store, episode("Denis asked about Knight."))
+    [episode_id] = await written_yesterday(store, episode("Alex asked about Knight."))
     [note_id] = await store.memories.apply(
         [
             add(
@@ -220,7 +220,7 @@ async def test_a_note_from_a_withheld_turn_leaves_the_day(daily, store, gateway)
     gateway.script("sleep_agent", reply(summary()))
     await daily.run()
     message = gateway.sessions[0].prompts[0]
-    assert f"[{episode_id}] episode | importance 4 | Denis asked about Knight." in message
+    assert f"[{episode_id}] episode | importance 4 | Alex asked about Knight." in message
     assert note_id not in message
     [stored] = await store.memories.get([note_id])
     assert stored.status == "active"

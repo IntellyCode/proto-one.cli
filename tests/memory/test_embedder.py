@@ -97,9 +97,9 @@ async def test_nomic_embeddings_are_unit_vectors_that_rank_related_text_first(
 ):
     """The 768 dimensions of nomic-embed-text-v1.5, as unit vectors that rank related text first."""
     embedder = Embedder(config.memory.embed_model, None)
-    query = await embedder.query("What tea does Denis drink in the morning?")
+    query = await embedder.query("What tea does Alex drink in the morning?")
     documents = await embedder.documents(
-        ["Denis drinks green tea every morning.", "The train to Hamburg leaves at noon."]
+        ["Alex drinks green tea every morning.", "The train to Hamburg leaves at noon."]
     )
     assert query.shape == (768,)
     assert documents.shape == (2, 768)

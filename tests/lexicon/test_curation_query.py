@@ -73,7 +73,7 @@ async def test_ask_sends_the_prompt_and_reads_the_decisions(
     assert [judged.raw_span for judged in decisions] == ["Jervis"]
     [prompt] = gateway.sessions[0].prompts
     assert "[Context]: canonical terms: Jarvis" in prompt
-    assert f"[Person: Denis]: {HEARD}\n" in prompt
+    assert f"[Person: Alex]: {HEARD}\n" in prompt
 
 
 async def test_contexts_read_kept_turns(store: MemoryStore, query: CurationQuery):

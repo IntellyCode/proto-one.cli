@@ -184,6 +184,6 @@ async def test_today_sums_the_earlier_conversations_of_the_day(memory):
     )
     lines = await day_lines(memory, speaker, time).lines("C-new", NOW)
     assert texts(lines, "Today") == [
-        "Denis has talked with you 50 minutes today over 2 conversations; topics: risk, urns, "
+        "Alex has talked with you 50 minutes today over 2 conversations; topics: risk, urns, "
         "ambition"
     ]

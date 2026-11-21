@@ -11,7 +11,7 @@ TITLE = "Varga and Moreau (2025), Overconcentration Puzzles through Ambiguity"
 AUTHOR_FACT = f"Moreau is the main author of {TITLE}."
 PAPER_GIST = (
     f"{TITLE}, argues that ambiguity about foreign returns makes investors hold too few assets. "
-    "Denis keeps it in the AmbiguityWiki because it ties home bias to maxmin preferences."
+    "Alex keeps it in the AmbiguityWiki because it ties home bias to maxmin preferences."
 )
 SPREADS_GIST = (
     "Ortiz (2021), Sovereign Spreads and Ambiguity, explains wide sovereign spreads in crises "

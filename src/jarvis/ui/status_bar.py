@@ -27,7 +27,7 @@ STATE_GAP = 6
 class StatusBar(Static):
     """The state row of the header, shown on every page.
 
-    The left side names the state: `listening` while Denis speaks or pauses, `thinking` while
+    The left side names the state: `listening` while the owner speaks or pauses, `thinking` while
     the reply runs without audio, `speaking` while audio plays, `typing` while a reply is
     written, `idle` in every other state and `closing` during shutdown. `working` follows the
     state while a worker task is queued or running. The right side carries the muted indicator,

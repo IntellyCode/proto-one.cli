@@ -14,7 +14,7 @@ VARGA = Person(person_id="P-L", name=None, guest_number=1, created_ts=10.0, last
 async def persons(database: Database) -> PersonStore:
     store = PersonStore(database)
     await store.seed_owner()
-    await store.rename("owner", "Denis")
+    await store.rename("owner", "Alex")
     return store
 
 
@@ -29,7 +29,7 @@ async def test_seed_owner_stores_an_unnamed_owner(database: Database):
 async def test_seed_owner_keeps_a_stored_owner_and_its_name(persons: PersonStore):
     await persons.seed_owner()
     owner = await persons.get("owner")
-    assert (owner.person_id, owner.name, owner.guest_number) == ("owner", "Denis", None)
+    assert (owner.person_id, owner.name, owner.guest_number) == ("owner", "Alex", None)
     assert [person.person_id for person in await persons.persons()] == ["owner"]
 
 

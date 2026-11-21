@@ -119,7 +119,7 @@ def test_ops_per_outcome(resolver):
     )
     assert (unresolved.kind, unresolved.text) == (
         "anticipation",
-        'Ask Denis what he meant by "Remember that.": it could mean two papers.',
+        'Ask Alex what he meant by "Remember that.": it could mean two papers.',
     )
     assert unresolved.attrs == {
         "trigger": "unresolved_marker",

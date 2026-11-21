@@ -41,7 +41,7 @@ async def test_transcript_holds_the_owners_turns_and_the_replies_to_the_owner(
     await CapturePass(gateway, store, owner(), config).run("C-1", [])
     [prompt] = gateway.sessions[0].prompts
     assert prompt.endswith(
-        "[Person: Denis]: [T-1] Keep it short.\n[Said aloud]: [T-2] Understood."
+        "[Person: Alex]: [T-1] Keep it short.\n[Said aloud]: [T-2] Understood."
     )
 
 
@@ -58,4 +58,4 @@ async def test_off_record_turns_reach_no_observation(gateway, store, config):
     await CapturePass(gateway, store, owner(), config).run("C-1", [])
     [prompt] = gateway.sessions[0].prompts
     assert "safe code is 4417" not in prompt
-    assert "[Person: Denis]: [T-2] Keep it short." in prompt
+    assert "[Person: Alex]: [T-2] Keep it short." in prompt

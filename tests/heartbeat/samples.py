@@ -26,7 +26,7 @@ def human(present: bool) -> HumanState:
         expression=Expression(top_label=None, valence=None, arousal=None, conf=0.0),
         activity="typing" if present else "absent",
         activity_conf=0.9,
-        description="Denis is typing." if present else "Nobody is there.",
+        description="Alex is typing." if present else "Nobody is there.",
         description_source="template",
         description_age_s=0.0,
     )
@@ -105,7 +105,7 @@ def read(
     relation: str | None = None,
     cost: float = 0.02,
 ) -> list[SdkMessage]:
-    instruction = "Tell Denis the two puzzles share a cause." if worth_saying else None
+    instruction = "Tell Alex the two puzzles share a cause." if worth_saying else None
     return reply(
         json.dumps(
             {

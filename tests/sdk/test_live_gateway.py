@@ -32,7 +32,7 @@ async def test_one_haiku_query_streams_and_meters(tmp_path):
         partial=True,
         thinking="disabled",
     )
-    messages = [m async for m in session.ask("Say hello to Denis.")]
+    messages = [m async for m in session.ask("Say hello to Alex.")]
     await session.close()
     assert any(isinstance(m, TextDelta) for m in messages)
     result = messages[-1]

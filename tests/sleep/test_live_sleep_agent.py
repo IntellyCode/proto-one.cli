@@ -63,7 +63,7 @@ async def test_live_pass_ingests_one_episode(store, bus, config):
 
 
 @pytest.mark.sdk
-async def test_live_pass_resolves_denis_example_into_a_fact_about_the_paper(store, bus, config):
+async def test_live_pass_resolves_alex_example_into_a_fact_about_the_paper(store, bus, config):
     paper, _ = await gists(store)
     turns = [
         turn(f"T-L{i}", LZ, 5_000.0 + 10 * i, text, speaker=speaker)

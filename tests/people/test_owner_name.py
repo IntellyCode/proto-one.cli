@@ -6,7 +6,7 @@ from jarvis.people.owner_name import OwnerName
 async def test_load_reads_the_stored_name(persons: PersonStore):
     owner = OwnerName(persons)
     await owner.load()
-    assert (owner.name, owner.label) == ("Denis", "Denis")
+    assert (owner.name, owner.label) == ("Alex", "Alex")
 
 
 async def test_learn_stores_the_name_and_a_restart_reads_it(database: Database):
@@ -14,9 +14,9 @@ async def test_learn_stores_the_name_and_a_restart_reads_it(database: Database):
     await persons.seed_owner()
     owner = OwnerName(persons)
     await owner.load()
-    await owner.learn("Denis")
-    assert owner.label == "Denis"
-    assert (await persons.get(OWNER)).name == "Denis"
+    await owner.learn("Alex")
+    assert owner.label == "Alex"
+    assert (await persons.get(OWNER)).name == "Alex"
     restarted = OwnerName(persons)
     await restarted.load()
-    assert restarted.label == "Denis"
+    assert restarted.label == "Alex"

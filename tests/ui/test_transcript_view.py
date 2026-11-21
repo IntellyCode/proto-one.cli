@@ -19,16 +19,16 @@ async def test_a_long_turn_wraps_under_its_words():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
         view = app.query_one(TranscriptView)
-        view.add_turn("Denis", LONG)
+        view.add_turn("Alex", LONG)
         view.add_turn("Angela", "short")
         await pilot.pause()
         rows = ["".join(segment.text for segment in strip).rstrip() for strip in view.lines]
     assert len(rows) > 3
-    assert rows[0].startswith("Denis")
+    assert rows[0].startswith("Alex")
     assert all(len(row) <= 60 for row in rows)
     assert all(row.startswith(" " * LABEL_WIDTH) for row in rows[1 : len(rows) - 1])
     assert rows[-1].startswith("Angela")
-    assert view.printed[0].startswith("Denis: word")
+    assert view.printed[0].startswith("Alex: word")
 
 
 async def test_relabel_redraws_every_line_of_a_corrected_turn():
@@ -39,9 +39,9 @@ async def test_relabel_redraws_every_line_of_a_corrected_turn():
         view.add_turn("Jarvis", "reply", "t2")
         view.add_turn("Guest 3", "second", "t3")
         view.add("[task] note", dim=True)
-        view.relabel(["t1", "t3"], "Denis")
+        view.relabel(["t1", "t3"], "Alex")
         await pilot.pause()
-    assert view.printed == ["Denis: first", "Jarvis: reply", "Denis: second", "[task] note"]
+    assert view.printed == ["Alex: first", "Jarvis: reply", "Alex: second", "[task] note"]
 
 
 class Stacked(App[None]):
@@ -57,7 +57,7 @@ class Stacked(App[None]):
 async def fill(app: App[None], pilot, count: int = 30) -> TranscriptView:
     view = app.query_one(TranscriptView)
     for i in range(count):
-        view.add_turn("Denis", f"turn {i}")
+        view.add_turn("Alex", f"turn {i}")
         await pilot.pause()
     await pilot._wait_for_screen()
     return view
@@ -72,7 +72,7 @@ async def test_the_pane_follows_turns_that_arrive_while_the_live_area_changes_he
             live.update("\n".join(f"partial {j}" for j in range(1 + k % 3)))
             view.scroll_end(duration=0.15)
             await pilot.pause(0.02)
-            view.add_turn("Denis", f"during {k}")
+            view.add_turn("Alex", f"during {k}")
         await pilot.pause(0.4)
         assert view.max_scroll_y - view.scroll_y <= 1
 
@@ -84,7 +84,7 @@ async def test_the_pane_holds_its_place_after_scrolling_up():
         view.scroll_to(y=3, animate=False, immediate=True)
         await pilot.pause()
         for i in range(5):
-            view.add_turn("Denis", f"later {i}")
+            view.add_turn("Alex", f"later {i}")
         await pilot.pause()
         assert view.scroll_y == 3
         assert not view.following
@@ -96,10 +96,10 @@ async def test_the_pane_resumes_following_at_the_bottom():
         view = await fill(app, pilot)
         view.scroll_to(y=3, animate=False, immediate=True)
         await pilot.pause()
-        view.add_turn("Denis", "while above")
+        view.add_turn("Alex", "while above")
         view.scroll_end(animate=False, immediate=True)
         await pilot.pause()
-        view.add_turn("Denis", "after the return")
+        view.add_turn("Alex", "after the return")
         await pilot.pause()
         assert view.following
         assert view.max_scroll_y - view.scroll_y <= 1

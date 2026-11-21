@@ -73,14 +73,14 @@ async def test_update_archives_target_and_links_supersedes_id(repository: Memory
         "sleep_agent",
         "S-1",
     )
-    update = op("update", "fact", old_id, text="Denis lives in Berlin", source_turn_ids=["T-2"])
+    update = op("update", "fact", old_id, text="Alex lives in Berlin", source_turn_ids=["T-2"])
     [new_id] = await repository.apply([update], "sleep_agent", "S-2")
     old, new = await repository.get([old_id, new_id])
     assert old.status == "archived"
     assert old.valid_to is not None
     assert new.status == "active"
     assert new.supersedes_id == old_id
-    assert new.text == "Denis lives in Berlin"
+    assert new.text == "Alex lives in Berlin"
     assert new.attrs == {"subject": "home", "source": "conversation"}
     assert new.source_turn_ids == ["T-1", "T-2"]
     assert new.importance == old.importance
@@ -353,7 +353,7 @@ async def test_a_conversation_update_clears_the_flagged_key(repository: MemoryRe
         "update",
         "fact",
         old_id,
-        text="Denis drinks green tea.",
+        text="Alex drinks green tea.",
         attrs={"source": "conversation"},
     )
     [new_id] = await repository.apply([update], "sleep_agent", "S-2")
@@ -421,14 +421,14 @@ async def test_correct_keeps_the_old_version_behind_the_new(
         "S-1",
     )
     new_id = await repository.correct(
-        old_id, "Denis lives in Berlin", np.ones(768, dtype=np.float32), "T-2", 700.0
+        old_id, "Alex lives in Berlin", np.ones(768, dtype=np.float32), "T-2", 700.0
     )
     assert new_id is not None and new_id != old_id
     old, new = await repository.get([old_id, new_id])
     assert old.status == "archived"
     assert old.valid_to is not None
     assert new.supersedes_id == old_id
-    assert new.text == "Denis lives in Berlin"
+    assert new.text == "Alex lives in Berlin"
     assert new.attrs["correction"] == {
         "ts": 700.0,
         "turn_id": "T-2",
@@ -440,7 +440,7 @@ async def test_correct_keeps_the_old_version_behind_the_new(
 
 async def test_set_pin_false_releases_the_core_group(repository: MemoryRepository):
     [memory_id] = await repository.apply(
-        [add("fact", "Denis prefers green tea in the morning")], "sleep_agent", "S-1"
+        [add("fact", "Alex prefers green tea in the morning")], "sleep_agent", "S-1"
     )
     assert await repository.set_pin(memory_id, True) is True
     [pinned] = await repository.get([memory_id])

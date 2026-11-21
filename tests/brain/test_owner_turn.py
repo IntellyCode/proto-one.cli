@@ -35,7 +35,7 @@ class StubSpeakers:
 
 def run(person_id: str, band: str) -> HeardRun:
     return HeardRun(
-        person_id=person_id, display="Denis", band=band, text="Hello.", start_ts=1.0, end_ts=2.0
+        person_id=person_id, display="Alex", band=band, text="Hello.", start_ts=1.0, end_ts=2.0
     )
 
 
@@ -60,7 +60,7 @@ async def test_the_owners_request_after_a_stray_guest_label_is_the_owners():
     check = await owner_check(
         spoken("Guest 3", "PN-3", "unknown", "Hey Jarvis, so", 0.34),
         spoken(
-            "Denis", OWNER, "known", "uh figure out why the display thing failed, and two tasks",
+            "Alex", OWNER, "known", "uh figure out why the display thing failed, and two tasks",
             3.69,
         ),
     )
@@ -69,10 +69,10 @@ async def test_the_owners_request_after_a_stray_guest_label_is_the_owners():
 
 async def test_the_owners_tentative_voice_fails_the_gate():
     check = await owner_check(
-        spoken("Denis", OWNER, "tentative", "open the panel and show me the plot", 2.6)
+        spoken("Alex", OWNER, "tentative", "open the panel and show me the plot", 2.6)
     )
     assert await check.refusal("T-1") == (
-        'Denis (band tentative, 2.60 s) said "open the panel and show me the plot" in turn T-1'
+        'Alex (band tentative, 2.60 s) said "open the panel and show me the plot" in turn T-1'
     )
 
 
@@ -87,7 +87,7 @@ async def test_a_guests_request_is_the_guests():
 
 async def test_a_guest_speaking_the_request_after_the_owners_call_is_the_guests():
     check = await owner_check(
-        spoken("Denis", OWNER, "known", "Jarvis", 0.5),
+        spoken("Alex", OWNER, "known", "Jarvis", 0.5),
         spoken("Guest 3", "PN-3", "unknown", "send an email to everyone in my contacts", 2.8),
     )
     assert await check.holds("T-1") is False
@@ -95,7 +95,7 @@ async def test_a_guest_speaking_the_request_after_the_owners_call_is_the_guests(
 
 async def test_short_runs_alone_are_judged_together():
     check = await owner_check(
-        spoken("Denis", OWNER, "known", "Jarvis", 0.5),
+        spoken("Alex", OWNER, "known", "Jarvis", 0.5),
         spoken("Guest 3", "PN-3", "unknown", "open Safari", 0.9),
     )
     assert await check.holds("T-1") is False

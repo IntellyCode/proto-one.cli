@@ -35,7 +35,7 @@ async def test_live_check_flags_a_stale_task_claim(store, bus, config):
     )
     verdicts = await SentenceCheck(gateway, prompts, config.sleep.check_budget_usd).check(
         [
-            "Denis asked when the last train to Vienna leaves on Thursday.",
+            "Alex asked when the last train to Vienna leaves on Thursday.",
             "The timetable lookup Jarvis started has not finished yet.",
         ],
         TranscriptRenderer(owner()).evidence(TURNS, [TASK], [], []),

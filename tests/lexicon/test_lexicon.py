@@ -41,7 +41,7 @@ async def test_start_plants_the_seed_harvests_the_wiki_and_loads_the_matcher(
 
 @pytest.mark.parametrize(
     ("owner", "names"),
-    [("Denis", ["Denis"]), ("Jordan Moreau", ["Jordan", "Jordan Moreau", "Moreau"])],
+    [("Alex", ["Alex"]), ("Jordan Moreau", ["Jordan", "Jordan Moreau", "Moreau"])],
 )
 async def test_start_plants_the_owner_name_as_an_owner_typed_term(
     store: MemoryStore,
@@ -60,7 +60,7 @@ async def test_start_plants_the_owner_name_as_an_owner_typed_term(
         (name, "owner_typed", "name") for name in names
     ]
     spellings = [t.term for t in await store.lexicon.terms("shared", ["known", "active"])]
-    assert ("Denis" in spellings) == (owner == "Denis")
+    assert ("Alex" in spellings) == (owner == "Alex")
     heard = final(f"This is {owner.replace('i', 'y', 1)}.")
     assert lexicon.matcher.correct(heard).text == f"This is {owner}."
 
@@ -134,7 +134,7 @@ async def test_terms_line_lists_the_most_heard_terms_within_the_budget(
     await store.lexicon.upsert_term(jarvis.model_copy(update={"hits": 5}))
     await lexicon.harvest()
     line = lexicon.terms_line(12)
-    assert line.startswith("Names and terms Denis uses: Jarvis, ")
+    assert line.startswith("Names and terms Alex uses: Jarvis, ")
     assert len(line) <= 48
     assert lexicon.terms_line(1) == ""
 

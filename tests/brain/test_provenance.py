@@ -128,7 +128,7 @@ async def test_a_gist_traces_to_its_page_and_task():
 
 async def test_a_fact_traces_to_its_first_source_turn_and_speaker():
     said = turn("T-1", "C-1", 1000.0, "I drink green tea.", speaker="user", person_id="PN-L")
-    fact = memory("fact", "Denis drinks green tea.", source_turn_ids=["T-1", "T-2"])
+    fact = memory("fact", "Alex drinks green tea.", source_turn_ids=["T-1", "T-2"])
     lines = await provenance(
         [item("M-FACT", "memory", fact.text)],
         memories=[fact],
@@ -136,7 +136,7 @@ async def test_a_fact_traces_to_its_first_source_turn_and_speaker():
         persons=[VARGA],
     ).trace("green tea", {}, "why do you believe that")
     assert lines == [
-        "fact M-FACT: Denis drinks green tea. | from a conversation on Tuesday 4 November, "
+        "fact M-FACT: Alex drinks green tea. | from a conversation on Tuesday 4 November, "
         "said by Varga"
     ]
 
@@ -170,18 +170,18 @@ async def test_a_turn_hit_traces_to_its_date_and_speaker():
 
 async def test_a_day_rollup_traces_to_its_first_cited_episode():
     first = memory(
-        "episode", "Denis compared two papers.", attrs={"conversation_id": "C-1",
+        "episode", "Alex compared two papers.", attrs={"conversation_id": "C-1",
                                                         "t_start": 2000.0},
         memory_id="M-EP1",
     )
     second = memory(
-        "episode", "Denis read the Knight page.", attrs={"conversation_id": "C-2",
+        "episode", "Alex read the Knight page.", attrs={"conversation_id": "C-2",
                                                          "t_start": 1000.0},
         memory_id="M-EP2",
     )
     rollup = memory(
         "episode",
-        "Denis spent the day on ambiguity.",
+        "Alex spent the day on ambiguity.",
         attrs={"day": "2026-11-12", "episode_ids": ["M-EP1", "M-EP2"],
                "evidence_refs": ["M-EP1", "M-EP2"], "source": "conversation"},
         memory_id="M-DAY",
@@ -190,7 +190,7 @@ async def test_a_day_rollup_traces_to_its_first_cited_episode():
         [item("M-DAY", "memory", rollup.text)], memories=[rollup, first, second]
     ).trace("ambiguity", {}, "why do you believe that")
     assert lines == [
-        "episode M-DAY: Denis spent the day on ambiguity. | from a day of conversations on "
+        "episode M-DAY: Alex spent the day on ambiguity. | from a day of conversations on "
         "Wednesday 5 November"
     ]
 
@@ -198,7 +198,7 @@ async def test_a_day_rollup_traces_to_its_first_cited_episode():
 async def test_a_day_rollup_with_lost_refs_falls_back_to_its_source():
     rollup = memory(
         "episode",
-        "Denis spent the day on ambiguity.",
+        "Alex spent the day on ambiguity.",
         attrs={"day": "2026-11-12", "episode_ids": ["M-GONE"],
                "evidence_refs": ["M-GONE", "M-ALSO-GONE"], "source": "conversation"},
         memory_id="M-DAY",
@@ -207,7 +207,7 @@ async def test_a_day_rollup_with_lost_refs_falls_back_to_its_source():
         [item("M-DAY", "memory", rollup.text)], memories=[rollup]
     ).trace("ambiguity", {}, "why do you believe that")
     assert lines == [
-        "episode M-DAY: Denis spent the day on ambiguity. | from conversation"
+        "episode M-DAY: Alex spent the day on ambiguity. | from conversation"
     ]
 
 

@@ -7,8 +7,6 @@
   kind: name
   aliases: [Jarba]
   blocked: [Jarvik, Jarvison]
-- term: Varga
-  kind: name
 - term: Klibanoff
   kind: name
 - term: Marinacci

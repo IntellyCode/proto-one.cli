@@ -25,7 +25,7 @@ from tests.brain.fakes import FakeTasks, make_task_tools
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.turns.fakes import FakePeople, label
 
-DENIS_WORDS = "Max, shall we have lunch at one or at two today?"
+ALEX_WORDS = "Max, shall we have lunch at one or at two today?"
 VARGA_WORDS = "At one, I am hungry already, and then we walk to the market."
 VARGA = Person(person_id="PN-L", name="Varga", guest_number=1, created_ts=1.0, last_spoken_ts=None)
 
@@ -42,13 +42,13 @@ class SilentVoice:
 
 
 def exchange(start: float) -> tuple[FinalTranscript, list]:
-    """Returns Denis's question and Varga's answer as one utterance, with their segment labels."""
-    spoken = f"{DENIS_WORDS} {VARGA_WORDS}".split()
+    """Returns Alex's question and Varga's answer as one utterance, with their segment labels."""
+    spoken = f"{ALEX_WORDS} {VARGA_WORDS}".split()
     words = [
         Word(text=word, start_ts=start + 0.3 * i, end_ts=start + 0.3 * i + 0.25)
         for i, word in enumerate(spoken)
     ]
-    turn_s = start + 0.3 * len(DENIS_WORDS.split()) - 0.02
+    turn_s = start + 0.3 * len(ALEX_WORDS.split()) - 0.02
     final = FinalTranscript(
         ts=words[-1].end_ts,
         utterance_id="U-live",
@@ -62,7 +62,7 @@ def exchange(start: float) -> tuple[FinalTranscript, list]:
         mean_confidence=0.95,
     )
     labels = [
-        label("Denis", start, turn_s),
+        label("Alex", start, turn_s),
         label("Varga", turn_s, words[-1].end_ts, person_id=VARGA.person_id),
     ]
     return final, labels
@@ -81,7 +81,7 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
     await memory.open()
     await memory.persons.add(VARGA)
     owner = OwnerName(memory.persons)
-    await owner.learn("Denis")
+    await owner.learn("Alex")
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     run_dir = config.paths.data_dir / "run"
     prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner, "Jarvis")
@@ -104,8 +104,8 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
         config,
         present=dict,
     )
-    denis = await memory.persons.get("owner")
-    people = FakePeople([denis, VARGA])
+    alex = await memory.persons.get("owner")
+    people = FakePeople([alex, VARGA])
     speakers = SpeakerRuns(people, owner)
     holder: list[Responder] = []
     tools = JarvisTools(
@@ -169,10 +169,10 @@ async def test_an_exchange_between_two_speakers_reaches_the_mind_and_gets_nothin
         "Speech that belongs elsewhere gets one `mute` call as the whole reply, with no text."
     )
     assert "[tag]: text" in system and stepping_back in system
-    assert asked[-1].startswith("[Context]: Channel: spoken.\n[Context]: Present: Denis, Varga.")
-    assert f"[Person: Denis]: {DENIS_WORDS}\n[Person: Varga]: {VARGA_WORDS}" in asked[-1]
+    assert asked[-1].startswith("[Context]: Channel: spoken.\n[Context]: Present: Alex, Varga.")
+    assert f"[Person: Alex]: {ALEX_WORDS}\n[Person: Varga]: {VARGA_WORDS}" in asked[-1]
     assert [(names[row.person_id], row.text) for row in stored] == [
-        ("Denis", DENIS_WORDS),
+        ("Alex", ALEX_WORDS),
         ("Varga", VARGA_WORDS),
     ]
     assert answer.strip() == "<|nothing|>"

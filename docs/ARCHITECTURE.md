@@ -713,7 +713,7 @@ the YAML defaults):
 
 | Section model | Key fields (defaults) |
 |---|---|
-| `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="/Users/alex/Documents/ResearchWikis"` |
+| `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="~/Documents"` |
 | `AccessConfig` | `deny_read` (the per-Mac patterns of D-275: `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.zprofile`) |
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
@@ -3262,7 +3262,7 @@ passes, the logs and the database; the paradigm and the prompts state that a
 core's work is Jarvis's own, spoken in the first person. `CoreNames.snapshot` and `restore` carry
 the numbering through a reload (2.1).
 
-`README.md` serves Denis, other users and their agents: requirements, install, pointing Jarvis at a
+`README.md` serves the owner, family and their agents: requirements, install, pointing Jarvis at a
 folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`), which loads by
 itself while `--config` names another override file; the commands as `--help` prints them, the
 brain view's mouse and keys, where data and logs live, troubleshooting by
@@ -3817,7 +3817,7 @@ centroid. OWNER NAME (placeholder, written when the owner-name
 package lands): the owner's enrolment from the first conversation and the name asked at first
 start.
 
-Corrections. When a person corrects an attribution ("that was me, Angela", "I'm not Denis"), the
+Corrections. When a person corrects an attribution ("that was me, Angela", "I'm not Alex"), the
 mind calls `correct_speaker(said_by, turn)`; `SpeakerCorrector` records, for each segment of the
 turn's utterance that carries an embedding and a label of someone else, one `SpeakerCorrection`
 (the segment's span, embedding and score, the attributed person and the corrected one) in
@@ -5379,7 +5379,7 @@ principles that `ReflectionPrompt` writes for System 2.
 or `typed.`, a line stating the owner's name is unknown while it is (OWNER NAME placeholder),
 `Present: <names>.`, one `Speaker changed from <a> to <b>.` per change of speaker within the
 turn's runs, and `Identity: <name> <band>, ...` for the speakers of the turn. `speech` adds one
-speech line per run (`[Person: Denis]: ...`, `[Guest 1]: ...`); a typed turn is the owner's
+speech line per run (`[Person: Alex]: ...`, `[Guest 1]: ...`); a typed turn is the owner's
 words. `HearingNotes` appends `[Hearing]: heard poorly: "<word>", ...`. The `UserPromptSubmit`
 hook returns the assembled context. Budget: 1,730 tokens; at the budget the lowest-scored
 memories go first, then the second gist, then the last principles, then the refresh lines. Tier 2
@@ -5487,14 +5487,14 @@ their RSS is `[unmeasured]`.
 4. **Billing and login.** Subscription-login SDK use draws from plan limits under rules that the
    support article leaves ambiguous; an `ANTHROPIC_API_KEY` in the environment bills the API, so
    `Preflight` refuses to start when the variable exists. `claude.config_dir` defaults to the
-   existing login; a repo-local directory needs Denis to run `CLAUDE_CONFIG_DIR=data/claude claude auth login` himself, which creates a Keychain
+   existing login; a repo-local directory needs the owner to run `CLAUDE_CONFIG_DIR=data/claude claude auth login` himself, which creates a Keychain
    item (decision pending in `docs/DECISIONS.md`).
 5. **Model JSON replies.** The sleep, lessons, lexicon, character and heartbeat passes
    and the workers depend on structured replies. Every reply is parsed defensively (`JsonReply`
    with pydantic): a malformed reply is logged and skipped or, for workers, repaired once; a
    failed pass leaves its conversation pending for the next drain; no component stops on a bad
    reply.
-6. **Wiki in Dropbox CloudStorage.** Online-only placeholder files may download on first `Read` or
+6. **Wiki in cloud-synced storage.** Online-only placeholder files may download on first `Read` or
    fail; Glob over the whole tree may be slow. Measure first-read latency on a cold page.
 7. **End of turn on the owner's voice.** Smart Turn separated 17 logged pauses cleanly (holds at or
    below 0.69, ends at or above 0.93); the sample is small, prosody thresholds rest on synthetic
@@ -5540,7 +5540,7 @@ their RSS is `[unmeasured]`.
 | EmotiEffLib latency on M1 Pro | affect rate |
 | Built-in tool input field names (`file_path`, `path`) as seen by the hook | confinement correctness |
 | Pocket TTS and Parakeet accepting local model paths | `fetch-models` layout |
-| Cold `Read` latency on the Dropbox wiki | worker wall time |
+| Cold `Read` latency on a cloud-synced wiki | worker wall time |
 | Gist threshold 0.70 on 30 logged turns plus the replay set | gist slot admission |
 | Haiku as sentence judge against a Sonnet judge on 20 gists with 5 planted false sentences | verifier role |
 | Gist write cost on 10 real pages (estimate 0.01 to 0.04 USD) | light-tier cap |
@@ -5548,7 +5548,7 @@ their RSS is `[unmeasured]`.
 | End-of-turn policy against the round-1 rule on two patient sessions (`jarvis calibrate`) | D-019 acceptance: false-commit rate at most 5 %, median end commit at most 800 ms |
 | Lexicon matcher time at 200 active entries with rapidfuzz | `max_active` |
 | Probe-score noise across repeated runs of the same prompt | `probe_tolerance` |
-| Loopback echo test (Denis) | phase 2b AEC |
+| Loopback echo test (the owner) | phase 2b AEC |
 | Address accuracy of the mind's `<|nothing|>`: 50 labelled multi-person turns, with the `[Context]` lines, the draft outcome and the reply logged per turn (E12) | whether the evidence lines carry enough |
 | Parakeet's commas around the name: precision, recall and false wakes per hour of the comma wake over sentences that address and mention Jarvis (E6) | whether the wake rule holds in a second language |
 | Identity bands on family voices and short segments (embedding accuracy falls below 3 s) | the identity pass's refit and the corrections people make |

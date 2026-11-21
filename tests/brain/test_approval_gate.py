@@ -18,7 +18,7 @@ from jarvis.memory.person_store import OWNER as PERSON_OWNER
 from tests.memory.samples import turn
 
 EXPIRY_S = 60.0
-OWNER = "Denis"
+OWNER = "Alex"
 
 
 class FakeClock:
@@ -177,7 +177,7 @@ async def call(gate: ApprovalGate, name: str, args: dict | None = None) -> str:
 
 
 NOTHING = (
-    "No staged action waits for Denis's yes now; a staged send or delete reaches you as an "
+    "No staged action waits for Alex's yes now; a staged send or delete reaches you as an "
     "[Approval] line."
 )
 UNBOUND_LINE = UNBOUND.format(owner=OWNER)
@@ -347,12 +347,12 @@ class ReplaySpeakers:
         return self._heard.get(utterance_id)
 
 
-def denis(band: str, score_text: str, speech_s: float) -> Heard:
+def alex(band: str, score_text: str, speech_s: float) -> Heard:
     return Heard(
         runs=[
             HeardRun(
                 person_id=PERSON_OWNER,
-                display="Denis",
+                display="Alex",
                 band=band,
                 text=score_text,
                 start_ts=0.0,
@@ -369,7 +369,7 @@ async def test_a_tentative_yes_waits_and_the_known_yes_after_it_approves():
         turn("T-2", "C-1", 130.0, "Yes, go ahead.", speaker="user", channel="voice",
              utterance_id="U-2")
     )
-    speakers = ReplaySpeakers({"U-2": denis("tentative", "Yes, go ahead.", 1.05)})
+    speakers = ReplaySpeakers({"U-2": alex("tentative", "Yes, go ahead.", 1.05)})
     report = FakeReport()
     gate = make_gate(turns, clock=clock, report=report)
     gate._owner = OwnerTurn(ReplayTurns(turns), speakers)
@@ -388,7 +388,7 @@ async def test_a_tentative_yes_waits_and_the_known_yes_after_it_approves():
     turns.turns.append(
         turn("T-4", "C-1", 150.0, later, speaker="user", channel="voice", utterance_id="U-4")
     )
-    speakers._heard["U-4"] = denis("known", later, 3.6)
+    speakers._heard["U-4"] = alex("known", later, 3.6)
     clock.now = 155.0
 
     second = await call(gate, "confirm_action")

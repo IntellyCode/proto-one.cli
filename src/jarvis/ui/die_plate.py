@@ -46,8 +46,8 @@ class DiePlate(Widget, can_focus=True):
     The engraving is rasterised once per size; one frame timer at `fps` draws the overlays of
     the active functions and refreshes the rows they touch. Events only change the state and
     call `wake`; the timer pauses itself once nothing animates or while the plate is hidden.
-    While Denis speaks the audio ADC draws his level as a waveform and while the floor is held
-    a drifting stipple; while Denis has muted the microphone it is drawn faint, named `MUTED`
+    While the owner speaks the audio ADC draws his level as a waveform and while the floor is held
+    a drifting stipple; while the owner has muted the microphone it is drawn faint, named `MUTED`
     and carries no overlay; while Jarvis
     speaks the audio DAC carries moving bands, brass on the bridge lane and steel on the answer
     lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per

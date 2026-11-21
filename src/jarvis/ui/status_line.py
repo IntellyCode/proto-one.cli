@@ -35,7 +35,7 @@ def phase(
 
     CLOSING holds while a system closes or `closing` is set, LOADING while the mind or the
     microphone is waiting or loading, then SPEAKING while `playing` (TYPING when `typing` marks
-    the reply as text), THINKING while the reply runs without audio, MUTED, HEARING while Denis
+    the reply as text), THINKING while the reply runs without audio, MUTED, HEARING while the owner
     speaks (`turn_state` user_speaking or `hearing`), HOLDING during his pauses and LISTENING in
     every other state.
     """

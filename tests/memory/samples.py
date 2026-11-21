@@ -15,7 +15,7 @@ ROUND_2_SCHEMA = (Path(__file__).parent / "round_2_schema.sql").read_text()
 ROUND_1_ROWS = """
 INSERT INTO conversations VALUES ('C-1', 1000.0, 1100.0, 2, NULL, NULL);
 INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, created_ts)
-  VALUES ('T-1', 'C-1', 'user', 'voice', 1000.0, 1001.0, 'where does Denis live', 1001.0);
+  VALUES ('T-1', 'C-1', 'user', 'voice', 1000.0, 1001.0, 'where does Alex live', 1001.0);
 INSERT INTO turn_fts (rowid, text) SELECT rowid, text FROM turns;
 INSERT INTO pauses (pause_id, conversation_id, turn_id, started_ts, ended_ts, verdict, ticks,
   outcome) VALUES ('P-1', 'C-1', 'T-1', 1001.0, 1001.6, 'commit', '[]', 'committed');
@@ -23,14 +23,14 @@ INSERT INTO memories (rowid, id, kind, text, importance, last_accessed_ts, creat
   author) VALUES (5, 'M-1', 'fact', 'Alex lives in Munich', 0.5, 1000.0, 1000.0, 'archived',
   'sleep_agent');
 INSERT INTO memories (rowid, id, kind, text, importance, last_accessed_ts, created_ts,
-  supersedes_id, author) VALUES (9, 'M-2', 'fact', 'Denis lives in Berlin', 0.5, 1100.0, 1100.0,
+  supersedes_id, author) VALUES (9, 'M-2', 'fact', 'Alex lives in Berlin', 0.5, 1100.0, 1100.0,
   'M-1', 'sleep_agent');
 INSERT INTO memories (rowid, id, kind, text, attrs, importance, last_accessed_ts, created_ts,
   author, run_id) VALUES (12, 'M-3', 'lesson', 'Keep answers brief.', '{"stage": "principle"}',
   0.7, 1100.0, 1100.0, 'lessons', 'S-1');
 INSERT INTO memory_fts (rowid, text) SELECT rowid, text FROM memories;
 INSERT INTO principle_revisions (rev_id, principle_id, version, op, author, reason, ts)
-  VALUES ('R-1', 'M-3', 1, 'create', 'lessons', 'Denis asked for brevity.', 1100.0);
+  VALUES ('R-1', 'M-3', 1, 'create', 'lessons', 'Alex asked for brevity.', 1100.0);
 INSERT INTO worker_tasks (task_id, conversation_id, kind, question, effort, status, created_ts,
   finished_ts) VALUES ('K-1', 'C-1', 'answer', 'Where is Berlin?', 'low', 'done', 1000.0, 1050.0);
 INSERT INTO sdk_runs VALUES ('S-1', 'worker', 'opus', 'low', 'K-1', 1000.0, 1050.0, 2, 0.01,

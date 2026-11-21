@@ -22,7 +22,7 @@ def _library(tmp_path: Path) -> PromptLibrary:
 
 def test_text_substitutes_owner_and_keeps_json_braces(tmp_path):
     assert _library(tmp_path).text("heartbeat_wiki") == (
-        'Tell Denis the result. Reply as {"speak": true, "text": "..."}; Denis decides.\n'
+        'Tell Alex the result. Reply as {"speak": true, "text": "..."}; Alex decides.\n'
     )
 
 
@@ -33,11 +33,11 @@ def test_prompts_render_the_owner_before_and_after_the_name_is_known(tmp_path):
     named = owner(None)
     library = PromptLibrary(prompts, tmp_path / "run", named, "Jarvis")
     assert library.file("heartbeat_wiki").read_text() == "Hello the owner.\n"
-    named.name = "Denis"
-    assert library.file("heartbeat_wiki").read_text() == "Hello Denis.\n"
+    named.name = "Alex"
+    assert library.file("heartbeat_wiki").read_text() == "Hello Alex.\n"
 
 
-@pytest.mark.parametrize("name", [None, "Denis"])
+@pytest.mark.parametrize("name", [None, "Alex"])
 def test_the_mind_prompt_asks_the_name_while_it_is_unknown(tmp_path, name):
     rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(name), "Jarvis").text("responder")
     assert "When a `[Context]` line says the owner's name is unknown, ask the owner" in rendered
@@ -57,9 +57,9 @@ def test_file_writes_the_rendered_prompt_under_run_prompts(tmp_path):
 @pytest.mark.parametrize(
     ("part", "expected"),
     [
-        ("common", "Lines.\n\nSpeak to Denis.\n"),
-        ("mind", "Lines.\n\nNothing.\n\nSpeak to Denis.\n"),
-        ("reflection", "Lines.\n\nTags.\n\nSpeak to Denis.\n"),
+        ("common", "Lines.\n\nSpeak to Alex.\n"),
+        ("mind", "Lines.\n\nNothing.\n\nSpeak to Alex.\n"),
+        ("reflection", "Lines.\n\nTags.\n\nSpeak to Alex.\n"),
     ],
 )
 def test_a_paradigm_header_assembles_its_parts_before_the_role_prompt(tmp_path, part, expected):

@@ -80,7 +80,7 @@ async def test_the_shared_lexicon_brings_lexicon_correct_and_the_terms_line(
     )
     assert brain.tools.names == names
     prompt = await brain.context.session_prompt("responder-1", None, [])
-    terms = "Names and terms Denis uses: Knightian, Ellsberg"
+    terms = "Names and terms Alex uses: Knightian, Ellsberg"
     assert (terms in prompt.path.read_text()) is (lexicon is not None)
 
 
@@ -88,7 +88,7 @@ async def test_the_snapshot_is_the_responders_history(
     config, gateway, memory, tasks, bus, policy
 ):
     brain = Brain(config, gateway, memory, tasks, None, None, bus, owner(), policy=policy)
-    state = HandoverState(summary="Earlier.", lines=["[Person: Denis]: Hi."], pending=[])
+    state = HandoverState(summary="Earlier.", lines=["[Person: Alex]: Hi."], pending=[])
     brain.restore(state, "C-1")
     assert brain.snapshot() == state
     assert brain.responder.origin == ("C-1", None)

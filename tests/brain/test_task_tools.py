@@ -28,7 +28,7 @@ class GuestSpeakers:
             runs=[
                 HeardRun(
                     person_id="owner",
-                    display="Denis",
+                    display="Alex",
                     band="known",
                     text="Edit the budget.",
                     start_ts=0.0,
@@ -97,7 +97,7 @@ def make_tools(
         OwnerTurn(turns, speakers),
         origin,
         started_by,
-        owner_label="Denis",
+        owner_label="Alex",
         clock=lambda: NOW,
         screen=screen,
         skills=skills,
@@ -134,11 +134,11 @@ BRIEF = {
 }
 
 SCREEN_REFUSAL = (
-    "Task K-1 works at Denis's screen and takes its follow-ups from the quick self, who relays "
-    "Denis's words; pass your idea to the quick self as a thought."
+    "Task K-1 works at Alex's screen and takes its follow-ups from the quick self, who relays "
+    "Alex's words; pass your idea to the quick self as a thought."
 )
 
-OWNER_REFUSAL = "Task K-1 acts on Denis's own words; ask him."
+OWNER_REFUSAL = "Task K-1 acts on Alex's own words; ask him."
 
 
 @pytest.mark.parametrize("started_by", ["quick", "reflection"])
@@ -733,7 +733,7 @@ async def test_a_message_to_a_task_without_the_owners_tools_names_the_way_to_get
     reply = await call(tools, "message_task", {"task_id": "K-1", "text": "Retry."})
     assert tasks.messages == [("K-1", "Retry.")]
     assert reply.endswith(
-        "Task K-1 runs without Denis's tools; a new task started from Denis's current turn "
+        "Task K-1 runs without Alex's tools; a new task started from Alex's current turn "
         "carries them."
     )
 

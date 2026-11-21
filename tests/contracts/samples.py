@@ -111,8 +111,8 @@ PAUSE_RECORD = PauseRecord(
 MEMORY = Memory(
     id="M-1",
     kind="fact",
-    text="Denis studies at university.",
-    attrs={"subject": "Denis"},
+    text="Alex studies physics at university.",
+    attrs={"subject": "Alex"},
     importance=0.8,
     last_accessed_ts=TS,
     created_ts=TS,
@@ -138,7 +138,7 @@ RECALLED_ITEM = RecalledItem(
     ref="M-1",
     source="memory",
     kind="fact",
-    text="Denis studies at university.",
+    text="Alex studies physics at university.",
     created_ts=TS,
     confidence=0.7,
     score=0.83,
@@ -478,7 +478,7 @@ MEMORY_OP_V2 = MEMORY_OP.model_copy(update={"op": "annotate", "kind": "gist"})
 
 TURN_RECORD_V3 = TURN_RECORD.model_copy(update={"person_id": "P-1", "addressee_id": "owner"})
 
-SIGNAL_LINE = SignalLine(tag="Person", label="Denis", text="Who wrote that paper?")
+SIGNAL_LINE = SignalLine(tag="Person", label="Alex", text="Who wrote that paper?")
 
 REPLY = Reply(text="It was Landau?", humour=["deadpan_number"], nothing=False)
 
@@ -499,7 +499,7 @@ SPEAKER_LABEL = SpeakerLabel(
     start_ts=TS,
     end_ts=TS + 1.4,
     person_id="owner",
-    display="Denis",
+    display="Alex",
     band="known",
     score=0.82,
 )

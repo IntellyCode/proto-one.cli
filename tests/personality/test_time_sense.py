@@ -82,7 +82,7 @@ async def test_block_renders_the_clock_in_words(time_sense, turns, conversations
     assert block == (
         "Now: Fri 2026-11-06 19:12 CET, evening.\n"
         "This conversation started 14 min ago.\n"
-        "Last message from Denis: 3 min 20 s ago.\n"
+        "Last message from Alex: 3 min 20 s ago.\n"
         "Previous conversation ended yesterday 22:40 (20 h 32 min ago).\n"
         "Heartbeat findings since then: 1, the latest today 17:40 (1 h 32 min ago)."
     )

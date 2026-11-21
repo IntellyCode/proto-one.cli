@@ -34,7 +34,7 @@ async def seed(store: MemoryStore, *texts: str) -> list[str]:
 
 
 async def test_an_answered_turn_counts_one_use_of_each_injected_memory(store: MemoryStore):
-    first, second = await seed(store, "Denis drinks tea.", "Denis works on Jarvis.")
+    first, second = await seed(store, "Alex drinks tea.", "Alex works on Jarvis.")
     for memory_id in (first, second):
         await set_column(store, memory_id, last_accessed_ts=0.0)
     await store.kv.set(USES_KEY, "0")
@@ -46,7 +46,7 @@ async def test_an_answered_turn_counts_one_use_of_each_injected_memory(store: Me
 
 
 async def test_a_core_memory_counts_no_use(store: MemoryStore):
-    [memory_id] = await seed(store, "Denis drinks tea.")
+    [memory_id] = await seed(store, "Alex drinks tea.")
     await store.memories.rank_core({memory_id: 1})
     [before] = await store.memories.get([memory_id])
     await store.kv.set(USES_KEY, "0")
@@ -60,7 +60,7 @@ async def test_a_core_memory_counts_no_use(store: MemoryStore):
 
 
 async def test_a_second_run_counts_only_newer_turns(store: MemoryStore):
-    [memory_id] = await seed(store, "Denis drinks tea.")
+    [memory_id] = await seed(store, "Alex drinks tea.")
     await set_column(store, memory_id, last_accessed_ts=0.0)
     await store.kv.set(USES_KEY, "0")
     await store.turns.append(answered("T-1", 100.0, [memory_id]))
@@ -77,7 +77,7 @@ async def test_a_second_run_counts_only_newer_turns(store: MemoryStore):
 async def test_uses_across_turns_grow_stability_with_the_gap(
     store: MemoryStore, config: JarvisConfig
 ):
-    [memory_id] = await seed(store, "Denis drinks tea.")
+    [memory_id] = await seed(store, "Alex drinks tea.")
     base = 1_000_000.0
     await set_column(store, memory_id, last_accessed_ts=base)
     await store.kv.set(USES_KEY, str(base - 1.0))

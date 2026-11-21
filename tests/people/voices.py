@@ -1,7 +1,7 @@
 import numpy as np
 
 DIM = 8
-DENIS, VARGA, STRANGER, OTHER = 0, 1, 2, 3
+ALEX, VARGA, STRANGER, OTHER = 0, 1, 2, 3
 
 
 def voice(axis: int, cosine: float = 1.0, towards: int = OTHER) -> np.ndarray:
@@ -26,7 +26,7 @@ class FakeSpeakerEmbedder:
 
 
 SAMPLE_RATE = 16000
-TONES = {DENIS: 200.0, VARGA: 600.0}
+TONES = {ALEX: 200.0, VARGA: 600.0}
 
 
 def tone(axis: int, seconds: float) -> np.ndarray:

@@ -4,7 +4,7 @@ from jarvis.contracts import SignalLine, SignalTag
 from jarvis.signals.signal_parser import SignalParser
 from jarvis.signals.signal_renderer import SignalRenderer
 
-LABELS = {"Person": "Denis", "Guest": "2", "Approval": "A-7", "Session": "s1-60"}
+LABELS = {"Person": "Alex", "Guest": "2", "Approval": "A-7", "Session": "s1-60"}
 
 
 def test_every_tag_round_trips_through_renderer_and_parser():

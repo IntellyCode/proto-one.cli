@@ -15,7 +15,7 @@ def test_nothing_alone_is_a_nothing_reply(reader):
 
 def test_a_reply_holding_the_nothing_token_anywhere_is_a_nothing_reply(reader):
     reply = (
-        'Denis is saying "Jeremy? You there? Really good." He\'s addressing someone named '
+        'Alex is saying "Jeremy? You there? Really good." He\'s addressing someone named '
         "Jeremy, not me, so this isn't meant for Jarvis. <|nothing|>."
     )
     assert reader.read(reply) == Reply(text="", humour=[], nothing=True)
@@ -60,7 +60,7 @@ def test_unknown_humour_types_leave_the_text_and_the_list(reader):
 
 
 def test_a_quote_inside_a_sentence_stays_with_the_full_stop_it_holds(reader):
-    assert reader.read('I signed it "best, Denis."').text == 'I signed it "best, Denis."'
+    assert reader.read('I signed it "best, Alex."').text == 'I signed it "best, Alex."'
 
 
 def test_a_sentence_wrapped_in_one_quote_pair_loses_that_pair(reader):

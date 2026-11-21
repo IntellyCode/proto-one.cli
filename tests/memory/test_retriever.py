@@ -20,7 +20,7 @@ ALONE: dict = {"present": {"owner": "known"}, "turn_text": ""}
 async def persons(database: Database) -> PersonStore:
     store = PersonStore(database)
     await store.seed_owner()
-    await store.rename("owner", "Denis")
+    await store.rename("owner", "Alex")
     return store
 
 
@@ -54,7 +54,7 @@ async def test_relevant_memory_ranks_above_irrelevant(
 ):
     relevant, irrelevant = await repository.apply(
         [
-            add("fact", "Denis prefers green tea in the morning"),
+            add("fact", "Alex prefers green tea in the morning"),
             add("fact", "the bus leaves at six"),
         ],
         "sleep_agent",
@@ -69,7 +69,7 @@ async def test_fresh_memory_ranks_above_the_same_text_30_days_old(
     retriever: Retriever, repository: MemoryRepository, database: Database
 ):
     old, fresh = await repository.apply(
-        [add("fact", "Denis prefers green tea"), add("fact", "Denis prefers green tea")],
+        [add("fact", "Alex prefers green tea"), add("fact", "Alex prefers green tea")],
         "sleep_agent",
         "S-1",
     )
@@ -255,7 +255,7 @@ async def test_owner_fact_outranks_a_heartbeat_reflection_of_equal_cosine(
         "S-1",
         np.stack([basis(0.9), basis(0.9)]),
     )
-    items = await scripted.recall("where does Denis live", None, 8, 900, **ALONE)
+    items = await scripted.recall("where does Alex live", None, 8, 900, **ALONE)
     assert [item.ref for item in items] == [owner, background]
     assert items[0].score > items[1].score
 
@@ -321,14 +321,14 @@ async def test_neighbours_filters_kind_status_and_cosine(
 ):
     ids = await repository.apply(
         [
-            add("fact", "Denis drinks green tea every morning"),
+            add("fact", "Alex drinks green tea every morning"),
             add("fact", "the train to Munich leaves at noon"),
-            add("stance", "Denis drinks green tea every morning"),
+            add("stance", "Alex drinks green tea every morning"),
         ],
         "sleep_agent",
         "S-1",
     )
-    near = await retriever.neighbours("Denis drinks green tea", "fact", 10, 0.5)
+    near = await retriever.neighbours("Alex drinks green tea", "fact", 10, 0.5)
     assert [memory.id for memory, _ in near] == [ids[0]]
     assert near[0][1] > 0.5
 
@@ -373,12 +373,12 @@ async def test_a_private_memory_of_the_owner_enters_when_the_owner_is_known_or_n
     retriever: Retriever, repository: MemoryRepository, persons: PersonStore
 ):
     [tea] = await repository.apply(
-        [add("fact", "Denis drinks green tea at night", speaker_id="owner",
+        [add("fact", "Alex drinks green tea at night", speaker_id="owner",
              subject_id="owner", visibility="private")],
         "sleep_agent",
         "S-1",
     )
-    assert tea in await recalled(retriever, {"owner": "assumed"}, "what does Denis drink")
+    assert tea in await recalled(retriever, {"owner": "assumed"}, "what does Alex drink")
     assert tea in await recalled(retriever, {"owner": "known"}, "green tea")
     assert await recalled(retriever, {"owner": "assumed"}, "green tea") == {tea}
     deep = await retriever.recall_deep("green tea", None, None, present={"owner": "known"})
@@ -389,7 +389,7 @@ async def test_a_guest_present_assumed_keeps_the_owners_private_memory_out(
     retriever: Retriever, repository: MemoryRepository
 ):
     [tea] = await repository.apply(
-        [add("fact", "Denis drinks green tea at night", speaker_id="owner",
+        [add("fact", "Alex drinks green tea at night", speaker_id="owner",
              subject_id="owner", visibility="private")],
         "sleep_agent",
         "S-1",
@@ -401,7 +401,7 @@ async def test_a_typed_turn_admits_the_owners_private_memory(
     retriever: Retriever, repository: MemoryRepository
 ):
     [tea] = await repository.apply(
-        [add("fact", "Denis drinks green tea at night", speaker_id="owner",
+        [add("fact", "Alex drinks green tea at night", speaker_id="owner",
              subject_id="owner", visibility="private")],
         "sleep_agent",
         "S-1",

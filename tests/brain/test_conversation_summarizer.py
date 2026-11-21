@@ -18,14 +18,14 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
     prompt = REPO_CONFIG / "prompts" / "handover_summary.md"
     shutil.copy(prompt, config.paths.config_dir / "prompts")
     gateway.script(
-        "sleep_agent", [TextDelta(text="Denis compares "), TextDelta(text="models.\n"), RESULT]
+        "sleep_agent", [TextDelta(text="Alex compares "), TextDelta(text="models.\n"), RESULT]
     )
-    lines = ["Denis: What about maxmin?", "Jarvis: It takes the worst prior."]
+    lines = ["Alex: What about maxmin?", "Jarvis: It takes the worst prior."]
     summarizer = ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd)
     summary = await summarizer.summarize(
-        "Denis asked about Ellsberg.", lines, "responder-1"
+        "Alex asked about Ellsberg.", lines, "responder-1"
     )
-    assert summary == "Denis compares models."
+    assert summary == "Alex compares models."
     [options] = gateway.opens
     assert (options["role"], options["effort"], options["job_id"]) == (
         "sleep_agent",
@@ -34,11 +34,11 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
     )
     assert options["max_budget_usd"] == config.responder.summary_budget_usd
     assert options["cwd"] == config.paths.data_dir / "run" / "sleep_agent"
-    assert "Denis" in options["system_prompt"].read_text()
+    assert "Alex" in options["system_prompt"].read_text()
     assert "{owner}" not in options["system_prompt"].read_text()
     assert gateway.sessions[0].prompts == [
-        "Summary so far:\nDenis asked about Ellsberg.\n\n"
-        "The conversation that follows it:\nDenis: What about maxmin?\n"
+        "Summary so far:\nAlex asked about Ellsberg.\n\n"
+        "The conversation that follows it:\nAlex: What about maxmin?\n"
         "Jarvis: It takes the worst prior."
     ]
     assert gateway.sessions[0].closed
@@ -57,5 +57,5 @@ async def test_an_unusable_summary_raises(gateway, prompts, config, reply):
     gateway.script("sleep_agent", reply)
     summarizer = ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd)
     with pytest.raises(ValueError, match="unusable"):
-        await summarizer.summarize(None, ["Denis: Hi."], "responder-1")
+        await summarizer.summarize(None, ["Alex: Hi."], "responder-1")
     assert gateway.sessions[0].closed

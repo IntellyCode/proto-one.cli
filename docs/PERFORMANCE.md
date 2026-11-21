@@ -10,7 +10,7 @@ couple of seconds and shutdown under a second.
 ## Reply speed
 
 The floor: a fresh SDK session's first text delta measures 1075 ms on Haiku, 1478 ms on Sonnet
-and 1993 ms on Opus (perf_prior_art). A line prepared before Denis stops is the only path under
+and 1993 ms on Opus (perf_prior_art). A line prepared before the owner stops is the only path under
 700 ms; a fresh query starts above that. The bridge lane is gated by Haiku's latency against
 the 1600 ms take deadline: a fresh query takes 969 to 1816 ms, and at commit `_covers` measures
 word-level Levenshtein distance between the prefetched words and the final words against

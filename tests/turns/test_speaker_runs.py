@@ -4,8 +4,8 @@ from tests.fakes.owner import owner
 from tests.turns.fakes import FakePeople, label, tokens, words
 
 END = 100.0
-DENIS = Person(
-    person_id="owner", name="Denis", guest_number=None, created_ts=1.0, last_spoken_ts=None
+ALEX = Person(
+    person_id="owner", name="Alex", guest_number=None, created_ts=1.0, last_spoken_ts=None
 )
 GUEST = Person(person_id="PN-1", name=None, guest_number=1, created_ts=2.0, last_spoken_ts=None)
 
@@ -26,7 +26,7 @@ def final(text: str, corrected: str | None = None, corrections=()) -> FinalTrans
 
 
 def runs(*labels) -> tuple[SpeakerRuns, FakePeople]:
-    people = FakePeople([DENIS, GUEST])
+    people = FakePeople([ALEX, GUEST])
     people.by_utterance["U-1"] = list(labels)
     return SpeakerRuns(people, owner()), people
 
@@ -35,33 +35,33 @@ def test_an_unlabelled_turn_is_the_owner_by_the_current_label():
     named = owner(None)
     speakers = SpeakerRuns(FakePeople(), named)
     assert speakers.owner_heard("Hello.", 1.0).runs[0].display == "the owner"
-    named.name = "Denis"
-    assert speakers.owner_heard("Hello.", 1.0).runs[0].display == "Denis"
+    named.name = "Alex"
+    assert speakers.owner_heard("Hello.", 1.0).runs[0].display == "Alex"
 
 
 def test_words_join_the_label_holding_their_midpoint_and_form_one_run_per_speaker():
     speakers, _ = runs(
-        label("Denis", 98.0, 99.2),
+        label("Alex", 98.0, 99.2),
         label("Guest 1", 99.2, 99.8, person_id=None, band="unknown"),
-        label("Denis", 99.8, 100.0, band="tentative"),
+        label("Alex", 99.8, 100.0, band="tentative"),
     )
     heard = speakers.heard(final("so the urns no the lottery right"))
     assert [(run.display, run.band, run.text) for run in heard.runs] == [
-        ("Denis", "known", "so the urns"),
+        ("Alex", "known", "so the urns"),
         ("Guest 1", "unknown", "no the lottery"),
-        ("Denis", "tentative", "right"),
+        ("Alex", "tentative", "right"),
     ]
     guest = heard.runs[1]
     assert (guest.person_id, guest.start_ts, guest.end_ts) == ("PN-1", 99.2, 99.8)
 
 
 def test_one_speaker_keeps_the_transcript_whole_with_the_weakest_band():
-    speakers, _ = runs(label("Denis", 98.0, 99.0), label("Denis", 99.0, 100.0, band="tentative"))
+    speakers, _ = runs(label("Alex", 98.0, 99.0), label("Alex", 99.0, 100.0, band="tentative"))
     heard = speakers.heard(final("night uncertainty", "Knightian uncertainty"))
     assert heard.runs == [
         HeardRun(
             person_id="owner",
-            display="Denis",
+            display="Alex",
             band="tentative",
             text="Knightian uncertainty",
             start_ts=END - 2,
@@ -74,13 +74,13 @@ def test_one_speaker_keeps_the_transcript_whole_with_the_weakest_band():
 def test_a_run_measures_the_speech_of_its_labels():
     speakers, _ = runs(
         label("Guest 1", 99.3, 99.64, person_id=None, band="unknown"),
-        label("Denis", 99.7, 100.0),
+        label("Alex", 99.7, 100.0),
     )
     heard = speakers.heard(final("hey jarvis so uh um well figure out the window"))
-    guest, denis = heard.runs
+    guest, alex = heard.runs
     assert guest.end_ts - guest.start_ts > 1.5
     assert round(guest.speech_s, 2) == 0.34
-    assert round(denis.speech_s, 2) == 0.3
+    assert round(alex.speech_s, 2) == 0.3
 
 
 def test_a_run_of_several_carries_its_corrected_words():
@@ -96,7 +96,7 @@ def test_a_run_of_several_carries_its_corrected_words():
         start=8,
         end=17,
     )
-    speakers, _ = runs(label("Denis", 99.0, 99.6), label("Varga", 99.6, 100.0, person_id="PN-L"))
+    speakers, _ = runs(label("Alex", 99.0, 99.6), label("Varga", 99.6, 100.0, person_id="PN-L"))
     heard = speakers.heard(
         final("so what night uncertainty", "so what Knightian uncertainty", [correction])
     )
@@ -108,26 +108,26 @@ def test_an_utterance_without_labels_is_the_assumed_owner():
     (run,) = speakers.heard(final("hello there")).runs
     assert (run.person_id, run.display, run.band, run.text) == (
         "owner",
-        "Denis",
+        "Alex",
         "assumed",
         "hello there",
     )
 
 
 def test_of_returns_the_heard_of_an_earlier_utterance_and_present_lists_the_roster():
-    speakers, _ = runs(label("Denis", 98.0, 100.0))
+    speakers, _ = runs(label("Alex", 98.0, 100.0))
     heard = speakers.heard(final("hello"))
     speakers.heard(final("again").model_copy(update={"utterance_id": "U-2"}))
     assert speakers.of("U-1") is heard
     assert speakers.of("U-3") is None
-    assert speakers.present() == ["Denis", "Guest 1"]
+    assert speakers.present() == ["Alex", "Guest 1"]
 
 
 def test_bands_name_each_speaker_of_the_latest_turn():
     speakers, _ = runs(
-        label("Denis", 98.0, 99.2),
+        label("Alex", 98.0, 99.2),
         label("Guest 1", 99.2, 99.8, person_id=None, band="unknown"),
-        label("Denis", 99.8, 100.0, band="tentative"),
+        label("Alex", 99.8, 100.0, band="tentative"),
     )
     speakers.heard(final("so the urns no the lottery right"))
     assert speakers.bands() == {"owner": "known", "PN-1": "unknown"}
@@ -135,21 +135,21 @@ def test_bands_name_each_speaker_of_the_latest_turn():
 
 def test_partial_splits_the_words_so_far_by_speaker_and_keeps_no_latest():
     speakers, _ = runs(
-        label("Denis", 98.0, 99.4), label("Guest 1", 99.4, 100.0, person_id=None, band="unknown")
+        label("Alex", 98.0, 99.4), label("Guest 1", 99.4, 100.0, person_id=None, band="unknown")
     )
     text = "so the urns no the lottery"
     heard = speakers.partial(
         PartialTranscript(ts=END, utterance_id="U-1", text=text, words=words(text, END))
     )
     assert [(run.person_id, run.display, run.text) for run in heard.runs] == [
-        ("owner", "Denis", "so the urns"),
+        ("owner", "Alex", "so the urns"),
         ("PN-1", "Guest 1", "no the lottery"),
     ]
     assert speakers.of("U-1") is None
 
 
 def test_a_partial_of_one_speaker_spans_its_words_and_owner_heard_is_the_owner():
-    speakers, _ = runs(label("Denis", 98.0, 100.0))
+    speakers, _ = runs(label("Alex", 98.0, 100.0))
     heard = speakers.partial(
         PartialTranscript(ts=END, utterance_id="U-1", text="hello", words=words("hello", END))
     )
@@ -158,7 +158,7 @@ def test_a_partial_of_one_speaker_spans_its_words_and_owner_heard_is_the_owner()
     (typed,) = speakers.owner_heard("typed line", 5.0).runs
     assert (typed.person_id, typed.display, typed.band, typed.text) == (
         "owner",
-        "Denis",
+        "Alex",
         "assumed",
         "typed line",
     )

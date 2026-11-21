@@ -46,8 +46,8 @@ from tests.personality.samples import memory as memory_op
 from tests.personality.samples import rule
 from tests.turns.fakes import FakePeople, drain, label
 
-DENIS_PERSON = Person(
-    person_id="owner", name="Denis", guest_number=None, created_ts=1.0, last_spoken_ts=None
+ALEX_PERSON = Person(
+    person_id="owner", name="Alex", guest_number=None, created_ts=1.0, last_spoken_ts=None
 )
 GUEST_PERSON = Person(
     person_id="PN-1", name=None, guest_number=1, created_ts=2.0, last_spoken_ts=None
@@ -116,11 +116,11 @@ def user_turn(turn_id: str = "T-1", text: str = "How are you?"):
     return turn(turn_id, "C-1", time.time(), text, speaker="user", was_interrupted=False)
 
 
-DENIS = "[Person: Denis]: "
+ALEX = "[Person: Alex]: "
 SAID = "[Said aloud]: "
 
 
-def asked(text: str = "How are you?", owner: str = "Denis") -> str:
+def asked(text: str = "How are you?", owner: str = "Alex") -> str:
     """Returns the mind's prompt for `owner`'s spoken `text`."""
     return f"[Context]: Channel: spoken.\n[Person: {owner}]: {text}"
 
@@ -193,7 +193,7 @@ def make_responder(
     config,
     bus,
     memory,
-    owner: str = "Denis",
+    owner: str = "Alex",
     summarizer=None,
     listening: FakeListening | None = None,
     warm: bool = False,
@@ -304,9 +304,9 @@ async def test_mind_yields_complete_sentences_and_drops_the_thinking(responder, 
 async def test_mind_reads_the_runs_of_the_turns_speakers(
     gateway, context, tasks, config, bus, memory
 ):
-    people = FakePeople([DENIS_PERSON, GUEST_PERSON])
+    people = FakePeople([ALEX_PERSON, GUEST_PERSON])
     people.by_utterance["U-1"] = [
-        label("Denis", 0.0, 0.85),
+        label("Alex", 0.0, 0.85),
         label("Guest 1", 0.85, 2.0, person_id=None, band="unknown"),
     ]
     speakers = SpeakerRuns(people, named_owner())
@@ -334,13 +334,13 @@ async def test_mind_reads_the_runs_of_the_turns_speakers(
     await responder.close()
     assert gateway.sessions[0].prompts == [
         "[Context]: Channel: spoken.\n"
-        "[Context]: Present: Denis, Guest 1.\n"
-        "[Context]: Speaker changed from Denis to Guest 1.\n"
-        "[Context]: Identity: Denis known, Guest 1 unknown.\n"
-        "[Person: Denis]: shall we eat\n"
+        "[Context]: Present: Alex, Guest 1.\n"
+        "[Context]: Speaker changed from Alex to Guest 1.\n"
+        "[Context]: Identity: Alex known, Guest 1 unknown.\n"
+        "[Person: Alex]: shall we eat\n"
         "[Guest 1]: did you call her"
     ]
-    assert responder._handover.lines == [f"{DENIS}shall we eat", "[Guest 1]: did you call her"]
+    assert responder._handover.lines == [f"{ALEX}shall we eat", "[Guest 1]: did you call her"]
 
 
 async def test_two_concurrent_minds_run_one_after_the_other(responder, gateway):
@@ -364,7 +364,7 @@ async def test_the_core_loads_once_and_a_recalled_memory_enters_the_session_once
         [rule("Stop when the content is done.")], "lessons", "S-1"
     )
     [reflection] = await memory.memories.apply(
-        [memory_op("reflection", "Denis thinks in examples.")], "sleep_agent", "S-2"
+        [memory_op("reflection", "Alex thinks in examples.")], "sleep_agent", "S-2"
     )
     await CorePass(memory.memories, config.memory).run()
     gateway.script("responder", reply("One."), reply("Two."))
@@ -423,7 +423,7 @@ async def test_a_failed_rotation_opens_a_fresh_session_on_the_next_turn(responde
 
 
 async def test_a_turn_refused_while_usage_is_spent_raises_the_gate_line(responder, gateway):
-    line = "You've hit the Claude usage limit, Denis. I'll start again after 3:15am."
+    line = "You've hit the Claude usage limit, Alex. I'll start again after 3:15am."
     gateway.available = False
     gateway.refusal = line
     with pytest.raises(UsagePausedError) as raised:
@@ -519,7 +519,7 @@ async def test_inject_speaks_the_connection_line_when_the_open_fails(responder, 
 
     gateway.open = unreachable
     [line] = await collect_mind(responder.inject(TASK, "C-1"))
-    assert line == "I'm having trouble reaching Claude, Denis. I'll try again in a moment."
+    assert line == "I'm having trouble reaching Claude, Alex. I'll try again in a moment."
     assert responder.connection_trouble
 
 
@@ -528,7 +528,7 @@ TASK = Injection(
 )
 
 
-async def test_inject_tells_denis_through_the_same_session(responder, gateway):
+async def test_inject_tells_alex_through_the_same_session(responder, gateway):
     gateway.script("responder", reply("By the way, ", "the page changed."))
     await responder.start()
     assert await collect_mind(responder.inject(TASK, "C-1")) == ["By the way, the page changed."]
@@ -570,7 +570,7 @@ async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text
     assert await collect_mind(responder.mind(user_turn("T-1"))) == ["I'll look. ", "On it."]
     exchange = await asyncio.wait_for(anext(exchanges), 1.0)
     assert (exchange.conversation_id, exchange.turn_id) == ("C-1", "T-1")
-    assert exchange.lines[0:2] == ["[Context]: Channel: spoken.", f"{DENIS}How are you?"]
+    assert exchange.lines[0:2] == ["[Context]: Channel: spoken.", f"{ALEX}How are you?"]
     action = next(line for line in exchange.lines if line.startswith("[Action]: start_task("))
     assert "What is ambiguity aversion?" in action
     assert "-> Started (" in action
@@ -667,7 +667,7 @@ HELLO = Heard(
     runs=[
         HeardRun(
             person_id="owner",
-            display="Denis",
+            display="Alex",
             band="known",
             text="How are",
             start_ts=0.0,
@@ -687,11 +687,11 @@ async def test_an_early_reply_whose_words_cover_the_commit_is_adopted(responder,
         responder.mind(user_turn("T-1", "How are"), speech_end_ts=10.05)
     ) == ["Fine, thanks."]
     assert gateway.sessions[0].prompts == [
-        "[Context]: Channel: spoken.\n[Context]: Identity: Denis known.\n[Person: Denis]: How are"
+        "[Context]: Channel: spoken.\n[Context]: Identity: Alex known.\n[Person: Alex]: How are"
     ]
     assert responder.origin == ("C-1", "T-1")
     assert responder._tools.hold is None
-    assert responder._handover.lines == [f"{DENIS}How are", f"{SAID}Fine, thanks."]
+    assert responder._handover.lines == [f"{ALEX}How are", f"{SAID}Fine, thanks."]
     assert responder.last_humour_types == []
 
 
@@ -850,7 +850,7 @@ async def test_a_steered_early_reply_records_only_the_sentence_the_room_heard(
     assert gateway.sessions[0].prompts[1] == "[Second thought]: it is from 2019."
     responder.heard("The paper is from 2021.")
     assert responder._handover.lines == [
-        f"{DENIS}How are",
+        f"{ALEX}How are",
         f"{SAID}The paper is from 2021.",
         "[Second thought]: it is from 2019.",
     ]
@@ -964,11 +964,11 @@ async def test_the_reported_context_hands_over_to_a_seeded_session_and_the_cycle
     await collect_mind(responder.mind(user_turn("T-1")))
     await collect_mind(responder.mind(user_turn("T-2", ELLSBERG)))
     await until(lambda: responder.job_id == gateway.opens[-1]["job_id"] != first)
-    assert summarizer.calls == [(None, [f"{DENIS}How are you?", f"{SAID}Fine."], first)]
+    assert summarizer.calls == [(None, [f"{ALEX}How are you?", f"{SAID}Fine."], first)]
     assert conversation_section(gateway.opens[1]) == (
         "You are in the middle of a conversation; the next message continues it.\n"
         "Earlier, in summary:\nsummary 1\n"
-        f"Most recently, word for word:\n{DENIS}What about the Ellsberg paper?\n"
+        f"Most recently, word for word:\n{ALEX}What about the Ellsberg paper?\n"
         f"{SAID}Two urns.\n"
     )
     assert gateway.sessions[1].prompts == [PRIME]
@@ -983,9 +983,9 @@ async def test_the_reported_context_hands_over_to_a_seeded_session_and_the_cycle
     assert summarizer.calls[1] == (
         "summary 1",
         [
-            f"{DENIS}What about the Ellsberg paper?",
+            f"{ALEX}What about the Ellsberg paper?",
             f"{SAID}Two urns.",
-            f"{DENIS}And the colours?",
+            f"{ALEX}And the colours?",
             f"{SAID}Three colours.",
         ],
         second,
@@ -1020,7 +1020,7 @@ async def test_the_swap_waits_for_the_reply_in_progress_and_catches_up_on_it(rol
     await until(lambda: responder.job_id == gateway.opens[1]["job_id"])
     assert await collect_mind(responder.mind(user_turn("T-4", "And then?"))) == ["Done."]
     assert gateway.sessions[1].prompts[1] == (
-        f"Before this message, the conversation went on:\n{DENIS}Go on.\n{SAID}w0 w1 w2\n\n"
+        f"Before this message, the conversation went on:\n{ALEX}Go on.\n{SAID}w0 w1 w2\n\n"
         + asked("And then?")
     )
 
@@ -1202,7 +1202,7 @@ async def test_heard_sets_two_cut_queries_in_order(responder, gateway, bus):
     exchange = await asyncio.wait_for(anext(exchanges), 1.0)
     assert exchange.lines[-3:] == [f"{SAID}Fir", f"{SAID}Sec", f"{SAID}Third."]
     assert responder.snapshot().lines == [
-        f"{DENIS}How are you?",
+        f"{ALEX}How are you?",
         f"{SAID}Fir",
         "[Second thought]: a.",
         f"{SAID}Sec",
@@ -1221,7 +1221,7 @@ async def test_a_withdrawn_streaming_early_reply_stays_out_of_the_conversation(
     await drain()
     responder.withdraw()
     assert await collect_mind(responder.mind(user_turn("T-1"))) == ["Fine."]
-    assert responder.snapshot().lines == [f"{DENIS}How are you?", f"{SAID}Fine."]
+    assert responder.snapshot().lines == [f"{ALEX}How are you?", f"{SAID}Fine."]
     assert gateway.sessions[0].prompts[1] == (
         f"Before this message, the conversation went on:\n{UNHEARD}\n\n{asked()}"
     )

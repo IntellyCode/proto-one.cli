@@ -19,8 +19,8 @@ from tests.memory.samples import turn
 
 TERMS = [
     "Jarvis",
-    "Zenios",
-    "Denis",
+    "Moreau",
+    "Alex",
     "Varga",
     "Klibanoff",
     "Marinacci",
@@ -48,8 +48,8 @@ CORRECTED = [
         "Ask Varga whether the maxmin model fits the Ellsberg data.",
     ),
     (
-        "This is Dennis Xenius. Please remind me to call my father.",
-        "This is Denis Xenius. Please remind me to call my father.",
+        "This is Alix Moreo. Please remind me to call my father.",
+        "This is Alex Moreau. Please remind me to call my father.",
     ),
     (
         "Read me the Klibanov paper and then the one by Mukarjee.",

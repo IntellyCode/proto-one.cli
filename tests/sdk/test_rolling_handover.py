@@ -24,7 +24,7 @@ async def test_a_close_error_leaves_the_new_session_live():
         close=close,
     )
     handover.attach("old", "J-1")
-    handover.lines.append("Denis: hello")
+    handover.lines.append("Alex: hello")
     assert await handover.now()
     assert (handover.session, handover.job_id) == ("new", "J-2")
     assert closed == ["old"]

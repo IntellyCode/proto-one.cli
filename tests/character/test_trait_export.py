@@ -50,9 +50,9 @@ async def test_trait_hash_and_block_cover_the_live_traits(config, clock):
     assert TraitExport.trait_hash([live]) != TraitExport.trait_hash(
         [live.model_copy(update={"text": "I like two ideas."})]
     )
-    block = TraitExport.block([live, candidate], config.character, "Denis")
+    block = TraitExport.block([live, candidate], config.character, "Alex")
     assert block.splitlines() == [
         "## Who I am now",
         "- TR-1: I like one idea.",
-        "Traits describe me; Denis's principles below describe what Denis wants and come first.",
+        "Traits describe me; Alex's principles below describe what Alex wants and come first.",
     ]

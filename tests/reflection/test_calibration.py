@@ -97,10 +97,10 @@ def test_the_bar_line_counts_declined_and_rejected_thoughts_as_wrong():
         stored("5", "voiced", "unclear"),
         stored("6", "declined"),
     ]
-    assert bar_line(counted, 2, "Denis") == (
-        "Of your last 6 thoughts, Denis welcomed or took up 2 and waved off 1 as unneeded; "
-        "2 were wrong (1 rejected by Denis, 1 declined by the quick self); 1 drew no clear "
-        "reaction. In the same stretch Denis corrected the quick self 2 times where you passed "
+    assert bar_line(counted, 2, "Alex") == (
+        "Of your last 6 thoughts, Alex welcomed or took up 2 and waved off 1 as unneeded; "
+        "2 were wrong (1 rejected by Alex, 1 declined by the quick self); 1 drew no clear "
+        "reaction. In the same stretch Alex corrected the quick self 2 times where you passed "
         "nothing."
     )
 
@@ -129,15 +129,15 @@ async def test_the_blocks_hold_the_reflection_rules_the_bar_line_and_the_cases()
     )
     rules_part, calibration_part = await calibration.blocks()
     assert rules_part == (
-        "## What Denis told you about your judgement\n- Raise only what is false."
+        "## What Alex told you about your judgement\n- Raise only what is false."
     )
-    assert calibration_part.startswith("## Your calibration\nOf your last 2 thoughts, Denis")
+    assert calibration_part.startswith("## Your calibration\nOf your last 2 thoughts, Alex")
     assert (
         '- Good: you passed "thought 1"; the quick self said "The paper is from 2019."; '
-        'Denis answered "Good catch." (welcomed, about content).'
+        'Alex answered "Good catch." (welcomed, about content).'
     ) in calibration_part
     assert (
-        '- Missed: Denis corrected the quick self with "It is from 2021." and you passed nothing.'
+        '- Missed: Alex corrected the quick self with "It is from 2021." and you passed nothing.'
         in calibration_part
     )
 
@@ -153,4 +153,4 @@ async def test_the_next_words_leave_out_turns_off_the_record():
         FakeThoughts(thoughts), FakeTurns(turns), FakeMemories([]), CONFIG, owner()
     )
     [part] = await calibration.blocks()
-    assert 'Denis answered "Good catch."' in part
+    assert 'Alex answered "Good catch."' in part

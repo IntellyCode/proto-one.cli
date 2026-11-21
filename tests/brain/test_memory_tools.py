@@ -16,7 +16,7 @@ from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
 
 OWNER_PERSON = Person(
-    person_id=OWNER, name="Denis", guest_number=None, created_ts=1.0, last_spoken_ts=None
+    person_id=OWNER, name="Alex", guest_number=None, created_ts=1.0, last_spoken_ts=None
 )
 ALEX = Person(person_id="P-2", name="Alex", guest_number=None, created_ts=1.0, last_spoken_ts=None)
 GUEST = Person(
@@ -266,7 +266,7 @@ class World:
         self.speakers.heard["U-2"] = Heard(
             runs=[
                 HeardRun(
-                    person_id=OWNER, display="Denis", band="known", text="forget that",
+                    person_id=OWNER, display="Alex", band="known", text="forget that",
                     start_ts=0.0, end_ts=1.0,
                 )
             ]

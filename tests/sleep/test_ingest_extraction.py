@@ -8,7 +8,7 @@ from tests.sleep.samples import extraction, fact, reply
 
 def test_fenced_reply_parses_into_drafts():
     payload = extraction(
-        facts=[fact("Denis lives in Berlin")],
+        facts=[fact("Alex lives in Berlin")],
         stances=[
             {
                 "topic": "ambiguity premia",
@@ -22,7 +22,7 @@ def test_fenced_reply_parses_into_drafts():
     )
     parsed = JsonReply.parse(reply(payload)[0].text, IngestExtraction)
     assert parsed.episode.importance == 4
-    assert parsed.facts[0].text == "Denis lives in Berlin"
+    assert parsed.facts[0].text == "Alex lives in Berlin"
     assert parsed.stances[0].evidence_refs == ["T-1"]
     assert parsed.escalate[0].reason == "two stances conflict"
 

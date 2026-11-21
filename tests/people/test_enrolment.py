@@ -13,7 +13,7 @@ from jarvis.people.track_assigner import TrackAssigner
 from jarvis.people.voice_gallery import VoiceGallery
 from tests.contracts.samples import LEXICON_ALIAS, LEXICON_TERM
 from tests.fakes.owner import owner
-from tests.people.voices import DENIS, VARGA, STRANGER, voice
+from tests.people.voices import ALEX, STRANGER, VARGA, voice
 
 STORED = Person(person_id="PN-S", name=None, guest_number=1, created_ts=1.0, last_spoken_ts=None)
 
@@ -36,7 +36,7 @@ def enrolment(
         persons,
         gallery,
         tracks,
-        owner("Denis", persons),
+        owner("Alex", persons),
         config,
         lexicon,
         database,
@@ -63,12 +63,12 @@ async def test_introduce_names_an_unnamed_stored_person_the_owner_included(
     enrolment = Enrolment(
         persons, gallery, tracks, named, config, lexicon, database, now=lambda: 70.0
     )
-    person = await enrolment.introduce("Denis", "the owner")
-    assert (person.person_id, person.name, named.label) == (OWNER, "Denis", "Denis")
-    assert (await persons.get(OWNER)).name == "Denis"
+    person = await enrolment.introduce("Alex", "the owner")
+    assert (person.person_id, person.name, named.label) == (OWNER, "Alex", "Alex")
+    assert (await persons.get(OWNER)).name == "Alex"
     restarted = OwnerName(persons)
     await restarted.load()
-    assert restarted.label == "Denis"
+    assert restarted.label == "Alex"
 
 
 async def test_a_temporary_guest_is_forgotten_at_conversation_end(
@@ -114,13 +114,13 @@ async def test_introduce_refuses_a_known_name_and_a_named_label_and_changes_noth
     await persons.add(STORED)
     await persons.rename("PN-S", "Maya")
     await gallery.enrol("PN-S", [voice(VARGA)])
-    await gallery.enrol(OWNER, [voice(DENIS)])
+    await gallery.enrol(OWNER, [voice(ALEX)])
     await enrolment.guest(tracks.place(voice(STRANGER), 1.0))
     before = (await persons.persons(), gallery.embeddings("PN-S"), gallery.embeddings(OWNER))
     with pytest.raises(ValueError, match="Maya is a person with a name"):
         await enrolment.introduce("Z", "Maya")
-    with pytest.raises(ValueError, match="Denis is a person with a name"):
-        await enrolment.introduce("Z", "Denis")
+    with pytest.raises(ValueError, match="Alex is a person with a name"):
+        await enrolment.introduce("Z", "Alex")
     with pytest.raises(ValueError, match="maya is already known"):
         await enrolment.introduce("maya", "Guest 2")
     after = (await persons.persons(), gallery.embeddings("PN-S"), gallery.embeddings(OWNER))
@@ -140,15 +140,15 @@ async def test_guest_numbers_stay_unique_within_a_conversation(
 async def test_the_first_voice_at_length_enrols_as_the_owner(
     enrolment: Enrolment, gallery: VoiceGallery, tracks: TrackAssigner, config: PeopleConfig
 ):
-    track = tracks.place(voice(DENIS), config.owner_enrol_s / 2)
+    track = tracks.place(voice(ALEX), config.owner_enrol_s / 2)
     other = tracks.place(voice(VARGA), config.owner_enrol_s)
     assert enrolment.owner_voice(track)
     assert not enrolment.owner_voice(other)
     assert not await enrolment.enrol_owner()
     assert not gallery.knows(OWNER)
-    tracks.place(voice(DENIS, 0.95), config.owner_enrol_s / 2)
+    tracks.place(voice(ALEX, 0.95), config.owner_enrol_s / 2)
     assert await enrolment.enrol_owner()
-    assert gallery.scores(voice(DENIS))[OWNER] > 0.9
+    assert gallery.scores(voice(ALEX))[OWNER] > 0.9
     assert not enrolment.owner_voice(track)
 
 
@@ -156,12 +156,12 @@ async def test_the_owner_enrols_across_the_tracks_of_a_split_voice(
     enrolment: Enrolment, gallery: VoiceGallery, tracks: TrackAssigner, config: PeopleConfig
 ):
     third = config.owner_enrol_s / 3 + 0.1
-    tracks.place(voice(DENIS), third)
-    split = tracks.place(voice(DENIS, 0.2, towards=STRANGER), third)
+    tracks.place(voice(ALEX), third)
+    split = tracks.place(voice(ALEX, 0.2, towards=STRANGER), third)
     await enrolment.guest(split)
     assert split == 1
     assert not await enrolment.enrol_owner()
-    tracks.place(voice(DENIS, 0.7, towards=STRANGER), third)
+    tracks.place(voice(ALEX, 0.7, towards=STRANGER), third)
     enrolment.merge(*tracks.merge())
     assert not enrolment.temporary("Guest 1")
     assert await enrolment.enrol_owner()
@@ -184,10 +184,10 @@ async def test_forget_deletes_a_person_by_any_of_its_names(
 async def test_forget_of_the_owner_deletes_the_profile_and_keeps_the_person(
     enrolment: Enrolment, persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery
 ):
-    await gallery.enrol(OWNER, [voice(DENIS)])
-    assert await enrolment.forget("Denis")
+    await gallery.enrol(OWNER, [voice(ALEX)])
+    assert await enrolment.forget("Alex")
     assert await voices.get(OWNER) is None
-    assert (await persons.get(OWNER)).name == "Denis"
+    assert (await persons.get(OWNER)).name == "Alex"
 
 
 async def test_forget_removes_the_persons_lexicon_rows(

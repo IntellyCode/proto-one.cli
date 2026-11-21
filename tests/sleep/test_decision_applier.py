@@ -6,10 +6,10 @@ from jarvis.sleep.op_decision import OpDecision
 from tests.contracts.samples import MEMORY
 
 FACT = FactDraft(
-    text="Denis drinks green tea.", subject="habits", importance=6, source_turn_ids=["T-1"]
+    text="Alex drinks green tea.", subject="habits", importance=6, source_turn_ids=["T-1"]
 )
 OTHER = FactDraft(
-    text="Denis plays the cello.", subject="habits", importance=6, source_turn_ids=["T-1"]
+    text="Alex plays the cello.", subject="habits", importance=6, source_turn_ids=["T-1"]
 )
 
 
@@ -45,7 +45,7 @@ def test_apply_of_an_add_decision_builds_an_add_op():
         [OpDecision(candidate_index=0, op="add")], [candidate], [FACT], [], {}
     )
     assert ops == []
-    assert [(item.op, item.text) for item in adds] == [("add", "Denis drinks green tea.")]
+    assert [(item.op, item.text) for item in adds] == [("add", "Alex drinks green tea.")]
 
 
 def test_apply_merges_a_batch_target_into_its_add_op():

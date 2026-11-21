@@ -6,7 +6,7 @@ from tests.workers.samples import reply
 ESCALATION = EscalationRequest(
     origin_role="sleep_agent",
     origin_job_id="J-1",
-    question="Does Denis still hold the view on ambiguity premia?",
+    question="Does Alex still hold the view on ambiguity premia?",
     evidence="T-4: he said the premium vanishes in the data.",
 )
 

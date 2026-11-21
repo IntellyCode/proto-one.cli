@@ -22,7 +22,7 @@ def test_an_unknown_person_reads_as_the_transcripts_guest_letter():
             ]
         )
     )
-    stamped = PersonLabels("Denis", turns, []).validated(reply)
+    stamped = PersonLabels("Alex", turns, []).validated(reply)
     assert [draft.speaker_id for draft in stamped.facts] == ["PN-X", "PN-Y"]
 
 
@@ -43,7 +43,7 @@ def fix(turn_id: str, speaker: str) -> SpeakerFixDraft:
 
 
 def stamped(turns, persons, reply) -> IngestExtraction:
-    return PersonLabels("Denis", turns, persons).validated(
+    return PersonLabels("Alex", turns, persons).validated(
         IngestExtraction.model_validate(reply)
     )
 
@@ -56,7 +56,7 @@ def test_a_speaker_label_becomes_that_persons_id_without_case():
 
 def test_the_owner_name_maps_to_the_owner_id():
     turns = [turn("T-1", "C-1", 1.0, "Hello.", speaker="user", person_id=None)]
-    reply = extraction(facts=[labelled_fact("A fact.", speaker_id="Denis")])
+    reply = extraction(facts=[labelled_fact("A fact.", speaker_id="Alex")])
     assert stamped(turns, [], reply).facts[0].speaker_id == OWNER
 
 
@@ -83,7 +83,7 @@ def test_a_correction_to_a_transcript_speaker_maps_to_their_id():
         turn("T-1", "C-1", 1.0, "Hello.", speaker="user"),
         turn("T-2", "C-1", 2.0, "A line of mine.", speaker="user", person_id="PN-L"),
     ]
-    labels = PersonLabels("Denis", turns, [VARGA])
+    labels = PersonLabels("Alex", turns, [VARGA])
     assert labels.corrected([fix("T-1", "vArGa")], turns, [VARGA]) == [
         TurnSpeakerFix(turn_id="T-1", from_person_id=OWNER, to_person_id="PN-L")
     ]
@@ -91,7 +91,7 @@ def test_a_correction_to_a_transcript_speaker_maps_to_their_id():
 
 def test_a_correction_to_a_stored_person_absent_from_the_transcript_maps_by_name():
     turns = [turn("T-1", "C-1", 1.0, "Hello.", speaker="user")]
-    labels = PersonLabels("Denis", turns, [MAYA])
+    labels = PersonLabels("Alex", turns, [MAYA])
     assert labels.corrected([fix("T-1", "maya")], turns, [MAYA]) == [
         TurnSpeakerFix(turn_id="T-1", from_person_id=OWNER, to_person_id="PN-M")
     ]
@@ -99,7 +99,7 @@ def test_a_correction_to_a_stored_person_absent_from_the_transcript_maps_by_name
 
 def test_a_person_named_by_a_correction_becomes_a_label_for_the_items():
     turns = [turn("T-1", "C-1", 1.0, "Hello.", speaker="user")]
-    labels = PersonLabels("Denis", turns, [MAYA])
+    labels = PersonLabels("Alex", turns, [MAYA])
     labels.corrected([fix("T-1", "Maya")], turns, [MAYA])
     reply = extraction(facts=[labelled_fact("Maya likes tea.", speaker_id="Maya")])
     stamped_fact = labels.validated(IngestExtraction.model_validate(reply)).facts[0]

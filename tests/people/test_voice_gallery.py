@@ -6,23 +6,23 @@ from jarvis.memory.person_store import OWNER
 from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import GALLERY_SIZE, VoiceGallery
-from tests.people.voices import DENIS, DIM, VARGA, STRANGER, voice
+from tests.people.voices import ALEX, DIM, STRANGER, VARGA, voice
 
 LONG_S = 2.0
 
 
-def scores_at(varga: float, denis: float) -> np.ndarray:
-    """Returns the unit vector scoring `varga` to basis VARGA and `denis` to basis DENIS."""
+def scores_at(varga: float, alex: float) -> np.ndarray:
+    """Returns the unit vector scoring `varga` to basis VARGA and `alex` to basis ALEX."""
     vector = np.zeros(DIM, dtype=np.float32)
     vector[VARGA] = varga
-    vector[DENIS] = denis
-    vector[STRANGER] = np.sqrt(1.0 - varga**2 - denis**2)
+    vector[ALEX] = alex
+    vector[STRANGER] = np.sqrt(1.0 - varga**2 - alex**2)
     return vector
 
 
 @pytest.fixture
 async def enrolled(persons, gallery: VoiceGallery) -> VoiceGallery:
-    await gallery.enrol(OWNER, [voice(DENIS)])
+    await gallery.enrol(OWNER, [voice(ALEX)])
     return gallery
 
 
@@ -42,7 +42,7 @@ async def test_a_person_band_never_falls_below_the_global_band(gallery: VoiceGal
 async def test_known_needs_the_persons_floor_and_the_tie_margin(
     persons, varga_row, gallery: VoiceGallery
 ):
-    await gallery.enrol(OWNER, [voice(DENIS)])
+    await gallery.enrol(OWNER, [voice(ALEX)])
     await gallery.enrol("PN-L", [voice(VARGA)])
     await gallery.set_bands(
         SpeakerBands(t_hi=0.29, t_lo=0.19, tie_margin=0.03, per_person={"PN-L": 0.48})
@@ -91,55 +91,55 @@ async def test_enrol_stores_the_profile_and_scores_by_centroid(
 ):
     profile = await voices.get(OWNER)
     assert (len(profile.embeddings), profile.n_updates, profile.updated_ts) == (1, 0, 50.0)
-    assert enrolled.scores(voice(DENIS, 0.8)) == {OWNER: pytest.approx(0.8)}
+    assert enrolled.scores(voice(ALEX, 0.8)) == {OWNER: pytest.approx(0.8)}
     reloaded = VoiceGallery(voices, kv, config)
     await reloaded.load()
-    assert reloaded.scores(voice(DENIS, 0.8)) == {OWNER: pytest.approx(0.8)}
+    assert reloaded.scores(voice(ALEX, 0.8)) == {OWNER: pytest.approx(0.8)}
     assert reloaded.person_ids == [OWNER]
 
 
 async def test_a_tentative_score_updates_nothing(enrolled: VoiceGallery, voices: VoiceProfileStore):
     before = await voices.get(OWNER)
-    await enrolled.update(OWNER, voice(DENIS, 0.35), LONG_S, 0.35, -1.0)
+    await enrolled.update(OWNER, voice(ALEX, 0.35), LONG_S, 0.35, -1.0)
     assert await voices.get(OWNER) == before
 
 
 async def test_a_known_score_with_its_margin_adds_the_embedding(
     enrolled: VoiceGallery, voices: VoiceProfileStore
 ):
-    await enrolled.update(OWNER, voice(DENIS, 0.8), LONG_S, 0.8, 0.2)
+    await enrolled.update(OWNER, voice(ALEX, 0.8), LONG_S, 0.8, 0.2)
     profile = await voices.get(OWNER)
     assert (len(profile.embeddings), profile.n_updates) == (2, 1)
     assert np.linalg.norm(profile.centroid) == pytest.approx(1.0)
-    assert enrolled.scores(voice(DENIS))[OWNER] < 1.0
+    assert enrolled.scores(voice(ALEX))[OWNER] < 1.0
 
 
 async def test_a_full_profile_replaces_the_embedding_farthest_from_the_centroid(
     persons, gallery: VoiceGallery, voices: VoiceProfileStore
 ):
-    spread = [voice(DENIS, 0.9 + 0.002 * i) for i in range(GALLERY_SIZE - 1)]
-    await gallery.enrol(OWNER, [*spread, voice(DENIS, 0.6)])
-    await gallery.update(OWNER, voice(DENIS, 0.85), LONG_S, 0.85, -1.0)
+    spread = [voice(ALEX, 0.9 + 0.002 * i) for i in range(GALLERY_SIZE - 1)]
+    await gallery.enrol(OWNER, [*spread, voice(ALEX, 0.6)])
+    await gallery.update(OWNER, voice(ALEX, 0.85), LONG_S, 0.85, -1.0)
     profile = await voices.get(OWNER)
     assert GALLERY_SIZE == 40
     assert len(profile.embeddings) == GALLERY_SIZE
-    kept = sorted(round(e[DENIS], 3) for e in profile.embeddings)
-    assert kept == [0.85, *sorted(round(e[DENIS], 3) for e in spread)]
+    kept = sorted(round(e[ALEX], 3) for e in profile.embeddings)
+    assert kept == [0.85, *sorted(round(e[ALEX], 3) for e in spread)]
 
 
 async def test_move_takes_the_segment_from_one_profile_to_another(
     persons, varga_row, gallery: VoiceGallery, voices: VoiceProfileStore
 ):
     misheard = voice(VARGA, 0.9)
-    await gallery.enrol(OWNER, [voice(DENIS), misheard])
+    await gallery.enrol(OWNER, [voice(ALEX), misheard])
     await gallery.enrol("PN-L", [voice(VARGA)])
-    before = gallery.scores(voice(DENIS))[OWNER]
+    before = gallery.scores(voice(ALEX))[OWNER]
     await gallery.move(misheard, OWNER, "PN-L")
     assert len(gallery.embeddings(OWNER)) == 1
     assert before < 1.0
-    assert gallery.scores(voice(DENIS))[OWNER] == pytest.approx(1.0)
+    assert gallery.scores(voice(ALEX))[OWNER] == pytest.approx(1.0)
     assert len((await voices.get("PN-L")).embeddings) == 2
-    await gallery.move(voice(DENIS), OWNER, "PN-L")
+    await gallery.move(voice(ALEX), OWNER, "PN-L")
     assert not gallery.knows(OWNER)
     assert await voices.get(OWNER) is None
 
@@ -154,16 +154,16 @@ async def test_move_from_a_temporary_guest_enrols_the_corrected_person(
 async def test_forget_deletes_the_profile(enrolled: VoiceGallery, voices: VoiceProfileStore):
     await enrolled.forget(OWNER)
     assert await voices.get(OWNER) is None
-    assert enrolled.scores(voice(DENIS)) == {}
+    assert enrolled.scores(voice(ALEX)) == {}
 
 
 async def test_remove_takes_one_clip_and_deletes_the_profile_with_its_last(
     persons, gallery: VoiceGallery, voices: VoiceProfileStore
 ):
-    await gallery.enrol(OWNER, [voice(DENIS), voice(STRANGER)])
+    await gallery.enrol(OWNER, [voice(ALEX), voice(STRANGER)])
     await gallery.remove(voice(STRANGER), OWNER)
-    assert gallery.scores(voice(DENIS))[OWNER] == pytest.approx(1.0)
-    await gallery.remove(voice(DENIS), OWNER)
+    assert gallery.scores(voice(ALEX))[OWNER] == pytest.approx(1.0)
+    await gallery.remove(voice(ALEX), OWNER)
     assert not gallery.knows(OWNER)
     assert await voices.get(OWNER) is None
-    assert (await persons.get(OWNER)).name == "Denis"
+    assert (await persons.get(OWNER)).name == "Alex"

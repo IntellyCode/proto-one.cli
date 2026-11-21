@@ -43,7 +43,7 @@ async def seeded(character, store, gateway):
 async def weekly_candidates(store, clock):
     await store.personality.upsert_traits([
         trait("TR-A", "habit", "I open with the answer.", clock.t, pressure=3.0),
-        trait("TR-C", "relationship", "toward enjoying long problems with Denis", clock.t,
+        trait("TR-C", "relationship", "toward enjoying long problems with Alex", clock.t,
               stage="candidate", strength=0.0, pressure=2.5),
     ])
     await store.kv.set("character.due", json.dumps(["TR-A", "TR-C"]))
@@ -53,7 +53,7 @@ def script_weekly(gateway, verdict: dict):
     gateway.script(
         "personality",
         reply(decision("TR-A", "reword", "I open with the answer, then the caveat.")),
-        reply(decision("TR-C", "adopt", "I enjoy working through long problems with Denis.")),
+        reply(decision("TR-C", "adopt", "I enjoy working through long problems with Alex.")),
     )
     gateway.script("verifier", reply({"verdicts": [
         {"index": 0, "supported": True, "evidence": "A-1"},

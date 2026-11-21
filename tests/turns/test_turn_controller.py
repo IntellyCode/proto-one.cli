@@ -854,9 +854,9 @@ async def test_three_utterances_of_two_speakers_reach_one_reply_in_order(make):
     turn = rig.responder.calls[-1]
     heard = rig.controller._runs.with_held(turn.utterance_id)
     assert [(run.display, run.text) for run in heard.runs] == [
-        ("Denis", "it is looking now"),
+        ("Alex", "it is looking now"),
         ("Guest 1", "what is it looking at"),
-        ("Denis", "the plan for today"),
+        ("Alex", "the plan for today"),
     ]
     assert user_texts(rig) == [
         QUESTION,

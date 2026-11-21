@@ -211,7 +211,7 @@ async def test_turn_context_emits_every_section_in_order(config, memory, tasks):
         "Memory",
         "Style",
     ]
-    assert "[Context]: Denis is typing and looking at the screen." in context.text
+    assert "[Context]: Alex is typing and looking at the screen." in context.text
     assert "[Task]: K-1 | queued | " in context.text
     assert (
         "[Task]: K-9 finished 9 min ago, answer delivered: "
@@ -313,7 +313,7 @@ async def test_a_held_result_shows_as_held_until_the_owner_asks(config, memory, 
     )
     current = turn("T-1", "C-1", now - 2, "How are you?", speaker="user")
     block = await answer(assembler(config, memory, tasks), current, set())
-    assert "[Task]: K-7 finished, held until Denis asks: Where is the report?" in block.text
+    assert "[Task]: K-7 finished, held until Alex asks: Where is the report?" in block.text
 
 
 async def test_a_recalled_episode_of_a_running_task_renders_it_under_tasks(
@@ -457,7 +457,7 @@ async def test_a_new_conversation_starts_without_the_previous_one(config, memory
         [
             memory_op(
                 "episode",
-                "Denis asked about the political risk premium.",
+                "Alex asked about the political risk premium.",
                 t_end=now - 3_600,
                 open_task_ids=["K-5"],
             )
@@ -480,21 +480,21 @@ async def test_a_handover_prompt_ends_with_the_summary_and_the_carried_lines(
     expired = SPEECH_PROPOSAL.model_copy(
         update={
             "injection": Injection(
-                kind="task", lines=["Tell Denis the page was revised."], source_ref="K-1"
+                kind="task", lines=["Tell Alex the page was revised."], source_ref="K-1"
             ),
             "expires_ts": 0,
         }
     )
     await memory.proposals.record(expired, "expired")
-    carried = ["[Person: Denis]: " + "Ellsberg " * 3_000, "[Said aloud]: Two urns."]
+    carried = ["[Person: Alex]: " + "Ellsberg " * 3_000, "[Said aloud]: Two urns."]
     prompt = await assembler(config, memory, tasks).session_prompt(
-        "responder-4", "Denis is comparing ambiguity models.", carried
+        "responder-4", "Alex is comparing ambiguity models.", carried
     )
     text = prompt.path.read_text()
     assert text.endswith(
         "## This conversation so far\n"
         "You are in the middle of a conversation; the next message continues it.\n"
-        "Earlier, in summary:\nDenis is comparing ambiguity models.\n"
+        "Earlier, in summary:\nAlex is comparing ambiguity models.\n"
         "Most recently, word for word:\n" + "\n".join(carried) + "\n"
     )
     assert "Things you wanted to tell" not in text
@@ -504,7 +504,7 @@ async def test_untold_results_enter_a_turn_only_by_relevance(config, memory, tas
     expired = SPEECH_PROPOSAL.model_copy(
         update={
             "injection": Injection(
-                kind="task", lines=["Tell Denis the Ellsberg page was revised."], source_ref="K-1"
+                kind="task", lines=["Tell Alex the Ellsberg page was revised."], source_ref="K-1"
             ),
             "expires_ts": 0,
         }
@@ -514,9 +514,9 @@ async def test_untold_results_enter_a_turn_only_by_relevance(config, memory, tas
     now = time.time()
     greeting = turn("T-1", "C-1", now, "hi there", speaker="user")
     assert "still to tell" not in (await answer(context, greeting, set())).text
-    near = turn("T-2", "C-1", now, "Was the Ellsberg page revised, Denis?", speaker="user")
+    near = turn("T-2", "C-1", now, "Was the Ellsberg page revised, Alex?", speaker="user")
     block = (await answer(context, near, set())).text
-    assert "[Task]: still to tell Denis: Tell Denis the Ellsberg page was revised." in block
+    assert "[Task]: still to tell Alex: Tell Alex the Ellsberg page was revised." in block
 
 
 async def test_an_untold_line_offered_twice_shows_once(config, memory, tasks):
@@ -724,7 +724,7 @@ async def test_a_companion_brief_carries_the_stay_line_after_the_work_line(
     task = await assembler(config, memory, tasks).for_task(request)
     work = f"[Context]: Work in {config.paths.wiki_dir}. This task reads only."
     stay = (
-        "[Context]: You stay with Denis through this work: after each answer you wait for his "
+        "[Context]: You stay with Alex through this work: after each answer you wait for his "
         "next words. Answer with `speech` alone unless he asks for detail."
     )
     assert stay in task.prompt
@@ -892,18 +892,18 @@ async def test_the_turn_reads_one_speech_line_per_run_with_its_context(config, m
     context = assembler(config, memory, tasks)
     current = turn("T-1", "C-1", time.time(), "Did you call her?", speaker="user")
     runs = heard(
-        ("owner", "Denis", "known", "Shall we eat?"),
+        ("owner", "Alex", "known", "Shall we eat?"),
         (None, "Guest 1", "unknown", "Did you call her?"),
     )
     assert context.speech(current, runs) == [
-        "[Person: Denis]: Shall we eat?",
+        "[Person: Alex]: Shall we eat?",
         "[Guest 1]: Did you call her?",
     ]
-    assert context.speakers(current, runs, ["Denis", "Guest 1"]) == [
+    assert context.speakers(current, runs, ["Alex", "Guest 1"]) == [
         "[Context]: Channel: spoken.",
-        "[Context]: Present: Denis, Guest 1.",
-        "[Context]: Speaker changed from Denis to Guest 1.",
-        "[Context]: Identity: Denis known, Guest 1 unknown.",
+        "[Context]: Present: Alex, Guest 1.",
+        "[Context]: Speaker changed from Alex to Guest 1.",
+        "[Context]: Identity: Alex known, Guest 1 unknown.",
     ]
 
 
@@ -1048,7 +1048,7 @@ async def test_said_aloud_lines_follow_each_earlier_assistant_turn_with_its_brid
 
 async def test_an_ended_approval_line_does_not_resurface_as_untold(config, memory, tasks):
     line = (
-        "[Approval A-01ARZ3NDEKTSV4RRFFQ69G5FAV]: Denis's yes is needed for a step of K-1. "
+        "[Approval A-01ARZ3NDEKTSV4RRFFQ69G5FAV]: Alex's yes is needed for a step of K-1. "
         "Read back: «Send it.»"
     )
     approval = SPEECH_PROPOSAL.model_copy(
@@ -1061,7 +1061,7 @@ async def test_an_ended_approval_line_does_not_resurface_as_untold(config, memor
     await memory.proposals.record(approval, "expired")
     context = assembler(config, memory, tasks, floor=0.0)
     near = turn(
-        "T-2", "C-1", time.time(), "Denis's yes is needed for a step of K-1.", speaker="user"
+        "T-2", "C-1", time.time(), "Alex's yes is needed for a step of K-1.", speaker="user"
     )
     text = (await answer(context, near, set())).text
     assert "still to tell" not in text

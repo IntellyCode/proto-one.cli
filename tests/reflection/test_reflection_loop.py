@@ -168,10 +168,10 @@ async def settle():
 
 
 async def test_an_exchange_starts_a_pass_over_its_lines(rig: Rig):
-    rig.exchange("[Person: Denis]: Hello.", "[Said aloud]: Hi.")
+    rig.exchange("[Person: Alex]: Hello.", "[Said aloud]: Hi.")
     await settle()
     [message] = rig.session.messages
-    assert message == "[Tasks]: none queued or running\n[Person: Denis]: Hello.\n[Said aloud]: Hi."
+    assert message == "[Tasks]: none queued or running\n[Person: Alex]: Hello.\n[Said aloud]: Hi."
     assert rig.tools.begun == [("C-1", "")]
     assert rig.log.pending() == []
 

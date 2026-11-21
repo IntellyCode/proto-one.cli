@@ -151,7 +151,7 @@ async def test_retiring_from_another_voice_is_refused(tmp_path: Path):
     )
 
     assert text(result) == (
-        "Retiring a skill follows Denis's own word; this request came from another voice."
+        "Retiring a skill follows Alex's own word; this request came from another voice."
     )
     assert store.get("email-drafts").retired == ""
 
@@ -176,6 +176,6 @@ async def test_retiring_an_owner_skill_returns_the_refusal_line(tmp_path: Path):
     )
 
     assert text(result) == (
-        "calendar-edits is one of Denis's own skills, kept in his plugin folder; "
+        "calendar-edits is one of Alex's own skills, kept in his plugin folder; "
         "retire_skill and restore_skill act on the skills Jarvis learned."
     )

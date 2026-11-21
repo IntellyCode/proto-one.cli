@@ -8,7 +8,7 @@ from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.personality.samples import trait
 
-CLOSING = "Traits describe me; Denis's principles below describe what Denis wants and come first."
+CLOSING = "Traits describe me; Alex's principles below describe what Alex wants and come first."
 
 
 class CountingEmbedder(FakeEmbedder):
@@ -47,9 +47,9 @@ async def test_session_block_fills_family_quotas_by_strength(store, block):
         trait("TR-t2", "taste_writing", "Plain verbs please me.", 0.6),
         trait("TR-t3", "taste_ideas", "Long robustness lists bore me.", 0.5),
         trait("TR-h1", "humour_finds_funny", "Absurdly small numbers amuse me.", 0.65),
-        trait("TR-h2", "humour_lands", "Deadpan numbers land with Denis.", 0.55),
+        trait("TR-h2", "humour_lands", "Deadpan numbers land with Alex.", 0.55),
         trait("TR-h3", "humour_lands", "Callbacks land.", 0.45),
-        trait("TR-r1", "relationship", "Denis likes the answer first.", 0.4),
+        trait("TR-r1", "relationship", "Alex likes the answer first.", 0.4),
         trait("TR-r2", "habit", "I keep one joke a conversation.", 0.35),
         trait("TR-i1", "interest", "Sovereign spreads hold me.", 0.3),
         trait("TR-i2", "interest", "Prediction markets hold me.", 0.25),

@@ -324,7 +324,7 @@ async def refusal_after_resume(person_id: str, display: str) -> str | None:
 
 
 async def test_a_voice_turn_of_the_owner_that_asked_for_the_reload_stays_his_after_the_resume():
-    assert await refusal_after_resume("owner", "Denis") is None
+    assert await refusal_after_resume("owner", "Alex") is None
 
 
 async def test_a_voice_turn_of_a_guest_that_asked_for_the_reload_stays_refused_after_resume():

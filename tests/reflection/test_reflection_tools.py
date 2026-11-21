@@ -49,7 +49,7 @@ async def setup(base_config: JarvisConfig, tmp_path):
         OwnerTurn(turns, None),
         origin,
         "reflection",
-        owner_label="Denis",
+        owner_label="Alex",
     )
     tools = ReflectionTools(
         base_config.reflection,

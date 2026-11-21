@@ -26,9 +26,9 @@ from jarvis.people.voice_gallery import VoiceGallery
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.people.voices import (
-    DENIS,
-    VARGA,
+    ALEX,
     STRANGER,
+    VARGA,
     FakeSpeakerEmbedder,
     ToneEmbedder,
     samples,
@@ -125,7 +125,7 @@ async def start(persons, voices, database, base_config, embedder) -> Room:
         lexicon=LexiconStore(database),
         turns=TurnLog(database, FakeEmbedder()),
     )
-    people = People(store, bus, embedder, owner("Denis", persons), base_config)
+    people = People(store, bus, embedder, owner("Alex", persons), base_config)
     await people.load()
     room = Room(people, bus)
     room.task = asyncio.create_task(people.run())
@@ -137,7 +137,7 @@ async def start(persons, voices, database, base_config, embedder) -> Room:
 async def room(
     persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery, database, base_config
 ):
-    await gallery.enrol(OWNER, [voice(DENIS)])
+    await gallery.enrol(OWNER, [voice(ALEX)])
     await persons.add(VARGA_ROW)
     await gallery.enrol("PN-L", [voice(VARGA)])
     room = await start(persons, voices, database, base_config, FakeSpeakerEmbedder())
@@ -146,9 +146,9 @@ async def room(
 
 
 async def test_two_voices_label_as_two_different_people(room: Room, persons: PersonStore):
-    denis = await room.say("U-1", voice(DENIS, 0.95))
+    alex = await room.say("U-1", voice(ALEX, 0.95))
     varga = await room.say("U-1", voice(VARGA, 0.8))
-    assert (denis.person_id, denis.display, denis.band) == (OWNER, "Denis", "known")
+    assert (alex.person_id, alex.display, alex.band) == (OWNER, "Alex", "known")
     assert (varga.person_id, varga.display, varga.band) == ("PN-L", "Varga", "known")
     assert varga.score == pytest.approx(0.8)
     assert [p.person_id for p in room.people.roster] == [OWNER, "PN-L"]
@@ -157,13 +157,13 @@ async def test_two_voices_label_as_two_different_people(room: Room, persons: Per
 
 
 async def test_a_known_voice_updates_its_profile(room: Room, voices: VoiceProfileStore):
-    await room.say("U-1", voice(DENIS, 0.95))
+    await room.say("U-1", voice(ALEX, 0.95))
     assert (await voices.get(OWNER)).n_updates == 1
 
 
 async def test_a_tentative_voice_updates_nothing(room: Room, voices: VoiceProfileStore):
     before = await voices.get(OWNER)
-    label = await room.say("U-1", voice(DENIS, 0.35))
+    label = await room.say("U-1", voice(ALEX, 0.35))
     assert (label.person_id, label.band) == (OWNER, "tentative")
     assert await voices.get(OWNER) == before
 
@@ -174,9 +174,9 @@ async def test_the_owner_below_his_fitted_floor_labels_tentative_and_a_guest_sta
     await room.people.gallery.set_bands(
         SpeakerBands(t_hi=0.534, t_lo=0.278, tie_margin=0.042, per_person={OWNER: 0.6955})
     )
-    denis = await room.say("U-1", voice(DENIS, 0.62))
-    guest = await room.say("U-1", voice(DENIS, 0.18, towards=STRANGER))
-    assert (denis.person_id, denis.display, denis.band) == (OWNER, "Denis", "tentative")
+    alex = await room.say("U-1", voice(ALEX, 0.62))
+    guest = await room.say("U-1", voice(ALEX, 0.18, towards=STRANGER))
+    assert (alex.person_id, alex.display, alex.band) == (OWNER, "Alex", "tentative")
     assert (guest.person_id, guest.band) == (None, "unknown")
     assert guest.display.startswith("Guest ")
 
@@ -185,14 +185,14 @@ async def test_a_short_run_long_after_a_guest_labels_as_its_best_match(room: Roo
     await room.people.gallery.set_bands(
         SpeakerBands(t_hi=0.534, t_lo=0.278, tie_margin=0.042, per_person={OWNER: 0.6955})
     )
-    await room.say("U-1", voice(DENIS, 0.95))
+    await room.say("U-1", voice(ALEX, 0.95))
     guest = await room.say("U-1", voice(STRANGER), seconds=2.5)
     late = 22.5 + 62 * 60
-    denis = await room.say("U-2", voice(DENIS, 0.55, towards=STRANGER), 0.34, late)
-    stranger = await room.say("U-3", voice(DENIS, 0.1, towards=STRANGER), 0.34, late + 60)
-    assert (denis.person_id, denis.display, denis.band) == (OWNER, "Denis", "tentative")
+    alex = await room.say("U-2", voice(ALEX, 0.55, towards=STRANGER), 0.34, late)
+    stranger = await room.say("U-3", voice(ALEX, 0.1, towards=STRANGER), 0.34, late + 60)
+    assert (alex.person_id, alex.display, alex.band) == (OWNER, "Alex", "tentative")
     assert (stranger.person_id, stranger.band) == (None, "unknown")
-    assert stranger.display not in (guest.display, "Denis")
+    assert stranger.display not in (guest.display, "Alex")
 
 
 async def test_a_guest_stays_temporary_through_the_conversation(
@@ -234,7 +234,7 @@ async def test_without_an_embedder_every_segment_is_the_assumed_owner(
     label = await room.say("U-1", voice(STRANGER))
     assert (label.person_id, label.display, label.band, label.score) == (
         OWNER,
-        "Denis",
+        "Alex",
         "assumed",
         None,
     )
@@ -247,7 +247,7 @@ async def test_a_known_short_interjection_labels_as_its_speaker_inside_another_t
     room: Room,
 ):
     await room.say("U-1", voice(VARGA), seconds=2.5)
-    owner = await room.say("U-1", voice(DENIS, 0.9), seconds=0.8)
+    owner = await room.say("U-1", voice(ALEX, 0.9), seconds=0.8)
     assert (owner.person_id, owner.band) == (OWNER, "known")
     assert len(room.people.snapshot().tracks) == 1
 
@@ -262,15 +262,15 @@ async def fresh(persons: PersonStore, voices: VoiceProfileStore, database, base_
 async def test_the_first_voice_is_the_assumed_owner_until_it_enrols(
     fresh: Room, voices: VoiceProfileStore
 ):
-    first = await fresh.say("U-1", voice(DENIS), seconds=4.8)
-    short = await fresh.say("U-1", voice(DENIS, 0.3, towards=STRANGER), seconds=0.9)
+    first = await fresh.say("U-1", voice(ALEX), seconds=4.8)
+    short = await fresh.say("U-1", voice(ALEX, 0.3, towards=STRANGER), seconds=0.9)
     assert [(lb.person_id, lb.band) for lb in (first, short)] == [(OWNER, "assumed")] * 2
     fresh.turn("user", "U-1")
     fresh.turn("assistant", None)
     guest = await fresh.say("U-2", voice(VARGA), seconds=5.7)
     assert (guest.person_id, guest.display) == (None, "Guest 1")
     assert await voices.get(OWNER) is None
-    enrolled = await fresh.say("U-3", voice(DENIS, 0.9), seconds=2.5)
+    enrolled = await fresh.say("U-3", voice(ALEX, 0.9), seconds=2.5)
     assert (enrolled.person_id, enrolled.band) == (OWNER, "known")
     assert len((await voices.get(OWNER)).embeddings) == 3
 
@@ -279,7 +279,7 @@ async def test_a_correction_records_each_misattributed_segment(
     room: Room, database, persons: PersonStore
 ):
     store = SpeakerCorrectionStore(database)
-    await room.say("U-1", voice(DENIS, 0.95))
+    await room.say("U-1", voice(ALEX, 0.95))
     await room.say("U-1", voice(VARGA))
     varga = record("user", "U-1").model_copy(update={"turn_id": "T-9"})
     assert await room.people.correct_speaker("Nobody", [varga]) is None
@@ -293,17 +293,17 @@ async def test_a_correction_records_each_misattributed_segment(
     )
     assert (correction.start_ts, correction.end_ts, correction.turn_id) == (10.0, 12.0, "T-9")
     assert correction.score == pytest.approx(0.95)
-    assert np.asarray(correction.embedding) @ voice(DENIS, 0.95) == pytest.approx(1.0)
+    assert np.asarray(correction.embedding) @ voice(ALEX, 0.95) == pytest.approx(1.0)
 
 
 async def test_a_segment_of_two_voices_publishes_one_label_per_run(
     persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery, database, base_config
 ):
-    await gallery.enrol(OWNER, [voice(DENIS)])
+    await gallery.enrol(OWNER, [voice(ALEX)])
     await persons.add(VARGA_ROW)
     await gallery.enrol("PN-L", [voice(VARGA)])
     room = await start(persons, voices, database, base_config, ToneEmbedder())
-    audio = np.concatenate([tone(DENIS, 4.0), tone(VARGA, 3.0)])
+    audio = np.concatenate([tone(ALEX, 4.0), tone(VARGA, 3.0)])
     room.bus.publish(
         SpeechSegment(
             ts=1.0,

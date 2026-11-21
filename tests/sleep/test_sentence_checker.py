@@ -63,11 +63,11 @@ async def test_a_failing_verifier_raises_and_closes_the_session(checker, gateway
 
 def test_split_keeps_each_sentence_whole():
     text = (
-        "Denis asked about risk (Knight, 1921). Jarvis answered at 07:37, e.g. briefly! "
+        "Alex asked about risk (Knight, 1921). Jarvis answered at 07:37, e.g. briefly! "
         "Was it enough? \"Yes,\" he said."
     )
     assert SentenceCheck.split(text) == [
-        "Denis asked about risk (Knight, 1921).",
+        "Alex asked about risk (Knight, 1921).",
         "Jarvis answered at 07:37, e.g. briefly!",
         "Was it enough?",
         "\"Yes,\" he said.",

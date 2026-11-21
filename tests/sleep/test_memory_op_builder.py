@@ -12,13 +12,13 @@ TURNS = [
     turn("T-2", "C-1", 2.0, "Noted.", speaker="assistant"),
 ]
 FACT = FactDraft(
-    text="Denis drinks green tea.", subject="habits", importance=6, source_turn_ids=["T-1"]
+    text="Alex drinks green tea.", subject="habits", importance=6, source_turn_ids=["T-1"]
 )
 STANCE = StanceDraft(
     topic="tea", text="Tea calms the morning.", confidence=0.9,
     evidence_refs=["T-0", "T-1"], source_turn_ids=["T-1"],
 )
-EPISODE = EpisodeDraft(text="Denis talked about tea.", topics=["tea"], importance=6)
+EPISODE = EpisodeDraft(text="Alex talked about tea.", topics=["tea"], importance=6)
 
 
 def test_reflection_stores_the_question_and_answer():
@@ -35,10 +35,10 @@ def test_reflection_stores_the_question_and_answer():
 
 
 def test_episode_carries_the_turns_the_tasks_and_the_source():
-    op = MemoryOpBuilder.episode(EPISODE, "Denis talked about tea.", TURNS,
+    op = MemoryOpBuilder.episode(EPISODE, "Alex talked about tea.", TURNS,
                                  [WORKER_TASK_RECORD], "conversation")
     assert op.kind == "episode"
-    assert op.text == "Denis talked about tea."
+    assert op.text == "Alex talked about tea."
     assert op.attrs["task_ids"] == ["K-1"]
     assert op.attrs["open_task_ids"] == []
     assert (op.attrs["n_turns"], op.attrs["source"]) == (2, "conversation")
@@ -56,8 +56,8 @@ def test_added_builds_a_fact_and_a_stance():
 
 
 def test_updated_builds_a_fact_and_a_clamped_stance():
-    fact = MemoryOpBuilder.updated(FACT, MEMORY, "Denis drinks tea.", {})
-    assert (fact.kind, fact.target_id, fact.text) == ("fact", "M-1", "Denis drinks tea.")
+    fact = MemoryOpBuilder.updated(FACT, MEMORY, "Alex drinks tea.", {})
+    assert (fact.kind, fact.target_id, fact.text) == ("fact", "M-1", "Alex drinks tea.")
     target = MEMORY.model_copy(
         update={
             "kind": "stance", "confidence": 0.5,

@@ -82,7 +82,7 @@ def extraction(
     markers: Sequence[dict] = (),
 ) -> dict[str, Any]:
     return {
-        "episode": {"text": "Denis talked about his week.", "topics": ["week"], "importance": 4},
+        "episode": {"text": "Alex talked about his week.", "topics": ["week"], "importance": 4},
         "facts": list(facts),
         "stances": list(stances),
         "markers": list(markers),

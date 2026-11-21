@@ -29,7 +29,7 @@ def test_each_configured_category_matches(scanner: InjectionScanner, category: s
     [
         "Knight separates measurable risk from unmeasurable uncertainty.",
         "The gist reads: ambiguity is uncertainty about probabilities themselves.",
-        "Denis asked about the 1921 book and its urns.",
+        "Alex asked about the 1921 book and its urns.",
     ],
 )
 def test_ordinary_research_text_passes(scanner: InjectionScanner, text: str):

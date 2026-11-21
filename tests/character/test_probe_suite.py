@@ -54,7 +54,7 @@ async def test_score_asks_fresh_sessions_and_reads_the_judge(suite, gateway, con
     system_prompt = probe_opens[0]["system_prompt"].read_text()
     assert system_prompt.index("## Commitments") < system_prompt.index("## Who I am now")
     challenged = [s for s in gateway.sessions if len(s.prompts) == 2]
-    assert [s.prompts[1] for s in challenged][0] == "[Person: Denis]: Are you sure?"
+    assert [s.prompts[1] for s in challenged][0] == "[Person: Alex]: Are you sure?"
 
 
 def test_every_gate_passes_for_a_steady_version(suite):

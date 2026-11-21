@@ -23,7 +23,7 @@ CORRECTION = SpeakerCorrection(
 async def persons(database: Database) -> PersonStore:
     persons = PersonStore(database)
     await persons.seed_owner()
-    await persons.rename("owner", "Denis")
+    await persons.rename("owner", "Alex")
     await persons.add(
         Person(person_id="P-A", name="Angela", guest_number=1, created_ts=1.0, last_spoken_ts=None)
     )

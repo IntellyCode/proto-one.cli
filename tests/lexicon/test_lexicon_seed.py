@@ -32,7 +32,7 @@ def test_the_repository_seed_file_loads():
     terms, aliases = LexiconSeed(ROOT / "config" / "lexicon.yaml").load()
     spellings = [term.term for term in terms]
     assert "Jarvis" in spellings
-    assert not {"Denis", "Zenios", "Denis Zenios"} & set(spellings)
+    assert not {"Alex", "Moreau", "Alex Moreau"} & set(spellings)
     assert {alias.term_id for alias in aliases} <= {term.term_id for term in terms}
     blocked = {alias.alias for alias in aliases if alias.state == "blocked"}
     assert {"Jarvik", "Jarvison"} <= blocked

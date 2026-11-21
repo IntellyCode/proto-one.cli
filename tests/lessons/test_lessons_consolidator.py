@@ -13,7 +13,7 @@ from tests.sleep.samples import extraction, reply, seed, verdicts
 
 DAY = 86_400.0
 T0 = 1_762_809_240.0
-RULE_TEXT = "End the answer when its content is done, because Denis hears a recap as padding."
+RULE_TEXT = "End the answer when its content is done, because Alex hears a recap as padding."
 
 
 @pytest.fixture
@@ -208,7 +208,7 @@ async def test_retraction_retires_the_rule(store, gateway, consolidator, clock):
     assert retired.attrs["retired_reason"] == "user_retracted"
     history = await store.revisions.history(candidate.id)
     assert [revision.op for revision in history] == ["create", "retire"]
-    assert history[1].reason == 'Denis retracted it: "Forget that, recaps are fine."'
+    assert history[1].reason == 'Alex retracted it: "Forget that, recaps are fine."'
 
 
 async def test_budget_refused_pass_leaves_conversation_uncaptured(
@@ -252,8 +252,8 @@ async def test_fact_and_preference_notes_become_a_fact_and_an_explicit_observati
     await seed(store, turns)
     fact_note, preference_note = await store.memories.apply(
         [
-            note("Denis moved to Vienna in October.", "fact", turns[0]),
-            note("Denis likes short answers in the morning.", "preference", turns[2]),
+            note("Alex moved to Vienna in October.", "fact", turns[0]),
+            note("Alex likes short answers in the morning.", "preference", turns[2]),
         ],
         "responder",
         "J-1",
@@ -264,7 +264,7 @@ async def test_fact_and_preference_notes_become_a_fact_and_an_explicit_observati
             extraction(
                 markers=[
                     {"note_ids": [fact_note], "outcome": "add", "reason": "his move",
-                     "text": "Denis moved to Vienna in October.", "subject": "home",
+                     "text": "Alex moved to Vienna in October.", "subject": "home",
                      "importance": 7, "source_turn_ids": ["T-1"]},
                     {"note_ids": [preference_note], "outcome": "lessons",
                      "reason": "a preference for short answers"},
@@ -380,8 +380,8 @@ async def test_a_note_from_an_off_record_turn_stays_out_of_lessons(
     await seed(store, turns)
     kept_note, off_note = await store.memories.apply(
         [
-            note("Denis likes short morning answers.", "preference", turns[0]),
-            note("Denis likes long evening answers.", "preference", turns[1]),
+            note("Alex likes short morning answers.", "preference", turns[0]),
+            note("Alex likes long evening answers.", "preference", turns[1]),
         ],
         "responder",
         "J-1",

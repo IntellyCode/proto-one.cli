@@ -110,7 +110,7 @@ async def test_a_waiting_question_proposal_of_an_ended_question_expires():
         task_id="K-1",
         core="Core 1",
         kind="question",
-        text="Denis's yes is needed for a step of K-1. Read back: «Send.»",
+        text="Alex's yes is needed for a step of K-1. Read back: «Send.»",
         question_id="Q-7",
         action_id="A-7",
     )
@@ -207,13 +207,13 @@ def test_an_approval_question_renders_under_its_own_tag():
         task_id="K-1",
         core="Core 1",
         kind="question",
-        text="Denis's yes is needed for a step of K-1. Read back: «Send.»",
+        text="Alex's yes is needed for a step of K-1. Read back: «Send.»",
         question_id="Q-7",
         action_id="A-7",
     )
     made = proposals.from_question(notice, NOW)
     assert made.injection.lines == [
-        "[Approval A-7]: Denis's yes is needed for a step of K-1. Read back: «Send.»"
+        "[Approval A-7]: Alex's yes is needed for a step of K-1. Read back: «Send.»"
     ]
     assert made.source_ref == "Q-7"
 

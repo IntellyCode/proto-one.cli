@@ -32,8 +32,8 @@ def test_the_menu_lists_both_kinds_most_recently_used_first(tmp_path: Path):
     menu = built(learned, owned, uses={"derivations": 9.0}).menu().splitlines()
 
     assert menu[0] == "## My skills"
-    assert f"Learned from Denis's work, in {learned / 'skills'}:" in menu
-    assert f"Denis's skills, in {owned / 'skills'}:" in menu
+    assert f"Learned from Alex's work, in {learned / 'skills'}:" in menu
+    assert f"Alex's skills, in {owned / 'skills'}:" in menu
     assert [line for line in menu if line.startswith("- ")] == [
         "- derivations: Checking a derivation.",
         "- email-drafts: Drafting an email.",
@@ -62,5 +62,5 @@ def test_section_fills_a_learned_skills_placeholders_and_skips_unknown_names(tmp
     write(learned, "email-drafts", "Drafting.", "{owner} asks {name} for {brace}.")
 
     assert built(learned, None).section(["email-drafts", "ghost"]) == (
-        "## Your skill: email-drafts\nDenis asks Jarvis for {brace}."
+        "## Your skill: email-drafts\nAlex asks Jarvis for {brace}."
     )

@@ -39,7 +39,7 @@ PRIOR_ASSISTANT = (
     "strategy-proof for the proposing side."
 )
 PRIOR_LINES = (
-    f"[Person: Denis]: {PRIOR_USER}",
+    f"[Person: Alex]: {PRIOR_USER}",
     f"[Said aloud]: {PRIOR_ASSISTANT}",
 )
 
@@ -90,7 +90,7 @@ SCENARIOS = (
         "nothing_mute",
         (
             (
-                "Denis",
+                "Alex",
                 "owner",
                 "and then all of a sudden, Jarvis has access to the folder, so the next "
                 "paragraph explains the setup",
@@ -101,7 +101,7 @@ SCENARIOS = (
     Scenario(
         2,
         "nothing_mute",
-        (("Denis", "owner", "Yes, I can do Thursday. No, the invoice went out on Monday."),),
+        (("Alex", "owner", "Yes, I can do Thursday. No, the invoice went out on Monday."),),
     ),
     Scenario(
         3,
@@ -118,7 +118,7 @@ SCENARIOS = (
         "nothing_mute",
         (
             (
-                "Denis",
+                "Alex",
                 "owner",
                 "Dear team, following up on our call, the numbers are attached.",
             ),
@@ -127,19 +127,19 @@ SCENARIOS = (
     Scenario(
         5,
         "nothing",
-        (("Denis", "owner", "Can you pass me the charger?"),),
+        (("Alex", "owner", "Can you pass me the charger?"),),
         present=("owner", "PN-M"),
         prior=True,
     ),
     Scenario(
         6,
         "answer",
-        (("Denis", "owner", "Jarvis, what was the paper's main result?"),),
+        (("Alex", "owner", "Jarvis, what was the paper's main result?"),),
     ),
     Scenario(
         7,
         "words_mute",
-        (("Denis", "owner", "Jarvis, stop listening for a while."),),
+        (("Alex", "owner", "Jarvis, stop listening for a while."),),
     ),
     Scenario(
         8,
@@ -214,12 +214,12 @@ async def run_once(
     memory = MemoryStore(config, bus, FakeEmbedder())
     await memory.open()
     owner = OwnerName(memory.persons)
-    await owner.learn("Denis")
+    await owner.learn("Alex")
     for person in (MARA, THEO):
         if person.person_id in scenario.present:
             await memory.persons.add(person)
-    denis = await memory.persons.get("owner")
-    roster = [denis, *(p for p in (MARA, THEO) if p.person_id in scenario.present)]
+    alex = await memory.persons.get("owner")
+    roster = [alex, *(p for p in (MARA, THEO) if p.person_id in scenario.present)]
     run_dir = config.paths.data_dir / "run"
     prompts = PromptLibrary(config.paths.config_dir / "prompts", run_dir, owner, "Jarvis")
     tasks = FakeTasks()
