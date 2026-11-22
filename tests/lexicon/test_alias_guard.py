@@ -12,7 +12,7 @@ MUKERJI = term("Mukerji")
 
 @pytest.fixture
 def guard(lexicon_config: LexiconConfig, ordinary: OrdinaryWords) -> AliasGuard:
-    guard = AliasGuard(lexicon_config, ordinary)
+    guard = AliasGuard(lexicon_config, ordinary, "Jarvis")
     guard.load([JARVIS, KNIGHTIAN, MUKERJI, term("Mukherjee", "known"), term("Gilbo", "retired")])
     return guard
 
@@ -42,7 +42,7 @@ def test_refuses_a_span_equal_to_another_term(guard: AliasGuard):
 
 
 def test_refuses_a_span_the_owner_typed(guard: AliasGuard):
-    assert guard.refuses("Jervis", JARVIS, {"jervis"}) == "typed by the owner"
+    assert guard.refuses("Mukerjee", MUKERJI, {"mukerjee"}) == "typed by the owner"
     knightian = term("Knightian uncertainty")
     assert guard.refuses("night uncertainty", knightian, {"night", "uncertainty"}) is None
     assert guard.refuses("night uncertainty", knightian, {"nightuncertainty"}) is not None
@@ -53,3 +53,17 @@ def test_passes_an_ordinary_word_only_inside_a_phrase(guard: AliasGuard):
     assert guard.refuses("night", KNIGHTIAN, set()) == "an ordinary word"
     assert guard.refuses("night uncertainty", knightian, set()) is None
     assert guard.refuses("night in uncertainty", knightian, set()) is None
+
+
+def test_the_assistants_own_name_takes_the_wider_distance_and_typed_spans(guard: AliasGuard):
+    assert guard.refuses("Zorpit", JARVIS, {"zorpit"}) is None
+    reason = guard.refuses("Zorpit", MUKERJI, set())
+    assert reason is not None and reason.endswith("from Mukerji")
+    assert guard.refuses("Zorbek", JARVIS, set()) is not None
+
+
+def test_the_name_takes_the_wider_distance_for_a_single_word_only(guard: AliasGuard):
+    assert guard.refuses("Darmi", JARVIS, set()) is None
+    for span in ("are we", "a virus", "the service", "our base"):
+        reason = guard.refuses(span, JARVIS, set())
+        assert reason is not None and reason.endswith("from Jarvis")

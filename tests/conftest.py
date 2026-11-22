@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 from prompt_toolkit.patch_stdout import StdoutProxy
 
-from jarvis.audio import voice_processing_engine
 from jarvis.config import JarvisConfig
 from tests.db_template import build
 
@@ -36,17 +35,3 @@ def immediate_stdout_flush(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         StdoutProxy, "__init__", partialmethod(StdoutProxy.__init__, sleep_between_writes=0.0)
     )
-
-
-@pytest.fixture(autouse=True)
-def no_audio_engine(monkeypatch: pytest.MonkeyPatch):
-    """Fails the test that allocates a real `AVAudioEngine`."""
-
-    class GuardedEngine:
-        """Allocation fails its test."""
-
-        @staticmethod
-        def alloc():
-            pytest.fail("a test reached the real AVAudioEngine")
-
-    monkeypatch.setattr(voice_processing_engine, "AVAudioEngine", GuardedEngine)

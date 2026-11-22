@@ -79,6 +79,9 @@ class FakePeople:
             return 1
         return 1 if any(person.name == said_by for person in self.roster) else None
 
+    async def settled(self, utterance_id: str) -> None:
+        """Returns at once; the labels are set by the test."""
+
     def labels(self, utterance_id: str) -> list[SpeakerLabel]:
         """Returns the labels set for `utterance_id`."""
         return list(self.by_utterance.get(utterance_id, []))
@@ -212,7 +215,6 @@ class FakeSpeechInput:
 
     def __init__(self):
         self.muted: list[bool] = []
-        self.barge_in_mode: list[bool] = []
         self.echo_listening: list[bool] = []
         self.final: FinalTranscript | None = None
         self.flushes = 0
@@ -223,10 +225,6 @@ class FakeSpeechInput:
     def set_muted(self, muted: bool):
         """Records the call."""
         self.muted.append(muted)
-
-    def set_barge_in_mode(self, active: bool):
-        """Records the call."""
-        self.barge_in_mode.append(active)
 
     def set_echo_listening(self, active: bool):
         """Records the call."""

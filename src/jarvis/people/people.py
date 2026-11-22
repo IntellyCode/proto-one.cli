@@ -16,9 +16,9 @@ from jarvis.people.voice_gallery import VoiceGallery
 class People:
     """Who is speaking and who is present. Implements `PeoplePort`.
 
-    `SpeakerLabeller` labels every speech segment from the voice gallery, the conversation's
-    tracks and the temporary guests of `Enrolment`, and the roster holds the labels; a segment
-    with several voices gets one label per run, cut by `SegmentSplitter`. With
+    `SpeakerLabeller` labels every complete sentence from the voice gallery, the conversation's
+    tracks and the temporary guests of `Enrolment`, and the roster holds the labels; the
+    sentence's audio is embedded by `SegmentSplitter`. With
     `embedder` absent, every segment labels as the owner with band `assumed`. `gallery` is the
     `VoiceGallery` that `correct_speaker` teaches at once and whose bands `IdentityPass` fits
     from the recorded corrections.
@@ -69,6 +69,10 @@ class People:
     def roster(self) -> list[Person]:
         """The people present in the current conversation, in order of first speech."""
         return self._roster.present
+
+    async def settled(self, utterance_id: str) -> None:
+        """Returns when every sentence of the utterance's final transcript is labelled."""
+        await self._labeller.settled(utterance_id)
 
     async def load(self) -> None:
         """Loads the stored voice profiles and the fitted identity bands."""

@@ -151,7 +151,12 @@ class UtteranceTracker:
         self._final = final
         self._reply = self._responder.anticipate(self._runs.heard(final), final.t_end)
         self._bus.publish(
-            TurnProvisional(ts=self._now(), utterance_id=final.utterance_id, text=final.text)
+            TurnProvisional(
+                ts=self._now(),
+                utterance_id=final.utterance_id,
+                text=final.text,
+                end_ts=final.words[-1].end_ts if final.words else final.t_end,
+            )
         )
 
     def withdraw(self):

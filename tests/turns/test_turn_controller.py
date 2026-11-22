@@ -28,7 +28,7 @@ from jarvis.contracts import (
     TurnWithdrawn,
     TypedMode,
     UserTextSubmitted,
-    VadFrame,
+    VoiceBargeIn,
     WorkerEvent,
     WorkerNotice,
 )
@@ -89,7 +89,6 @@ class Rig:
     def __init__(
         self,
         voice: bool,
-        voice_barge_in: bool,
         quiet: bool,
         idle_s: int,
         cut_in: bool = False,
@@ -124,7 +123,7 @@ class Rig:
         self.controller = TurnController(
             turns,
             DEFAULTS.audio.model_copy(
-                update={"voice_barge_in": voice_barge_in, "echo_cancel": echo_cancel}
+                update={"echo_cancel": echo_cancel}
             ),
             DEFAULTS.heartbeat,
             self.bus,
@@ -246,7 +245,6 @@ async def make():
 
     async def build(
         voice=True,
-        voice_barge_in=False,
         quiet=False,
         idle_s=600,
         cut_in=False,
@@ -255,7 +253,6 @@ async def make():
         rigs.append(
             Rig(
                 voice,
-                voice_barge_in,
                 quiet,
                 idle_s,
                 cut_in,
@@ -447,29 +444,6 @@ async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make):
     assert rig.pauses.records[0].outcome == "committed"
 
 
-async def test_voice_barge_in_after_the_window_enters_user_speaking(make):
-    rig = await make(voice_barge_in=True)
-    rig.responder.reply = " ".join(["word"] * 40)
-    await rig.commit()
-    await rig.time.advance(2.0)
-    assert rig.speech_in.barge_in_mode == [True]
-    assert rig.pauses.records[0].outcome == "committed"
-    now = rig.time.now()
-    rig.start_speech()
-    rig.publish(
-        PartialTranscript(
-            ts=now, utterance_id="U-2", text="no wait stop", raw_text="no wait stop", words=[]
-        )
-    )
-    for i in range(17):
-        rig.publish(VadFrame(ts=now + i * 0.032, prob=0.9, rms=0.1, muted=False))
-    await rig.time.advance(0.05)
-    assert rig.controller.state == "user_speaking"
-    assert rig.states()[-2:] == ["answer_speaking", "user_speaking"]
-    assert rig.speech_in.muted == []
-    assert rig.turns.records[-1].was_interrupted
-
-
 def name_heard(ts: float, sentence_start_ts: float) -> NameHeard:
     return NameHeard(
         ts=ts,
@@ -485,25 +459,20 @@ def name_heard(ts: float, sentence_start_ts: float) -> NameHeard:
     )
 
 
-async def test_a_name_while_the_reply_plays_cuts_it_and_opens_the_utterance(make):
+async def test_a_voice_barge_in_while_the_reply_plays_cuts_it_and_opens_the_utterance(make):
     rig = await make(echo_cancel=True)
     rig.responder.reply = " ".join(["word"] * 40)
     await rig.commit()
     await rig.time.advance(2.0)
     assert rig.controller.state == "answer_speaking"
     assert rig.speech_out.is_playing()
-    start = rig.time.now() - 0.4
-    rig.publish(SpeechStarted(ts=start, utterance_id="U-2", onset_ts=start))
-    await rig.time.advance(0.1)
-    stop = rig.time.now()
-    rig.publish(SpeechStopped(ts=stop, utterance_id="U-2", offset_ts=stop))
-    await rig.time.advance(0.1)
-    rig.publish(name_heard(rig.time.now(), start))
+    onset = rig.time.now() - 0.1
+    rig.publish(VoiceBargeIn(ts=rig.time.now(), utterance_id="U-2", onset_ts=onset))
+    rig.publish(SpeechStarted(ts=rig.time.now(), utterance_id="U-2", onset_ts=onset))
     await rig.time.advance(0.1)
     assert rig.controller.state == "user_speaking"
     assert rig.states()[-2:] == ["answer_speaking", "user_speaking"]
-    assert rig.controller._utterance._start_ts == start
-    assert rig.controller._utterance._vad_stop_ts == stop
+    assert rig.controller._utterance._start_ts == onset
     assert rig.turns.records[-1].was_interrupted
 
 
@@ -1030,7 +999,7 @@ async def test_a_typed_line_naming_jarvis_cuts_the_reply(make):
     assert [turn.text for turn in rig.responder.calls] == ["what is the plan?", "Jarvis, stop."]
 
 
-async def test_the_duplex_reads_the_raw_words_and_the_guard_the_corrected_text(make):
+async def test_the_guard_reads_the_corrected_text(make):
     rig = await thinking_rig(make)
     rig.start_speech()
     await settle()
@@ -1047,7 +1016,6 @@ async def test_the_duplex_reads_the_raw_words_and_the_guard_the_corrected_text(m
         )
     )
     await settle()
-    assert rig.controller._duplex._partial_words == raw.split()
     assert rig.controller._guard.heard == corrected
 
 

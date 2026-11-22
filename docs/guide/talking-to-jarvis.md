@@ -40,6 +40,9 @@ him muted.
 The M key works when the cursor is out of the input line. Press Esc to leave the input line,
 then M. Press M again to unmute. The top bar shows when he is muted.
 
+From any app, press Control+Command+M to toggle the mute. The key is a physical position, so it
+works under every keyboard layout, and in the input line M still types the letter.
+
 You can also just ask: "Jarvis, stop listening for a while."
 
 ## When he stays quiet
@@ -59,10 +62,13 @@ To run Jarvis with typing only, with written answers and no microphone, start hi
 ## Interrupting
 
 - Press Enter on an empty input line. He stops speaking at once.
-- Or say his name while he speaks: "Jarvis, wait." He stops and listens.
+- From any app, press Option+Command+` (the key left of Z on an ISO keyboard). He stops speaking
+  at once.
+- Or speak over him. He stops and listens.
 
-While he speaks, his name is the one word that stops him. A "mm-hm" or "right" leaves him
-talking.
+Jarvis removes his own voice from what the microphone hears, so your voice comes through over
+his. A voice that holds for `audio.barge_in_ms` (100 ms) stops him, after the first 600 ms of
+each reply. Speech meant for someone else reaches him as a garbled turn, and he carries on.
 
 ## Off the record
 
@@ -74,3 +80,6 @@ ends, after ten quiet minutes.
 
 Press Ctrl-D, or say "Jarvis, shut down." He saves the conversation to memory first, which takes
 up to two minutes.
+
+The two global keys are set in `ui.global_keys` ([Settings](settings.md)). They need no macOS
+permission.

@@ -22,6 +22,9 @@ class GuestSpeakers:
 
     short_run_s = 1.5
 
+    async def written(self):
+        """Returns at once; every turn is written."""
+
     def of(self, utterance_id: str | None) -> Heard:
         """Returns one known owner run and one known guest run."""
         return Heard(

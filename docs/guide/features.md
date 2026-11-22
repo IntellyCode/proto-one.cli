@@ -24,6 +24,12 @@ mattered. He brings them up when they fit.
 - "This is off the record." The following conversation stays out of his memory until you say
   "back on the record" or the conversation ends.
 
+While he speaks, saying his name at a normal voice stops him: he removes his own voice from what
+the microphone hears, and your music and calls keep their volume. When you repeat his name before
+it works, the garbled forms he heard join his lexicon as aliases of his name at the next
+curation pass; a single-word form may sound up to 0.8 from his name, and a phrase of several
+words keeps the ordinary limit.
+
 Asks for: the Microphone permission, asked at the first start. Always on.
 
 ## People
@@ -239,6 +245,8 @@ Asks for: `skills.owner_plugin_dir` set to your plugin folder.
 ## Hearing names right
 
 - "I said Klibanoff, not Klee." He hears it right from then on.
+- "That was Jarvis, not Narvis." A misheard form of his own name joins his lexicon at once, however
+  far it sounds from the name.
 - For many names at once, add them to `config/lexicon.yaml`, one `term` each, with the misheard
   forms under `aliases`.
 
@@ -248,10 +256,11 @@ The screen has three views. Ctrl-B opens the Brain, a drawing of a chip whose bl
 the parts of Jarvis work; click a block to open its view. Ctrl-T opens the Transcript, the whole
 conversation, one line per speaker until a pause of five seconds or another speaker, with the words being heard and spoken at the bottom. Ctrl-W opens the Work view
 with the jobs. The ← and → keys move between views while the input line is empty, Esc moves
-between the input line and the view, and M in a view mutes him.
+between the input line and the view, and M in a view mutes him. Speaking over Jarvis stops him; Option+Command+` stops him from any app and Control+Command+M toggles his mute.
 
-The transcript shows your words as soon as Jarvis starts on them, dim until they are final, and a
-dim note for each queued, cut or held moment. The status reads "thinking" while Jarvis answers a
+The transcript shows your words as soon as Jarvis starts on them, dim until they are final. Your
+words stay on screen when Jarvis sets the reply aside while the live line shows the words after
+them, and a dim note for each queued or held moment; the cut point "…" on Jarvis's line shows a reply that your voice or the key cut. The status reads "thinking" while Jarvis answers a
 pause.
 
 Ctrl-R, or "Jarvis, reload", restarts him with the newest code once the room is quiet, and the

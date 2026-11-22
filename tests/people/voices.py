@@ -1,6 +1,7 @@
 import numpy as np
 
 DIM = 8
+SAMPLE_RATE = 16000
 ALEX, VARGA, STRANGER, OTHER = 0, 1, 2, 3
 
 
@@ -12,20 +13,20 @@ def voice(axis: int, cosine: float = 1.0, towards: int = OTHER) -> np.ndarray:
     return vector
 
 
-def samples(vector: np.ndarray) -> np.ndarray:
-    """Returns audio samples that `FakeSpeakerEmbedder` embeds as `vector`."""
-    return np.asarray(vector, dtype=np.float32) * 3.0
+def samples(vector: np.ndarray, seconds: float = 1.0) -> np.ndarray:
+    """Returns `seconds` of audio samples that `FakeSpeakerEmbedder` embeds as `vector`."""
+    count = round(seconds * SAMPLE_RATE)
+    return np.resize(np.asarray(vector, dtype=np.float32) * 3.0, count)
 
 
 class FakeSpeakerEmbedder:
-    """`SpeakerEmbedderPort` whose embedding of a segment is its samples, unnormalised."""
+    """`SpeakerEmbedderPort` whose embedding of a segment is its first `DIM` samples."""
 
     def embed(self, samples: np.ndarray) -> np.ndarray:
-        """Returns `samples` as the embedding."""
-        return samples
+        """Returns the first `DIM` samples as the embedding."""
+        return samples[:DIM]
 
 
-SAMPLE_RATE = 16000
 TONES = {ALEX: 200.0, VARGA: 600.0}
 
 

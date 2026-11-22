@@ -52,8 +52,8 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
     """Writes the files of a session into `out_dir`.
 
     The Jarvis sentence plays through a synthetic room response at -30 dBFS and a second voice
-    says the wake sentence over it at -22 dBFS; the voice-processed signals carry the echo 30 dB
-    lower. `template_db` is an empty migrated database that receives the talker as the owner.
+    says the wake sentence over it at -22 dBFS. `template_db` is an empty migrated database that
+    receives the talker as the owner.
     """
     rng = np.random.default_rng(3)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -76,7 +76,6 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
 
     speak_over = LEAD_S + 3.0
     quiet = 5 * RATE
-    cut = 10 ** (-30 / 20)
     signals = {
         "room": noise(quiet),
         "voice": place(noise(quiet), SPEAK_AT_S),
@@ -84,8 +83,6 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
         "echo_ref": ref,
         "talk_plain": place(echo + noise(len(ref)), speak_over),
         "talk_ref": ref,
-        "echo_processed": echo * cut + noise(len(ref)),
-        "talk_processed": place(echo * cut + noise(len(ref)), speak_over) * 0.7,
     }
     for name, samples in signals.items():
         sf.write(out_dir / WAVS[name], samples.astype(np.float32), RATE, subtype="FLOAT")
@@ -97,13 +94,9 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
         lead_s=LEAD_S,
         tail_s=TAIL_S,
         lag_s=LAG_S,
-        speak_at={"2": SPEAK_AT_S, "4": speak_over, "6": speak_over},
-        ducking=audio.ducking,
-        advanced_ducking=audio.advanced_ducking,
-        agc=audio.agc,
+        speak_at={"2": SPEAK_AT_S, "4": speak_over},
         floor_percentile=audio.floor_percentile,
         foreground_margin_db=audio.foreground_margin_db,
-        owner_margin_db=audio.owner_margin_db,
         wake=config.listen.wake,
         name=config.listen.name,
     )

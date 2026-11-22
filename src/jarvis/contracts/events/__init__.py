@@ -8,6 +8,7 @@ from jarvis.contracts.events.heartbeat_ticked import HeartbeatTicked
 from jarvis.contracts.events.human_state import HumanState
 from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.maintenance_finished import MaintenanceFinished
+from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.name_heard import NameHeard
 from jarvis.contracts.events.off_record_changed import OffRecordChanged
 from jarvis.contracts.events.partial_transcript import PartialTranscript
@@ -36,6 +37,7 @@ from jarvis.contracts.events.turn_state_changed import TurnStateChanged
 from jarvis.contracts.events.turn_withdrawn import TurnWithdrawn
 from jarvis.contracts.events.user_text_submitted import UserTextSubmitted
 from jarvis.contracts.events.vad_frame import VadFrame
+from jarvis.contracts.events.voice_barge_in import VoiceBargeIn
 from jarvis.contracts.events.worker_event import WorkerEvent
 from jarvis.contracts.events.worker_notice import WorkerNotice
 from jarvis.contracts.events.worker_stream import WorkerStream
@@ -52,6 +54,7 @@ __all__ = [
     "ListeningChanged",
     "MaintenanceFinished",
     "NameHeard",
+    "MuteToggleRequested",
     "OffRecordChanged",
     "PartialTranscript",
     "PlaybackChanged",
@@ -79,6 +82,7 @@ __all__ = [
     "TurnWithdrawn",
     "UserTextSubmitted",
     "VadFrame",
+    "VoiceBargeIn",
     "WorkerEvent",
     "WorkerNotice",
     "WorkerStream",

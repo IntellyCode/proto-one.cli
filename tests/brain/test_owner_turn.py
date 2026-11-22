@@ -2,6 +2,8 @@ from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.contracts import Heard, HeardRun
 from jarvis.memory.person_store import OWNER
 from tests.memory.samples import turn
+from tests.turns.fakes import label
+from tests.turns.test_speaker_runs import runs, sentences
 
 
 class StubTurns:
@@ -22,6 +24,11 @@ class StubTurns:
             if record.speaker == "user" and record.channel == channel and record.t_start > ts
         ]
 
+    async def recent(self, n: int, before_ts: float | None = None):
+        """Returns the last `n` turns that start before `before_ts`, oldest first."""
+        turns = sorted(self._records.values(), key=lambda record: record.t_start)
+        return [one for one in turns if before_ts is None or one.t_start < before_ts][-n:]
+
     async def last_user_turn(self):
         """Returns the user turn with the latest `t_start`, or None."""
         user = [record for record in self._records.values() if record.speaker == "user"]
@@ -36,6 +43,9 @@ class StubSpeakers:
     def __init__(self, heard: Heard | None):
         self._heard = heard
 
+    async def written(self):
+        """Returns at once; every turn is written."""
+
     def of(self, utterance_id: str | None):
         """Returns the fixed `Heard`."""
         return self._heard
@@ -47,14 +57,21 @@ def run(person_id: str, band: str) -> HeardRun:
     )
 
 
-def spoken(display: str, person_id: str | None, band: str, text: str, speech_s: float):
+def spoken(
+    display: str,
+    person_id: str | None,
+    band: str,
+    text: str,
+    speech_s: float,
+    start_ts: float = 0.0,
+):
     return HeardRun(
         person_id=person_id,
         display=display,
         band=band,
         text=text,
-        start_ts=0.0,
-        end_ts=2.0,
+        start_ts=start_ts,
+        end_ts=start_ts + 2.0,
         speech_s=speech_s,
     )
 
@@ -161,3 +178,44 @@ async def test_a_read_back_nobody_answered_has_no_confirming_turn():
 
     assert answer.turn_id is None
     assert answer.refusal is not None
+
+
+READ_BACK = (("Read", 0.0, 1.0), ("it", 1.0, 2.0), ("back.", 2.0, 3.0))
+
+
+def test_a_guests_short_sentence_beside_the_owners_refuses_the_turn():
+    speakers, _ = runs(label("Alex", 0.0, 3.0))
+    heard = speakers.heard(sentences(*READ_BACK, ("Delete", 3.5, 3.8), ("it.", 3.8, 4.1)))
+    assert OwnerTurn(None, speakers).run_refusal(heard, "T-1") is not None
+
+
+def test_the_owners_sentence_with_his_own_unfinished_tail_passes():
+    speakers, _ = runs(label("Alex", 0.0, 3.0))
+    heard = speakers.heard(sentences(*READ_BACK, ("Uh", 3.5, 3.8), ("let's", 3.8, 4.1)))
+    assert OwnerTurn(None, speakers).run_refusal(heard, "T-1") is None
+
+
+class UtteranceSpeakers(StubSpeakers):
+    """`SpeakerRuns` stand-in returning the `Heard` of each utterance id."""
+
+    def __init__(self, heard: dict[str, Heard]):
+        self._by_utterance = heard
+
+    def of(self, utterance_id: str | None):
+        """Returns the `Heard` of `utterance_id`."""
+        return self._by_utterance.get(utterance_id)
+
+
+async def test_the_owners_short_yes_after_a_read_back_confirms_in_general_mode():
+    request = turn("T-1", "C-1", 1.0, "Send it to Anna.", speaker="user", utterance_id="U-1")
+    yes = turn("T-3", "C-1", 12.0, "Yes.", speaker="user", utterance_id="U-3")
+    speakers = UtteranceSpeakers(
+        {
+            "U-1": Heard(runs=[spoken("Alex", OWNER, "known", "Send it to Anna.", 2.0, 1.0)]),
+            "U-3": Heard(runs=[spoken("Alex", OWNER, "tentative", "Yes.", 0.4, 12.0)]),
+        }
+    )
+    answer = await OwnerTurn(StubTurns(request, yes), speakers).confirmation(
+        10.0, "general", 600.0
+    )
+    assert (answer.turn_id, answer.refusal) == ("T-3", None)

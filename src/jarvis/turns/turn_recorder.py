@@ -74,7 +74,34 @@ class TurnRecorder:
         `final`; each run of several carries the raw text of its words and the corrections
         within its span.
         """
-        conversation_id = await self._clock.touch(self._now())
+        records = self._voice_records(
+            turn_id, mode, final, heard, await self._clock.touch(self._now())
+        )
+        for record in records:
+            await self._append(record)
+        return records
+
+    async def voice_preview(
+        self,
+        turn_id: str,
+        mode: EndOfTurnMode | None,
+        final: FinalTranscript,
+        heard: Heard,
+    ) -> TurnRecord:
+        """Returns user turn `turn_id` as `voice_user` writes it for `heard`, with no write."""
+        records = self._voice_records(
+            turn_id, mode, final, heard, await self._clock.touch(self._now())
+        )
+        return records[-1]
+
+    def _voice_records(
+        self,
+        turn_id: str,
+        mode: EndOfTurnMode | None,
+        final: FinalTranscript,
+        heard: Heard,
+        conversation_id: str,
+    ) -> list[TurnRecord]:
         records = []
         for index, run in enumerate(heard.runs):
             whole = len(heard.runs) == 1
@@ -104,7 +131,6 @@ class TurnRecorder:
                 person_id=run.person_id,
                 off_record=self._off_record(),
             )
-            await self._append(record)
             records.append(record)
         return records
 

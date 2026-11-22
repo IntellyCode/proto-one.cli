@@ -368,6 +368,9 @@ class ReplaySpeakers:
     def __init__(self, heard: dict[str, Heard]):
         self._heard = heard
 
+    async def written(self):
+        """Returns at once; every turn is written."""
+
     def of(self, utterance_id: str | None):
         """Returns the `Heard` of `utterance_id`, or None."""
         return self._heard.get(utterance_id)

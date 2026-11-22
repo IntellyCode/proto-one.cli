@@ -42,12 +42,19 @@ class Roster:
     ) -> None:
         """Records `label`, spoken by `person`, as the latest segment of `utterance_id`.
 
-        `vector` is the segment's unit speaker embedding, None without an embedder.
+        `vector` is the segment's unit speaker embedding, None without an embedder. A label whose
+        segment id the utterance already holds replaces that label in place, and `last` and
+        `change` stay as they are.
         """
         self._present.setdefault(person.person_id, person)
-        self._labels.setdefault(utterance_id, []).append(label)
         if vector is not None:
             self._vectors[label.segment_id] = vector
+        held = self._labels.setdefault(utterance_id, [])
+        for index, old in enumerate(held):
+            if old.segment_id == label.segment_id:
+                held[index] = label
+                return
+        held.append(label)
         previous = self.last
         self.last = label
         if previous is not None and previous.display != label.display:

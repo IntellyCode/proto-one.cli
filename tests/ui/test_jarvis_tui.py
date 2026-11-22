@@ -22,6 +22,7 @@ from jarvis.contracts import (
     UserTextSubmitted,
     VadFrame,
 )
+from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.ui.jarvis_tui import FUNCTION_VIEWS, VIEWS, JarvisTui
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.transcript_printer import TranscriptPrinter
@@ -238,6 +239,18 @@ async def test_m_toggles_the_mute_from_every_view_in_voice_mode():
             assert ("MUTED" in status(app)) == app.state.user_muted
         assert calls == [index % 2 == 0 for index in range(len(VIEWS))]
         assert field.value == ""
+
+
+async def test_a_mute_toggle_request_toggles_the_mute_in_voice_mode():
+    calls: list[bool] = []
+
+    async def mute(muted: bool):
+        calls.append(muted)
+
+    async with running(mute=mute) as (bus, app, pilot, _):
+        bus.publish(MuteToggleRequested(ts=TS))
+        await settle(pilot)
+        assert calls == [True] and app.state.user_muted
 
 
 async def test_m_types_in_the_focused_input_line_in_voice_mode():

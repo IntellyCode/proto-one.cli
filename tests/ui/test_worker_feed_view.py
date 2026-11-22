@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 import pytest
@@ -77,6 +77,16 @@ async def wait_for_log(pilot: Pilot, app: JarvisTui, text: str) -> None:
             await pilot.pause()
 
     await asyncio.wait_for(present(), 5)
+
+
+async def wait_until(pilot: Pilot, condition: Callable[[], bool]) -> None:
+    """Returns once `condition` holds, after at most 5 s."""
+
+    async def holds() -> None:
+        while not condition():
+            await pilot.pause()
+
+    await asyncio.wait_for(holds(), 5)
 
 
 @asynccontextmanager
@@ -265,14 +275,13 @@ async def test_clicking_an_agent_line_entry_opens_its_log():
         await settle(pilot)
         bus.publish(stream(3, "agent", "check the dates", "a1"))
         bus.publish(stream(5, "text", "Friday it is.", "a1"))
+        await wait_until(pilot, lambda: len(app.worker._spans) == 2)
         await relayout(pilot)
         await pilot.click("#worker-agents", offset=(8 + 2 + 6 + 3 + 4, 0))
-        await relayout(pilot)
-        assert app.worker.agent == "a1"
-        assert "Friday it is." in "".join(log_text(app))
+        await wait_until(pilot, lambda: app.worker.agent == "a1")
+        await wait_for_log(pilot, app, "Friday it is.")
         await pilot.click("#worker-agents", offset=(10, 0))
-        await relayout(pilot)
-        assert app.worker.agent is None
+        await wait_until(pilot, lambda: app.worker.agent is None)
 
 
 async def test_the_worker_log_rewraps_to_the_new_width_on_resize():

@@ -386,3 +386,4 @@ class AudioPlayer:
 
     def _next_lane(self) -> Lane | None:
         return next((lane for lane in LANE_ORDER if self._lanes[lane]), None)
+

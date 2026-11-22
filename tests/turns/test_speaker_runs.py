@@ -1,4 +1,11 @@
-from jarvis.contracts import Correction, FinalTranscript, HeardRun, PartialTranscript, Person
+from jarvis.contracts import (
+    Correction,
+    FinalTranscript,
+    HeardRun,
+    PartialTranscript,
+    Person,
+    Word,
+)
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.owner import owner
 from tests.turns.fakes import FakePeople, label, tokens, words
@@ -162,3 +169,43 @@ def test_a_partial_of_one_speaker_spans_its_words_and_owner_heard_is_the_owner()
         "assumed",
         "typed line",
     )
+
+
+def sentences(*spans: tuple[str, float, float]) -> FinalTranscript:
+    text = " ".join(word for word, _, _ in spans)
+    return FinalTranscript(
+        ts=END,
+        utterance_id="U-1",
+        text=text,
+        raw_text=text,
+        words=[Word(text=word, start_ts=start, end_ts=stop) for word, start, stop in spans],
+        tokens=[],
+        corrections=[],
+        t_start=spans[0][1],
+        t_end=spans[-1][2],
+        mean_confidence=None,
+    )
+
+
+def test_a_complete_sentence_no_label_holds_is_an_unknown_run_beside_its_neighbour():
+    speakers, _ = runs(label("Alex", 0.0, 3.0))
+    heard = speakers.heard(
+        sentences(
+            ("Read", 0.0, 1.0), ("it", 1.0, 2.0), ("back.", 2.0, 3.0),
+            ("Delete", 3.5, 3.8), ("it.", 3.8, 4.1),
+        )
+    )
+    assert [(run.person_id, run.display, run.band, run.text) for run in heard.runs] == [
+        ("owner", "Alex", "known", "Read it back."),
+        (None, "Unknown", "unknown", "Delete it."),
+    ]
+
+
+def test_an_unfinished_tail_no_label_holds_joins_the_nearest_run():
+    speakers, _ = runs(label("Alex", 0.0, 3.0))
+    heard = speakers.heard(
+        sentences(("Read", 0.0, 1.0), ("it", 1.0, 2.0), ("back.", 2.0, 3.0), ("Uh", 3.5, 3.8))
+    )
+    assert [(run.person_id, run.band, run.text) for run in heard.runs] == [
+        ("owner", "known", "Read it back. Uh")
+    ]

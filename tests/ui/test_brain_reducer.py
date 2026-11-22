@@ -13,6 +13,7 @@ from jarvis.contracts import (
     TurnStateChanged,
     TurnWithdrawn,
     VadFrame,
+    Word,
     WorkerEvent,
 )
 from jarvis.ui.brain_reducer import BrainReducer
@@ -42,8 +43,12 @@ def turn(**fields) -> TurnRecorded:
     return TurnRecorded(ts=TS, record=TURN_RECORD.model_copy(update=fields))
 
 
-def partial(utterance_id: str, text: str) -> PartialTranscript:
-    return PartialTranscript(ts=TS, utterance_id=utterance_id, text=text, words=[])
+def partial(utterance_id: str, text: str, words: list[Word] | None = None) -> PartialTranscript:
+    return PartialTranscript(ts=TS, utterance_id=utterance_id, text=text, words=words or [])
+
+
+def timed(*pieces: tuple[str, float]) -> list[Word]:
+    return [Word(text=text, start_ts=start, end_ts=start + 0.3) for text, start in pieces]
 
 
 def test_a_cancelled_task_and_an_ended_companion_leave_the_work_list():
@@ -130,15 +135,40 @@ def test_background_events_fill_their_functions():
 def test_a_provisional_turn_hides_its_partials_until_withdrawn_or_recorded():
     state = BrainState()
     REDUCER.apply(state, partial("U-1", "what is"), 1.0)
-    REDUCER.apply(state, TurnProvisional(ts=TS, utterance_id="U-1", text="what is risk"), 2.0)
+    risk = TurnProvisional(ts=TS, utterance_id="U-1", text="what is risk", end_ts=1.0)
+    REDUCER.apply(state, risk, 2.0)
     REDUCER.apply(state, partial("U-1", "what is risk and"), 3.0)
     assert state.provisional == {"U-1": "what is risk"} and state.partials == {}
     REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 4.0)
-    REDUCER.apply(state, partial("U-1", "what is risk and return"), 5.0)
-    assert state.provisional == {} and state.partials == {"U-1": "what is risk and return"}
-    REDUCER.apply(state, TurnProvisional(ts=TS, utterance_id="U-1", text="what is risk"), 6.0)
+    words = timed(("what", 0.0), ("is", 0.3), ("risk", 0.6), ("and", 1.0), ("return", 1.3))
+    REDUCER.apply(state, partial("U-1", "what is risk and return", words), 5.0)
+    assert state.provisional == {} and state.partials == {"U-1": "and return"}
+    REDUCER.apply(state, risk, 6.0)
     REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 7.0)
     assert state.provisional == {} and "U-1" in state.closed
+
+
+def test_a_withdrawn_turn_keeps_its_words_and_the_live_line_shows_the_later_ones():
+    state = BrainState()
+    shown = TurnProvisional(ts=TS, utterance_id="U-1", text="Do it now", end_ts=1.9)
+    REDUCER.apply(state, shown, 1.0)
+    REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 2.0)
+    words = timed(("Do", 1.0), ("it", 1.3), ("now", 1.6), ("and", 2.0), ("then", 2.3))
+    REDUCER.apply(state, partial("U-1", "Do it now and then", words), 3.0)
+    assert state.partials == {"U-1": "and then"} and state.shown_until == {"U-1": 1.9}
+    again = TurnProvisional(ts=TS, utterance_id="U-1", text="Do it now and", end_ts=2.3)
+    REDUCER.apply(state, again, 4.0)
+    assert state.provisional == {"U-1": "Do it now and"} and state.shown_until == {}
+
+
+def test_a_re_split_early_word_leaves_the_live_line_at_the_withdrawn_time():
+    state = BrainState()
+    shown = TurnProvisional(ts=TS, utterance_id="U-1", text="Doit now", end_ts=1.9)
+    REDUCER.apply(state, shown, 1.0)
+    REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 2.0)
+    words = timed(("Do", 1.0), ("it", 1.3), ("now", 1.6), ("and", 2.0))
+    REDUCER.apply(state, partial("U-1", "Do it now and", words), 3.0)
+    assert state.partials == {"U-1": "and"}
 
 
 def test_queue_notes_keep_the_last_twenty():

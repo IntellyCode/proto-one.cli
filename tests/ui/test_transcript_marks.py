@@ -67,7 +67,8 @@ async def test_the_transcript_marks_a_corrected_voice_user_turn():
                 await pilot.pause()
         strips = list(app.transcript.lines)
     segments = [segment for strip in strips for segment in strip._segments]
-    assert "".join(segment.text for segment in segments).split() == ["You", "ask", "Jarvis", "now"]
+    words = "".join(segment.text for segment in segments).split()
+    assert words == ["Unknown", "ask", "Jarvis", "now"]
     assert any(
         "Jarvis" in segment.text and BRASS in str(segment.style) for segment in segments
     )

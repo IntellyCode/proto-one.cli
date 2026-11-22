@@ -62,7 +62,6 @@ EXPECTED = {
         "input_device": None,
         "vad_start": 0.7,
         "vad_stop": 0.5,
-        "vad_barge_in": 0.85,
         "pre_roll_ms": 300,
         "stt_engine": "parakeet",
         "stt_chunk_s": 1.0,
@@ -71,22 +70,17 @@ EXPECTED = {
         "final_window_s": 30.0,
         "final_overlap_s": 2.0,
         "mute_tail_ms": 300,
-        "voice_barge_in": False,
         "echo_cancel": True,
-        "ducking": "min",
-        "advanced_ducking": True,
-        "agc": True,
-        "tap_timeout_s": 6,
+        "echo_dump": False,
+        "noise_suppression": False,
         "foreground_gate": True,
         "floor_window_s": 10.0,
         "floor_percentile": 50,
         "segment_level_percentile": 90,
         "foreground_margin_db": 13.0,
-        "owner_margin_db": 3.0,
         "min_speech_dbfs": -55.0,
         "foreground_decide_ms": 800,
-        "barge_in_min_ms": 500,
-        "barge_in_min_words": 2,
+        "barge_in_ms": 300,
         "unsure_confidence": 0.5,
     },
     "listen": {
@@ -366,6 +360,7 @@ EXPECTED = {
         "alias_max_words": 3,
         "alias_min_letters": 3,
         "alias_max_distance": 0.65,
+        "name_max_distance": 0.8,
         "terms_line_tokens": 60,
         "curate_budget_usd": 0.50,
     },
@@ -550,6 +545,7 @@ EXPECTED = {
         "mode": "plate",
         "fps": 15,
         "color_system": "auto",
+        "global_keys": {"interrupt": "option+cmd+grave", "mute": "ctrl+cmd+m"},
     },
     "time": {"timezone": None},
     "logging": {"level": "INFO", "tool_result_chars": 2000},
@@ -591,6 +587,19 @@ def test_override_changes_one_nested_value(tmp_path):
         "max_budget_usd": {"low": 5.0, "medium": 10.0, "high": 42.0},
     }
     assert config.model_dump() == {**EXPECTED, "workers": workers}
+
+
+def test_a_role_accepts_a_full_model_id(tmp_path):
+    override = tmp_path / "override.yaml"
+    override.write_text("claude:\n  roles:\n    responder: claude-sonnet-5\n")
+    assert JarvisConfig.load(DEFAULTS, override).claude.roles["responder"] == "claude-sonnet-5"
+
+
+def test_a_role_refuses_an_unknown_name(tmp_path):
+    override = tmp_path / "override.yaml"
+    override.write_text("claude:\n  roles:\n    responder: gpt-4\n")
+    with pytest.raises(ValidationError):
+        JarvisConfig.load(DEFAULTS, override)
 
 
 def test_a_companion_that_never_ends_loads():

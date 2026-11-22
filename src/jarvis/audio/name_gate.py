@@ -29,10 +29,11 @@ class NameGate:
     sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
-    punctuation before and after it, the deciding pass and the decision, and one DEBUG line with
-    the words. `match_new` searches a growing partial from the first token of the previous
-    search's last word, with `wake_back_s` of earlier tokens as context, judges a name once a
-    word or a punctuation mark follows it, and judges each name window once; `reset` starts
+    punctuation before and after it, the deciding pass and the decision, and one line with the
+    words, at INFO for the streaming and batch passes and at DEBUG for a typed line. `match_new`
+    searches a growing partial from the first token of the previous search's last word, with
+    `wake_back_s` of earlier tokens as context, judges a name once a word or a punctuation mark
+    follows it, and judges each name window once; `reset` starts
     again for a new muted segment. `addresses` reads a typed line by the same rule.
     """
 
@@ -52,7 +53,9 @@ class NameGate:
         self._searched = 0
         self._judged_ts = None
 
-    def match_new(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
+    def match_new(
+        self, tokens: list[Token], source: str = "streaming"
+    ) -> NameHit | None:
         """Searches a growing partial from the first token of the previous search's last word.
 
         The search takes `wake_back_s` of earlier tokens as context, so the punctuation before
@@ -70,12 +73,16 @@ class NameGate:
         while start > 0 and tokens[start - 1].start_ts >= floor_ts:
             start -= 1
         self._searched = _last_word_start(tokens)
-        hit, judged_ts = self._judge(tokens[start:], source, self._judged_ts, settled_only=True)
+        hit, judged_ts = self._judge(
+            tokens[start:], source, self._judged_ts, settled_only=True
+        )
         if judged_ts is not None:
             self._judged_ts = judged_ts
         return hit
 
-    def match(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
+    def match(
+        self, tokens: list[Token], source: str = "streaming"
+    ) -> NameHit | None:
         """Returns the first name hit in `tokens`, or None when the name is absent.
 
         `source` names the pass that produced the tokens, `streaming` or `batch`, in the log.
@@ -190,7 +197,8 @@ def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: b
         after,
         woke,
     )
-    logger.debug("wake words ({}): {}", source, " ".join(span[0] for span in spans))
+    log = logger.debug if source == "typed" else logger.info
+    log("wake words ({}): {}", source, " ".join(span[0] for span in spans))
 
 
 def _vocative(spans: list[Span], start: int, size: int, wake: str) -> bool:

@@ -15,6 +15,7 @@ from jarvis.contracts import (
 
 PARTIAL_PREFIX = "  ... "
 USER_LABEL = "You"
+UNKNOWN_LABEL = "Unknown"
 ASSISTANT_LABEL = "Jarvis"
 ROWS = 3
 SENTENCE_MARKS = ".?!"
@@ -23,11 +24,13 @@ SENTENCE_MARKS = ".?!"
 class TranscriptPrinter:
     """Formats bus events, spoken text and the live partial as terminal lines.
 
-    A `SpeakerLabelled` event adds a labelled span to its utterance; a voice turn prints under
-    the display name of the label whose span overlaps the turn most, `You` when the utterance
-    has no label, and Jarvis's turns under
-    `Jarvis`, each corrected span in the `corrected` class. A `SpeakerCorrected` event sets the
-    name its turns print under from then on. Text turns print as typed and as
+    A `SpeakerLabelled` event adds a labelled span to its utterance, replacing the span of the
+    same segment id; a voice turn prints under
+    the display name of the label whose span overlaps the turn most. A turn that no label
+    overlaps, and a turn without a person or labels, prints under `Unknown`; a turn with a person
+    and no labels prints under the display its person last showed, else `You`. Jarvis's turns
+    print under `Jarvis`, each corrected span in the `corrected` class. A `SpeakerCorrected`
+    event sets the name its turns print under from then on. Text turns print as typed and as
     written by the text speech output. A worker task that ends a round prints its detail and every
     source in full; a quiet event prints its head line alone. `revealed` returns the words of
     Jarvis's reply spoken so far. `live_segments` drops the
@@ -39,6 +42,7 @@ class TranscriptPrinter:
     def __init__(self):
         self._labels: dict[str, list[SpeakerLabel]] = {}
         self._corrected: dict[str, str] = {}
+        self._shown: dict[str, str] = {}
 
     def format(self, event: Event) -> str | None:
         """Returns the lines of `event`, or None for an event that prints nothing."""
@@ -46,7 +50,10 @@ class TranscriptPrinter:
             case SpeakerCorrected(turn_ids=turn_ids, display=display):
                 self._corrected.update(dict.fromkeys(turn_ids, display))
             case SpeakerLabelled(utterance_id=utterance_id, label=label):
-                self._labels.setdefault(utterance_id, []).append(label)
+                held = self._labels.setdefault(utterance_id, [])
+                held[:] = [old for old in held if old.segment_id != label.segment_id] + [label]
+                if label.person_id is not None:
+                    self._shown[label.person_id] = label.display
             case TurnRecorded(record=record) if record.channel == "voice":
                 text = _plain(self.segments(record.text, record.corrections))
                 return f"{self.speaker(record)}: {text}"
@@ -65,9 +72,12 @@ class TranscriptPrinter:
         if record.turn_id in self._corrected:
             return self._corrected[record.turn_id]
         labels = self._labels.get(record.utterance_id or "")
-        if not labels:
-            return USER_LABEL
-        return max(labels, key=lambda label: _overlap(label, record)).display
+        if labels:
+            best = max(labels, key=lambda label: _overlap(label, record))
+            return best.display if _overlap(best, record) > 0 else UNKNOWN_LABEL
+        if record.person_id is None:
+            return UNKNOWN_LABEL
+        return self._shown.get(record.person_id, USER_LABEL)
 
     def spoken(self, text: str) -> str:
         """Returns the line of one clause of Jarvis's speech."""

@@ -292,6 +292,7 @@ class AppLifecycle:
     async def _requester_heard(self) -> Heard | None:
         parts = self._parts
         turn_id = parts.trigger.requester_turn_id
+        await parts.runs.written()
         turn = None if turn_id is None else await parts.memory.turns.get(turn_id)
         return None if turn is None else parts.runs.of(turn.utterance_id)
 

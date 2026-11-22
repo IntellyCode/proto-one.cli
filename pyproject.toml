@@ -38,6 +38,7 @@ dependencies = [
     "pyobjc-framework-modelio==13.0",
     "pyobjc-framework-applicationservices==13.0",
     "pyobjc-framework-quartz==13.0",
+    "livekit>=1.3.0",
 ]
 
 [project.scripts]
@@ -53,7 +54,6 @@ dev = [
     "pytest-timeout==2.4.0",
 ]
 echo = [
-    "livekit>=1.3.0",
     "pywebrtc-audio>=0.2.0",
 ]
 

@@ -170,5 +170,6 @@ Jarvis checks everything at start and prints one line per problem, beginning `ja
 | `Claude is logged out; ...` | run `claude` in a terminal and log in |
 | `data directory <path> is unwritable` | start Jarvis from a folder you own |
 
-If Jarvis hears nothing, check the Microphone permission of Terminal. If Claude refuses to
+Jarvis removes his own voice from what the microphone hears, on any microphone and speaker,
+and leaves the volume of your music and calls as it is. If Jarvis hears nothing, check the Microphone permission of Terminal. If Claude refuses to
 answer, type `claude` in Terminal and `/login`. The log is in `data/logs/jarvis.log`.

@@ -275,6 +275,8 @@ class MemoryTools:
 
     async def _turn(self) -> TurnRecord | None:
         turn_id = self._conversation()[1]
+        if self._speakers is not None:
+            await self._speakers.written()
         return None if turn_id is None else await self._turns.get(turn_id)
 
     def _present(self, turn: TurnRecord | None) -> dict[str, IdentityBand]:

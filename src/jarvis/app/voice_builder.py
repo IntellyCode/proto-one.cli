@@ -1,16 +1,15 @@
-import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from loguru import logger
-
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
+from jarvis.audio.duplex_audio import DuplexAudio
+from jarvis.audio.echo_canceller import EchoCanceller
+from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.name_gate import NameGate
 from jarvis.config import JarvisConfig
-from jarvis.contracts import SystemStatus, SystemStatusChanged, TypedMode
-from jarvis.people.owner_voice import OwnerVoice
+from jarvis.contracts import TypedMode
 from jarvis.speech import SpeechOutput
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
@@ -19,8 +18,6 @@ from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.ui import TerminalUI
 from jarvis.ui.ui_sources import UiSources
-
-SILENT_MICROPHONE = "microphone silent; restart Jarvis"
 
 
 class VoiceBuilder:
@@ -32,10 +29,12 @@ class VoiceBuilder:
     speech input. `controller` runs the second startup round, then sets the conversation clock and
     the turn controller. It reads the parts of `CoreBuilder`, `WorkerBuilder` and `MindBuilder`;
     its wiring lambdas read the UI, the turn controller and the speech output at call time.
-    With `audio.echo_cancel` on and the default input and output devices, `build` starts a
-    `VoiceProcessingEngine` and passes its streams to the speech input and output; a configured
-    device or a failed start logs one line and clears `echo_cancel`. The engine's silent-microphone
-    report publishes the `microphone` system as failed with the detail `SILENT_MICROPHONE`.
+    With `audio.echo_cancel` on in voice mode, `build` creates one `DuplexAudio` on
+    `audio.input_device` and `tts.output_device` and hands its output side to the speech output
+    and its input side to the speech input, so speaker and microphone share one stream and the
+    speech input hears the room with Jarvis's voice removed against the exact block the speaker
+    plays; devices that refuse a shared stream get separate streams aligned by PortAudio's
+    timestamps.
     """
 
     def __init__(
@@ -61,37 +60,29 @@ class VoiceBuilder:
         input_stream = self._input_stream
         output_stream = self._output_stream
         if self._voice and config.audio.echo_cancel:
-            if config.audio.input_device is None and config.tts.output_device is None:
-                from jarvis.audio.voice_processing_engine import VoiceProcessingEngine
-
-                engine = VoiceProcessingEngine(
-                    config.audio.ducking,
-                    config.audio.advanced_ducking,
-                    config.audio.agc,
-                    config.audio.tap_timeout_s,
-                    lambda: self._microphone_silent(parts),
-                )
-                try:
-                    engine.start()
-                except Exception as error:
-                    logger.warning("Voice processing failed to start: {}", error)
-                    config.audio = config.audio.model_copy(update={"echo_cancel": False})
-                else:
-                    input_stream = engine.input_stream
-                    output_stream = engine.output_stream
-            else:
-                logger.info(
-                    "Echo cancellation needs the default input and output devices; "
-                    "a chosen device leaves it off"
-                )
-                config.audio = config.audio.model_copy(update={"echo_cancel": False})
+            dump = EchoDump(paths.data_dir / "echo_dumps") if config.audio.echo_dump else None
+            duplex = DuplexAudio(
+                config.audio.input_device,
+                config.tts.output_device,
+                config.tts.blocksize,
+                EchoCanceller(config.audio.noise_suppression),
+                dump,
+                output_factory=output_stream,
+                input_factory=input_stream,
+            )
+            input_stream = duplex.input_stream
+            output_stream = duplex.output_stream
 
         async def mute(muted: bool):
             if parts.listening is not None:
                 parts.listening.set_owner_muted(muted)
 
         parts.typed = TypedMode()
-        parts.tts = SpeechOutput(config.tts, parts.bus, output_stream) if self._voice else None
+        parts.tts = (
+            SpeechOutput(config.tts, parts.bus, output_stream)
+            if self._voice
+            else None
+        )
         parts.speech_out = (
             SpeechRouter(
                 parts.tts,
@@ -136,11 +127,6 @@ class VoiceBuilder:
         if self._voice:
 
             def load_vad():
-                owner_voice = (
-                    None
-                    if parts.speaker_embedder is None
-                    else OwnerVoice(parts.speaker_embedder, parts.people.gallery)
-                )
                 parts.speech_in = SpeechInput(
                     config.audio,
                     config.listen,
@@ -151,19 +137,9 @@ class VoiceBuilder:
                     parts.speech_out.is_playing,
                     lambda: parts.listening.muted,
                     input_stream,
-                    None if owner_voice is None else owner_voice.match,
                 )
 
             parts.startup.register("vad", load_vad)
-
-    def _microphone_silent(self, parts: AppParts):
-        status = SystemStatus(
-            system="microphone",
-            status="failed",
-            detail=SILENT_MICROPHONE,
-            took_s=None,
-        )
-        parts.bus.publish_threadsafe(SystemStatusChanged(ts=time.time(), status=status))
 
     async def controller(self, parts: AppParts):
         """Runs the second startup round, then sets the clock and the turn controller.

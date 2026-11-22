@@ -904,6 +904,7 @@ dependencies = [
     { name = "fastembed" },
     { name = "huggingface-hub" },
     { name = "librosa" },
+    { name = "livekit" },
     { name = "loguru" },
     { name = "mediapipe" },
     { name = "mlx" },
@@ -945,7 +946,6 @@ dev = [
     { name = "ruff" },
 ]
 echo = [
-    { name = "livekit" },
     { name = "pywebrtc-audio" },
 ]
 
@@ -956,6 +956,7 @@ requires-dist = [
     { name = "fastembed", specifier = "==0.9.1" },
     { name = "huggingface-hub", specifier = "==1.33.0" },
     { name = "librosa", specifier = "==1.0.0" },
+    { name = "livekit", specifier = ">=1.3.0" },
     { name = "loguru", specifier = "==0.7.3" },
     { name = "mediapipe", specifier = "==1.2.2" },
     { name = "mlx", specifier = "==0.32.4" },
@@ -996,10 +997,7 @@ dev = [
     { name = "pytest-xdist", specifier = "==3.8.0" },
     { name = "ruff" },
 ]
-echo = [
-    { name = "livekit", specifier = ">=1.3.0" },
-    { name = "pywebrtc-audio", specifier = ">=0.2.0" },
-]
+echo = [{ name = "pywebrtc-audio", specifier = ">=0.2.0" }]
 
 [[package]]
 name = "jinja2"

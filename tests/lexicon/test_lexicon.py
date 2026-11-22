@@ -11,6 +11,7 @@ from jarvis.wiki import WikiReader
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner as named_owner
 from tests.lexicon.samples import alias, final, page, term
+from tests.memory.samples import turn
 
 
 @pytest.fixture
@@ -173,3 +174,17 @@ async def test_start_moves_the_owners_terms_to_shared_and_keeps_the_owners_alias
     await lexicon.start()
     assert await store.lexicon.terms("shared", ["known", "active", "retired"]) == before
     assert lexicon.matcher.correct(final("Ask Jilbo.")).text == "Ask Gilboa."
+
+
+async def test_a_typed_owner_correction_of_the_name_becomes_an_active_alias(
+    lexicon: Lexicon, store: MemoryStore
+):
+    await lexicon.start()
+    await store.conversations.open("C-1", 100.0)
+    await store.turns.append(turn("T-1", "C-1", 100.0, "Zorpit", speaker="user", channel="text"))
+    line = await lexicon.correct_now("Zorpit", "Jarvis", None)
+    assert line.startswith("Saved: Zorpit now reads as Jarvis.")
+    aliases = await store.lexicon.aliases("owner", ["active"])
+    assert "Zorpit" in [a.alias for a in aliases]
+    refused = await lexicon.correct_now("Zorpit", "Mukherjee", None)
+    assert "Zorpit stays as heard, being" in refused

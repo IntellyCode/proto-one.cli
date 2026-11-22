@@ -512,3 +512,64 @@ async def test_a_failed_write_returns_the_held_items_to_the_hold():
     with pytest.raises(RuntimeError):
         await rig.sequence.write_held(rig.time.now())
     assert rig.held.take() == ["and the weather"]
+
+
+async def test_the_commit_reads_the_runs_after_the_sentence_labels_settle():
+    rig = Rig()
+    end = rig.time.now()
+    released = asyncio.Event()
+
+    async def settled(utterance_id: str):
+        await released.wait()
+        rig.people.by_utterance[utterance_id] = [label("Alex", end - 2.0, end)]
+
+    rig.people.settled = settled
+    await rig.committed()
+    await rig.time.advance(1.0)
+    assert rig.log.records == []
+    released.set()
+    await rig.time.advance(2.0)
+    assert rig.log.records[0].person_id == "owner"
+
+
+async def test_the_reply_starts_while_the_sentence_labels_are_pending():
+    rig = Rig()
+    released = asyncio.Event()
+
+    async def settled(utterance_id: str):
+        await released.wait()
+
+    rig.people.settled = settled
+    await rig.committed()
+    await rig.time.advance(1.0)
+    assert [call.text for call in rig.responder.calls] == [HEARD]
+    assert rig.speech_out.said == [("answer", REPLY)]
+    assert rig.log.records == []
+    released.set()
+    await rig.time.advance(2.0)
+    assert [record.speaker for record in rig.log.records] == ["user", "assistant"]
+
+
+async def test_an_owner_gated_call_in_the_reply_is_judged_on_the_settled_labels():
+    rig = Rig()
+    end = rig.time.now()
+    released = asyncio.Event()
+
+    async def settled(utterance_id: str):
+        await released.wait()
+        rig.people.by_utterance[utterance_id] = [
+            label("Guest 1", end - 2.0, end, person_id="PG-1", band="known")
+        ]
+
+    rig.people.settled = settled
+    await rig.committed()
+    await rig.time.advance(1.0)
+    (started,) = rig.responder.calls
+    gate = OwnerTurn(rig.log, rig.runs)
+    judged = asyncio.create_task(gate.refusal(started.turn_id))
+    await rig.time.advance(0.5)
+    assert not judged.done()
+    released.set()
+    await rig.time.advance(2.0)
+    assert await judged is not None
+    assert rig.log.records[0].person_id == "PG-1"

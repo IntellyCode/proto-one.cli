@@ -22,10 +22,10 @@ def burst(dbfs: float, seconds: float) -> np.ndarray:
     return (np.sqrt(2) * 10 ** (dbfs / 20) * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
 
 
-def gate_over(room_dbfs: float, owner: tuple[float, bool] | None = None) -> ForegroundGate:
+def gate_over(room_dbfs: float) -> ForegroundGate:
     """Returns a gate that heard about ten seconds of room noise at `room_dbfs`."""
     config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml").audio
-    gate = ForegroundGate(config, None if owner is None else lambda samples: owner)
+    gate = ForegroundGate(config)
     room = noise(room_dbfs, 320 * BLOCK_SIZE / SAMPLE_RATE, seed=1).reshape(-1, BLOCK_SIZE)
     for block in room:
         gate.hear(float(np.sqrt(np.mean(np.square(block)))))
@@ -33,17 +33,15 @@ def gate_over(room_dbfs: float, owner: tuple[float, bool] | None = None) -> Fore
 
 
 @pytest.mark.parametrize(
-    ("room", "speech", "owner", "admitted"),
+    ("room", "speech", "admitted"),
     [
-        (-65.0, -50.0, None, True),
-        (-35.0, -20.0, None, True),
-        (-35.0, -30.0, None, False),
-        (-35.0, -30.0, (0.62, True), True),
-        (-35.0, -30.0, (0.20, False), False),
-        (-35.0, -34.0, (0.62, True), False),
-        (-90.0, -60.0, None, False),
+        (-65.0, -50.0, True),
+        (-35.0, -20.0, True),
+        (-35.0, -30.0, False),
+        (-35.0, -34.0, False),
+        (-90.0, -60.0, False),
     ],
 )
-def test_speech_is_foreground_by_its_margin_over_the_room(room, speech, owner, admitted):
-    gate = gate_over(room, owner)
+def test_speech_is_foreground_by_its_margin_over_the_room(room, speech, admitted):
+    gate = gate_over(room)
     assert gate.admits(burst(speech, 0.8), "speech") is admitted

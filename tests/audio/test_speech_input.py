@@ -21,6 +21,7 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     VadFrame,
+    VoiceBargeIn,
     Word,
 )
 
@@ -396,20 +397,6 @@ async def test_half_duplex_mute_holds_after_user_unmute(setup, gate):
     assert len(edges(await events.drain())) == 1
 
 
-async def test_echo_listening_sends_blocks_to_the_search_while_playing(setup, playback):
-    speech, events = setup
-    feed = Feeder()
-    speech.set_echo_listening(True)
-    playback.on = True
-    await feed(tone(0.9), tone(0.9), tone(0.9))
-    queued = await events.drain()
-    frames = [e for e in queued if isinstance(e, VadFrame)]
-    assert [(round(e.prob, 2), e.muted) for e in frames] == [(0.9, True)] * 3
-    assert edges(queued) == []
-    assert len(FakeTranscriber.last.began) == 1
-    assert len(FakeTranscriber.last.fed) == 2
-
-
 async def test_echo_listening_activation_abandons_the_open_utterance(setup):
     speech, _ = setup
     feed = Feeder()
@@ -420,21 +407,69 @@ async def test_echo_listening_activation_abandons_the_open_utterance(setup):
     assert len(speech.recent_audio(8.0)) == 0
 
 
-async def test_blocks_flow_during_playback_with_voice_barge_in(monkeypatch, config, matcher):
+async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
-    audio = config.audio.model_copy(update={"voice_barge_in": True})
+    audio = config.audio.model_copy(update={"foreground_gate": True, "barge_in_ms": 100})
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
+    playing = SimpleNamespace(on=False)
     speech = SpeechInput(
-        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: True, lambda: False
+        audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        matcher,
+        lambda: playing.on,
+        lambda: False,
     )
     await speech.load()
     speech.open()
-    await Feeder()(tone(0.9), tone(0.9))
-    assert len(edges(await events.drain())) == 1
-    assert FakeTranscriber.last.abandoned == 0
+    feed = Feeder()
+    await feed(*[tone(0.05)] * 40)
+    speech.set_echo_listening(True)
+    playing.on = True
+    await feed(*[tone(0.3)] * 20)
+    quiet = await events.drain()
+    assert [e for e in quiet if isinstance(e, VoiceBargeIn | SpeechStarted)] == []
+    await feed(*[tone(0.9)] * 8)
+    queued = await events.drain()
+    barge_ins = [e for e in queued if isinstance(e, VoiceBargeIn)]
+    assert len(barge_ins) == 1
+    assert [e for e in queued if isinstance(e, SpeechStarted)]
+    assert queued.index(barge_ins[0]) < queued.index(
+        next(e for e in queued if isinstance(e, SpeechStarted))
+    )
+    await speech.stop()
+
+
+async def test_the_opening_of_a_playback_span_publishes_no_voice_barge_in(
+    monkeypatch, config, matcher
+):
+    monkeypatch.setattr(speech_input, "MicStream", FakeMic)
+    monkeypatch.setattr(speech_input, "VadModel", FakeVad)
+    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
+    audio = config.audio.model_copy(update={"foreground_gate": True, "barge_in_ms": 100})
+    bus = EventBus(asyncio.get_running_loop())
+    events = Recorder(bus)
+    playing = SimpleNamespace(on=False)
+    speech = SpeechInput(
+        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: playing.on,
+        lambda: False,
+    )
+    await speech.load()
+    speech.open()
+    feed = Feeder()
+    await feed(*[tone(0.05)] * 40)
+    speech.set_echo_listening(True)
+    playing.on = True
+    await feed(*[tone(0.9)] * 12)
+    opening = await events.drain()
+    assert [e for e in opening if isinstance(e, VoiceBargeIn | SpeechStarted)] == []
+    await feed(*[tone(0.9)] * 12)
+    assert [e for e in await events.drain() if isinstance(e, VoiceBargeIn)]
     await speech.stop()
 
 

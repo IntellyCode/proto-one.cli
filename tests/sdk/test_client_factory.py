@@ -444,3 +444,14 @@ def test_every_role_launches_with_the_jarvis_entrypoint(role):
         role, effort, system_prompt=PROMPT, **kwargs
     )
     assert options.env["CLAUDE_CODE_ENTRYPOINT"] == "sdk-py-jarvis"
+
+
+def test_the_responder_runs_on_a_full_model_id_with_thinking_disabled():
+    config = CONFIG.claude.model_copy(
+        update={"roles": {**CONFIG.claude.roles, "responder": "claude-sonnet-5"}}
+    )
+    options = ClientFactory(config).options(
+        "responder", "medium", system_prompt=PROMPT, cwd=RUN / "responder", thinking="disabled"
+    )
+    assert options.model == "claude-sonnet-5"
+    assert options.thinking == {"type": "disabled"}

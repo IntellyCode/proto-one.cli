@@ -20,14 +20,11 @@ class SpeechInputPort(Protocol):
         """Drops microphone blocks before VAD while `muted` is true."""
         ...
 
-    def set_barge_in_mode(self, active: bool) -> None:
-        """Raises the VAD threshold to the barge-in level while `active` is true."""
-        ...
-
     def set_echo_listening(self, active: bool) -> None:
-        """Routes microphone blocks to the name search.
+        """Marks playback guarded by echo cancellation while `active` is true.
 
-        While `active` is true, only the name wakes an utterance.
+        While `active` is true, speech that passes the foreground gate for `barge_in_ms`
+        publishes `VoiceBargeIn` and continues as the owner's utterance.
         """
         ...
 

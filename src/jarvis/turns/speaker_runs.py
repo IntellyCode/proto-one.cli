@@ -1,4 +1,7 @@
+import asyncio
+
 import numpy as np
+from loguru import logger
 
 from jarvis.contracts import (
     FinalTranscript,
@@ -16,6 +19,8 @@ from jarvis.people.owner_name import OwnerName
 
 BANDS = ("known", "tentative", "assumed", "unknown")
 KEPT_UTTERANCES = 1000
+SENTENCE_MARKS = (".", "?", "!")
+WRITTEN_WAIT_S = 1.5
 
 
 class SpeakerRuns:
@@ -24,18 +29,24 @@ class SpeakerRuns:
     `heard()` joins the final transcript's words with the utterance's segment labels, and
     `partial()` joins a partial transcript's words with the labels so far. Each word belongs to
     the label whose span holds the word's midpoint, or to the label nearest the midpoint when no
-    span holds it. Consecutive words of one speaker form one `HeardRun`, with the speaker's person
-    and display, the weakest band of its labels in the order known, tentative, assumed, unknown,
-    the span of its words, and the summed length of its labels' segments. A temporary guest's
-    run carries the guest's temporary person id from the roster. A run's text is its words with
-    the lexicon's corrections applied; a turn of one run carries the transcript's text and span
-    whole. A transcript without labels or without
-    words is one run of the owner, displayed by the label of `owner` at the run, band `assumed`,
-    as is `owner_heard()`. The
+    span holds it. A complete sentence of a final transcript (its last word ends in `.`, `?` or
+    `!`) that no label holds forms a run of its own with no person, band `unknown`, and the
+    display `Unknown`; the unfinished words after the last sentence end join the
+    nearest label's run. Consecutive words of one speaker form one `HeardRun`, with the speaker's
+    person and display, the weakest band of its labels in the order known, tentative, assumed,
+    unknown, the span of its words, and the summed length of its labels' segments. A temporary
+    guest's run carries the guest's temporary person id from the roster. A run's text is its
+    words with the lexicon's corrections applied; a turn of one run carries the transcript's text
+    and span whole. A transcript without labels or without words is one run of the owner,
+    displayed by the label of `owner` at the run, band `assumed`, as is `owner_heard()`. The
     `Heard` of each of the latest `KEPT_UTTERANCES` utterances built by `heard()` stays for
     `of()`, which the owner checks read a turn's own speakers from. `join()` keeps the runs of
     several turns, in order, under one utterance for `with_held()`, which the mind reads, and
     `of()` keeps each turn's own runs.
+    `settled()` returns once the people port has labelled every sentence of an utterance's final.
+    `expect()` registers a turn whose record is still to be written with its settled speakers,
+    `release()` marks it written, and `written()` returns once every expected turn is written, or
+    after `WRITTEN_WAIT_S`; the owner checks await it before they read a turn or its runs.
     `present()` lists the labels of the people present, and `bands()` the identity band of each
     speaker of the latest built turn, by person id. `short_run_s` is the length in seconds under
     which a run counts as short.
@@ -48,6 +59,7 @@ class SpeakerRuns:
         self._latest: tuple[str, Heard] | None = None
         self._kept: dict[str, Heard] = {}
         self._joined: dict[str, Heard] = {}
+        self._writing: dict[str, asyncio.Event] = {}
 
     def heard(self, final: FinalTranscript) -> Heard:
         """Returns the runs of `final` and keeps them as the utterance's `Heard`."""
@@ -71,6 +83,32 @@ class SpeakerRuns:
     def seed(self, utterance_id: str, heard: Heard):
         """Keeps `heard` as the runs of `utterance_id`, for the owner checks to read."""
         _keep(self._kept, utterance_id, heard)
+
+    async def settled(self, utterance_id: str) -> None:
+        """Returns when every sentence of the utterance's final transcript is labelled."""
+        await self._people.settled(utterance_id)
+
+    def expect(self, turn_id: str) -> None:
+        """Registers `turn_id` as a turn whose record is still to be written."""
+        self._writing[turn_id] = asyncio.Event()
+
+    def release(self, turn_id: str) -> None:
+        """Marks the record of `turn_id` as written."""
+        event = self._writing.pop(turn_id, None)
+        if event is not None:
+            event.set()
+
+    async def written(self) -> None:
+        """Returns once every expected turn is written, or after `WRITTEN_WAIT_S`."""
+        events = list(self._writing.values())
+        if not events:
+            return
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(event.wait() for event in events)), WRITTEN_WAIT_S
+            )
+        except TimeoutError:
+            logger.warning("Turn records still unwritten after {} s", WRITTEN_WAIT_S)
 
     def partial(self, partial: PartialTranscript) -> Heard:
         """Returns the runs of `partial`, the utterance's words so far."""
@@ -108,31 +146,56 @@ class SpeakerRuns:
         self, transcript: FinalTranscript | PartialTranscript, t_start: float, t_end: float
     ) -> Heard:
         labels = self._people.labels(transcript.utterance_id)
-        groups: list[tuple[list[SpeakerLabel], list[Word]]] = []
+        groups: list[tuple[list[SpeakerLabel], list[Word], bool]] = []
         if labels:
-            for word, label in zip(
-                transcript.words, _labels(labels, transcript.words), strict=True
+            unknown = (
+                _unknown(labels, transcript.words)
+                if isinstance(transcript, FinalTranscript)
+                else [False] * len(transcript.words)
+            )
+            for word, label, lost in zip(
+                transcript.words, _labels(labels, transcript.words), unknown, strict=True
             ):
-                if groups and groups[-1][0][-1].display == label.display:
+                same = lost or groups[-1][0][-1].display == label.display if groups else False
+                if groups and groups[-1][2] == lost and same:
                     groups[-1][0].append(label)
                     groups[-1][1].append(word)
                 else:
-                    groups.append(([label], [word]))
+                    groups.append(([label], [word], lost))
         if len(groups) > 1:
             runs = [
-                self._run(group, _text(words, transcript), words[0].start_ts, words[-1].end_ts)
-                for group, words in groups
+                self._run(
+                    group, _text(words, transcript), words[0].start_ts, words[-1].end_ts, lost
+                )
+                for group, words, lost in groups
             ]
         elif groups:
-            runs = [self._run(groups[0][0], transcript.text, t_start, t_end)]
+            runs = [self._run(groups[0][0], transcript.text, t_start, t_end, groups[0][2])]
         else:
             runs = [self._owner_run(transcript.text, t_start, t_end)]
         return Heard(runs=runs)
 
     def _run(
-        self, labels: list[SpeakerLabel], text: str, start_ts: float, end_ts: float
+        self,
+        labels: list[SpeakerLabel],
+        text: str,
+        start_ts: float,
+        end_ts: float,
+        unknown: bool = False,
     ) -> HeardRun:
-        """Returns the run of one speaker's `labels`, with the weakest of their bands."""
+        """Returns the run of one speaker's `labels`, with the weakest of their bands.
+
+        An `unknown` run carries the display `Unknown`, no person and band `unknown`.
+        """
+        if unknown:
+            return HeardRun(
+                person_id=None,
+                display="Unknown",
+                band="unknown",
+                text=text,
+                start_ts=start_ts,
+                end_ts=end_ts,
+            )
         person_id = labels[0].person_id
         if person_id is None:
             person_id = next(
@@ -180,6 +243,22 @@ def _labels(labels: list[SpeakerLabel], words: list[Word]) -> list[SpeakerLabel]
         np.maximum(starts[None, :] - midpoints[:, None], midpoints[:, None] - ends[None, :]), 0.0
     )
     return [labels[index] for index in distance.argmin(axis=1)]
+
+
+def _unknown(labels: list[SpeakerLabel], words: list[Word]) -> list[bool]:
+    """Returns for each word whether it belongs to a complete sentence that no label holds."""
+    held = [
+        any(label.start_ts <= (word.start_ts + word.end_ts) / 2 <= label.end_ts for label in labels)
+        for word in words
+    ]
+    flags = [False] * len(words)
+    first = 0
+    for index, word in enumerate(words):
+        if word.text.rstrip().endswith(SENTENCE_MARKS):
+            if not any(held[first : index + 1]):
+                flags[first : index + 1] = [True] * (index + 1 - first)
+            first = index + 1
+    return flags
 
 
 def _text(words: list[Word], transcript: FinalTranscript | PartialTranscript) -> str:

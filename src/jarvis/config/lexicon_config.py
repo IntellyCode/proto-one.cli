@@ -7,7 +7,8 @@ class LexiconConfig(BaseModel):
     """Lexicon seed file, matching thresholds and weights, and curation rules.
 
     A relative `seed` resolves against the project folder. `curate_budget_usd` caps
-    one curation session in USD.
+    one curation session in USD. `name_max_distance` replaces `alias_max_distance` for aliases
+    of the assistant's own name.
     """
 
     enabled: bool
@@ -28,5 +29,6 @@ class LexiconConfig(BaseModel):
     alias_max_words: int
     alias_min_letters: int
     alias_max_distance: float
+    name_max_distance: float
     terms_line_tokens: int
     curate_budget_usd: PositiveFloat

@@ -52,6 +52,10 @@ class PeoplePort(Protocol):
         """
         ...
 
+    async def settled(self, utterance_id: str) -> None:
+        """Returns when every sentence of the utterance's final transcript is labelled."""
+        ...
+
     def labels(self, utterance_id: str) -> list[SpeakerLabel]:
         """Returns the speaker labels of the utterance's segments, in segment order."""
         ...

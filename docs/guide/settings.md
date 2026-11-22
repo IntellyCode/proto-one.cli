@@ -60,7 +60,11 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
-| `audio.ducking` | `min` | how much other sound, such as music, drops while he listens: `min`, `mid`, `max` or `default` |
+| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so you can stop him by name at a normal voice while he speaks; other sound, such as music, keeps its volume |
+| `lexicon.name_max_distance` | `0.8` | how far from his name a misheard form may sound (0 to 1) and still become an alias of it; other terms keep `lexicon.alias_max_distance` |
+| `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest 20 kept |
+| `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on for the cleaned microphone |
+| `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate for this many milliseconds stops him; the first 600 ms of each reply are held out; values below 100 react to shorter sounds and stop Jarvis more often on a cough; 200 measured 7 of 8 interruptions with fewer stray stops |
 | `reflection.cut_in` | `true` | his second thought may stop a sentence to correct it |
 
 ## Optional models
@@ -88,15 +92,27 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `claude.roles.responder` | `sonnet` | the model he talks with: `haiku` is quicker, `sonnet` deeper |
+| `claude.roles.responder` | `sonnet` | the model he talks with: `haiku` is quicker, `sonnet` deeper; any role also takes a full model id such as `claude-sonnet-5` |
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
+| `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `claude.roles.worker` | `opus` | the usual model of a background job; each job may pick another |
 
-## The rest
+To run System 1 on Sonnet 5 without thinking, put these lines in `config/local.yaml`:
+
+```yaml
+claude:
+  roles:
+    responder: claude-sonnet-5
+responder:
+  thinking: disabled
+```
+
+
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ui.mode` | `plate` | `plate` for the full screen with the chip drawing, `lines` for plain lines of text |
+| `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | Two shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. `null` switches both off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
 | `sessions.poll_s` | `5.0` | seconds between looks at the session list while a message you sent waits |
 | `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |

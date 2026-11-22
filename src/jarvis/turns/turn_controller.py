@@ -14,7 +14,6 @@ from jarvis.contracts import (
     Event,
     FaceSourcePort,
     Injection,
-    NameHeard,
     PartialTranscript,
     PresenceRollup,
     ProposalOutcome,
@@ -37,7 +36,7 @@ from jarvis.contracts import (
     TurnView,
     TypedMode,
     UserTextSubmitted,
-    VadFrame,
+    VoiceBargeIn,
     WorkerEvent,
     WorkerNotice,
 )
@@ -115,8 +114,8 @@ class TurnController:
     speech held replies to it, and writes it with no reply while `muted` holds. A key stop
     writes the held speech with no reply. Each held speech, cut reply, held item and task started
     from a tool call held at a pause publishes a `QueueNoted` for the screen. Time comes from
-    `now` and waits from `sleep`. With `echo_cancel` set, the name heard by the wake rule while
-    the reply plays cuts it and opens the owner's utterance from the name's sentence.
+    `now` and waits from `sleep`. With `echo_cancel` set, a `VoiceBargeIn` while the reply plays
+    cuts it and opens the owner's utterance from the voice's onset.
     """
 
     def __init__(
@@ -254,10 +253,9 @@ class TurnController:
         among them, wait in it. Runs until cancelled.
         """
         subscription = self._bus.subscribe(
-            VadFrame,
             SpeechStarted,
             SpeechStopped,
-            NameHeard,
+            VoiceBargeIn,
             PartialTranscript,
             UserTextSubmitted,
             StopRequested,
@@ -314,15 +312,12 @@ class TurnController:
 
     async def _handle(self, event: Event, now: float):
         match event:
-            case VadFrame():
-                if self._machine.state in SPEAKING and self._duplex.barged_in(event):
-                    await self._barge_in("voice", now)
             case SpeechStarted():
                 await self._on_speech_started(event.onset_ts, now)
             case SpeechStopped():
                 self._on_speech_stopped(event.offset_ts)
-            case NameHeard():
-                await self._on_name_heard(event, now)
+            case VoiceBargeIn():
+                await self._on_voice_barge_in(event, now)
             case PartialTranscript():
                 await self._on_partial(event, now)
             case UserTextSubmitted():
@@ -350,9 +345,8 @@ class TurnController:
                 self._recorder.rollup = event
 
     def _speaking(self):
-        """Clears the duplex and the owed retelling when a speaking state begins."""
+        """Clears the owed retelling when a speaking state begins."""
         self._owed = None
-        self._duplex.clear()
 
     def _sounding(self) -> bool:
         """Returns whether the running interjection has played its first audio."""
@@ -396,15 +390,10 @@ class TurnController:
         async with self._lock:
             await self._utterance.open_pause(self._now())
 
-    async def _on_name_heard(self, event: NameHeard, now: float):
-        """Takes the turn at the name heard while the reply plays, with its sentence's stop."""
-        if (
-            self._machine.state in SPEAKING
-            and self._audio.echo_cancel
-            and self._speech_out.is_playing()
-        ):
-            await self._take_turn(event.hit.sentence_start_ts, self._speaking_stop_ts, now)
-            self._speaking_stop_ts = None
+    async def _on_voice_barge_in(self, event: VoiceBargeIn, now: float):
+        """Takes the turn at the onset of the voice heard over the playing reply."""
+        if self._machine.state in SPEAKING and self._speech_out.is_playing():
+            await self._take_turn(event.onset_ts, None, now)
 
     async def _settle_guard(self, now: float):
         if not self._guard.pending:
@@ -482,7 +471,6 @@ class TurnController:
                 await self._take_turn(hit.sentence_start_ts, offset_ts, now)
         state = self._machine.state
         if state in SPEAKING:
-            self._duplex.hear(event.raw_text.split())
             return
         if state == "idle":
             return

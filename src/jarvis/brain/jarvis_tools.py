@@ -174,7 +174,9 @@ class JarvisTools:
     frames as `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
     responder session. `extra` tools are served beside these under the same hold and the
     same `on_action` report. `remember` writes its note only while the conversation is on the
-    record.
+    record. Every call logs one INFO line, `Tool <name> returned: <text>`, with the first 300
+    characters of its result text. A handler that raises is logged with its traceback at ERROR
+    and answers `The tool failed: <error>`; `on_action` hears successful calls only.
 
     Every call waits for `hold`, the commit of a reply started at a pause: it runs once `hold`
     resolves true and stays undone when it resolves false. Each call that runs reports
@@ -314,9 +316,19 @@ class JarvisTools:
 
         async def run(args: dict[str, Any]) -> dict[str, Any]:
             if self.hold is not None and not await asyncio.shield(self.hold):
-                return text("The person went on speaking; this call stays undone.")
-            result = await handler(args)
-            self._on_action(name, args, _result_text(result))
+                held = text("The person went on speaking; this call stays undone.")
+                logger.info("Tool {} returned: {}", name, _result_text(held)[:300])
+                return held
+            try:
+                result = await handler(args)
+            except Exception as exc:
+                logger.exception("Tool {} raised with {}", name, args)
+                failed = text(f"The tool failed: {exc}")
+                logger.info("Tool {} returned: {}", name, _result_text(failed)[:300])
+                return failed
+            reply = _result_text(result)
+            logger.info("Tool {} returned: {}", name, reply[:300])
+            self._on_action(name, args, reply)
             return result
 
         return run

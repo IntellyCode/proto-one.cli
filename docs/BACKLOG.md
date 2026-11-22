@@ -101,21 +101,10 @@ H5. **OpenAI's voice models as ears or mouth.** Realtime and speech-only models 
 H6. **True rewind of a discarded first line.** Used if the `[Unspoken]` signal leaves the voice
     repeating itself: the SDK branches a session at a chosen message (`resume`,
     `resume_session_at`, `fork_session`), measured 0.7 s reconnect and 1.7-1.9 s to the first token.
-H9. **An `ObjCPointerWarning` from `floatChannelData()`.** `avfaudio.py` filters the
-    `ObjCPointerWarning` from `floatChannelData()`.
 H10. **Barge-in with echo cancellation on.** With `echo_cancel` and `voice_barge_in` both on, any
     speech interrupts, so `HalfDuplex.barged_in` reads `echo_cancel` too.
-H11. **The echo mode in the UI.** The UI shows the echo mode, which a device in `config/local.yaml`
-    turns off with one INFO line.
-H12. **The engine follows a device change.** Jarvis restarts the engine on
-    `AVAudioEngineConfigurationChangeNotification` (device change; general knowledge, unverified).
-H13. **The tap buffer size.** The tap buffer size, about 100 ms by general knowledge, is measured.
 H14. **Playback headroom.** Three 20 ms buffers of headroom are checked for crackle in a long
     answer while a worker runs.
-H15. **Echo cancellation with music at full level.** Jarvis cancels its own echo with the WebRTC
-    canceller (AEC3) on a plain input, so other apps play unducked while echo cancellation runs;
-    Apple's voice processing ducks other audio at least to its min level
-    (research/notes/r10_ducking.md).
 
 ### Maintenance
 
@@ -181,7 +170,6 @@ B11. **Yes after a send read-back.** Denis reports (2026-11-15 evening) that con
 
 C10. **Call audio (study in research/notes/r11_call_audio.md).** Jarvis listens to a call app (Zoom, Teams, WhatsApp) as a second input through ScreenCaptureKit or a process tap, kept apart from the room microphone and labelled by source; its voice reaches the call acoustically through the speakers; a live call test decides whether a virtual microphone driver is ever needed.
 
-B12. **Potential microphone start failure (watch).** On 2026-11-16 the 20:18:14 start logged voice processing at 48 kHz across 3 channels with ducking (True, 10) but no "Microphone tap" line, so the input tap delivered no buffer and Jarvis heard nothing; the starts at 20:11 and 20:20 logged the tap line within a second. A restart fixed it. When it recurs, the check is the missing tap line; a known remedy is restarting the engine when no buffer arrives within a few seconds of start.
 
 
 C11. **Early reply from the full transcript.** At a pause whose end-of-turn probability crosses the lower threshold, the full-utterance transcription of the speech so far runs and System 1 starts on that text, adopting it when no speech followed; the full pass is measured on long utterances first.
@@ -203,6 +191,4 @@ B18. **Pass replies that fail their schema.** The nightly faithfulness check (`S
 
 B19. **Structured passes answer through a result tool.** Each structured pass ends by calling a tool whose argument schema is its result, so the SDK validates the shape inside the model's own loop; this replaces parsing the final text and the corrective retry. Taken up when parse failures recur.
 
-B20. **A yes spoken over the end of a read-back.** The addressee rule for a short reply starts at the end of Jarvis's turn, so a "yes" that overlaps the last words of the read-back takes the gallery rules; echo cancellation (round 11, item C) makes speech during playback audible, and the rule then covers a reply that starts before Jarvis finishes.
-B21. **A test of Ctrl+C during the shutdown sleep.** `AppLifecycle._sleep_at_shutdown` races `MaintenanceRunner.at_shutdown` against `TerminalUI.wait_quit`; one app-level test pins that a press cancels a running tier and exits.
-B22. **Jarvis's own voice in a replayed recording scores as the owner.** The offline replay of a three-voice recording labels the synthetic voice from 50 s on as the enrolled speaker at band known (0.51-0.97); live playback mutes or cancels that voice, and a replay with an enrolled gallery tells whether the scores hold there.
+D-463 settles H15, B20 and B22; H9, H11, H12, H13, B12 and B21 left with macOS voice processing and the shutdown sleep.

@@ -9,7 +9,7 @@ import numpy as np
 import sounddevice
 from loguru import logger
 
-from jarvis.audio.foreground_gate import ForegroundGate, OwnerMatch
+from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
 from jarvis.audio.sentence_fixer import SentenceFixer
@@ -27,6 +27,7 @@ from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
+from jarvis.contracts.events.voice_barge_in import VoiceBargeIn
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
@@ -35,21 +36,26 @@ from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 
 PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
 NEAR_TIMED_S = 2.0
+OPENING_HOLD_S = 0.6
 
 
 class SpeechInput:
     """Microphone capture, voice activity, utterance segmentation and speech-to-text.
 
     Half-duplex gating comes first: while `set_muted(True)` holds, or while `playing()` returns
-    true with `voice_barge_in` and echo listening off, the block is dropped and published as a
-    muted `VadFrame`, and an utterance open at that moment is abandoned. While `user_muted()`
-    returns true or echo listening is on, with no utterance open, the block goes to
-    `MutedNameSearch`, which keeps it in the retained window and searches it for the owner's
-    name, corrected by the `names` matcher; the bus sees `VadFrame`s alone until a hit reopens
-    one utterance and publishes `NameHeard`. `set_echo_listening(active)` runs that search while
-    Jarvis speaks, with `active` lifting the comma rule: activating drops an open utterance and
-    deactivating restores the rule, leaving an utterance reopened by a name hit in place. Every
-    other block is scored by Silero VAD on
+    true with echo listening off, the block is dropped and published as a muted `VadFrame`, and
+    an utterance open at that moment is abandoned. While `user_muted()` returns true, with no
+    utterance open, the block goes to `MutedNameSearch`, which keeps it in the retained window
+    and searches it for the owner's name, corrected by the `names` matcher; the bus sees
+    `VadFrame`s alone until a hit reopens one utterance and publishes `NameHeard`.
+    `set_echo_listening(active)` marks playback guarded by echo cancellation: activating drops an
+    open utterance, and while it holds the cleaned blocks take the ordinary path below. A speech
+    start during that playback that the foreground gate admits after `barge_in_ms` of speech
+    publishes `VoiceBargeIn` once, then its held events at once; speech that stops sooner is
+    dropped. The first `OPENING_HOLD_S` of each playback span, counted from the first block
+    after `set_echo_listening(True)`, is held out like muted time (the canceller leaks the
+    opening of a reply: echo dumps 20261122-203601 and 20261122-203545 fired at 0.35 s and
+    0.42 s). Every other block is scored by Silero VAD on
     the event loop and published as `VadFrame`. A speech start opens an utterance with the
     pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
     `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
@@ -74,8 +80,9 @@ class SpeechInput:
     comes first, when the gate judges the segment's audio. A foreground segment publishes the
     held events, then the segment's stop and `SpeechSegment` when it has ended, and the
     utterance continues as above. A background segment abandons the utterance before the bus
-    hears of it. A name hit reopens an utterance when the gate admits the hit's sentence.
-    `owner_match` scores audio against the owner's voice for the gate.
+    hears of it. A name hit reopens an utterance when the gate admits the hit's sentence; the
+    first speech start after a hit that arrived mid-speech begins its segment at the end of the
+    segment the hit published.
     """
 
     def __init__(
@@ -89,11 +96,12 @@ class SpeechInput:
         playing: Callable[[], bool],
         user_muted: Callable[[], bool],
         stream_factory: Callable[..., Any] = sounddevice.InputStream,
-        owner_match: OwnerMatch | None = None,
     ):
         self._config = config
-        self._foreground = ForegroundGate(config, owner_match)
+        self._foreground = ForegroundGate(config)
         self._decide_s = config.foreground_decide_ms / 1000
+        self._barge_s = config.barge_in_ms / 1000
+        self._barging = False
         self._pending = False
         self._held: SpeechStarted | None = None
         self._held_partial: tuple[str, list[Word], list[Token], float] | None = None
@@ -103,6 +111,7 @@ class SpeechInput:
         self._user_muted = user_muted
         self._muted = False
         self._echo_listening = False
+        self._echo_since: float | None = None
         self._segment_start_ts = 0.0
         self._mic = MicStream(config.input_device, self._on_block, stream_factory)
         self._vad = VadModel()
@@ -168,23 +177,15 @@ class SpeechInput:
         self._silences.clear()
 
     def set_echo_listening(self, active: bool):
-        """Routes blocks to the name search, waking by the comma rule, while `active` is true.
+        """Marks playback guarded by echo cancellation while `active` is true.
 
-        Activating drops an open utterance and clears the search; deactivating clears a search
-        with no utterance open, leaving an utterance reopened by a name hit in place.
+        Activating drops an open utterance; while it holds, a speech start that passes the
+        foreground gate for `barge_in_ms` publishes `VoiceBargeIn`.
         """
         self._echo_listening = active
+        self._echo_since = None
         if active:
             self.abandon()
-            return
-        if self._buffer.utterance_id is None:
-            self._search.reset()
-
-    def set_barge_in_mode(self, active: bool):
-        """Raises the speech-start threshold to `vad_barge_in` while `active` is true."""
-        self._hysteresis.start_threshold = (
-            self._config.vad_barge_in if active else self._config.vad_start
-        )
 
     def recent_audio(self, seconds: float) -> np.ndarray:
         """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
@@ -238,6 +239,7 @@ class SpeechInput:
         self._pending = False
         self._held = None
         self._held_partial = None
+        self._barging = False
 
     def _on_block(self, block: np.ndarray, ts: float):
         self._loop.call_soon_threadsafe(self._process, block, ts)
@@ -251,16 +253,17 @@ class SpeechInput:
 
     def _process(self, block: np.ndarray, ts: float):
         rms = float(np.sqrt(np.mean(np.square(block))))
-        if self._muted or (
-            self._playing() and not (self._config.voice_barge_in or self._echo_listening)
-        ):
+        if self._echo_listening and self._echo_since is None:
+            self._echo_since = ts
+        opening = self._echo_listening and ts - self._echo_since < OPENING_HOLD_S
+        if self._muted or opening or (self._playing() and not self._echo_listening):
             if self._buffer.utterance_id is not None:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))
             return
         if not self._playing() and (self._buffer.utterance_id is None or self._pending):
             self._foreground.hear(rms)
-        if (self._user_muted() or self._echo_listening) and self._buffer.utterance_id is None:
+        if self._user_muted() and self._buffer.utterance_id is None:
             self._search.feed(block, ts, rms)
             return
         self._buffer.push(block, ts)
@@ -276,12 +279,14 @@ class SpeechInput:
             self._transcriber.begin(self._buffer.utterance_id, self._buffer.start_ts)
             self._transcriber.feed(self._buffer.audio())
             self._pending = self._config.foreground_gate
+            self._barging = self._echo_listening
         elif self._buffer.utterance_id is not None:
             self._transcriber.feed(block)
         utterance_id = self._buffer.utterance_id
         edge_ts = self._hysteresis.edge_ts
         if edge == "start":
-            self._segment_start_ts = edge_ts
+            resume_ts, self._search.resume_ts = self._search.resume_ts, None
+            self._segment_start_ts = edge_ts if resume_ts is None else resume_ts
             started = SpeechStarted(ts=ts, utterance_id=utterance_id, onset_ts=edge_ts)
             if self._pending:
                 self._held = started
@@ -300,15 +305,35 @@ class SpeechInput:
                     samples=self._buffer.between(self._segment_start_ts, edge_ts),
                 ),
             ]
-            if self._pending:
+            if self._barging:
+                self.abandon()
+            elif self._pending:
                 self._decide(edge_ts, ended)
             else:
                 for event in ended:
                     self._bus.publish(event)
+        elif self._barging:
+            end_ts = ts + len(block) / SAMPLE_RATE
+            if end_ts - self._segment_start_ts >= self._barge_s:
+                self._barge(end_ts)
         elif self._pending:
             end_ts = ts + len(block) / SAMPLE_RATE
             if end_ts - self._segment_start_ts >= self._decide_s:
                 self._decide(end_ts, [])
+
+    def _barge(self, end_ts: float):
+        """Publishes `VoiceBargeIn` when the gate admits the speech heard over playback."""
+        self._barging = False
+        samples = self._buffer.between(self._segment_start_ts, end_ts)
+        if self._config.foreground_gate and not self._foreground.admits(samples, "speech"):
+            self.abandon()
+            return
+        utterance_id = self._buffer.utterance_id
+        self._bus.publish(
+            VoiceBargeIn(ts=time.time(), utterance_id=utterance_id, onset_ts=self._segment_start_ts)
+        )
+        if self._pending:
+            self._admit([])
 
     def _decide(self, end_ts: float, ended: list[SpeechStopped | SpeechSegment]):
         """Publishes the held utterance when the gate admits its segment, else abandons it."""
@@ -316,6 +341,10 @@ class SpeechInput:
         if not self._foreground.admits(samples, "speech"):
             self.abandon()
             return
+        self._admit(ended)
+
+    def _admit(self, ended: list[SpeechStopped | SpeechSegment]):
+        """Publishes the held utterance's events and its latest partial."""
         held, partial = self._held, self._held_partial
         self._pending = False
         self._held = None
@@ -329,7 +358,7 @@ class SpeechInput:
         self, text: str, words: list[Word], tokens: list[Token], audio_end_ts: float
     ):
         if self._buffer.utterance_id is None:
-            if self._user_muted() or self._echo_listening:
+            if self._user_muted():
                 self._search.hear(tokens)
             return
         if self._pending:

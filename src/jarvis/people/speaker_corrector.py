@@ -5,7 +5,7 @@ import numpy as np
 from loguru import logger
 
 from jarvis.bus import EventBus
-from jarvis.contracts import SpeakerCorrected, SpeakerCorrection, TurnRecord
+from jarvis.contracts import SpeakerCorrected, SpeakerCorrection, SpeakerLabel, TurnRecord
 from jarvis.memory.speaker_correction_store import SpeakerCorrectionStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.people.display import display
@@ -28,7 +28,8 @@ class SpeakerCorrector:
     a person whose last clip moves stays without a voice. Without `said_by`, the turns came
     from a guest without a name: each segment's clip leaves the person it was labelled as
     through `VoiceGallery.remove`, and the turns and their labels go to one new temporary guest
-    of the conversation. Time comes from `now`.
+    of the conversation. Turns that share an utterance share its segments, and each segment is
+    corrected once, under the first turn that holds it. Time comes from `now`.
     """
 
     def __init__(
@@ -77,8 +78,7 @@ class SpeakerCorrector:
                 embedding=vector.tolist(),
                 applied_ts=now,
             )
-            for turn in turns
-            for label in (self._roster.labels(turn.utterance_id) if turn.utterance_id else [])
+            for turn, label in self._segments(turns)
             if label.person_id != person.person_id
             and (vector := self._roster.vector(label.segment_id)) is not None
         ]
@@ -114,15 +114,18 @@ class SpeakerCorrector:
         )
         return len(corrections)
 
+    def _segments(self, turns: list[TurnRecord]) -> list[tuple[TurnRecord, SpeakerLabel]]:
+        """Returns each labelled segment of `turns` once, paired with the first turn holding it."""
+        found: dict[str, tuple[TurnRecord, SpeakerLabel]] = {}
+        for turn in turns:
+            for label in self._roster.labels(turn.utterance_id) if turn.utterance_id else []:
+                found.setdefault(label.segment_id, (turn, label))
+        return list(found.values())
+
     async def _unplace(self, turns: list[TurnRecord]) -> int:
         """Takes the clips of `turns` from their people and gives the turns a new guest."""
         guest = await self._enrolment.unplaced()
-        labels = [
-            label
-            for turn in turns
-            for label in (self._roster.labels(turn.utterance_id) if turn.utterance_id else [])
-            if label.person_id is not None
-        ]
+        labels = [label for _, label in self._segments(turns) if label.person_id is not None]
         removed = 0
         for label in labels:
             vector = self._roster.vector(label.segment_id)

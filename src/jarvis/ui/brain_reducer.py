@@ -1,9 +1,11 @@
 import math
+import re
 
 from jarvis.contracts import (
     ClauseStarted,
     ConversationEnded,
     ConversationStarted,
+    Correction,
     Event,
     HeartbeatTicked,
     ListeningChanged,
@@ -25,6 +27,7 @@ from jarvis.contracts import (
     TurnStateChanged,
     TurnWithdrawn,
     VadFrame,
+    Word,
     WorkerEvent,
 )
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
@@ -32,6 +35,7 @@ from jarvis.ui.brain_state import NOTE_LIMIT, BrainState
 from jarvis.ui.status_line import PENDING
 
 DB_FLOOR = -60.0
+WORD = re.compile(r"\s*\S+")
 
 
 class BrainReducer:
@@ -49,9 +53,11 @@ class BrainReducer:
     a `SystemStatusChanged` replaces the system's status, an `OffRecordChanged` sets the
     record state, a `ReadingPaused` sets the reading state, and a `TraceShown` sets the last
     trace. A `TurnProvisional` stores the utterance in `provisional` and hides its partials, a
-    `TurnWithdrawn` removes it and its partials show again, and a voice user `TurnRecorded`
-    removes every provisional utterance with the partials it closes, as a `ConversationEnded`
-    does. A `QueueNoted` appends to
+    `TurnWithdrawn` moves the end time of its last word to `shown_until` and its partials show the
+    words that start at or after that time, the next `TurnProvisional` of the utterance clears
+    the time, and a voice user `TurnRecorded` removes every provisional utterance and shown time
+    with the
+    partials it closes, as a `ConversationEnded` does. A `QueueNoted` appends to
     `notes`, which keeps the last `NOTE_LIMIT`.
     """
 
@@ -71,14 +77,18 @@ class BrainReducer:
                 and utterance_id not in state.closed
                 and utterance_id not in state.provisional
             ):
-                state.partials[utterance_id] = event.text
-                state.partial_corrections[utterance_id] = event.corrections
+                _live(state, utterance_id, event.text, event.words, event.corrections)
             case TurnProvisional(utterance_id=utterance_id):
                 state.provisional[utterance_id] = event.text
+                state.provisional_end[utterance_id] = event.end_ts
+                state.shown_until.pop(utterance_id, None)
                 state.partials.pop(utterance_id, None)
                 state.partial_corrections.pop(utterance_id, None)
             case TurnWithdrawn(utterance_id=utterance_id):
                 state.provisional.pop(utterance_id, None)
+                end_ts = state.provisional_end.pop(utterance_id, None)
+                if end_ts is not None:
+                    state.shown_until[utterance_id] = end_ts
             case QueueNoted():
                 state.notes.append((now, event.kind, event.text))
                 del state.notes[:-NOTE_LIMIT]
@@ -138,6 +148,8 @@ class BrainReducer:
                 state.pulses["voice"] = now
             case ConversationEnded():
                 state.provisional.clear()
+                state.shown_until.clear()
+                state.provisional_end.clear()
             case ConversationStarted():
                 state.turns = 0
             case OffRecordChanged():
@@ -159,6 +171,8 @@ def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
             state.closed.update(state.partials)
             state.closed.update(state.provisional)
             state.provisional.clear()
+            state.shown_until.clear()
+            state.provisional_end.clear()
             state.partials.clear()
             state.partial_corrections.clear()
     else:
@@ -171,6 +185,43 @@ def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
         state.recalled = list(record.injected_ids)
         state.recall_ts = now
         state.pulses["memory"] = now
+
+
+def _live(
+    state: BrainState,
+    utterance_id: str,
+    text: str,
+    words: list[Word],
+    corrections: list[Correction],
+) -> None:
+    until = state.shown_until.get(utterance_id)
+    cut = 0
+    index = 0
+    while until is not None and index < len(words) and words[index].start_ts < until:
+        correction = next((c for c in corrections if c.start_ts == words[index].start_ts), None)
+        if correction is None:
+            match = WORD.match(text, cut)
+            cut = len(text) if match is None else match.end()
+            index += 1
+            continue
+        stop = text.find(" ", correction.end)
+        cut = len(text) if stop < 0 else stop
+        before = index
+        while index < len(words) and words[index].end_ts <= correction.end_ts:
+            index += 1
+        index = max(index, before + 1)
+    rest = text[cut:].lstrip()
+    offset = len(text) - len(rest)
+    if not rest:
+        state.partials.pop(utterance_id, None)
+        state.partial_corrections.pop(utterance_id, None)
+        return
+    state.partials[utterance_id] = rest
+    state.partial_corrections[utterance_id] = [
+        item.model_copy(update={"start": max(item.start - offset, 0), "end": item.end - offset})
+        for item in corrections
+        if item.end > offset
+    ]
 
 
 def _level(rms: float) -> float:

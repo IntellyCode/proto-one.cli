@@ -52,7 +52,9 @@ class MutedNameSearch:
     the retained audio from `hit.keep_start_ts`, reopens `buffer` with that audio, begins the
     generation again there, resets `speech_hysteresis`, publishes `SpeechStarted`, `SpeechStopped`
     and the `SpeechSegment` from `hit.keep_start_ts` to the offset when the segment had stopped,
-    and publishes `NameHeard`.
+    and publishes `NameHeard`. A hit that arrives while speech continues publishes the
+    `SpeechSegment` of the retained audio from `hit.keep_start_ts` to the audio's end and sets
+    `resume_ts` to that end; `SpeechInput` starts the continuing segment there.
 
     `reset()` clears the segment and returns the VAD edge to silence.
     """
@@ -85,6 +87,7 @@ class MutedNameSearch:
         self._onset_ts = 0.0
         self._start_ts = 0.0
         self._offset_ts: float | None = None
+        self.resume_ts: float | None = None
         self._streaming = False
         self._batch: tuple[str, Future[list[Token]]] | None = None
         self._silences = SilenceLog()
@@ -139,6 +142,7 @@ class MutedNameSearch:
         self._gate.reset()
         self._utterance_id = None
         self._offset_ts = None
+        self.resume_ts = None
         self._streaming = False
         self._batch = None
         self._hysteresis.reset()
@@ -187,7 +191,8 @@ class MutedNameSearch:
         if (error := future.exception()) is not None:
             logger.warning("muted batch transcription failed: {}", error)
             return
-        hit = self._gate.match(future.result(), "batch")
+        tokens = future.result()
+        hit = self._gate.match(tokens, "batch")
         if hit is not None:
             self._reopen(hit)
 
@@ -221,4 +226,17 @@ class MutedNameSearch:
                     samples=self._buffer.between(hit.keep_start_ts, offset_ts),
                 )
             )
+        else:
+            end_ts = hit.keep_start_ts + len(audio) / SAMPLE_RATE
+            self._bus.publish(
+                SpeechSegment(
+                    ts=now,
+                    utterance_id=utterance_id,
+                    segment_id=new_id("SG"),
+                    start_ts=hit.keep_start_ts,
+                    end_ts=end_ts,
+                    samples=audio,
+                )
+            )
+            self.resume_ts = end_ts
         self._bus.publish(NameHeard(ts=now, utterance_id=utterance_id, hit=hit))

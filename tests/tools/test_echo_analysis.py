@@ -18,10 +18,9 @@ def test_a_synthetic_session_analyses_into_both_tables(
     write_synthetic_session(tmp_path, base_config, migrated_database)
     report = EchoAnalysis(base_config).run(tmp_path)
     print(report)
-    for row in ("Plain microphone", "AEC3 pywebrtc", "AEC3 livekit", "macOS voice processing"):
+    for row in ("Plain microphone", "AEC3 pywebrtc", "AEC3 livekit"):
         assert row in report
     assert "Run 4, AEC3 livekit" in report
-    assert "Run 6, macOS voice processing" in report
 
 
 @pytest.mark.models
@@ -29,16 +28,15 @@ def test_a_missing_run_is_reported_and_the_others_are_analysed(
     base_config: JarvisConfig, migrated_database: Path, tmp_path: Path
 ):
     write_synthetic_session(tmp_path, base_config, migrated_database)
-    (tmp_path / WAVS["talk_processed"]).unlink()
+    (tmp_path / WAVS["voice"]).unlink()
     report = EchoAnalysis(base_config).run(tmp_path)
-    assert "Missing runs: 6" in report
-    assert "| Run 6, macOS voice processing | missing |" in report
-    assert "| macOS voice processing | " in report
+    assert "Missing runs: 2" in report
+    assert "| Run 2, voice alone | missing |" in report
     assert "Run 4, AEC3 livekit" in report
 
 
 def test_an_empty_run_raises_one_line_naming_the_run(base_config: JarvisConfig, tmp_path: Path):
     check = EchoCheck(base_config)
-    with pytest.raises(EmptyRecordingError, match="Run 5 captured no audio.*microphone permission"):
-        check._keep(tmp_path, 5, {"echo_processed": np.zeros(0, np.float32)})
-    assert not (tmp_path / WAVS["echo_processed"]).exists()
+    with pytest.raises(EmptyRecordingError, match="Run 3 captured no audio.*microphone permission"):
+        check._keep(tmp_path, 3, {"echo_plain": np.zeros(0, np.float32)})
+    assert not (tmp_path / WAVS["echo_plain"]).exists()

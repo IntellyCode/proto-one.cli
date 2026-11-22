@@ -41,7 +41,7 @@ def curator(
     matcher: LexiconMatcher,
     ordinary: OrdinaryWords,
 ) -> LexiconCurator:
-    guard = AliasGuard(config.lexicon, ordinary)
+    guard = AliasGuard(config.lexicon, ordinary, config.listen.name)
     return LexiconCurator(store, gateway, prompts, owner(), config, matcher, guard, ordinary)
 
 

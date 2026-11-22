@@ -1,13 +1,9 @@
-from collections.abc import Callable
-
 import numpy as np
 from loguru import logger
 
 from jarvis.audio.levels import block_levels, dbfs
 from jarvis.audio.noise_floor import NoiseFloor
 from jarvis.config.audio_config import AudioConfig
-
-OwnerMatch = Callable[[np.ndarray], tuple[float, bool] | None]
 
 
 class ForegroundGate:
@@ -17,17 +13,13 @@ class ForegroundGate:
     at `floor_percentile`. `admits` takes the audio of a speech span: its level is the
     `segment_level_percentile` of its block levels and its SNR that level minus the floor. The
     span is foreground at a level of `min_speech_dbfs` or more and an SNR of
-    `foreground_margin_db` or more. A span that clears `min_speech_dbfs` and `owner_margin_db`
-    goes to `owner_match`, which returns the cosine to the owner's voice and whether it reaches
-    the owner's known floor, or None while the owner has no voice profile; the owner's voice
-    is foreground. Each decision logs one INFO line with the source, floor, level, SNR, owner
-    score and verdict. With `foreground_gate` off, every span is admitted.
+    `foreground_margin_db` or more. Each decision logs one INFO line with the source, floor, level,
+    SNR and verdict. With `foreground_gate` off, every span is admitted.
     """
 
-    def __init__(self, config: AudioConfig, owner_match: OwnerMatch | None):
+    def __init__(self, config: AudioConfig):
         self._config = config
         self._floor = NoiseFloor(config.floor_window_s, config.floor_percentile)
-        self._owner_match = owner_match
 
     def hear(self, rms: float):
         """Adds the level of one microphone block of RMS `rms` to the floor."""
@@ -48,22 +40,12 @@ class ForegroundGate:
         snr = level - floor
         audible = level >= config.min_speech_dbfs
         foreground = audible and snr >= config.foreground_margin_db
-        owner = None
-        if (
-            audible
-            and not foreground
-            and snr >= config.owner_margin_db
-            and self._owner_match is not None
-        ):
-            owner = self._owner_match(samples)
-            foreground = owner is not None and owner[1]
         logger.info(
-            "Foreground {}: {} floor={:.1f} level={:.1f} snr={:.1f} owner={}",
+            "Foreground {}: {} floor={:.1f} level={:.1f} snr={:.1f}",
             source,
             "foreground" if foreground else "background",
             floor,
             level,
             snr,
-            "-" if owner is None else f"{owner[0]:.2f}",
         )
         return foreground

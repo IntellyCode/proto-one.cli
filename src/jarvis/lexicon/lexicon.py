@@ -47,7 +47,7 @@ class Lexicon:
         ordinary = OrdinaryWords(config.paths.models_dir)
         self.matcher = LexiconMatcher(config.lexicon, ordinary)
         self.name_matcher = LexiconMatcher(config.lexicon, ordinary)
-        self._guard = AliasGuard(config.lexicon, ordinary)
+        self._guard = AliasGuard(config.lexicon, ordinary, config.listen.name)
         self._seed = LexiconSeed(config.lexicon.seed)
         self._harvest = WikiHarvest(reader, store)
         self._ledger = AliasLedger(store)

@@ -44,7 +44,7 @@ def worker_event(**fields) -> WorkerEvent:
 
 def test_voice_turns_print_with_their_speaker():
     user = TURN_RECORD.model_copy(update={"speaker": "user", "text": "What is ambiguity?"})
-    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: What is ambiguity?"
+    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "Unknown: What is ambiguity?"
     assistant = TurnRecorded(ts=TS, record=TURN_RECORD)
     assert PRINTER.format(assistant) == "Jarvis: Here is the answer."
 
@@ -146,14 +146,19 @@ def test_the_live_partial_clips_a_correction_to_the_shown_text():
 
 def test_a_voice_final_keeps_its_marks():
     user = TURN_RECORD.model_copy(update={"speaker": "user", "text": "Today."})
-    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Today."
+    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "Unknown: Today."
 
 
 def test_records_of_one_utterance_print_under_the_label_overlapping_them():
     printer = TranscriptPrinter()
     owner = SPEAKER_LABEL.model_copy(update={"start_ts": TS, "end_ts": TS + 2.0})
     guest = SPEAKER_LABEL.model_copy(
-        update={"start_ts": TS + 2.0, "end_ts": TS + 4.0, "display": "Guest 1"}
+        update={
+            "segment_id": "SG-2",
+            "start_ts": TS + 2.0,
+            "end_ts": TS + 4.0,
+            "display": "Guest 1",
+        }
     )
     for label in (owner, guest):
         printer.format(SpeakerLabelled(ts=TS, utterance_id="U-1", label=label))
@@ -163,3 +168,33 @@ def test_records_of_one_utterance_print_under_the_label_overlapping_them():
     second = first.model_copy(update={"turn_id": "T-2", "t_start": TS + 2.1, "t_end": TS + 4.0})
     assert printer.speaker(first) == "Alex"
     assert printer.speaker(second) == "Guest 1"
+
+
+def test_a_corrected_label_replaces_the_label_of_its_segment():
+    printer = TranscriptPrinter()
+    guest = SPEAKER_LABEL.model_copy(
+        update={"start_ts": TS, "end_ts": TS + 0.8, "display": "Guest 1", "person_id": None}
+    )
+    printer.format(SpeakerLabelled(ts=TS, utterance_id="U-1", label=guest))
+    owner = guest.model_copy(update={"display": "Alex", "person_id": "owner"})
+    printer.format(SpeakerLabelled(ts=TS, utterance_id="U-1", label=owner))
+    record = TURN_RECORD.model_copy(
+        update={"speaker": "user", "utterance_id": "U-1", "t_start": TS, "t_end": TS + 0.8}
+    )
+    assert printer.speaker(record) == "Alex"
+
+
+def test_a_turn_without_a_person_prints_as_unknown_and_an_unlabelled_one_under_its_person():
+    printer = TranscriptPrinter()
+    user = TURN_RECORD.model_copy(
+        update={"speaker": "user", "utterance_id": "U-1", "person_id": "owner"}
+    )
+    assert printer.speaker(user) == "You"
+    printer.format(
+        SpeakerLabelled(
+            ts=TS, utterance_id="U-0", label=SPEAKER_LABEL.model_copy(update={"display": "Den"})
+        )
+    )
+    assert printer.speaker(user) == "Den"
+    lost = user.model_copy(update={"utterance_id": "U-0", "t_start": 900.0, "t_end": 901.0})
+    assert printer.speaker(lost) == "Unknown"

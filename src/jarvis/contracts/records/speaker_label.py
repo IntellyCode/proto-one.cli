@@ -4,7 +4,7 @@ from jarvis.contracts.literals import IdentityBand
 
 
 class SpeakerLabel(BaseModel):
-    """The speaker of one speech segment.
+    """The speaker of one complete sentence.
 
     `start_ts` and `end_ts` are the segment's wall-clock span. `display` is the person's name or
     `Guest N`; `person_id` is `None` for a voice that holds no person yet. `score` is the gallery

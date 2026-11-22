@@ -6560,3 +6560,99 @@ Maturity favours `livekit`; size and a direct API favour `pywebrtc-audio`. Resid
 double-talk in Denis's room decide the production choice, so the measurement runs both.
 
 **Status:** decided by the orchestrator, pending the numbers of `tools.echo_check`
+
+## D-463 Jarvis removes its own echo with AEC3 on a plain microphone
+
+**Date:** 2026-11-22
+
+**Decision:** how Jarvis keeps its own voice out of what the microphone hears while it speaks.
+
+**Chosen option:** a plain microphone on any input and output device; `AudioPlayer` writes every block it plays, with the time it reaches the speaker, to a `PlaybackReference`, and `EchoCancelledInput` runs each 10 ms microphone frame against it through one livekit AEC3 (`EchoCanceller`: echo cancellation, noise suppression, high-pass filter, delay estimated by AEC3) that lives for the run. The cleaned signal feeds everything that reads the microphone, and during playback the name search, so the name alone interrupts (D-436's rule). `audio.self_duck_db` (default 0) sets `SelfDuck`, which lowers only Jarvis's own playback while someone speaks over it. A short reply that starts up to 1 s before the end of Jarvis's turn gets the addressee rule of the speaker labeller. macOS voice processing, its ducking, gain control and tap watchdog leave the app, and the echo tool records the plain microphone only.
+
+**Reason:** the owner's reasons: macOS voice processing ducks other apps, with no zero level, and a canceller that holds Jarvis's exact samples lets a normal voice interrupt. On the owner's recording at his normal volume (research/notes/r11_echo.md, data/echo_check/20261122-170105/), a warmed livekit AEC3 removes 40 to 63 dB of Jarvis's voice, its residual peaks 11.2 dB over the room floor (under the 13 dB foreground margin), triggers the voice detector zero times in 9.8 s and reaches no person's tentative floor (highest 0.22), and his "Jarvis, what time is it?" spoken over playback comes through with the name and owner cosine 0.48. livekit removes about 10 dB more than pywebrtc-audio on the same audio. `self_duck_db` stays 0 by the owner's choice to keep Jarvis's voice level while the canceller alone carries the case; a 6 dB duck restored the name on the hardest synthetic overlap. This supersedes D-436's engine and D-020's deferral and keeps D-436's rule that the name alone interrupts during playback.
+
+**Status:** decided by the owner.
+
+## D-464 The live test of the echo canceller
+
+**Date:** 2026-11-22
+
+**Decision:** what the first live test of the AEC3 capture path adds to the log and keeps unchanged.
+
+**Chosen option:** `JarvisTools` logs one INFO line per tool call, `Tool <name> returned: <text>`, with the first 300 characters of the result, and the responder prompt asks System 1 to use the words a tool's result gave when it tells what the tool did. `EchoCancelledInput` logs its stamp re-anchors at INFO and, through `EchoSpans`, one INFO line per playback span (one span per reply, ended after 1.5 s of all-zero reference reads or when the stream stops), `Echo over playback <s> s: microphone <dBFS>, cleaned <dBFS>, removed <dB>, re-anchors <n>`; with `audio.echo_dump` true (default false) `EchoDump` saves each span's microphone, reference and cleaned audio as three 16 kHz WAV files under `data/echo_dumps/<YYYYMMDD-HHMMSS>/`, newest 20 folders kept, the audio callback handing the span's block lists to the dump and its daemon thread joining and writing them. After a withdrawal the live line shows the partial's words that start at or after the end time of the withdrawn entry's last word. `NameGate` logs the wake-word line at INFO for the streaming and batch passes. The canceller settings are AEC and high-pass on, noise suppression and gain control off.
+
+**Reason:** the option sweep on the normal-volume session (research/notes/r11_echo.md, "Canceller options on the normal-volume session") finds the name in the recorded double talk with every option set, noise suppression lowers the residual by 11 dB, and the owner's clean voice scores 0.73 through the canceller against 0.70 on the raw microphone.
+
+**Status:** decided by the orchestrator
+
+## D-465 Echo aligned by one duplex stream; tool failures reach the log; short runs take their neighbour's voice
+
+**Date:** 2026-11-22
+
+**Decision:** how Jarvis lines up its own voice with the microphone, how a failing tool reaches System 1, and which speaker the shortest runs take.
+
+**Chosen option:** With `audio.echo_cancel` on, `DuplexAudio` runs the speaker and the microphone on one 24 kHz `sounddevice` duplex stream on `(audio.input_device, tts.output_device)`. Each callback plays the player's block, resamples that block and the microphone block to 16 kHz with two identical `soxr` streams, and runs the one `EchoCanceller` on whole 10 ms frames, so the far end of every frame is the block the speaker played in the same callback; cleaned blocks reach `MicStream` with wall-clock stamps from the callback's `inputBufferAdcTime`. A stream that cannot open falls back to separate streams, which write the played blocks to a `PlaybackReference` at `outputBufferDacTime` and read it in `EchoCancelledInput` at `inputBufferAdcTime`, logging once how far the two streams' clocks differ. Each playback span's log line counts dropouts (input overflow, input underflow and output underflow callbacks); an output underflow logs a WARNING as a speaker underflow and the microphone callback receives the input flags only. Every stamp adds the resampler's held-back samples, and the separate-streams path stamps each callback's first sample at its `inputBufferAdcTime`. `JarvisTools` catches a handler's exception, logs it with the tool's name and arguments and returns `The tool failed: <message>` as the result. `SpeakerCorrector` corrects each labelled segment once, with the first turn that holds it, so turns that share an utterance move together. `SpeakerLabeller` labels each complete sentence from its own audio across its pauses, and every other piece is unknown.
+
+**Reason:** Denis's second live test removed 5-17 dB of Jarvis's voice against 40-63 dB offline; the dumps show the echo delay moving by up to ±9 ms within a reply while the two streams' clocks were matched by Python, and 20 positive re-anchors (D-463, D-464). One duplex stream fixes the played block to the recorded block by construction (offline: 46.4 dB second-half ERLE on the normal-volume session). The "write failed" claims were a `LostWriteError` from duplicate segment ids in one correction batch, invisible because the tool raised past the log. After a cut-in Denis pauses about a second before he goes on, and a 0.19 s "So" carries no voice to identify; D-468 states the sentence rule (extends D-454).
+
+**Status:** decided by the orchestrator
+
+## D-466 A role runs on a full Claude model id; System 1 may run on Sonnet 5
+
+**Date:** 2026-11-22
+
+**Decision:** which model strings `claude.roles.*` accept and whether System 1 may run on Sonnet 5.
+
+**Chosen option:** a role's model is `haiku`, `sonnet`, `opus` or a full model id matching `claude-[a-z0-9.-]+`, validated once in `ClaudeConfig`; `ClientFactory` passes the string to the SDK as the session's model, and the UI and logs print it as given. Denis allows `claude.roles.responder: claude-sonnet-5` with `responder.thinking: disabled` for System 1. The shipped defaults stay `sonnet` and `adaptive`.
+
+**Reason:** research/notes/r11_fast_replies.md, "Sonnet 5 as System 1" (nine parallel sessions, effort medium): Sonnet 5 with thinking disabled answers the first text in 1.04 s median (max 1.79 s) on long dictations and 1.15 s (max 3.06 s) on short turns, against 4.20 s (6.36 s) and 2.46 s (5.26 s) for Sonnet 5.5 adaptive; thinking tokens are 0; the right action is taken in 17 of 18 turns against 18 of 18; 0 of 36 replies carry markdown or recaps. Sonnet 5 loses the referent of "yes please", picks the wrong session or email more often, and once calls a tool the session lacks.
+
+**Status:** decided by Denis
+
+## D-467 The name is heard in the canceller's output and learned from the owner's corrections and interrupts
+
+**Date:** 2026-11-22
+
+**Decision:** how Jarvis hears its name over its own voice and how the lexicon learns the forms the speech model gives it.
+
+**Chosen option:** `EchoCanceller` runs AEC3 with echo cancellation and the high-pass filter on and noise suppression off. While Jarvis speaks, `MutedNameSearch` matches with `bare`, so a window that spells the name wakes without a punctuation rule, as D-436 states; outside playback `listen.wake` decides. `ForegroundGate` admits speech by `foreground_margin_db` and `min_speech_dbfs`; `audio.owner_margin_db`, the owner voice score it read and `OwnerVoice` leave. `AliasGuard` takes `listen.name` and gives its term `lexicon.name_max_distance` (0.8) in place of `alias_max_distance` and accepts spans the owner typed, so an owner correction of the name (`correct_now`) becomes an active alias. `MutedNameSearch` publishes each batch window judged during playback without a hit as `NameWindowHeard`; `InterruptRecorder` keeps those windows per reply and, on a `NameHeard` or a key `StopRequested`, hands them with the window that worked to `LexiconCurator.hand`. The next light-tier pass sends them to the curation model as `[Interrupt]` blocks; the model judges which garbled forms were attempts at the name, and `InterruptApplier` stores each through the guard as an owner alias with signal `owner_repeated`. Code gathers and hands over; every alias decision is the model's. The `relabelled` field of `SpeakerLabel` and its band rule leave.
+
+**Reason:** research/notes/r11_echo.md, "Name detection during double talk": on dump 20261122-185925 Parakeet catches 4 of 5 attempts through AEC3 with suppression off against 1 of 5 on the app's cleaned output; the quiet dumps show no name; the foreground gate held an owner score in about 16 of 300 decisions, so the owner margin almost never decided. The guard refused "0.67 from Jarvis" by `alias_max_distance` and a form the owner typed.
+
+**Status:** decided by Denis; revises D-463 (canceller options) and extends the lexicon decisions.
+
+## D-468 Speakers by sentence, unknown pieces, and the commit that waits for labels
+
+**Date:** 2026-11-22
+
+**Decision:** how speaker identity follows the words of a turn.
+
+**Chosen option:** `SpeakerLabeller` labels each complete sentence (a word ending in `.`, `?` or `!`) once, from the sentence's own audio joined across its pauses, as the owner, a known person or a new guest; a sentence is complete when its last word ends within 0.2 s of the audio received, and a sentence end within 0.2 s of the previous one is the same sentence. A guest is created from a sentence of at least `people.short_run_s`. Every other piece is unknown: the unfinished tail after the last sentence end joins the nearest labelled sentence's run, and a complete sentence the gallery matches to nobody forms its own `HeardRun` with no person, band `unknown` and the display of the nearest label, so the transcript shows it beside that line. `OwnerTurn` refuses a turn that holds a run ending in a sentence mark which is not the owner's at band `known` or `tentative`, whatever its length; the owner's fragments and his short "Yes." after a read-back (owner `tentative` by the addressee rule) pass. `SegmentSplitter` embeds each sentence's audio as one run. `CommitSequence` starts the reply at once on the runs as they stand (early-reply adoption reads words and audio coverage); it awaits `SpeakerRuns.settled`, which resolves when every sentence of the utterance's final is labelled or after 1.5 s, before it writes the turn records with their speakers. Every owner check (`OwnerTurn`, the approval confirmation, the `asked` rule, write grants, the memory tools' present speakers) awaits `SpeakerRuns.written`, bounded at 1.5 s, before it judges the turn's settled runs. `AliasGuard` gives the name's single-word aliases `lexicon.name_max_distance` (0.8); a span of several words keeps `lexicon.alias_max_distance` and the ordinary rules.
+
+**Reason:** Denis's design: speaker identity follows sentences, never pauses. A guest's short "Delete it." beside the owner's sentence must refuse an owner-gated tool; a mark that first appears in the final transcript must label before the commit reads it; "are we", "a virus", "the service" and "our base" sit 0.67 to 0.71 from "Jarvis" and stay refused as aliases of the name.
+
+**Status:** decided by Denis; revises D-465 where it names the tiny-run and name-clip rules.
+
+## D-469 A voice over Jarvis stops him
+
+**Date:** 2026-11-22
+
+**Decision:** how Jarvis is interrupted by voice.
+
+**Chosen option:** an explicit exception to D-445's queue-versus-interrupt design (Denis): while Jarvis speaks the room is assumed quiet and any voice above the foreground gate for `audio.barge_in_ms` (100) interrupts. `SpeechInput` runs the echo-cancelled blocks through the ordinary path during playback, holds out the first 600 ms of each playback span (`OPENING_HOLD_S`, from the first block after `set_echo_listening(True)`), and publishes `VoiceBargeIn` once the utterance holds `barge_in_ms` of speech that `ForegroundGate.admits`; `TurnController` takes the turn at the onset. Speech that was noise or meant for someone else reaches System 1 as a garbled turn and System 1 carries on, learning from corrections. This replaces D-436's name-only rule and D-467's interrupt half (`InterruptRecorder`, `InterruptApplier`, `NameWindowHeard`, `BargeInDetector` and the `voice_barge_in`, `vad_barge_in`, `barge_in_min_ms`, `barge_in_min_words` settings leave); `MutedNameSearch` serves waking from mute only. `audio.self_duck_db` and `SelfDuck` leave with the player's gain ramp. `audio.noise_suppression` (false) sets the canceller's noise suppression.
+
+**Reason:** research/notes/r11_echo.md "Double talk II": 7 of 8 interruptions at 100 to 200 ms and zero VAD starts on Jarvis alone; the canceller leaks the opening of each reply (echo dumps 20261122-203601 and 20261122-203545 fired at 0.35 s and 0.42 s), so the first 600 ms are held out; plans/r11_bargein_proof.py replays the dumps through `SpeechInput`.
+
+**Status:** decided by Denis; revises D-436 and D-467.
+
+## D-470 Global keys for interrupt and mute
+
+**Date:** 2026-11-22
+
+**Decision:** keys that work from any app.
+
+**Chosen option:** interrupt is Option+Command+` (physical key code 50, the key left of Z on Denis's ISO keyboard) and mute is Control+Command+M (code 46); both are configurable in `ui.global_keys` and apply in every app. The route is Carbon `RegisterEventHotKey` in a helper process (`jarvis.hotkeys.hotkey_host`, the `panel_host` pattern): it needs no Accessibility or Input Monitoring permission and keys by virtual key code, so it fires under every keyboard layout. The registration is exclusive; a clash with another app's hot key is logged by name. The defaults leave Control+Option (VoiceOver's modifier pair) and this Mac's `com.apple.symbolichotkeys` free. The in-app mute key binds the characters the physical M key types in every enabled layout.
+
+**Reason:** research/notes/r11_hotkeys.md (`--check` returned noErr for both keys; no key was pressed).
+
+**Status:** decided by Denis.

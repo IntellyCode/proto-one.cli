@@ -18,7 +18,6 @@ from jarvis.contracts import (
 )
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import RAMP, AudioPlayer
-from jarvis.turns.barge_in_detector import BargeInDetector
 from jarvis.turns.word_cut import WordCut
 from tests.speech.fakes import (
     CHUNK,
@@ -490,11 +489,6 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
         pull(streams[0], CHUNK)
         pull(streams[0], CHUNK)
         assert output.current_clause_text() == "Hello there."
-        detector = BargeInDetector(AUDIO)
-        assert not any(
-            detector.update(0.9, tick * 0.032, ["hello", "there"], output.current_clause_text())
-            for tick in range(30)
-        )
         assert output.current_clause_progress() is None
         cut = WordCut(output, refuse_sleep)
         assert cut.point() is None

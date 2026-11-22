@@ -6,6 +6,8 @@ import numpy as np
 import sounddevice as sd
 from loguru import logger
 
+from jarvis.audio.stamped_time import StampedTime
+
 SAMPLE_RATE = 16000
 BLOCK_SIZE = 512
 
@@ -15,7 +17,9 @@ class MicStream:
 
     Callbacks may carry any frame count. Whole 512-sample blocks leave the front of the pending
     samples, and the remainder waits for the next callback. `on_block(block, ts)` runs on the
-    PortAudio thread for every block, with `ts` the wall-clock time of the block's first sample.
+    PortAudio thread for every block, with `ts` the wall-clock time of the block's first sample:
+    the callback's `StampedTime` when the stream delivers one, the arrival time less the pending
+    samples otherwise.
     """
 
     def __init__(
@@ -54,11 +58,14 @@ class MicStream:
         finally:
             stream.close()
 
-    def _callback(self, indata: np.ndarray, _frames: int, _time, status: sd.CallbackFlags):
+    def _callback(self, indata: np.ndarray, _frames: int, time_info, status: sd.CallbackFlags):
         if status:
             logger.warning("Microphone status: {}", status)
         self._pending = np.concatenate((self._pending, indata[:, 0]))
-        self._front_ts = time.time() - len(self._pending) / SAMPLE_RATE
+        if isinstance(time_info, StampedTime):
+            self._front_ts = time_info.ts - (len(self._pending) - len(indata)) / SAMPLE_RATE
+        else:
+            self._front_ts = time.time() - len(self._pending) / SAMPLE_RATE
         while len(self._pending) >= BLOCK_SIZE:
             self._on_block(self._pending[:BLOCK_SIZE].copy(), self._front_ts)
             self._pending = self._pending[BLOCK_SIZE:]

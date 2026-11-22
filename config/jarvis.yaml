@@ -35,7 +35,6 @@ audio:
   input_device: null
   vad_start: 0.7
   vad_stop: 0.5
-  vad_barge_in: 0.85
   pre_roll_ms: 300
   stt_engine: parakeet
   stt_chunk_s: 1.0
@@ -47,35 +46,28 @@ audio:
   # The last words of a partial that the lexicon re-corrects as speech grows.
   partial_tail_words: 50
   mute_tail_ms: 300
-  voice_barge_in: false
-  # Voice processing on the default devices; while Jarvis speaks, only the name interrupts.
+  # Jarvis removes its own voice from the microphone with AEC3, on any device.
   echo_cancel: true
-  # How far voice processing lowers other audio, such as music: min, mid, max or default (the
-  # voice-chat level); advanced ducking lowers it only while someone speaks. min with advanced
-  # ducking is the least.
-  ducking: min
-  advanced_ducking: true
-  # Voice processing's automatic gain control.
-  agc: true
-  # Seconds after the microphone tap starts that the first buffer may take before the audio
-  # engine is rebuilt.
-  tap_timeout_s: 6
+  # Each playback span saves its microphone, reference and cleaned audio under data/echo_dumps.
+  echo_dump: false
+  # The canceller's noise suppression, applied to the cleaned microphone.
+  noise_suppression: false
   # Speech becomes an utterance when it stands above the room's background: the floor is the
   # floor_percentile of the block levels of the last floor_window_s seconds of room sound,
   # outside playback and the owner's admitted utterances, a segment's level
   # the segment_level_percentile of its blocks. A segment passes at foreground_margin_db above
-  # the floor, at owner_margin_db in the owner's voice, and at min_speech_dbfs or louder. The
+  # the floor and at min_speech_dbfs or louder. The
   # verdict falls at the segment's end or after foreground_decide_ms of speech.
   foreground_gate: true
   floor_window_s: 10.0
   floor_percentile: 50
   segment_level_percentile: 90
   foreground_margin_db: 13.0
-  owner_margin_db: 3.0
   min_speech_dbfs: -55.0
   foreground_decide_ms: 800
-  barge_in_min_ms: 500
-  barge_in_min_words: 2
+  # While Jarvis speaks, speech on the cleaned stream that passes the foreground gate for this
+  # many milliseconds stops him; a smaller value reacts to shorter sounds.
+  barge_in_ms: 300
   unsure_confidence: 0.5
 
 listen:
@@ -379,6 +371,8 @@ lexicon:
   alias_max_words: 3
   alias_min_letters: 3
   alias_max_distance: 0.65
+  # Aliases of the assistant's own name (listen.name) may lie this far from it.
+  name_max_distance: 0.8
   terms_line_tokens: 60
   curate_budget_usd: 0.50
 
@@ -550,6 +544,14 @@ ui:
   mode: plate
   fps: 15
   color_system: auto
+  # Global keys, active in every app and keyboard layout, with no macOS permission. interrupt
+  # stops Jarvis speaking; mute toggles the owner's microphone mute (the M key's action).
+  # Combination: modifiers ctrl, option, cmd, shift, then one key by physical position (letters,
+  # digits, space, grave). `grave` is the key left of Z on an ISO keyboard (left of 1 on ANSI).
+  # null switches both off. Control+Option is VoiceOver's modifier pair.
+  global_keys:
+    interrupt: option+cmd+grave
+    mute: ctrl+cmd+m
 
 time:
   timezone: null

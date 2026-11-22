@@ -17,7 +17,7 @@ exports the one class that composes the rest.
 | Package | Exports | Role |
 |---|---|---|
 | `app/` | `JarvisApp` | builds and wires every component: `JarvisApp.run` calls the builders in order on one `AppParts` (the components of one run, set in build order; the wiring lambdas read them at call time): `CoreBuilder` (the bus, memory, startup and shutdown, then round one and the gateway, lexicon and people), `WorkerBuilder` (the task worker and the pool), `MindBuilder` (the brain, the reflection, the character and their tools), `VoiceBuilder` (speech in and out, the terminal UI, then round two and the turn controller), `MaintenanceBuilder` (the maintenance tiers, their runner and the heartbeat), and `AppLifecycle` owns start, wait, reload and close (`RELOAD_CODE`, re-exported by `jarvis_app.py`); `Startup` (registered load steps, readiness per system, input opens on mind and voice `ready`), `Shutdown` (registered close steps in reverse order), `StatusPublisher` (each system's phase and the latest status of every system); `Preflight` (startup guard and the write list), `ModelFetcher` (pinned Hugging Face revisions and SHA-256 checks on direct downloads), `Initializer` (`jarvis init`: the first-install steps, today `ClaudeMdSection`, which appends the `## Messages from Jarvis` section to a `CLAUDE.md` once), `AppraisalQueue`, `TaskPresence` (whether the owner is present for the running task), `OwnerAsk` (whether the owner's latest turn follows a task's latest show in the open conversation); the Ctrl+R reload: `ReloadState` (the record handed to the next process), `ReloadStore` (`data/run/reload.json`, written atomically, taken once), `ReloadPreflight` (`uv sync` when `pyproject.toml` changed, then `import jarvis.cli` in an isolated interpreter), `ReloadWatch` (waits for idle, runs the check, ends on a pass, shows `Reload cancelled: <error>` on a failure), `ReloadTrigger` (races the keyboard's reload request with System 1's `reload` tool), `SelfTools` (the `reload` tool), `LoopWatch` (a daemon thread that appends every thread's stack to `data/logs/stalls.log` when the event loop stands still past `turns.loop_stall_s`, one dump per stall, and logs the resume) |
-| `audio/` | `SpeechInput` | `load` (Parakeet, VAD) and `open` (microphone); utterances, `SpeechSegment` at each VAD stop edge, Parakeet partials and finals (a partial carries the end of the audio it covers), the lexicon matcher on finals and the tail correction over `AudioConfig.partial_tail_words` words, the comma wake (`NameGate`, `MutedNameSearch`, `Listening`) |
+| `audio/` | `SpeechInput` | `load` (Parakeet, VAD) and `open` (microphone); utterances, `SpeechSegment` at each VAD stop edge, Parakeet partials and finals (a partial carries the end of the audio it covers), the lexicon matcher on finals and the tail correction over `AudioConfig.partial_tail_words` words, the comma wake (`NameGate`, `MutedNameSearch`, `Listening`), echo cancellation and the voice interrupt (while playback is guarded by echo cancellation the cleaned blocks take the ordinary path; speech that passes `ForegroundGate` for `audio.barge_in_ms` publishes `VoiceBargeIn`, and the first `OPENING_HOLD_S` (600 ms) of each span is held out; `DuplexAudio` runs speaker and microphone on one duplex stream and cleans each microphone block against the block played in the same callback, `EchoCanceller` runs one livekit AEC3 for the run with noise suppression set by `audio.noise_suppression` (off), `EchoCancelledInput` and `PlaybackReference` serve separate streams aligned by PortAudio's timestamps, `EchoSpans` groups its blocks into one span per reply (a span ends after 1.5 s of all-zero reference reads and when the stream stops) and logs one INFO line per span with the decibels removed and the dropouts, `EchoSpan` builds the line and `EchoDump` saves each span's microphone, reference and cleaned audio under `data/echo_dumps/` when `audio.echo_dump` is on, the audio callback handing it the block lists and its thread joining and writing them) |
 | `brain/` | `Brain` | System 1: the `Responder` with its rolling handover, `Reply` (one generation: `early` when started at the pause, `live` once adopted or from the start, `withdrawn`), `SaidLine` (one `[Said aloud]` line a cut query wrote, set to what was heard), `Exchange` and its `ExchangeRecorded`, the `Sentences` splitter, context assembly in paradigm lines, `CoreLayers` (the enclave, the learned core and the memory map every session shares), the relevance floor, body facts, the task brief with its recalled places, `TaskAdmission` (the folder and write scope of a requested task), `OwnerTurn` (whether a turn is the owner's own, and whether he is present in the open conversation), `ApprovalGate` (the staged sends and deletes, one presented at a time, the owner's yes on the latest user turn after the read-back, judged in the `automation.confirm` mode (`general` or `strict`), the expiry tick, an unheard question offered once more, and `end_task` removing a stopped or relaunched task's actions), `StagedAction` (one staged action with its read-back, the turn that spoke its question and whether its question was offered once more), `TaskOrigin` (where a task request comes from), `TaskTools` (the task tools both selves serve), `DayLines` (`[Last time]`, `[Today]` and `[Briefing ready]` on a conversation's first turn), `Provenance` (the sources behind a belief), `MemoryTools` (`recall_about`, `forget`, `restore_memory`, `correct_memory`, `unpin`, `off_record`, `trace`), the `jarvis` tools (`introduce`, `correct_speaker`, `forget_person` among them) |
 | `voice/` | `Voice` | one `ReplyReader` over System 1's `AnswerUnit`s: one `SpokenClause` per sentence, the humour tags of the spoken clauses, and the time to the first clause |
 | `reflection/` | `Reflector` | System 2: `RoomLog` (the conversation's lines with a cursor), `ThoughtQueue` (the `ThoughtPort` System 1 reads), `TaskRouting` (task ownership, subscriptions, worker notices and the last step of each running task), `ReflectionTools` (`pass_thought`, `start_task`, `tasks`, `task_result`, `message_task`, `cancel_task`, `relaunch_task`, `subscribe`, `recall_deep`), `Calibration` (the owner's rules and the bar), `ReflectionPrompt`, `ReflectionSession` (one Opus session per conversation), `ReflectionLoop` |
@@ -29,6 +29,7 @@ exports the one class that composes the rest.
 | `contracts/` | records, events, ports, literals | the data and interfaces shared across components; round 4's `HandoverState`, `PeopleState`, `TrackState` and `TypedMode` stay; round 6 adds the record `Thought` (level, text, grounds, `as_of_turn_id`, `fate`, `created_ts`), the events `ThoughtPassed`, `ThoughtResolved` and `ExchangeRecorded`, the ports `ThoughtPort` (System 1's read side) and `ClauseSpeakerPort` (the speaking path), and the `started_by` field of `TaskRequest` and `WorkerTaskRecord`; round 7 adds the record `SpeakerCorrection` (the correction of who spoke one segment), plan F's records `Briefing` and `WaitingFinding`, the events `OffRecordChanged` and `TraceShown`, the `off_record` field of `TurnRecord`, the `night` intention, the tags `Last time`, `Today` and `Briefing ready`, and `FindingSource`; round 8 adds the record `TaskMessage` (one message a background task received after its brief, with its `sender`) and the literal `TaskMessageSender` (`owner` or `quick`) |
 | `findings/` | `FindingShelf` | findings that wait for their moment: `FindingStore` (the `waiting_findings` table), `FindingShelf` (`keep` with an embedding and the interest half-life, `lines` of the findings whose cosine reaches `findings.min_cosine`, `waiting` for the owner's question), `FindingTools` (`waiting_thoughts`) |
 | `heartbeat/` | `Heartbeat` | Jarvis's own reading between conversations: admission, the read starts of a tick, the read tick that chooses, predicts and reads, the stable wiki topic of a page (`WikiFacts` holds a page's front matter, title, tags and body); a `worth_saying` finding below the speak bar goes to the finding shelf |
+| `hotkeys/` | `GlobalKeys` | `GlobalKeys` runs the helper process `hotkey_host` (accessory `NSApplication`; `CarbonHotKeys` registers each `KeyCombo` through Carbon `RegisterEventHotKey`, exclusive, by virtual key code) and turns its JSON lines into `StopRequested(source="hotkey")` and `MuteToggleRequested`. `TerminalUI` starts it in `run` and ends it in `close`, in both UIs; `JarvisTui` runs `action_toggle_mute` on `MuteToggleRequested`. `ui/layout_keys.py` and `ui/system_layouts.py` bind the TUI's mute key to the characters of the physical M key in every enabled layout (`UCKeyTranslate`). |
 | `ids.py` | `new_id` | prefixed ULIDs (`T-` turn, `M-` memory, `K-` task, ...) |
 | `intentions/` | `Intentions` | what Jarvis holds to do later: `IntentionStore` (the `intentions` table), `IntentionClock` (due clock intentions proposed as `intention` speech proposals and closed as done once delivered, a missed one stating its original time), `IntentionTools` (`hold_intention`, `list_intentions`, `drop_intention`); `lines` gives System 2 the open cue intentions of a pass |
 | `lessons/` | `LessonsConsolidator` | preferences and lessons from the owner's corrections, with promotion: the `CapturePass`, the `RuleWriter` that holds `revise` and `promote`, the `ObservationGroups` that group close observations, `LessonsNightlyPass` (recurring observations into inferred candidates, principles into their general wording) and `LessonsWeeklyPass` (reword, add example, merge, split, retire), with the reply models `CandidateDraft`, `PrincipleText`, `RuleEscalation`, `NightlyReply`, `RuleDecision` and `WeeklyReply`; `OpusEscalation` (one flagged item to Opus, shared by the nightly and weekly passes), `PassCost` (a pass's summed cost), `RuleAttrs` (a rule's or observation's attributes as a typed record that stores its keys in their given order), `RuleDecisionWriter` (the weekly pass's writes, one method per decision op) |
@@ -38,7 +39,7 @@ exports the one class that composes the rest.
 | `night/` | `Night` | night questions and the morning briefing: `BriefingStore` (the `briefings` table), `NightRunner` (one read-only research worker per night question, held until asked; a service loop waits for them or for the end of quiet hours), `BriefingWriter` (the day's facts in order), `NightTools` (`sleep_on`, `briefing`), `Night` (`pursue`, `run`, `ready`, `tools`) |
 | `owner_skills/` | `OwnerSkills` | the owner's skills for working with Claude, read from the `skills` folder of the owner's plugin at `skills.owner_plugin_dir`: `OwnerSkill` (one skill: name, description, text, folder), `SkillFolder` (the skills of a folder, each a subfolder holding `SKILL.md`), and `OwnerSkills` (`refresh` and `run` keep the cached list, `menu` is System 1's `## My skills` section, `admit` resolves the names `start_task` carries, `section` is the worker prompt's `## Your skills` section) |
 | `panel/` | `PanelClient` | the floating panel: `PanelCommand` and `PanelEvent` (the JSON lines of the helper protocol), `PanelClient` (starts the helper on the first show, sends each command with its seq, matches the answer within `show.ack_s`, restarts a helper that crashed or hung, passes the owner's close back, reports a ready helper through `running`, and lets its commands wait for their answers side by side), `panel_frame`, `clamp_frame`, `fit_frame`, `free_slot` and `camera_place` (a new panel's place and cascade slot on the screen, a stored frame fitted onto the current screens, a page or picture panel taking the size of its content within the visible frame, and a model's camera), `rect_tuple` (an AppKit rectangle as four floats), `allowed` (whether a page may load a URL), the helper's own classes `FloatingPanel` (Esc and the close button report the owner's close), `LocalOnly` (navigation inside the page's folder, and the measure of a finished page handed to the host through `on_size`), `PanelContent` (a web view for pages and pictures over a data store in memory, the WebKit feature switches of `OFF_FEATURES`, a scene view for models), `PanelHost` (the helper's run loop, its ops `show`, `release` and `quit`, and its content-rule store under `data/panel/rules`, opening a panel at the config's share of the screen and aspect ratio, scaling pages and pictures with the window and giving a picture panel the picture's ratio, dropping the view of a panel that is put away or closed, reporting its content rectangle when it leaves the screen) and its entry `main` |
-| `people/` | `People` | who is speaking and who is present: `SpeakerEmbedder` (CAM++), `VoiceGallery` (per-person floors and the recognised person; a profile holds 40 clips, and a full profile replaces the clip farthest from its centroid), `TrackAssigner` (recognised runs, the merge veto, per-person assignment), `Roster`, `Enrolment` (temporary guests for one conversation, `introduce`, `forget`), `SpeakerBands` (global and per-person thresholds), `SpeakerCorrector` (records a correction and moves the turns and their clips between existing people), `SpeakerLabeller`, `SegmentSplitter` (cuts a segment at the sentence ends of its utterance's words, joins a run under `people.short_run_s` to its neighbour, and embeds each run; a `Run` in `run.py` holds its span in seconds and its embedding), `OwnerName` |
+| `people/` | `People` | who is speaking and who is present: `SpeakerEmbedder` (CAM++), `VoiceGallery` (per-person floors and the recognised person; a profile holds 40 clips, and a full profile replaces the clip farthest from its centroid), `TrackAssigner` (recognised runs, the merge veto, per-person assignment), `Roster`, `Enrolment` (temporary guests for one conversation, `introduce`, `forget`), `SpeakerBands` (global and per-person thresholds), `SpeakerCorrector` (records a correction and moves the turns and their clips between existing people), `SpeakerLabeller`, `SegmentSplitter` (embeds the audio of one sentence as one `Run`, which `run.py` defines with its span in seconds and its embedding), `OwnerName` |
 | `places/` | `PlaceBook` | where things are: `PlaceStore` (the `places` table), `PlaceBook` (`find` by words and meaning with a disk check, `brief` for a worker's `[Context]` lines, `follow` over finished worker answers, `survey_if_empty` for a folder's first start), `PlaceTools` (`remember_place`, `find_place`) |
 | `personality/` | `Personality` | the constitution (`core.md`), the character block, the self-model, time sense, the prompt library (`PARADIGM.md` parts) |
 | `sdk/` | `ClaudeGateway` | every Claude session: options (`safe` or `auto` for workers), `ClientFactory` (read and write roots, deny patterns, the settings file, the task's model, persisted and resumed sessions, the query echo, the worker MCP server, the loop guard), `FolderPolicyHook` (reads, writes and credential paths bounded), `RepeatBreakerHook` (a run of identical calls ends), `ChromeHook` (opens Chrome before the first browser call), `WorkerPolicy` (the settings file with the deny rules, the trusted folders and the sandbox key), `ReadCheck` (whether a session may read a path, answered by the read rules of its `FolderPolicyHook`), `PromptEcho` (the CLI took up one query), `OneShot` (one question in a fresh session, the prompt file rendered at each ask, its reply parsed into a model; every one-shot pass asks through it), metering, tool results as `ToolOutcome`, budgets |
@@ -67,9 +68,16 @@ under `data/`, weights under `models/`.
 
 The path of one spoken question, with the file that does each step.
 
-1. **Hearing.** `audio/voice_processing_engine.py` runs capture and playback on one
-   `AVAudioEngine` with Voice Processing I/O enabled, through `tap_input_stream.py` and
-   `player_output_stream.py`; `audio/mic_stream.py` delivers 32 ms blocks.
+1. **Hearing.** `audio/mic_stream.py` opens the microphone and delivers 32 ms blocks. With
+   `audio.echo_cancel` on, its input stream and the speaker's output stream are the two sides of
+   `audio/duplex_audio.py` (`DuplexAudio`, handles in `audio/duplex_handle.py`): one 24 kHz
+   `sounddevice` duplex stream whose callback fills the speaker from `speech/audio_player.py`,
+   resamples the played block and the microphone block to 16 kHz, removes Jarvis's voice against
+   the exact block played in that callback with `audio/echo_canceller.py` (WebRTC AEC3) in 10 ms
+   frames, and hands `MicStream` blocks with wall-clock stamps from the callback's ADC time
+   (`audio/stamped_time.py`). Devices that refuse a shared stream get separate streams:
+   `audio/echo_cancelled_input.py` reads `audio/playback_reference.py` at each block's
+   `inputBufferAdcTime`, written at each played block's `outputBufferDacTime`.
    `audio/speech_input.py` drops blocks while Jarvis plays with `audio.echo_cancel` off
    (half-duplex, D-009), sends them to the name search with `audio.echo_cancel` on, scores each
    block with Silero (`vad_model.py`, `vad_hysteresis.py`), opens an utterance with pre-roll
@@ -77,9 +85,13 @@ The path of one spoken question, with the file that does each step.
    (`streaming_transcriber.py`). It publishes `VadFrame`, `SpeechStarted`, `SpeechStopped`, raw
    `PartialTranscript`s and, at each VAD stop edge, `SpeechSegment` (the segment's 16 kHz samples
    from `utterance_buffer.py`).
-   `people/speaker_labeller.py` embeds each segment (`people/speaker_embedder.py`, CAM++), scores it
-   against `people/voice_gallery.py`, places it on a track (`people/track_assigner.py`) and
-   publishes `SpeakerLabelled` with the person or `Guest N` and the identity band.
+   `people/speaker_labeller.py` labels each complete sentence of an utterance (a word ending in
+   `.`, `?` or `!`) from the sentence's own audio across the pauses inside it: it embeds the audio
+   (`people/speaker_embedder.py`, CAM++), scores it against `people/voice_gallery.py`, places it on a
+   track (`people/track_assigner.py`) and publishes `SpeakerLabelled` with the person or `Guest N`
+   and the identity band. Words outside a labelled sentence, and a short sentence that matches
+   nobody, are unknown: they carry no label and `turns/speaker_runs.py` gives their words to the
+   nearest labelled sentence.
 2. **Following the speakers.** `turns/turn_controller.py` subscribes to these events and hands them to
    `turns/utterance_tracker.py`. After `turns.start_silence_s` of silence the state is
    `user_paused`: the tracker reads `SpeechInput.transcript()` (the sentences fixed so far plus
@@ -94,6 +106,10 @@ The path of one spoken question, with the file that does each step.
    the turn's context (`ContextAssembler.for_turn`). On the conversation's first turn,
    `DayLines.lines` (`brain/day_lines.py`) adds the `[Last time]`, `[Today]` and `[Briefing ready]`
    lines to that context.
+   The reply starts at once on the runs as they stand (`TurnRecorder.voice_preview`); the user
+   turns are written after `SpeakerRuns.settled` (at most 1.5 s), and every owner check
+   (`OwnerTurn`, `MemoryTools._turn`) awaits `SpeakerRuns.written` (at most 1.5 s) before it
+   reads a turn or its runs.
 4. **System 1.** `turns/speaker_runs.py` splits the final into `Heard` runs and
    `turns/turn_recorder.py` writes one user `TurnRecord` per run with its `person_id`;
    `brain/responder.py` `Responder.mind(turn)` streams the answer. System 1 (role `responder`,
@@ -177,7 +193,6 @@ the floor and nothing plays goes to `turns/backchannel_guard.py` first, which ti
 within `turns.backchannel_ms`, it is complete after `backchannel_settle_ms`, and its words steer a
 generating reply as an `owner_words` injection (the owner's `[Person]` line, written as the
 owner's user turn); a wordless sound leaves the turn with Jarvis; longer speech is a barge-in.
-`BargeInDetector` reads words through `turns/barge_in_detector.py:words`.
 
 ## 3. The event bus
 
@@ -206,7 +221,7 @@ is a frozen pydantic model in `contracts/events/`, one per file, deriving from `
 | `SessionFinished`, `SessionBridgeFault` | `SessionWatcher` | `TurnController` (a `session` proposal), `ReflectionLoop` (the finish line) |
 | `ProposalResolved` | `ProposalQueue` | `MemoryStore`, `JarvisTui` |
 | `QueueNoted` | `TurnController` | — |
-| `TurnProvisional`, `TurnWithdrawn` | `UtteranceTracker` (the first at the reply's start on the utterance, the second at its withdrawal) | — |
+| `TurnProvisional` (carries the end time of its last word), `TurnWithdrawn` | `UtteranceTracker` (the first at the reply's start on the utterance, the second at its withdrawal) | — |
 | `ConversationStarted` | `ConversationClock` | `Heartbeat`, `JarvisTui` |
 | `ConversationEnded` | `ConversationClock` | `Responder` (rotation), `Heartbeat`, `MaintenanceRunner` |
 | `MaintenanceFinished` | `SleepAgent`, `LessonsConsolidator` | UIs |
@@ -215,6 +230,8 @@ is a frozen pydantic model in `contracts/events/`, one per file, deriving from `
 | `ListeningChanged` | `Listening` | `JarvisTui` |
 | `OffRecordChanged` | `OffRecord` | `JarvisTui` (the status bar) |
 | `TraceShown` | `MemoryTools` (the `trace` tool) | `JarvisTui` (the work page) |
+| `VoiceBargeIn` | `SpeechInput` (speech over playback that passes the foreground gate for `audio.barge_in_ms`, outside the first 600 ms of a span) | `TurnController` (takes the turn at the onset) |
+| `MuteToggleRequested` | `GlobalKeys` | `JarvisTui` |
 | `NameHeard` | `SpeechInput` | `Listening`; `TurnController` (a name that cuts the reply) |
 | `HumanState`, `PresenceTransition`, `PresenceRollup` | `VisionService` (camera stage) | `MemoryStore`; `TurnController` for rollups |
 
@@ -229,7 +246,7 @@ test against each other with fakes.
 
 | Port | Methods | Implemented by |
 |---|---|---|
-| `SpeechInputPort` | `load`, `open`, `set_muted`, `set_barge_in_mode`, `set_echo_listening`, `recent_audio`, `flush`, `abandon` | `SpeechInput` |
+| `SpeechInputPort` | `load`, `open`, `set_muted`, `set_echo_listening`, `recent_audio`, `flush`, `abandon` | `SpeechInput` |
 | `SpeakerEmbedderPort` | `embed` | `SpeakerEmbedder` |
 | `PeoplePort` | `roster`, `introduce`, `forget_person`, `labels` | `People` |
 | `SpeechOutputPort` | `say`, `stop`, `is_playing`, `speaking`, `audio_started`, `current_clause_text`, `current_clause_progress` | `SpeechOutput`, `TextSpeechOutput` |
@@ -397,7 +414,7 @@ classes that read it:
 | `owner` | OWNER NAME (placeholder, written when the owner-name package lands): the readers of the owner's name and the config key |
 | `people` | `Enrolment` (`owner_enrol_s`), `VoiceGallery` and `SpeakerBands` (`t_hi`, `t_lo`, `tie_margin`, and the per-person thresholds `IdentityPass` fits) |
 | `claude` | `ClientFactory` (roles, `config_dir`, `permissions`), `TaskAdmission` (`permissions`), `Preflight`, `BodyFacts`, model names stored by passes |
-| `audio` | `SpeechInput`, `HalfDuplex`, `BargeInDetector`, `HearingNotes` (`unsure_confidence`), `BodyFacts` |
+| `audio` | `SpeechInput`, `HalfDuplex`, `HearingNotes` (`unsure_confidence`), `BodyFacts` |
 | `listen` | `Listening`, `NameGate`, `SpeechInput` and `MutedNameSearch` (the wake path and the muted window) |
 | `tts` | `SpeechOutput` (`engine`, `voice`, `pocket_volume_db`, `qwen_volume_db`, the output stream, and the Qwen model that `qwen_size` selects, `voices_dir`, `qwen_voice` and the streaming interval through `QwenTtsEngine`), `TextSpeechOutput`, `ModelFetcher`, `BodyFacts` |
 | `vision` | `JarvisApp` (always off from the CLI), `VisionService`, `GazeClassifier`, `BodyFacts` |
@@ -620,14 +637,13 @@ Places where the code and the decision records differ, as found at this writing:
 `tools/echo_check/` is the echo measurement (`EchoCheck`), run once by the owner to set the
 canceller's shipped defaults: `uv run python -m tools.echo_check` plays one sentence with Jarvis
 stopped while the owner stays quiet, and once more while he says "Jarvis, what time is it" over
-it, each through macOS voice processing first and then through the plain microphone. The recordings, a copy
+it, through the plain microphone, after a quiet room and his voice alone. The recordings, a copy
 of the voice profile database and `report.md` land in `data/echo_check/<YYYYMMDD-HHMMSS>/`; the
 report holds the echo level that remains after each echo canceller and whether "Jarvis" is heard
 over playback with its owner score. `--analyse DIR` analyses a recorded folder again. The tool
 needs the microphone and speaker permission of the Terminal and the group installed by
 `uv sync --group echo`. Its classes: `DuplexRecorder` (one duplex `sounddevice` stream that plays
-a signal and records the microphone with the played samples and the hardware lag),
-`ProcessedRecorder` (the same playback through `VoiceProcessingEngine`), `CueTimeline` (cues at
+a signal and records the microphone with the played samples and the hardware lag), `CueTimeline` (cues at
 set times of a recording), `EchoCanceller` (WebRTC AEC3 through the `pywebrtc-audio` or `livekit`
 wheel), `EchoMetrics` (level, ERLE, room floor), `EchoSession` (`session.json` and the WAV
 names) and `EchoAnalysis` (the report: echo residuals, Parakeet transcripts, `NameGate` and owner

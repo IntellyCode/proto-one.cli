@@ -98,7 +98,7 @@ flowchart LR
   SL -- SpeakerLabelled --> BUS
 
   subgraph System1[System 1]
-    TC[TurnController<br/>UtteranceTracker + SpeakerRuns, BackchannelGuard,<br/>BargeInDetector, ProposalGate, ConversationClock]
+    TC[TurnController<br/>UtteranceTracker + SpeakerRuns, BackchannelGuard,<br/>ProposalGate, ConversationClock]
   end
 
   BUS --> TC
@@ -328,19 +328,20 @@ lane drains. The first dropped block abandons an utterance open at that moment: 
 utterance is already flushed by then, so an open one began after the commit, and its outcome is
 unknown. The controller records such a pause as censored (3.7.3).
 
-With `audio.echo_cancel` on, `VoiceProcessingEngine` runs capture and playback on one
-`AVAudioEngine` with Voice Processing I/O enabled on its input node, its player node feeding the
-main mixer at 24 kHz mono, and a tap on the input node delivers the microphone stream resampled
-to 16 kHz (`tap_input_stream.py`, `player_output_stream.py`). While a lane plays, `HalfDuplex`
-calls `SpeechInput.set_echo_listening(True)`, which sends blocks to `MutedNameSearch` with the
-comma rule lifted, so the owner's name alone cuts the reply and opens his utterance from the
-name's sentence; with `echo_cancel` off, or after a chosen device or a failed start, the
-half-duplex path above holds. Barge-in sources:
+With `audio.echo_cancel` on, `DuplexAudio` runs the speaker and the microphone on one 24 kHz
+duplex stream: each callback plays the player's block, resamples it and the microphone block to
+16 kHz, and passes each 10 ms frame with the block played in the same callback through one
+livekit AEC3 (`EchoCanceller`, echo cancellation and the
+high-pass filter with noise suppression set by `audio.noise_suppression` (off), delay estimated by AEC3) that lives for the run. Devices that refuse a shared
+stream get separate streams, aligned by PortAudio's `outputBufferDacTime` and
+`inputBufferAdcTime` through a `PlaybackReference` and `EchoCancelledInput`. While a lane plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which
+runs the cleaned blocks through the ordinary path (VAD, hysteresis, transcriber); the first 600 ms of each span
+are held out, and after that speech that passes `ForegroundGate` for `audio.barge_in_ms` (100) makes `SpeechInput` publish `VoiceBargeIn`
+and decide the held utterance at once. The name search serves waking from mute only; with `echo_cancel` off,
+the half-duplex path above holds (D-469). Barge-in sources:
 
-- **Key**: an empty Enter in the terminal publishes `StopRequested(source="key")`.
-- **Voice** (config `audio.voice_barge_in`, default `false`): blocks keep flowing during playback, the
-  VAD threshold rises to 0.85, and `BargeInDetector` fires on at least 500 ms of continuous speech
-  plus at least 2 partial-transcript words absent from the clause being played.
+- **Key**: an empty Enter in the terminal publishes `StopRequested(source="key")`; the global interrupt key publishes `StopRequested(source="hotkey")`.
+- **Voice**: `VoiceBargeIn` while a reply speaks stops playback and opens the owner's utterance at the voice's onset.
 
 Speech that starts while Jarvis holds the floor and nothing plays (between two spoken utterances,
 say, or while System 1 thinks) goes to `BackchannelGuard` (`turns/backchannel_guard.py`), which
@@ -609,7 +610,7 @@ class SpeechInputPort(Protocol):
     async def load(self) -> None: ...                              # Parakeet and the VAD model
     def open(self) -> None: ...                                    # the microphone
     def set_muted(self, muted: bool) -> None: ...
-    def set_barge_in_mode(self, active: bool) -> None: ...        # raises VAD threshold to 0.85
+    def set_echo_listening(self, active: bool) -> None: ...       # playback guarded by echo cancellation
     def recent_audio(self, seconds: float) -> np.ndarray: ...      # 16 kHz float32, current utterance
     async def flush(self) -> FinalTranscript: ...                  # closes the current utterance
     def abandon(self) -> None: ...                                 # drops the current utterance
@@ -718,7 +719,7 @@ the YAML defaults):
 | `OwnerConfig` | OWNER NAME (placeholder, written when the owner-name package lands): the owner's name source and its config key |
 | `PeopleConfig` | `t_hi=0.45`, `t_lo=0.25`, `tie_margin=0.03` (the starting identity bands; the identity pass fits them and one threshold for each person), `owner_enrol_s=6.0` (seconds of the conversation's first voice that enrol the owner) |
 | `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
-| `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `vad_barge_in=0.85`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `voice_barge_in=False`, `echo_cancel=True`, `barge_in_min_ms=500`, `barge_in_min_words=2`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
+| `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `echo_cancel=True`, `noise_suppression=False`, `barge_in_ms=100`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
 | `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480` (at least 48, the samples of one clip-edge fade), `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`), `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) and `qwen_lead_ms=300` (the audio a Qwen clause buffers before it plays and again after it runs dry) |
 | `VisionConfig` | `enabled=False`, `camera_index=0`, `face_hz=15`, `pose_hz=3`, `affect_hz=2`, `screen_cone_deg=(25.0, 15.0)`, `agent_cone_deg=10.0`, `debounce_s=2.0` |
@@ -1051,10 +1052,6 @@ class SpeakerRuns:                     # speaker_runs.py; joins word times with 
 class FaceCues: ...                    # face_cues.py; camera stage, kept with the vision code
 class FusionRule: ...                  # fusion_rule.py; round-1 rule, kept with the vision code
 
-class BargeInDetector:                 # barge_in_detector.py; pure, voice barge-in mode only
-    def update(self, vad_prob: float, ts: float, partial_words: list[str], clause_text: str | None) -> bool: ...
-    # words(text) is its tokenizer
-
 class ProposalGate:                    # proposal_gate.py; pure rules over GateContext
     def __init__(self, config: HeartbeatConfig): ...
     def evaluate(self, proposal: SpeechProposal, ctx: GateContext) -> ProposalOutcome: ...
@@ -1207,8 +1204,8 @@ speech mode (`BrainState.typing`, from the typed flag of the playback event).
 `speech_in.set_muted(True)` while the tick sees `speech_out.is_playing()` and for `mute_tail_ms`
 after playback ends; the same tick tells the pause recorder whether the open utterance has played
 its first sample (`audio_started()`), which decides `censored` (3.7.3). With
-`audio.voice_barge_in` on it calls `speech_in.set_barge_in_mode(True)` and feeds `BargeInDetector`
-instead.
+`audio.echo_cancel` on it calls `speech_in.set_echo_listening(True)` while a lane plays, and a voice over playback
+reaches the controller as `VoiceBargeIn` (D-469).
 
 Three reads serve the speech state. `speaking()` is true from `say()` until its result, its error
 or its cancel, and answers every decision whether Jarvis is speaking: the second-thought
@@ -5227,10 +5224,10 @@ their RSS is `[unmeasured]`.
    callback timing with every model active. Contingency: move `VisionService` into a spawned process
    that sends the same pydantic records over a `multiprocessing` queue; the ports stay unchanged.
 2. **Self-interruption and censored labels.** Laptop speakers feed the microphone. With
-   `audio.echo_cancel` on, `VoiceProcessingEngine` runs capture and playback on one engine and
-   cancels the echo (D-436); the microphone feeds the name search while Jarvis speaks, so the
-   owner's name alone cuts a reply. A chosen device or a failed start keeps half-duplex as the
-   fallback: the microphone drops each block during playback, and a resume after the first audio
+   `audio.echo_cancel` on, AEC3 removes Jarvis's voice from the microphone against the samples
+   it plays (D-463); the microphone feeds the name search while Jarvis speaks, so the owner's
+   name alone cuts a reply. With `echo_cancel` off, half-duplex holds: the microphone drops each
+   block during playback, and a resume after the first audio
    goes unheard, which censors most normal-mode commits. Patient sessions give the calibrator
    uncensored labels.
 3. **System 1's pace.** Every spoken word comes from one Haiku session at medium effort. A long

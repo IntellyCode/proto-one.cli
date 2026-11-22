@@ -14,6 +14,7 @@ from loguru import logger
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import TurnRecord, WorkerEvent
+from jarvis.hotkeys import GlobalKeys
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.line_ui import LineUI
 from jarvis.ui.status_line import StatusLine
@@ -41,7 +42,8 @@ class TerminalUI:
     Jarvis's speech in the active UI. `mute`, set in voice mode, is the brain view's microphone
     mute. `message_worker`, set in the app, carries the owner's words from the worker view;
     `resume_worker` resumes an ended task on his request and `recent_workers` lists the tasks
-    that ended since a time.
+    that ended since a time. The global keys of `config.global_keys` run in both UIs, started by
+    `run` and ended by `close`.
     """
 
     def __init__(
@@ -56,6 +58,15 @@ class TerminalUI:
         recent_workers: Callable[[float], Awaitable[list[WorkerEvent]]] | None = None,
     ) -> None:
         self._native_log = native_log
+        self._keys = (
+            GlobalKeys(
+                bus,
+                GlobalKeys.host_command(config.global_keys),
+                native_log.parent / "hotkeys.log",
+            )
+            if config.global_keys is not None
+            else None
+        )
         self._stack = ExitStack()
         self._app_run: asyncio.Task[Any] | None = None
         self._tty_mode: list[Any] | None = None
@@ -93,7 +104,12 @@ class TerminalUI:
         self._view.write(text)
 
     async def run(self) -> None:
-        """Runs the active UI until the user quits; the brain view stays on screen after."""
+        """Runs the active UI until the user quits; the brain view stays on screen after.
+
+        The global keys run from the start of the UI until `close`.
+        """
+        if self._keys is not None:
+            await self._keys.start()
         if isinstance(self._view, LineUI):
             with native_output(self._native_log):
                 await self._view.run()
@@ -149,6 +165,8 @@ class TerminalUI:
         if self._closed:
             return
         self._closed = True
+        if self._keys is not None:
+            await self._keys.close()
         try:
             if self._app_run is not None:
                 if fade and not self._app_run.done():

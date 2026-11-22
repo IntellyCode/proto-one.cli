@@ -359,3 +359,4 @@ def test_stream_start_failure_closes_the_stream_and_raises():
             lead=0,
         )
     assert [stream.closed for stream in streams] == [True]
+

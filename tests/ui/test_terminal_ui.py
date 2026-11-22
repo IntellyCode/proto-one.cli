@@ -18,7 +18,14 @@ from jarvis.ui.line_ui import LineUI
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.ui_sources import UiSources
 
-PLATE = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
+PLATE = UiConfig(
+    show_partials=True,
+    status_line=True,
+    mode="plate",
+    fps=15,
+    color_system="auto",
+    global_keys=None,
+)
 LOG = Path("unused-native.log")
 IDLE = TurnView(state="idle")
 

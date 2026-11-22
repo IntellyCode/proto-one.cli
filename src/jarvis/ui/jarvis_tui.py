@@ -49,17 +49,20 @@ from jarvis.contracts import (
     WorkerEvent,
     WorkerStream,
 )
+from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_captions import DieCaptions
 from jarvis.ui.die_plate import DiePlate
+from jarvis.ui.layout_keys import KEY_M, LayoutKeys
 from jarvis.ui.line_ui import PROMPT
 from jarvis.ui.live_text import ROWS, LiveText
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_bar import MARGIN, StatusBar
 from jarvis.ui.status_line import PENDING, loading
+from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.transcript_printer import (
     ASSISTANT_LABEL,
@@ -112,6 +115,7 @@ EVENTS = (
     TraceShown,
     SpeakerLabelled,
     SpeakerCorrected,
+    MuteToggleRequested,
 )
 QUEUE_SIZE = 1024
 POLL_S = 0.25
@@ -221,7 +225,6 @@ class JarvisTui(App[None]):
         Binding("right", "step(1)", show=False, priority=True),
         Binding("up", "agent(-1)", show=False),
         Binding("down", "agent(1)", show=False),
-        Binding("m,M", "toggle_mute", show=False, priority=True),
     ]
 
     def __init__(
@@ -237,6 +240,9 @@ class JarvisTui(App[None]):
     ) -> None:
         super().__init__(driver_class=TerminalDriver)
         self._mute = mute
+        if mute is not None:
+            keys = LayoutKeys(SystemLayouts().translate).characters(KEY_M)
+            self._bindings.bind(",".join(keys), "toggle_mute", show=False, priority=True)
         self._message_worker = message_worker
         self._resume_worker = resume_worker
         self._recent_workers = recent_workers
@@ -547,10 +553,13 @@ class JarvisTui(App[None]):
                     self.transcript.remove_provisional()
                 case TurnProvisional(utterance_id=utterance_id, text=text):
                     self.transcript.add_provisional(utterance_id, USER_LABEL, text)
-                case TurnWithdrawn(utterance_id=utterance_id):
-                    self.transcript.remove_provisional(utterance_id)
-                case QueueNoted(text=text):
+                case QueueNoted(kind=kind, text=text) if kind != "cut":
                     self.transcript.add(text, dim=True)
+                case QueueNoted():
+                    pass
+                case MuteToggleRequested():
+                    if self._mute is not None:
+                        await self.action_toggle_mute()
                 case ConversationEnded():
                     self.transcript.remove_provisional()
                 case SpeakerCorrected(turn_ids=turn_ids, display=display):

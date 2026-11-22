@@ -5,11 +5,13 @@ import cv2
 import numpy as np
 import pytest
 from claude_agent_sdk import tool
+from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.contracts import Person, SpeakerLabel, TurnRecord
 from jarvis.memory import MemoryStore
+from jarvis.sdk.tool_reply import text
 from tests.brain.fakes import FakeLexicon, FakeTasks, make_task_tools
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
@@ -225,6 +227,71 @@ async def test_a_call_reports_its_result_and_waits_for_the_hold(
     skipped = await status.handler({})
     assert "stays undone" in text_of(skipped)
     assert len(seen) == 1
+
+
+async def test_a_call_logs_the_text_its_tool_returned(tasks, context, memory, embedder):
+    async def refuse(args: dict) -> dict:
+        return text("No turn of this conversation carried Guest 5")
+
+    tools = JarvisTools(
+        tasks,
+        context,
+        lambda: ("C-1", "T-4"),
+        None,
+        memory.memories,
+        memory.turns,
+        embedder,
+        None,
+        lambda: "responder-7",
+        lambda name, args, result: None,
+        task_tools=make_task_tools(tasks, memory.turns),
+        extra=[tool("refuse", "Refuses.", {"type": "object", "properties": {}})(refuse)],
+    )
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}")
+    try:
+        await by_name(tools, "refuse").handler({})
+    finally:
+        logger.remove(sink)
+
+    assert any(
+        "Tool refuse returned: No turn of this conversation carried Guest 5" in line
+        for line in lines
+    )
+
+
+async def test_a_raising_tool_is_logged_and_answers_that_it_failed(
+    tasks, context, memory, embedder
+):
+    async def boom(args: dict) -> dict:
+        raise ValueError("boom")
+
+    seen = []
+    tools = JarvisTools(
+        tasks,
+        context,
+        lambda: ("C-1", "T-4"),
+        None,
+        memory.memories,
+        memory.turns,
+        embedder,
+        None,
+        lambda: "responder-7",
+        lambda name, args, result: seen.append(name),
+        task_tools=make_task_tools(tasks, memory.turns),
+        extra=[tool("boom", "Raises.", {"type": "object", "properties": {}})(boom)],
+    )
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{level} {message}")
+    try:
+        reply = await by_name(tools, "boom").handler({})
+    finally:
+        logger.remove(sink)
+
+    assert text_of(reply) == "The tool failed: boom"
+    assert any("ERROR Tool boom raised with {}" in line for line in lines)
+    assert any("Tool boom returned: The tool failed: boom" in line for line in lines)
+    assert seen == []
 
 
 async def remember_place(args: dict) -> dict:

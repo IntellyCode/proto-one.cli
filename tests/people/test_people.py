@@ -7,6 +7,7 @@ import pytest
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     ConversationEnded,
+    FinalTranscript,
     PartialTranscript,
     Person,
     SpeakerLabel,
@@ -25,6 +26,7 @@ from jarvis.memory.voice_profile_store import VoiceProfileStore
 from jarvis.people import People
 from jarvis.people.speaker_bands import SpeakerBands
 from jarvis.people.voice_gallery import VoiceGallery
+from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.people.voices import (
@@ -53,6 +55,7 @@ class Room:
         self.bus = bus
         self._labelled = bus.subscribe(SpeakerLabelled)
         self._n = 0
+        self._words: dict[str, list[Word]] = {}
         self.task: asyncio.Task | None = None
 
     async def say(
@@ -61,13 +64,22 @@ class Room:
         vector: np.ndarray,
         seconds: float = 2.0,
         start_ts: float | None = None,
-    ) -> SpeakerLabel:
-        """Publishes one segment of `vector`, `seconds` long, and returns its label.
+        mark: str = ".",
+    ) -> SpeakerLabel | None:
+        """Publishes one segment of `vector`, `seconds` long, as one word; returns its label.
 
-        The segment starts at `start_ts`, or ten seconds after the previous segment's start.
+        The segment starts at `start_ts`, or ten seconds after the previous segment's start. Its
+        word ends in `mark`; without a sentence mark no label follows and None returns.
         """
         self._n += 1
         start = float(10 * self._n) if start_ts is None else start_ts
+        words = self._words.setdefault(utterance_id, [])
+        words.append(Word(text=f"ok{mark}", start_ts=start, end_ts=start + seconds))
+        self.bus.publish(
+            PartialTranscript(
+                ts=float(self._n), utterance_id=utterance_id, text="ok", words=list(words)
+            )
+        )
         self.bus.publish(
             SpeechSegment(
                 ts=float(self._n),
@@ -75,12 +87,18 @@ class Room:
                 segment_id=f"SG-{self._n}",
                 start_ts=start,
                 end_ts=start + seconds,
-                samples=samples(vector),
+                samples=samples(vector, seconds),
             )
         )
-        event = await asyncio.wait_for(anext(aiter(self._labelled)), 1.0)
+        if not mark:
+            return None
+        event = await self.labelled()
         assert event.utterance_id == utterance_id
         return event.label
+
+    async def labelled(self) -> SpeakerLabelled:
+        """Returns the next `SpeakerLabelled` the room publishes."""
+        return await asyncio.wait_for(anext(aiter(self._labelled)), 1.0)
 
     def turn(self, speaker: str, utterance_id: str | None):
         """Publishes a recorded voice turn of `speaker`."""
@@ -190,13 +208,10 @@ async def test_a_short_run_long_after_a_guest_labels_as_its_best_match(room: Roo
         SpeakerBands(t_hi=0.534, t_lo=0.278, tie_margin=0.042, per_person={OWNER: 0.6955})
     )
     await room.say("U-1", voice(ALEX, 0.95))
-    guest = await room.say("U-1", voice(STRANGER), seconds=2.5)
+    await room.say("U-1", voice(STRANGER), seconds=2.5)
     late = 22.5 + 62 * 60
     alex = await room.say("U-2", voice(ALEX, 0.55, towards=STRANGER), 0.34, late)
-    stranger = await room.say("U-3", voice(ALEX, 0.1, towards=STRANGER), 0.34, late + 60)
     assert (alex.person_id, alex.display, alex.band) == (OWNER, "Alex", "tentative")
-    assert (stranger.person_id, stranger.band) == (None, "unknown")
-    assert stranger.display not in (guest.display, "Alex")
 
 
 async def test_a_guest_stays_temporary_through_the_conversation(
@@ -268,6 +283,14 @@ async def test_a_short_reply_after_jarvis_spoke_to_the_owner_labels_as_the_owner
     assert await voices.get(OWNER) == before
 
 
+async def test_a_short_reply_over_the_end_of_jarvis_s_turn_labels_as_the_owner(room: Room):
+    await room.say("U-1", voice(VARGA), seconds=2.5, start_ts=0.0)
+    reply = record("assistant", None).model_copy(update={"addressee_id": OWNER, "t_end": 5.0})
+    room.bus.publish(TurnRecorded(ts=0.0, record=reply))
+    yes = await room.say("U-2", voice(ALEX, 0.35, towards=STRANGER), seconds=0.6, start_ts=4.5)
+    assert (yes.person_id, yes.band) == (OWNER, "tentative")
+
+
 async def test_a_profiled_guests_short_yes_keeps_the_guest(room: Room):
     await room.say("U-1", voice(ALEX), seconds=2.5, start_ts=0.0)
     await room.say("U-2", voice(VARGA), seconds=2.5, start_ts=3.0)
@@ -289,6 +312,64 @@ async def test_a_profiled_guests_first_short_yes_after_the_owner_is_not_the_owne
     yes[OTHER] = np.sqrt(1 - 0.42**2 - 0.30**2)
     label = await room.say("U-2", yes, seconds=0.6, start_ts=6.0)
     assert label.person_id == "PN-L", (label.person_id, label.band, label.score)
+
+
+async def test_a_sentence_across_a_pause_is_labelled_once_from_all_its_audio(room: Room):
+    assert await room.say("U-1", voice(ALEX), seconds=1.0, start_ts=0.0, mark="") is None
+    label = await room.say("U-1", voice(ALEX), seconds=2.0, start_ts=4.0)
+    assert (label.person_id, label.start_ts, label.end_ts) == (OWNER, 0.0, 6.0)
+    assert room.people.labels("U-1") == [label]
+
+
+async def test_an_unfinished_piece_between_two_owner_sentences_ends_in_the_owners_line(
+    persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery, database, base_config
+):
+    await gallery.enrol(OWNER, [voice(ALEX)])
+    await persons.add(VARGA_ROW)
+    await gallery.enrol("PN-L", [voice(VARGA)])
+    room = await start(persons, voices, database, base_config, ToneEmbedder())
+    audio = [tone(ALEX, 3.0), tone(VARGA, 0.5), tone(ALEX, 3.0)]
+    words = [
+        Word(text="Hello.", start_ts=100.0, end_ts=103.0),
+        Word(text="Uh", start_ts=103.2, end_ts=103.7),
+        Word(text="try.", start_ts=104.0, end_ts=107.0),
+    ]
+    room.bus.publish(PartialTranscript(ts=0.5, utterance_id="U-1", text="", words=words))
+    for n, (clip, begin) in enumerate(zip(audio, (100.0, 103.2, 104.0), strict=True)):
+        room.bus.publish(
+            SpeechSegment(
+                ts=1.0,
+                utterance_id="U-1",
+                segment_id=f"SG-{n}",
+                start_ts=begin,
+                end_ts=begin + len(clip) / 16000,
+                samples=clip,
+            )
+        )
+    labels = [(await asyncio.wait_for(anext(aiter(room._labelled)), 5.0)).label for _ in range(2)]
+    room.task.cancel()
+    assert [lb.person_id for lb in labels] == [OWNER, OWNER]
+    assert [p.person_id for p in room.people.roster] == [OWNER]
+
+
+async def test_a_short_unmatched_sentence_is_unknown_and_creates_no_guest(room: Room):
+    with pytest.raises(TimeoutError):
+        await room.say("U-1", voice(STRANGER), seconds=0.6, start_ts=0.0)
+    assert room.people.labels("U-1") == []
+    assert [p.person_id for p in room.people.roster] == []
+
+
+async def test_settled_returns_at_once_for_a_final_with_a_short_unmatched_sentence(room: Room):
+    with pytest.raises(TimeoutError):
+        await room.say("U-1", voice(STRANGER), seconds=0.6, start_ts=0.0)
+    fin = FinalTranscript(
+        ts=2.0, utterance_id="U-1", text="ok.", raw_text="ok.",
+        words=[Word(text="ok.", start_ts=0.0, end_ts=0.6)], tokens=[], corrections=[],
+        t_start=0.0, t_end=0.6, mean_confidence=None,
+    )
+    room.bus.publish(fin)
+    await asyncio.wait_for(room.people.settled("U-1"), 0.5)
+    assert room.people.labels("U-1") == []
 
 
 @pytest.fixture
@@ -335,6 +416,19 @@ async def test_a_correction_records_each_misattributed_segment(
     assert np.asarray(correction.embedding) @ voice(ALEX, 0.95) == pytest.approx(1.0)
 
 
+async def test_turns_that_share_an_utterance_correct_its_segment_once(
+    room: Room, database, persons: PersonStore
+):
+    store = SpeakerCorrectionStore(database)
+    await room.say("U-1", voice(ALEX, 0.95))
+    await room.say("U-1", voice(VARGA))
+    first = record("user", "U-1").model_copy(update={"turn_id": "T-8"})
+    second = record("user", "U-1").model_copy(update={"turn_id": "T-9"})
+    assert await room.people.correct_speaker("varga", [first, second]) == 1
+    [correction] = await store.corrections()
+    assert (correction.segment_id, correction.turn_id) == ("SG-1", "T-8")
+
+
 async def test_a_segment_of_two_voices_publishes_one_label_per_run(
     persons: PersonStore, voices: VoiceProfileStore, gallery: VoiceGallery, database, base_config
 ):
@@ -347,10 +441,10 @@ async def test_a_segment_of_two_voices_publishes_one_label_per_run(
         Word(text="I", start_ts=100.2, end_ts=100.4),
         Word(text="agree.", start_ts=100.5, end_ts=103.9),
         Word(text="So", start_ts=104.1, end_ts=104.3),
-        Word(text="do", start_ts=104.4, end_ts=106.9),
+        Word(text="do.", start_ts=104.4, end_ts=106.9),
     ]
     room.bus.publish(
-        PartialTranscript(ts=0.5, utterance_id="U-1", text="I agree. So do", words=words)
+        PartialTranscript(ts=0.5, utterance_id="U-1", text="I agree. So do.", words=words)
     )
     room.bus.publish(
         SpeechSegment(
@@ -366,10 +460,107 @@ async def test_a_segment_of_two_voices_publishes_one_label_per_run(
     second = (await asyncio.wait_for(anext(aiter(room._labelled)), 5.0)).label
     room.task.cancel()
     assert [(lb.segment_id, lb.person_id) for lb in (first, second)] == [
-        ("SG-1.0", OWNER),
+        ("SG-1", OWNER),
         ("SG-1.1", "PN-L"),
     ]
     assert first.start_ts == 100.0
     assert first.end_ts == second.start_ts == pytest.approx(104.0)
-    assert second.end_ts == pytest.approx(107.0)
+    assert second.end_ts == pytest.approx(106.9)
     assert room.people.labels("U-1") == [first, second]
+
+
+async def test_a_profiled_guests_quick_yes_right_after_the_owner_keeps_the_guest(room: Room):
+    await room.say("U-1", voice(ALEX), seconds=2.5, start_ts=0.0)
+    yes = await room.say("U-1", voice(VARGA), seconds=0.3, start_ts=2.7)
+    assert yes.person_id == "PN-L"
+
+
+async def test_settled_returns_once_the_final_sentence_is_labelled(room: Room):
+    words = [Word(text="Yes", start_ts=0.0, end_ts=2.0)]
+    room.bus.publish(PartialTranscript(ts=1.0, utterance_id="U-1", text="Yes", words=words))
+    room.bus.publish(
+        SpeechSegment(
+            ts=1.0, utterance_id="U-1", segment_id="SG-1", start_ts=0.0, end_ts=2.0,
+            samples=samples(voice(ALEX), 2.0),
+        )
+    )
+    await asyncio.sleep(0.05)
+    fin = FinalTranscript(
+        ts=2.0, utterance_id="U-1", text="Yes.", raw_text="Yes.",
+        words=[Word(text="Yes.", start_ts=0.0, end_ts=2.0)], tokens=[], corrections=[],
+        t_start=0.0, t_end=2.0, mean_confidence=None,
+    )
+    room.bus.publish(fin)
+    runs = SpeakerRuns(room.people, owner())
+    await runs.settled("U-1")
+    [run] = runs.heard(fin).runs
+    assert (run.person_id, run.band) == (OWNER, "known")
+
+
+async def test_settled_returns_at_once_when_the_final_outruns_the_audio_received(room: Room):
+    words = [Word(text="Jarvis, can you hear me?", start_ts=0.0, end_ts=2.0)]
+    room.bus.publish(
+        SpeechSegment(
+            ts=1.0, utterance_id="U-1", segment_id="SG-1", start_ts=0.0, end_ts=1.0,
+            samples=samples(voice(ALEX), 1.0),
+        )
+    )
+    room.bus.publish(
+        FinalTranscript(
+            ts=2.0, utterance_id="U-1", text="Jarvis, can you hear me?",
+            raw_text="Jarvis, can you hear me?", words=words, tokens=[], corrections=[],
+            t_start=0.0, t_end=2.0, mean_confidence=None,
+        )
+    )
+    await asyncio.wait_for(room.people.settled("U-1"), 0.5)
+
+
+async def test_a_sentence_spanning_a_wake_segment_and_its_continuation_gets_one_speaker(
+    room: Room,
+):
+    for n, (begin, end) in enumerate([(0.0, 1.2), (1.2, 2.4)]):
+        room.bus.publish(
+            SpeechSegment(
+                ts=1.0, utterance_id="U-1", segment_id=f"SG-{n}", start_ts=begin, end_ts=end,
+                samples=samples(voice(ALEX), end - begin),
+            )
+        )
+    words = [
+        Word(text="Jarvis,", start_ts=0.0, end_ts=0.6),
+        Word(text="hear", start_ts=1.0, end_ts=1.5),
+        Word(text="me?", start_ts=1.5, end_ts=2.4),
+    ]
+    room.bus.publish(
+        FinalTranscript(
+            ts=2.0, utterance_id="U-1", text="Jarvis, hear me?", raw_text="Jarvis, hear me?",
+            words=words, tokens=[], corrections=[], t_start=0.0, t_end=2.4,
+            mean_confidence=None,
+        )
+    )
+    await asyncio.wait_for(room.people.settled("U-1"), 0.5)
+    [label] = room.people.labels("U-1")
+    assert (label.start_ts, label.end_ts) == (0.0, 2.4)
+
+
+async def test_a_final_word_end_shifted_a_little_labels_no_sliver(room: Room):
+    words = [
+        Word(text="Hello", start_ts=0.0, end_ts=1.0), Word(text="there.", start_ts=1.0, end_ts=2.5)
+    ]
+    room.bus.publish(PartialTranscript(ts=1.0, utterance_id="U-1", text="", words=words))
+    room.bus.publish(
+        SpeechSegment(
+            ts=1.0, utterance_id="U-1", segment_id="SG-1", start_ts=0.0, end_ts=2.6,
+            samples=samples(voice(ALEX), 2.6),
+        )
+    )
+    await room.labelled()
+    shifted = [words[0], Word(text="there.", start_ts=1.0, end_ts=2.58)]
+    room.bus.publish(
+        FinalTranscript(
+            ts=2.0, utterance_id="U-1", text="Hello there.", raw_text="Hello there.",
+            words=shifted, tokens=[], corrections=[], t_start=0.0, t_end=2.58,
+            mean_confidence=None,
+        )
+    )
+    await room.people.settled("U-1")
+    assert len(room.people.labels("U-1")) == 1

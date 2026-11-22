@@ -32,27 +32,24 @@ RUN_SIGNALS = {
     2: ("voice",),
     3: ("echo_plain", "echo_ref"),
     4: ("talk_plain", "talk_ref"),
-    5: ("echo_processed",),
-    6: ("talk_processed",),
 }
 
 
 class EchoAnalysis:
     """Turns a recorded echo session into the three numbers that decide the echo path.
 
-    `run` reads `session.json`, the WAV files and the database copy of a session folder and
-    returns a Markdown report of two tables. Runs without their WAV files read `missing` in
-    their rows and the report names them; the others are analysed. The echo table covers the
-    playback span of the echo-only runs: the plain microphone, each AEC3 backend of
-    `EchoCanceller` fed the plain microphone and the played samples, and the voice-processed
-    microphone, each with its RMS level, its energy ratio to the plain microphone (ERLE), and
-    its level above the room floor of run 1 beside the `foreground_margin_db` that a residual
-    must stay under; the figures repeat for the second half of the span, where AEC3 has
-    converged. The talk table covers the SPEAK window of `SPEAK_WINDOW_S` seconds in the talking
-    runs: the Parakeet transcript, whether `NameGate` finds the name under the live wake mode,
-    and the cosine to the owner's centroid in the gallery of the database copy with its change
-    from the voice-alone run. A backend whose wheel fails to import is named in the report with
-    its error and its rows are left out.
+    `run` reads `session.json`, the WAV files and the database copy of a session folder and returns
+    a Markdown report of two tables. Runs without their WAV files read `missing` in their rows and
+    the report names them; the others are analysed. The echo table covers the playback span of the
+    echo-only runs: the plain microphone, each AEC3 backend of `EchoCanceller` fed the plain
+    microphone and the played samples, each with its RMS level, its energy ratio to the plain
+    microphone (ERLE), and its level above the room floor of run 1 beside the `foreground_margin_db`
+    that a residual must stay under; the figures repeat for the second half of the span, where AEC3
+    has converged. The talk table covers the SPEAK window of `SPEAK_WINDOW_S` seconds in the talking
+    runs: the Parakeet transcript, whether `NameGate` finds the name under the live wake mode, and
+    the cosine to the owner's centroid in the gallery of the database copy with its change from the
+    voice-alone run. A backend whose wheel fails to import is named in the report with its error and
+    its rows are left out.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -96,8 +93,6 @@ class EchoAnalysis:
             f"Hardware lag {session.lag_s * 1000:.0f} ms (DAC time minus ADC time, run 3). "
             "Delay hint given to both AEC3 backends: 0 ms, AEC3 estimates the delay; "
             "neither wheel reports the delay it settled on.",
-            f"Voice processing: ducking {session.ducking}, advanced ducking "
-            f"{session.advanced_ducking}, AGC {session.agc}.",
             *notes,
             "",
             "## Echo only, playback span",
@@ -131,7 +126,6 @@ class EchoAnalysis:
         rows: dict[str, np.ndarray | None] = {
             "Plain microphone": signals.get("echo_plain"),
             **{f"AEC3 {backend}": pair[0] for backend, pair in cancelled.items()},
-            "macOS voice processing": signals.get("echo_processed"),
         }
         plain = signals.get("echo_plain")
         lines = [
@@ -169,10 +163,6 @@ class EchoAnalysis:
                 f"Run 4, AEC3 {backend}": (pair[1], session.speak_at["4"])
                 for backend, pair in cancelled.items()
             },
-            "Run 6, macOS voice processing": (
-                signals.get("talk_processed"),
-                session.speak_at["6"],
-            ),
         }
         parakeet, embedder = self._models()
         gallery, names = asyncio.run(self._people(out_dir))
