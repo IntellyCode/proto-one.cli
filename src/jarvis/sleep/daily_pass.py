@@ -15,7 +15,6 @@ from jarvis.sleep.day_summary_draft import DaySummaryDraft
 from jarvis.sleep.gist_long_pass import GistLongPass
 
 DAY_KEY = "sleep.last_daily_date"
-BUILT_KEY = "sleep.day_built_ts"
 DAY_KINDS: list[MemoryKind] = ["episode", "fact", "stance", "reflection", "gist", "note"]
 REFLECTION_IMPORTANCE = 0.7
 
@@ -23,9 +22,7 @@ REFLECTION_IMPORTANCE = 0.7
 class DailyPass:
     """The daily-tier job: the day's summary and reflection, decay, the gist audit and reviews.
 
-    For the day `covered_day` returns, when it is later than `kv[DAY_KEY]`, or equal to it with
-    a session episode of the day written after `kv[BUILT_KEY]`, the start of the run that built
-    the day's summary, one Sonnet query at
+    For the day `covered_day` returns, when it is later than `kv[DAY_KEY]`, one Sonnet query at
     effort medium (role `sleep_agent`, no tools, a cap of `sleep.daily_budget_usd`,
     `sleep_daily.md`) reads the session episodes of that day and the memories written that day,
     leaving out
@@ -34,8 +31,7 @@ class DailyPass:
     becomes an `episode` with `attrs.day` and `attrs.episode_ids` citing the session episodes;
     when the day's summed
     importance, on the 1 to 10 scale, exceeds `reflection_threshold`, its reflection becomes a
-    `reflection` citing the day's memories. A rebuilt day's summary cites every session episode
-    of the day, archives the summary it replaces and writes no reflection. A day with neither
+    `reflection` citing the day's memories. A day with neither
     session episodes nor a due reflection makes no query. Then code archives every episode and
     fact without a pin and outside the core whose retrievability has fallen below
     `memory.archive_below_retrievability`; `GistLongPass.reverify` audits the
@@ -86,12 +82,9 @@ class DailyPass:
         now = time.time()
         day = self._covered_day()
         last = await store.kv.get(DAY_KEY)
-        built = await store.kv.get(BUILT_KEY)
         ops = []
         if last is None or date.fromisoformat(last) < day:
-            ops += await self._summaries(day, None)
-        elif date.fromisoformat(last) == day and built is not None:
-            ops += await self._summaries(day, float(built))
+            ops += await self._summaries(day)
         decayed = self._decayed(await store.memories.by_kind(["episode", "fact"]), now)
         ops += decayed
         gists = await store.memories.by_kind(["gist"])
@@ -105,7 +98,7 @@ class DailyPass:
         ]
         texts = [op.text for op in ops if op.op in ("add", "update")]
         vectors = await store.embedder.documents(texts) if texts else None
-        stamps = {DAY_KEY: day.isoformat(), BUILT_KEY: str(now)}
+        stamps = {DAY_KEY: day.isoformat()}
         async with store.pass_scope(None, None, kv=stamps) as scope:
             if ops:
                 await scope.apply(ops, "sleep_agent", f"daily-{day.isoformat()}", vectors)
@@ -116,19 +109,7 @@ class DailyPass:
             sum(op.kind == "fact" for op in decayed),
         )
 
-    async def stale(self, day: date) -> bool:
-        """Returns whether the summary of `day` awaits a build or a rebuild."""
-        last = await self._store.kv.get(DAY_KEY)
-        built = await self._store.kv.get(BUILT_KEY)
-        if last is None or date.fromisoformat(last) < day or built is None:
-            return True
-        episodes = await self._store.memories.by_kind(["episode"])
-        return any(
-            "conversation_id" in memory.attrs and memory.created_ts > float(built)
-            for memory in episodes
-        )
-
-    async def _summaries(self, day: date, built: float | None) -> list[MemoryOp]:
+    async def _summaries(self, day: date) -> list[MemoryOp]:
         start = datetime.combine(day, clock.min, self._zone).timestamp()
         end = start + 86_400.0
         flagged = await self._store.memories.flagged_ids()
@@ -156,10 +137,8 @@ class DailyPass:
             for memory in memories
             if memory.kind == "episode" and "conversation_id" in memory.attrs
         ]
-        if built is not None and not any(episode.created_ts > built for episode in episodes):
-            return []
         importance = sum(memory.importance * 10 for memory in memories)
-        due = built is None and importance > self._config.sleep.reflection_threshold
+        due = importance > self._config.sleep.reflection_threshold
         if not episodes and not due:
             return []
         draft, _ = await self._summary.ask(

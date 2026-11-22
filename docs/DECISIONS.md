@@ -6413,35 +6413,23 @@ the sleep pass's corrections carry no clip. The typed "yes" is the terminal fall
 **Status:** decided by the owner
 
 
-## D-456 The rare tiers sleep at shutdown
+## D-456 The rare tiers catch up at the next start
 
 **Date:** 2026-11-22
 
-**Decision:** When the daily and weekly maintenance tiers run for an owner who quits before
+**Decision:** when the daily and weekly maintenance tiers run for an owner who quits before
 their slot.
 
-**Chosen option:** At shutdown (a reload excluded), `MaintenanceRunner.at_shutdown` runs the
-daily and weekly tiers whose next slot falls within `sleep.shutdown_ahead_h` (12) hours and is
-still unstamped, for at most `sleep.shutdown_cap_s` (180) seconds. The weekly tier is stamped
-with its slot. The daily tier at shutdown runs without the jobs that start workers
-(`night_pursue`, named in `MaintenanceJobs.worker_jobs`), leaves its stamp unset, and leaves the
-day summary (`day_summary`, `MaintenanceJobs.day_jobs`) unrecorded; the next start or slot runs
-`night_pursue` and the day summary again, and `DailyPass` rebuilds the day's summary from all
-its episodes when a session episode of the day was written after the build
-(`sleep.day_built_ts`), archiving the summary it replaces. The daily tier starts at shutdown only
-when `DailyPass.stale` finds the covered day without a build or with a session episode written
-after `sleep.day_built_ts`; with nothing new it runs no daily jobs and the terminal shows no
-sleep line. The terminal shows one line before the
-tiers start; Ctrl+C, also a press made during the drain, cancels them and the next start
-finishes them. The daily and weekly tiers record each finished job by its stable name (the key
-in the tier's dict where `MaintenanceBuilder` lists the jobs) within their slot, so a tier cut
-by a restart or a reload runs only its missing jobs. The daily pass covers the day before its
-slot's date.
+**Chosen option:** The daily and weekly tiers whose slot passed while Jarvis was stopped run in
+the background at the next start. Shutdown runs the end-of-conversation drain
+(`MaintenanceRunner.drain_end`) and stops. The daily and weekly tiers record each finished job
+by its stable name (the key in the tier's dict where `MaintenanceBuilder` lists the jobs) within
+their slot, so a tier cut by a restart or a reload runs only its missing jobs at the next start.
+The daily pass covers the day before its slot's date.
 
-**Reason:** the owner, 2026-11-22: rare, important passes that missed their time run at
-shutdown, and shutdown stays short. The measured daily tier of 2026-11-21 ran its core jobs in
-160 s. The log of 2026-11-22 shows the daily tier starting four times between 11:56 and 11:59,
-each restart running it again from its first job.
+**Reason:** the catch-up at start covers a missed slot, and a wait at shutdown is unwanted
+(Denis, 2026-11-22). This replaces the earlier choice of `MaintenanceRunner.at_shutdown` with
+`sleep.shutdown_ahead_h` and `sleep.shutdown_cap_s`, which leave.
 
 **Status:** decided by the owner
 
@@ -6517,7 +6505,8 @@ session's waiting message.
 
 **Reason:** a message can carry instructions to a session running in bypass mode, so text that
 started outside the owner's words waits for his yes. This revises D-451's tools for both selves:
-System 2 sees the sessions, and acting on them is System 1's.
+System 2 sees the sessions, and acting on them is System 1's. System 2 observes and corrects;
+every outward action belongs to System 1, where the owner's turn and his yes decide.
 
 **Status:** decided by the owner
 
@@ -6554,3 +6543,20 @@ worker when he asks.
 **Status:** decided by the owner
 
 Supersedes the learned-skill half of D-363 to D-370, D-380, D-404 and D-450.
+
+## D-462 Two AEC3 wheels in the `echo` dependency group
+
+**Date:** 2026-11-22
+
+**Decision:** `uv add --group echo pywebrtc-audio livekit` installs `pywebrtc-audio` 0.2.0 and
+`livekit` 1.3.0 (with `aiofiles` 25.1.0 and `types-protobuf` 7.35.1.20261122) into the project
+`.venv`. Production dependencies stay as they are, and `uv sync --group echo` installs the group.
+`uv run python -m tools.echo_check` runs both wheels over the same recordings. The measurement is
+a developer tool that sets the canceller's shipped defaults, run once by the owner; every
+installation adapts to its room by itself.
+
+**Reason:** Both wheels carry WebRTC AEC3 under Apache-2.0 for 16 kHz mono frames of 10 ms.
+Maturity favours `livekit`; size and a direct API favour `pywebrtc-audio`. Residual echo and
+double-talk in Denis's room decide the production choice, so the measurement runs both.
+
+**Status:** decided by the orchestrator, pending the numbers of `tools.echo_check`

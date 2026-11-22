@@ -351,10 +351,6 @@ sleep:
   long_every_min: 90
   long_stale_h: 2
   daily_at: "03:30"
-  # At shutdown the daily and weekly tiers run when their next slot is this many hours away,
-  # for at most shutdown_cap_s seconds together.
-  shutdown_ahead_h: 12
-  shutdown_cap_s: 180
   ingest_budget_usd: 0.50
   daily_budget_usd: 1.00
   gist_budget_usd: 1.00

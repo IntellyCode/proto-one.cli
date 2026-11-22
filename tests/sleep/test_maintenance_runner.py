@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,8 +48,6 @@ class Jobs:
         self.failing: set[str] = set()
         self.blocking: set[str] = set()
         self.daily = ["daily"]
-        self.workers: set[str] = set()
-        self.day: set[str] = set()
         self._conversations = conversations
 
     def job(self, name: str, stamp=None):
@@ -80,8 +77,6 @@ class Jobs:
             long={"long": self.job("long")},
             daily={name: self.job(name) for name in self.daily},
             weekly={"weekly": self.job("weekly")},
-            worker_jobs=frozenset(self.workers),
-            day_jobs=frozenset(self.day),
         )
 
 
@@ -333,36 +328,6 @@ def worker_done(status: str = "done") -> WorkerEvent:
     )
 
 
-async def test_shutdown_before_the_daily_slot_runs_the_daily_tier_once(database, sleep_config):
-    parts = await build(database, sleep_config, datetime(2026, 11, 4, 23, 0))
-    announced: list[float] = []
-    await parts.runner.at_shutdown(announced.append)
-    assert parts.jobs.calls.count("daily") == 1
-    assert announced == [sleep_config.shutdown_cap_s]
-    assert await parts.kv.get(DAILY_KEY) == "2026-11-04"
-    assert parts.runner.covered_day().isoformat() == "2026-11-04"
-    parts.clock.t = datetime(2026, 11, 5, 3, 30).timestamp()
-    await drain(parts.runner)
-    assert parts.jobs.calls.count("daily") == 1
-    assert await parts.kv.get(DAILY_KEY) == "2026-11-05"
-
-    morning = await build(database, sleep_config, datetime(2026, 11, 5, 10, 0))
-    await morning.runner.at_shutdown(announced.append)
-    assert "daily" not in morning.jobs.calls
-
-    async def unchanged(day):
-        return False
-
-    quiet = await build(database, sleep_config, datetime(2026, 11, 4, 23, 0))
-    unchanging = replace(quiet.jobs.tiers(), day_stale=unchanged)
-    runner = MaintenanceRunner(
-        sleep_config, quiet.bus, quiet.kv, unchanging, quiet.clock, "Sun 05:00", lambda: True
-    )
-    announced.clear()
-    await runner.at_shutdown(announced.append)
-    assert announced == [] and "daily" not in quiet.jobs.calls
-
-
 async def test_a_cut_daily_tier_runs_only_its_missing_jobs_again(database, sleep_config):
     parts = await build(database, sleep_config, datetime(2026, 11, 5, 3, 31))
     await parts.kv.set(DAILY_KEY, "2026-11-04")
@@ -385,25 +350,4 @@ async def test_a_cut_daily_tier_runs_only_its_missing_jobs_again(database, sleep
     await drain(again)
     assert "daily" not in parts.jobs.calls
     assert parts.jobs.calls.count("night") == 1
-    assert await parts.kv.get(DAILY_KEY) == "2026-11-05"
-
-
-async def test_shutdown_leaves_pursue_for_the_next_start_and_the_day_job_for_the_slot(
-    database, sleep_config
-):
-    parts = await build(database, sleep_config, datetime(2026, 11, 4, 23, 0))
-    parts.jobs.daily = ["daily", "day", "pursue"]
-    parts.jobs.workers = {"pursue"}
-    parts.jobs.day = {"day"}
-    runner = MaintenanceRunner(
-        sleep_config, parts.bus, parts.kv, parts.jobs.tiers(), parts.clock, "Sun 05:00",
-        lambda: True,
-    )
-    await runner.at_shutdown(lambda cap: None)
-    assert parts.jobs.calls == ["daily", "day"]
-    assert await parts.kv.get(DAILY_KEY) == "2026-11-04"
-    parts.clock.t = datetime(2026, 11, 5, 3, 30).timestamp()
-    await drain(runner)
-    daily = [call for call in parts.jobs.calls if call in {"daily", "day", "pursue"}]
-    assert daily == ["daily", "day", "day", "pursue"]
     assert await parts.kv.get(DAILY_KEY) == "2026-11-05"

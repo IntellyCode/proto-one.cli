@@ -105,9 +105,6 @@ class MaintenanceBuilder:
                 "character_weekly": partial(_after, parts.seeding, parts.character.weekly),
                 "lessons_weekly": lessons.weekly,
             },
-            worker_jobs=frozenset({"night_pursue"}),
-            day_jobs=frozenset({"day_summary"}),
-            day_stale=day_pass.stale,
         )
         jobs.long.update({"drain_end": jobs.drain_end, "gist_long": gist_long.run})
         jobs.daily.update(

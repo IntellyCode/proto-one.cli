@@ -95,9 +95,8 @@ Asks for: `heartbeat.enabled` (on by default). He reads nothing in the quiet hou
 - "What's in my briefing?" The morning briefing holds what he read and noticed overnight, the
   answers to the night's questions, and what is due today.
 
-When you quit within twelve hours of the overnight pass, or of the weekly one, he runs it before
-he stops, for at most three minutes; Ctrl+C ends it at once, and the next start finishes what is
-left. A restart in the middle of a pass runs only the jobs still missing.
+A pass whose slot came while he was stopped runs in the background at the next start. A restart in
+the middle of a pass runs only the jobs still missing.
 
 Asks for: Jarvis running overnight. Always on.
 

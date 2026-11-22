@@ -3,11 +3,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from jarvis.sleep import daily_pass
 from jarvis.sleep.daily_pass import DAY_KEY, DailyPass
 from jarvis.sleep.gist_long_pass import GistLongPass
-from jarvis.sleep.maintenance_jobs import MaintenanceJobs
-from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from tests.memory.samples import add, turn
 from tests.sleep.gist_samples import ELLSBERG, KNIGHT, set_column, stored_gist
 from tests.sleep.samples import reply, verdicts
@@ -227,40 +224,3 @@ async def test_a_note_from_a_withheld_turn_leaves_the_day(daily, store, gateway)
     assert note_id not in message
     [stored] = await store.memories.get([note_id])
     assert stored.status == "active"
-
-
-async def test_a_conversation_after_the_shutdown_run_reaches_the_summary_at_the_next_slot(
-    store, gateway, config, bus, prompts, reader, writer, verifier, monkeypatch
-):
-    await written_yesterday(store, episode("Alex asked about Knight."))
-    day = datetime.combine(yesterday(), datetime.min.time())
-    clock = [day.replace(hour=16).timestamp()]
-    monkeypatch.setattr(daily_pass.time, "time", lambda: clock[0])
-    runner: MaintenanceRunner
-    gists = GistLongPass(store, reader, writer, verifier, gateway, config.memory)
-    pass_ = DailyPass(gateway, store, prompts, gists, config, lambda: runner.covered_day())
-    jobs = MaintenanceJobs(
-        end=[], light={}, long={}, daily={"day_summary": pass_.run}, weekly={},
-        day_jobs=frozenset({"day_summary"}),
-    )
-    runner = MaintenanceRunner(
-        config.sleep, bus, store.kv, jobs, lambda: clock[0], "Sun 05:00", lambda: True
-    )
-    gateway.script("sleep_agent", reply(summary()))
-    gateway.script("sleep_agent", reply(summary()))
-    await runner.at_shutdown(lambda cap: None)
-    assert len(gateway.opens) == 1
-    assert not await pass_.stale(day.date())
-    [late] = await store.memories.apply(
-        [episode("Alex asked about Ellsberg.")], "sleep_agent", "S-1"
-    )
-    await set_column(store, late, created_ts=clock[0] + 3 * 3600)
-    assert await pass_.stale(day.date())
-    clock[0] = (day + timedelta(days=1)).replace(hour=3, minute=31).timestamp()
-    while await runner.step() == 0.0:
-        pass
-    assert len(gateway.opens) == 2
-    assert "Alex asked about Ellsberg." in gateway.sessions[1].prompts[0]
-    days = [m for m in await store.memories.by_kind(["episode"]) if "day" in m.attrs]
-    [row] = days
-    assert late in row.attrs["episode_ids"] and len(row.attrs["episode_ids"]) == 2

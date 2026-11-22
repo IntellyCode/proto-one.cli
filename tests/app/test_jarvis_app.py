@@ -630,10 +630,6 @@ async def test_the_runner_gets_every_tier_s_jobs(
         "core",
         "night_pursue",
     ]
-    assert (jobs.worker_jobs, jobs.day_jobs) == (
-        frozenset({"night_pursue"}),
-        frozenset({"day_summary"}),
-    )
     assert names(jobs.daily) == [
         "MaintenanceJobs.drain_end",
         "DailyPass.run",

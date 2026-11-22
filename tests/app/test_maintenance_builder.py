@@ -61,10 +61,6 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
         "core",
         "night_pursue",
     ]
-    assert (jobs.worker_jobs, jobs.day_jobs) == (
-        frozenset({"night_pursue"}),
-        frozenset({"day_summary"}),
-    )
     assert names(jobs.daily) == [
         "MaintenanceJobs.drain_end",
         "DailyPass.run",

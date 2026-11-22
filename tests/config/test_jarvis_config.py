@@ -338,8 +338,6 @@ EXPECTED = {
         "long_every_min": 90,
         "long_stale_h": 2,
         "daily_at": "03:30",
-        "shutdown_ahead_h": 12.0,
-        "shutdown_cap_s": 180.0,
         "ingest_budget_usd": 0.50,
         "daily_budget_usd": 1.00,
         "gist_budget_usd": 1.00,
