@@ -24,7 +24,7 @@ from tools.echo_check.echo_metrics import EchoMetrics
 from tools.echo_check.echo_session import WAVS, EchoSession
 
 SAMPLE_RATE = 16000
-SPEAK_WINDOW_S = 2.5
+SPEAK_WINDOW_S = 4.0
 BACKENDS: tuple[Backend, ...] = ("pywebrtc", "livekit")
 SHARED = "shared"
 RUN_SIGNALS = {

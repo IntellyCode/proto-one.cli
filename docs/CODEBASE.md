@@ -620,7 +620,7 @@ Places where the code and the decision records differ, as found at this writing:
 `tools/echo_check/` is the echo measurement (`EchoCheck`), run once by the owner to set the
 canceller's shipped defaults: `uv run python -m tools.echo_check` plays one sentence with Jarvis
 stopped while the owner stays quiet, and once more while he says "Jarvis, what time is it" over
-it, each through the plain microphone and through macOS voice processing. The recordings, a copy
+it, each through macOS voice processing first and then through the plain microphone. The recordings, a copy
 of the voice profile database and `report.md` land in `data/echo_check/<YYYYMMDD-HHMMSS>/`; the
 report holds the echo level that remains after each echo canceller and whether "Jarvis" is heard
 over playback with its owner score. `--analyse DIR` analyses a recorded folder again. The tool
