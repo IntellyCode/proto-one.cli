@@ -213,6 +213,11 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
 - "Tell the session in my website folder to run the tests." The message runs after the
   session's current turn, and Jarvis tells you when the session replies. A session with
   background agents or commands still running gets a second notice when all its work is done.
+  A message you asked for goes out at once. A message that started elsewhere, such as an idea of
+  Jarvis's own, a line from a task's result, or a second thought that reached the reply, is read
+  back to you first and goes out after your yes.
+- "Tell me when that session is done." Jarvis watches any session, whoever started its turn, and
+  says so once when the session turns idle, when it closes, or that it finished without a reply.
 - "What did that session last say?" Jarvis reads the session's latest message; a count and an
   offset page through earlier messages, and `from_start` counts from the session's first message.
 - "Stop that session and tell it to fix the header instead."

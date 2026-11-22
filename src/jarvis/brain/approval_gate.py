@@ -16,7 +16,6 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 CURRENT: ContextVar[tuple[str, str | None]] = ContextVar("approval_gate_task")
 
 EXPIRY_TICK_S = 15.0
-RECENT_TURNS = 20
 CLOSE_WAIT_S = 30.0
 
 QUESTION = "{owner}'s yes is needed for a step of {task_id}. Read back: «{readback}»"
@@ -279,23 +278,11 @@ class ApprovalGate:
             return text(f"The waiting action expired before {owner}'s yes; its task hears it.")
         if action.read_ts is None or action.read_question_id != action.question_id:
             return text(UNBOUND.format(owner=owner))
-        turns = [
-            *await self._turns.since(action.read_ts, "voice"),
-            *await self._turns.since(action.read_ts, "text"),
-        ]
-        if not turns:
+        answer = await self._owner.confirmation(action.read_ts, self._confirm_mode, self._expiry_s)
+        if answer.turn_id is None:
             return text(f"{owner} has yet to answer the read-back; wait for his words.")
-        latest = max(turns, key=lambda turn: turn.t_start)
-        reason = await self._owner.refusal(latest.turn_id)
-        if (
-            reason is not None
-            and self._confirm_mode == "general"
-            and await self._owner_before(action.read_ts)
-        ):
-            if await self._owner.answer_refusal(latest.turn_id) is None:
-                reason = None
-        if reason is not None:
-            logger.info("Approval of {} waits: {}", action.action_id, reason)
+        if answer.refusal is not None:
+            logger.info("Approval of {} waits: {}", action.action_id, answer.refusal)
             return text(REFUSED.format(owner=owner))
         if self._presented() is not action:
             return text(self._waiting_none())
@@ -303,20 +290,10 @@ class ApprovalGate:
         self._settle(action)
         self._launch(self._carry(action))
         self._advance()
-        logger.info("Confirmed {} on turn {}", action.action_id, latest.turn_id)
+        logger.info("Confirmed {} on turn {}", action.action_id, answer.turn_id)
         return text(
             f"Approved: «{_spoken(action.readback)}» runs now. Its outcome comes back to you as "
             "the task's next result."
-        )
-
-    async def _owner_before(self, read_ts: float) -> bool:
-        """Returns whether the owner's own turn ended within `expiry_s` s before `read_ts`."""
-        turns = await self._turns.recent(RECENT_TURNS, read_ts)
-        users = [turn for turn in turns if turn.speaker == "user"]
-        return (
-            bool(users)
-            and read_ts - users[-1].t_end <= self._expiry_s
-            and await self._owner.holds(users[-1].turn_id)
         )
 
     async def _carry(self, action: StagedAction):

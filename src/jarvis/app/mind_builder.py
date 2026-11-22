@@ -112,9 +112,21 @@ class MindBuilder:
             conversation=lambda: parts.brain.responder.origin,
         )
         parts.sessions = (
-            Sessions(config.sessions, parts.bus) if config.sessions.enabled else None
+            Sessions(
+                config.sessions,
+                parts.bus,
+                asked=lambda: owner_turn.holds(parts.brain.responder.answering),
+                confirm=lambda ts: owner_turn.confirmation(
+                    ts, config.automation.confirm, config.automation.approval_s
+                ),
+                owner_label=parts.owner.label,
+                window_s=config.automation.approval_s,
+            )
+            if config.sessions.enabled
+            else None
         )
         session_tools = [] if parts.sessions is None else parts.sessions.tools
+        session_read_tools = [] if parts.sessions is None else parts.sessions.read_tools
         parts.vision = (
             VisionService(config.vision, paths.models_dir, parts.bus)
             if config.vision.enabled
@@ -172,7 +184,7 @@ class MindBuilder:
             extra=[
                 *parts.places.tools(),
                 *FileSearchTools(parts.file_search).tools,
-                *session_tools,
+                *session_read_tools,
             ],
             lines=[parts.intentions.lines],
             wait=parts.shelf.keep,

@@ -55,20 +55,24 @@ def _session(socket_path, status):
 async def test_a_message_writes_the_line_and_reports_the_turn_started(tmp_path):
     lines: list[dict] = []
     server = await _serve(tmp_path / "s.sock", lines)
-    messenger = SessionMessenger(FakeRegistry(["busy"]), 0.5, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["busy"]), "Alex", 0.5, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "idle"), "say OK", False)
     server.close()
 
     assert lines == [
-        {"type": "user", "from": "jarvis", "message": {"role": "user", "content": "say OK"}}
+        {
+            "type": "user",
+            "from": "jarvis",
+            "message": {"role": "user", "content": "Message from Jarvis, for Alex:\nsay OK"},
+        }
     ]
     assert "turn has started" in reply
 
 
 async def test_an_idle_session_that_stays_idle_holds_the_message_for_approval(tmp_path):
     server = await _serve(tmp_path / "s.sock", [])
-    messenger = SessionMessenger(FakeRegistry(["idle"]), 0.05, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["idle"]), "Alex", 0.05, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "idle"), "x", False)
     server.close()
@@ -79,7 +83,7 @@ async def test_an_idle_session_that_stays_idle_holds_the_message_for_approval(tm
 
 async def test_a_fast_turn_back_at_idle_with_an_advanced_timestamp_reports_started(tmp_path):
     server = await _serve(tmp_path / "s.sock", [])
-    messenger = SessionMessenger(FakeRegistry(["idle"], updated_at=2000), 0.5, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["idle"], updated_at=2000), "Alex", 0.5, 0.01)
     session = _session(tmp_path / "s.sock", "idle").model_copy(update={"status_updated_at": 1000})
 
     reply = await messenger.send(session, "x", False)
@@ -90,7 +94,7 @@ async def test_a_fast_turn_back_at_idle_with_an_advanced_timestamp_reports_start
 
 async def test_a_message_to_a_busy_session_is_queued(tmp_path):
     server = await _serve(tmp_path / "s.sock", [])
-    messenger = SessionMessenger(FakeRegistry(["busy"]), 0.05, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["busy"]), "Alex", 0.05, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "busy"), "x", False)
     server.close()
@@ -101,7 +105,7 @@ async def test_a_message_to_a_busy_session_is_queued(tmp_path):
 async def test_an_interrupt_carries_priority_now_and_reports_the_status_leaving_busy(tmp_path):
     lines: list[dict] = []
     server = await _serve(tmp_path / "s.sock", lines)
-    messenger = SessionMessenger(FakeRegistry(["busy", "idle"]), 0.5, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["busy", "idle"]), "Alex", 0.5, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "busy"), "stop", True)
     server.close()
@@ -112,7 +116,7 @@ async def test_an_interrupt_carries_priority_now_and_reports_the_status_leaving_
 
 async def test_an_interrupt_of_a_session_that_stays_busy_says_so(tmp_path):
     server = await _serve(tmp_path / "s.sock", [])
-    messenger = SessionMessenger(FakeRegistry(["busy"]), 0.05, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["busy"]), "Alex", 0.05, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "busy"), "stop", True)
     server.close()
@@ -121,7 +125,7 @@ async def test_an_interrupt_of_a_session_that_stays_busy_says_so(tmp_path):
 
 
 async def test_an_absent_socket_raises_an_os_error(tmp_path):
-    messenger = SessionMessenger(FakeRegistry(["idle"]), 0.05, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["idle"]), "Alex", 0.05, 0.01)
 
     with pytest.raises(OSError):
         await messenger.send(_session(tmp_path / "none.sock", "idle"), "x", False)
@@ -129,7 +133,7 @@ async def test_an_absent_socket_raises_an_os_error(tmp_path):
 
 async def test_an_interrupt_of_an_idle_session_says_the_session_was_idle(tmp_path):
     server = await _serve(tmp_path / "s.sock", [])
-    messenger = SessionMessenger(FakeRegistry(["idle"]), 0.05, 0.01)
+    messenger = SessionMessenger(FakeRegistry(["idle"]), "Alex", 0.05, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "idle"), "stop", True)
     server.close()
@@ -144,7 +148,7 @@ async def test_a_session_that_closes_after_the_write_reports_the_message_sent(tm
             raise LookupError("gone")
 
     server = await _serve(tmp_path / "s.sock", [])
-    messenger = SessionMessenger(Closing(), 0.5, 0.01)
+    messenger = SessionMessenger(Closing(), "Alex", 0.5, 0.01)
 
     reply = await messenger.send(_session(tmp_path / "s.sock", "idle"), "x", False)
     server.close()

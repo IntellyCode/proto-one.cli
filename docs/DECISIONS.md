@@ -6496,3 +6496,46 @@ the wait he experiences runs from his last word. This revises the screen side of
 timing origin of the pause metric (the commit time).
 
 **Status:** decided by the owner
+
+## D-459 Session messages follow the owner's words
+
+**Date:** 2026-11-22
+
+**Decision:** when a message or interrupt reaches one of the owner's Claude Code sessions, and
+which self holds the send tools.
+
+**Chosen option:** `message_session` and `interrupt_session` send at once when the turn System 1
+answers is the owner's own (`OwnerTurn.holds` on `Responder.answering`, which names the owner
+turn the running query answers when every line of the query comes from his turn; a query that
+carries riders (results, notices, thoughts) or a steer, and an injection query, answer None).
+Any other message
+waits, one per session: System 1 reads it back, and a later call within `automation.approval_s`
+sends it once `OwnerTurn.confirmation` finds the owner's yes, the same rule that confirms staged
+sends and deletes (D-455). System 1 holds the read and send tools; System 2 holds
+`list_sessions`, `read_session` and `watch_session`. A message sent at once clears the
+session's waiting message.
+
+**Reason:** a message can carry instructions to a session running in bypass mode, so text that
+started outside the owner's words waits for his yes. This revises D-451's tools for both selves:
+System 2 sees the sessions, and acting on them is System 1's.
+
+**Status:** decided by the owner
+
+## D-460 jarvis init writes the Jarvis section once
+
+**Date:** 2026-11-22
+
+**Decision:** how the owner's Claude Code sessions learn that a message from Jarvis is his.
+
+**Chosen option:** `uv run jarvis init` appends a `## Messages from Jarvis` section to
+`~/.claude/CLAUDE.md` (`--claude-md PATH` names another file) when no heading of that name is
+present. A heading counts when its text starts with `Messages from Jarvis`, at any level and in
+any case. A file `init` cannot read or write gets one line naming the path and the reason and
+exit status 1. Each message Jarvis sends opens with `Message from Jarvis, for <owner>:`, the
+header the section names. Later first-install steps join `init`.
+
+**Reason:** the owner's sessions treat a message from Jarvis as his words; init stays idempotent;
+a signed-message hook on `UserPromptSubmit`, proven to fire for cross-session messages in
+`research/notes/r11_sessions.md`, is a later step.
+
+**Status:** decided by the owner

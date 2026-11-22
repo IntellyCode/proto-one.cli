@@ -14,6 +14,14 @@ class StubTurns:
         """Returns the turn with `turn_id`, or None."""
         return self._records.get(turn_id)
 
+    async def since(self, ts: float, channel: str):
+        """Returns the user turns of `channel` that start after `ts`."""
+        return [
+            record
+            for record in self._records.values()
+            if record.speaker == "user" and record.channel == channel and record.t_start > ts
+        ]
+
     async def last_user_turn(self):
         """Returns the user turn with the latest `t_start`, or None."""
         user = [record for record in self._records.values() if record.speaker == "user"]
@@ -144,3 +152,12 @@ async def test_a_closed_conversation_is_absent():
 async def test_a_turn_older_than_the_limit_is_absent():
     record = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
     assert await OwnerTurn(StubTurns(record), None).present("C-1", 600.0, 1000.0) is False
+
+
+async def test_a_read_back_nobody_answered_has_no_confirming_turn():
+    owner = OwnerTurn(StubTurns(), StubSpeakers(None))
+
+    answer = await owner.confirmation(100.0, "general", 600.0)
+
+    assert answer.turn_id is None
+    assert answer.refusal is not None

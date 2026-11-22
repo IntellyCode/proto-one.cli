@@ -9,6 +9,7 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.app import JarvisApp
+from jarvis.app.initializer import Initializer
 from jarvis.app.jarvis_app import RELOAD_CODE
 from jarvis.app.model_fetcher import DEFAULT_MODELS, MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
@@ -24,7 +25,10 @@ def main(argv: list[str] | None = None) -> int:
     """Runs Jarvis or one of its subcommands and returns the process exit code.
 
     `jarvis` starts voice mode, `jarvis --text` the brain alone with typed input,
-    and `jarvis fetch-models [NAME ...]` downloads model weights. Each refuses with exit code 1
+    `jarvis fetch-models [NAME ...]` downloads model weights, and `jarvis init [--claude-md PATH]`
+    adds the Jarvis section to `PATH` (default `~/.claude/CLAUDE.md`) once; a file it cannot read
+    or write gets one line naming the path and the reason and exit code 1. `init` skips the
+    preflight and the log setup. Each refuses with exit code 1
     when its preflight reports errors: the full preflight for a run, the write locations for the
     subcommands. After a reload the process replaces itself with the same command line. The log
     goes to `<data_dir>/logs/jarvis.log` at `logging.level`, rotated at 10 MB and kept for 7 files;
@@ -33,6 +37,17 @@ def main(argv: list[str] | None = None) -> int:
     downloads `DEFAULT_MODELS`; the optional models download by name.
     """
     args = _parser().parse_args(argv)
+    if args.command == "init":
+        path = args.claude_md.expanduser()
+        try:
+            lines = Initializer(path).run()
+        except (OSError, UnicodeError) as exc:
+            reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
+            print(f"jarvis: cannot read or write {path}: {reason}", file=sys.stderr)
+            return 1
+        for line in lines:
+            print(line)
+        return 0
     override = args.config or (LOCAL if LOCAL.exists() else None)
     config = JarvisConfig.load(DEFAULTS, override)
     if args.data_dir is not None:
@@ -78,6 +93,13 @@ def _parser() -> argparse.ArgumentParser:
     fetch = commands.add_parser("fetch-models", help="download the local model weights")
     fetch.add_argument(
         "names", nargs="*", choices=MODEL_NAMES, help="models to fetch; the default set if none"
+    )
+    init = commands.add_parser("init", help="first-install steps; safe to run again")
+    init.add_argument(
+        "--claude-md",
+        type=Path,
+        default=Path("~/.claude/CLAUDE.md"),
+        help="the CLAUDE.md that receives the Jarvis section",
     )
     return parser
 

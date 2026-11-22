@@ -23,9 +23,13 @@ git clone https://github.com/IntellyCode/jarvis jarvis
 cd jarvis
 uv sync
 uv run jarvis fetch-models
+uv run jarvis init
 ```
 
-The last line downloads the default voice, hearing, speaker and memory models, about 3 GB.
+`fetch-models` downloads the default voice, hearing, speaker and memory models, about 3 GB.
+`init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
+Code sessions that a message from Jarvis carries your instructions; running it again changes
+nothing.
 Optional models download by name, see [Settings](docs/guide/settings.md#optional-models). Jarvis
 reads your `~/Documents` folder by default; to change it, see
 [Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files). Start him:

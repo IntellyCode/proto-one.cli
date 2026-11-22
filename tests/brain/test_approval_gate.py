@@ -12,6 +12,7 @@ from jarvis.brain.approval_gate import (
     UNBOUND,
     ApprovalGate,
 )
+from jarvis.brain.confirmation import Confirmation
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.contracts import Heard, HeardRun
 from jarvis.memory.person_store import OWNER as PERSON_OWNER
@@ -73,8 +74,20 @@ class FakeTurnLog:
 class FakeOwner:
     """`OwnerTurn` stand-in holding the turn ids the owner spoke."""
 
-    def __init__(self, *own: str):
+    def __init__(self, turns: FakeTurnLog, *own: str):
+        self.turns = turns
         self.own = set(own)
+
+    async def confirmation(self, read_ts: float, mode: str, window_s: float) -> Confirmation:
+        """Returns the latest turn since `read_ts`, refused unless it is one of the owner's."""
+        held = [
+            *await self.turns.since(read_ts, "voice"),
+            *await self.turns.since(read_ts, "text"),
+        ]
+        if not held:
+            return Confirmation(turn_id=None, refusal="no answer")
+        latest = max(held, key=lambda one: one.t_start)
+        return Confirmation(turn_id=latest.turn_id, refusal=await self.refusal(latest.turn_id))
 
     async def refusal(self, turn_id: str | None) -> str | None:
         """Returns None for one of the owner's turns, and a guest's line for any other."""
@@ -152,7 +165,7 @@ def make_gate(
     """Returns a gate over the fakes with a hand-moved clock, a recording ask and report."""
     return ApprovalGate(
         turns,
-        FakeOwner(*own),
+        FakeOwner(turns, *own),
         OWNER,
         expiry_s=EXPIRY_S,
         confirm=confirm,
@@ -341,6 +354,10 @@ class ReplayTurns:
     async def get(self, turn_id: str):
         """Returns the held turn with `turn_id`, or None."""
         return next((one for one in self._log.turns if one.turn_id == turn_id), None)
+
+    async def recent(self, n: int, before_ts: float | None = None):
+        """Returns the last `n` held turns that start before `before_ts`, oldest first."""
+        return await self._log.recent(n, before_ts)
 
 
 class ReplaySpeakers:

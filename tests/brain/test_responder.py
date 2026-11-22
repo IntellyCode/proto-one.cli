@@ -541,6 +541,43 @@ async def test_inject_tells_alex_through_the_same_session(responder, gateway):
     ]
 
 
+async def test_answering_names_the_turn_of_mind_and_none_during_an_injection(responder, gateway):
+    gateway.script("responder", reply("Hello."), reply("By the way, ", "the page changed."))
+    await responder.start()
+    await collect_mind(responder.mind(user_turn("T-1")))
+    assert responder.answering == "T-1"
+    await collect_mind(responder.inject(TASK, "C-1"))
+    assert responder.answering is None
+
+
+async def test_a_reply_carrying_a_worker_result_answers_none(responder, gateway):
+    gateway.script("responder", reply("Done, and the page changed."))
+    riders = Riders()
+    responder._riders = riders
+    riders.offer(Rider(key="Q-1", injection=TASK), lambda: None, lambda: None)
+    await responder.start()
+    await collect_mind(responder.mind(user_turn("T-1")))
+
+    assert responder.answering is None
+
+
+async def test_a_steered_reply_answers_none(responder, gateway):
+    gateway.script(
+        "responder",
+        [TextDelta(text="The paper is from 2021. "), Hold()],
+        reply("Actually, it is from 2019."),
+    )
+    await responder.start()
+    second = Injection(kind="second_thought", lines=["[Second thought]: 2019."], source_ref="R-1")
+    stream = responder.mind(user_turn("T-1"))
+    await anext(stream)
+    assert responder.answering == "T-1"
+    assert await responder.steer(second)
+    await collect_mind(stream)
+
+    assert responder.answering is None
+
+
 async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text(
     responder, gateway, bus, tasks
 ):

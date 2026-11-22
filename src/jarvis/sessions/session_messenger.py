@@ -10,10 +10,17 @@ PEER_LABEL = "jarvis"
 
 
 class SessionMessenger:
-    """Writes peer messages to a session's socket and watches the receiver's status."""
+    """Writes peer messages to a session's socket and watches the receiver's status.
 
-    def __init__(self, registry: SessionRegistry, start_wait_s: float, poll_s: float) -> None:
+    Each message opens with the header `Message from Jarvis, for <owner>:` on its own line, the
+    transport header that the owner's CLAUDE.md section recognises.
+    """
+
+    def __init__(
+        self, registry: SessionRegistry, owner: str, start_wait_s: float, poll_s: float
+    ) -> None:
         self._registry = registry
+        self._owner = owner
         self._start_wait_s = start_wait_s
         self._poll_s = poll_s
 
@@ -39,7 +46,10 @@ class SessionMessenger:
         line: dict[str, object] = {
             "type": "user",
             "from": PEER_LABEL,
-            "message": {"role": "user", "content": text},
+            "message": {
+                "role": "user",
+                "content": f"Message from Jarvis, for {self._owner}:\n{text}",
+            },
         }
         if interrupt:
             line["priority"] = "now"

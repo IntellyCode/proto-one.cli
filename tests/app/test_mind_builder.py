@@ -82,7 +82,7 @@ async def test_the_mind_holds_the_learned_skills_and_their_tools(
     assert {"skills", "retire_skill", "restore_skill"} <= names
 
 
-async def test_both_selves_hold_the_session_tools_when_sessions_are_enabled(
+async def test_system_1_sends_to_sessions_and_system_2_reads_them_when_enabled(
     config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
     switched = config.model_copy(
@@ -105,6 +105,8 @@ async def test_both_selves_hold_the_session_tools_when_sessions_are_enabled(
     finally:
         await parts.pool.close()
         await parts.memory.close()
-    tools = {"list_sessions", "message_session", "interrupt_session"}
-    assert tools <= mind
-    assert tools <= reflection
+    reads = {"list_sessions", "read_session"}
+    sends = {"message_session", "interrupt_session"}
+    assert reads | sends <= mind
+    assert reads <= reflection
+    assert not sends & reflection

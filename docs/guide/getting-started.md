@@ -14,7 +14,12 @@ git clone https://github.com/IntellyCode/jarvis jarvis
 cd jarvis
 uv sync
 uv run jarvis fetch-models
+uv run jarvis init
 ```
+
+`init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
+Code sessions that a message from Jarvis carries your instructions. Running it again changes
+nothing; `--claude-md PATH` names another file.
 
 `fetch-models` downloads the default models for hearing, speaking, recognising voices and
 memory, about 3 GB. It takes a while. The optional models download by name; see

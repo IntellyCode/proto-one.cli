@@ -1,11 +1,15 @@
 from typing import TYPE_CHECKING
 
+from jarvis.brain.confirmation import Confirmation
 from jarvis.contracts import Heard, HeardRun
 from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
 
 if TYPE_CHECKING:
     from jarvis.turns.speaker_runs import SpeakerRuns
+
+RECENT_TURNS = 20
+UNANSWERED = "the owner has yet to answer the read-back"
 
 
 class OwnerTurn:
@@ -20,7 +24,9 @@ class OwnerTurn:
     of a speech from him. `answer_refusal` names what keeps a turn from being an answer in the
     owner's voice: a typed turn is one, and a voice turn is one when every run is the owner's at
     band `known` or `tentative`. `present` tells whether a conversation is
-    open and its latest user turn, ended within a time limit, is the owner's own.
+    open and its latest user turn, ended within a time limit, is the owner's own. `confirmation`
+    judges the latest user turn since a read-back as the owner's yes in the `strict` or `general`
+    mode of `automation.confirm`.
     """
 
     def __init__(self, turns: TurnLog, speakers: "SpeakerRuns | None"):
@@ -40,6 +46,31 @@ class OwnerTurn:
             and now - turn.t_end <= within_s
             and await self.holds(turn.turn_id)
         )
+
+    async def confirmation(self, read_ts: float, mode: str, window_s: float) -> Confirmation:
+        """Returns the owner's answer to the read-back that began at `read_ts`.
+
+        The latest voice or text turn since `read_ts` answers. In `strict` mode it confirms when
+        it is the owner's own (`refusal`). In `general` mode it also confirms in the owner's
+        voice at band `tentative` or `known` (`answer_refusal`) when the latest user turn that
+        started before `read_ts` is the owner's own and ended within `window_s` seconds of it.
+        """
+        turns = [
+            *await self._turns.since(read_ts, "voice"),
+            *await self._turns.since(read_ts, "text"),
+        ]
+        if not turns:
+            return Confirmation(turn_id=None, refusal=UNANSWERED)
+        latest = max(turns, key=lambda turn: turn.t_start)
+        reason = await self.refusal(latest.turn_id)
+        if (
+            reason is not None
+            and mode == "general"
+            and await self._owner_before(read_ts, window_s)
+            and await self.answer_refusal(latest.turn_id) is None
+        ):
+            reason = None
+        return Confirmation(turn_id=latest.turn_id, refusal=reason)
 
     async def holds(self, turn_id: str | None) -> bool:
         """Returns whether `turn_id` is the owner's own turn."""
@@ -73,6 +104,15 @@ class OwnerTurn:
         return (
             f'{other.display} (band {other.band}, {other.speech_s:.2f} s) said "{other.text}" '
             f"in turn {turn_id}"
+        )
+
+    async def _owner_before(self, read_ts: float, window_s: float) -> bool:
+        turns = await self._turns.recent(RECENT_TURNS, read_ts)
+        users = [turn for turn in turns if turn.speaker == "user"]
+        return (
+            bool(users)
+            and read_ts - users[-1].t_end <= window_s
+            and await self.holds(users[-1].turn_id)
         )
 
     def run_refusal(self, heard: Heard | None, turn_id: str) -> str | None:

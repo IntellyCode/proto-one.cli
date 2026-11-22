@@ -142,3 +142,15 @@ def test_a_new_log_file_is_private(base_config, tmp_path: Path):
     logger.remove()
     assert stat.S_IMODE((tmp_path / "logs" / "jarvis.log").stat().st_mode) == 0o600
     assert stat.S_IMODE((tmp_path / "logs").stat().st_mode) == 0o700
+
+
+def test_init_reports_an_unwritable_file_in_one_line_and_exits_1(tmp_path, capsys):
+    path = tmp_path / "CLAUDE.md"
+    path.write_text("# mine\n")
+    path.chmod(0o400)
+
+    assert main(["init", "--claude-md", str(path)]) == 1
+
+    err = capsys.readouterr().err
+    assert str(path) in err
+    assert err.count("\n") == 1

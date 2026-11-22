@@ -205,6 +205,7 @@ class Responder:
         self._lock = asyncio.Lock()
         self._opening = asyncio.Lock()
         self._origin: tuple[str | None, str | None] = (None, None)
+        self._answering: str | None = None
         self._injected: list[str] = []
         self._prompt: SessionPrompt | None = None
         self._subscription: Subscription | None = None
@@ -243,6 +244,15 @@ class Responder:
     def origin(self) -> tuple[str | None, str | None]:
         """Returns the conversation id and turn id of the latest answered turn."""
         return self._origin
+
+    @property
+    def answering(self) -> str | None:
+        """Returns the owner turn the running query answers.
+
+        A query whose every line comes from the owner's turn names it; a query that carries
+        riders or a steer, and an injection query, answer None.
+        """
+        return self._answering
 
     @property
     def job_id(self) -> str:
@@ -407,6 +417,7 @@ class Responder:
         early, self._early = self._early, None
         self._draining = early
         self._origin = (turn.conversation_id, turn.turn_id)
+        self._answering = None if early.riders else turn.turn_id
         self._handover.lines.extend([*_rider_lines(early.riders), *early.speech])
         self._absorb(early.thoughts)
         self._absorb_riders(early.riders)
@@ -439,6 +450,7 @@ class Responder:
         if self._origin[0] != conversation_id:
             self._origin = (conversation_id, None)
         async with self._lock:
+            self._answering = None
             try:
                 session = await self._connected()
             except UsagePausedError as paused:
@@ -687,6 +699,7 @@ class Responder:
                 self._prompt.recalled.update(context.injected_ids)
                 self._prompt.said.update(context.said_ids)
             riders = self._take_riders()
+            self._answering = None if riders else turn.turn_id
             carried = _rider_lines(riders)
             text = "\n".join([*carried, text])
             self._injected = list(
@@ -757,6 +770,7 @@ class Responder:
                 if record:
                     self._hold(reply, said, lines_before)
                 steered, reply.steers = reply.steers, []
+                self._answering = None
                 lines = [line for injection in steered for line in injection.lines]
                 self._handover.lines.extend(lines)
                 self._injected = list(
@@ -962,6 +976,7 @@ class Responder:
                 self._handover.clear()
                 self._catch_up = []
                 self._origin = (None, None)
+                self._answering = None
                 try:
                     if session is not None:
                         await session.close()

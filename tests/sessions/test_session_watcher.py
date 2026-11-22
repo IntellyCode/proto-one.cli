@@ -178,6 +178,20 @@ async def test_a_reply_from_an_idle_session_publishes_one_notice():
     assert [e.stage for e in bus.events] == ["both"]
 
 
+async def test_a_watched_owner_turn_publishes_one_notice_on_its_idle_flip():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.by_jarvis = False
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+
+    assert watcher.watch(armed_session()) is False
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [("both", "the report")]
+
+
 async def test_a_restart_between_the_stages_publishes_only_done():
     registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
     transcript.ended = True
@@ -390,3 +404,47 @@ async def test_a_session_that_closes_after_its_reply_publishes_done_saying_so():
         ("done", "The session closed. Its final text: last words"),
     ]
     assert events.files == set()
+
+
+async def test_a_watched_session_that_closes_publishes_the_closing_notice():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.by_jarvis = False
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+
+    watcher.watch(armed_session())
+    await watcher.poll()
+    registry.gone = True
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [("done", "The session closed.")]
+
+
+async def test_a_session_both_armed_and_watched_publishes_its_reply_and_its_idle_notice():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.baseline = "old"
+    watcher = make_watcher(registry, transcript, bus=bus)
+
+    watcher.watch(armed_session())
+    transcript.ended = True
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+    await watcher.poll()
+
+    assert [e.stage for e in bus.events] == ["reply", "done"]
+
+
+async def test_a_watched_turn_that_ends_without_assistant_text_says_so():
+    registry, bus, transcript = FakeRegistry(), FakeBus(), FakeTranscript()
+    transcript.by_jarvis = False
+    transcript.report = ""
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+
+    watcher.watch(armed_session())
+    await watcher.poll()
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [
+        ("both", "The session finished without a reply.")
+    ]

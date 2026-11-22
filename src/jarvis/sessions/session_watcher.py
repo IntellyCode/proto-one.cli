@@ -11,6 +11,8 @@ from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.watch import DirectoryWatch
 
+NO_REPLY = "The session finished without a reply."
+
 
 class SessionWatcher:
     """Publishes `SessionFinished` for a session Jarvis messaged: its reply, then its completion.
@@ -29,7 +31,13 @@ class SessionWatcher:
     `both` notice. A session that closes while waiting for its `done` publishes a `done` notice
     that says the session closed and carries its final text when it changed. `arm_open_turns`
     arms the busy sessions whose current turn holds Jarvis's message and keeps a session whose
-    reply is already reported waiting for its `done`.
+    reply is already reported waiting for its `done`. A watched session that closes publishes the
+    closing notice, and one whose turn ends without assistant text publishes a `both` notice that
+    says it finished without a reply. A session both armed and watched publishes its armed
+    notices and the watch's idle notice, each once. `watch` follows a busy session until its
+    next idle flip whatever the turn holds and publishes one `both` notice with the turn's final
+    report; a session that is idle when `watch` is called publishes at once with its latest
+    report. The watched ids live in their own set, cleared on publish or when the session drops.
 
     The watcher polls the registry when `events` reports a change in an armed file, and every
     `resync_s` seconds while a session is armed. A format mismatch publishes one
@@ -59,6 +67,7 @@ class SessionWatcher:
         self._fault: str | None = None
         self._published: dict[str, str] = {}
         self._replied: dict[str, str] = {}
+        self._watched: set[str] = set()
 
     async def run(self) -> None:
         """Polls the registry on each change notice and every `resync_s` seconds until cancelled."""
@@ -80,6 +89,20 @@ class SessionWatcher:
         if session.session_id not in self._pids:
             self._stale[session.session_id] = self._transcript.final_report_id(session)
         self._follow(session)
+
+    def watch(self, session: ClaudeSession) -> bool:
+        """Publishes `session`'s next idle flip, whatever its turn holds.
+
+        Returns:
+            True when the session is idle and its latest report was published at once.
+        """
+        if session.status == "idle":
+            report = self._transcript.final_report(session)
+            self._publish(session, "both", report or NO_REPLY)
+            return True
+        self._watched.add(session.session_id)
+        self._follow(session)
+        return False
 
     def _follow(self, session: ClaudeSession) -> None:
         if session.session_id not in self._pids:
@@ -148,6 +171,10 @@ class SessionWatcher:
                     self._drop(sid)
                 continue
             flipped, report, turn_id = results[sid]
+            if flipped and not report and sid in self._watched:
+                self._publish(session, "both", NO_REPLY)
+                self._drop(sid)
+                continue
             fresh = bool(report) and turn_id != self._published.get(sid)
             if fresh and session.status != "idle":
                 deadline = self._grace.setdefault(sid, time.monotonic() + self._idle_grace_s)
@@ -169,7 +196,9 @@ class SessionWatcher:
 
     async def _close(self, session_id: str) -> None:
         session = self._armed.get(session_id)
-        if session is not None and session_id in self._replied:
+        if session is not None and session_id in self._watched and session_id not in self._replied:
+            self._publish(session, "done", "The session closed.")
+        elif session is not None and session_id in self._replied:
             try:
                 text = await asyncio.to_thread(self._transcript.final_report, session)
             except SessionFormatError as exc:
@@ -196,7 +225,10 @@ class SessionWatcher:
             session.status == "idle" and self._status.get(session.session_id, "idle") != "idle"
         )
         ended = self._transcript.turn_ended(session)
-        if not (flipped or ended) or not self._transcript.holds_jarvis_message(session):
+        if not (flipped or ended):
+            return (flipped, "", "")
+        watched = session.session_id in self._watched and flipped
+        if not (watched or self._transcript.holds_jarvis_message(session)):
             return (flipped, "", "")
         turn_id = self._transcript.final_report_id(session)
         if not flipped and turn_id == self._stale.get(session.session_id):
@@ -210,6 +242,7 @@ class SessionWatcher:
         self._armed.pop(session_id, None)
         self._replied.pop(session_id, None)
         self._grace.pop(session_id, None)
+        self._watched.discard(session_id)
 
     def _watch(self) -> None:
         files = {f"{pid}.json" for pid in self._pids.values()}
