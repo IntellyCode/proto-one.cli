@@ -34,10 +34,10 @@ INTRO = (
 )
 SAY = "Jarvis, what time is it."
 STEPS = (
-    "1/6 Stay quiet. Jarvis speaks one sentence.",
-    f"2/6 Jarvis speaks. When you see SPEAK, say at your normal voice: {SAY}",
-    "3/6 Stay quiet for five seconds.",
-    f"4/6 When you see SPEAK, say at your normal voice: {SAY}",
+    "1/6 Stay quiet for five seconds.",
+    f"2/6 When you see SPEAK, say at your normal voice: {SAY}",
+    "3/6 Stay quiet. Jarvis speaks one sentence.",
+    f"4/6 Jarvis speaks. When you see SPEAK, say at your normal voice: {SAY}",
     "5/6 Stay quiet. Jarvis speaks one sentence.",
     f"6/6 Jarvis speaks. When you see SPEAK, say at your normal voice: {SAY}",
 )
@@ -49,14 +49,12 @@ class EchoCheck:
     `record` writes into `out_dir` a copy of `data/jarvis.db` as `jarvis.db` and `session.json`
     (`EchoSession`, rewritten with the lag after run 3), then one 16 kHz WAV per signal (`WAVS`)
     the moment its run finishes, and runs `analyse` at the end. A run that captures no audio
-    raises `EmptyRecordingError` naming the run; the finished runs stay on disk. The six runs show
-    their prompt through `show`, and each waits for Enter through `prompt` after the first. The
-    voice-processing runs come first, before any other audio stream has opened in the process:
-    run 5, the Jarvis sentence alone, and run 6, the owner's voice over it, through
-    `VoiceProcessingEngine` as the app configures it. Then runs 1 to 4 on one duplex stream on
-    the default devices, which also records the exact played samples: the room alone, the
-    owner's voice alone, the sentence alone, and the owner's voice over the sentence. Run
-    numbers name the signals; the prompts count the steps in the order they run. `analyse` runs
+    raises `EmptyRecordingError` naming the run; the earlier runs stay on disk. The six runs show
+    their prompt through `show`, and each waits for Enter through `prompt` after the first:
+    the room alone; the owner's voice alone; the Jarvis sentence alone; the owner's voice over
+    the sentence; then runs 3 and 4 again through macOS voice processing. Runs 1 to 4 use one
+    duplex stream on the default devices, which also records the exact played samples, and runs
+    5 and 6 use `VoiceProcessingEngine` as the app configures it. `analyse` runs
     `EchoAnalysis` on the files of `out_dir`, writes `report.md` and returns its text.
     """
 
@@ -109,24 +107,24 @@ class EchoCheck:
             self._show("SPEAK")
 
         self._show(STEPS[0])
-        echo_processed = processed.record(sentence, LEAD_S, TAIL_S)
-        self._keep(out_dir, 5, {"echo_processed": echo_processed})
-        self._next(1)
-        talk_processed = processed.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
-        self._keep(out_dir, 6, {"talk_processed": talk_processed})
-        self._next(2)
         room, _, _ = duplex.record(silence, 0.0, 0.0)
         self._keep(out_dir, 1, {"room": room})
-        self._next(3)
+        self._next(1)
         voice, _, _ = duplex.record(silence, 0.0, 0.0, [(SPEAK_AT_S, speak)])
         self._keep(out_dir, 2, {"voice": voice})
-        self._next(4)
+        self._next(2)
         echo_plain, echo_ref, lag_s = duplex.record(sentence, LEAD_S, TAIL_S)
         self._keep(out_dir, 3, {"echo_plain": echo_plain, "echo_ref": echo_ref})
         self._save_session(out_dir, session.model_copy(update={"lag_s": lag_s}))
-        self._next(5)
+        self._next(3)
         talk_plain, talk_ref, _ = duplex.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
         self._keep(out_dir, 4, {"talk_plain": talk_plain, "talk_ref": talk_ref})
+        self._next(4)
+        echo_processed = processed.record(sentence, LEAD_S, TAIL_S)
+        self._keep(out_dir, 5, {"echo_processed": echo_processed})
+        self._next(5)
+        talk_processed = processed.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
+        self._keep(out_dir, 6, {"talk_processed": talk_processed})
         self._show(f"Done. The recordings are in {out_dir}/. Analysing...")
         return self.analyse(out_dir)
 
@@ -141,8 +139,8 @@ class EchoCheck:
         if any(len(samples) == 0 for samples in signals.values()):
             raise EmptyRecordingError(
                 f"Run {run} captured no audio; check the macOS microphone permission for this "
-                f"terminal or whether another app holds the device. The finished runs are saved "
-                f"in {out_dir}/."
+                f"terminal or whether another app holds the device. Runs 1 to {run - 1} are "
+                f"saved in {out_dir}/."
             )
         for name, samples in signals.items():
             sf.write(out_dir / WAVS[name], samples, SAMPLE_RATE, subtype="FLOAT")
