@@ -268,7 +268,8 @@ class AppLifecycle:
             turn = await parts.memory.turns.get(resume.requester_turn_id)
             if turn is not None and resume.requester_heard is not None:
                 parts.runs.seed(turn.utterance_id, resume.requester_heard)
-        await parts.controller.propose_speech(self._reloaded(now))
+        if resume.by_mind:
+            await parts.controller.propose_speech(self._reloaded(now))
 
     def _reloaded(self, now: float) -> SpeechProposal:
         line = SignalRenderer().render([SignalLine(tag="Context", label=None, text=RELOADED)])
@@ -320,6 +321,7 @@ class AppLifecycle:
                 typed=parts.typed.on,
                 requester_turn_id=parts.trigger.requester_turn_id,
                 requester_heard=requester_heard,
+                by_mind=parts.trigger.by_mind,
             )
         )
         logger.info("Reload state saved for {}", parts.clock.conversation_id)

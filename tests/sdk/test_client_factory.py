@@ -119,6 +119,7 @@ def test_options_match_the_sdk_topology():
             "ENABLE_CLAUDEAI_MCP_SERVERS",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
             "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
+            "CLAUDE_CODE_ENTRYPOINT",
         } | (set(REQUEST_ENV) if role == "responder" else set()), role
         assert options.forward_subagent_text, role
         assert options.env.get("DISABLE_AUTO_COMPACT") == (
@@ -434,3 +435,12 @@ def test_a_writing_auto_worker_with_a_plugin_keeps_the_write_tools_beside_skill(
     options = auto_worker(writes=True, plugins=[tmp_path])
     assert options.tools == [*WORKER_TOOLS, "Skill", *MUTATING]
     assert options.allowed_tools == ["Read", "Glob", "Grep", "Skill"]
+
+
+@pytest.mark.parametrize("role", ["reflect", "responder", "worker"])
+def test_every_role_launches_with_the_jarvis_entrypoint(role):
+    _, effort, kwargs = ROLES[role]
+    options = ClientFactory(CONFIG.claude).options(
+        role, effort, system_prompt=PROMPT, **kwargs
+    )
+    assert options.env["CLAUDE_CODE_ENTRYPOINT"] == "sdk-py-jarvis"

@@ -102,3 +102,14 @@ def test_the_first_chunk_resamples_to_nothing_and_delivers_nothing():
     TapInputStream(node, RATE, lambda *args: delivered.append(args)).start()
     node.tap[3](source_buffer(0.5), None)
     assert delivered == []
+
+
+def test_a_tap_buffer_after_stop_delivers_nothing_and_raises_nothing():
+    node = FakeNode()
+    delivered = []
+    stream = TapInputStream(node, RATE, lambda *args: delivered.append(args))
+    stream.start()
+    block = node.tap[3]
+    stream.stop()
+    block(source_buffer(0.5), None)
+    assert delivered == []

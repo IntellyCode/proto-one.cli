@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, model_validator
 
@@ -17,11 +17,14 @@ class ListenConfig(BaseModel):
     `muted_window_s` seconds rolls over into a new transcription that starts `wake_back_s`
     before the roll. `wake_sound` is the absolute path of the audio file that plays at
     `wake_sound_gain_db` decibels when the owner's name opens the closed gate; null switches the
-    cue off.
+    cue off. `wake` sets the rule that judges the name: `general` accepts a comma after the name,
+    or a sentence mark after it with a comma or sentence mark before it (the start of the text
+    counts as a sentence mark); `strict` accepts a comma after the name.
     """
 
     idle_s: int
     name: str
+    wake: Literal["general", "strict"]
     name_confidence: float
     sentence_gap_ms: int
     wake_preroll_ms: int

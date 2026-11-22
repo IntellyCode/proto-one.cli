@@ -199,7 +199,7 @@ Asks for: nothing extra. Always on; `show.area` sets the panel's size.
 
 ## Your Claude Code sessions
 
-When you run Claude Code yourself, Jarvis can reach those sessions.
+When you run Claude Code yourself, in the terminal or in an editor, Jarvis can reach those sessions.
 
 - "Which Claude sessions are open?"
 - "Tell the session in my website folder to run the tests." The message runs after the
@@ -239,7 +239,8 @@ with the jobs. The ← and → keys move between views while the input line is e
 between the input line and the view, and M in a view mutes him.
 
 Ctrl-R, or "Jarvis, reload", restarts him with the newest code once the room is quiet, and the
-conversation carries on. Ctrl-D, or "Jarvis, shut down", closes him.
+conversation carries on. Ctrl-R resumes quietly; a reload Jarvis asked for himself resumes with
+him speaking. Ctrl-D, or "Jarvis, shut down", closes him.
 
 ## Safety and access
 

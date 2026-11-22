@@ -21,7 +21,8 @@ class TapInputStream:
     `start` installs a tap of `TAP_BUFFER_SIZE` frames on bus 0 of `node`, maps channel 0
     through a resampler from `rate` to 16 kHz, and hands each non-empty chunk to `callback` as
     `(chunk, len(chunk), None, CallbackFlags())`. The first tap buffer logs the node's channel
-    count, rate and channel 0 RMS. `stop` removes the tap. With a `watchdog`, `start` arms it,
+    count, rate and channel 0 RMS. `stop` removes the tap and releases the resampler; a tap buffer
+    that arrives afterwards delivers nothing. With a `watchdog`, `start` arms it,
     each tap buffer beats it and `stop` disarms it. `rebind` moves the stream onto a new node
     and rate; the next `start` installs the tap there.
     """
@@ -51,10 +52,11 @@ class TapInputStream:
         )
 
     def stop(self):
-        """Removes the tap."""
+        """Removes the tap and releases the resampler."""
         if self._watchdog is not None:
             self._watchdog.disarm()
         self._node.removeTapOnBus_(0)
+        self._resampler = None
 
     def rebind(self, node: Any, rate: float):
         """Points the stream at `node` delivering at `rate`."""
@@ -65,6 +67,9 @@ class TapInputStream:
         """Closes the stream; `stop` has removed the tap."""
 
     def _tap(self, buffer: Any, when: Any):
+        resampler = self._resampler
+        if resampler is None:
+            return
         if self._watchdog is not None:
             self._watchdog.beat()
         samples = channel(buffer)
@@ -77,6 +82,6 @@ class TapInputStream:
                 self._rate,
                 rms,
             )
-        chunk = self._resampler.resample_chunk(samples.copy())
+        chunk = resampler.resample_chunk(samples.copy())
         if chunk.size:
             self._callback(chunk.reshape(-1, 1), len(chunk), None, sounddevice.CallbackFlags())

@@ -8,6 +8,7 @@ def test_every_field_is_required():
     with pytest.raises(ValidationError):
         ListenConfig(
             name="Ada",
+            wake="general",
             name_confidence=0.5,
             sentence_gap_ms=400,
             wake_preroll_ms=300,

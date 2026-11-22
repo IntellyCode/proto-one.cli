@@ -227,3 +227,16 @@ def test_a_name_mid_sentence_stays_asleep_as_words_follow(gate):
     spoken = tokens("I told Jarvis about it", 100.0)
     hits = [gate.match_new(spoken[:end]) for end in range(1, len(spoken) + 1)]
     assert hits == [None] * len(spoken)
+
+
+def test_strict_wake_needs_a_comma_after_the_name(listen, lexicon):
+    general = NameGate(listen, lexicon)
+    strict = NameGate(listen.model_copy(update={"wake": "strict"}), lexicon)
+    comma = tokens("Jarvis, open mail", 100.0)
+    sentence = tokens("Open mail. Jarvis.", 100.0)
+    assert general.match(comma) is not None
+    assert strict.match(comma) is not None
+    assert general.match(sentence) is not None
+    assert strict.match(sentence) is None
+    assert general.addresses("Open mail. Jarvis.")
+    assert not strict.addresses("Open mail. Jarvis.")

@@ -6117,6 +6117,8 @@ holds the work.
 
 **Status:** decided by the orchestrator (Sonnet, M3) and Denis (open workers).
 
+**Correction (2026-11-22):** `responder.thinking` is `adaptive` with a brief-thinking prompt line (commit bcc38e4, 2026-11-16); research/notes/r10_latency.md Run 2 measured that `disabled` leaves thinking at the adaptive level.
+
 ## D-443 Voice galleries keep their central embeddings; corrections cover every turn of a label
 
 **Date:** 2026-11-16
@@ -6327,3 +6329,42 @@ bridge needs an update.
 **Basis:** plans/PLAN_R17_SESSIONS.md.
 
 **Status:** decided by the orchestrator
+
+
+## D-452 Wake mode: general and strict
+
+**Date:** 2026-11-22
+
+**Decision:** How strictly punctuation around the owner's name must address it before the name
+wakes Jarvis.
+
+**Chosen option:** `listen.wake` is `general` or `strict`, and `NameGate` applies it on every path
+that judges the name (waking from mute, echo listening during playback, the backchannel guard and
+typed lines). `general` accepts a comma after the name, or a sentence mark after it with a comma or
+sentence mark before it. `strict` accepts a comma after the name. The shipped value is `general`.
+
+**Reason:** the owner tries a stricter address rule in daily use.
+
+**Status:** decided by the owner
+
+
+## D-453 Jarvis's sessions carry the entrypoint sdk-py-jarvis
+
+**Date:** 2026-11-22
+
+**Decision:** How Jarvis tells its own Claude sessions from the owner's in the Claude Code session
+registry.
+
+**Chosen option:** `ClientFactory` sets `CLAUDE_CODE_ENTRYPOINT=sdk-py-jarvis` in the env of every
+role. `SessionRegistry.list` keeps the entries of kind `interactive` or `bg` whose entrypoint
+starts with something other than `sdk-`, so the owner's terminal and editor sessions are listed.
+
+**Reason:** Jarvis reaches every session of the owner's and none launched through the Agent SDK,
+its own and other Jarvis builds included.
+
+**Status:** decided by the orchestrator
+
+**Step E0 output** (`uv run python plans/r11_entrypoint_check.py`, a client opened with
+`CLAUDE_CODE_ENTRYPOINT=sdk-py-jarvis`): the reply was `OK` and the registry listed
+`cli interactive` (two entries), `sdk-py interactive` (one entry), `sdk-py-jarvis interactive`
+(one entry, the check's own session) and `cli bg` (one entry).

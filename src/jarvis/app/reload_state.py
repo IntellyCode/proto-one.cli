@@ -13,7 +13,8 @@ class ReloadState(BaseModel):
     `tasks` are the requests of the queued and running tasks with `cores` their numbers,
     `companions` holds the rolling state of every living persistent task by task id, and `typed`
     is the typed-mode flag, and `requester_turn_id` is the turn that asked for the reload, with
-    `requester_heard` the runs of its speakers.
+    `requester_heard` the runs of its speakers. `by_mind` is True when System 1's `reload` tool
+    asked for the reload and False for a keyboard reload.
     """
 
     saved_ts: float
@@ -30,3 +31,4 @@ class ReloadState(BaseModel):
     typed: bool = False
     requester_turn_id: str | None = None
     requester_heard: Heard | None = None
+    by_mind: bool = False

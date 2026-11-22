@@ -93,6 +93,7 @@ EXPECTED = {
     "listen": {
         "idle_s": 300,
         "name": "Jarvis",
+        "wake": "general",
         "name_confidence": 0.5,
         "sentence_gap_ms": 400,
         "wake_preroll_ms": 300,

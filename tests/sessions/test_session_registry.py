@@ -18,6 +18,16 @@ async def test_list_holds_only_the_live_cli_session(tmp_path):
     assert sessions[0].line() == "s1-60 (025775a3) idle in jarvis"
 
 
+async def test_list_holds_the_owners_clients_and_no_agent_sdk_launch(tmp_path):
+    entrypoints = ["cli", "claude-vscode", "sdk-py", "sdk-py-jarvis"]
+    for number, entrypoint in enumerate(entrypoints):
+        write_entry(tmp_path, f"{number}.json", entry(sessionId=entrypoint, entrypoint=entrypoint))
+
+    sessions = await SessionRegistry(tmp_path, ProcessCheck()).list()
+
+    assert sorted(s.session_id for s in sessions) == ["claude-vscode", "cli"]
+
+
 async def test_an_unknown_kind_is_skipped_without_a_fault(tmp_path):
     write_entry(tmp_path, f"{entry()['pid']}.json", entry(kind="daemon-worker"))
     registry = SessionRegistry(tmp_path, ProcessCheck())

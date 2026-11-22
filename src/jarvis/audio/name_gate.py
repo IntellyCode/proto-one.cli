@@ -23,8 +23,9 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence` whose punctuation also addresses the name: a comma directly follows it, or
-    a sentence mark directly follows it and a comma or a sentence mark directly precedes it. Its
+    `name_confidence` whose punctuation also addresses the name. In `general` wake mode a comma
+    directly follows it, or a sentence mark directly follows it and a comma or a sentence mark
+    directly precedes it; in `strict` wake mode a comma directly follows it. Its
     sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
@@ -38,6 +39,7 @@ class NameGate:
     def __init__(self, config: ListenConfig, lexicon: LexiconMatcher):
         self._lexicon = lexicon
         self._name = PhoneticKey.spelling(config.name)
+        self._wake = config.wake
         self._confidence = config.name_confidence
         self._gap_s = config.sentence_gap_ms / 1000.0
         self._preroll_s = config.wake_preroll_ms / 1000.0
@@ -127,7 +129,7 @@ class NameGate:
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
                 continue
-            if not _vocative(spans, start, size):
+            if not _vocative(spans, start, size, self._wake):
                 continue
             _log_decision(source, spans, start, size, woke=True)
             return self._hit(spans, start, window), window[-1][2]
@@ -191,10 +193,12 @@ def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: b
     logger.debug("wake words ({}): {}", source, " ".join(span[0] for span in spans))
 
 
-def _vocative(spans: list[Span], start: int, size: int) -> bool:
+def _vocative(spans: list[Span], start: int, size: int, wake: str) -> bool:
     before, after = _marks(spans, start, size)
     if after == ",":
         return True
+    if wake == "strict":
+        return False
     return after in SENTENCE_MARKS and (before == "," or before in SENTENCE_MARKS)
 
 

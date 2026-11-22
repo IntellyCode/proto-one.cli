@@ -192,7 +192,7 @@ def test_a_reload_saves_the_companion_states(config: JarvisConfig):
             snapshot=lambda: PeopleState(tracks=[], current=None, guests={}, present=[])
         ),
         typed=SimpleNamespace(on=False),
-        trigger=SimpleNamespace(requester_turn_id="T-7"),
+        trigger=SimpleNamespace(requester_turn_id="T-7", by_mind=True),
     )
     lifecycle = AppLifecycle(config, False, parts)
     lifecycle._companions = {"K-2": state}
@@ -200,6 +200,7 @@ def test_a_reload_saves_the_companion_states(config: JarvisConfig):
     assert store.state is not None
     assert store.state.companions == {"K-2": state}
     assert store.state.requester_turn_id == "T-7"
+    assert store.state.by_mind is True
 
 
 async def test_a_resume_restores_the_companions_and_adopts_the_one_left_out(
@@ -263,7 +264,9 @@ def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
 
 
 async def test_a_resume_after_a_reload_proposes_one_status_line(config: JarvisConfig):
-    resume = resume_state({}).model_copy(update={"conversation_id": None, "tasks": []})
+    resume = resume_state({}).model_copy(
+        update={"conversation_id": None, "tasks": [], "by_mind": True}
+    )
     parts = resuming_parts(resume)
     await AppLifecycle(config, False, parts)._resume()
     [proposal] = parts.controller.proposals
@@ -272,6 +275,15 @@ async def test_a_resume_after_a_reload_proposes_one_status_line(config: JarvisCo
     assert proposal.injection.lines == [
         "[Context]: The reload succeeded. Continue where you stopped."
     ]
+
+
+async def test_a_keyboard_reload_resumes_in_silence(config: JarvisConfig):
+    resume = resume_state({}).model_copy(
+        update={"conversation_id": None, "tasks": [], "by_mind": False}
+    )
+    parts = resuming_parts(resume)
+    await AppLifecycle(config, False, parts)._resume()
+    assert parts.controller.proposals == []
 
 
 async def test_a_cold_start_proposes_nothing(config: JarvisConfig):

@@ -15,7 +15,12 @@ _ENTRY_NAME = re.compile(r"\d+\.json")
 
 
 class SessionRegistry:
-    """The owner's live Claude Code sessions, read from the registry folder."""
+    """The owner's live Claude Code sessions, read from the registry folder.
+
+    A session counts as the owner's when its entrypoint names a Claude Code client such as the
+    terminal CLI or an editor extension; every entrypoint that starts with `sdk-` is an Agent SDK
+    launch, Jarvis's own sessions included.
+    """
 
     def __init__(self, registry_dir: Path, check: ProcessCheck) -> None:
         self._dir = registry_dir
@@ -27,14 +32,16 @@ class SessionRegistry:
         """Reads the registry.
 
         Returns:
-            The owner's sessions (entrypoint `cli`, kind `interactive` or `bg`, process alive),
-            newest first. An entry file that departs from the schema is skipped and listed in
-            `faults`.
+            The owner's sessions (an entrypoint other than `sdk-*`, kind `interactive` or
+            `bg`, process alive), newest first. An entry file that departs from the schema is
+            skipped and listed in `faults`.
         """
         self.faults = []
         entries = [self._read(path) for path in sorted(self._dir.glob("*.json"))]
         entries = [
-            e for e in entries if e is not None and e.entrypoint == "cli" and e.kind in _KINDS
+            e
+            for e in entries
+            if e is not None and not e.entrypoint.startswith("sdk-") and e.kind in _KINDS
         ]
         for status in {e.status for e in entries} - self._statuses - {"idle", "busy", "waiting"}:
             logger.info("Claude Code registry status {!r} counts as working", status)

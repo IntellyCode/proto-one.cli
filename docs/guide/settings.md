@@ -52,6 +52,7 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | --- | --- | --- |
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
+| `listen.wake` | `general` | the rule that judges his name: `general` accepts a comma after the name, or a sentence mark after it with a comma or sentence mark before it; `strict` accepts a comma after the name |
 | `listen.wake_sound` | `/System/Library/Sounds/Tink.aiff` | the sound file when his name wakes him, as a full path to an existing file (`~` is not expanded here); `null` switches it off |
 | `listen.wake_sound_gain_db` | `0` | the loudness of that sound in decibels; a negative number is quieter |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |

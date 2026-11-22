@@ -17,6 +17,7 @@ REFLECT_ROLE: Role = "reflect"
 WORKER_ROLE: Role = "worker"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 CHROME_TOOLS = "mcp__claude-in-chrome"
+ENTRYPOINT = "sdk-py-jarvis"
 
 
 class ClientFactory:
@@ -159,6 +160,7 @@ class ClientFactory:
             mcp = worker_mcp
         auto = self._config.permissions == "auto" and role == WORKER_ROLE
         env = {
+            "CLAUDE_CODE_ENTRYPOINT": ENTRYPOINT,
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
             "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
