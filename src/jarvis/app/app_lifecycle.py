@@ -24,7 +24,6 @@ from jarvis.contracts import (
 )
 from jarvis.ids import new_id
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.skills.skill_migration import SkillMigration
 from jarvis.sleep.maintenance_jobs import attempt
 from jarvis.speech.speech_output import SYSTEMS
 from jarvis.vision.model_files import VisionModelFiles
@@ -45,8 +44,8 @@ class AppLifecycle:
     voice mode, the terminal, the reload watch and the shutdown watch, registers the third
     startup round (Parakeet and the configured TTS engine in voice mode, the memory text
     embedder, the camera when vision runs, the reflection and the mind, then the input, the
-    microphone in voice mode and the heartbeat when it runs), refreshes the learned and
-    owner's skills so the first session prompt holds both menus, runs it, starts the loop watch
+    microphone in voice mode and the heartbeat when it runs), refreshes the
+    owner's skills so the first session prompt holds the menu, runs it, starts the loop watch
     and the background components, and resumes a saved reload state, which ends with a status
     proposal whose `[Context]` line tells System 1 the reload succeeded. The status turn carries the
     turn that asked for the reload, within `RELOADED_EXPIRY_S`. Starting the mind registers
@@ -118,13 +117,6 @@ class AppLifecycle:
         if config.heartbeat.enabled:
             parts.heartbeat = MaintenanceBuilder(config).heartbeat(parts)
             parts.startup.register_open("heartbeat", self._start_heartbeat)
-        await parts.skills.refresh()
-        migration = SkillMigration(
-            config.paths.data_dir / "worker_types",
-            parts.learned_skills.store,
-            parts.skills.owner_names(),
-        )
-        await asyncio.to_thread(migration.run)
         await parts.skills.refresh()
         await parts.startup.run()
         if parts.resume is None:

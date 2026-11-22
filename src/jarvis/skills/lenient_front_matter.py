@@ -1,4 +1,25 @@
-from jarvis.skills.skill_file import front_matter
+import yaml
+
+
+def front_matter(text: str) -> tuple[dict, str]:
+    """Splits `SKILL.md` text into its front matter mapping and its body.
+
+    Raises:
+        ValueError: The text opens without a `---` block, the block is unclosed, or its YAML is
+            unreadable or holds something other than a mapping.
+    """
+    if not text.startswith("---\n"):
+        raise ValueError("SKILL.md opens without a front matter block")
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        raise ValueError("the front matter block has no closing --- line")
+    try:
+        front = yaml.safe_load(text[4:end])
+    except yaml.YAMLError as error:
+        raise ValueError(f"the front matter is unreadable YAML: {error}") from error
+    if not isinstance(front, dict):
+        raise ValueError("the front matter holds a list or a plain value where the fields belong")
+    return front, text[end + 5 :]
 
 
 def lenient_front_matter(text: str) -> tuple[dict, str]:

@@ -6539,3 +6539,18 @@ a signed-message hook on `UserPromptSubmit`, proven to fire for cross-session me
 `research/notes/r11_sessions.md`, is a later step.
 
 **Status:** decided by the owner
+
+## D-461 The owner's skills are the one source of skills
+
+**Date:** 2026-11-22
+
+**Decision:** Jarvis stops writing and reading its own learned skills and the worker types; the
+skill pass, its role, budget, job, tools and migration leave.
+
+**Reason:** Denis: workers are Claude Code sessions that reach memory and his own skills; his
+skills evolve where every Claude Code session uses them; Jarvis edits one of them through a
+worker when he asks.
+
+**Status:** decided by the owner
+
+Supersedes the learned-skill half of D-363 to D-370, D-380, D-404 and D-450.

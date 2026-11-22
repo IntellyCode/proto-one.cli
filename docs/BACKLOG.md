@@ -142,10 +142,7 @@ M6. **Show and panel tests that pin tool order and read private fields.** The sh
 M7. **The reply-only tests.** These tests assert a reply line as their only check and stay:
     `tests/show/test_show.py::test_reopen_shows_the_panel_again_and_an_unknown_task_lists_the_panels`,
     `tests/show/test_artifact_tools.py::test_save_with_no_panel_and_no_files_answers_the_empty_line`,
-    `tests/show/test_show_tools.py::test_show_of_a_relative_path_asks_for_an_absolute_one`,
-    `tests/worker_types/test_draft_check.py::test_a_when_line_outside_its_shape_is_dropped`,
-    `tests/worker_types/test_draft_check.py::test_a_skill_text_outside_its_length_is_dropped` and
-    `tests/worker_types/test_draft_check.py::test_a_new_type_with_too_few_open_tasks_is_dropped`.
+    and `tests/show/test_show_tools.py::test_show_of_a_relative_path_asks_for_an_absolute_one`.
 
 ## Adopted
 
@@ -172,7 +169,7 @@ M7. **The reply-only tests.** These tests assert a reply line as their only chec
 - Round 8: the Mac app tools on main (Reminders, Calendar, Mail, Apple Music, Spotify), Chrome
   launched in the background, the owner's spoken yes for every send and delete, `config/local.yaml`
   loaded by itself, the configured name in the UI, screen look and typing, the pop-up panel and
-  saved artifacts, worker types Jarvis learns (L1), echo cancellation, one core per worker, the
+  saved artifacts, echo cancellation, one core per worker, the
   steer queue, held results, one embedding per text, personality and a fluid voice, the literature
   review on feeling alive, several voices in a segment and character with several people (D-289,
   D-293, D-295, D-298, D-363 to D-370).

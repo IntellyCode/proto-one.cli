@@ -400,20 +400,3 @@ async def test_an_owner_plugin_dir_gives_the_worker_that_plugin_and_writes_nothi
     finally:
         await parts.pool.close()
         await parts.memory.close()
-
-
-async def test_the_worker_loads_the_learned_root_and_the_owner_root_when_both_exist(
-    config: JarvisConfig, tmp_path: Path
-):
-    plugin = tmp_path / "plugins"
-    (plugin / "skills").mkdir(parents=True)
-    skills = config.skills.model_copy(update={"owner_plugin_dir": plugin})
-    changed = config.model_copy(update={"skills": skills})
-    parts = await _parts(changed, tmp_path)
-    try:
-        learned = changed.paths.data_dir / "skills"
-        learned.mkdir(parents=True, exist_ok=True)
-        assert parts.worker._plugins() == [learned, plugin]
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()

@@ -3,7 +3,6 @@ import pytest
 from jarvis.app.mind_builder import MindBuilder
 from jarvis.app.worker_builder import WorkerBuilder
 from jarvis.config import JarvisConfig
-from jarvis.skills.learned_skills import LearnedSkills
 from tests.app.test_core_builder import opened
 
 
@@ -65,21 +64,6 @@ async def test_the_mind_holds_the_panel_tools(
         await parts.pool.close()
         await parts.memory.close()
     assert {"reopen_panel", "close_panel"} <= names
-
-
-async def test_the_mind_holds_the_learned_skills_and_their_tools(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(config).build(parts)
-        MindBuilder(config, False).build(parts)
-        names = set(parts.brain.tools.names)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
-    assert isinstance(parts.learned_skills, LearnedSkills)
-    assert {"skills", "retire_skill", "restore_skill"} <= names
 
 
 async def test_system_1_sends_to_sessions_and_system_2_reads_them_when_enabled(

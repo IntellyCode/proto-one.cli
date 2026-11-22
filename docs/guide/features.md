@@ -228,14 +228,14 @@ Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resyn
 
 ## Skills
 
-Jarvis learns how you like repeated kinds of work done. When the same kind of job comes up on
-several days, he writes it down as a skill and follows it next time.
+Your own Claude Code skills are Jarvis's skills. He lists them in his menu, names the ones a
+task needs when he starts it, and hands a worker the skill's text. When you ask him to change one
+of them, a worker edits it.
 
-- "What skills do you have?"
-- "Drop the skill for weekly reports." "Bring it back."
+- "Use my orchestrator skill for this."
+- "Change my weekly report skill to open with the figures."
 
-Asks for: nothing extra. Your own Claude Code skills join his when you set
-`skills.owner_plugin_dir` to your plugin folder.
+Asks for: `skills.owner_plugin_dir` set to your plugin folder.
 
 ## Hearing names right
 

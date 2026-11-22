@@ -9,13 +9,11 @@ from jarvis.skills.skill import Skill
 class SkillSource:
     """A folder of skills, one subfolder per skill, each holding a `SKILL.md`.
 
-    `writable` is True for the learned source, whose skills carry `learned`, and False for the
-    owner's. A source only reads.
+    A source reads the folder and changes nothing in it.
     """
 
-    def __init__(self, root: Path, writable: bool):
+    def __init__(self, root: Path):
         self.root = root
-        self.writable = writable
 
     def all(self) -> list[Skill]:
         """Returns every skill in the folder, sorted by name.
@@ -49,7 +47,6 @@ class SkillSource:
                     description=description,
                     text=body.strip(),
                     folder=folder,
-                    learned=self.writable,
                 )
             )
         return skills

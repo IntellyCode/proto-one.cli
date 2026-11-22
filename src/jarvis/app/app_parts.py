@@ -40,7 +40,6 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.sessions import Sessions
 from jarvis.show import Show
-from jarvis.skills.learned_skills import LearnedSkills
 from jarvis.skills.skills import Skills
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.speech import SpeechOutput
@@ -111,7 +110,6 @@ class AppParts:
     quiet: QuietHours
     night: Night
     skills: Skills
-    learned_skills: LearnedSkills
     brain: Brain
     character: Character
     typed: TypedMode

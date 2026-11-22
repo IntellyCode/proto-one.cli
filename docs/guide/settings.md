@@ -107,6 +107,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `sessions.idle_grace_s` | `2.0` | seconds he waits for a session to go idle after its turn ends before he reports a reply with work still running |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
 | `skills.owner_plugin_dir` | `null` | the full path of your Claude Code plugin folder, which holds a `skills` folder; every job loads its skills |
+| `skills.menu_max` | `50` | the most skills his menu lists, the most recently used first |
 | `show.area` | `0.2` | the share of the screen a new show panel takes |
 | `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
 

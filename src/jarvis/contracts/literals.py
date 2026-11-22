@@ -81,7 +81,6 @@ Role = Literal[
     "sleep_agent",
     "sleep_light",
     "lessons",
-    "skills",
     "heartbeat",
     "verifier",
     "personality",

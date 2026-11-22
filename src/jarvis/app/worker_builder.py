@@ -33,9 +33,8 @@ class WorkerBuilder:
         it when the action ends. A cancelled or failed task's staged actions leave the gate; an
         idle close keeps them. The gate puts one staged action at a time to System 1.
 
-        It builds `Skills` on the learned plugin root `data/skills` and, with
-        `skills.owner_plugin_dir` set, the owner's plugin root, and the task worker opens every
-        session with the plugin roots that exist.
+        It builds `Skills` on the owner's plugin root `skills.owner_plugin_dir`, and the task
+        worker opens every session with that plugin root when it exists.
 
         Args:
             parts: The run's parts, with the parts of `CoreBuilder` set.
@@ -112,10 +111,8 @@ class WorkerBuilder:
             )
         parts.show.sweep(keep)
         parts.skills = Skills(
-            paths.data_dir / "skills",
             config.skills.owner_plugin_dir,
             parts.owner,
-            config.listen.name,
             config.skills.menu_max,
             parts.memory.tasks.type_uses,
         )

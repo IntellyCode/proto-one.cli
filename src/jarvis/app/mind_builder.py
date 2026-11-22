@@ -32,7 +32,6 @@ from jarvis.places.place_store import PlaceStore
 from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
 from jarvis.sessions import Sessions
-from jarvis.skills.learned_skills import LearnedSkills
 from jarvis.turns.riders import Riders
 from jarvis.vision import VisionService
 
@@ -43,7 +42,7 @@ class MindBuilder:
     It sets the place book, the `Sessions` bridge when `sessions.enabled`, the intentions, the
     reload trigger, the reading switch, the steers,
     the shutdown trigger, the camera when vision runs, the voice-mode `Listening` gate, the
-    finding shelf, the `Reflector`, the quiet hours, the night, the learned skills, the brain with
+    finding shelf, the `Reflector`, the quiet hours, the night, the brain with
     every tool of the mind, the restore of the brain and the reflection from the saved state, and
     the `Character`.
     It reads the parts of `CoreBuilder` and `WorkerBuilder`; its wiring lambdas read the brain,
@@ -228,18 +227,6 @@ class MindBuilder:
             parts.intentions.open,
             parts.night.ready,
         )
-        parts.learned_skills = LearnedSkills(
-            parts.gateway,
-            memory,
-            parts.bus,
-            parts.owner,
-            config,
-            parts.prompts,
-            parts.pool.escalate,
-            parts.skills.refresh,
-            parts.skills.owner_names,
-            parts.skills.owner_menu,
-        )
         parts.riders = Riders()
         parts.brain = Brain(
             config,
@@ -273,7 +260,6 @@ class MindBuilder:
                 ),
                 *parts.gate.tools(),
                 *parts.show.mind_tools(),
-                *parts.learned_skills.tools(owner),
             ],
             places=parts.places.brief,
             day=day_lines.lines,

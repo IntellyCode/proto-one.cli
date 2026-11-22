@@ -115,7 +115,6 @@ class MaintenanceBuilder:
                 "drain_end": jobs.drain_end,
                 "day_summary": day_pass.run,
                 "lessons_nightly": lessons.nightly,
-                "skills_learn": parts.learned_skills.learn,
                 "identity": IdentityPass(
                     SpeakerCorrectionStore(memory.database),
                     parts.people.gallery,

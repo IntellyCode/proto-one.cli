@@ -24,7 +24,7 @@ def cards_of(*events) -> dict:
 def test_the_cards_list_every_part_with_a_sentence_and_a_last_run():
     cards = cards_of()
     assert list(cards) == ["Mind", "Reflection", "Heartbeat", "Sleep", "Light sleep", "Lessons",
-                           "Skills", "Character", "Memory"]
+                           "Character", "Memory"]
     assert all(card.now and card.last == "not run yet" for card in cards.values())
 
 
