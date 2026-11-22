@@ -45,7 +45,8 @@ A few things to know from the start:
 
 - Jarvis stops listening after five quiet minutes. Say "Jarvis, ..." with a short pause after
   the name to wake him.
-- Press Enter on an empty input line to stop him speaking.
+- Press Enter on an empty input line, or Option+Command+` from any app, to stop him speaking;
+  Control+Command+M from any app toggles the mute.
 - Your own settings go in `config/local.yaml`, which overrides `config/jarvis.yaml` key by key.
   A misspelled or unknown key is ignored, so check each name against
   [Settings](docs/guide/settings.md). The Mac apps (Mail, Calendar, Safari, WhatsApp
