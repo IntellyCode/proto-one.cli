@@ -84,6 +84,6 @@ up to two minutes.
 
 ## Global keys
 
-Option+Command+` interrupts and Control+Command+M toggles the mute, from any app and under every
+Option+Command+\` interrupts and Control+Command+M toggles the mute, from any app and under every
 keyboard layout. `ui.global_keys` sets both ([Settings](settings.md)); they need no macOS
 permission.
