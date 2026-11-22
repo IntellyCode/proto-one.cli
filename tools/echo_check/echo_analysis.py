@@ -27,22 +27,32 @@ SAMPLE_RATE = 16000
 SPEAK_WINDOW_S = 2.5
 BACKENDS: tuple[Backend, ...] = ("pywebrtc", "livekit")
 SHARED = "shared"
+RUN_SIGNALS = {
+    1: ("room",),
+    2: ("voice",),
+    3: ("echo_plain", "echo_ref"),
+    4: ("talk_plain", "talk_ref"),
+    5: ("echo_processed",),
+    6: ("talk_processed",),
+}
 
 
 class EchoAnalysis:
     """Turns a recorded echo session into the three numbers that decide the echo path.
 
     `run` reads `session.json`, the WAV files and the database copy of a session folder and
-    returns a Markdown report of two tables. The echo table covers the playback span of the
-    echo-only runs: the plain microphone, each AEC3 backend of `EchoCanceller` fed the plain
-    microphone and the played samples, and the voice-processed microphone, each with its RMS
-    level, its energy ratio to the plain microphone (ERLE), and its level above the room floor of
-    run 1 beside the `foreground_margin_db` that a residual must stay under; the figures repeat
-    for the second half of the span, where AEC3 has converged. The talk table covers the SPEAK
-    window of `SPEAK_WINDOW_S` seconds in the talking runs: the Parakeet transcript, whether
-    `NameGate` finds the name under the live wake mode, and the cosine to the owner's centroid in
-    the gallery of the database copy with its change from the voice-alone run. A backend whose
-    wheel fails to import is named in the report with its error and its rows are left out.
+    returns a Markdown report of two tables. Runs without their WAV files read `missing` in
+    their rows and the report names them; the others are analysed. The echo table covers the
+    playback span of the echo-only runs: the plain microphone, each AEC3 backend of
+    `EchoCanceller` fed the plain microphone and the played samples, and the voice-processed
+    microphone, each with its RMS level, its energy ratio to the plain microphone (ERLE), and
+    its level above the room floor of run 1 beside the `foreground_margin_db` that a residual
+    must stay under; the figures repeat for the second half of the span, where AEC3 has
+    converged. The talk table covers the SPEAK window of `SPEAK_WINDOW_S` seconds in the talking
+    runs: the Parakeet transcript, whether `NameGate` finds the name under the live wake mode,
+    and the cosine to the owner's centroid in the gallery of the database copy with its change
+    from the voice-alone run. A backend whose wheel fails to import is named in the report with
+    its error and its rows are left out.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -51,26 +61,37 @@ class EchoAnalysis:
     def run(self, out_dir: Path) -> str:
         """Returns the report of the session in `out_dir`."""
         session = EchoSession.model_validate_json((out_dir / "session.json").read_text())
-        signals = {name: _read(out_dir / file) for name, file in WAVS.items()}
+        signals = {
+            name: _read(out_dir / file) for name, file in WAVS.items() if (out_dir / file).exists()
+        }
+        missing = [
+            run for run, names in RUN_SIGNALS.items() if any(name not in signals for name in names)
+        ]
         metrics = EchoMetrics(session.floor_percentile)
         notes: list[str] = []
-        cancelled: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        cancelled: dict[str, tuple[np.ndarray | None, np.ndarray | None]] = {}
         for backend in BACKENDS:
             canceller = EchoCanceller(backend)
             try:
                 cancelled[backend] = (
-                    canceller.cancel(signals["echo_plain"], signals["echo_ref"], 0),
-                    canceller.cancel(signals["talk_plain"], signals["talk_ref"], 0),
+                    _cancel(canceller, signals, "echo"),
+                    _cancel(canceller, signals, "talk"),
                 )
             except ImportError as error:
                 notes.append(f"Backend {backend} unavailable: {error}")
         echo = self._echo_table(session, signals, cancelled, metrics)
         talk = self._talk_table(session, signals, cancelled, out_dir)
-        floor = metrics.floor_dbfs(signals["room"])
+        floor = metrics.floor_dbfs(signals["room"]) if "room" in signals else None
+        floor_text = "missing" if floor is None else f"{floor:.1f} dBFS"
         lines = [
             "# Echo check",
             "",
-            f"Session started {session.started}. Room floor {floor:.1f} dBFS "
+            *(
+                [f"Missing runs: {', '.join(map(str, missing))}; their rows read missing.", ""]
+                if missing
+                else []
+            ),
+            f"Session started {session.started}. Room floor {floor_text} "
             f"(percentile {session.floor_percentile:g}). "
             f"Hardware lag {session.lag_s * 1000:.0f} ms (DAC time minus ADC time, run 3). "
             "Delay hint given to both AEC3 backends: 0 ms, AEC3 estimates the delay; "
@@ -99,35 +120,38 @@ class EchoAnalysis:
         self,
         session: EchoSession,
         signals: dict[str, np.ndarray],
-        cancelled: dict[str, tuple[np.ndarray, np.ndarray]],
+        cancelled: dict[str, tuple[np.ndarray | None, np.ndarray | None]],
         metrics: EchoMetrics,
     ) -> list[str]:
         rate = SAMPLE_RATE
         start = round(session.lead_s * rate)
         end = start + round(session.playback_s * rate)
         half = (start + end) // 2
-        floor = metrics.floor_dbfs(signals["room"])
-        rows = {
-            "Plain microphone": signals["echo_plain"],
+        floor = metrics.floor_dbfs(signals["room"]) if "room" in signals else None
+        rows: dict[str, np.ndarray | None] = {
+            "Plain microphone": signals.get("echo_plain"),
             **{f"AEC3 {backend}": pair[0] for backend, pair in cancelled.items()},
-            "macOS voice processing": signals["echo_processed"],
+            "macOS voice processing": signals.get("echo_processed"),
         }
-        plain = signals["echo_plain"]
+        plain = signals.get("echo_plain")
         lines = [
             "| Signal | Level dBFS | ERLE dB | Above floor dB | Level dBFS, 2nd half "
             "| ERLE dB, 2nd half | Above floor dB, 2nd half |",
             "|---|---|---|---|---|---|---|",
         ]
         for label, samples in rows.items():
+            if samples is None:
+                lines.append(f"| {label} | missing | - | - | - | - | - |")
+                continue
             cells = []
             for lo in (start, half):
-                span, reference = samples[lo:end], plain[lo:end]
+                span = samples[lo:end]
                 level = metrics.level_dbfs(span)
-                cells += [
-                    f"{level:.1f}",
-                    f"{metrics.erle_db(reference[: len(span)], span):.1f}",
-                    f"{level - floor:.1f}",
-                ]
+                erle = "-"
+                if plain is not None:
+                    erle = f"{metrics.erle_db(plain[lo:end][: len(span)], span):.1f}"
+                above = "-" if floor is None else f"{level - floor:.1f}"
+                cells += [f"{level:.1f}", erle, above]
             lines.append(f"| {label} | " + " | ".join(cells) + " |")
         return lines
 
@@ -135,17 +159,20 @@ class EchoAnalysis:
         self,
         session: EchoSession,
         signals: dict[str, np.ndarray],
-        cancelled: dict[str, tuple[np.ndarray, np.ndarray]],
+        cancelled: dict[str, tuple[np.ndarray | None, np.ndarray | None]],
         out_dir: Path,
     ) -> list[str]:
         rows = {
-            "Run 2, voice alone": (signals["voice"], session.speak_at["2"]),
-            "Run 4, plain microphone": (signals["talk_plain"], session.speak_at["4"]),
+            "Run 2, voice alone": (signals.get("voice"), session.speak_at["2"]),
+            "Run 4, plain microphone": (signals.get("talk_plain"), session.speak_at["4"]),
             **{
                 f"Run 4, AEC3 {backend}": (pair[1], session.speak_at["4"])
                 for backend, pair in cancelled.items()
             },
-            "Run 6, macOS voice processing": (signals["talk_processed"], session.speak_at["6"]),
+            "Run 6, macOS voice processing": (
+                signals.get("talk_processed"),
+                session.speak_at["6"],
+            ),
         }
         parakeet, embedder = self._models()
         gallery, names = asyncio.run(self._people(out_dir))
@@ -159,6 +186,9 @@ class EchoAnalysis:
         ]
         baseline: float | None = None
         for label, (samples, at_s) in rows.items():
+            if samples is None:
+                lines.append(f"| {label} | missing | - | - | - |")
+                continue
             lo = round(at_s * SAMPLE_RATE)
             window = np.ascontiguousarray(samples[lo : lo + round(SPEAK_WINDOW_S * SAMPLE_RATE)])
             text, _, tokens = windowed.run(window, 0.0)
@@ -203,6 +233,13 @@ class EchoAnalysis:
         finally:
             await database.close()
         return gallery, NameGate(config.listen, matcher)
+
+
+def _cancel(
+    canceller: EchoCanceller, signals: dict[str, np.ndarray], prefix: str
+) -> np.ndarray | None:
+    plain, reference = signals.get(f"{prefix}_plain"), signals.get(f"{prefix}_ref")
+    return None if plain is None or reference is None else canceller.cancel(plain, reference, 0)
 
 
 def _read(path: Path) -> np.ndarray:

@@ -21,11 +21,11 @@ class DuplexRecorder:
     `lead_s` seconds of silence, the signal and `tail_s` seconds of silence. One callback
     carries the microphone block and the output block of each period, and `record` keeps both
     with the callback's `inputBufferAdcTime` and `outputBufferDacTime`. It returns the
-    microphone and the played samples resampled to 16 kHz, equal in length and aligned
-    period by period, and the hardware lag, the mean of the DAC time minus the ADC time over the
-    periods in seconds. `cues` are `(seconds after the stream starts, function)` pairs called
-    on the calling thread while the stream runs. `stream_factory` builds the stream and takes
-    the keyword arguments of `sounddevice.Stream`.
+    microphone and the played samples resampled to 16 kHz, equal in length and aligned period by
+    period (both empty when the stream delivered no period), and the hardware lag, the mean of
+    the DAC time minus the ADC time over the periods in seconds. `cues` are `(seconds after the
+    stream starts, function)` pairs called on the calling thread while the stream runs.
+    `stream_factory` builds the stream and takes the keyword arguments of `sounddevice.Stream`.
     """
 
     def __init__(
@@ -75,8 +75,12 @@ class DuplexRecorder:
         try:
             CueTimeline(done).run(len(out) / rate + FINISH_WAIT_S, cues)
         finally:
-            stream.stop()
-            stream.close()
+            try:
+                stream.stop()
+            finally:
+                stream.close()
+        if not mic_blocks:
+            return np.zeros(0, np.float32), np.zeros(0, np.float32), 0.0
         mic = soxr.resample(np.concatenate(mic_blocks), rate, OUT_RATE)
         ref = soxr.resample(np.concatenate(ref_blocks), rate, OUT_RATE)
         return mic, ref, float(np.mean(lags))

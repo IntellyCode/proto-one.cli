@@ -18,9 +18,11 @@ class ProcessedRecorder:
     `record` starts a `VoiceProcessingEngine` built from the `AudioConfig` ducking, advanced
     ducking and gain-control values, plays `lead_s` seconds of silence, the 24 kHz float32
     `signal` and `tail_s` seconds of silence through its output stream, and collects the 16 kHz
-    chunks of its input stream. The recording runs until the played span ends and the engine
-    stops afterwards. `cues` are `(seconds after the input stream starts, function)` pairs
-    called on the calling thread. `record` returns the 16 kHz microphone samples.
+    chunks of its input stream. The start order is the app's: `engine.start()`, then the output
+    stream's `start` (the player plays), then the input stream's `start` (the tap installs).
+    The recording runs until the played span ends and the engine stops afterwards. `cues` are
+    `(seconds after the input stream starts, function)` pairs called on the calling thread.
+    `record` returns the 16 kHz microphone samples, empty when the microphone delivered none.
     """
 
     def __init__(self, config: AudioConfig) -> None:
@@ -64,14 +66,6 @@ class ProcessedRecorder:
 
         engine.start()
         try:
-            microphone = engine.input_stream(
-                samplerate=16000,
-                blocksize=512,
-                device=None,
-                channels=1,
-                dtype="float32",
-                callback=hear,
-            )
             speaker = engine.output_stream(
                 samplerate=PLAY_RATE,
                 blocksize=BLOCK_FRAMES,
@@ -80,8 +74,16 @@ class ProcessedRecorder:
                 dtype="float32",
                 callback=play,
             )
-            microphone.start()
             speaker.start()
+            microphone = engine.input_stream(
+                samplerate=16000,
+                blocksize=512,
+                device=None,
+                channels=1,
+                dtype="float32",
+                callback=hear,
+            )
+            microphone.start()
             try:
                 CueTimeline(threading.Event()).run(len(out) / PLAY_RATE, cues)
             finally:
@@ -89,5 +91,4 @@ class ProcessedRecorder:
                 speaker.close()
         finally:
             engine.stop()
-        return np.concatenate(chunks)
-
+        return np.concatenate(chunks) if chunks else np.zeros(0, np.float32)

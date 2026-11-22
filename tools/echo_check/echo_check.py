@@ -13,6 +13,7 @@ from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 from tools.echo_check.duplex_recorder import PLAY_RATE, DuplexRecorder
 from tools.echo_check.echo_analysis import EchoAnalysis
 from tools.echo_check.echo_session import WAVS, EchoSession
+from tools.echo_check.empty_recording_error import EmptyRecordingError
 from tools.echo_check.processed_recorder import ProcessedRecorder
 
 SENTENCE = (
@@ -45,8 +46,10 @@ STEPS = (
 class EchoCheck:
     """The echo measurement: one recorded session of six runs and its offline analysis.
 
-    `record` writes into `out_dir` a copy of `data/jarvis.db` as `jarvis.db`, one 16 kHz WAV per
-    signal (`WAVS`) and `session.json` (`EchoSession`), then runs `analyse`. The six runs show
+    `record` writes into `out_dir` a copy of `data/jarvis.db` as `jarvis.db` and `session.json`
+    (`EchoSession`, rewritten with the lag after run 3), then one 16 kHz WAV per signal (`WAVS`)
+    the moment its run finishes, and runs `analyse` at the end. A run that captures no audio
+    raises `EmptyRecordingError` naming the run; the earlier runs stay on disk. The six runs show
     their prompt through `show`, and each waits for Enter through `prompt` after the first:
     the room alone; the owner's voice alone; the Jarvis sentence alone; the owner's voice over
     the sentence; then runs 3 and 4 again through macOS voice processing. Runs 1 to 4 use one
@@ -78,36 +81,7 @@ class EchoCheck:
         duplex = DuplexRecorder(_common_rate())
         processed = ProcessedRecorder(config.audio)
         silence = np.zeros(round(ROOM_S * PLAY_RATE), np.float32)
-        self._prompt(INTRO)
-
-        def speak():
-            self._show("SPEAK")
-
-        self._show(STEPS[0])
-        room, _, _ = duplex.record(silence, 0.0, 0.0)
-        self._next(1)
-        voice, _, _ = duplex.record(silence, 0.0, 0.0, [(SPEAK_AT_S, speak)])
-        self._next(2)
-        echo_plain, echo_ref, lag_s = duplex.record(sentence, LEAD_S, TAIL_S)
-        self._next(3)
         overlap_at = LEAD_S + OVERLAP_SPEAK_AT_S
-        talk_plain, talk_ref, _ = duplex.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
-        self._next(4)
-        echo_processed = processed.record(sentence, LEAD_S, TAIL_S)
-        self._next(5)
-        talk_processed = processed.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
-        signals = {
-            "room": room,
-            "voice": voice,
-            "echo_plain": echo_plain,
-            "echo_ref": echo_ref,
-            "talk_plain": talk_plain,
-            "talk_ref": talk_ref,
-            "echo_processed": echo_processed,
-            "talk_processed": talk_processed,
-        }
-        for name, samples in signals.items():
-            sf.write(out_dir / WAVS[name], samples, SAMPLE_RATE, subtype="FLOAT")
         listen, audio = config.listen, config.audio
         session = EchoSession(
             started=datetime.now().isoformat(timespec="seconds"),
@@ -115,7 +89,7 @@ class EchoCheck:
             playback_s=len(sentence) / PLAY_RATE,
             lead_s=LEAD_S,
             tail_s=TAIL_S,
-            lag_s=lag_s,
+            lag_s=0.0,
             speak_at={"2": SPEAK_AT_S, "4": overlap_at, "6": overlap_at},
             ducking=audio.ducking,
             advanced_ducking=audio.advanced_ducking,
@@ -126,7 +100,31 @@ class EchoCheck:
             wake=listen.wake,
             name=listen.name,
         )
-        (out_dir / "session.json").write_text(session.model_dump_json(indent=2))
+        self._save_session(out_dir, session)
+        self._prompt(INTRO)
+
+        def speak():
+            self._show("SPEAK")
+
+        self._show(STEPS[0])
+        room, _, _ = duplex.record(silence, 0.0, 0.0)
+        self._keep(out_dir, 1, {"room": room})
+        self._next(1)
+        voice, _, _ = duplex.record(silence, 0.0, 0.0, [(SPEAK_AT_S, speak)])
+        self._keep(out_dir, 2, {"voice": voice})
+        self._next(2)
+        echo_plain, echo_ref, lag_s = duplex.record(sentence, LEAD_S, TAIL_S)
+        self._keep(out_dir, 3, {"echo_plain": echo_plain, "echo_ref": echo_ref})
+        self._save_session(out_dir, session.model_copy(update={"lag_s": lag_s}))
+        self._next(3)
+        talk_plain, talk_ref, _ = duplex.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
+        self._keep(out_dir, 4, {"talk_plain": talk_plain, "talk_ref": talk_ref})
+        self._next(4)
+        echo_processed = processed.record(sentence, LEAD_S, TAIL_S)
+        self._keep(out_dir, 5, {"echo_processed": echo_processed})
+        self._next(5)
+        talk_processed = processed.record(sentence, LEAD_S, TAIL_S, [(overlap_at, speak)])
+        self._keep(out_dir, 6, {"talk_processed": talk_processed})
         self._show(f"Done. The recordings are in {out_dir}/. Analysing...")
         return self.analyse(out_dir)
 
@@ -135,6 +133,20 @@ class EchoCheck:
         report = EchoAnalysis(self._config).run(out_dir)
         (out_dir / "report.md").write_text(report)
         return report
+
+    def _keep(self, out_dir: Path, run: int, signals: dict[str, np.ndarray]):
+        """Writes the WAVs of a finished run; a run with no microphone audio raises."""
+        if any(len(samples) == 0 for samples in signals.values()):
+            raise EmptyRecordingError(
+                f"Run {run} captured no audio; check the macOS microphone permission for this "
+                f"terminal or whether another app holds the device. Runs 1 to {run - 1} are "
+                f"saved in {out_dir}/."
+            )
+        for name, samples in signals.items():
+            sf.write(out_dir / WAVS[name], samples, SAMPLE_RATE, subtype="FLOAT")
+
+    def _save_session(self, out_dir: Path, session: EchoSession):
+        (out_dir / "session.json").write_text(session.model_dump_json(indent=2))
 
     def _next(self, index: int):
         self._prompt("Press Enter for the next step.")
