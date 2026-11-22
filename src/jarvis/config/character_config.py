@@ -9,15 +9,14 @@ class CharacterConfig(BaseModel):
     The blocks from `enabled` to `prompt` follow the `character:` block of
     `research/notes/personality_v2.md` R6 key for key. Each `thresholds` entry is
     `[pressure, appraisals, sessions, span_days]`, all four of which must hold for a candidate of
-    that family to be due. `constitution_sections` are the `core.md` sections the session prompt
-    carries verbatim; `seed_section` is the section split into seed traits of strength
+    that family to be due. Seed traits read from the `core.md` essay take strength
     `seed_strength`. `weekly_at` is the local `Ddd HH:MM` of the weekly character pass.
 
     The `*_budget_usd` values cap one Claude session each in USD: `appraise_budget_usd` an
     appraisal, `duel_budget_usd` a taste duel, `weekly_budget_usd` the weekly character pass
     session with all its queries, `verify_budget_usd` a revision check, `probe_answer_budget_usd`
-    a probe answer, `probe_judge_budget_usd` the probe judge and `portrait_budget_usd` the
-    monthly portrait.
+    a probe answer, `probe_judge_budget_usd` the probe judge, `portrait_budget_usd` the monthly
+    portrait and `seed_budget_usd` the seed pass and the probe writer of `jarvis init`.
 
     `probe_gates` holds the thresholds of the R12 probe set:
     `revealed_taste_agreement_min` (0.70) and `revealed_taste_swap_consistency_min` (0.85) for
@@ -42,8 +41,6 @@ class CharacterConfig(BaseModel):
     decay_half_life_days: dict[TraitFamily, int]
     stages: dict[str, float]
     prompt: dict[str, int | float | dict[str, int]]
-    constitution_sections: list[str]
-    seed_section: str
     seed_strength: float
     weekly_at: str
     probe_gates: dict[str, float]
@@ -54,3 +51,4 @@ class CharacterConfig(BaseModel):
     probe_answer_budget_usd: PositiveFloat
     probe_judge_budget_usd: PositiveFloat
     portrait_budget_usd: PositiveFloat
+    seed_budget_usd: PositiveFloat

@@ -3,15 +3,14 @@ import json
 import pytest
 
 from jarvis.character.accumulator import Accumulator
-from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.contracts import Prediction
 from tests.character.conftest import MEASUREMENT_PAGE
-from tests.character.samples import DAY, appraisal, bearing, seed_turns, trait, turn
+from tests.character.samples import DAY, appraisal, bearing, seed, seed_turns, trait, turn
 from tests.fakes.owner import owner
 
 
-async def seeds(store, core, config, clock):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+async def seeds(store, gateway, prompts, core, config, clock):
+    await seed(store, gateway, prompts, core, config, clock)
     return await store.personality.traits(["seed"])
 
 
@@ -20,9 +19,9 @@ def shape(traits):
 
 
 async def test_one_conversation_at_maximum_weight_changes_nothing(
-    store, core, config, clock, topics
+    store, gateway, prompts, core, config, clock, topics
 ):
-    before = await seeds(store, core, config, clock)
+    before = await seeds(store, gateway, prompts, core, config, clock)
     rows = [
         appraisal(f"A-{n}", clock.t - n * 60.0, "C-1", 1.5,
                   bearing() + bearing("character", before[0].trait_id), signal_ids=[])
@@ -38,9 +37,9 @@ async def test_one_conversation_at_maximum_weight_changes_nothing(
 
 
 async def test_three_conversations_over_eight_days_make_a_taste_due(
-    store, core, config, clock, topics
+    store, gateway, prompts, core, config, clock, topics
 ):
-    await seeds(store, core, config, clock)
+    await seeds(store, gateway, prompts, core, config, clock)
     rows = [
         appraisal("A-1", clock.t - 8 * DAY, "C-1", 0.75, bearing()),
         appraisal("A-2", clock.t - 8 * DAY + 60, "C-1", 0.75, bearing()),
@@ -58,8 +57,10 @@ async def test_three_conversations_over_eight_days_make_a_taste_due(
     assert json.loads(await store.kv.get("character.due")) == due
 
 
-async def test_owner_praise_alone_moves_no_character_trait(store, core, config, clock, topics):
-    before = await seeds(store, core, config, clock)
+async def test_owner_praise_alone_moves_no_character_trait(
+    store, gateway, prompts, core, config, clock, topics
+):
+    before = await seeds(store, gateway, prompts, core, config, clock)
     target = before[0].trait_id
     rows = [
         appraisal(f"A-{n}", clock.t - 4 * n * DAY, f"C-{n}", 1.5, bearing("character", target),

@@ -6,7 +6,7 @@ from tests.fakes.owner import owner
 
 ROOT = Path(__file__).parents[2]
 PROMPTS = ROOT / "config" / "prompts"
-CORE = ROOT / "config" / "personality" / "core.md"
+CORE = ROOT / "config" / "presets" / "jarvis.md"
 BANNED = re.compile(
     r"\b(narrator|mouth|bridge|floor line|opener|voice model)\b",
     re.IGNORECASE,

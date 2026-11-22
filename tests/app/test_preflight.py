@@ -85,6 +85,22 @@ def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):
     ]
 
 
+def test_reports_a_missing_core_md(config: JarvisConfig, tmp_path: Path):
+    empty = tmp_path / "empty-config"
+    (empty / "personality").mkdir(parents=True)
+    paths = config.paths.model_copy(update={"config_dir": empty})
+    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
+    core = empty / "personality" / "core.md"
+    assert errors == [f"the character essay {core} is missing; run `uv run jarvis init`"]
+
+
+def test_reports_a_stale_probe_set(config: JarvisConfig):
+    probes = config.paths.config_dir / "personality" / "probes.yaml"
+    probes.write_text("# Probe set of core.md sha256 0000\n")
+    errors = Preflight().check(config, "text")
+    assert errors == [f"the probe set {probes} is missing or stale; run `uv run jarvis init`"]
+
+
 def test_reports_a_logged_out_claude(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         preflight_module.ClaudeLogin, "is_logged_in", lambda self, config_dir: False

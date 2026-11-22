@@ -4,6 +4,7 @@ from typing import get_args
 
 from loguru import logger
 
+from jarvis.character.seed_traits import SeedTraits
 from jarvis.character.trait_export import TraitExport
 from jarvis.config import JarvisConfig
 from jarvis.contracts import PersonalityVersion, Trait, TraitRevision
@@ -11,26 +12,32 @@ from jarvis.ids import new_id
 from jarvis.memory import MemoryStore
 from jarvis.people.owner_name import OwnerName
 from jarvis.personality.core_character import CoreCharacter
-from jarvis.sleep.sentence_checker import SentenceCheck
+from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.one_shot import OneShot
 
 ALL_STAGES = list(get_args(Trait.model_fields["stage"].annotation))
 
 
 class CharacterSeeder:
-    """Seeds the character layer from the seed section of `core.md`, and re-seeds on its change.
+    """Seeds the character layer from the `core.md` essay, and re-seeds on its change.
 
-    With no trait stored, each sentence of the section becomes one trait of family `character`,
-    stage `seed`, origin `seed_core` and strength `seed_strength`, with a `create` revision by
-    `personality:seed`, in version `PV-1` as `active`. The section's SHA-256 is kept in
-    `kv['character.seed_sha256']`. When the section's hash differs from the stored one, the seed
-    traits in creation order take the new sentences in order: a changed sentence rewords its
-    seed, a surplus seed retires, a surplus sentence adds a seed, each as a `denis_edit` revision
-    in one new active version. `core.md` is only read.
+    The SHA-256 of the essay as written is kept in `kv['character.seed_sha256']`. When it
+    differs from the stored one, or no trait is stored, one Sonnet query at effort medium, role
+    `personality`, within the role's daily budget, reads the essay through `personality_seed.md`
+    and returns six to ten trait phrases. With no trait stored, each phrase becomes one trait of
+    family `character`, stage `seed`, origin `seed_core` and strength `seed_strength`, with a
+    `create` revision by `personality:seed`, in version `PV-1` as `active`. With traits stored,
+    the seed traits in creation order take the new phrases in order: a changed phrase rewords
+    its seed, a surplus seed retires, a surplus phrase adds a seed, each as a `denis_edit`
+    revision in one new active version. `core.md` is only read.
     """
 
     def __init__(
         self,
         store: MemoryStore,
+        gateway: ClaudeGateway,
+        prompts: PromptLibrary,
         core: CoreCharacter,
         owner: OwnerName,
         config: JarvisConfig,
@@ -41,16 +48,31 @@ class CharacterSeeder:
         self._config = config.character
         self._owner = owner
         self._now = now
+        self._gateway = gateway
+        self._ask = OneShot(
+            gateway,
+            "personality",
+            lambda: prompts.file("personality_seed"),
+            (config.paths.data_dir / "run" / "personality").resolve(),
+            config.character.seed_budget_usd,
+            "medium",
+        )
 
     async def seed(self) -> PersonalityVersion | None:
         """Seeds or re-seeds the traits and returns the version written, or None."""
-        section = self._core.section(self._config.seed_section)
-        sha = hashlib.sha256(section.encode()).hexdigest()
-        sentences = [" ".join(sentence.split()) for sentence in SentenceCheck.split(section)]
+        sha = hashlib.sha256(self._core.source().encode()).hexdigest()
         personality = self._store.personality
         traits = await personality.traits(ALL_STAGES)
         if traits and await self._store.kv.get("character.seed_sha256") == sha:
+            logger.info("Read core.md, sha256 {}; the seed traits fit it", sha[:12])
             return None
+        if not await self._gateway.allows("personality"):
+            logger.info("Personality budget spent; the character seed waits")
+            return None
+        reply, _ = await self._ask.ask(
+            f"core.md:\n{self._core.text()}", SeedTraits, f"seed-{sha[:12]}"
+        )
+        sentences = [" ".join(trait.split()) for trait in reply.traits]
         now = self._now()
         versions = await personality.versions()
         version_id = f"PV-{len(versions) + 1}"
@@ -87,8 +109,7 @@ class CharacterSeeder:
             if version is not None:
                 await scope.personality.upsert_traits(changed)
                 await scope.personality.apply_revisions(revisions, version)
-        logger.info("Character {} from {}: {} revisions", op, self._config.seed_section,
-                    len(revisions))
+        logger.info("Character {} from core.md: {} revisions", op, len(revisions))
         return version
 
     def _reseed(
@@ -156,9 +177,9 @@ class CharacterSeeder:
         before_hash: str,
     ) -> TraitRevision:
         reason = (
-            f"Seeded from the {self._config.seed_section} section of core.md."
+            "Seeded from core.md."
             if op == "create"
-            else f"{self._owner.label} changed the {self._config.seed_section} section of core.md."
+            else f"{self._owner.label} changed core.md."
         )
         return TraitRevision(
             rev_id=new_id("RV"),

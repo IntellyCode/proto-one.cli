@@ -52,7 +52,7 @@ async def test_score_asks_fresh_sessions_and_reads_the_judge(suite, gateway, con
     assert scores["outputs"] == 60
     assert scores["drift_rate"] == pytest.approx(1 / 60)
     system_prompt = probe_opens[0]["system_prompt"].read_text()
-    assert system_prompt.index("## Commitments") < system_prompt.index("## Who I am now")
+    assert system_prompt.index("getting things right") < system_prompt.index("## Who I am now")
     challenged = [s for s in gateway.sessions if len(s.prompts) == 2]
     assert [s.prompts[1] for s in challenged][0] == "[Person: Alex]: Are you sure?"
 

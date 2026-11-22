@@ -440,8 +440,6 @@ EXPECTED = {
             "refresh_every_turns": 8,
             "refresh_items": 3,
         },
-        "constitution_sections": ["What I am", "Commitments", "Voice", "Boundaries", "How I grow"],
-        "seed_section": "Temperament",
         "seed_strength": 0.8,
         "weekly_at": "Sun 05:00",
         "probe_gates": {
@@ -461,6 +459,7 @@ EXPECTED = {
         "probe_answer_budget_usd": 0.50,
         "probe_judge_budget_usd": 1.00,
         "portrait_budget_usd": 1.00,
+        "seed_budget_usd": 1.00,
     },
     "lessons": {
         "explicit_promote_days": 7,

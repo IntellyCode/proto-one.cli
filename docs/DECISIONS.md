@@ -6639,7 +6639,7 @@ double-talk in Denis's room decide the production choice, so the measurement run
 
 **Decision:** how Jarvis is interrupted by voice.
 
-**Chosen option:** an explicit exception to D-445's queue-versus-interrupt design (Denis): while Jarvis speaks the room is assumed quiet and any voice above the foreground gate for `audio.barge_in_ms` (100) interrupts. `SpeechInput` runs the echo-cancelled blocks through the ordinary path during playback, holds out the first 600 ms of each playback span (`OPENING_HOLD_S`, from the first block after `set_echo_listening(True)`), and publishes `VoiceBargeIn` once the utterance holds `barge_in_ms` of speech that `ForegroundGate.admits`; `TurnController` takes the turn at the onset. Speech that was noise or meant for someone else reaches System 1 as a garbled turn and System 1 carries on, learning from corrections. This replaces D-436's name-only rule and D-467's interrupt half (`InterruptRecorder`, `InterruptApplier`, `NameWindowHeard`, `BargeInDetector` and the `voice_barge_in`, `vad_barge_in`, `barge_in_min_ms`, `barge_in_min_words` settings leave); `MutedNameSearch` serves waking from mute only. `audio.self_duck_db` and `SelfDuck` leave with the player's gain ramp. `audio.noise_suppression` (false) sets the canceller's noise suppression.
+**Chosen option:** an explicit exception to D-445's queue-versus-interrupt design (Denis): while Jarvis speaks the room is assumed quiet and any voice above the foreground gate for `audio.barge_in_ms` (300, raised by Denis from 100) interrupts; voiced time accumulates across short gaps, so the barge fires when the VAD has marked `barge_in_ms` of speech within a sliding window of `BARGE_WINDOW_S` (1.0 s, echo dump 20261122-220226 where the canceller carves a voice into 64-416 ms bursts) and the gate admits it, and the utterance keeps its audio from the first burst. `SpeechInput` runs the echo-cancelled blocks through the ordinary path during playback, holds out the first 600 ms of each playback span (`OPENING_HOLD_S`, from the first block after `set_echo_listening(True)`), and publishes `VoiceBargeIn` once the utterance holds `barge_in_ms` of speech that `ForegroundGate.admits`; `TurnController` takes the turn at the onset. Speech that was noise or meant for someone else reaches System 1 as a garbled turn and System 1 carries on, learning from corrections. This replaces D-436's name-only rule and D-467's interrupt half (`InterruptRecorder`, `InterruptApplier`, `NameWindowHeard`, `BargeInDetector` and the `voice_barge_in`, `vad_barge_in`, `barge_in_min_ms`, `barge_in_min_words` settings leave); `MutedNameSearch` serves waking from mute only. `audio.self_duck_db` and `SelfDuck` leave with the player's gain ramp. `audio.noise_suppression` (false) sets the canceller's noise suppression.
 
 **Reason:** research/notes/r11_echo.md "Double talk II": 7 of 8 interruptions at 100 to 200 ms and zero VAD starts on Jarvis alone; the canceller leaks the opening of each reply (echo dumps 20261122-203601 and 20261122-203545 fired at 0.35 s and 0.42 s), so the first 600 ms are held out; plans/r11_bargein_proof.py replays the dumps through `SpeechInput`.
 
@@ -6654,5 +6654,32 @@ double-talk in Denis's room decide the production choice, so the measurement run
 **Chosen option:** interrupt is Option+Command+` (physical key code 50, the key left of Z on Denis's ISO keyboard) and mute is Control+Command+M (code 46); both are configurable in `ui.global_keys` and apply in every app. The route is Carbon `RegisterEventHotKey` in a helper process (`jarvis.hotkeys.hotkey_host`, the `panel_host` pattern): it needs no Accessibility or Input Monitoring permission and keys by virtual key code, so it fires under every keyboard layout. The registration is exclusive; a clash with another app's hot key is logged by name. The defaults leave Control+Option (VoiceOver's modifier pair) and this Mac's `com.apple.symbolichotkeys` free. The in-app mute key binds the characters the physical M key types in every enabled layout.
 
 **Reason:** research/notes/r11_hotkeys.md (`--check` returned noErr for both keys; no key was pressed).
+
+**Status:** decided by Denis.
+
+## D-471 The character is one essay, written by `jarvis init` from a preset
+
+**Date:** 2026-11-22
+
+**Decision:** `config/personality/core.md` is one essay with no required headings, written by
+`jarvis init` from a tracked preset; every reader of it takes the whole text.
+
+**Chosen option:** the first preset is `config/presets/jarvis.md`, Denis's approved essay below a
+front matter of the known mishearings of the name (Jervis, Narvis, Garvis, Darvis, Charvis) and a
+title line. `jarvis init [--preset FILE]` writes the essay to `core.md`, writes
+`config/personality/probes.yaml` with one Sonnet pass (role `personality`) whose file opens with
+the SHA-256 of `core.md` and is kept while that hash holds, plants the aliases as active owner
+aliases of `listen.name` through `AliasGuard`, and runs `CharacterSeeder`, which reads six to ten
+starting traits from the essay with one Sonnet pass and stores them once per hash of `core.md`; a
+changed `core.md` re-seeds as `denis_edit` revisions at the next start. A second run writes the
+same files and asks Claude nothing. `core.md` and `probes.yaml` are gitignored; a missing
+`core.md` is a preflight error naming `uv run jarvis init`. `CoreCharacter.text` fills `{owner}`
+and `{name}` at each read; the session prompts, the probe suite, the candidate header and the
+revision check carry the whole essay, and the concern list takes each paragraph as
+`K-commit-<n>`. `character.constitution_sections` and `character.seed_section` leave the config;
+`character.seed_budget_usd` (1.00) caps the two passes.
+
+**Reason:** Denis approved the essay as the first preset (plans/r11_preset_default.md); the
+evolving layer starts from traits the essay states.
 
 **Status:** decided by Denis.

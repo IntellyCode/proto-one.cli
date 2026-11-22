@@ -13,6 +13,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from tests.character.samples import Clock
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.config_dir import config_dir
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 
@@ -59,7 +60,7 @@ def wiki(tmp_path: Path) -> Path:
 def config(base_config: JarvisConfig, tmp_path: Path, wiki: Path) -> JarvisConfig:
     config = base_config
     paths = config.paths.model_copy(
-        update={"data_dir": tmp_path, "config_dir": ROOT / "config", "wiki_dir": wiki}
+        update={"data_dir": tmp_path, "config_dir": config_dir(tmp_path), "wiki_dir": wiki}
     )
     return config.model_copy(update={"paths": paths})
 
@@ -106,7 +107,7 @@ def prompts(config: JarvisConfig) -> PromptLibrary:
 
 @pytest.fixture
 def core(config: JarvisConfig) -> CoreCharacter:
-    return CoreCharacter(config.paths.config_dir / "personality" / "core.md")
+    return CoreCharacter(config.paths.config_dir / "personality" / "core.md", owner(), "Jarvis")
 
 
 @pytest.fixture

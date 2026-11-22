@@ -154,3 +154,23 @@ def test_init_reports_an_unwritable_file_in_one_line_and_exits_1(tmp_path, capsy
     err = capsys.readouterr().err
     assert str(path) in err
     assert err.count("\n") == 1
+
+
+def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_path, capsys):
+    class FailingInitializer:
+        def __init__(self, config, claude_md, preset):
+            self.step = "the probe set probes.yaml"
+
+        def claude_md(self) -> str:
+            return "ok"
+
+        async def run(self) -> list[str]:
+            raise RuntimeError("Claude is logged out")
+
+    monkeypatch.setattr(cli, "Initializer", FailingInitializer)
+
+    assert main(["init", "--claude-md", str(tmp_path / "CLAUDE.md")]) == 1
+
+    captured = capsys.readouterr()
+    line = "jarvis: init failed at the probe set probes.yaml: Claude is logged out\n"
+    assert captured.err == line

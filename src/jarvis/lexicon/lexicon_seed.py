@@ -39,17 +39,18 @@ class LexiconSeed:
             )
             terms.append(term)
             aliases += [
-                _alias(term.term_id, alias, "active", now)
+                seed_alias(term.term_id, alias, "active", now)
                 for alias in entry.get("aliases") or []
             ]
             aliases += [
-                _alias(term.term_id, alias, "blocked", now)
+                seed_alias(term.term_id, alias, "blocked", now)
                 for alias in entry.get("blocked") or []
             ]
         return terms, aliases
 
 
-def _alias(term_id: str, alias: str, state: str, now: float) -> LexiconAlias:
+def seed_alias(term_id: str, alias: str, state: str, now: float) -> LexiconAlias:
+    """Returns alias `alias` of `term_id` in `state`, accepted now at confidence 1."""
     return LexiconAlias(
         alias_id=new_id("AL"),
         term_id=term_id,

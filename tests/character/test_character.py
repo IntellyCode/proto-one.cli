@@ -5,7 +5,7 @@ import pytest
 from jarvis.character import Character
 from jarvis.character.trait_export import TraitExport
 from jarvis.workers.escalation_result import EscalationResult
-from tests.character.samples import judge, reply, script_probes, trait
+from tests.character.samples import SEED_TRAITS, judge, reply, script_probes, trait
 from tests.fakes.owner import owner
 
 
@@ -36,6 +36,7 @@ def decision(trait_id: str, op: str, text: str) -> dict:
 
 
 async def seeded(character, store, gateway):
+    gateway.script("personality", reply({"traits": SEED_TRAITS}))
     script_probes(gateway, judge())
     await character.seed()
 
@@ -68,7 +69,17 @@ async def test_seed_scores_the_first_version_as_the_baseline(character, store, g
     assert (version.version_id, version.status) == ("PV-1", "active")
     assert version.probe_scores["constitution"] == pytest.approx(0.9)
     assert json.loads(await store.kv.get("character.probe_baseline")) == version.probe_scores
-    assert len(await store.personality.traits(["seed"])) == 4
+    assert len(await store.personality.traits(["seed"])) == len(SEED_TRAITS)
+
+
+async def test_seed_scores_the_baseline_when_the_traits_already_fit(character, store, gateway):
+    await seeded(character, store, gateway)
+    sql = "DELETE FROM kv WHERE key = 'character.probe_baseline'"
+    await store.database.run(lambda connection: connection.execute(sql))
+    script_probes(gateway, judge())
+    await character.seed()
+    [version] = await store.personality.versions()
+    assert json.loads(await store.kv.get("character.probe_baseline")) == version.probe_scores
 
 
 async def test_a_probe_regression_holds_the_shadow_and_returns_it_to_candidate(

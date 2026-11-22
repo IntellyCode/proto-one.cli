@@ -1,26 +1,26 @@
 from pathlib import Path
 
+from jarvis.people.owner_name import OwnerName
+
 
 class CoreCharacter:
-    """The fixed character sheet in `config/personality/core.md`, edited by the owner only.
+    """The fixed character essay in `config/personality/core.md`, edited by the owner only.
 
-    The file is read on every call, so an edit reaches the next session prompt.
+    `jarvis init` writes the file from a preset. The file is read on every call, so an edit
+    reaches the next session prompt. `text` fills every `{owner}` with the owner's label and
+    every `{name}` with the assistant's name, by plain string replacement; `source` returns the
+    file as written.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, owner: OwnerName, name: str) -> None:
         self._path = path
+        self._owner = owner
+        self._name = name
 
     def text(self) -> str:
-        """Returns the whole character sheet."""
+        """Returns the whole essay with its placeholders filled."""
+        return self.source().replace("{owner}", self._owner.label).replace("{name}", self._name)
+
+    def source(self) -> str:
+        """Returns the whole essay as written in the file."""
         return self._path.read_text().strip()
-
-    def sections(self, titles: list[str]) -> str:
-        """Returns the named `## ` sections, each with its heading, in file order."""
-        chunks = self.text().split("\n## ")[1:]
-        named = [chunk for chunk in chunks if chunk.split("\n", 1)[0] in titles]
-        return "\n\n".join(f"## {chunk.strip()}" for chunk in named)
-
-    def section(self, title: str) -> str:
-        """Returns the body of the `## <title>` section of the character sheet."""
-        body = self.text().split(f"\n## {title}\n", 1)[1]
-        return body.split("\n## ", 1)[0].strip()

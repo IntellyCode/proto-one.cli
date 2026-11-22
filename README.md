@@ -28,8 +28,10 @@ uv run jarvis init
 
 `fetch-models` downloads the default voice, hearing, speaker and memory models, about 3 GB.
 `init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
-Code sessions that a message from Jarvis carries your instructions; running it again changes
-nothing.
+Code sessions that a message from Jarvis carries your instructions. It also writes his character,
+`config/personality/core.md`, from the preset `config/presets/jarvis.md`; edits to his character go into the preset file,
+followed by `uv run jarvis init`, and running it again with an unchanged preset rewrites the same
+files.
 Optional models download by name, see [Settings](docs/guide/settings.md#optional-models). Jarvis
 reads your `~/Documents` folder by default; to change it, see
 [Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files). Start him:
@@ -45,8 +47,9 @@ A few things to know from the start:
 
 - Jarvis stops listening after five quiet minutes. Say "Jarvis, ..." with a short pause after
   the name to wake him.
-- Press Enter on an empty input line, or Option+Command+` from any app, to stop him speaking;
-  Control+Command+M from any app toggles the mute.
+- Press Enter on an empty input line to stop him speaking. Option+Command+` stops him and
+  Control+Command+M toggles the mute from any app; see
+  [Talking to Jarvis](docs/guide/talking-to-jarvis.md).
 - Your own settings go in `config/local.yaml`, which overrides `config/jarvis.yaml` key by key.
   A misspelled or unknown key is ignored, so check each name against
   [Settings](docs/guide/settings.md). The Mac apps (Mail, Calendar, Safari, WhatsApp

@@ -2,11 +2,10 @@ import pytest
 from loguru import logger
 
 from jarvis.character.appraise_pass import AppraisePass
-from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.character.concern_list import ConcernList
 from jarvis.sdk import ClaudeGateway
-from tests.character.samples import seed_turns, turn
-from tests.fakes import FakeRunSink
+from tests.character.samples import seed, seed_turns, turn
+from tests.fakes import FakeClaudeGateway, FakeRunSink
 from tests.fakes.owner import owner
 
 LINES = [
@@ -20,7 +19,7 @@ LINES = [
 
 @pytest.mark.sdk
 async def test_live_appraisal_of_a_short_conversation(store, bus, config, prompts, core, clock):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+    await seed(store, FakeClaudeGateway(), prompts, core, config, clock)
     await seed_turns(
         store,
         [

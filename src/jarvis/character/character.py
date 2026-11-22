@@ -87,15 +87,19 @@ class Character:
         self._probes = ProbeSuite(store, gateway, prompts, core, owner, config, now)
         self._portrait = PortraitPass(store, gateway, prompts, owner, config, now)
         self._export = TraitExport(store, owner, config, now)
-        self._seeder = CharacterSeeder(store, core, owner, config, now)
+        self._seeder = CharacterSeeder(store, gateway, prompts, core, owner, config, now)
 
     async def seed(self) -> None:
-        """Seeds or re-seeds the traits, and scores a first version as the week-0 baseline."""
+        """Seeds or re-seeds the traits and scores the week-0 baseline when none exists."""
         if not self._enabled:
             return
         version = await self._seeder.seed()
         if version is not None and version.probe_scores is None:
             await self._baseline(version)
+        elif await self._store.kv.get("character.probe_baseline") is None:
+            actives = [v for v in await self._store.personality.versions() if v.status == "active"]
+            if actives:
+                await self._baseline(actives[-1])
 
     async def appraise(self, conversation_id: str) -> None:
         """Appraises one ended conversation."""

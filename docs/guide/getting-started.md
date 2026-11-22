@@ -18,8 +18,15 @@ uv run jarvis init
 ```
 
 `init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
-Code sessions that a message from Jarvis carries your instructions. Running it again changes
-nothing; `--claude-md PATH` names another file.
+Code sessions that a message from Jarvis carries your instructions; `--claude-md PATH` names
+another file. It then writes Jarvis's character, `config/personality/core.md`, from the preset
+`config/presets/jarvis.md` (`--preset FILE` names another), with the probe set that checks his
+character against it, teaches him the usual mishearings of his name, and reads his starting
+traits from the essay. The probe set and the traits take about a minute of Claude the first time.
+Edits to his character go into the preset file, followed by `uv run jarvis init`, which
+rewrites `core.md` from the preset; running it again with an unchanged preset rewrites the same
+files and changes nothing else. Jarvis starts once `core.md`
+exists; until then he asks you to run `init`.
 
 `fetch-models` downloads the default models for hearing, speaking, recognising voices and
 memory, about 3 GB. It takes a while. The optional models download by name; see
@@ -154,8 +161,9 @@ You only meet the prompts for the features you switch on. [Features](features.md
 each one asks for. When a permission is missing, Jarvis
 tells you which one and where to turn it on.
 
-Safari needs one more switch in Safari itself: "Allow JavaScript from Apple Events". It sits in
-the Develop menu, or in Settings, Developer in recent Safari versions.
+Safari needs one more switch in Safari itself: "Allow JavaScript from Apple Events". The Develop menu holding it
+appears once Safari, Settings, Advanced, "Show features for web developers" is on; the switch
+sits in the Develop menu, or in Settings, Developer in recent Safari versions.
 
 ## When something goes wrong
 

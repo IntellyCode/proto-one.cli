@@ -4,10 +4,11 @@ import pytest
 
 from jarvis.character.accumulator import Accumulator
 from jarvis.character.character_pass import CharacterPass
-from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.sleep.sentence_checker import SentenceCheck
 from jarvis.workers.escalation_result import EscalationResult
 from tests.character.samples import DAY, add_items, appraisal, bearing, reply, trait
+from tests.character.samples import seed as seed_traits
+from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner
 
 T07 = (
@@ -89,9 +90,9 @@ async def all_revisions(store, *trait_ids):
 
 
 async def test_the_worked_example_adopts_a_taste_at_half_strength(
-    weekly, store, gateway, core, config, clock, consistency, topics
+    weekly, store, gateway, prompts, core, config, clock, consistency, topics
 ):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+    await seed_traits(store, FakeClaudeGateway(), prompts, core, config, clock)
     consistency.items = await add_items(store, ["Item one.", "Item two."])
     await store.personality.append_appraisals([
         appraisal("A-1", clock.t - 8 * DAY, "C-1", 0.75, bearing()),
@@ -122,7 +123,7 @@ async def test_the_worked_example_adopts_a_taste_at_half_strength(
     [still] = await store.personality.traits(["candidate"])
     assert still.trait_id == candidate_id
     prompt = gateway.sessions[0].prompts[0]
-    assert "## Commitments" in prompt and "[A-1]" in prompt and "Held-out pair [P4]" in prompt
+    assert "getting things right" in prompt and "[A-1]" in prompt and "Held-out pair [P4]" in prompt
     assert [(o["role"], o["max_budget_usd"]) for o in gateway.opens] == [
         ("personality", config.character.weekly_budget_usd),
         ("verifier", config.character.verify_budget_usd),
@@ -187,9 +188,9 @@ async def test_a_verify_failure_writes_a_revert(weekly, store, gateway, clock):
 
 
 async def test_a_character_change_escalates_to_opus(
-    weekly, store, gateway, core, config, clock, escalations
+    weekly, store, gateway, prompts, core, config, clock, escalations
 ):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+    await seed_traits(store, FakeClaudeGateway(), prompts, core, config, clock)
     seed = (await store.personality.traits(["seed"]))[0].model_copy(update={"pressure": 4.5})
     await due(store, seed)
     gateway.script("personality", reply(decision(seed.trait_id, "strengthen")))
@@ -205,9 +206,9 @@ async def test_a_character_change_escalates_to_opus(
 
 
 async def test_a_merge_never_retires_a_seed(
-    weekly, store, gateway, core, config, clock, escalations
+    weekly, store, gateway, prompts, core, config, clock, escalations
 ):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+    await seed_traits(store, FakeClaudeGateway(), prompts, core, config, clock)
     seed = (await store.personality.traits(["seed"]))[0].model_copy(update={"pressure": 4.5})
     await store.personality.upsert_traits(
         [trait("TR-T", "character", "I like hard questions.", clock.t)]

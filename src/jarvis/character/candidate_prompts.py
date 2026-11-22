@@ -70,7 +70,7 @@ class CandidatePrompts:
             f"  {kind}: landed {row['landed']}, missed {row['missed']}, {row['sessions']} sessions"
             for kind, row in humour.items()
         ]
-        constitution = self._core.sections(self._config.constitution_sections)
+        constitution = self._core.text()
         return SignalRenderer().render(
             [
                 SignalLine(

@@ -14,7 +14,7 @@ RENDERER = SignalRenderer()
 class CoreLayers:
     """The layers every session prompt shares: the enclave, the learned core and the memory map.
 
-    The enclave is the constitution sections of `core.md`, byte for byte. The learned core is
+    The enclave is the whole essay of `core.md`. The learned core is
     the core memories in rank order, one `[Core]` line each: the learned principles, the
     memories of kind `preference` and `lesson`, read as their self-model lines, and the learned
     facts, every other core memory, read as `<id> | <kind> | <text>`. The memory map is one
@@ -23,17 +23,14 @@ class CoreLayers:
     receives the enclave and the learned principles.
     """
 
-    def __init__(
-        self, personality: Personality, memories: MemoryRepository, sections: list[str]
-    ):
+    def __init__(self, personality: Personality, memories: MemoryRepository):
         self._personality = personality
         self._memories = memories
-        self._sections = sections
         self._index = MemoryIndex(memories)
 
     def enclave(self) -> str:
-        """Returns the constitution sections of `core.md` byte for byte."""
-        return self._personality.core.sections(self._sections)
+        """Returns the whole essay of `core.md`."""
+        return self._personality.core.text()
 
     async def learned(self, audience: Audience) -> tuple[list[str], list[str]]:
         """Returns the learned parts of a session prompt for `audience` and the core ids in them.

@@ -445,6 +445,46 @@ async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, c
     await speech.stop()
 
 
+async def _barging_speech(monkeypatch, config, matcher):
+    monkeypatch.setattr(speech_input, "MicStream", FakeMic)
+    monkeypatch.setattr(speech_input, "VadModel", FakeVad)
+    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
+    audio = config.audio.model_copy(update={"foreground_gate": True, "barge_in_ms": 300})
+    bus = EventBus(asyncio.get_running_loop())
+    events = Recorder(bus)
+    playing = SimpleNamespace(on=False)
+    speech = SpeechInput(
+        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: playing.on,
+        lambda: False,
+    )
+    await speech.load()
+    speech.open()
+    feed = Feeder()
+    await feed(*[tone(0.05)] * 40)
+    speech.set_echo_listening(True)
+    playing.on = True
+    await feed(*[tone(0.3)] * 30)
+    await events.drain()
+    return speech, events, feed
+
+
+async def test_carved_bursts_add_up_to_one_voice_barge_in(monkeypatch, config, matcher):
+    speech, events, feed = await _barging_speech(monkeypatch, config, matcher)
+    burst, gap = [tone(0.9)] * 5, [SILENCE] * 3
+    await feed(*burst, *gap, *burst)
+    queued = await events.drain()
+    assert len([e for e in queued if isinstance(e, VoiceBargeIn)]) == 1
+    await speech.stop()
+
+
+async def test_an_isolated_short_burst_publishes_no_voice_barge_in(monkeypatch, config, matcher):
+    speech, events, feed = await _barging_speech(monkeypatch, config, matcher)
+    await feed(*[tone(0.9)] * 6, *[SILENCE] * 40)
+    queued = await events.drain()
+    assert [e for e in queued if isinstance(e, VoiceBargeIn | SpeechStarted)] == []
+    await speech.stop()
+
+
 async def test_the_opening_of_a_playback_span_publishes_no_voice_barge_in(
     monkeypatch, config, matcher
 ):

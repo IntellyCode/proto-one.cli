@@ -54,7 +54,7 @@ class Reflector:
             prompt.
         tasks: The task port, shared with System 1.
         prompts: The prompt library, which renders `reflect.md`.
-        constitution: Returns the constitution sections of `core.md`.
+        constitution: Returns the whole essay of `core.md`.
         blocks: Returns the `[Core]` lines of the learned principles, the learned part of the
             session prompt.
         summarise: Folds earlier lines into the handover summary.

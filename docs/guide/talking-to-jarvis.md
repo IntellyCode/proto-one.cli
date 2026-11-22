@@ -67,8 +67,9 @@ To run Jarvis with typing only, with written answers and no microphone, start hi
 - Or speak over him. He stops and listens.
 
 Jarvis removes his own voice from what the microphone hears, so your voice comes through over
-his. A voice that holds for `audio.barge_in_ms` (100 ms) stops him, after the first 600 ms of
-each reply. Speech meant for someone else reaches him as a garbled turn, and he carries on.
+his. Any voice that rises above the room's sound for `audio.barge_in_ms` (300 ms) stops him,
+after the first 600 ms of each reply. Speech meant for someone else reaches him as a garbled
+turn, and he carries on.
 
 ## Off the record
 
@@ -81,5 +82,8 @@ ends, after ten quiet minutes.
 Press Ctrl-D, or say "Jarvis, shut down." He saves the conversation to memory first, which takes
 up to two minutes.
 
-The two global keys are set in `ui.global_keys` ([Settings](settings.md)). They need no macOS
+## Global keys
+
+Option+Command+` interrupts and Control+Command+M toggles the mute, from any app and under every
+keyboard layout. `ui.global_keys` sets both ([Settings](settings.md)); they need no macOS
 permission.

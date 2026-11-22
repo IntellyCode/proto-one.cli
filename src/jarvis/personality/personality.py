@@ -10,13 +10,15 @@ from jarvis.personality.time_sense import TimeSense
 class Personality:
     """Who Jarvis is and what time it is, read-only over the memory store.
 
-    `core` is the owner's character sheet, `time` the clock in words, `self_model` the owner's
+    `core` is the owner's character essay, `time` the clock in words, `self_model` the owner's
     principles and candidates scoped to a task, and `character` the evolving traits. The owner's
     name comes from `owner`.
     """
 
     def __init__(self, config: JarvisConfig, memory: MemoryStore, owner: OwnerName) -> None:
-        self.core = CoreCharacter(config.paths.config_dir / "personality" / "core.md")
+        self.core = CoreCharacter(
+            config.paths.config_dir / "personality" / "core.md", owner, config.listen.name
+        )
         self.time = TimeSense(
             memory.turns, memory.conversations, memory.heartbeats, config.time.timezone, owner
         )

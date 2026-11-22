@@ -60,11 +60,11 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
-| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so you can stop him by name at a normal voice while he speaks; other sound, such as music, keeps its volume |
+| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume |
 | `lexicon.name_max_distance` | `0.8` | how far from his name a misheard form may sound (0 to 1) and still become an alias of it; other terms keep `lexicon.alias_max_distance` |
 | `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest 20 kept |
 | `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on for the cleaned microphone |
-| `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate for this many milliseconds stops him; the first 600 ms of each reply are held out; values below 100 react to shorter sounds and stop Jarvis more often on a cough; 200 measured 7 of 8 interruptions with fewer stray stops |
+| `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate stops him once the speech heard within the last 1.5 seconds adds up to this many milliseconds, so a voice broken into short bursts counts as one; the first 600 ms of each reply are held out; a lower value reacts to shorter sounds, such as a cough |
 | `reflection.cut_in` | `true` | his second thought may stop a sentence to correct it |
 
 ## Optional models
@@ -87,6 +87,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `heartbeat.enabled` | `true` | he reads in your folder between conversations |
 | `heartbeat.quiet_start`, `heartbeat.quiet_end` | `"22:00"`, `"06:00"` | the night hours when he reads nothing on his own |
 | `time.timezone` | `null` | the timezone he lives in, such as `Europe/Berlin`; `null` uses the Mac's |
+| `sleep.daily_at` | `"03:30"` | the local time of the daily memory pass; a daily or weekly pass whose time passed while he was closed runs at the next start |
 
 ## Models
 
@@ -107,7 +108,7 @@ responder:
   thinking: disabled
 ```
 
-
+## Screen, sessions and log
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -124,8 +125,16 @@ responder:
 | `skills.menu_max` | `50` | the most skills his menu lists, the most recently used first |
 | `show.area` | `0.2` | the share of the screen a new show panel takes |
 | `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
+| `logging.tool_result_chars` | `2000` | the characters of each tool result of his two selves that the `DEBUG` log keeps |
 
-`config/personality/core.md` describes Jarvis's character in plain words, and you may edit it.
+`config/personality/core.md` describes Jarvis's character in one essay of plain words, written
+by `uv run jarvis init` from a preset in `config/presets/`. Edits to his character go into the
+preset file, followed by `uv run jarvis init`, which rewrites `core.md` from the preset; running
+`init` again with an unchanged preset rewrites the same files. When `core.md` changes, his
+starting traits follow it at the next start. The whole essay is his constitution.
+`character.seed_budget_usd`
+(`1.00`) caps the Claude pass that reads his starting traits and the one that writes his probe
+set.
 `config/lexicon.yaml` lists names he spells right in what he hears.
 
 ## Starting options

@@ -16,7 +16,7 @@ from jarvis.audio.sentence_fixer import SentenceFixer
 from jarvis.audio.silence_log import SilenceLog
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
-from jarvis.audio.vad_hysteresis import VadHysteresis
+from jarvis.audio.vad_hysteresis import EDGE_FRAMES, VadHysteresis
 from jarvis.audio.vad_model import VadModel
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
@@ -37,6 +37,10 @@ from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
 NEAR_TIMED_S = 2.0
 OPENING_HOLD_S = 0.6
+BARGE_WINDOW_S = 1.5
+"""Sliding window of the barge-in sum; in echo dump 20261122-220226 the VAD marks the carved
+voice as bursts of 120-220 ms spaced up to 1.4 s apart; one frame above the VAD stop
+threshold opens a burst."""
 
 
 class SpeechInput:
@@ -50,9 +54,12 @@ class SpeechInput:
     `VadFrame`s alone until a hit reopens one utterance and publishes `NameHeard`.
     `set_echo_listening(active)` marks playback guarded by echo cancellation: activating drops an
     open utterance, and while it holds the cleaned blocks take the ordinary path below. A speech
-    start during that playback that the foreground gate admits after `barge_in_ms` of speech
-    publishes `VoiceBargeIn` once, then its held events at once; speech that stops sooner is
-    dropped. The first `OPENING_HOLD_S` of each playback span, counted from the first block
+    start during that playback that the foreground gate admits publishes `VoiceBargeIn` once,
+    then its held events at once, when the VAD has marked `barge_in_ms` of speech within the
+    last `BARGE_WINDOW_S` seconds (voiced time adds up across the short gaps the canceller
+    carves into a voice); the utterance keeps all its audio from the candidate's first speech
+    start, and a candidate with no speech for `BARGE_WINDOW_S` is dropped. The first
+    `OPENING_HOLD_S` of each playback span, counted from the first block
     after `set_echo_listening(True)`, is held out like muted time (the canceller leaks the
     opening of a reply: echo dumps 20261122-203601 and 20261122-203545 fired at 0.35 s and
     0.42 s). Every other block is scored by Silero VAD on
@@ -102,6 +109,7 @@ class SpeechInput:
         self._decide_s = config.foreground_decide_ms / 1000
         self._barge_s = config.barge_in_ms / 1000
         self._barging = False
+        self._bursts: list[list[float | None]] = []
         self._pending = False
         self._held: SpeechStarted | None = None
         self._held_partial: tuple[str, list[Word], list[Token], float] | None = None
@@ -179,11 +187,16 @@ class SpeechInput:
     def set_echo_listening(self, active: bool):
         """Marks playback guarded by echo cancellation while `active` is true.
 
-        Activating drops an open utterance; while it holds, a speech start that passes the
-        foreground gate for `barge_in_ms` publishes `VoiceBargeIn`.
+        Activating drops an open utterance; while it holds, one frame above the VAD stop
+        threshold starts a candidate, and `barge_in_ms` of speech within `BARGE_WINDOW_S` that
+        passes the foreground gate publishes `VoiceBargeIn`.
         """
         self._echo_listening = active
         self._echo_since = None
+        self._hysteresis.start_frames = 1 if active else EDGE_FRAMES
+        self._hysteresis.start_threshold = (
+            self._config.vad_stop if active else self._config.vad_start
+        )
         if active:
             self.abandon()
 
@@ -240,6 +253,7 @@ class SpeechInput:
         self._held = None
         self._held_partial = None
         self._barging = False
+        self._bursts = []
 
     def _on_block(self, block: np.ndarray, ts: float):
         self._loop.call_soon_threadsafe(self._process, block, ts)
@@ -271,7 +285,11 @@ class SpeechInput:
         self._bus.publish(VadFrame(ts=ts, prob=prob, rms=rms, muted=False))
         edge = self._hysteresis.update(prob, ts)
         self._track_silence(edge)
+        if self._barging and edge is not None and self._buffer.utterance_id is not None:
+            self._track_burst(edge)
+            edge = None
         if edge == "start" and self._buffer.utterance_id is None:
+            edge_ts_now = self._hysteresis.edge_ts
             self._buffer.begin(new_id("U"))
             self._reset_sentences()
             self._reset_partial_correction()
@@ -280,6 +298,7 @@ class SpeechInput:
             self._transcriber.feed(self._buffer.audio())
             self._pending = self._config.foreground_gate
             self._barging = self._echo_listening
+            self._bursts = [[edge_ts_now, None]]
         elif self._buffer.utterance_id is not None:
             self._transcriber.feed(block)
         utterance_id = self._buffer.utterance_id
@@ -305,21 +324,47 @@ class SpeechInput:
                     samples=self._buffer.between(self._segment_start_ts, edge_ts),
                 ),
             ]
-            if self._barging:
-                self.abandon()
-            elif self._pending:
+            if self._pending:
                 self._decide(edge_ts, ended)
             else:
                 for event in ended:
                     self._bus.publish(event)
         elif self._barging:
             end_ts = ts + len(block) / SAMPLE_RATE
-            if end_ts - self._segment_start_ts >= self._barge_s:
+            onset = self._barge_onset(end_ts)
+            if onset is not None:
+                self._segment_start_ts = onset
                 self._barge(end_ts)
+            elif not self._hysteresis.speaking and end_ts - self._last_voiced_ts() > BARGE_WINDOW_S:
+                self.abandon()
         elif self._pending:
             end_ts = ts + len(block) / SAMPLE_RATE
             if end_ts - self._segment_start_ts >= self._decide_s:
                 self._decide(end_ts, [])
+
+    def _track_burst(self, edge: str):
+        """Records a speech start or stop edge of a barge-in candidate."""
+        if edge == "start":
+            self._bursts.append([self._hysteresis.edge_ts, None])
+        else:
+            self._bursts[-1][1] = self._hysteresis.edge_ts
+
+    def _last_voiced_ts(self) -> float:
+        """Returns the end of the candidate's latest speech burst."""
+        return self._bursts[-1][1]
+
+    def _barge_onset(self, end_ts: float) -> float | None:
+        """Returns the first window burst's start once the window holds `barge_in_ms` of speech.
+
+        Voiced time counts only while speech is open, so a fire always precedes the segment's
+        stop edge.
+        """
+        floor = end_ts - BARGE_WINDOW_S
+        self._bursts = [b for b in self._bursts[:-1] if b[1] > floor] + self._bursts[-1:]
+        if not self._hysteresis.speaking:
+            return None
+        voiced = sum(max(0.0, (b[1] or end_ts) - max(b[0], floor)) for b in self._bursts)
+        return self._bursts[0][0] if voiced >= self._barge_s else None
 
     def _barge(self, end_ts: float):
         """Publishes `VoiceBargeIn` when the gate admits the speech heard over playback."""

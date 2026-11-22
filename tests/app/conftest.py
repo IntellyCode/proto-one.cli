@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.config import JarvisConfig
+from tests.fakes.config_dir import config_dir
 
 ROOT = Path(__file__).parents[2]
 
@@ -16,7 +17,7 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
         update={
             "data_dir": tmp_path / "data",
             "models_dir": tmp_path / "models",
-            "config_dir": ROOT / "config",
+            "config_dir": config_dir(tmp_path),
             "wiki_dir": wiki,
         }
     )

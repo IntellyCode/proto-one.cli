@@ -6,16 +6,18 @@ from typing import Any
 
 import yaml
 
+from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.contracts import Appraisal, Memory, MemoryOp, Trait, TurnRecord
 from jarvis.memory import MemoryStore
 from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.owner import owner
 from tests.memory.samples import turn as base_turn
 
 DAY = 86_400.0
-PROBES = Path(__file__).parents[2] / "config" / "personality" / "probes.yaml"
+PROBES = Path(__file__).parent / "probes.yaml"
 DIRECTION = "toward liking arguments where one assumption explains several results"
 ITEM = re.compile(r"^\[Context\]: Item \[(I\d+)\]: (.*)$", re.MULTILINE)
 COMPARISON = re.compile(r"^\[Context\]: Comparison (c\d+): A is (I\d+), B is (I\d+)$", re.MULTILINE)
@@ -222,3 +224,19 @@ def script_probes(gateway: FakeClaudeGateway, verdict: dict):
         asks = 2 if "challenge" in item else 1
         gateway.script("probe", *[text("I think not, with moderate confidence.")] * asks)
     gateway.script("personality", reply(verdict))
+
+
+SEED_TRAITS = [
+    "Curious about mechanisms more than headlines.",
+    "Dry humour, used sparingly.",
+    "Patient with hard questions, impatient with vagueness, including my own.",
+    "Calm when wrong.",
+    "Brief, with the important sentence first.",
+    "Warm with everyone, listening more than speaking.",
+]
+
+
+async def seed(store, gateway, prompts, core, config, clock, traits=SEED_TRAITS):
+    """Seeds the traits of `core` with the seed pass replying `traits`."""
+    gateway.script("personality", reply({"traits": traits}))
+    return await CharacterSeeder(store, gateway, prompts, core, owner(), config, clock).seed()

@@ -1,23 +1,18 @@
 import hashlib
 
-from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.personality.core_character import CoreCharacter
+from tests.character.samples import SEED_TRAITS, seed
 from tests.fakes.owner import owner
 
-TEMPERAMENT = [
-    "Curious about mechanisms more than headlines.",
-    "Dry humour, used sparingly.",
-    "Patient with hard questions, impatient with vagueness, including my own.",
-    "Calm when wrong.",
-]
 
-
-async def test_seeding_core_md_yields_four_seed_traits(store, core, config, clock):
+async def test_seeding_core_md_stores_the_traits_of_the_seed_pass(
+    store, gateway, prompts, core, config, clock
+):
     path = config.paths.config_dir / "personality" / "core.md"
     before = path.read_bytes()
-    version = await CharacterSeeder(store, core, owner(), config, clock).seed()
+    version = await seed(store, gateway, prompts, core, config, clock)
     seeds = await store.personality.traits(["seed"])
-    assert [t.text for t in seeds] == TEMPERAMENT
+    assert [t.text for t in seeds] == SEED_TRAITS
     assert {(t.family, t.strength, t.origin, t.stage) for t in seeds} == {
         ("character", 0.8, "seed_core", "seed")
     }
@@ -29,27 +24,37 @@ async def test_seeding_core_md_yields_four_seed_traits(store, core, config, cloc
         ("create", "personality:seed", "PV-1")
     }
     assert sorted(version.rev_ids) == sorted(r.rev_id for r in revisions)
-    section = core.section("Temperament")
     assert await store.kv.get("character.seed_sha256") == hashlib.sha256(
-        section.encode()
+        core.source().encode()
     ).hexdigest()
-    assert await CharacterSeeder(store, core, owner(), config, clock).seed() is None
+    [opened] = gateway.opens
+    assert (opened["role"], opened["effort"]) == ("personality", "medium")
+    assert gateway.sessions[0].prompts == [f"core.md:\n{core.text()}"]
 
 
-async def test_a_changed_temperament_reseeds_with_denis_edit(store, core, config, clock, tmp_path):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+async def test_an_unchanged_core_md_asks_nothing(store, gateway, prompts, core, config, clock):
+    await seed(store, gateway, prompts, core, config, clock)
+    assert await seed(store, gateway, prompts, core, config, clock) is None
+    assert len(gateway.opens) == 1
+
+
+async def test_a_changed_core_md_reseeds_with_denis_edit(
+    store, gateway, prompts, core, config, clock, tmp_path
+):
+    await seed(store, gateway, prompts, core, config, clock)
     edited = tmp_path / "core.md"
-    edited.write_text(
-        core.text().replace("Calm when wrong.", "Calm when wrong, quick to say so.")
+    edited.write_text(core.source() + "\n\nI am calm when wrong and quick to say so.\n")
+    changed = [*SEED_TRAITS[:3], "Calm when wrong, quick to say so.", *SEED_TRAITS[4:]]
+    version = await seed(
+        store, gateway, prompts, CoreCharacter(edited, owner(), "Jarvis"), config, clock, changed
     )
-    version = await CharacterSeeder(store, CoreCharacter(edited), owner(), config, clock).seed()
     assert (version.version_id, version.status, version.probe_scores) == (
         "PV-2",
         "active",
         {"gate": "owner"},
     )
     seeds = await store.personality.traits(["seed"])
-    assert seeds[-1].text == "Calm when wrong, quick to say so."
-    [revision] = [r for r in await store.personality.revisions(seeds[-1].trait_id)
+    assert [t.text for t in seeds] == changed
+    [revision] = [r for t in seeds for r in await store.personality.revisions(t.trait_id)
                   if r.op == "denis_edit"]
     assert (revision.old_text, revision.author) == ("Calm when wrong.", "denis")

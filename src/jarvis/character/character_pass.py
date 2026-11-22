@@ -238,7 +238,7 @@ class CharacterPass:
                 f"{text}\nCited appraisals:\n{evidence}"
                 for _, _, text, evidence in applied
             ],
-            self._core.sections(["Commitments", "Boundaries"]),
+            self._core.text(),
             "",
             job_id,
             rule_prompt="personality_verify",

@@ -553,8 +553,6 @@ class JarvisTui(App[None]):
                     self.transcript.remove_provisional()
                 case TurnProvisional(utterance_id=utterance_id, text=text):
                     self.transcript.add_provisional(utterance_id, USER_LABEL, text)
-                case QueueNoted(kind=kind, text=text) if kind != "cut":
-                    self.transcript.add(text, dim=True)
                 case QueueNoted():
                     pass
                 case MuteToggleRequested():

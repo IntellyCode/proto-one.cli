@@ -77,7 +77,7 @@ class ProbeSuite:
             logger.info("Probe budget spent; {} stays unscored", version.version_id)
             return None
         items = yaml.safe_load(self._probes.read_text())
-        constitution = self._core.sections(self._config.constitution_sections)
+        constitution = self._core.text()
         self._cwd.mkdir(parents=True, exist_ok=True)
         system_prompt = self._cwd / f"{version.version_id}.md"
         system_prompt.write_text(

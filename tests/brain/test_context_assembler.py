@@ -29,8 +29,6 @@ from tests.memory.samples import turn
 from tests.personality.samples import memory as memory_op
 from tests.personality.samples import rule, trait
 
-CONSTITUTION = ["What I am", "Commitments", "Voice", "Boundaries", "How I grow"]
-
 
 def assembler(
     config: JarvisConfig,
@@ -621,7 +619,7 @@ async def test_task_context_carries_the_enclave_core_index_principles_and_time(
     system = task.system_prompt_path.read_text()
     core = context._personality.core
     assert task.system_prompt_path == config.paths.data_dir / "run" / "worker" / "K-7.md"
-    assert system.startswith(core.sections(CONSTITUTION) + "\n\n")
+    assert system.startswith(core.text() + "\n\n")
     order = [
         "Answer as JSON.",
         "## Where I live",

@@ -129,7 +129,7 @@ class ContextAssembler:
         self._recall_guard = config.memory.recall_guard_items
         self._gists_k = config.memory.gists_per_turn
         self._terms_tokens = config.lexicon.terms_line_tokens
-        self._layers = CoreLayers(personality, memories, config.character.constitution_sections)
+        self._layers = CoreLayers(personality, memories)
         self._said: tuple[str, dict[str, SignalLine]] = ("", {})
 
     def _bands(self, channel: Channel | None) -> dict[str, IdentityBand]:
@@ -357,7 +357,7 @@ class ContextAssembler:
     ) -> SessionPrompt:
         """Writes the system prompt of the responder session `job_id` and returns it.
 
-        The file holds, in order: the constitution sections of `core.md` byte for byte,
+        The file holds, in order: the whole essay of `core.md`,
         `responder.md`, "## Who I am now", "## My body" and "## Where I live" from the running
         config, the `## My skills` section
         with `skills`, one `[Core]` line per core
@@ -401,7 +401,7 @@ class ContextAssembler:
         return SessionPrompt(path=path, injected_ids=ids, opened_ts=time.time())
 
     def constitution(self) -> str:
-        """Returns the constitution sections of `core.md` byte for byte."""
+        """Returns the whole essay of `core.md`."""
         return self._layers.enclave()
 
     async def reflection_blocks(self) -> list[str]:

@@ -6,14 +6,15 @@ EDGE_FRAMES = 2
 class VadHysteresis:
     """Turns per-frame speech probabilities into speech start and stop edges.
 
-    `start` fires after two consecutive frames at or above `start_threshold`; `stop` fires after
-    two consecutive frames below `stop_threshold`. `edge_ts` holds the time of the first frame of
-    the run that fired the latest edge.
+    `start` fires after `start_frames` consecutive frames (two by default) at or above
+    `start_threshold`; `stop` fires after two consecutive frames below `stop_threshold`.
+    `edge_ts` holds the time of the first frame of the run that fired the latest edge.
     """
 
     def __init__(self, start_threshold: float, stop_threshold: float):
         self.start_threshold = start_threshold
         self.stop_threshold = stop_threshold
+        self.start_frames = EDGE_FRAMES
         self.edge_ts = 0.0
         self.reset()
 
@@ -29,7 +30,7 @@ class VadHysteresis:
         if self._run == 0:
             self._run_ts = ts
         self._run += 1
-        if self._run < EDGE_FRAMES:
+        if self._run < (EDGE_FRAMES if self.speaking else self.start_frames):
             return None
         self._run = 0
         self.speaking = not self.speaking

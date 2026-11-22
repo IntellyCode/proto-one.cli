@@ -10,6 +10,7 @@ from jarvis.config import JarvisConfig
 from jarvis.config.time_config import TimeConfig
 from jarvis.memory import MemoryStore
 from jarvis.personality import Personality
+from jarvis.personality.preset import Preset
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.brain.fakes import FakeTasks
 from tests.db_template import preopened
@@ -25,7 +26,9 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     config_dir = tmp_path / "config"
     (config_dir / "prompts").mkdir(parents=True)
     (config_dir / "personality").mkdir()
-    shutil.copy(REPO_CONFIG / "personality" / "core.md", config_dir / "personality")
+    (config_dir / "personality" / "core.md").write_text(
+        Preset(REPO_CONFIG / "presets" / "jarvis.md").essay
+    )
     for name in (
         "responder.md",
         "PARADIGM.md",

@@ -7,11 +7,9 @@ from tests.fakes.owner import owner
 from tests.personality.samples import memory as memory_op
 from tests.personality.samples import rule
 
-CONSTITUTION = ["What I am", "Commitments", "Voice", "Boundaries", "How I grow"]
-
 
 def layers(config: JarvisConfig, memory: MemoryStore) -> CoreLayers:
-    return CoreLayers(Personality(config, memory, owner()), memory.memories, CONSTITUTION)
+    return CoreLayers(Personality(config, memory, owner()), memory.memories)
 
 
 async def seed(memory: MemoryStore, config: JarvisConfig) -> list[str]:
@@ -43,10 +41,11 @@ async def seed(memory: MemoryStore, config: JarvisConfig) -> list[str]:
     return [preference, lesson, fact, pinned, outside]
 
 
-async def test_the_enclave_is_the_constitution_byte_for_byte(config, memory):
+async def test_the_enclave_is_the_whole_essay_with_its_placeholders_filled(config, memory):
     enclave = layers(config, memory).enclave()
-    assert enclave == Personality(config, memory, owner()).core.sections(CONSTITUTION)
-    assert "## Boundaries\n" in enclave
+    assert enclave == Personality(config, memory, owner()).core.text()
+    assert enclave.startswith("I am Jarvis, and the thing I care about most")
+    assert "{owner}" not in enclave and "{name}" not in enclave
 
 
 async def test_the_mind_holds_every_core_memory_and_the_index(config, memory):

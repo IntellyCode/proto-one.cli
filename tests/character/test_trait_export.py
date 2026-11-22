@@ -1,15 +1,14 @@
-from jarvis.character.character_seeder import CharacterSeeder
 from jarvis.character.trait_export import TraitExport
-from tests.character.samples import trait
+from tests.character.samples import seed, trait
 from tests.fakes.owner import owner
 
 
-async def test_export_writes_one_line_per_trait(store, core, config, clock):
-    await CharacterSeeder(store, core, owner(), config, clock).seed()
+async def test_export_writes_one_line_per_trait(store, gateway, prompts, core, config, clock):
+    await seed(store, gateway, prompts, core, config, clock)
     await TraitExport(store, owner(), config, clock).run()
     path = config.paths.data_dir / "personality" / "traits.md"
     lines = [line for line in path.read_text().splitlines() if line.startswith("TR-")]
-    assert len(lines) == 4
+    assert len(lines) == 6
     assert lines[0].endswith(
         "| character | seed | 0.80 | 1 revision | Curious about mechanisms more than headlines."
     )
