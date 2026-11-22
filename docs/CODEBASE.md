@@ -128,7 +128,8 @@ The path of one spoken question, with the file that does each step.
    `reflection/thought_queue.py`. A second thought publishes `ThoughtPassed`; `turn_controller.py`
    cuts the speech at the next word when `reflection.cut_in` holds, steers the running reply
    (`Responder.steer` and `SpokenReply.steer`) or answers it through `turns/interjection.py` when
-   nothing generates, and publishes `ThoughtResolved` with the fate.
+   nothing generates, and publishes `ThoughtResolved` with the fate. A second thought that
+   arrives while the owner speaks or pauses rides with his next query through `turns/riders.py`.
    `ContextAssembler.for_turn` reads the queue through `ThoughtPort.take` for the next turn.
 9. **Tasks.** When System 1 calls `start_task` (`brain/task_tools.py`), `TaskAdmission` admits
    the folder and write scope (D-117) and `workers/worker_pool.py` runs a worker
@@ -139,8 +140,16 @@ The path of one spoken question, with the file that does each step.
    a quiet session reaches System 2 through `WorkerSupervisor` (D-119), and a question the worker
    puts with `think` reaches System 1 through `WorkerQuestions` (D-172). The task's `WorkerEvent`
    becomes a `SpeechProposal` whose injection is the `[Task]` line with its speech and detail
-   whole, delivered once the owner is silent (`turns/interjection.py`), and System 1 answers it; a
-   result with `deliver="on_ask"` waits held until the owner asks (D-122). `started_by="reflection"`
+   whole, delivered the moment the turn state is idle (`turns/interjection.py`), and System 1
+   answers it; a result, notice or intention that arrives while the owner speaks or pauses rides
+   with his next query as one of `Riders` (`turns/riders.py`, built in `app/mind_builder.py` and
+   shared by the responder and the proposal queue), its lines first, and leaves the queue as
+   delivered once that query reached the session (D-457). A speech start while an interjection
+   runs, before its first audio, holds it: the controller cuts it, starts the owner's utterance,
+   and `Responder.held` opens the next query with a `[Context]` line that the reply stayed
+   unheard. The controller publishes `QueueNoted` for each held speech, cut reply, held item and
+   commit on a held tool call. A result with `deliver="on_ask"` waits held until the owner asks
+   (D-122). `started_by="reflection"`
    marks a task of System 2, whose result starts its next pass.
 10. **Memory.** The responder's lines roll inside one conversation; near 500,000 tokens a background
     handover (`sdk/rolling_handover.py`, `brain/conversation_summarizer.py`) seeds a new session
@@ -196,6 +205,8 @@ is a frozen pydantic model in `contracts/events/`, one per file, deriving from `
 | `WorkerEvent` | `WorkerPool` | `TurnController`, `ReflectionLoop` (subscriptions), UIs, `MaintenanceRunner` |
 | `SessionFinished`, `SessionBridgeFault` | `SessionWatcher` | `TurnController` (a `session` proposal), `ReflectionLoop` (the finish line) |
 | `ProposalResolved` | `ProposalQueue` | `MemoryStore`, `JarvisTui` |
+| `QueueNoted` | `TurnController` | — |
+| `TurnProvisional`, `TurnWithdrawn` | `UtteranceTracker` (the first at the reply's start on the utterance, the second at its withdrawal) | — |
 | `ConversationStarted` | `ConversationClock` | `Heartbeat`, `JarvisTui` |
 | `ConversationEnded` | `ConversationClock` | `Responder` (rotation), `Heartbeat`, `MaintenanceRunner` |
 | `MaintenanceFinished` | `SleepAgent`, `LessonsConsolidator` | UIs |

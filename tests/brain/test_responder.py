@@ -35,6 +35,7 @@ from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.sleep.core_pass import CorePass
+from jarvis.turns.riders import Rider, Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.brain.fakes import FakeTasks, make_task_tools
 from tests.fakes import FakeClaudeGateway
@@ -763,22 +764,69 @@ async def test_an_early_reply_that_fails_is_ready_as_ended(responder, gateway):
     assert started.outcome == "ended"
 
 
-async def test_a_withdrawal_before_ready_leaves_no_event_and_puts_the_thoughts_back(
-    responder, gateway, context
+async def test_a_streamed_withdrawal_absorbs_its_thoughts_and_riders_and_an_unsent_one_keeps_them(
+    responder, gateway, context, bus
 ):
     thought = a_thought()
     thoughts = FakeThoughts(thought)
     context._thoughts = thoughts
     responder._thoughts = thoughts
-    gateway.script("responder", [Hold()])
+    riders = Riders()
+    responder._riders = riders
+    rode: list[str] = []
+    riders.offer(Rider(key="Q-1", injection=TASK), lambda: rode.append("Q-1"), lambda: None)
+    gateway.script("responder", [TextDelta(text="Hm. "), Hold()])
     await responder.start()
+    absorbed = aiter(bus.subscribe(ThoughtResolved))
     started = responder.anticipate(HELLO, audio_end_ts=10.0)
     await until(lambda: gateway.sessions[0].prompts)
+    assert TASK.lines[0] in gateway.sessions[0].prompts[-1]
+    await until(lambda: started.reached)
     responder.withdraw()
     await asyncio.wait_for(asyncio.gather(*responder._stopping), 2.0)
-    assert not started.ready.is_set()
-    assert started.outcome is None
-    assert thoughts.put_backs == [[thought]]
+    assert thoughts.put_backs == []
+    assert rode == ["Q-1"]
+    event = await asyncio.wait_for(anext(absorbed), 1.0)
+    assert (event.thought_id, event.fate) == ("R-1", "absorbed")
+    riders.offer(Rider(key="Q-2", injection=TASK), lambda: rode.append("Q-2"), lambda: None)
+    responder.anticipate(HELLO, audio_end_ts=11.0)
+    responder.withdraw()
+    await asyncio.wait_for(asyncio.gather(*responder._stopping), 2.0)
+    assert riders.waiting("Q-2")
+    assert rode == ["Q-1"]
+
+
+async def test_an_early_query_that_fails_before_its_first_event_returns_its_riders(
+    responder, gateway
+):
+    riders = Riders()
+    responder._riders = riders
+    rode: list[str] = []
+    riders.offer(Rider(key="Q-1", injection=TASK), lambda: rode.append("Q-1"), lambda: None)
+    gateway.script("responder", [Fail(CLIConnectionError("gone"))])
+    await responder.start()
+    started = responder.anticipate(HELLO, audio_end_ts=10.0)
+    await asyncio.wait_for(started.ready.wait(), 2.0)
+    assert started.outcome == "ended"
+    assert riders.waiting("Q-1")
+    assert rode == []
+
+
+async def test_a_failed_query_returns_its_riders_and_a_streamed_one_adds_their_lines_once(
+    responder, gateway
+):
+    riders = Riders()
+    responder._riders = riders
+    riders.offer(Rider(key="Q-1", injection=TASK), lambda: None, lambda: None)
+    gateway.script("responder", [Fail(ConnectionTroubleError("gone"))])
+    gateway.script("responder", reply("Fine."))
+    await responder.start()
+    with pytest.raises(ConnectionTroubleError):
+        await collect_mind(responder.mind(user_turn("T-1", "Hello"), speech_end_ts=None))
+    assert riders.waiting("Q-1")
+    assert TASK.lines[0] not in responder._handover.lines
+    await collect_mind(responder.mind(user_turn("T-2", "Again"), speech_end_ts=None))
+    assert responder._handover.lines.count(TASK.lines[0]) == 1
 
 
 async def test_an_early_reply_is_dropped_when_speech_went_on(responder, gateway):

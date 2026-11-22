@@ -17,6 +17,7 @@ from jarvis.contracts import (
 from jarvis.memory import MemoryStore
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
+from jarvis.turns.riders import Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
@@ -118,6 +119,7 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         None,
         FakeResponder(wall, "The answer follows."),
         FakeThoughts(),
+        Riders(),
         turns,
         FakePauseLog(),
         FakeProposalStore(),

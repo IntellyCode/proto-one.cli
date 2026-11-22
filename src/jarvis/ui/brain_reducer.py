@@ -2,6 +2,7 @@ import math
 
 from jarvis.contracts import (
     ClauseStarted,
+    ConversationEnded,
     ConversationStarted,
     Event,
     HeartbeatTicked,
@@ -11,20 +12,23 @@ from jarvis.contracts import (
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
+    QueueNoted,
     ReadingPaused,
     SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
     SystemStatusChanged,
     TraceShown,
+    TurnProvisional,
     TurnRecord,
     TurnRecorded,
     TurnStateChanged,
+    TurnWithdrawn,
     VadFrame,
     WorkerEvent,
 )
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
-from jarvis.ui.brain_state import BrainState
+from jarvis.ui.brain_state import NOTE_LIMIT, BrainState
 from jarvis.ui.status_line import PENDING
 
 DB_FLOOR = -60.0
@@ -44,7 +48,11 @@ class BrainReducer:
     `PlaybackChanged` sets `playing`, `SpeechStarted` and `SpeechStopped` set `speech_active` and
     a `SystemStatusChanged` replaces the system's status, an `OffRecordChanged` sets the
     record state, a `ReadingPaused` sets the reading state, and a `TraceShown` sets the last
-    trace.
+    trace. A `TurnProvisional` stores the utterance in `provisional` and hides its partials, a
+    `TurnWithdrawn` removes it and its partials show again, and a voice user `TurnRecorded`
+    removes every provisional utterance with the partials it closes, as a `ConversationEnded`
+    does. A `QueueNoted` appends to
+    `notes`, which keeps the last `NOTE_LIMIT`.
     """
 
     def __init__(self, show_partials: bool) -> None:
@@ -59,10 +67,21 @@ class BrainReducer:
                 state.heard = True
                 state.muted = event.muted
             case PartialTranscript(utterance_id=utterance_id) if (
-                self._show_partials and utterance_id not in state.closed
+                self._show_partials
+                and utterance_id not in state.closed
+                and utterance_id not in state.provisional
             ):
                 state.partials[utterance_id] = event.text
                 state.partial_corrections[utterance_id] = event.corrections
+            case TurnProvisional(utterance_id=utterance_id):
+                state.provisional[utterance_id] = event.text
+                state.partials.pop(utterance_id, None)
+                state.partial_corrections.pop(utterance_id, None)
+            case TurnWithdrawn(utterance_id=utterance_id):
+                state.provisional.pop(utterance_id, None)
+            case QueueNoted():
+                state.notes.append((now, event.kind, event.text))
+                del state.notes[:-NOTE_LIMIT]
             case PlaybackChanged():
                 state.playing = event.playing
                 state.typing = event.typed
@@ -117,6 +136,8 @@ class BrainReducer:
                 state.runs.append(record)
             case ProposalResolved(outcome="delivered"):
                 state.pulses["voice"] = now
+            case ConversationEnded():
+                state.provisional.clear()
             case ConversationStarted():
                 state.turns = 0
             case OffRecordChanged():
@@ -136,6 +157,8 @@ def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
         state.pulses["responder"] = now
         if record.channel == "voice":
             state.closed.update(state.partials)
+            state.closed.update(state.provisional)
+            state.provisional.clear()
             state.partials.clear()
             state.partial_corrections.clear()
     else:

@@ -39,6 +39,7 @@ from jarvis.voice import Voice
 
 if TYPE_CHECKING:
     from jarvis.skills.skills import Skills
+    from jarvis.turns.riders import Riders
 
 
 class Brain:
@@ -54,7 +55,8 @@ class Brain:
     responder its `introduce` and `forget_person` tools, and `speakers`, the `SpeakerRuns` the
     turn controller fills, gives the responder each turn's speakers and the people present.
     `thoughts` is System 2's `ThoughtPort`; the turn context carries the thoughts it holds and
-    the responder reports the fate of each query's thoughts.
+    the responder reports the fate of each query's thoughts. `riders` holds the items that ride
+    with the responder's next query.
     `frames` is the camera frame provider of the camera stage, which gives the responder its
     `look` tool. `policy` gives System 1's session its folder, its deny patterns and the settings
     file that carries them. `extra` tools are served beside the responder's own, and `places`
@@ -80,6 +82,7 @@ class Brain:
         people: PeoplePort | None = None,
         speakers: SpeakerRuns | None = None,
         thoughts: ThoughtPort | None = None,
+        riders: "Riders | None" = None,
         extra: Sequence[SdkMcpTool[Any]] = (),
         places: Callable[[str], Awaitable[list[str]]] | None = None,
         day: Callable[[str, float], Awaitable[list[SignalLine]]] | None = None,
@@ -173,6 +176,7 @@ class Brain:
             voice=self.voice,
             speakers=speakers,
             thoughts=thoughts,
+            riders=riders,
         )
         self._listening: asyncio.Task[None] | None = None
 

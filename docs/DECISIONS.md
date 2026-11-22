@@ -6444,3 +6444,55 @@ shutdown, and shutdown stays short. The measured daily tier of 2026-11-21 ran it
 each restart running it again from its first job.
 
 **Status:** decided by the owner
+
+## D-457 Items reach System 1 once and wait for the room
+
+**Date:** 2026-11-22
+
+**Decision:** how worker results, session notices, intentions, status lines and second thoughts
+reach System 1 while the owner speaks, and what a speech start does to an interjection that has
+yet to play.
+
+**Chosen option:** every line System 1 is told enters its session once. A worker, intention,
+question, status or session proposal is accepted the moment the turn state is `idle`
+(`ProposalGate`); the heartbeat keeps its 3 s lull, its presence, quiet-hours, busy and cooldown
+rules, since it is Jarvis's own initiative. A worker, intention, status or session proposal that
+waits while the owner speaks or pauses, and a second thought that arrives then, rides with his
+next query through `turns/riders.py` (`Riders`), its lines first, and leaves the queue as
+delivered once that query reached the session; a query that failed before it reached the session
+returns them. A withdrawn early reply whose query reached the session counts its thoughts and
+riders as delivered and its next query opens with `UNHEARD`. A speech start while an interjection
+runs, before its first audio, holds it: the controller cuts the interjection, starts the owner's
+utterance at the onset, marks the proposal delivered, and `Responder.held` opens the next query
+with a `[Context]` line that the reply stayed unheard; an interjection held before its query
+reached the session returns its proposal to the queue. A cut second-thought repair whose query
+reached the session resolves `absorbed`. Approval questions and heartbeat items wait for the gate
+alone (D-388). The responder prompt tells System 1 to answer the person first and add the news in
+a few words, and to raise an unheard reply at the next natural moment.
+
+**Reason:** the owner, 2026-11-22: a line sent into System 1's session stays there, so an item
+is sent once; the 1 s idle timer only shifted the moment Jarvis spoke; a person speaking holds
+Jarvis's sound, never its knowledge. This revises the gate's 1 s idle for items
+(`WORKER_IDLE_S`, recorded only in the gate's docstring), the return of a streamed withdrawn
+reply's thoughts in D-448, and the cut interjection that stayed out of the delivery ledger.
+
+**Status:** decided by the owner
+
+## D-458 The submitted turn shows when System 1 starts on it
+
+**Date:** 2026-11-22
+
+**Decision:** when the owner's submitted turn appears on screen, and what the pause metric times.
+
+**Chosen option:** `UtteranceTracker` publishes `TurnProvisional` with the utterance's words when
+the early reply starts at the pause, and `TurnWithdrawn` when a speech start withdraws that reply
+or the utterance closes unanswered. The screen shows the turn from `TurnProvisional`. The log line
+"Reply audio X s after the owner stopped speaking" times from the VAD stop of the committed
+pause, the end of the owner's last words, to the first playing tick; the time before an early
+reply that the owner's own continuation withdrew belongs to his speaking time.
+
+**Reason:** the owner, 2026-11-22: the turn is on screen the moment System 1 starts on it, and
+the wait he experiences runs from his last word. This revises the screen side of D-448 and the
+timing origin of the pause metric (the commit time).
+
+**Status:** decided by the owner

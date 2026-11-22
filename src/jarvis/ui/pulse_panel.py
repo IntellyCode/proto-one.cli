@@ -146,6 +146,7 @@ def _mind(state: BrainState, model: dict[str, str], ran: dict[str, float]) -> Pu
         hearing=state.speech_active,
         closing=state.closing,
         typing=state.typing,
+        provisional=bool(state.provisional),
     )
     return PulseCard(title=TITLES["responder"], model=model.get("responder", ""),
                      now=MIND[word], last=_ran(ran.get("responder")), active=word in AT_WORK)

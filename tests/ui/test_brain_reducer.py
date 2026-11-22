@@ -6,9 +6,12 @@ from jarvis.contracts import (
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
+    QueueNoted,
     SdkRunRecorded,
+    TurnProvisional,
     TurnRecorded,
     TurnStateChanged,
+    TurnWithdrawn,
     VadFrame,
     WorkerEvent,
 )
@@ -122,3 +125,24 @@ def test_background_events_fill_their_functions():
     assert state.passes == [passes] and state.runs == [SDK_RUN_RECORD]
     assert state.pulses == {"hands": 2.0, "pulse": 3.0, "sleep": 4.0, "voice": 6.0}
     assert state.turns == 0
+
+
+def test_a_provisional_turn_hides_its_partials_until_withdrawn_or_recorded():
+    state = BrainState()
+    REDUCER.apply(state, partial("U-1", "what is"), 1.0)
+    REDUCER.apply(state, TurnProvisional(ts=TS, utterance_id="U-1", text="what is risk"), 2.0)
+    REDUCER.apply(state, partial("U-1", "what is risk and"), 3.0)
+    assert state.provisional == {"U-1": "what is risk"} and state.partials == {}
+    REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 4.0)
+    REDUCER.apply(state, partial("U-1", "what is risk and return"), 5.0)
+    assert state.provisional == {} and state.partials == {"U-1": "what is risk and return"}
+    REDUCER.apply(state, TurnProvisional(ts=TS, utterance_id="U-1", text="what is risk"), 6.0)
+    REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 7.0)
+    assert state.provisional == {} and "U-1" in state.closed
+
+
+def test_queue_notes_keep_the_last_twenty():
+    state = BrainState()
+    for index in range(25):
+        REDUCER.apply(state, QueueNoted(ts=TS, kind="cut", text=f"n{index}"), float(index))
+    assert len(state.notes) == 20 and state.notes[0] == (5.0, "cut", "n5")

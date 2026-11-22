@@ -9,6 +9,7 @@ from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.interjection import Interjection
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.reply_runner import ReplyRunner
+from jarvis.turns.riders import Riders
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import (
@@ -50,7 +51,13 @@ class Rig:
         )
         self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
         self.queue = ProposalQueue(
-            CONFIG.heartbeat, self.bus, FakeProposalStore(), self.machine, None, lambda now: False
+            CONFIG.heartbeat,
+            self.bus,
+            FakeProposalStore(),
+            self.machine,
+            None,
+            lambda now: False,
+            Riders(),
         )
         self.interjection = Interjection(
             self.runner,
@@ -292,7 +299,7 @@ async def test_a_repair_resolves_its_steered_thoughts_before_its_own():
     assert rig.resolved == [("R-2", "voiced", turn.turn_id), ("R-1", "voiced", turn.turn_id)]
 
 
-async def test_a_barge_in_before_the_repair_speaks_returns_the_thought():
+async def test_a_barge_in_after_the_repair_query_reached_the_session_absorbs_the_thought():
     rig = Rig()
     rig.responder.delay_s = 0.5
     injection = Injection(kind="second_thought", lines=["[Second thought]: x"], source_ref="R-1")
@@ -302,7 +309,7 @@ async def test_a_barge_in_before_the_repair_speaks_returns_the_thought():
     await rig.runner.cut()
     await rig.time.advance(1.0)
     assert rig.log.records == []
-    assert rig.resolved == [("R-1", None, None)]
+    assert rig.resolved == [("R-1", "absorbed", None)]
 
 
 async def test_a_question_delivery_cancelled_before_it_starts_reports_its_question_unheard():

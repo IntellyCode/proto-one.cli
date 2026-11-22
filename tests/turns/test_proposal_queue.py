@@ -9,6 +9,7 @@ from jarvis.contracts import (
     WorkerNotice,
 )
 from jarvis.turns.proposal_queue import ProposalQueue
+from jarvis.turns.riders import Riders
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import FakeProposalStore, RecordingBus, proposal
 
@@ -19,7 +20,7 @@ NOW = 1_000_000.0
 def queue(quiet=False) -> tuple[ProposalQueue, TurnStateMachine, RecordingBus, FakeProposalStore]:
     bus, store = RecordingBus(), FakeProposalStore()
     machine = TurnStateMachine(bus, NOW, lambda: None)
-    proposals = ProposalQueue(HEARTBEAT, bus, store, machine, None, lambda now: quiet)
+    proposals = ProposalQueue(HEARTBEAT, bus, store, machine, None, lambda now: quiet, Riders())
     return proposals, machine, bus, store
 
 
@@ -68,8 +69,7 @@ async def test_deferred_proposal_is_accepted_by_a_later_idle_retry():
     assert await proposals.propose(worker, NOW) == "deferred"
     assert proposals.retry(NOW + 1) is None
     machine.enter("idle", NOW + 1)
-    assert proposals.retry(NOW + 1.5) is None
-    assert proposals.retry(NOW + 2) is worker
+    assert proposals.retry(NOW + 1) is worker
     assert outcomes(bus) == ["deferred", "accepted"]
     assert store.records == [(worker, "deferred")]
     assert proposals.retry(NOW + 3) is None
@@ -102,7 +102,7 @@ async def test_a_waiting_question_proposal_of_an_ended_question_expires():
     machine = TurnStateMachine(bus, NOW, lambda: None)
     ended: set[str] = set()
     proposals = ProposalQueue(
-        HEARTBEAT, bus, store, machine, None, lambda now: False, ended=ended.__contains__
+        HEARTBEAT, bus, store, machine, None, lambda now: False, Riders(), ended=ended.__contains__
     )
     machine.enter("answer_speaking", NOW)
     notice = WorkerNotice(
@@ -128,7 +128,7 @@ async def test_a_worker_proposal_waits_whatever_ended_names():
     bus, store = RecordingBus(), FakeProposalStore()
     machine = TurnStateMachine(bus, NOW, lambda: None)
     proposals = ProposalQueue(
-        HEARTBEAT, bus, store, machine, None, lambda now: False, ended=lambda ref: True
+        HEARTBEAT, bus, store, machine, None, lambda now: False, Riders(), ended=lambda ref: True
     )
     machine.enter("answer_speaking", NOW)
     worker = proposal("worker", 3, NOW)
@@ -221,7 +221,7 @@ def test_an_approval_question_renders_under_its_own_tag():
 async def test_load_restores_the_delivered_refs():
     bus, store = RecordingBus(), LedgerStore({"K-1"})
     machine = TurnStateMachine(bus, NOW, lambda: None)
-    proposals = ProposalQueue(HEARTBEAT, bus, store, machine, None, lambda now: False)
+    proposals = ProposalQueue(HEARTBEAT, bus, store, machine, None, lambda now: False, Riders())
     await proposals.load(NOW - 7 * 86_400)
     assert store.since == NOW - 7 * 86_400
     assert await proposals.propose(proposal("worker", 3, NOW), NOW + 1) == "refused"

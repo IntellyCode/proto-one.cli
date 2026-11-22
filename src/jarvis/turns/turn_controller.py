@@ -18,6 +18,7 @@ from jarvis.contracts import (
     PartialTranscript,
     PresenceRollup,
     ProposalOutcome,
+    QueueNoted,
     ResponderPort,
     SessionBridgeFault,
     SessionFinished,
@@ -40,6 +41,7 @@ from jarvis.contracts import (
     WorkerEvent,
     WorkerNotice,
 )
+from jarvis.contracts.events.queue_noted import QueueNoteKind
 from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
@@ -55,6 +57,7 @@ from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
+from jarvis.turns.riders import Rider, Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, SPEAKING, TurnStateMachine
@@ -75,9 +78,18 @@ class TurnController:
     turn that spoke it. `unpresented` hears the id of each worker question whose delivery went
     unheard. `ended` names the approval questions whose action left the gate; their waiting
     proposals expire.
-    A `second` thought of `ThoughtPassed` waits while the owner speaks or pauses and while the
-    current reply's stream is open with nothing generating; it steers the reply while the responder
-    generates, and the interjection runs it when nothing streams. With `cut_in`, a second thought
+    Results and notices that arrive while the owner speaks or pauses wait and ride with his next
+    query through `riders`, so System 1 reads each once. A speech start while an interjection
+    runs, before its first audio, holds it: the interjection is cut, the owner's utterance starts
+    at the onset, and System 1 learns its reply stayed unheard when its query reached the
+    session; an interjection held before that waits for the room again. Whether an interjection
+    sounded is read from its first audio and kept until it ends. A held interjection whose
+    query reached the session is raised again in the quiet after the owner's utterance, as a
+    delivery of its catch-up line alone, unless the owner's turn starts a reply first.
+    A `second` thought of `ThoughtPassed` rides with the owner's next query while he speaks or
+    pauses, and waits while the current reply's stream is open with nothing generating; it steers
+    the reply while the responder generates, and the interjection runs it when nothing streams.
+    With `cut_in`, a second thought
     that arrives while an utterance is open, playing or between clauses, stops it at the next word
     and carries the words that played into the injection. Each tick routes the waiting thoughts
     again. The reply that carried a thought reports its fate, and the controller publishes the fate
@@ -101,7 +113,8 @@ class TurnController:
     owner pauses withdraws the reply and drops the utterance. The next
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. A key stop
-    writes the held speech with no reply. Time comes from
+    writes the held speech with no reply. Each held speech, cut reply, held item and task started
+    from a tool call held at a pause publishes a `QueueNoted` for the screen. Time comes from
     `now` and waits from `sleep`. With `echo_cancel` set, the name heard by the wake rule while
     the reply plays cuts it and opens the owner's utterance from the name's sentence.
     """
@@ -119,6 +132,7 @@ class TurnController:
         faces: FaceSourcePort | None,
         responder: ResponderPort,
         thoughts: ThoughtPort,
+        riders: Riders,
         turns: TurnLog,
         pauses: PauseLog,
         proposals: ProposalStore,
@@ -152,13 +166,18 @@ class TurnController:
         self._cut_in = cut_in
         self._responder = responder
         self._thoughts = thoughts
+        self._riders = riders
+        self._riding: dict[str, Thought] = {}
+        self._current: tuple[Injection, SpeechProposal | None] | None = None
         self._seconds: list[str] = []
         self._delivered: dict[str, Thought] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
         channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
-        self._machine = TurnStateMachine(bus, now(), self._duplex.clear)
+        self._sounded = False
+        self._owed: Injection | None = None
+        self._machine = TurnStateMachine(bus, now(), self._speaking)
         self._runner = ReplyRunner(self._machine, speech_out, responder, now)
         self._recorder = TurnRecorder(turns, bus, clock, channel, now, off_record=off_record)
         self._pause = PauseRecorder(pauses, clock)
@@ -185,13 +204,24 @@ class TurnController:
             responder,
             runs,
             speech_in,
+            task_started=lambda: self._note("task_started", "Acted on your words at the pause"),
+            bus=bus,
+            now=now,
         )
         self._interruption = Interruption(
             self._machine, self._pause, self._utterance, self._runner, speech_out.audio_started
         )
         self._deferred = QueuedSpeech()
         self._queue = ProposalQueue(
-            heartbeat_config, bus, proposals, self._machine, faces, quiet_hours, ended=ended
+            heartbeat_config,
+            bus,
+            proposals,
+            self._machine,
+            faces,
+            quiet_hours,
+            riders,
+            ended=ended,
+            now=now,
         )
         self._interjection = Interjection(
             self._runner,
@@ -257,7 +287,7 @@ class TurnController:
             if source == "key":
                 await self._stop(self._now())
             else:
-                await self._interruption.barge_in(source, self._now())
+                await self._barge_in(source, self._now())
 
     async def drop_utterance(self):
         """Drops the user's utterance and returns to `idle`; does nothing in the other states.
@@ -269,7 +299,7 @@ class TurnController:
             if state != "user_speaking" and state not in PAUSED:
                 return
             logger.info("Utterance dropped in {}", state)
-            self._responder.withdraw()
+            self._utterance.withdraw()
             self._speech_in.abandon()
             self._guard.clear()
             self._machine.enter("idle", self._now())
@@ -286,7 +316,7 @@ class TurnController:
         match event:
             case VadFrame():
                 if self._machine.state in SPEAKING and self._duplex.barged_in(event):
-                    await self._interruption.barge_in("voice", now)
+                    await self._barge_in("voice", now)
             case SpeechStarted():
                 await self._on_speech_started(event.onset_ts, now)
             case SpeechStopped():
@@ -319,10 +349,23 @@ class TurnController:
             case PresenceRollup():
                 self._recorder.rollup = event
 
+    def _speaking(self):
+        """Clears the duplex and the owed retelling when a speaking state begins."""
+        self._owed = None
+        self._duplex.clear()
+
+    def _sounding(self) -> bool:
+        """Returns whether the running interjection has played its first audio."""
+        self._sounded = self._sounded or self._speech_out.audio_started()
+        return self._sounded
+
     async def _on_speech_started(self, onset_ts: float, now: float):
         self._speaking_stop_ts = None
         if await self._interruption.resume(onset_ts, now):
             self._guard.clear()
+            return
+        if self._machine.state == "interjecting" and not self._sounding():
+            await self._hold_interjection(onset_ts, now)
             return
         speaking = self._machine.state in SPEAKING
         if self._guard.pending or (speaking and not self._speech_out.is_playing()):
@@ -392,12 +435,37 @@ class TurnController:
         final = await self._speech_in.flush()
         if not final.text.strip():
             return
-        logger.info("Held {} words heard in {}", len(final.text.split()), self._machine.state)
+        count = len(final.text.split())
+        logger.info("Held {} words heard in {}", count, self._machine.state)
         self._held.hold_voice(final, self._runs.heard(final))
+        self._note("held_speech", f"Held {count} words for after the reply")
+
+    async def _hold_interjection(self, onset_ts: float, now: float):
+        """Holds the interjection the owner spoke over before its first audio."""
+        current, self._current = self._current, None
+        await self._runner.cut()
+        logger.info("Interjection held: the owner started speaking")
+        if current is not None:
+            injection, proposal = current
+            if self._responder.streamed(injection):
+                self._owed = self._responder.held(injection.source_ref, injection.kind)
+            elif proposal is not None:
+                self._queue.hold_back(proposal)
+            label = injection.kind.replace("_", " ")
+            self._note("held_item", f"Held: {label} waits for a quiet moment")
+        self._utterance.begin(onset_ts)
+        self._machine.enter("user_speaking", now)
+
+    async def _barge_in(
+        self, source: Literal["key", "voice"], now: float, onset_ts: float | None = None
+    ):
+        if self._machine.state in SPEAKING:
+            self._note("cut", f"Reply cut by {'the key' if source == 'key' else 'your voice'}")
+        await self._interruption.barge_in(source, now, onset_ts)
 
     async def _take_turn(self, onset_ts: float, offset_ts: float | None, now: float):
         if self._machine.state in SPEAKING:
-            await self._interruption.barge_in("voice", now, onset_ts)
+            await self._barge_in("voice", now, onset_ts)
         else:
             await self._utterance.speech_started(onset_ts, now)
         if offset_ts is not None:
@@ -431,6 +499,8 @@ class TurnController:
         if self._deferred.pending and state != "user_speaking" and state not in PAUSED:
             self._held.put_back(self._deferred.take())
         await self._pause.watch(now, self._speech_out.audio_started())
+        if state == "interjecting":
+            self._sounding()
         await self._settle_guard(now)
         self._duplex.update(now)
         self._queue.expire(now)
@@ -447,6 +517,10 @@ class TurnController:
             self._machine.enter("answer_speaking", now)
             self._runner.start(self._replies.queued(now))
             return
+        if self._owed is not None:
+            owed, self._owed = self._owed, None
+            self._retell(owed, now)
+            return
         accepted = self._queue.retry(now)
         if accepted is not None:
             self._interject(accepted, now)
@@ -458,12 +532,12 @@ class TurnController:
         """
         if self._machine.state in PAUSED:
             logger.info("Key stop in {}: the utterance is dropped", self._machine.state)
-            self._responder.withdraw()
+            self._utterance.withdraw()
             self._speech_in.abandon()
             self._guard.clear()
             self._machine.enter("idle", now)
             return
-        await self._interruption.barge_in("key", now)
+        await self._barge_in("key", now)
         if self._held.pending:
             self._spawn(self._replies.write_held(now))
 
@@ -481,7 +555,7 @@ class TurnController:
                 logger.info("Held a typed line in {}", self._machine.state)
                 self._held.hold_text(text)
                 return
-            await self._interruption.barge_in("key", now)
+            await self._barge_in("key", now)
         self._machine.enter("answer_speaking", now)
         self._runner.start(self._replies.text(text, now))
 
@@ -491,7 +565,16 @@ class TurnController:
             self._interject(proposal, now)
         return outcome
 
+    def _retell(self, injection: Injection, now: float):
+        """Raises again an item whose reply stayed unheard, with the catch-up line alone."""
+        self._current = (injection, None)
+        self._sounded = False
+        self._machine.enter("interjecting", now)
+        self._runner.start(self._interjection.retell(injection, now))
+
     def _interject(self, proposal: SpeechProposal, now: float):
+        self._current = (proposal.injection, proposal)
+        self._sounded = False
         self._machine.enter("interjecting", now)
         task = self._runner.start(self._interjection.deliver(proposal, now))
         task.add_done_callback(lambda _: self._interjection.closed(proposal))
@@ -499,28 +582,29 @@ class TurnController:
     async def _route_seconds(self, now: float):
         state = self._machine.state
         if state == "user_speaking" or state in PAUSED:
+            self._ride_seconds()
             return
         for thought_id in list(self._seconds):
-            if self._cut_in and self._runner.speaking():
-                self._seconds.remove(thought_id)
-                thought = self._thoughts.take_second(thought_id)
-                if thought is not None:
-                    self._delivered[thought_id] = thought
-                    self._spawn(self._cut_into(thought))
+            if self._riders.taken(thought_id):
                 continue
-            if self._responder.generating:
-                self._seconds.remove(thought_id)
-                thought = self._thoughts.take_second(thought_id)
-                if thought is not None:
-                    self._delivered[thought_id] = thought
-                    self._steer(thought)
-                continue
-            if self._runner.streaming:
+            if self._runner.streaming and not (
+                (self._cut_in and self._runner.speaking()) or self._responder.generating
+            ):
                 continue
             self._seconds.remove(thought_id)
-            thought = self._thoughts.take_second(thought_id)
+            thought = self._riding.pop(thought_id, None)
             if thought is not None:
-                self._delivered[thought_id] = thought
+                self._riders.withdraw(thought_id)
+            else:
+                thought = self._thoughts.take_second(thought_id)
+            if thought is None:
+                continue
+            self._delivered[thought_id] = thought
+            if self._cut_in and self._runner.speaking():
+                self._spawn(self._cut_into(thought))
+            elif self._responder.generating:
+                self._steer(thought)
+            else:
                 await self._interject_thought(thought, now)
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]):
@@ -568,12 +652,39 @@ class TurnController:
     async def _interject_thought(
         self, thought: Thought, now: float, injection: Injection | None = None
     ):
+        injection = injection or self._injection(thought)
+        self._current = (injection, None)
+        self._sounded = False
         self._machine.enter("interjecting", now)
-        self._runner.start(
-            self._interjection.repair(
-                thought.thought_id, injection or self._injection(thought), now
+        self._runner.start(self._interjection.repair(thought.thought_id, injection, now))
+
+    def _ride_seconds(self):
+        """Offers each waiting second thought to ride with the owner's next query."""
+        for thought_id in self._seconds:
+            if thought_id in self._riding:
+                continue
+            thought = self._thoughts.take_second(thought_id)
+            if thought is None:
+                continue
+            self._riding[thought_id] = thought
+            self._riders.offer(
+                Rider(key=thought_id, injection=self._injection(thought)),
+                lambda thought_id=thought_id: self._rode(thought_id),
+                lambda: None,
             )
+
+    def _rode(self, thought_id: str):
+        """Resolves the second thought `thought_id`, carried by the owner's query, as absorbed."""
+        self._riding.pop(thought_id, None)
+        if thought_id in self._seconds:
+            self._seconds.remove(thought_id)
+        logger.info("Thought {} rode with the turn", thought_id)
+        self._bus.publish(
+            ThoughtResolved(ts=self._now(), thought_id=thought_id, fate="absorbed", turn_id=None)
         )
+
+    def _note(self, kind: QueueNoteKind, text: str):
+        self._bus.publish(QueueNoted(ts=self._now(), kind=kind, text=text))
 
     def _injection(self, thought: Thought, cut: tuple[str | None, str] | None = None) -> Injection:
         lines = [SignalRenderer().render([second_thought(thought)])]

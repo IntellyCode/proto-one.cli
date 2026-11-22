@@ -146,9 +146,16 @@ def caption_text(state: BrainState, now: float) -> dict[str, Caption]:
 
 
 def _responder(state: BrainState) -> Caption:
-    word, color = ("thinking", BRASS) if state.turn_state in THINKING else ("idle", INK_DIM)
+    word, color = ("thinking", BRASS) if _thinking(state) else ("idle", INK_DIM)
     latency = f" · audio {state.latency_ms / 1000:.1f} s" if state.latency_ms is not None else ""
     return word, color, f"turn {state.turns}{latency}"
+
+
+def _thinking(state: BrainState) -> bool:
+    """Returns whether a reply runs: a replying state, or a pause that holds a provisional turn."""
+    return state.turn_state in THINKING or (
+        bool(state.provisional) and state.turn_state == "user_paused"
+    )
 
 
 def _hands(state: BrainState) -> Caption:
@@ -183,7 +190,7 @@ def _ear(state: BrainState) -> Caption:
 def _voice(state: BrainState) -> Caption:
     if state.playing:
         return "speaking", STEEL, "audio playing"
-    if state.turn_state in THINKING:
+    if _thinking(state):
         return "thinking", BRASS, "reply running"
     return "idle", INK_DIM, f"last spoke {_clock(state.spoke_ts)}"
 

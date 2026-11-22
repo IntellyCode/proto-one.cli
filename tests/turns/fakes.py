@@ -30,6 +30,7 @@ from jarvis.contracts import (
     TurnRecord,
     Word,
 )
+from jarvis.turns.riders import Riders
 
 WORD_S = 0.1
 
@@ -480,11 +481,22 @@ class FakeResponder:
         self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
         self._steer = asyncio.Event()
+        self.riders: Riders | None = None
+        self.rode: list[list[str]] = []
+        self.held_replies: list[tuple[str, str]] = []
 
     def anticipate(self, heard: Heard, audio_end_ts: float) -> FakeReply:
-        """Records the heard words and the audio they cover, and returns the started reply."""
+        """Records the heard words and the audio they cover, and returns the started reply.
+
+        With `riders` set, the reply takes the waiting riders, records their lines in `rode`
+        and absorbs them, as a query that reached the session.
+        """
         self.anticipated.append(heard)
         self.anticipated_audio.append(audio_end_ts)
+        if self.riders is not None:
+            taken = self.riders.take()
+            self.rode.append([line for rider in taken for line in rider.injection.lines])
+            self.riders.absorbed(taken)
         reply = FakeReply()
         if self.start_outcome is not None:
             reply.mark_ready(self.start_outcome)
@@ -520,6 +532,18 @@ class FakeResponder:
     def heard(self, text: str):
         """Records the words the room heard of a cut query."""
         self.heard_texts.append(text)
+
+    def streamed(self, injection: Injection) -> bool:
+        """Returns whether `inject` received `injection`."""
+        return any(sent is injection for sent in self.injected)
+
+    def held(self, source_ref: str, kind: str) -> Injection:
+        """Records the injection whose reply stayed unheard and returns its catch-up injection."""
+        self.held_replies.append((source_ref, kind))
+        return Injection(
+            kind=kind, lines=[f"[Context]: the reply to {source_ref} stayed unheard"],
+            source_ref=source_ref,
+        )
 
     def heard_last(self, text: str):
         """Records the words that played of the latest finished query."""

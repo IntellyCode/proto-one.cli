@@ -41,7 +41,6 @@ from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.memory import MemoryStore
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
-from jarvis.turns import proposal_gate
 from jarvis.ui import TerminalUI, terminal_ui
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.workers import WorkerPool
@@ -131,7 +130,6 @@ def of_type[T: Event](events: list[Event], kind: type[T]) -> list[T]:
 async def test_text_mode_answers_raises_a_worker_result_and_maintains_on_exit(
     config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(proposal_gate, "WORKER_IDLE_S", 0.05)
     rig.gateway.script(
         "responder",
         [TextDelta(text="Hello "), TextDelta(text="Alex."), RESULT],

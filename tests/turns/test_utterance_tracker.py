@@ -2,7 +2,7 @@ import asyncio
 from pathlib import Path
 
 from jarvis.config import JarvisConfig
-from jarvis.contracts import FinalTranscript
+from jarvis.contracts import FinalTranscript, TurnProvisional, TurnWithdrawn
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
@@ -89,6 +89,7 @@ def final(text: str, end: float) -> FinalTranscript:
 
 
 Parts = tuple[UtteranceTracker, TurnStateMachine, Pause, Commits, Responder, FakeSpeechInput]
+BUS = RecordingBus()
 
 
 def tracker() -> Parts:
@@ -103,7 +104,11 @@ def tracker() -> Parts:
         responder,
         SpeakerRuns(FakePeople(), owner()),
         speech_in,
+        task_started=lambda: None,
+        bus=BUS,
+        now=lambda: NOW,
     )
+    BUS.events.clear()
     return utterance, machine, pause, commits, responder, speech_in
 
 
@@ -229,3 +234,12 @@ async def test_a_failed_transcript_task_falls_back_to_a_fresh_read():
     utterance.start_transcript(NOW + 1.0)
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
     assert [text for text, _, _ in responder.started] == ["what is the plan"]
+
+
+async def test_the_reply_start_announces_the_provisional_turn_and_a_resume_withdraws_it():
+    utterance, _, _, _, _, _ = await paused("what is the plan")
+    (provisional,) = BUS.of(TurnProvisional)
+    assert provisional.text == "what is the plan"
+    await utterance.speech_started(NOW + 3.0, NOW + 3.0)
+    (withdrawn,) = BUS.of(TurnWithdrawn)
+    assert withdrawn.utterance_id == provisional.utterance_id

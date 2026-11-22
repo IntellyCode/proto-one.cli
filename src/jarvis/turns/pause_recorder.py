@@ -90,13 +90,16 @@ class PauseRecorder:
     async def watch(self, now: float, playing: bool):
         """Writes the committed pause once the answer has begun or plays.
 
-        Logs the time from the commit to the first tick that finds the answer playing.
+        Logs the time from the VAD stop that opened the committed pause, the end of the owner's
+        last words, to the first tick that finds the answer playing.
         """
         record = self._committed
         if record is None or not (self._answered or playing):
             return
         if playing:
-            logger.info("Reply audio {:.2f} s after the owner's turn ended", now - record.ended_ts)
+            logger.info(
+                "Reply audio {:.2f} s after the owner stopped speaking", now - record.started_ts
+            )
         self._committed = None
         await self._pauses.append(record)
 

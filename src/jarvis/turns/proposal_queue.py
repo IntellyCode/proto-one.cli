@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from typing import Literal
 
@@ -22,9 +23,11 @@ from jarvis.memory.proposal_store import ProposalStore
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.turns.gate_context import GateContext
 from jarvis.turns.proposal_gate import ProposalGate
+from jarvis.turns.riders import Rider, Riders
 from jarvis.turns.turn_state_machine import TurnStateMachine
 
 WORKER_EXPIRY_S = 1800.0
+RIDING = ("worker", "intention", "status", "session")
 
 
 class ProposalQueue:
@@ -36,6 +39,13 @@ class ProposalQueue:
     once `ended` names its question. Every resolution, delivery included, is published as
     `ProposalResolved`. The gate reads the turn state, the idle time, the latest human state, the
     quiet hours, the last proactive delivery and the delivered source refs.
+
+    A deferred worker, intention, status or session proposal also rides with System 1's next
+    query through `riders`, under its proposal id: once that query reached the session, the
+    proposal leaves the queue as delivered; a query that failed first returns it to `riders`.
+    Every resolution of a waiting proposal withdraws its rider. Question and heartbeat proposals
+    wait for the gate alone. `hold_back` returns a proposal whose interjection was held before
+    its query reached the session to the queue. Time for a riding delivery comes from `now`.
     """
 
     def __init__(
@@ -46,8 +56,12 @@ class ProposalQueue:
         machine: TurnStateMachine,
         faces: FaceSourcePort | None,
         quiet_hours: Callable[[float], bool],
+        riders: Riders,
         ended: Callable[[str], bool] = lambda source_ref: False,
+        now: Callable[[], float] = time.time,
     ):
+        self._riders = riders
+        self._now = now
         self._gate = ProposalGate(config)
         self._bus = bus
         self._proposals = proposals
@@ -70,8 +84,13 @@ class ProposalQueue:
         await self._proposals.record(proposal, outcome)
         self._resolve(proposal, outcome, now)
         if outcome == "deferred":
-            self._pending.append(proposal)
+            self._wait(proposal)
         return outcome
+
+    def hold_back(self, proposal: SpeechProposal):
+        """Returns `proposal`, whose interjection was held before it reached System 1, to wait."""
+        logger.info("Proposal {} waits again", proposal.proposal_id)
+        self._wait(proposal)
 
     def retry(self, now: float) -> SpeechProposal | None:
         """Resolves the waiting proposals the gate now decides; returns the first accepted one."""
@@ -80,6 +99,7 @@ class ProposalQueue:
             if outcome == "deferred":
                 continue
             self._pending.remove(proposal)
+            self._riders.withdraw(proposal.proposal_id)
             self._resolve(proposal, outcome, now)
             if outcome == "accepted":
                 return proposal
@@ -96,10 +116,12 @@ class ProposalQueue:
             if now >= p.expires_ts or (p.source == "question" and self._ended(p.source_ref))
         ]:
             self._pending.remove(proposal)
+            self._riders.withdraw(proposal.proposal_id)
             self._resolve(proposal, "expired", now)
 
     def delivered(self, proposal: SpeechProposal, now: float):
         """Records `proposal` as spoken at `now` and resolves it as delivered."""
+        self._riders.withdraw(proposal.proposal_id)
         self._delivered.add(proposal.source_ref)
         self._last_proactive_ts = now
         self._resolve(proposal, "delivered", now)
@@ -205,6 +227,22 @@ class ProposalQueue:
             created_ts=now,
             expires_ts=now + WORKER_EXPIRY_S,
         )
+
+    def _wait(self, proposal: SpeechProposal):
+        self._pending.append(proposal)
+        if proposal.source in RIDING:
+            self._riders.offer(
+                Rider(key=proposal.proposal_id, injection=proposal.injection),
+                lambda: self._rode(proposal),
+                lambda: None,
+            )
+
+    def _rode(self, proposal: SpeechProposal):
+        """Resolves `proposal`, carried by a query that reached System 1, as delivered."""
+        if proposal in self._pending:
+            self._pending.remove(proposal)
+        logger.info("Proposal {} rode with the turn", proposal.proposal_id)
+        self.delivered(proposal, self._now())
 
     def _context(self, now: float) -> GateContext:
         state = self._machine.state

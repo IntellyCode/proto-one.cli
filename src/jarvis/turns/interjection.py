@@ -26,13 +26,14 @@ class Interjection:
     speaks its sentences, queued behind any audio that still plays. An answer of `<|nothing|>`
     is silent and leaves the turn log as it is. The assistant turn is written when something was
     said: `deliver` writes it with `end_of_turn_mode="proactive"` and, for a worker or a worker's
-    question, the task id,
-    and marks the proposal delivered, a told-silent answer included. `repair` runs the injection
-    of a second thought. A reply that a steer repaired writes its turn with
-    `end_of_turn_mode="repair"`. Each thought the reply carried and its own thought reach
-    `resolved` after the record attempt in every outcome: `voiced` with the written turn's id
-    when it spoke, `declined` when the reply stayed current and was silent, and `None`
-    when the runner cut the reply. A delivery that raises or loses its stream is logged, and its
+    question, the task id. A delivery whose query reached System 1's session marks the proposal
+    delivered, a told-silent answer and a cut reply included, since its lines are in the
+    session. `repair` runs the injection of a second thought. A reply that a steer repaired
+    writes its turn with `end_of_turn_mode="repair"`. Each thought the reply carried and its own
+    thought reach `resolved` after the record attempt in every outcome: `voiced` with the written
+    turn's id when it spoke, `declined` when the reply stayed current and was silent, `absorbed`
+    when the runner cut the reply after its query reached the session, and `None` when the runner
+    cut it before. A delivery that raises or loses its stream is logged, and its
     proposal stays out of the delivery ledger. Every delivery ends by returning the controller to
     `idle`. A written answer records its assistant turn on the text channel while `typed.on` is
     set. Time comes from `now` and waits from `sleep`. `presented(question_id, turn_id, ts)`
@@ -82,7 +83,7 @@ class Interjection:
             delivered, record = await self._run(
                 proposal.injection, started_ts, "proactive", task_id
             )
-            if delivered:
+            if delivered or self._responder.streamed(proposal.injection):
                 self._queue.delivered(proposal, self._now())
         finally:
             if proposal.source == "question":
@@ -97,6 +98,10 @@ class Interjection:
             self._entered.discard(proposal.proposal_id)
         elif proposal.source == "question":
             self._unpresented(proposal.source_ref)
+
+    async def retell(self, injection: Injection, started_ts: float):
+        """Delivers the catch-up `injection` of an unheard reply, started at `started_ts`."""
+        await self._run(injection, started_ts, "proactive", None)
 
     async def repair(self, thought_id: str, injection: Injection, started_ts: float):
         """Delivers the second thought `thought_id` as `injection`, started at `started_ts`."""
@@ -127,6 +132,8 @@ class Interjection:
         record: TurnRecord | None = None
         try:
             conversation_id = await self._recorder.conversation(started_ts)
+            if not self._runner.is_current(me):
+                return completed, record
             reply.start(self._responder.inject(injection, conversation_id))
             await reply.speak()
             completed = not reply.failed
@@ -150,7 +157,7 @@ class Interjection:
             logger.exception("Delivering {} failed", injection.source_ref)
         finally:
             await reply.close()
-            self._resolve(reply, record, thought_id, me)
+            self._resolve(reply, record, thought_id, me, injection)
             self._runner.finish(me)
         return completed, record
 
@@ -160,6 +167,7 @@ class Interjection:
         record: TurnRecord | None,
         thought_id: str | None,
         me: asyncio.Task[None] | None,
+        injection: Injection,
     ):
         turn_id = None if record is None else record.turn_id
         reply.resolve(self._resolved, turn_id)
@@ -169,5 +177,7 @@ class Interjection:
             self._resolved(thought_id, "voiced", turn_id)
         elif self._runner.is_current(me):
             self._resolved(thought_id, "declined", None)
+        elif self._responder.streamed(injection):
+            self._resolved(thought_id, "absorbed", None)
         else:
             self._resolved(thought_id, None, None)

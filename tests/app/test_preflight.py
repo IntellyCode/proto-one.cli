@@ -21,7 +21,6 @@ from jarvis.contracts import TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.memory import MemoryStore
 from jarvis.sdk.text_delta import TextDelta
-from jarvis.turns import proposal_gate
 from tests.app.test_jarvis_app import RESULT, of_type, rig, runners, until
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.lessons.samples import capture
@@ -182,7 +181,6 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
     runners: list[SimpleNamespace],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(proposal_gate, "WORKER_IDLE_S", 0.05)
     (config.paths.models_dir / VOCABULARY).write_text(json.dumps({"joint": {"vocabulary": []}}))
     rig.gateway.denied = set()
     store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())

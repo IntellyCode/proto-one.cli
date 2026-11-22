@@ -20,6 +20,8 @@ class TranscriptView(FollowingLog):
     line that wraps continues under the words. A voice turn with a time span extends the latest
     entry when that entry is a turn of the same speaker label that ended less than `JOIN_GAP_S`
     seconds before the new turn starts; the entry then shows the words joined with a space.
+    A provisional turn, the words System 1 has started a reply on, draws dim under its label and
+    gives way in place to the recorded turn of the same utterance or leaves on a withdrawal.
     Jarvis's label draws steel and each person's label
     in the next colour of `PEOPLE`, in order of first appearance. `relabel` redraws the pane with
     a new speaker label on the turns it names. Other lines draw dim. The pane
@@ -64,6 +66,9 @@ class TranscriptView(FollowingLog):
             for entry in entries:
                 if entry[0] == "line":
                     self.add(entry[1], entry[2])
+                elif entry[0] == "provisional":
+                    self._entries.append(entry)
+                    self._show_turn(entry[2], Text(entry[3], style=INK_DIM))
                 else:
                     _, label, words, turn_ids, t_end = entry
                     label = relabeled(label, turn_ids)
@@ -72,18 +77,62 @@ class TranscriptView(FollowingLog):
 
         self.redraw(draw)
 
+    def add_provisional(self, utterance_id: str, label: str, words: str) -> None:
+        """Shows `words` dim under `label` as the provisional turn of `utterance_id`.
+
+        A later call for the same utterance replaces its words in place.
+        """
+        entry = ("provisional", utterance_id, label, words)
+        index = self._provisional_index(utterance_id)
+        if index is None:
+            self._entries.append(entry)
+            self._show_turn(label, Text(words, style=INK_DIM))
+            return
+        self._entries[index] = entry
+        self._replay(lambda shown, _: shown)
+
+    def remove_provisional(self, utterance_id: str | None = None) -> None:
+        """Removes the provisional turn of `utterance_id`, or every provisional turn."""
+        kept = [
+            entry
+            for entry in self._entries
+            if entry[0] != "provisional" or utterance_id not in (None, entry[1])
+        ]
+        if len(kept) != len(self._entries):
+            self._entries = kept
+            self._replay(lambda shown, _: shown)
+
+    def _provisional_index(self, utterance_id: str) -> int | None:
+        for index, entry in enumerate(self._entries):
+            if entry[0] == "provisional" and entry[1] == utterance_id:
+                return index
+        return None
+
     def add_turn(
         self,
         label: str,
         words: str | Text,
         turn_id: str | None = None,
         span: tuple[float, float] | None = None,
+        utterance_id: str | None = None,
     ) -> None:
         """Appends the turn of the speaker `label`; `words` may carry its own styles.
 
         A `turn_id` keeps the turn findable by `relabel`. A `span` of start and end seconds lets
-        the turn join the latest entry under the rule of the class.
+        the turn join the latest entry under the rule of the class. A turn of the utterance
+        `utterance_id` takes the place of that utterance's provisional turn.
         """
+        index = None if utterance_id is None else self._provisional_index(utterance_id)
+        if index is not None and index < len(self._entries) - 1:
+            self._entries[index] = (
+                "turn", label, words, [] if turn_id is None else [turn_id],
+                None if span is None else span[1],
+            )
+            self._replay(lambda shown, _: shown)
+            return
+        if index is not None:
+            self._entries.pop()
+            self._replay(lambda shown, _: shown)
         ids = [] if turn_id is None else [turn_id]
         t_end = None if span is None else span[1]
         last = self._entries[-1] if self._entries else None

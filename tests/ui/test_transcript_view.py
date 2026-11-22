@@ -138,3 +138,20 @@ async def test_a_resize_at_the_bottom_stays_at_the_bottom():
         await pilot.pause()
         await pilot.pause()
         assert view.max_scroll_y - view.scroll_y <= 1
+
+
+async def test_a_provisional_turn_gives_way_in_place_to_the_recorded_turn():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_turn("Jarvis", "before", "t0")
+        view.add_provisional("U-1", "You", "what is ris")
+        view.add("held note", dim=True)
+        assert view.printed == ["Jarvis: before", "You: what is ris", "held note"]
+        view.add_turn("You", "what is risk", "t1", (0.0, 1.0), "U-1")
+        await pilot.pause()
+        assert view.printed == ["Jarvis: before", "You: what is risk", "held note"]
+        view.add_provisional("U-2", "You", "and")
+        view.remove_provisional("U-2")
+        await pilot.pause()
+    assert view.printed == ["Jarvis: before", "You: what is risk", "held note"]

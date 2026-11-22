@@ -1,14 +1,18 @@
 import asyncio
+from collections.abc import Callable
 
 from loguru import logger
 
 from jarvis.brain.reply import Reply
+from jarvis.bus import EventBus
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     FinalTranscript,
     PartialTranscript,
     ResponderPort,
     SpeechInputPort,
+    TurnProvisional,
+    TurnWithdrawn,
 )
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.pause_recorder import PauseRecorder
@@ -31,7 +35,11 @@ class UtteranceTracker:
     speech after it follows the speaking states' rules; after a commit on words, speech before
     the first audio resumes the turn. A pause whose transcript holds no words starts nothing,
     and at `silent_close_s` the utterance is dropped. A speech start in a paused state withdraws
-    the reply, writes the pause as resumed and the utterance goes on.
+    the reply, writes the pause as resumed and the utterance goes on. A commit on a held tool
+    call calls `task_started`. Starting the reply publishes `TurnProvisional` with the
+    utterance's words; `withdraw` drops the reply and publishes `TurnWithdrawn`, whether the
+    cause is a speech start, closing the utterance unanswered, a dropped utterance or a key
+    stop.
     """
 
     def __init__(
@@ -43,7 +51,13 @@ class UtteranceTracker:
         responder: ResponderPort,
         runs: SpeakerRuns,
         speech_in: SpeechInputPort | None,
+        task_started: Callable[[], None],
+        bus: EventBus,
+        now: Callable[[], float],
     ):
+        self._bus = bus
+        self._now = now
+        self._task_started = task_started
         self._start_silence_s = config.start_silence_s
         self._silent_close_s = config.silent_close_s
         self._machine = machine
@@ -76,9 +90,7 @@ class UtteranceTracker:
         """
         state = self._machine.state
         if state in PAUSED:
-            self._responder.withdraw()
-            self._final = None
-            self._reply = None
+            self.withdraw()
             logger.info("Pause resume: the speaker went on")
             await self._pause.close(now, "resume", None, None, "user_resumed")
         elif state == "idle":
@@ -113,8 +125,9 @@ class UtteranceTracker:
 
     async def close_unanswered(self) -> FinalTranscript | None:
         """Withdraws the reply and closes the utterance; returns its words, or None without any."""
-        self._responder.withdraw()
-        final = self._final or await self._speech_in.transcript()
+        final = self._final
+        self.withdraw()
+        final = final or await self._speech_in.transcript()
         self._speech_in.close(final)
         self.begin(self._start_ts)
         return final if final.text.strip() else None
@@ -137,6 +150,19 @@ class UtteranceTracker:
             return
         self._final = final
         self._reply = self._responder.anticipate(self._runs.heard(final), final.t_end)
+        self._bus.publish(
+            TurnProvisional(ts=self._now(), utterance_id=final.utterance_id, text=final.text)
+        )
+
+    def withdraw(self):
+        """Withdraws the reply started at the pause and publishes `TurnWithdrawn` for its words."""
+        self._responder.withdraw()
+        if self._final is not None:
+            self._bus.publish(
+                TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id)
+            )
+        self._final = None
+        self._reply = None
 
     async def advance(self, now: float):
         """Commits the paused turn once its reply is ready, or closes it after a silence."""
@@ -156,6 +182,8 @@ class UtteranceTracker:
                 self._machine.enter("user_thinking", now)
             return
         logger.info("Pause commit: reply ready ({})", reply.outcome)
+        if reply.outcome == "tool":
+            self._task_started()
         final, self._final, self._reply = self._final, None, None
         await self._commits.commit("confident", now, self._vad_stop_ts, final)
         if reply.outcome != "words":

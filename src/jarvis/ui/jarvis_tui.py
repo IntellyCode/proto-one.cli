@@ -20,6 +20,7 @@ from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     ClauseStarted,
+    ConversationEnded,
     ConversationStarted,
     HeartbeatTicked,
     ListeningChanged,
@@ -28,6 +29,7 @@ from jarvis.contracts import (
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
+    QueueNoted,
     ReadingPaused,
     SdkRunRecorded,
     SpeakerCorrected,
@@ -37,9 +39,11 @@ from jarvis.contracts import (
     StopRequested,
     SystemStatusChanged,
     TraceShown,
+    TurnProvisional,
     TurnRecord,
     TurnRecorded,
     TurnStateChanged,
+    TurnWithdrawn,
     UserTextSubmitted,
     VadFrame,
     WorkerEvent,
@@ -86,6 +90,10 @@ EVENTS = (
     PartialTranscript,
     TurnStateChanged,
     TurnRecorded,
+    TurnProvisional,
+    TurnWithdrawn,
+    QueueNoted,
+    ConversationEnded,
     WorkerEvent,
     WorkerStream,
     HeartbeatTicked,
@@ -534,7 +542,17 @@ class JarvisTui(App[None]):
                         self._marked(record),
                         record.turn_id,
                         (record.t_start, record.t_end),
+                        record.utterance_id,
                     )
+                    self.transcript.remove_provisional()
+                case TurnProvisional(utterance_id=utterance_id, text=text):
+                    self.transcript.add_provisional(utterance_id, USER_LABEL, text)
+                case TurnWithdrawn(utterance_id=utterance_id):
+                    self.transcript.remove_provisional(utterance_id)
+                case QueueNoted(text=text):
+                    self.transcript.add(text, dim=True)
+                case ConversationEnded():
+                    self.transcript.remove_provisional()
                 case SpeakerCorrected(turn_ids=turn_ids, display=display):
                     self._printer.format(event)
                     self.transcript.relabel(turn_ids, display)

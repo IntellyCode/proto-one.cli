@@ -30,6 +30,7 @@ from jarvis.contracts import (
     Heard,
     HumourType,
     Injection,
+    InjectionKind,
     SignalLine,
     SystemPhase,
     Thought,
@@ -48,6 +49,7 @@ from jarvis.signals.reply_reader import NOTHING
 from jarvis.signals.signal_renderer import SignalRenderer
 
 if TYPE_CHECKING:
+    from jarvis.turns.riders import Rider, Riders
     from jarvis.turns.speaker_runs import SpeakerRuns
 
 RENDERER = SignalRenderer()
@@ -69,6 +71,12 @@ UNHEARD = RENDERER.render(
         )
     ]
 )
+HELD_LABELS: dict[str, str] = {
+    "task": "finished work",
+    "session": "session message",
+    "second_thought": "second thought",
+}
+SENT_KEPT = 32
 
 
 class Responder:
@@ -84,9 +92,11 @@ class Responder:
     lines as speech, injection and `[Said aloud]` lines, so System 1 reads it at the start of its
     next prompt; a `<|nothing|>` answer joins as nothing. The `[Hearing]` line of `hearing` joins
     the context of every voice turn, and the turn context carries the queued thoughts of
-    `ThoughtPort`. A query's thoughts reach `absorbed` when it yields its first sentence or ends
-    without error, and return to the queue when it fails first; an adopted early reply absorbs
-    its thoughts, and a withdrawn one returns them.
+    `ThoughtPort`. A turn's query also carries the items of `riders`, their lines first: results
+    and notices that arrived while the person spoke. A query's thoughts and riders reach
+    `absorbed` when it yields its first sentence or ends without error, and return when it fails
+    first; an adopted early reply absorbs them, and a withdrawn one absorbs them once its query
+    reached the session and returns them otherwise, so each line enters the session once.
 
     `anticipate()` starts the reply at the person's pause from the words heard so far and returns
     it; its `ready` event is set at its first answer sentence, at its first held tool call, or
@@ -95,7 +105,10 @@ class Responder:
     it started on, and `withdraw()` interrupts it when the person speaks on, the next query
     opening with a `[Context]` line that it stayed unheard; a reply that answered `<|nothing|>`
     leaves that line out. `inject()` sends
-    signal lines that carry no speech: a finished task, a heartbeat or a second thought. A second
+    signal lines that carry no speech: a finished task, a heartbeat or a second thought.
+    `streamed(injection)` reads whether the query of `inject(injection)` reached the session,
+    and `held()` opens the next query with a `[Context]` line that the reply to an injection
+    stayed unheard because the person started speaking before it played. A second
     thought's exchange carries its `[Context]` lines, so System 2 reads where a cut stopped the
     speech. Each generation, the reply started at the pause included, is one `Reply`, and each
     `[Said aloud]` line a cut or `heard_last()` corrects is one `SaidLine`.
@@ -162,9 +175,12 @@ class Responder:
         voice: ClauseSpeakerPort,
         speakers: "SpeakerRuns | None" = None,
         thoughts: ThoughtPort | None = None,
+        riders: "Riders | None" = None,
     ):
         self._speakers = speakers
         self._thoughts = thoughts
+        self._riders = riders
+        self._sent: deque[Injection] = deque(maxlen=SENT_KEPT)
         self._gateway = gateway
         self._context = context
         self._tools = tools
@@ -362,9 +378,13 @@ class Responder:
         if early is None:
             return
         early.withdraw()
-        if early.thoughts:
+        if early.reached:
+            self._absorb(early.thoughts)
+            self._absorb_riders(early.riders)
+        else:
             self._put_back(early.thoughts)
-            early.thoughts = []
+            self._put_back_riders(early.riders)
+        early.thoughts, early.riders = [], []
         if early.streaming and early.outcome != "nothing":
             self._catch_up.append(UNHEARD)
         stop = asyncio.create_task(self._stop_early(early))
@@ -387,9 +407,10 @@ class Responder:
         early, self._early = self._early, None
         self._draining = early
         self._origin = (turn.conversation_id, turn.turn_id)
+        self._handover.lines.extend([*_rider_lines(early.riders), *early.speech])
         self._absorb(early.thoughts)
-        early.thoughts = []
-        self._handover.lines.extend(early.speech)
+        self._absorb_riders(early.riders)
+        early.thoughts, early.riders = [], []
         self._flush_early(early)
         early.exchange.bind(turn.conversation_id, turn.turn_id)
         if self._tools.hold is early.hold:
@@ -429,6 +450,7 @@ class Responder:
                 logger.warning("Responder inject could not open (role responder): {}", error)
                 yield AnswerUnit(text=self.connection_line())
                 return
+            self._catch_up = [line for line in self._catch_up if line not in injection.lines]
             context = self._context.thoughts(conversation_id)
             thought_refs = [injection.source_ref] if injection.kind == "second_thought" else []
             self._injected = list(
@@ -446,6 +468,7 @@ class Responder:
             spoken = False
             thoughts, absorbed = context.thoughts, False
             reply = Reply(exchange, conversation_id, "live")
+            self._sent.append(injection)
             try:
                 stream = self._stream(
                     session, "\n".join(injection.lines), context, injection.source_ref, reply
@@ -526,6 +549,31 @@ class Responder:
         if session is not None:
             await session.interrupt()
 
+    def streamed(self, injection: Injection) -> bool:
+        """Returns whether the query of `inject(injection)` reached System 1's session."""
+        return any(sent is injection for sent in self._sent)
+
+    def held(self, source_ref: str, kind: InjectionKind) -> Injection:
+        """Opens the next query with a line that the reply to `source_ref` stayed unheard.
+
+        Returns the injection that carries that line alone; `inject` of it takes the line out of
+        the pending catch-up lines, so the query holds it once.
+        """
+        label = HELD_LABELS.get(kind, "message")
+        line = RENDERER.render(
+            [
+                SignalLine(
+                    tag="Context",
+                    label=None,
+                    text=f"Your reply to the {label} stayed unheard; the person started "
+                    "speaking before it played.",
+                )
+            ]
+        )
+        self._catch_up.append(line)
+        logger.info("Reply to {} held unheard", source_ref)
+        return Injection(kind=kind, lines=[line], source_ref=source_ref)
+
     async def _early_run(self, early: Reply, heard: Heard):
         """Runs the early reply under the lock, queueing its events and then the end marker."""
         session: ResponderSession | None = None
@@ -546,17 +594,26 @@ class Responder:
                     self._prompt,
                 )
                 early.thoughts = context.thoughts
+                early.riders = self._take_riders()
                 if early.state == "withdrawn":
                     self._put_back(early.thoughts)
-                    early.thoughts = []
+                    self._put_back_riders(early.riders)
+                    early.thoughts, early.riders = [], []
                     return
-                early.exchange.context = [*lines, *early.speech, *_shown(context.text)]
+                carried = _rider_lines(early.riders)
+                early.exchange.context = [
+                    *carried, *lines, *early.speech, *_shown(context.text)
+                ]
                 if self._prompt is not None:
                     self._prompt.recalled.update(context.injected_ids)
                     self._prompt.said.update(context.said_ids)
-                self._injected = list(dict.fromkeys(self._prompt_ids() + context.injected_ids))
+                self._injected = list(
+                    dict.fromkeys(
+                        self._prompt_ids() + _rider_refs(early.riders) + context.injected_ids
+                    )
+                )
                 early.streaming = True
-                text = "\n".join([*lines, *early.speech])
+                text = "\n".join([*carried, *lines, *early.speech])
                 stream = self._stream(session, text, context, "early", early)
                 first = True
                 async for item in stream:
@@ -566,23 +623,34 @@ class Responder:
                             "Early reply first text after {:.2f} s",
                             time.monotonic() - early.started_ts,
                         )
+                    early.reached = True
                     early.queue.put_nowait(item)
                     if early.state != "withdrawn":
                         early.mark_ready("nothing" if NOTHING in item.text else "words")
         except (UsagePausedError, ConnectionTroubleError) as error:
             if early.state != "withdrawn":
                 logger.warning("Early reply failed (role responder): {}", error)
+                self._return_unreached(early)
                 early.queue.put_nowait(error)
                 if session is not None:
                     await self._drop(session)
         except Exception as error:
             if early.state != "withdrawn":
                 logger.exception("Early reply failed")
+                self._return_unreached(early)
                 early.queue.put_nowait(error)
         finally:
             early.queue.put_nowait(END)
             if early.state != "withdrawn":
                 early.mark_ready("ended")
+
+    def _return_unreached(self, early: Reply):
+        """Puts back the thoughts and riders of an early query that ended before its first event."""
+        if early.reached:
+            return
+        self._put_back(early.thoughts)
+        self._put_back_riders(early.riders)
+        early.thoughts, early.riders = [], []
 
     async def _stop_early(self, early: Reply):
         """Interrupts the withdrawn reply's query, waits for its run to end, then lifts its hold."""
@@ -618,10 +686,16 @@ class Responder:
             if self._prompt is not None:
                 self._prompt.recalled.update(context.injected_ids)
                 self._prompt.said.update(context.said_ids)
-            self._injected = list(dict.fromkeys(self._prompt_ids() + context.injected_ids))
+            riders = self._take_riders()
+            carried = _rider_lines(riders)
+            text = "\n".join([*carried, text])
+            self._injected = list(
+                dict.fromkeys(self._prompt_ids() + _rider_refs(riders) + context.injected_ids)
+            )
+            at = len(self._handover.lines)
             self._handover.lines.extend(speech)
             exchange = Exchange(self._bus, always=True)
-            exchange.context = [*lines, *speech, *_shown(context.text)]
+            exchange.context = [*carried, *lines, *speech, *_shown(context.text)]
             exchange.bind(turn.conversation_id, turn.turn_id)
             reply = Reply(exchange, turn.conversation_id, "live")
             stream = self._stream(session, text, context, turn.turn_id, reply)
@@ -629,27 +703,30 @@ class Responder:
             try:
                 async for item in stream:
                     if not absorbed:
-                        self._absorb(thoughts)
+                        self._reached(thoughts, riders, at, carried)
                         absorbed = True
                     spoken = True
                     yield item
                 if not absorbed:
-                    self._absorb(thoughts)
+                    self._reached(thoughts, riders, at, carried)
             except UsagePausedError:
                 if not absorbed:
                     self._put_back(thoughts)
+                    self._put_back_riders(riders)
                 await self._drop(session)
                 if not spoken:
                     raise
             except ConnectionTroubleError as error:
                 if not absorbed:
                     self._put_back(thoughts)
+                    self._put_back_riders(riders)
                 logger.warning("Responder query failed (role responder): {}", error)
                 await self._drop(session)
                 raise
             except BaseException:
                 if not absorbed:
                     self._put_back(thoughts)
+                    self._put_back_riders(riders)
                 raise
 
     async def _stream(
@@ -781,6 +858,29 @@ class Responder:
         if thoughts and self._thoughts is not None:
             self._thoughts.put_back(thoughts)
 
+    def _reached(self, thoughts: list[Thought], riders: list["Rider"], at: int, carried: list[str]):
+        """Settles the thoughts and riders of a query that reached the session.
+
+        The carried rider lines join the handover lines at `at`, ahead of the turn's speech.
+        """
+        self._absorb(thoughts)
+        self._absorb_riders(riders)
+        self._handover.lines[at:at] = carried
+
+    def _take_riders(self) -> list["Rider"]:
+        """Takes the items that ride with this query."""
+        return [] if self._riders is None else self._riders.take()
+
+    def _absorb_riders(self, riders: list["Rider"]):
+        """Settles `riders` as delivered."""
+        if riders and self._riders is not None:
+            self._riders.absorbed(riders)
+
+    def _put_back_riders(self, riders: list["Rider"]):
+        """Offers `riders` for the next query again."""
+        if riders and self._riders is not None:
+            self._riders.put_back(riders)
+
     def _adopts(self, turn: TurnRecord, speech_end_ts: float | None) -> bool:
         early = self._early
         if early is None:
@@ -901,6 +1001,20 @@ class Responder:
         )
         await session.open(prompt)
         return session, job_id, prompt
+
+
+def _rider_lines(riders: list["Rider"]) -> list[str]:
+    """Returns the injection lines of `riders`, oldest first."""
+    return [line for rider in riders for line in rider.injection.lines]
+
+
+def _rider_refs(riders: list["Rider"]) -> list[str]:
+    """Returns the thought ids of the second thoughts among `riders`."""
+    return [
+        rider.injection.source_ref
+        for rider in riders
+        if rider.injection.kind == "second_thought"
+    ]
 
 
 def _shown(context: str) -> list[str]:

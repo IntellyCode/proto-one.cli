@@ -59,7 +59,9 @@ and the folder named in your request.
 
 A larger piece of work runs as a background job, a worker, while you keep talking: reading
 documents, research on the web, writing code or documents, and work in your Mac apps. The result
-comes back when it is ready and you are quiet.
+comes back the moment the room is quiet. While you speak, it rides with your turn, so Jarvis
+answers you and adds the news; when you start speaking before Jarvis's first word, Jarvis stays
+silent and raises it at the next natural moment.
 
 - "Read the three reports in my Work folder and tell me where they disagree."
 - "Look this up and tell me only when I ask." He keeps the result until you ask for it.
@@ -243,6 +245,10 @@ the parts of Jarvis work; click a block to open its view. Ctrl-T opens the Trans
 conversation, one line per speaker until a pause of five seconds or another speaker, with the words being heard and spoken at the bottom. Ctrl-W opens the Work view
 with the jobs. The ← and → keys move between views while the input line is empty, Esc moves
 between the input line and the view, and M in a view mutes him.
+
+The transcript shows your words as soon as Jarvis starts on them, dim until they are final, and a
+dim note for each queued, cut or held moment. The status reads "thinking" while Jarvis answers a
+pause.
 
 Ctrl-R, or "Jarvis, reload", restarts him with the newest code once the room is quiet, and the
 conversation carries on. Ctrl-R resumes quietly; a reload Jarvis asked for himself resumes with

@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Protocol
 
-from jarvis.contracts.literals import HumourType
+from jarvis.contracts.literals import HumourType, InjectionKind
 from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.heard import Heard
@@ -63,6 +63,17 @@ class ResponderPort(Protocol):
 
     async def interrupt(self) -> None:
         """Interrupts the running reply and drains its stream."""
+        ...
+
+    def streamed(self, injection: Injection) -> bool:
+        """Returns whether the query of `inject(injection)` reached System 1's session."""
+        ...
+
+    def held(self, source_ref: str, kind: InjectionKind) -> Injection:
+        """Opens the next query with a line that the reply to `source_ref` stayed unheard.
+
+        Returns the injection that carries that line alone.
+        """
         ...
 
     @property

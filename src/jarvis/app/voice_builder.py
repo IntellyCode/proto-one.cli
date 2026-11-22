@@ -187,6 +187,7 @@ class VoiceBuilder:
             parts.vision,
             parts.brain.responder,
             parts.reflector.thoughts,
+            parts.riders,
             memory.turns,
             memory.pauses,
             memory.proposals,

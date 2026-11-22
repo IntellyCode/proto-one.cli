@@ -2,7 +2,6 @@ from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.contracts import ProposalOutcome, SpeechProposal
 from jarvis.turns.gate_context import GateContext
 
-WORKER_IDLE_S = 1.0
 HEARTBEAT_IDLE_S = 3.0
 BUSY = {"typing", "on_phone"}
 
@@ -11,11 +10,12 @@ class ProposalGate:
     """The rules that decide whether a speech proposal is accepted, deferred or refused.
 
     A proposal whose source ref is in the delivery ledger is refused. Presence counts as true
-    without a human state. A worker, intention or question proposal is accepted after 1 s of idle
-    and is deferred while it waits for that idle; one at priority 3 is also deferred while the
-    owner is absent. A heartbeat proposal is refused while the owner is absent and during quiet
-    hours, is deferred while they type or are on the phone, before 3 s of idle, and within
-    `proactive_cooldown_min` of the last proactive speech, and is accepted in every other case.
+    without a human state. A worker, intention, question, status or session proposal is accepted
+    the moment the turn state is `idle` and deferred in every other state; one at priority 3 is
+    also deferred while the owner is absent. A heartbeat proposal is Jarvis's own initiative and
+    waits for a lull: it is refused while the owner is absent and during quiet hours, is deferred
+    while they type or are on the phone, before 3 s of idle, and within `proactive_cooldown_min`
+    of the last proactive speech, and is accepted in every other case.
     """
 
     def __init__(self, config: HeartbeatConfig):
@@ -40,4 +40,4 @@ class ProposalGate:
             return "accepted"
         if proposal.priority == 3 and not present:
             return "deferred"
-        return "accepted" if idle_s >= WORKER_IDLE_S else "deferred"
+        return "accepted" if ctx.state == "idle" else "deferred"

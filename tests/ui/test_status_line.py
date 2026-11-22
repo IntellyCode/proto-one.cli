@@ -43,3 +43,9 @@ def test_the_word_follows_playback_and_the_reply():
         "LOADING", "LISTENING", "HEARING", "HOLDING", "THINKING", "SPEAKING", "TYPING", "MUTED",
         "CLOSING",
     }
+
+
+def test_a_pause_with_a_provisional_turn_reads_thinking():
+    assert phase("user_paused", False, UP, provisional=True) == "THINKING"
+    assert phase("user_paused", False, UP) == "HOLDING"
+    assert phase("user_thinking", False, UP, provisional=True) == "HOLDING"

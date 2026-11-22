@@ -30,14 +30,16 @@ def phase(
     hearing: bool = False,
     closing: bool = False,
     typing: bool = False,
+    provisional: bool = False,
 ) -> str:
     """Returns the status word: one of the keys of `LOOK`.
 
     CLOSING holds while a system closes or `closing` is set, LOADING while the mind or the
     microphone is waiting or loading, then SPEAKING while `playing` (TYPING when `typing` marks
     the reply as text), THINKING while the reply runs without audio, MUTED, HEARING while the owner
-    speaks (`turn_state` user_speaking or `hearing`), HOLDING during his pauses and LISTENING in
-    every other state.
+    speaks (`turn_state` user_speaking or `hearing`), THINKING during a pause while a reply runs on
+    a provisional turn (`provisional`), HOLDING during his other pauses and LISTENING in every
+    other state.
     """
     if closing or any(s.status in ENDING for s in systems.values()):
         return "CLOSING"
@@ -51,6 +53,8 @@ def phase(
         return "MUTED"
     if hearing or turn_state == "user_speaking":
         return "HEARING"
+    if provisional and turn_state == "user_paused":
+        return "THINKING"
     if turn_state in HOLDING_STATES:
         return "HOLDING"
     return "LISTENING"

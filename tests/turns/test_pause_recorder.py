@@ -64,7 +64,7 @@ async def test_the_first_playing_tick_logs_the_reply_latency_and_writes_the_paus
     await pauses.watch(START + 1.7, True)
     logger.remove(sink)
     assert [line for line in lines if line.startswith("Reply audio")] == [
-        "Reply audio 1.20 s after the owner's turn ended"
+        "Reply audio 1.60 s after the owner stopped speaking"
     ]
     assert [record.outcome for record in log.records] == ["committed"]
 
@@ -98,3 +98,4 @@ async def test_a_playing_answer_ends_the_resume_window():
     await commit(pauses, START + 0.4)
     assert not await pauses.resume(START + 0.6, True)
     assert log.records == []
+

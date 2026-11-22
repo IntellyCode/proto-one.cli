@@ -50,6 +50,7 @@ from jarvis.speech.wake_cue import WakeCue
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.off_record import OffRecord
+from jarvis.turns.riders import Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.ui import TerminalUI
 from jarvis.vision import VisionService
@@ -89,6 +90,7 @@ class AppParts:
     lexicon: Lexicon
     people: People
     runs: SpeakerRuns
+    riders: Riders
     cores: CoreNames
     mac: Mac
     gate: ApprovalGate

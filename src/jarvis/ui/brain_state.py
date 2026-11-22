@@ -13,6 +13,7 @@ from jarvis.contracts import (
 )
 
 WAVE_LENGTH = 40
+NOTE_LIMIT = 20
 
 
 class BrainState(BaseModel):
@@ -40,7 +41,10 @@ class BrainState(BaseModel):
     `speech_active` whether the voice activity detector sees speech. `off_record` is set while
     the conversation stays off the record. `reading_paused` is set while the heartbeat's own
     reading rests. `trace_claim` and `trace` hold the last trace shown on
-    the work page: the claim and its source lines, shown at `trace_ts`.
+    the work page: the claim and its source lines, shown at `trace_ts`. `provisional` maps each
+    utterance System 1 has started a reply on to its words until the recorded turn or a
+    withdrawal removes it, and `notes` holds the last `NOTE_LIMIT` queue notes as the time, kind
+    and text of each.
     """
 
     turn_state: TurnState = "idle"
@@ -82,3 +86,5 @@ class BrainState(BaseModel):
     trace_claim: str | None = None
     trace: list[str] = []
     trace_ts: float = 0.0
+    provisional: dict[str, str] = {}
+    notes: list[tuple[float, str, str]] = []

@@ -58,6 +58,7 @@ class StatusBar(Static):
             hearing=state.speech_active,
             closing=state.closing,
             typing=state.typing,
+            provisional=bool(state.provisional),
         )
         self.word, glyph, style = LOOKS[key]
         if key in ANIMATED:

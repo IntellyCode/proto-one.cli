@@ -33,6 +33,7 @@ from jarvis.reflection import Reflector
 from jarvis.reflection.calibration import Calibration
 from jarvis.sessions import Sessions
 from jarvis.skills.learned_skills import LearnedSkills
+from jarvis.turns.riders import Riders
 from jarvis.vision import VisionService
 
 
@@ -227,6 +228,7 @@ class MindBuilder:
             parts.skills.owner_names,
             parts.skills.owner_menu,
         )
+        parts.riders = Riders()
         parts.brain = Brain(
             config,
             parts.gateway,
@@ -242,6 +244,7 @@ class MindBuilder:
             people=parts.people,
             speakers=parts.runs,
             thoughts=parts.reflector.thoughts,
+            riders=parts.riders,
             skills=parts.skills,
             extra=[
                 *parts.places.tools(),

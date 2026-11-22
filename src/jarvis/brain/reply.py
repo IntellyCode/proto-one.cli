@@ -1,10 +1,13 @@
 import asyncio
 import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from jarvis.brain.exchange import Exchange
 from jarvis.contracts import Heard, Injection, Thought
 from jarvis.turns.answer_queue import drop_answer_units
+
+if TYPE_CHECKING:
+    from jarvis.turns.riders import Rider
 
 ReplyState = Literal["early", "live", "withdrawn"]
 ReplyOutcome = Literal["words", "tool", "nothing", "ended"]
@@ -34,8 +37,9 @@ class Reply:
     conversation the reply was started in. `started_ts` is the monotonic time the reply
     started. `queue` holds an early reply's events, then the end marker. `hold` resolves true
     at adoption and false at withdrawal. `speech` holds the turn's speech lines, `thoughts` the
-    thoughts the early query takes, `streaming` marks a query sent to the session, and `task`
-    is the early reply's run.
+    thoughts the early query takes, `riders` the items that ride with it, `streaming` marks a
+    query sent to the session, `reached` marks its first stream event, and `task` is the early
+    reply's run.
     """
 
     def __init__(
@@ -56,7 +60,9 @@ class Reply:
         self.hold: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self.speech: list[str] = []
         self.thoughts: list[Thought] = []
+        self.riders: list[Rider] = []
         self.streaming = False
+        self.reached = False
         self.task: asyncio.Task[None] | None = None
         self.generating = False
         self.steers: list[Injection] = []

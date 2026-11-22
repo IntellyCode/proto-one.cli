@@ -15,6 +15,7 @@ from jarvis.contracts.events.playback_changed import PlaybackChanged
 from jarvis.contracts.events.presence_rollup import PresenceRollup
 from jarvis.contracts.events.presence_transition import PresenceTransition
 from jarvis.contracts.events.proposal_resolved import ProposalResolved
+from jarvis.contracts.events.queue_noted import QueueNoted
 from jarvis.contracts.events.reading_paused import ReadingPaused
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
 from jarvis.contracts.events.session_bridge_fault import SessionBridgeFault
@@ -29,8 +30,10 @@ from jarvis.contracts.events.system_status_changed import SystemStatusChanged
 from jarvis.contracts.events.thought_passed import ThoughtPassed
 from jarvis.contracts.events.thought_resolved import ThoughtResolved
 from jarvis.contracts.events.trace_shown import TraceShown
+from jarvis.contracts.events.turn_provisional import TurnProvisional
 from jarvis.contracts.events.turn_recorded import TurnRecorded
 from jarvis.contracts.events.turn_state_changed import TurnStateChanged
+from jarvis.contracts.events.turn_withdrawn import TurnWithdrawn
 from jarvis.contracts.events.user_text_submitted import UserTextSubmitted
 from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.worker_event import WorkerEvent
@@ -55,6 +58,7 @@ __all__ = [
     "PresenceRollup",
     "PresenceTransition",
     "ProposalResolved",
+    "QueueNoted",
     "ReadingPaused",
     "SdkRunRecorded",
     "SessionBridgeFault",
@@ -69,8 +73,10 @@ __all__ = [
     "ThoughtPassed",
     "ThoughtResolved",
     "TraceShown",
+    "TurnProvisional",
     "TurnRecorded",
     "TurnStateChanged",
+    "TurnWithdrawn",
     "UserTextSubmitted",
     "VadFrame",
     "WorkerEvent",
