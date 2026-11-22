@@ -9,6 +9,7 @@ from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, STEEL, WARM
 
 LABEL_WIDTH = 10
 JARVIS = "Jarvis"
+JOIN_GAP_S = 5.0
 PEOPLE = (WARM, BRASS, "#a8b58a", "#b88a8a", "#9a8ab8", "#8ab8aa")
 
 
@@ -16,7 +17,10 @@ class TranscriptView(FollowingLog):
     """The transcript pane: the lines of the session, in order, kept for the whole session.
 
     A turn is a speaker label in a column of `LABEL_WIDTH` cells and the words beside it; a
-    line that wraps continues under the words. Jarvis's label draws steel and each person's label
+    line that wraps continues under the words. A voice turn with a time span extends the latest
+    entry when that entry is a turn of the same speaker label that ended less than `JOIN_GAP_S`
+    seconds before the new turn starts; the entry then shows the words joined with a space.
+    Jarvis's label draws steel and each person's label
     in the next colour of `PEOPLE`, in order of first appearance. `relabel` redraws the pane with
     a new speaker label on the turns it names. Other lines draw dim. The pane
     follows the tail while scrolled to the bottom and holds its position while scrolled up. Every
@@ -48,10 +52,10 @@ class TranscriptView(FollowingLog):
         self.write(text, width=self._render_width())
 
     def relabel(self, turn_ids: list[str], display: str) -> None:
-        """Shows `display` as the speaker of every turn in `turn_ids` and redraws the pane."""
-        self._replay(lambda label, turn_id: display if turn_id in turn_ids else label)
+        """Shows `display` as the speaker of every entry holding a turn in `turn_ids`."""
+        self._replay(lambda label, ids: display if set(ids) & set(turn_ids) else label)
 
-    def _replay(self, relabeled: Callable[[str, str | None], str]) -> None:
+    def _replay(self, relabeled: Callable[[str, list[str]], str]) -> None:
         entries = self._entries
         self._entries = []
         self.printed.clear()
@@ -61,18 +65,45 @@ class TranscriptView(FollowingLog):
                 if entry[0] == "line":
                     self.add(entry[1], entry[2])
                 else:
-                    _, label, words, turn_id = entry
-                    self.add_turn(relabeled(label, turn_id), words, turn_id)
+                    _, label, words, turn_ids, t_end = entry
+                    label = relabeled(label, turn_ids)
+                    self._entries.append(("turn", label, words, turn_ids, t_end))
+                    self._show_turn(label, words)
 
         self.redraw(draw)
 
-    def add_turn(self, label: str, words: str | Text, turn_id: str | None = None) -> None:
+    def add_turn(
+        self,
+        label: str,
+        words: str | Text,
+        turn_id: str | None = None,
+        span: tuple[float, float] | None = None,
+    ) -> None:
         """Appends the turn of the speaker `label`; `words` may carry its own styles.
 
-        A `turn_id` keeps the turn findable by `relabel`.
+        A `turn_id` keeps the turn findable by `relabel`. A `span` of start and end seconds lets
+        the turn join the latest entry under the rule of the class.
         """
-        self._entries.append(("turn", label, words, turn_id))
-        text = words if isinstance(words, Text) else Text(words, style=INK)
+        ids = [] if turn_id is None else [turn_id]
+        t_end = None if span is None else span[1]
+        last = self._entries[-1] if self._entries else None
+        if (
+            span is not None
+            and last is not None
+            and last[0] == "turn"
+            and last[1] == label
+            and last[4] is not None
+            and span[0] - last[4] < JOIN_GAP_S
+        ):
+            joined = Text.assemble(_text(last[2]), " ", _text(words))
+            self._entries[-1] = ("turn", label, joined, [*last[3], *ids], t_end)
+            self._replay(lambda shown, _: shown)
+            return
+        self._entries.append(("turn", label, words, ids, t_end))
+        self._show_turn(label, words)
+
+    def _show_turn(self, label: str, words: str | Text) -> None:
+        text = _text(words)
         grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
         grid.add_column(width=LABEL_WIDTH, overflow="fold")
         grid.add_column(ratio=1, overflow="fold")
@@ -85,7 +116,7 @@ class TranscriptView(FollowingLog):
         width = self.scrollable_content_region.width
         if width and width != self._width:
             self._width = width
-            self._replay(lambda label, turn_id: label)
+            self._replay(lambda label, _: label)
 
     def _render_width(self) -> int | None:
         """Returns the pane's content width, the last one seen while the pane is hidden."""
@@ -96,6 +127,10 @@ class TranscriptView(FollowingLog):
         if label not in self._colors:
             self._colors[label] = PEOPLE[(len(self._colors) - 1) % len(PEOPLE)]
         return self._colors[label]
+
+
+def _text(words: str | Text) -> Text:
+    return words if isinstance(words, Text) else Text(words, style=INK)
 
 
 def _style(line: str) -> str:

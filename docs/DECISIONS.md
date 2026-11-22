@@ -6368,3 +6368,79 @@ its own and other Jarvis builds included.
 `CLAUDE_CODE_ENTRYPOINT=sdk-py-jarvis`): the reply was `OK` and the registry listed
 `cli interactive` (two entries), `sdk-py interactive` (one entry), `sdk-py-jarvis interactive`
 (one entry, the check's own session) and `cli bg` (one entry).
+
+
+## D-454 Speaker labels follow sentences
+
+**Date:** 2026-11-22
+
+**Decision:** The unit of a speaker label inside a speech segment.
+
+**Chosen option:** `SegmentSplitter` cuts a segment at each sentence end of its utterance's words
+(the midpoint between a word ending in `.`, `?` or `!` and the next word), and a run under
+`people.short_run_s` (1.5 s) joins its previous run, or its next run when it is the first.
+`SpeakerLabeller` keeps the latest words of each open utterance for the cut. A run under
+`short_run_s` that starts within `stale_track_s` after Jarvis's latest turn labels as the person
+that turn addressed when its score reaches that person's assignment threshold. The window
+clustering and its eight `people.split_*` settings leave.
+
+**Reason:** D-130's window clustering made 38 false splits and missed 68 changes on the synthetic
+set, and D-444 records 0.44 s and 0.34 s fragments of the owner's request labelled as guests. A
+sentence carries enough voice for a match, and the owner's vision is that people take turns, one
+sentence one speaker. This revises D-130's splitting and keeps its gallery anchor.
+
+**Status:** decided by the orchestrator
+
+
+## D-455 The yes has a general and a strict mode
+
+**Date:** 2026-11-22
+
+**Decision:** How the approval gate hears the owner's yes.
+
+**Chosen option:** `automation.confirm`. `general`, the default: a turn since the read-back
+approves when every run is the owner's at band `tentative` or `known` and the latest user turn
+that started before the read-back is the owner's own and ended within `automation.approval_s`
+seconds before the read-back. `strict`: a typed turn or one his voice speaks at band `known`. In
+both modes the confirming turn is the latest user turn since the read-back; when it fails the
+mode's owner test the action waits, and earlier turns approve nothing. `OwnerTurn`'s rule for tools and writes (D-444) stays.
+
+**Reason:** the owner's short yes after a read-back labels as him at band `tentative` and waits
+(log 2026-11-21 08:42:44). Gallery learning from low-confidence clips stays with the live
+`correct_speaker` tool, which moves a clip when the owner corrects it in that turn or the next;
+the sleep pass's corrections carry no clip. The typed "yes" is the terminal fallback.
+
+**Status:** decided by the owner
+
+
+## D-456 The rare tiers sleep at shutdown
+
+**Date:** 2026-11-22
+
+**Decision:** When the daily and weekly maintenance tiers run for an owner who quits before
+their slot.
+
+**Chosen option:** At shutdown (a reload excluded), `MaintenanceRunner.at_shutdown` runs the
+daily and weekly tiers whose next slot falls within `sleep.shutdown_ahead_h` (12) hours and is
+still unstamped, for at most `sleep.shutdown_cap_s` (180) seconds. The weekly tier is stamped
+with its slot. The daily tier at shutdown runs without the jobs that start workers
+(`night_pursue`, named in `MaintenanceJobs.worker_jobs`), leaves its stamp unset, and leaves the
+day summary (`day_summary`, `MaintenanceJobs.day_jobs`) unrecorded; the next start or slot runs
+`night_pursue` and the day summary again, and `DailyPass` rebuilds the day's summary from all
+its episodes when a session episode of the day was written after the build
+(`sleep.day_built_ts`), archiving the summary it replaces. The daily tier starts at shutdown only
+when `DailyPass.stale` finds the covered day without a build or with a session episode written
+after `sleep.day_built_ts`; with nothing new it runs no daily jobs and the terminal shows no
+sleep line. The terminal shows one line before the
+tiers start; Ctrl+C, also a press made during the drain, cancels them and the next start
+finishes them. The daily and weekly tiers record each finished job by its stable name (the key
+in the tier's dict where `MaintenanceBuilder` lists the jobs) within their slot, so a tier cut
+by a restart or a reload runs only its missing jobs. The daily pass covers the day before its
+slot's date.
+
+**Reason:** the owner, 2026-11-22: rare, important passes that missed their time run at
+shutdown, and shutdown stays short. The measured daily tier of 2026-11-21 ran its core jobs in
+160 s. The log of 2026-11-22 shows the daily tier starting four times between 11:56 and 11:59,
+each restart running it again from its first job.
+
+**Status:** decided by the owner

@@ -1,6 +1,7 @@
 from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
+    SpeakerLabelled,
     TurnRecorded,
     WorkerEvent,
 )
@@ -8,6 +9,7 @@ from jarvis.ui.transcript_printer import TranscriptPrinter
 from tests.contracts.samples import (
     CORRECTION,
     HEARTBEAT_RECORD,
+    SPEAKER_LABEL,
     TS,
     TURN_RECORD,
     WORKER_TASK_RECORD,
@@ -145,3 +147,19 @@ def test_the_live_partial_clips_a_correction_to_the_shown_text():
 def test_a_voice_final_keeps_its_marks():
     user = TURN_RECORD.model_copy(update={"speaker": "user", "text": "Today."})
     assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Today."
+
+
+def test_records_of_one_utterance_print_under_the_label_overlapping_them():
+    printer = TranscriptPrinter()
+    owner = SPEAKER_LABEL.model_copy(update={"start_ts": TS, "end_ts": TS + 2.0})
+    guest = SPEAKER_LABEL.model_copy(
+        update={"start_ts": TS + 2.0, "end_ts": TS + 4.0, "display": "Guest 1"}
+    )
+    for label in (owner, guest):
+        printer.format(SpeakerLabelled(ts=TS, utterance_id="U-1", label=label))
+    first = TURN_RECORD.model_copy(
+        update={"speaker": "user", "utterance_id": "U-1", "t_start": TS, "t_end": TS + 1.9}
+    )
+    second = first.model_copy(update={"turn_id": "T-2", "t_start": TS + 2.1, "t_end": TS + 4.0})
+    assert printer.speaker(first) == "Alex"
+    assert printer.speaker(second) == "Guest 1"

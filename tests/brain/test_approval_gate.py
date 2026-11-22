@@ -61,6 +61,14 @@ class FakeTurnLog:
             key=lambda one: one.t_start,
         )
 
+    async def recent(self, n: int, before_ts: float | None = None):
+        """Returns the last `n` held turns that start before `before_ts`, oldest first."""
+        held = sorted(
+            (one for one in self.turns if before_ts is None or one.t_start < before_ts),
+            key=lambda one: one.t_start,
+        )
+        return held[-n:]
+
 
 class FakeOwner:
     """`OwnerTurn` stand-in holding the turn ids the owner spoke."""
@@ -139,6 +147,7 @@ def make_gate(
     ask: FakeAsk | None = None,
     resolve: FakeResolve | None = None,
     sleep: Ticks | None = None,
+    confirm: str = "strict",
 ) -> ApprovalGate:
     """Returns a gate over the fakes with a hand-moved clock, a recording ask and report."""
     return ApprovalGate(
@@ -146,6 +155,7 @@ def make_gate(
         FakeOwner(*own),
         OWNER,
         expiry_s=EXPIRY_S,
+        confirm=confirm,
         report=report or FakeReport(),
         ask=ask or FakeAsk(),
         resolve=resolve or FakeResolve(),
@@ -282,21 +292,20 @@ async def test_a_no_after_a_refused_yes_drops_the_action():
     assert runner.calls == 0
 
 
-async def test_the_owners_yes_before_a_guests_remark_approves():
+async def test_a_guests_remark_after_the_owners_yes_waits():
     clock = FakeClock(100.0)
     turns = FakeTurnLog(user_turn("T-2", 115.0, channel="voice"), user_turn("G-1", 120.0))
-    report = FakeReport()
-    gate = make_gate(turns, "T-2", clock=clock, report=report)
+    gate = make_gate(turns, "T-2", clock=clock)
     runner = Runner()
     action_id = stage(gate, "Send to Anna: the slides.", runner)
     gate.present(question_of(gate, action_id), "T-1", 111.0)
     clock.now = 130.0
 
     reply = await call(gate, "confirm_action")
-    await asyncio.wait_for(report.arrived.wait(), 1)
 
-    assert reply == approved("Send to Anna: the slides.")
-    assert runner.calls == 1
+    assert reply == REFUSED.format(owner=OWNER)
+    assert action_id in gate._staged
+    assert runner.calls == 0
 
 
 async def test_the_owners_no_after_his_yes_declines():
@@ -396,6 +405,36 @@ async def test_a_tentative_yes_waits_and_the_known_yes_after_it_approves():
 
     assert second == approved("Type the message to Matthew.")
     assert runner.calls == 1
+
+
+@pytest.mark.parametrize("confirm", ["general", "strict"])
+async def test_a_tentative_yes_after_the_owners_own_turn_approves_in_general_mode(confirm: str):
+    clock = FakeClock(100.0)
+    request = "Send the slides to Anna, please."
+    turns = FakeTurnLog(
+        turn("T-0", "C-1", 105.0, request, speaker="user", channel="voice", utterance_id="U-0"),
+        turn("T-2", "C-1", 130.0, "Yes.", speaker="user", channel="voice", utterance_id="U-2"),
+    )
+    speakers = ReplaySpeakers(
+        {"U-0": alex("known", request, 3.0), "U-2": alex("tentative", "Yes.", 1.2)}
+    )
+    report = FakeReport()
+    gate = make_gate(turns, clock=clock, report=report, confirm=confirm)
+    gate._owner = OwnerTurn(ReplayTurns(turns), speakers)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 132.0
+
+    reply = await call(gate, "confirm_action")
+
+    if confirm == "general":
+        await asyncio.wait_for(report.arrived.wait(), 1)
+        assert reply == approved("Send to Anna: the slides.")
+        assert runner.calls == 1
+    else:
+        assert reply == REFUSED.format(owner=OWNER)
+        assert runner.calls == 0
 
 
 async def test_a_confirm_before_the_read_back_waits():
@@ -592,3 +631,77 @@ async def test_an_unheard_question_is_offered_once_more():
     assert len(ask.calls) == 2
     assert second != first
     assert ask.calls[1][3] == second
+
+
+def guest(text: str, speech_s: float) -> Heard:
+    return Heard(
+        runs=[
+            HeardRun(
+                person_id="PN-G",
+                display="Guest 1",
+                band="unknown",
+                text=text,
+                start_ts=0.0,
+                end_ts=speech_s,
+                speech_s=speech_s,
+            )
+        ]
+    )
+
+
+async def test_general_mode_refuses_when_only_a_guest_said_yes():
+    clock = FakeClock(100.0)
+    request = "Send the slides to Anna, please."
+    turns = FakeTurnLog(
+        turn("T-0", "C-1", 105.0, request, speaker="user", channel="voice", utterance_id="U-0"),
+        turn("T-2", "C-1", 115.0, "Hmm, let me think.", speaker="user", channel="voice",
+             utterance_id="U-2"),
+        turn("T-3", "C-1", 120.0, "Yes, send it.", speaker="user", channel="voice",
+             utterance_id="U-3"),
+    )
+    speakers = ReplaySpeakers(
+        {
+            "U-0": alex("known", request, 3.0),
+            "U-2": alex("tentative", "Hmm, let me think.", 1.4),
+            "U-3": guest("Yes, send it.", 1.0),
+        }
+    )
+    gate = make_gate(turns, clock=clock, confirm="general")
+    gate._owner = OwnerTurn(ReplayTurns(turns), speakers)
+    runner = Runner()
+    action_id = stage(gate, "Send to Anna: the slides.", runner)
+    gate.present(question_of(gate, action_id), "T-1", 111.0)
+    clock.now = 122.0
+
+    reply = await call(gate, "confirm_action")
+    await asyncio.sleep(0.05)
+
+    assert reply == REFUSED.format(owner=OWNER)
+    assert runner.calls == 0
+
+
+async def test_general_mode_counts_the_owners_turn_before_the_read_back_within_the_window():
+    request = "Send the slides to Anna, please."
+
+    async def reply_after(request_ts: float) -> str:
+        clock = FakeClock(100.0 + EXPIRY_S + 20.0)
+        turns = FakeTurnLog(
+            turn("T-0", "C-1", request_ts, request, speaker="user", channel="voice",
+                 utterance_id="U-0"),
+            turn("T-2", "C-1", 130.0 + EXPIRY_S + 20.0, "Yes.", speaker="user", channel="voice",
+                 utterance_id="U-2"),
+        )
+        speakers = ReplaySpeakers(
+            {"U-0": alex("known", request, 3.0), "U-2": alex("tentative", "Yes.", 1.2)}
+        )
+        gate = make_gate(turns, clock=clock, confirm="general")
+        gate._owner = OwnerTurn(ReplayTurns(turns), speakers)
+        action_id = stage(gate, "Send to Anna: the slides.", Runner())
+        gate.present(question_of(gate, action_id), "T-1", 111.0 + EXPIRY_S + 20.0)
+        clock.now = 132.0 + EXPIRY_S + 20.0
+        return await call(gate, "confirm_action")
+
+    assert await reply_after(request_ts=105.0 + EXPIRY_S + 15.0) == approved(
+        "Send to Anna: the slides."
+    )
+    assert await reply_after(request_ts=105.0) == REFUSED.format(owner=OWNER)

@@ -214,7 +214,12 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
         )
         await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 3)
         jobs = runners[0].jobs
-        for job in [*jobs.long, *jobs.light, *jobs.daily, *jobs.weekly]:
+        for job in [
+            *jobs.long.values(),
+            *jobs.light.values(),
+            *jobs.daily.values(),
+            *jobs.weekly.values(),
+        ]:
             with contextlib.suppress(Exception):
                 await job()
         pipe.send_text("\x04")

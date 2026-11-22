@@ -17,7 +17,9 @@ class OwnerTurn:
     request, and by all its runs when none is that long; every judged run is the owner's at
     band `known`.
     `refusal` names what keeps a turn from the owner, and `run_refusal` what keeps the speakers
-    of a speech from him. `present` tells whether a conversation is
+    of a speech from him. `answer_refusal` names what keeps a turn from being an answer in the
+    owner's voice: a typed turn is one, and a voice turn is one when every run is the owner's at
+    band `known` or `tentative`. `present` tells whether a conversation is
     open and its latest user turn, ended within a time limit, is the owner's own.
     """
 
@@ -55,6 +57,24 @@ class OwnerTurn:
         heard = self._speakers.of(turn.utterance_id) if self._speakers else None
         return self.run_refusal(heard, turn_id)
 
+    async def answer_refusal(self, turn_id: str) -> str | None:
+        """Returns what keeps `turn_id` from being an answer in the owner's voice, or None."""
+        turn = await self._turns.get(turn_id)
+        if turn is None:
+            return f"turn {turn_id} is missing from the turn log"
+        if turn.channel == "text":
+            return None
+        heard = self._speakers.of(turn.utterance_id) if self._speakers else None
+        if heard is None or not heard.runs:
+            return f"the speakers of turn {turn_id} are unknown"
+        other = next((run for run in heard.runs if not _owner_voice(run)), None)
+        if other is None:
+            return None
+        return (
+            f'{other.display} (band {other.band}, {other.speech_s:.2f} s) said "{other.text}" '
+            f"in turn {turn_id}"
+        )
+
     def run_refusal(self, heard: Heard | None, turn_id: str) -> str | None:
         """Returns what keeps the speakers `heard` of turn `turn_id` from the owner, or None."""
         if heard is None or not heard.runs:
@@ -72,3 +92,7 @@ class OwnerTurn:
 
 def _owner_known(run: HeardRun) -> bool:
     return run.person_id == OWNER and run.band == "known"
+
+
+def _owner_voice(run: HeardRun) -> bool:
+    return run.person_id == OWNER and run.band in ("known", "tentative")

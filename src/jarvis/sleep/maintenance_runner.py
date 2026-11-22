@@ -1,4 +1,5 @@
 import asyncio
+import json
 import math
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
@@ -17,6 +18,7 @@ from jarvis.sleep.maintenance_jobs import MaintenanceJobs, attempt
 LONG_KEY = "maintenance.last_long_ts"
 DAILY_KEY = "maintenance.last_daily_date"
 WEEKLY_KEY = "maintenance.last_weekly_ts"
+PROGRESS_KEYS = {"daily": "maintenance.daily_progress", "weekly": "maintenance.weekly_progress"}
 POLL_S = 60.0
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -41,7 +43,21 @@ class MaintenanceRunner:
 
     A job that raises is logged and the tier goes on with its next job. The long, daily and
     weekly tiers stamp their run in `kv` under `LONG_KEY`, `DAILY_KEY` and `WEEKLY_KEY` once their
-    jobs return. While `ready` returns False, `step` runs and stamps nothing and returns
+    jobs return. The daily and weekly tiers record the name of each job they finish within their
+    slot under `PROGRESS_KEYS`, so a tier that starts again within the same slot, after a restart
+    or a reload cut it, runs only the jobs still missing. `covered_day()` is the day the daily
+    tier covers: the day before its slot's date.
+
+    `at_shutdown` runs the daily and weekly tiers whose next slot falls within
+    `shutdown_ahead_h` hours and is still unstamped, after `announce` received the cap, all
+    within `shutdown_cap_s` seconds. The daily tier at shutdown starts only when
+    `MaintenanceJobs.day_stale` reports the covered day's summary as awaiting a build. It runs
+    without the jobs in `MaintenanceJobs.worker_jobs` and leaves the jobs in
+    `MaintenanceJobs.day_jobs` unrecorded;
+    it leaves its stamp unset, so the next start or slot runs the missing and the unrecorded
+    jobs. The weekly tier is stamped with its slot. A tier that reaches the cap stops its running
+    job and logs the jobs left; a cancelled shutdown keeps the tier's finished jobs. While
+    `ready` returns False, `step` and `at_shutdown` run and stamp nothing, and `step` returns
     `POLL_S`. Local time is the system's.
     """
 
@@ -66,6 +82,7 @@ class MaintenanceRunner:
         self._weekly_at = clock.fromisoformat(at)
         self._daily_at = clock.fromisoformat(config.daily_at)
         self._started = now()
+        self._covered: date | None = None
         self._end_pending = True
         self._light_pending = True
         self._light_at = self._started + config.light_every_min * 60.0
@@ -115,12 +132,13 @@ class MaintenanceRunner:
             if local >= daily_at and (
                 last_daily is None or date.fromisoformat(last_daily) < local.date()
             ):
-                await self._tier("daily", self._jobs.daily)
+                self._covered = local.date() - timedelta(days=1)
+                await self._tier("daily", self._jobs.daily, local.date().isoformat())
                 await self._kv.set(DAILY_KEY, local.date().isoformat())
                 return 0.0
             weekly_at = self._last_weekly_at(local)
             if float(await self._kv.get(WEEKLY_KEY) or -math.inf) < weekly_at.timestamp():
-                await self._tier("weekly", self._jobs.weekly)
+                await self._tier("weekly", self._jobs.weekly, str(weekly_at.timestamp()))
                 await self._kv.set(WEEKLY_KEY, str(self._now()))
                 return 0.0
             next_daily = daily_at if local < daily_at else daily_at + timedelta(days=1)
@@ -138,11 +156,119 @@ class MaintenanceRunner:
         async with self._lock:
             await self._jobs.drain_end()
 
-    async def _tier(self, name: str, jobs: list[Callable[[], Awaitable[Any]]]) -> None:
+    async def at_shutdown(self, announce: Callable[[float], None]) -> None:
+        """Runs the daily and weekly tiers whose next slot falls within `shutdown_ahead_h` hours.
+
+        Args:
+            announce: Receives `shutdown_cap_s` once, before the first due tier starts.
+        """
+        async with self._lock:
+            if not self._ready():
+                return
+            now = self._now()
+            local = datetime.fromtimestamp(now)
+            ahead_s = self._config.shutdown_ahead_h * 3600.0
+            due: list[tuple[str, datetime, str, str]] = []
+            daily_slot = datetime.combine(local.date(), self._daily_at)
+            if daily_slot <= local:
+                daily_slot += timedelta(days=1)
+            last_daily = await self._kv.get(DAILY_KEY)
+            covered = daily_slot.date() - timedelta(days=1)
+            if (
+                daily_slot.timestamp() - now <= ahead_s
+                and (last_daily is None or date.fromisoformat(last_daily) < daily_slot.date())
+                and (self._jobs.day_stale is None or await self._jobs.day_stale(covered))
+            ):
+                slot = daily_slot.date().isoformat()
+                due.append(("daily", daily_slot, slot, slot))
+            weekly_slot = self._last_weekly_at(local) + timedelta(days=7)
+            last_weekly = float(await self._kv.get(WEEKLY_KEY) or -math.inf)
+            if weekly_slot.timestamp() - now <= ahead_s and last_weekly < weekly_slot.timestamp():
+                stamp = str(weekly_slot.timestamp())
+                due.append(("weekly", weekly_slot, stamp, stamp))
+            if not due:
+                return
+            cap = self._config.shutdown_cap_s
+            announce(cap)
+            deadline = asyncio.get_running_loop().time() + cap
+            for name, slot_at, slot, stamp in due:
+                if name == "daily":
+                    self._covered = slot_at.date() - timedelta(days=1)
+                if name == "daily":
+                    left = await self._tier(
+                        name,
+                        self._jobs.daily,
+                        slot,
+                        deadline,
+                        skip=self._jobs.worker_jobs,
+                        unrecorded=self._jobs.day_jobs,
+                    )
+                else:
+                    left = await self._tier(name, self._jobs.weekly, slot, deadline)
+                    await self._kv.set(WEEKLY_KEY, stamp)
+                if left:
+                    logger.info(
+                        "Maintenance {} tier at shutdown reached {} s; left for the next run: {}",
+                        name,
+                        cap,
+                        ", ".join(left),
+                    )
+                    return
+
+    def covered_day(self) -> date:
+        """Returns the day the daily tier covers: the day before its slot's date."""
+        if self._covered is not None:
+            return self._covered
+        return datetime.fromtimestamp(self._now()).date() - timedelta(days=1)
+
+    async def _tier(
+        self,
+        name: str,
+        jobs: dict[str, Callable[[], Awaitable[Any]]],
+        slot: str | None = None,
+        deadline: float | None = None,
+        skip: frozenset[str] = frozenset(),
+        unrecorded: frozenset[str] = frozenset(),
+    ) -> list[str]:
+        """Runs the jobs of tier `name` still missing in `slot`, until `deadline`.
+
+        Jobs named in `skip` stay unrun and jobs named in `unrecorded` run without entering the
+        slot's progress record.
+
+        Returns:
+            The names of the jobs left when `deadline` passed, empty when every job ran.
+        """
         logger.info("Maintenance {} tier starts", name)
-        for job in jobs:
-            qualname = getattr(job, "__qualname__", repr(job))
-            await attempt(f"Maintenance {name} job {qualname}", job())
+        done = await self._done(name, slot)
+        for key, job in jobs.items():
+            if key in done or key in skip:
+                continue
+            label = f"Maintenance {name} job {key}"
+            if deadline is None:
+                await attempt(label, job())
+            else:
+                remaining = deadline - asyncio.get_running_loop().time()
+                try:
+                    async with asyncio.timeout(max(0.0, remaining)):
+                        await attempt(label, job())
+                except TimeoutError:
+                    return [k for k in jobs if k not in done and k not in skip]
+            if slot is not None and key not in unrecorded:
+                done.add(key)
+                await self._kv.set(
+                    PROGRESS_KEYS[name], json.dumps({"slot": slot, "done": sorted(done)})
+                )
+        return []
+
+    async def _done(self, name: str, slot: str | None) -> set[str]:
+        """Returns the names of the jobs of tier `name` already finished within `slot`."""
+        if slot is None:
+            return set()
+        stored = await self._kv.get(PROGRESS_KEYS[name])
+        if stored is None:
+            return set()
+        progress = json.loads(stored)
+        return set(progress["done"]) if progress["slot"] == slot else set()
 
     async def _long_at(self) -> float:
         last = await self._kv.get(LONG_KEY)

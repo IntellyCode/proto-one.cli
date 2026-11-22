@@ -13,8 +13,10 @@ from jarvis.config import JarvisConfig
 from tests.app.test_core_builder import opened
 
 
-def names(jobs: list) -> list[str]:
-    return [job.func.__name__ if isinstance(job, partial) else job.__qualname__ for job in jobs]
+def names(jobs: dict) -> list[str]:
+    return [
+        job.func.__name__ if isinstance(job, partial) else job.__qualname__ for job in jobs.values()
+    ]
 
 
 async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch):
@@ -47,6 +49,23 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
     ]
     assert names(jobs.light) == ["GistLightPass.run", "Lexicon.curate", "UsePass.run"]
     assert names(jobs.long) == ["MaintenanceJobs.drain_end", "GistLongPass.run"]
+    assert list(jobs.daily) == [
+        "drain_end",
+        "day_summary",
+        "lessons_nightly",
+        "skills_learn",
+        "identity",
+        "lexicon_harvest",
+        "character_duel",
+        "character_accumulate",
+        "character_export",
+        "core",
+        "night_pursue",
+    ]
+    assert (jobs.worker_jobs, jobs.day_jobs) == (
+        frozenset({"night_pursue"}),
+        frozenset({"day_summary"}),
+    )
     assert names(jobs.daily) == [
         "MaintenanceJobs.drain_end",
         "DailyPass.run",
@@ -60,9 +79,9 @@ async def test_the_tiers_hold_the_passes(config: JarvisConfig, monkeypatch: pyte
         "CorePass.run",
         "Night.pursue",
     ]
-    assert jobs.long[0] == jobs.drain_end and jobs.daily[0] == jobs.drain_end
+    assert jobs.long["drain_end"] == jobs.drain_end and jobs.daily["drain_end"] == jobs.drain_end
     assert names(jobs.weekly) == ["_after", "LessonsConsolidator.weekly"]
-    assert jobs.weekly[0].args[1].__qualname__ == "Character.weekly"
+    assert jobs.weekly["character_weekly"].args[1].__qualname__ == "Character.weekly"
     assert runners[0].weekly_at == "Sun 05:00"
 
 

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, PositiveFloat, PositiveInt
 
 from jarvis.contracts.literals import WorkerModel
@@ -30,7 +32,9 @@ class AutomationConfig(BaseModel):
     how long after the owner's latest user turn the screen tools stay open.
     Every osascript call ends within `osa_timeout_s` seconds, every Music library call within
     `library_timeout_s` seconds, and reads app state every `poll_s` seconds. `approval_s`
-    is how long a staged send or delete waits for the owner's yes.
+    is how long a staged send or delete waits for the owner's yes. `confirm` sets how that yes
+    is heard: `general` takes a yes in the owner's voice at band `tentative` or `known` when
+    the owner's own turn came before the read-back, and `strict` takes a yes at band `known`.
     """
 
     chrome: bool
@@ -60,3 +64,4 @@ class AutomationConfig(BaseModel):
     library_timeout_s: PositiveFloat
     poll_s: PositiveFloat
     approval_s: PositiveFloat
+    confirm: Literal["general", "strict"]

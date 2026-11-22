@@ -45,6 +45,7 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `automation.screen` | looking at your screen, typing at your cursor, the clipboard |
 | `automation.chrome` | Chrome, through the Claude in Chrome extension |
 | `automation.approval_s` | seconds a send or delete waits for your yes (default 600) |
+| `automation.confirm` | how he hears your yes (default `general`): the latest turn since the read-back confirms; `general` takes a yes in a voice that sounds like yours when your own turn ended within `approval_s` seconds before the read-back, `strict` takes a yes in your clearly recognised voice |
 
 ## Listening and voice
 
@@ -81,6 +82,8 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | --- | --- | --- |
 | `heartbeat.enabled` | `true` | he reads in your folder between conversations |
 | `heartbeat.quiet_start`, `heartbeat.quiet_end` | `"22:00"`, `"06:00"` | the night hours when he reads nothing on his own |
+| `sleep.shutdown_ahead_h` | `12` | when you quit within this many hours of his overnight or weekly pass, he runs it before he stops |
+| `sleep.shutdown_cap_s` | `180` | the most seconds that pass at shutdown takes; Ctrl+C ends it at once |
 | `time.timezone` | `null` | the timezone he lives in, such as `Europe/Berlin`; `null` uses the Mac's |
 
 ## Models

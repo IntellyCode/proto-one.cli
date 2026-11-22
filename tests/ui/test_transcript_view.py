@@ -44,6 +44,18 @@ async def test_relabel_redraws_every_line_of_a_corrected_turn():
     assert view.printed == ["Alex: first", "Jarvis: reply", "Alex: second", "[task] note"]
 
 
+async def test_turns_of_one_speaker_under_five_seconds_apart_join_into_one_entry():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_turn("Alex", "one", "t1", (0.0, 1.0))
+        view.add_turn("Alex", "two", "t2", (3.0, 4.0))
+        view.add_turn("Alex", "three", "t3", (11.0, 12.0))
+        view.relabel(["t1"], "Guest 1")
+        await pilot.pause()
+    assert view.printed == ["Guest 1: one two", "Alex: three"]
+
+
 class Stacked(App[None]):
     """Mounts a transcript pane above a pane that changes height."""
 

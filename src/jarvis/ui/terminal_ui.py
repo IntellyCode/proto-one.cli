@@ -119,6 +119,16 @@ class TerminalUI:
         else:
             await asyncio.Event().wait()
 
+    async def wait_quit(self) -> None:
+        """Returns once the user has pressed Ctrl-C or Ctrl-D since `show_closing`.
+
+        A press made before the call counts; under the line UI it waits on.
+        """
+        if isinstance(self._view, JarvisTui):
+            await self._view.quit_requested.wait()
+        else:
+            await asyncio.Event().wait()
+
     def clear_reload(self) -> None:
         """Readies the brain view for the next Ctrl-R."""
         if isinstance(self._view, JarvisTui):
@@ -136,8 +146,9 @@ class TerminalUI:
             print(text)
 
     def show_closing(self) -> None:
-        """Shows the brain view's closing state."""
+        """Shows the brain view's closing state and readies `wait_quit` for the next press."""
         if isinstance(self._view, JarvisTui) and self._app_run is not None:
+            self._view.quit_requested.clear()
             self._view.show_closing()
 
     async def close(self, line: str, fade: bool = True) -> None:

@@ -6,6 +6,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
     SpeakerCorrected,
+    SpeakerLabel,
     SpeakerLabelled,
     TurnRecord,
     TurnRecorded,
@@ -22,8 +23,9 @@ SENTENCE_MARKS = ".?!"
 class TranscriptPrinter:
     """Formats bus events, spoken text and the live partial as terminal lines.
 
-    A `SpeakerLabelled` event records the display name of the utterance's speaker; voice turns
-    print under that name, `You` when the utterance has no label, and Jarvis's turns under
+    A `SpeakerLabelled` event adds a labelled span to its utterance; a voice turn prints under
+    the display name of the label whose span overlaps the turn most, `You` when the utterance
+    has no label, and Jarvis's turns under
     `Jarvis`, each corrected span in the `corrected` class. A `SpeakerCorrected` event sets the
     name its turns print under from then on. Text turns print as typed and as
     written by the text speech output. A worker task that ends a round prints its detail and every
@@ -35,7 +37,7 @@ class TranscriptPrinter:
     """
 
     def __init__(self):
-        self._speakers: dict[str, str] = {}
+        self._labels: dict[str, list[SpeakerLabel]] = {}
         self._corrected: dict[str, str] = {}
 
     def format(self, event: Event) -> str | None:
@@ -44,7 +46,7 @@ class TranscriptPrinter:
             case SpeakerCorrected(turn_ids=turn_ids, display=display):
                 self._corrected.update(dict.fromkeys(turn_ids, display))
             case SpeakerLabelled(utterance_id=utterance_id, label=label):
-                self._speakers[utterance_id] = label.display
+                self._labels.setdefault(utterance_id, []).append(label)
             case TurnRecorded(record=record) if record.channel == "voice":
                 text = _plain(self.segments(record.text, record.corrections))
                 return f"{self.speaker(record)}: {text}"
@@ -62,7 +64,10 @@ class TranscriptPrinter:
             return ASSISTANT_LABEL
         if record.turn_id in self._corrected:
             return self._corrected[record.turn_id]
-        return self._speakers.get(record.utterance_id or "", USER_LABEL)
+        labels = self._labels.get(record.utterance_id or "")
+        if not labels:
+            return USER_LABEL
+        return max(labels, key=lambda label: _overlap(label, record)).display
 
     def spoken(self, text: str) -> str:
         """Returns the line of one clause of Jarvis's speech."""
@@ -141,6 +146,10 @@ class TranscriptPrinter:
         if _length(segments) > room:
             segments = [("", "…"), *_tail(segments, room - 1)]
         return [("", PARTIAL_PREFIX), *segments]
+
+
+def _overlap(label: SpeakerLabel, record: TurnRecord) -> float:
+    return min(label.end_ts, record.t_end) - max(label.start_ts, record.t_start)
 
 
 def _words(segments: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:

@@ -16,6 +16,7 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 CURRENT: ContextVar[tuple[str, str | None]] = ContextVar("approval_gate_task")
 
 EXPIRY_TICK_S = 15.0
+RECENT_TURNS = 20
 CLOSE_WAIT_S = 30.0
 
 QUESTION = "{owner}'s yes is needed for a step of {task_id}. Read back: «{readback}»"
@@ -57,9 +58,14 @@ class ApprovalGate:
     puts its read-back to System 1 as an `[Approval]` question through `ask`. `present` binds it
     to the System 1 turn that spoke the question; `unpresented` offers an unheard question once
     more. `confirm_action` approves the presented action on the owner's latest own turn after
-    that turn began, and runs it in the background; turns of other or unrecognised voices are
-    skipped, and with no turn of the owner's the action waits, the reply calls the answer
-    unclear, and the log names the speaker and band of the latest answer.
+    that turn began, and runs it in the background. The confirming turn is the latest user turn
+    since the read-back; when it fails the mode's owner test the action waits, the reply calls
+    the answer unclear, and the log names the speaker and band of that turn. Earlier turns
+    approve nothing.
+    With `confirm` `strict`, the owner's own turn is a typed turn or one his voice speaks at
+    band `known` (`OwnerTurn.refusal`). With `confirm` `general`, a turn in his voice at band
+    `tentative` or `known` (`OwnerTurn.answer_refusal`) also approves when the latest user turn
+    that started before the read-back is his own and ended within `expiry_s` seconds of it.
     `report` sends the outcome to the task.
     `drop_action` ends it and tells the task. `run` expires an action older than `expiry_s`;
     `end_task` removes a stopped or relaunched task's actions. `close` waits up to `wait_s` for
@@ -72,6 +78,7 @@ class ApprovalGate:
         owner: OwnerTurn,
         owner_label: str,
         expiry_s: float,
+        confirm: str,
         report: Callable[[str, str], Awaitable[str]],
         ask: Callable[[str, str | None, str, str, str], Awaitable[str]],
         resolve: Callable[[str, str], bool],
@@ -82,6 +89,7 @@ class ApprovalGate:
         self._owner = owner
         self._owner_label = owner_label
         self._expiry_s = expiry_s
+        self._confirm_mode = confirm
         self._report = report
         self._ask = ask
         self._resolve = resolve
@@ -277,13 +285,17 @@ class ApprovalGate:
         ]
         if not turns:
             return text(f"{owner} has yet to answer the read-back; wait for his words.")
-        newest = sorted(turns, key=lambda turn: turn.t_start, reverse=True)
-        reasons = [await self._owner.refusal(turn.turn_id) for turn in newest]
-        latest = next(
-            (turn for turn, reason in zip(newest, reasons, strict=True) if reason is None), None
-        )
-        if latest is None:
-            logger.info("Approval of {} waits: {}", action.action_id, reasons[0])
+        latest = max(turns, key=lambda turn: turn.t_start)
+        reason = await self._owner.refusal(latest.turn_id)
+        if (
+            reason is not None
+            and self._confirm_mode == "general"
+            and await self._owner_before(action.read_ts)
+        ):
+            if await self._owner.answer_refusal(latest.turn_id) is None:
+                reason = None
+        if reason is not None:
+            logger.info("Approval of {} waits: {}", action.action_id, reason)
             return text(REFUSED.format(owner=owner))
         if self._presented() is not action:
             return text(self._waiting_none())
@@ -295,6 +307,16 @@ class ApprovalGate:
         return text(
             f"Approved: «{_spoken(action.readback)}» runs now. Its outcome comes back to you as "
             "the task's next result."
+        )
+
+    async def _owner_before(self, read_ts: float) -> bool:
+        """Returns whether the owner's own turn ended within `expiry_s` s before `read_ts`."""
+        turns = await self._turns.recent(RECENT_TURNS, read_ts)
+        users = [turn for turn in turns if turn.speaker == "user"]
+        return (
+            bool(users)
+            and read_ts - users[-1].t_end <= self._expiry_s
+            and await self._owner.holds(users[-1].turn_id)
         )
 
     async def _carry(self, action: StagedAction):

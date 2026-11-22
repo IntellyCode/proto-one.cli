@@ -321,7 +321,8 @@ class JarvisTui(App[None]):
         """Records the earlier turns of the conversation in the transcript, oldest first."""
         for record in records:
             words = self._marked(record) if record.channel == "voice" else record.text
-            self.transcript.add_turn(self._printer.speaker(record), words, record.turn_id)
+            span = (record.t_start, record.t_end) if record.channel == "voice" else None
+            self.transcript.add_turn(self._printer.speaker(record), words, record.turn_id, span)
 
     def show_closing(self) -> None:
         """Shows the brain view in its closing state; the input line closes."""
@@ -529,7 +530,10 @@ class JarvisTui(App[None]):
                     self.worker.add(entry)
                 case TurnRecorded(record=record) if record.channel == "voice":
                     self.transcript.add_turn(
-                        self._printer.speaker(record), self._marked(record), record.turn_id
+                        self._printer.speaker(record),
+                        self._marked(record),
+                        record.turn_id,
+                        (record.t_start, record.t_end),
                     )
                 case SpeakerCorrected(turn_ids=turn_ids, display=display):
                     self._printer.format(event)

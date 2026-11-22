@@ -7,12 +7,14 @@ import pytest
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     ConversationEnded,
+    PartialTranscript,
     Person,
     SpeakerLabel,
     SpeakerLabelled,
     SpeechSegment,
     TurnRecord,
     TurnRecorded,
+    Word,
 )
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.lexicon_store import LexiconStore
@@ -27,6 +29,8 @@ from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.people.voices import (
     ALEX,
+    DIM,
+    OTHER,
     STRANGER,
     VARGA,
     FakeSpeakerEmbedder,
@@ -252,6 +256,41 @@ async def test_a_known_short_interjection_labels_as_its_speaker_inside_another_t
     assert len(room.people.snapshot().tracks) == 1
 
 
+async def test_a_short_reply_after_jarvis_spoke_to_the_owner_labels_as_the_owner(
+    room: Room, voices: VoiceProfileStore
+):
+    await room.say("U-1", voice(VARGA), seconds=2.5, start_ts=0.0)
+    before = await voices.get(OWNER)
+    reply = record("assistant", None).model_copy(update={"addressee_id": OWNER, "t_end": 5.0})
+    room.bus.publish(TurnRecorded(ts=0.0, record=reply))
+    yes = await room.say("U-2", voice(ALEX, 0.35, towards=STRANGER), seconds=0.6, start_ts=6.0)
+    assert (yes.person_id, yes.band) == (OWNER, "tentative")
+    assert await voices.get(OWNER) == before
+
+
+async def test_a_profiled_guests_short_yes_keeps_the_guest(room: Room):
+    await room.say("U-1", voice(ALEX), seconds=2.5, start_ts=0.0)
+    await room.say("U-2", voice(VARGA), seconds=2.5, start_ts=3.0)
+    reply = record("assistant", None).model_copy(update={"addressee_id": OWNER, "t_end": 6.0})
+    room.bus.publish(TurnRecorded(ts=0.0, record=reply))
+    yes = np.zeros(DIM, dtype=np.float32)
+    yes[VARGA], yes[ALEX] = 0.42, 0.30
+    yes[OTHER] = np.sqrt(1 - 0.42**2 - 0.30**2)
+    label = await room.say("U-3", yes, seconds=0.6, start_ts=7.0)
+    assert label.person_id == "PN-L", (label.person_id, label.band, label.score)
+
+
+async def test_a_profiled_guests_first_short_yes_after_the_owner_is_not_the_owner(room: Room):
+    await room.say("U-1", np.eye(DIM, dtype=np.float32)[ALEX], seconds=2.5, start_ts=0.0)
+    reply = record("assistant", None).model_copy(update={"addressee_id": OWNER, "t_end": 5.0})
+    room.bus.publish(TurnRecorded(ts=0.0, record=reply))
+    yes = np.zeros(DIM, dtype=np.float32)
+    yes[VARGA], yes[ALEX] = 0.42, 0.30
+    yes[OTHER] = np.sqrt(1 - 0.42**2 - 0.30**2)
+    label = await room.say("U-2", yes, seconds=0.6, start_ts=6.0)
+    assert label.person_id == "PN-L", (label.person_id, label.band, label.score)
+
+
 @pytest.fixture
 async def fresh(persons: PersonStore, voices: VoiceProfileStore, database, base_config):
     room = await start(persons, voices, database, base_config, FakeSpeakerEmbedder())
@@ -304,6 +343,15 @@ async def test_a_segment_of_two_voices_publishes_one_label_per_run(
     await gallery.enrol("PN-L", [voice(VARGA)])
     room = await start(persons, voices, database, base_config, ToneEmbedder())
     audio = np.concatenate([tone(ALEX, 4.0), tone(VARGA, 3.0)])
+    words = [
+        Word(text="I", start_ts=100.2, end_ts=100.4),
+        Word(text="agree.", start_ts=100.5, end_ts=103.9),
+        Word(text="So", start_ts=104.1, end_ts=104.3),
+        Word(text="do", start_ts=104.4, end_ts=106.9),
+    ]
+    room.bus.publish(
+        PartialTranscript(ts=0.5, utterance_id="U-1", text="I agree. So do", words=words)
+    )
     room.bus.publish(
         SpeechSegment(
             ts=1.0,
@@ -322,6 +370,6 @@ async def test_a_segment_of_two_voices_publishes_one_label_per_run(
         ("SG-1.1", "PN-L"),
     ]
     assert first.start_ts == 100.0
-    assert first.end_ts == second.start_ts == pytest.approx(104.0, abs=0.5)
+    assert first.end_ts == second.start_ts == pytest.approx(104.0)
     assert second.end_ts == pytest.approx(107.0)
     assert room.people.labels("U-1") == [first, second]

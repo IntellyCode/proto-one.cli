@@ -8,10 +8,14 @@ from jarvis.bus import EventBus
 from jarvis.config.people_config import PeopleConfig
 from jarvis.contracts import (
     ConversationEnded,
+    FinalTranscript,
+    PartialTranscript,
     Person,
     SpeakerLabel,
     SpeakerLabelled,
     SpeechSegment,
+    TurnRecorded,
+    Word,
 )
 from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.people.display import display
@@ -21,23 +25,36 @@ from jarvis.people.segment_splitter import SegmentSplitter
 from jarvis.people.track_assigner import TrackAssigner
 from jarvis.people.voice_gallery import VoiceGallery
 
+KEPT_PARTIALS = 8
+SENTENCE_MARKS = (".", "?", "!")
+
 
 class SpeakerLabeller:
     """Labels each `SpeechSegment` with its speaker and publishes `SpeakerLabelled`.
 
-    With a splitter, the segment is cut into runs of one voice and the runs' embeddings are
-    computed on a worker thread. A segment without a change of voice is one run labelled with the
-    segment's id; a segment of several runs publishes one label per run, with the id
-    `<segment_id>.<k>` and the run's span. Each run's normalised embedding is first scored
-    against the voice gallery: a run the gallery recognises as a person at that person's known
-    floor and tie margin labels as that person with that person's band, joins the track assigned
-    to them, opening one for a long run that has none, and adds its embedding to their profile.
+    The labeller keeps the latest words of each open utterance from its `PartialTranscript`s
+    and its `FinalTranscript`, at most `KEPT_PARTIALS` utterances, and the person Jarvis last
+    addressed from `TurnRecorded`: an assistant turn's `addressee_id`, or the person of the
+    latest user turn when the assistant turn names none, with the assistant turn's end. With a
+    splitter, the segment is cut at the sentence ends of its utterance's words (the midpoint
+    between a word ending in `.`, `?` or `!` and the next word) into runs, whose embeddings are
+    computed on a worker thread. A segment of one run is labelled with the segment's id; a
+    segment of several runs publishes one label per run, with the id `<segment_id>.<k>` and
+    the run's span. Each run's normalised embedding is first scored against the voice gallery:
+    a run the gallery recognises as a person at that person's known floor and tie margin
+    labels as that person with that person's band, joins the track assigned to them, opening
+    one for a long run that has none, and adds its embedding to their profile. Next, a run
+    under `short_run_s` seconds that starts within `stale_track_s` seconds after the end of
+    Jarvis's latest turn labels as the person that turn addressed, with that person's band,
+    when the person has a profile and the run's score is the highest of every profile's score
+    and reaches the person's assignment threshold; the tracks and the gallery stay as they are.
     Once the owner has a profile, a run under `short_run_s` seconds that starts more than
-    `stale_track_s` seconds after the latest labelled run labels as the gallery's best match,
+    `stale_track_s` seconds after the latest labelled run, or that a profile outside the
+    current track's person scores higher, labels as the gallery's best match,
     band `tentative`, when its score reaches that person's assignment threshold; below every
-    threshold it opens a track of its own. Every other run is placed on a track by the rules of
-    `TrackAssigner`; a short run that matches no track labels as the current track without
-    joining it. Two tracks merge only when
+    threshold it opens a track of its own.
+    Every other run is placed on a track by the rules of `TrackAssigner`; a short run that
+    matches no track labels as the current track without joining it. Two tracks merge only when
     the gallery scores their means alike, and the tracks are assigned to the gallery's people at
     each person's assignment threshold. A run on a track with a person labels as that person,
     with the band of the track's score; its embedding goes to `VoiceGallery.update` and the
@@ -47,7 +64,8 @@ class SpeakerLabeller:
     unassigned track labels as the track's temporary guest, band `unknown`, with the best score
     of the track. With the splitter absent, every segment labels as the owner with band
     `assumed`. Each label carries its run's span and enters the roster with the run's
-    embedding. `ConversationEnded` clears the tracks, the temporary guests and the roster.
+    embedding. `ConversationEnded` clears the tracks, the temporary guests, the roster, the
+    kept words and the addressed person.
     """
 
     def __init__(
@@ -71,15 +89,24 @@ class SpeakerLabeller:
         self._short_run_s = config.short_run_s
         self._stale_track_s = config.stale_track_s
         self._last_end: float | None = None
+        self._words: dict[str, list[Word]] = {}
+        self._last_user: str | None = None
+        self._addressed: tuple[str, float] | None = None
 
     async def run(self) -> None:
         """Labels segments and follows conversation ends until cancelled."""
-        subscription = self._bus.subscribe(SpeechSegment, ConversationEnded)
+        subscription = self._bus.subscribe(
+            SpeechSegment, PartialTranscript, FinalTranscript, TurnRecorded, ConversationEnded
+        )
         try:
             async for event in subscription:
                 match event:
                     case SpeechSegment():
                         await self._label(event)
+                    case PartialTranscript() | FinalTranscript():
+                        self._keep(event.utterance_id, event.words)
+                    case TurnRecorded():
+                        self._follow(event)
                     case ConversationEnded():
                         self._end()
         finally:
@@ -90,7 +117,10 @@ class SpeakerLabeller:
             person, label = await self._assumed(segment)
             self._publish(segment, label, person, None)
             return
-        runs = await asyncio.to_thread(self._splitter.split, segment.samples)
+        cuts = _sentence_cuts(self._words.get(segment.utterance_id, []))
+        runs = await asyncio.to_thread(
+            self._splitter.split, segment.samples, segment.start_ts, cuts
+        )
         for k, run in enumerate(runs):
             part = segment
             if len(runs) > 1:
@@ -105,6 +135,20 @@ class SpeakerLabeller:
             person, label = await self._identify(part, vector)
             self._publish(segment, label, person, vector)
             self._last_end = part.end_ts
+
+    def _keep(self, utterance_id: str, words: list[Word]) -> None:
+        self._words.pop(utterance_id, None)
+        self._words[utterance_id] = words
+        if len(self._words) > KEPT_PARTIALS:
+            del self._words[next(iter(self._words))]
+
+    def _follow(self, event: TurnRecorded) -> None:
+        record = event.record
+        if record.speaker == "user":
+            self._last_user = record.person_id
+            return
+        person_id = record.addressee_id or self._last_user
+        self._addressed = None if person_id is None else (person_id, record.t_end)
 
     def _publish(
         self,
@@ -163,13 +207,27 @@ class SpeakerLabeller:
                 band=self._gallery.band(score, person_id),
                 score=score,
             )
+        addressed = self._addressee(segment, seconds, vector)
+        if addressed is not None:
+            person_id, score = addressed
+            await self._persons.spoke(person_id, segment.end_ts)
+            person = self._roster.person(person_id) or await self._persons.get(person_id)
+            return person, SpeakerLabel(
+                segment_id=segment.segment_id,
+                start_ts=segment.start_ts,
+                end_ts=segment.end_ts,
+                person_id=person_id,
+                display=display(person),
+                band=self._gallery.band(score, person_id),
+                score=score,
+            )
         stale = (
             seconds < self._short_run_s
             and self._last_end is not None
             and segment.start_ts - self._last_end > self._stale_track_s
             and self._gallery.knows(OWNER)
         )
-        if stale:
+        if stale or self._outscored(vector, seconds):
             scores = self._gallery.scores(vector)
             best = max(scores, key=scores.get)
             if scores[best] >= self._gallery.low(best):
@@ -229,6 +287,33 @@ class SpeakerLabeller:
             score=score,
         )
 
+    def _addressee(
+        self, segment: SpeechSegment, seconds: float, vector: np.ndarray
+    ) -> tuple[str, float] | None:
+        """Returns the person Jarvis just addressed and the run's score, for a short reply."""
+        if seconds >= self._short_run_s or self._addressed is None:
+            return None
+        person_id, turn_end = self._addressed
+        if not 0.0 <= segment.start_ts - turn_end <= self._stale_track_s:
+            return None
+        if not self._gallery.knows(person_id):
+            return None
+        scores = self._gallery.scores(vector)
+        score = scores[person_id]
+        if score < max(scores.values()) or score < self._gallery.low(person_id):
+            return None
+        return person_id, score
+
+    def _outscored(self, vector: np.ndarray, seconds: float) -> bool:
+        """Returns whether a profile other than the current track's person outscores them."""
+        if seconds >= self._short_run_s or self._tracks.current is None:
+            return False
+        person_id = self._assignment()[self._tracks.current]
+        if person_id is None:
+            return False
+        scores = self._gallery.scores(vector)
+        return max(scores.values()) > scores[person_id]
+
     def _assignment(self) -> list[str | None]:
         """Returns the person of each track at the people's assignment thresholds."""
         if not self._tracks.means:
@@ -247,6 +332,20 @@ class SpeakerLabeller:
 
     def _end(self) -> None:
         self._last_end = None
+        self._words.clear()
+        self._last_user = None
+        self._addressed = None
         self._tracks.clear()
         self._enrolment.end()
         self._roster.clear()
+
+
+def _sentence_cuts(words: list[Word]) -> list[float]:
+    """Returns the wall-clock cut time of each sentence end in `words`."""
+    cuts = []
+    for index, word in enumerate(words):
+        if not word.text.rstrip().endswith(SENTENCE_MARKS):
+            continue
+        following = words[index + 1] if index + 1 < len(words) else None
+        cuts.append(word.end_ts if following is None else (word.end_ts + following.start_ts) / 2)
+    return cuts

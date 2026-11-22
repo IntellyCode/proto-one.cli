@@ -29,7 +29,9 @@ Asks for: the Microphone permission, asked at the first start. Always on.
 ## People
 
 Jarvis knows people by their voice. The first voice he hears for about six seconds is you, the
-owner.
+owner. He tells speakers apart sentence by sentence. A short reply such as "Yes." takes the voice
+of the sentence spoken with it in one breath, or, right after he spoke to someone, that person's
+voice when it sounds like theirs.
 
 - "I'm Anna." He calls you by that name.
 - "This is my daughter, Maria." He creates a new person and learns her voice.
@@ -90,6 +92,10 @@ Asks for: `heartbeat.enabled` (on by default). He reads nothing in the quiet hou
 - "Sleep on this question." A worker thinks it over during the quiet hours.
 - "What's in my briefing?" The morning briefing holds what he read and noticed overnight, the
   answers to the night's questions, and what is due today.
+
+When you quit within twelve hours of the overnight pass, or of the weekly one, he runs it before
+he stops, for at most three minutes; Ctrl+C ends it at once, and the next start finishes what is
+left. A restart in the middle of a pass runs only the jobs still missing.
 
 Asks for: Jarvis running overnight. Always on.
 
@@ -234,7 +240,7 @@ Asks for: nothing extra. Your own Claude Code skills join his when you set
 
 The screen has three views. Ctrl-B opens the Brain, a drawing of a chip whose blocks light up as
 the parts of Jarvis work; click a block to open its view. Ctrl-T opens the Transcript, the whole
-conversation with the words being heard and spoken at the bottom. Ctrl-W opens the Work view
+conversation, one line per speaker until a pause of five seconds or another speaker, with the words being heard and spoken at the bottom. Ctrl-W opens the Work view
 with the jobs. The ← and → keys move between views while the input line is empty, Esc moves
 between the input line and the view, and M in a view mutes him.
 
@@ -257,6 +263,8 @@ This needs the permission mode `auto`:
 - `claude.permissions: auto` lets a job you ask for write in the folders you named. His talking
   mind, his second thought and his own reading stay read-only. A job Jarvis starts himself stays
   read-only.
+
+A typed "yes" confirms a waiting action as well as a spoken one.
 
 **What waits for your yes.** Every send, call and delete: emails, WhatsApp messages and calls,
 deleted events, reminders, calendars, lists and playlists, documents moved to the Trash, Safari

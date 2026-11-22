@@ -124,14 +124,6 @@ people:
   t_lo: 0.25
   tie_margin: 0.03
   owner_enrol_s: 6.0
-  split_min_s: 3.0
-  split_window_s: 1.0
-  split_hop_s: 0.5
-  split_similarity: 0.3
-  split_smooth_windows: 3
-  split_voiced_level: 0.05
-  split_voiced_share: 0.5
-  split_min_run_s: 0.3
   short_run_s: 1.5
   stale_track_s: 10.0
 
@@ -273,6 +265,11 @@ automation:
   poll_s: 0.25
   # Seconds a staged send or delete waits for the owner's yes.
   approval_s: 600.0
+  # The confirming turn is the latest user turn since the read-back. general: that turn is a typed
+  # turn or a turn in the owner's voice at band tentative or known, and a tentative turn counts
+  # when the owner's own turn before the read-back ended within approval_s seconds of it;
+  # strict: that turn is a typed turn or a turn at band known.
+  confirm: general
 
 show:
   # A new floating panel covers this share of the screen's visible area; a picture keeps its own
@@ -355,6 +352,10 @@ sleep:
   long_every_min: 90
   long_stale_h: 2
   daily_at: "03:30"
+  # At shutdown the daily and weekly tiers run when their next slot is this many hours away,
+  # for at most shutdown_cap_s seconds together.
+  shutdown_ahead_h: 12
+  shutdown_cap_s: 180
   ingest_budget_usd: 0.50
   daily_budget_usd: 1.00
   gist_budget_usd: 1.00

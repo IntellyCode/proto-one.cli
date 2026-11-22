@@ -35,6 +35,7 @@ MAINTENANCE_TIMEOUT_S = 120.0
 RELOAD_CODE = 3
 RELOADED_EXPIRY_S = 1800.0
 RELOADED = "The reload succeeded. Continue where you stopped."
+SLEEPING = "Sleeping before shutdown, at most {cap:.0f} s. Ctrl+C exits now."
 
 
 class AppLifecycle:
@@ -331,17 +332,43 @@ class AppLifecycle:
         if self._reloading:
             self._save_reload_state(await self._requester_heard())
             return
-        if parts.clock.conversation_id is None:
-            return
-        ended = await attempt("Conversation end", parts.clock.end())
-        try:
-            await asyncio.wait_for(parts.runner.drain_end(), MAINTENANCE_TIMEOUT_S)
-            self._saved = ended
-        except TimeoutError:
-            logger.warning("Maintenance passes ran past {} s", MAINTENANCE_TIMEOUT_S)
-        except Exception:
-            logger.exception("Maintenance passes failed")
-        self._failed = self._failed or not self._saved
+        if parts.clock.conversation_id is not None:
+            ended = await attempt("Conversation end", parts.clock.end())
+            try:
+                await asyncio.wait_for(parts.runner.drain_end(), MAINTENANCE_TIMEOUT_S)
+                self._saved = ended
+            except TimeoutError:
+                logger.warning("Maintenance passes ran past {} s", MAINTENANCE_TIMEOUT_S)
+            except Exception:
+                logger.exception("Maintenance passes failed")
+            self._failed = self._failed or not self._saved
+        await self._sleep_at_shutdown()
+
+    async def _sleep_at_shutdown(self):
+        """Runs the rare tiers due before their next slot; the owner's Ctrl+C cancels them."""
+        parts = self._parts
+
+        def announce(cap: float):
+            line = SLEEPING.format(cap=cap)
+            logger.info(line)
+            if self._terminal is not None:
+                parts.ui.show_system(line)
+
+        sleeping = asyncio.create_task(parts.runner.at_shutdown(announce))
+        waits: set[asyncio.Task[Any]] = {sleeping}
+        quit_key = None
+        if self._terminal is not None:
+            quit_key = asyncio.create_task(parts.ui.wait_quit())
+            waits.add(quit_key)
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        if not sleeping.done():
+            sleeping.cancel()
+            logger.info("Sleep at shutdown ended by the owner's Ctrl+C")
+        if quit_key is not None:
+            quit_key.cancel()
+        for outcome in await asyncio.gather(*waits, return_exceptions=True):
+            if isinstance(outcome, Exception):
+                logger.opt(exception=outcome).error("Sleep at shutdown failed")
 
     async def _close_workers(self):
         pool = self._parts.pool

@@ -82,41 +82,55 @@ class MaintenanceBuilder:
             (appraisals.pending, parts.character.appraise),
         ]
         parts.seeding = asyncio.create_task(attempt("Character seed", parts.character.seed()))
+        day_pass = DailyPass(
+            parts.gateway,
+            memory,
+            parts.prompts,
+            gist_long,
+            config,
+            lambda: parts.runner.covered_day(),
+        )
         jobs = MaintenanceJobs(
             end=end,
-            light=[
-                GistLightPass(
+            light={
+                "gist_light": GistLightPass(
                     memory, parts.reader, writer, verifier, parts.gateway, config.memory, books
                 ).run,
-                parts.lexicon.curate,
-                UsePass(memory).run,
-            ],
-            long=[],
-            daily=[],
-            weekly=[partial(_after, parts.seeding, parts.character.weekly), lessons.weekly],
+                "lexicon_curate": parts.lexicon.curate,
+                "use": UsePass(memory).run,
+            },
+            long={},
+            daily={},
+            weekly={
+                "character_weekly": partial(_after, parts.seeding, parts.character.weekly),
+                "lessons_weekly": lessons.weekly,
+            },
+            worker_jobs=frozenset({"night_pursue"}),
+            day_jobs=frozenset({"day_summary"}),
+            day_stale=day_pass.stale,
         )
-        jobs.long.extend([jobs.drain_end, gist_long.run])
-        jobs.daily.extend(
-            [
-                jobs.drain_end,
-                DailyPass(parts.gateway, memory, parts.prompts, gist_long, config).run,
-                lessons.nightly,
-                parts.learned_skills.learn,
-                IdentityPass(
+        jobs.long.update({"drain_end": jobs.drain_end, "gist_long": gist_long.run})
+        jobs.daily.update(
+            {
+                "drain_end": jobs.drain_end,
+                "day_summary": day_pass.run,
+                "lessons_nightly": lessons.nightly,
+                "skills_learn": parts.learned_skills.learn,
+                "identity": IdentityPass(
                     SpeakerCorrectionStore(memory.database),
                     parts.people.gallery,
                     memory.persons,
                     lambda: parts.people.roster,
                     config.people,
                 ).run,
-                parts.lexicon.harvest,
-                parts.character.duel,
-                parts.character.accumulate,
-                parts.character.export,
-                CorePass(memory.memories, config.memory).run,
-            ]
+                "lexicon_harvest": parts.lexicon.harvest,
+                "character_duel": parts.character.duel,
+                "character_accumulate": parts.character.accumulate,
+                "character_export": parts.character.export,
+                "core": CorePass(memory.memories, config.memory).run,
+                "night_pursue": parts.night.pursue,
+            }
         )
-        jobs.daily.append(parts.night.pursue)
         parts.runner = MaintenanceRunner(
             config.sleep,
             parts.bus,

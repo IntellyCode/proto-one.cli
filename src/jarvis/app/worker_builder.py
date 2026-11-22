@@ -49,6 +49,7 @@ class WorkerBuilder:
             owner_turn,
             parts.owner.label,
             config.automation.approval_s,
+            config.automation.confirm,
             report=lambda task_id, text: parts.pool.message(task_id, text),
             ask=lambda task_id, core, text, question_id, action_id: parts.worker.ask_lead(
                 task_id, core, text, question_id, action_id

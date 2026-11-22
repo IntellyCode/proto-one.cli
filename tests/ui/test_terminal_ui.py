@@ -124,3 +124,19 @@ async def test_the_line_ui_sends_native_writes_to_the_log_and_restores_fd_2(
     assert log.read_bytes() == b"onnxruntime: warning\n"
 
 
+
+
+async def test_wait_quit_returns_for_a_press_made_after_the_closing_state_began(monkeypatch):
+    tty(monkeypatch, True)
+    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), LOG)
+    ui._app_run = asyncio.get_running_loop().create_future()
+    monkeypatch.setattr(ui._view, "show_closing", lambda: None)
+    ui._view.quit_requested.set()
+    ui.show_closing()
+    waiting = asyncio.create_task(ui.wait_quit())
+    await asyncio.sleep(0)
+    assert not waiting.done()
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    ui._view.quit_requested.set()
+    await asyncio.wait_for(ui.wait_quit(), 1.0)

@@ -2481,7 +2481,7 @@ class MaintenanceRunner:               # maintenance_runner.py; the one maintena
 `EpisodeDraft`, `FactDraft`, `StanceDraft`, `EscalationDraft`, `OpDecision`, `IngestReport`,
 `SentenceVerdict` (`index`, `supported`, `evidence`: at most 20 quoted words), `DaySummaryDraft` and
 `MaintenanceJobs` (`end`: a list of `(pending query, job)` pairs; `light`, `long`, `daily`,
-`weekly`: lists of awaitable callables) are models in `sleep/`, one per file. `MaintenanceJobs`
+`weekly`: dicts of stable name to awaitable callable) are models in `sleep/`, one per file. `MaintenanceJobs`
 also carries `drain_end()`, the one end drain: it runs each end job over the conversations its
 paired query returns, and the module function `attempt` beside it logs a raising job and continues with the next.
 The long and daily tiers list `drain_end` as their first job, and shutdown calls

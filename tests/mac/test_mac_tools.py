@@ -69,6 +69,7 @@ def automation(**changes) -> AutomationConfig:
         "library_timeout_s": 60.0,
         "poll_s": 0.25,
         "approval_s": 600.0,
+        "confirm": "general",
     }
     return AutomationConfig(**{**values, **changes})
 
