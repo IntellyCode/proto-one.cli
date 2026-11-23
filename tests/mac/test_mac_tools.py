@@ -433,6 +433,19 @@ async def test_a_guest_gets_the_refusal_from_copy_text():
     assert typer.texts == []
 
 
+async def test_a_guest_gets_the_refusal_from_type_text():
+    typer = FakeTyper()
+    definitions = screen_hands(typer)
+    paste = next(
+        definition
+        for definition in definitions.mind_tools(guest, FakePool().submit, origin)
+        if definition.name == "type_text"
+    )
+    result = await paste.handler({"text": "Grüße"})
+    assert result["content"][0]["text"] == _REFUSAL
+    assert typer.texts == []
+
+
 async def test_system_1_copies_on_its_own_check_while_the_task_presence_fails():
     typer = FakeTyper()
     definitions = screen_hands(typer, absence=away)

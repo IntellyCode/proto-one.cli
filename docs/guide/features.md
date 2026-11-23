@@ -191,6 +191,8 @@ happen only in the folders you named for the job, so writing also needs
 
 - "Look at my screen and help me with this form."
 - "Type this where my cursor is." "Copy that to the clipboard."
+- "Paste what I say into this field." Jarvis types your words at the cursor of the app in front,
+  so he works as a transcriber in any text field.
 
 The screen job stays with you while you work, and its tools stay open for ten minutes after you
 last spoke.

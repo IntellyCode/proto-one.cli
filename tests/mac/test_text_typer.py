@@ -117,6 +117,15 @@ async def test_a_put_pastes_the_text_into_the_front_app():
     assert answer == "Pasted 17 characters into TextEdit."
 
 
+async def test_a_front_put_pastes_into_the_app_in_front():
+    typer, clipboard, runner = build()
+
+    answer = await typer.put_front("See you Thursday.")
+
+    assert clipboard.texts == ["See you Thursday."]
+    assert answer == "Pasted 17 characters into TextEdit."
+
+
 async def test_another_front_app_takes_nothing():
     typer, clipboard, runner = build()
 

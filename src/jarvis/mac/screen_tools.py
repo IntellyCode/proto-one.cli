@@ -77,6 +77,26 @@ TYPE_TEXT = (
     },
 )
 
+PASTE_HERE = (
+    "type_text",
+    "Pastes text at the caret of the field {owner} is typing in, in the app in front, with "
+    "Command-V: the tool for his words when he asks you to paste or transcribe what he says "
+    "into the field. Text he selected in that field is replaced, and his clipboard keeps the "
+    "text. The reply names the app the text went into, or why it stayed out.",
+    {
+        "type": "object",
+        "properties": {
+            "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The text exactly as it belongs in the field, with each line "
+                "break as a newline.",
+            },
+        },
+        "required": ["text"],
+    },
+)
+
 COPY_TEXT = (
     "copy_text",
     "Puts text on {owner}'s clipboard, replacing what it held, for him to paste where he "
@@ -104,7 +124,9 @@ class ScreenTools:
     `TextTyper.copy`, in its turn at the typing gate. The look, the typing and the copy run while
     `absence` returns an empty string; any other answer is the clause that names the cause, and
     the refusal states it. `tools()` builds fresh tool objects on each call. `quick_tools()`
-    builds System 1's `copy_text`, which System 1's own owner check gates. `view()` returns the
+    builds System 1's `type_text`, which pastes into the app in front through
+    `TextTyper.put_front`, and its `copy_text`, both gated by System 1's own owner check.
+    `view()` returns the
     front window with a note for the screen task's next message.
     """
 
@@ -140,11 +162,15 @@ class ScreenTools:
         ]
 
     def quick_tools(self) -> list[SdkMcpTool[Any]]:
-        """Returns a fresh list holding System 1's `copy_text`, which System 1's own check gates."""
+        """Returns System 1's `type_text` and `copy_text`, which its own owner check gates."""
+        owner = self._owner_label
         return [
-            tool(COPY_TEXT[0], COPY_TEXT[1].format(owner=self._owner_label), *COPY_TEXT[2:])(
+            tool(PASTE_HERE[0], PASTE_HERE[1].format(owner=owner), *PASTE_HERE[2:])(
+                guarded(self._paste_here)
+            ),
+            tool(COPY_TEXT[0], COPY_TEXT[1].format(owner=owner), *COPY_TEXT[2:])(
                 guarded(self._put)
-            )
+            ),
         ]
 
     async def view(self) -> list[dict[str, Any]]:
@@ -202,6 +228,9 @@ class ScreenTools:
         if reason:
             return text(self._refusal(reason))
         return await self._put(args)
+
+    async def _paste_here(self, args: dict[str, Any]) -> dict[str, Any]:
+        return text(await self._typer.put_front(args["text"]))
 
     async def _put(self, args: dict[str, Any]) -> dict[str, Any]:
         await self._typer.copy(args["text"])

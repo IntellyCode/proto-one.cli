@@ -24,6 +24,7 @@ QUICK = {
     "spotify_control",
     "spotify_now_playing",
     "copy_text",
+    "type_text",
 }
 
 SCREEN = frozenset({"look_at_screen", "type_text", "copy_text"})

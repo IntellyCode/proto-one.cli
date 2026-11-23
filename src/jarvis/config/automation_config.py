@@ -28,8 +28,8 @@ class AutomationConfig(BaseModel):
     the Trash after the owner's yes; `iwork_guard` is the most characters one read returns, and
     one iWork call ends within `iwork_timeout_s` seconds.
     `screen` serves the screen tools to every task that carries `screen`, a look at his screen,
-    typing at his caret and the clipboard, and `copy_text` to System 1. `screen_presence_s` is
-    how long after the owner's latest user turn the screen tools stay open.
+    typing at his caret and the clipboard, and `type_text` and `copy_text` to System 1.
+    `screen_presence_s` is how long after the owner's latest user turn the screen tools stay open.
     Every osascript call ends within `osa_timeout_s` seconds, every Music library call within
     `library_timeout_s` seconds, and reads app state every `poll_s` seconds. `approval_s`
     is how long a staged send or delete waits for the owner's yes. `confirm` sets how that yes

@@ -60,6 +60,11 @@ class FakeTyper:
         self.calls.append((text, app))
         return self._line
 
+    async def put_front(self, text: str) -> str:
+        """Records the call with no app and returns the configured sentence."""
+        self.calls.append((text, None))
+        return self._line
+
     async def copy(self, text: str):
         """Records the text of the copy."""
         self.copies.append(text)
@@ -166,12 +171,16 @@ async def test_copy_text_refuses_while_he_is_absent():
     assert typer.copies == []
 
 
-async def test_quick_tools_hold_copy_text_alone_and_skip_the_presence_check():
+async def test_quick_tools_hold_type_text_and_copy_text_and_skip_the_presence_check():
     typer = FakeTyper()
-    [copy] = screen_tools(typer=typer, owner=False).quick_tools()
+    paste, copy = screen_tools(typer=typer, owner=False).quick_tools()
+    pasted = await paste.handler({"text": "Dear Anna,"})
     await copy.handler({"text": "hello"})
 
-    assert copy.name == "copy_text"
+    assert (paste.name, copy.name) == ("type_text", "copy_text")
+    assert paste.input_schema["required"] == ["text"]
+    assert typer.calls == [("Dear Anna,", None)]
+    assert pasted["content"][0]["text"] == "Typed 17 characters into Mail."
     assert typer.copies == ["hello"]
 
 

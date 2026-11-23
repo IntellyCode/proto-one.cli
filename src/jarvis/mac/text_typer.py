@@ -54,6 +54,13 @@ class TextTyper:
         pid = front.processIdentifier()
         return await self._gated(lambda cancelled: self._paste(text, name, pid, cancelled))
 
+    async def put_front(self, text: str) -> str:
+        """Pastes `text` into the app in front now and returns one line saying where it went."""
+        front = self._front.current()
+        if front is None:
+            return self._answer("", "No app is in front, so nothing went in.")
+        return await self.put(text, front.localizedName())
+
     async def copy(self, text: str):
         """Puts `text` on the clipboard in its turn at the gate."""
         await self._gated(lambda cancelled: self._copy(text, cancelled))
