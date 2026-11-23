@@ -166,14 +166,15 @@ def timing_run(
         outdata.fill(0.1 if calls[0] < spoken else 0)
         calls[0] += 1
 
-    duplex.output_stream(
+    speaker = duplex.output_stream(
         samplerate=24_000,
         blocksize=BLOCK,
         device=None,
         channels=1,
         dtype="float32",
         callback=player,
-    ).start()
+    )
+    speaker.start()
     messages: list[str] = []
     sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
     status = SimpleNamespace(input_overflow=False, output_underflow=False)
@@ -184,6 +185,7 @@ def timing_run(
         info = SimpleNamespace(inputBufferAdcTime=1.0, currentTime=1.01, outputBufferDacTime=dac)
         streams[0].callback(near, out, BLOCK, info, status)
     logger.remove(sink)
+    speaker.close()
     return messages, streams[0]
 
 
