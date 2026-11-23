@@ -559,6 +559,10 @@ class JarvisTui(App[None]):
                         record.utterance_id,
                     )
                     self.transcript.remove_provisional()
+                case TurnProvisional(utterance_id=utterance_id) if (
+                    utterance_id in self.state.dictated
+                ):
+                    pass
                 case TurnProvisional(utterance_id=utterance_id, text=text):
                     label = self._printer.live_label(utterance_id)
                     self.transcript.add_provisional(utterance_id, label, text)

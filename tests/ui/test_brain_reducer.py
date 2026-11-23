@@ -223,3 +223,14 @@ def test_transcription_keeps_its_speech_off_the_screen_and_clears_it_at_each_cha
     assert not state.transcribing
     REDUCER.apply(state, partial("U-3", "to Jarvis"), 5.0)
     assert "U-3" in state.partials
+
+
+def test_a_dictated_utterance_stays_off_the_screen_after_transcription_ends():
+    state = BrainState()
+    REDUCER.apply(state, TranscriptionChanged(ts=TS, on=True, source="key"), 1.0)
+    REDUCER.apply(state, partial("U-1", "the last dictated"), 2.0)
+    REDUCER.apply(state, TranscriptionChanged(ts=TS, on=False, source="key"), 3.0)
+    REDUCER.apply(state, partial("U-1", "the last dictated words"), 4.0)
+    provisional = TurnProvisional(ts=TS, utterance_id="U-1", text="the last", end_ts=TS)
+    REDUCER.apply(state, provisional, 4.0)
+    assert (state.partials, state.provisional) == ({}, {})

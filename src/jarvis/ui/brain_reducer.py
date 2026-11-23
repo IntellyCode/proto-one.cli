@@ -48,7 +48,8 @@ class BrainReducer:
     utterances, so a late partial of a closed utterance stays hidden. Leaving the speaking
     states clears the written clause. A `ListeningChanged` sets the microphone mute and its
     reason. A `TranscriptionChanged` sets `transcribing` and clears every partial and provisional
-    row; while it holds, partials and provisional turns stay off the screen. An event that
+    row; the utterances heard while it holds join `dictated`, and their partials and provisional
+    turns stay off the screen, those that arrive after it ends included. An event that
     enters a function stamps its pulse:
     a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
     the pulse, a maintenance pass the sleep and a delivered proposal the voice. A
@@ -79,15 +80,16 @@ class BrainReducer:
                 state.wave.append(_level(event.rms))
                 state.heard = True
                 state.muted = event.muted
+            case PartialTranscript(utterance_id=utterance_id) | TurnProvisional(
+                utterance_id=utterance_id
+            ) if state.transcribing or utterance_id in state.dictated:
+                state.dictated.add(utterance_id)
             case PartialTranscript(utterance_id=utterance_id) if (
                 self._show_partials
-                and not state.transcribing
                 and utterance_id not in state.closed
                 and utterance_id not in state.provisional
             ):
                 _live(state, utterance_id, event.text, event.words, event.corrections)
-            case TurnProvisional() if state.transcribing:
-                pass
             case TurnProvisional(utterance_id=utterance_id):
                 state.provisional[utterance_id] = event.text
                 state.provisional_end[utterance_id] = event.end_ts

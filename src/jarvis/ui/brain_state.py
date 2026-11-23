@@ -40,7 +40,8 @@ class BrainState(BaseModel):
     written, `typing` whether that reply is written, and
     `speech_active` whether the voice activity detector sees speech. `generating` is whether
     System 1 generates and `tool_running` whether one of its tool calls runs, as `MindActivity`
-    reports; `transcribing` follows `TranscriptionChanged`. `off_record` is set while
+    reports; `transcribing` follows `TranscriptionChanged`, and `dictated` holds the utterances
+    heard while it was on. `off_record` is set while
     the conversation stays off the record. `reading_paused` is set while the heartbeat's own
     reading rests. `trace_claim` and `trace` hold the last trace shown on
     the work page: the claim and its source lines, shown at `trace_ts`. `provisional` maps each
@@ -87,6 +88,7 @@ class BrainState(BaseModel):
     generating: bool = False
     tool_running: bool = False
     transcribing: bool = False
+    dictated: set[str] = set()
     speech_active: bool = False
     off_record: bool = False
     reading_paused: bool = False
