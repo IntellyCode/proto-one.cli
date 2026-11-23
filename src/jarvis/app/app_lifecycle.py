@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import time
 from functools import partial
 from typing import Any
@@ -68,7 +69,11 @@ class AppLifecycle:
         self._companions: dict[str, HandoverState] = {}
 
     async def start(self):
-        """Starts the run's tasks, runs the third startup round and resumes a saved state."""
+        """Starts the run's tasks, runs the third startup round and resumes a saved state.
+
+        After startup the garbage collector collects once and freezes the objects alive then, so
+        later collections walk only objects created afterwards.
+        """
         config = self._config
         paths = config.paths
         parts = self._parts
@@ -118,6 +123,9 @@ class AppLifecycle:
             parts.startup.register_open("heartbeat", self._start_heartbeat)
         await parts.skills.refresh()
         await parts.startup.run()
+        gc.collect()
+        gc.freeze()
+        logger.info("Garbage collector skips {} startup objects", gc.get_freeze_count())
         if parts.resume is None:
             await parts.places.survey_if_empty(parts.pool.submit)
         parts.loop_watch.start()
