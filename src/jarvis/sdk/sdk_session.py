@@ -51,6 +51,7 @@ LIMIT_PROSE = (
     "out of extra usage",
 )
 THROTTLE = "temporarily limiting requests"
+ECHO_WAIT_S = 15.0
 CONNECTION_ERRORS = (CLIConnectionError, ProcessError, TimeoutError, ConnectionError)
 
 
@@ -74,14 +75,22 @@ class SdkSession:
     `asyncio.shield`, so a cancelled `ask()` or `interrupt()` leaves the read running and the next
     reader takes its message. An `ask()` that starts while an earlier query is still in flight
     first interrupts and drains that query. `interrupt()` drains the query in flight when it is
-    called, up to that query's `ResultMessage`; a query started afterwards keeps all of its
-    messages. A message stream that ends during an `ask()` marks the session lost and raises
-    `ConnectionTroubleError`; `interrupt()` returns when it ends. Every
-    `ResultMessage` it reads becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
+    called, up to that query's `ResultMessage` and, for every prompt appended and not yet taken
+    up, through the turn that prompt starts: it interrupts that turn at the prompt's echo and
+    drains it to its `ResultMessage`; a query started afterwards keeps all of its messages. A
+    message stream that ends during an `ask()` marks the session lost and raises
+    `ConnectionTroubleError`; `interrupt()` returns when it ends. Every `ResultMessage` it reads
+    becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
     the bus. A `ResultMessage` reports the session's running total; the cost of each run, in the
     record and in its `RunResult`, is the rise of that total since the previous run. With
     `log_chars` set, each tool result goes to the debug log with its tool's name, its first
     `log_chars` characters.
+
+    On a session opened with replay, `append(prompt)` puts a prompt on the live client while an
+    `ask()` is in flight and owes one echo. An echo whose text holds an owed prompt settles it,
+    and `ask()` ends at the first `ResultMessage` once nothing is owed: a prompt the CLI reads
+    inside the running turn ends with that turn's result, and a prompt the CLI runs as a new turn
+    ends with the result of that turn. Each result is metered.
 
     `send()` puts a query on the live client and leaves every query in flight running;
     `receive()` yields the whole stream, one `RunResult` per query sent, in send order; and
@@ -123,6 +132,8 @@ class SdkSession:
         self._in_flight = False
         self._paused = False
         self._cut = False
+        self._owed: list[str] = []
+        self._replay = "replay-user-messages" in client.options.extra_args
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
@@ -142,15 +153,18 @@ class SdkSession:
         self._started_ts = time.time()
         self._in_flight = True
         self._cut = False
+        self._owed = []
         failed = False
+        resulted = False
         try:
             await self._client.query(prompt)
-            while (message := await self._receive(query)) is not None:
+            while (message := await self._receive_owed(query, resulted)) is not None:
                 if isinstance(message, ResultMessage):
+                    resulted = True
                     failed = message.is_error and message.subtype == "success"
                 async for item in self._translated(message):
                     yield item
-                if isinstance(message, ResultMessage):
+                if isinstance(message, ResultMessage) and not self._in_flight:
                     break
         except CONNECTION_ERRORS as error:
             self._in_flight = False
@@ -161,6 +175,17 @@ class SdkSession:
             raise UsagePausedError(self._gate.refusal())
         if failed and not self._cut:
             raise ConnectionTroubleError("The Claude query ended in an error result")
+
+    async def append(self, prompt: str) -> None:
+        """Sends `prompt` on the live client while an `ask()` is in flight and owes its echo.
+
+        Raises:
+            RuntimeError: When the session has no replay or no query is in flight.
+        """
+        if not self._replay or not self._in_flight:
+            raise RuntimeError("append needs a session with replay and a query in flight")
+        self._owed.append(prompt)
+        await self._client.query(prompt)
 
     async def send(self, prompt: str | list[dict[str, Any]]) -> None:
         """Sends `prompt` on the live client and leaves every query in flight running.
@@ -214,13 +239,36 @@ class SdkSession:
             return
         query = self._query
         self._cut = True
+        owed = bool(self._owed)
+        resulted = False
         await self._client.interrupt()
-        while await self._receive(query) is not None:
-            pass
+        while (message := await self._receive_owed(query, resulted)) is not None:
+            resulted = resulted or isinstance(message, ResultMessage)
+            if owed and not self._owed:
+                owed = False
+                if resulted:
+                    await self._client.interrupt()
 
     async def close(self) -> None:
         """Disconnects the client and ends its CLI process."""
         await self._client.disconnect()
+
+    async def _receive_owed(self, query: int, resulted: bool) -> Message | None:
+        """Reads the next message; once a result passed with prompts still owed, the wait ends.
+
+        A prompt whose echo stays missing for `ECHO_WAIT_S` is dropped from the owed list, logged
+        at WARNING, and the query ends.
+        """
+        if not (resulted and self._owed):
+            return await self._receive(query)
+        try:
+            async with asyncio.timeout(ECHO_WAIT_S):
+                return await self._receive(query)
+        except TimeoutError:
+            logger.warning("No echo for {} appended prompts in {} s", len(self._owed), ECHO_WAIT_S)
+            self._owed = []
+            self._in_flight = False
+            return None
 
     async def _receive(self, query: int) -> Message | None:
         async with self._lock:
@@ -238,10 +286,15 @@ class SdkSession:
             if message is None:
                 self._in_flight = False
                 self._ended = True
+            elif (echo := _echo_text(message)) is not None:
+                self._settle(echo)
             elif isinstance(message, ResultMessage):
-                self._in_flight = False
+                self._in_flight = bool(self._owed)
                 await self._meter(message)
             return message
+
+    def _settle(self, echo: str):
+        self._owed = [prompt for prompt in self._owed if prompt not in echo]
 
     async def _receive_any(self) -> Message | None:
         async with self._lock:
@@ -405,6 +458,18 @@ def _limit_payload(data: dict[str, Any] | None) -> str | None:
             continue
         if any(prose in folded for prose in LIMIT_PROSE):
             return " ".join(text.split())
+    return None
+
+
+def _echo_text(message: Message) -> str | None:
+    """Returns the prompt text of a replayed user message, or None for any other message."""
+    if not isinstance(message, UserMessage) or message.parent_tool_use_id is not None:
+        return None
+    content = message.content
+    if isinstance(content, str):
+        return content
+    if content and not any(isinstance(block, ToolResultBlock) for block in content):
+        return "\n".join(block.text for block in content if isinstance(block, TextBlock))
     return None
 
 

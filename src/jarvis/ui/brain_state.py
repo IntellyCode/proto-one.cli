@@ -38,7 +38,9 @@ class BrainState(BaseModel):
     status of every registered system, `reported_at` the monotonic time each system last left
     the waiting and loading phases, `playing` is whether audio reaches the device or a reply is
     written, `typing` whether that reply is written, and
-    `speech_active` whether the voice activity detector sees speech. `off_record` is set while
+    `speech_active` whether the voice activity detector sees speech. `generating` is whether
+    System 1 generates and `tool_running` whether one of its tool calls runs, as `MindActivity`
+    reports. `off_record` is set while
     the conversation stays off the record. `reading_paused` is set while the heartbeat's own
     reading rests. `trace_claim` and `trace` hold the last trace shown on
     the work page: the claim and its source lines, shown at `trace_ts`. `provisional` maps each
@@ -82,6 +84,8 @@ class BrainState(BaseModel):
     reported_at: dict[str, float] = {}
     playing: bool = False
     typing: bool = False
+    generating: bool = False
+    tool_running: bool = False
     speech_active: bool = False
     off_record: bool = False
     reading_paused: bool = False

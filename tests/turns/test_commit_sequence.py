@@ -1,4 +1,5 @@
 import asyncio
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
@@ -147,7 +148,9 @@ class Rig:
         self.pause.open(end)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
-        await self.sequence.commit("confident", self.time.now(), None, self.speech_in.final)
+        await self.sequence.commit(
+            "confident", self.time.now(), None, self.speech_in.final, -math.inf, None
+        )
         return end
 
 
@@ -256,7 +259,9 @@ async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     rig.pause.open(end)
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
-    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final)
+    await rig.sequence.commit(
+        "confident", rig.time.now(), end, rig.speech_in.final, -math.inf, None
+    )
     await rig.time.advance(2.0)
     assert rig.responder.speech_ends == [end]
 
@@ -468,7 +473,7 @@ def hold_guest(rig: Rig, text: str = "can I see it too"):
     rig.held.hold_voice(final, rig.runs.heard(final))
 
 
-async def test_a_held_guest_run_leaves_the_owners_request_with_his_tools():
+async def test_a_voice_commit_leaves_held_items_for_the_idle_reply():
     rig = Rig()
     hold_guest(rig)
     await rig.time.advance(1.0)
@@ -476,14 +481,18 @@ async def test_a_held_guest_run_leaves_the_owners_request_with_his_tools():
     rig.people.by_utterance["U-1"] = [label("Alex", end - 2.0, end)]
     await rig.committed()
     await rig.time.advance(2.0)
-    guest, request, assistant = rig.log.records
+    request, assistant = rig.log.records
     gate = OwnerTurn(rig.log, rig.runs)
     assert await gate.refusal(request.turn_id) is None
-    assert guest.person_id == "PG-1"
-    assert await gate.refusal(guest.turn_id) is not None
     assert rig.responder.calls == [request]
-    assert [run.display for run in rig.runs.with_held("U-1").runs] == ["Guest 1", "Alex"]
+    assert rig.held.pending
     assert assistant.speaker == "assistant"
+    rig.machine.enter("answer_speaking", rig.time.now())
+    rig.runner.start(rig.sequence.queued(rig.time.now()))
+    await rig.time.advance(2.0)
+    guest = next(record for record in rig.log.records if record.person_id == "PG-1")
+    assert await gate.refusal(guest.turn_id) is not None
+    assert not rig.held.pending
 
 
 async def test_a_held_guest_line_before_a_held_typed_line_stays_the_guests():
@@ -573,3 +582,49 @@ async def test_an_owner_gated_call_in_the_reply_is_judged_on_the_settled_labels(
     await rig.time.advance(2.0)
     assert await judged is not None
     assert rig.log.records[0].person_id == "PG-1"
+
+
+def guest_then_owner(rig: Rig):
+    end = rig.time.now()
+    rig.people.by_utterance["U-1"] = [
+        label("Guest 1", end - 0.8, end - 0.4, person_id="PG-1"),
+        label("Alex", end - 0.4, end),
+    ]
+
+
+async def test_a_guests_request_in_a_commit_refuses_the_turn_despite_the_owners_trailing_words():
+    rig = Rig()
+    guest_then_owner(rig)
+    await rig.committed()
+    await rig.time.advance(2.0)
+    request = rig.responder.calls[0]
+    assert request.person_id == "owner"
+    assert await OwnerTurn(rig.log, rig.runs).refusal(request.turn_id) is not None
+
+
+async def test_a_guests_request_in_an_act_turn_refuses_the_turn():
+    rig = Rig()
+    guest_then_owner(rig)
+    rig.final(HEARD)
+    rig.runs.expect("T-act")
+    await rig.sequence.act("T-act", rig.speech_in.final, -math.inf)
+    assert await OwnerTurn(rig.log, rig.runs).refusal("T-act") is not None
+
+
+async def test_an_act_waits_for_the_labels_of_a_complete_last_sentence():
+    rig = Rig()
+    settled: list[str] = []
+
+    async def settle(utterance_id: str):
+        settled.append(utterance_id)
+
+    rig.people.settled = settle
+    rig.final("what is the plan.")
+    rig.runs.expect("T-a")
+    await rig.sequence.act("T-a", rig.speech_in.final, -math.inf)
+    assert settled == ["U-1"]
+    end = rig.time.now()
+    rig.people.by_utterance["U-1"] = [label("Alex", end - 2.0, end + 1.0)]
+    rig.runs.expect("T-b")
+    await rig.sequence.act("T-b", rig.speech_in.final, -math.inf)
+    assert settled == ["U-1"]

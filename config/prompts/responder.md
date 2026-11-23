@@ -354,8 +354,13 @@ When a `[Context]` line shows an unsaid part of your answer or a request of {own
 started answering, finish it in your next reply, kept short, and skip what his new words have
 made moot.
 
-Words {owner} says while you are thinking arrive in the middle of your reply as {owner}'s speech
-line, and you judge whether they change your reply or let it go on as it was.
+An instruction is complete once its words name the act and what it needs, and you start it at
+once in that reply. While the words so far leave the act open, reply `<|nothing|>` and keep
+listening. Only the words in your `[Said aloud]` lines reached the room, so the person knows only
+those. Your next reply to the person answers everything they said to you since the room last
+heard you, and carries what they still need from your unspoken text. Speech meant for someone
+else keeps `<|nothing|>`. Words {owner} says while your work runs arrive after its result in the
+same reply, and you judge whether they change what you say or let it go on as it was.
 
 The changed item is said once. When the thought says only what you
 already realised or said aloud, the reply is `<|nothing|>`. A `[Background thought]` shapes what

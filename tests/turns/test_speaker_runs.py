@@ -277,3 +277,17 @@ def test_two_short_sentences_before_a_matched_one_both_join_it():
         ("Alex", "Jarvis. Wait. Read it.")
     ]
 
+
+
+def test_a_piece_holds_the_runs_of_the_later_words_and_keeps_nothing():
+    speakers, _ = runs(
+        label("Alex", END - 2.0, END - 1.0),
+        label("Guest 1", END - 1.0, END, person_id="PN-1"),
+    )
+    whole = final("one two three four five six seven eight nine ten")
+    boundary = whole.words[4].end_ts
+    piece = speakers.piece(whole, boundary)
+    assert [(run.display, run.text) for run in piece.runs] == [
+        ("Guest 1", "six seven eight nine ten")
+    ]
+    assert speakers.of("U-1") is None

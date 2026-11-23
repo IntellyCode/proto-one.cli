@@ -5,6 +5,7 @@ import pytest
 from loguru import logger
 
 from jarvis.audio.name_gate import NameGate
+from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -20,6 +21,7 @@ from jarvis.contracts import (
     QueueNoted,
     SpeechStarted,
     SpeechStopped,
+    SpokenClause,
     StopRequested,
     ThoughtPassed,
     ThoughtResolved,
@@ -38,6 +40,7 @@ from jarvis.turns.riders import Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
+    EchoVoice,
     FakeConversationStore,
     FakeFaceSource,
     FakePauseLog,
@@ -406,7 +409,7 @@ async def test_resume_from_paused_and_from_thinking_writes_resumed_pauses(make):
     await rig.time.advance(0.5)
     assert rig.controller.state == "user_paused"
     rig.responder.start_outcome = "nothing"
-    await rig.speak()
+    await speak_on(rig, "and the budget")
     await rig.time.advance(0.5)
     assert rig.controller.state == "user_thinking"
     rig.start_speech()
@@ -423,7 +426,7 @@ async def test_resume_from_paused_and_from_thinking_writes_resumed_pauses(make):
         ("resume", "user_resumed", None),
         ("resume", "user_resumed", None),
     ]
-    assert rig.responder.withdrawn == 2
+    assert rig.responder.interrupts == 0
 
 
 async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make):
@@ -526,8 +529,8 @@ async def test_a_worker_result_rides_once_with_the_owner_s_turn(make):
     rig.publish(worker_event(rig.time.now()))
     await rig.commit()
     assert rig.responder.rode[0] == ['[Task]: finished "Find the plan"\nThe plan is on page four.']
-    rig.start_speech()
-    await rig.commit()
+    await speak_on(rig, "and more")
+    await rig.time.advance(0.7)
     assert rig.responder.rode[1:] and all(lines == [] for lines in rig.responder.rode[1:])
     outcomes = [(e.outcome, e.source_ref) for e in rig.of(ProposalResolved)]
     assert outcomes == [("deferred", "K-1"), ("delivered", "K-1")]
@@ -820,8 +823,9 @@ async def test_typed_text_turn_runs_in_text_mode(make):
 async def thinking_rig(make, cut_in: bool = False) -> Rig:
     rig = await make(cut_in=cut_in)
     rig.responder.delay_s = 6.0
-    rig.responder.start_outcome = "tool"
+    rig.responder.start_outcome = "words"
     await rig.commit()
+    rig.controller._pause.answered()
     await rig.time.advance(2.0)
     assert rig.controller.state == "answer_speaking"
     assert not rig.speech_out.is_playing()
@@ -877,40 +881,33 @@ def final(text: str, utterance_id: str, start: float, end: float) -> FinalTransc
     )
 
 
-async def say_during_reply(rig: Rig, text: str, utterance_id: str, seconds: float = 0.3):
-    """Says `text` for `seconds` while the reply runs and waits for the guard's verdict."""
-    start = rig.time.now()
-    rig.start_speech()
-    await rig.time.advance(seconds)
+def hold_during_reply(rig: Rig, text: str, utterance_id: str, seconds: float = 0.3):
+    """Holds `text` as the speech of `utterance_id`, as the guard holds words heard in a reply."""
     end = rig.time.now()
-    rig.partial(text, end)
-    rig.speech_in.final = final(text, utterance_id, start, end)
-    stop_speech(rig)
-    await rig.time.advance(0.7)
+    held = final(text, utterance_id, end - seconds, end)
+    rig.controller._held.hold_voice(held, rig.controller._runs.heard(held))
 
 
-async def test_a_passing_mention_while_the_mind_thinks_waits_for_the_completed_answer(make):
+async def test_words_while_the_mind_thinks_take_the_floor(make):
     rig = await thinking_rig(make)
-    await say_during_reply(rig, "you know how cool Jarvis is", "U-2", seconds=1.5)
-    assert rig.controller.state == "answer_speaking"
+    rig.start_speech()
+    await rig.time.advance(0.4)
+    rig.partial("you know how cool Jarvis is", rig.time.now())
+    await settle()
+    assert rig.controller.state == "user_speaking"
+    assert rig.responder.yields == 1
     assert rig.responder.interrupts == 0
-    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
-    first, second = rig.responder.calls
-    assert second.text == "you know how cool Jarvis is"
-    assert second.end_of_turn_mode is None
-    replies = [record for record in rig.turns.records if record.speaker == "assistant"]
-    assert not replies[0].was_interrupted
-    assert user_texts(rig) == [QUESTION, "you know how cool Jarvis is"]
 
 
-async def test_jarvis_stop_while_the_mind_thinks_cuts_the_reply_from_the_name(make):
+async def test_jarvis_stop_while_the_mind_thinks_takes_the_floor_from_the_name(make):
     rig = await thinking_rig(make)
     onset = rig.time.now()
     rig.start_speech()
     await rig.time.advance(0.4)
     rig.partial("Jarvis, stop.", rig.time.now())
     await settle()
-    assert rig.responder.interrupts == 1
+    assert rig.responder.yields == 1
+    assert rig.responder.interrupts == 0
     assert rig.controller.state == "user_speaking"
     assert rig.controller._utterance._start_ts == pytest.approx(onset)
     await rig.time.advance(0.1)
@@ -919,8 +916,8 @@ async def test_jarvis_stop_while_the_mind_thinks_cuts_the_reply_from_the_name(ma
 
 async def test_two_held_utterances_reach_one_reply(make):
     rig = await thinking_rig(make)
-    await say_during_reply(rig, "okay so it looks at that now", "U-2")
-    await say_during_reply(rig, "and then we eat", "U-3")
+    hold_during_reply(rig, "okay so it looks at that now", "U-2")
+    hold_during_reply(rig, "and then we eat", "U-3")
     await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
     await rig.time.advance(3.0)
     assert len(rig.responder.calls) == 2
@@ -933,9 +930,9 @@ async def test_three_utterances_of_two_speakers_reach_one_reply_in_order(make):
     rig = await thinking_rig(make)
     now = rig.time.now()
     rig.people.by_utterance["U-3"] = [label("Guest 1", now, now + 3.0, person_id="PG-1")]
-    await say_during_reply(rig, "it is looking now", "U-2")
-    await say_during_reply(rig, "what is it looking at", "U-3")
-    await say_during_reply(rig, "the plan for today", "U-4")
+    hold_during_reply(rig, "it is looking now", "U-2")
+    hold_during_reply(rig, "what is it looking at", "U-3")
+    hold_during_reply(rig, "the plan for today", "U-4")
     await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
     turn = rig.responder.calls[-1]
     heard = rig.controller._runs.with_held(turn.utterance_id)
@@ -955,7 +952,7 @@ async def test_three_utterances_of_two_speakers_reach_one_reply_in_order(make):
 async def test_held_speech_while_muted_is_written_with_no_reply(make):
     rig = await thinking_rig(make)
     rig.muted = True
-    await say_during_reply(rig, "it is looking now", "U-2")
+    hold_during_reply(rig, "it is looking now", "U-2")
     await rig.time.advance(8.0)
     assert user_texts(rig) == [QUESTION, "it is looking now"]
     rig.muted = False
@@ -965,7 +962,7 @@ async def test_held_speech_while_muted_is_written_with_no_reply(make):
 
 async def test_a_key_stop_writes_the_held_speech_and_starts_no_query(make):
     rig = await thinking_rig(make)
-    await say_during_reply(rig, "it is looking now", "U-2")
+    hold_during_reply(rig, "it is looking now", "U-2")
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(3.0)
     assert rig.responder.interrupts == 1
@@ -999,7 +996,7 @@ async def test_a_typed_line_naming_jarvis_cuts_the_reply(make):
     assert [turn.text for turn in rig.responder.calls] == ["what is the plan?", "Jarvis, stop."]
 
 
-async def test_the_guard_reads_the_corrected_text(make):
+async def test_the_words_that_take_the_floor_are_the_corrected_text(make):
     rig = await thinking_rig(make)
     rig.start_speech()
     await settle()
@@ -1016,7 +1013,8 @@ async def test_the_guard_reads_the_corrected_text(make):
         )
     )
     await settle()
-    assert rig.controller._guard.heard == corrected
+    assert rig.controller.state == "user_speaking"
+    assert rig.controller._utterance._partial.text == corrected
 
 
 async def test_a_commit_hands_the_corrected_text_to_the_mind(make):
@@ -1406,10 +1404,15 @@ async def test_a_reply_of_nothing_keeps_the_utterance_open_for_the_rest(make):
     assert rig.controller.state == "user_thinking"
     assert rig.turns.records == []
     rig.responder.start_outcome = "words"
-    await rig.speak()
+    await speak_on(rig, "the plan for today")
     await advance_until(rig, lambda: rig.responder.calls)
-    assert [spoken(h) for h in rig.responder.anticipated] == ["so what I want to ask is", QUESTION]
-    assert [t.text for t in rig.turns.records if t.speaker == "user"] == [QUESTION]
+    assert [spoken(h) for h in rig.responder.anticipated] == [
+        "so what I want to ask is",
+        "the plan for today",
+    ]
+    assert [t.text for t in rig.turns.records if t.speaker == "user"] == [
+        "so what I want to ask is the plan for today"
+    ]
 
 
 async def test_a_reply_of_nothing_closes_the_turn_at_the_silent_close(make):
@@ -1447,7 +1450,7 @@ async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_th
     rig.start_speech()
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
-    assert rig.responder.interrupts == 1
+    assert (rig.responder.yields, rig.responder.interrupts) == (1, 0)
     (pause,) = rig.pauses.records
     assert pause.outcome == "committed_then_resumed"
 
@@ -1461,25 +1464,23 @@ async def test_a_key_stop_while_paused_drops_the_utterance_and_no_reply_plays(ma
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(1.0)
     assert rig.controller.state == "idle"
-    assert rig.responder.withdrawn == 1
+    assert rig.responder.interrupts == 1
     assert rig.speech_in.abandons == 1
     assert rig.turns.records == [] and rig.speech_out.said == []
 
 
-async def test_an_addressed_typed_line_while_paused_keeps_the_spoken_words_as_their_own_turn(make):
+async def test_an_addressed_typed_line_while_paused_waits_for_the_spoken_turns_reply(make):
     rig = await make()
     rig.responder.start_outcome = None
     await rig.speak()
     await rig.time.advance(0.5)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="Jarvis, what time is it?"))
-    await advance_until(rig, lambda: rig.responder.calls)
-    await rig.time.advance(1.0)
-    assert rig.responder.withdrawn >= 1
-    assert [(t.speaker, t.channel, t.text) for t in rig.turns.records[:2]] == [
-        ("user", "voice", QUESTION),
-        ("user", "text", "Jarvis, what time is it?"),
-    ]
-    assert rig.responder.calls[-1].text == "Jarvis, what time is it?"
+    await rig.time.advance(0.2)
+    assert rig.controller.state == "user_paused"
+    assert rig.responder.interrupts == 0
+    rig.responder.started[-1].mark_ready("words")
+    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=8.0)
+    assert [call.text for call in rig.responder.calls] == [QUESTION, "Jarvis, what time is it?"]
 
 
 async def test_another_typed_line_while_paused_waits_for_the_spoken_turns_reply(make):
@@ -1497,3 +1498,128 @@ async def test_another_typed_line_while_paused_waits_for_the_spoken_turns_reply(
     assert second_call.text == "and the weather too"
     users = [t.text for t in rig.turns.records if t.speaker == "user"]
     assert users == [QUESTION, "and the weather too"]
+
+
+async def speak_on(rig: Rig, extra: str, seconds: float = 1.0) -> float:
+    """Speaks `extra` after the words of the utterance so far, as the same utterance."""
+    earlier = rig.speech_in.final
+    start = rig.time.now()
+    rig.publish(SpeechStarted(ts=start, utterance_id="U-1", onset_ts=start))
+    await rig.time.advance(seconds)
+    end = rig.time.now()
+    text = f"{earlier.text} {extra}"
+    rig.partial(text, end)
+    rig.publish(SpeechStopped(ts=end, utterance_id="U-1", offset_ts=end))
+    rig.speech_in.final = earlier.model_copy(
+        update={
+            "text": text,
+            "raw_text": text,
+            "words": [*earlier.words, *words(extra, end)],
+            "tokens": [*earlier.tokens, *tokens(extra, end)],
+            "t_end": end,
+        }
+    )
+    return end
+
+
+INSTRUCTION = "remind me to call Sam"
+
+
+class SilentVoice(EchoVoice):
+    """Voice that speaks every answer unit except `<|nothing|>`."""
+
+    async def speak(self, units):
+        """Yields one clause per answer unit that carries speech."""
+        self.last_humour_types = []
+        async for unit in units:
+            if "<|nothing|>" in unit.text:
+                continue
+            self.last_humour_types.append("understatement")
+            yield SpokenClause(text=unit.text, lane="answer")
+
+
+async def instruction_rig(make) -> tuple[Rig, str]:
+    """Returns a rig whose owner has spoken an instruction and whose reply began a tool call."""
+    rig = await make()
+    now = rig.time.now()
+    rig.people.by_utterance["U-1"] = [label("Alex", now, now + 20.0)]
+    rig.responder.voice = SilentVoice()
+    rig.responder.start_outcome = "tool"
+    rig.responder.reply = "<|nothing|>"
+    await rig.speak(INSTRUCTION)
+    await advance_until(rig, lambda: rig.controller.state == "user_thinking")
+    act = rig.responder.on_acts[-1]()
+    assert act is not None
+    await settle()
+    return rig, act
+
+
+async def test_instruction_then_other_topic(make):
+    rig, act = await instruction_rig(make)
+    assert rig.controller.state == "user_thinking"
+    assert rig.responder.calls == []
+    first = rig.turns.records[0]
+    assert (first.turn_id, first.text, first.end_of_turn_mode) == (act, INSTRUCTION, None)
+    assert await OwnerTurn(rig.turns, rig.controller._runs).holds(act)
+    rig.responder.reply = REPLY
+    rig.responder.start_outcome = "words"
+    await speak_on(rig, "and what is the weather like")
+    await advance_until(rig, lambda: rig.responder.calls)
+    await rig.time.advance(2.0)
+    (turn,) = rig.responder.calls
+    assert turn.text == "and what is the weather like"
+    assert [t.text for t in rig.turns.records if t.speaker == "user"] == [
+        INSTRUCTION,
+        "and what is the weather like",
+    ]
+    assert rig.responder.interrupts == 0
+    assert rig.speech_out.said == [("answer", REPLY)]
+
+
+async def test_instruction_then_friend(make):
+    rig, act = await instruction_rig(make)
+    now = rig.time.now()
+    rig.people.by_utterance["U-1"] = [
+        label("Alex", now - 4.0, now + 0.2),
+        label("Guest 1", now + 0.2, now + 6.0, person_id="PG-1"),
+    ]
+    rig.responder.start_outcome = "nothing"
+    await speak_on(rig, "did you see the game last night", seconds=1.5)
+    await rig.time.advance(DEFAULTS.turns.silent_close_s + 0.5)
+    await advance_until(rig, lambda: rig.controller.state == "idle", limit_s=15.0)
+    assert rig.speech_out.said == []
+    assert [t.speaker for t in rig.turns.records] == ["user", "user"]
+    assert rig.turns.records[0].turn_id == act
+    assert rig.turns.records[1].text == "did you see the game last night"
+    gate = OwnerTurn(rig.turns, rig.controller._runs)
+    assert await gate.holds(act)
+    assert not await gate.holds(rig.turns.records[1].turn_id)
+
+
+async def test_interrupt_key_stops_mind_keeps_workers(make):
+    rig = await make()
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.2)
+    assert (rig.controller.state, rig.responder.interrupts) == ("idle", 1)
+    await rig.commit()
+    await rig.time.advance(0.43)
+    assert rig.controller.state == "answer_speaking"
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.2)
+    assert (rig.controller.state, rig.responder.interrupts) == ("idle", 2)
+    assert rig.speech_out.stops >= 1
+    rig.responder.start_outcome = None
+    await rig.speak("what about the budget")
+    await rig.time.advance(0.5)
+    assert rig.controller.state == "user_paused"
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.2)
+    assert (rig.controller.state, rig.responder.interrupts) == ("idle", 3)
+    assert rig.speech_in.abandons == 1
+    rig.start_speech()
+    await rig.time.advance(0.1)
+    assert rig.controller.state == "user_speaking"
+    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
+    await rig.time.advance(0.2)
+    assert rig.responder.interrupts == 4
+    assert rig.responder.injected == [] and rig.responder.steered_with == []

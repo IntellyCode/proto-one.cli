@@ -25,6 +25,10 @@ class GuestSpeakers:
     async def written(self):
         """Returns at once; every turn is written."""
 
+    def covered(self, turn_id: str):
+        """Returns no covered runs."""
+        return None
+
     def of(self, utterance_id: str | None) -> Heard:
         """Returns one known owner run and one known guest run."""
         return Heard(

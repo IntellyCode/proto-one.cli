@@ -8,6 +8,7 @@ from jarvis.contracts.events.heartbeat_ticked import HeartbeatTicked
 from jarvis.contracts.events.human_state import HumanState
 from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.maintenance_finished import MaintenanceFinished
+from jarvis.contracts.events.mind_activity import MindActivity
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.name_heard import NameHeard
 from jarvis.contracts.events.off_record_changed import OffRecordChanged
@@ -76,6 +77,7 @@ __all__ = [
     "ThoughtPassed",
     "ThoughtResolved",
     "TraceShown",
+    "MindActivity",
     "TurnProvisional",
     "TurnRecorded",
     "TurnStateChanged",

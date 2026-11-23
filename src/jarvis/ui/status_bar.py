@@ -4,37 +4,27 @@ from rich.text import Text
 from textual.widgets import Static
 
 from jarvis.ui.brain_state import BrainState
-from jarvis.ui.palette import BG, BRASS, INK_DIM, INK_FAINT, STEEL, WARM
-from jarvis.ui.status_line import ANIMATED, SPINNER, phase
+from jarvis.ui.palette import BG, INK_DIM, INK_FAINT, WARM
+from jarvis.ui.status_line import SPINNER, WORD_ANIMATED, WORD_LOOK, loading, slots
 
 MARGIN = 4
-LOOKS = {
-    "LOADING": ("", "", INK_DIM),
-    "LISTENING": ("idle", "○", INK_DIM),
-    "MUTED": ("idle", "○", INK_DIM),
-    "HEARING": ("listening", "●", WARM),
-    "HOLDING": ("listening", "●", WARM),
-    "THINKING": ("thinking", "⠋", BRASS),
-    "SPEAKING": ("speaking", "▶", STEEL),
-    "TYPING": ("typing", "▶", STEEL),
-    "CLOSING": ("closing", "⠋", BRASS),
-}
-WORKING = "◆ working"
+SEPARATOR = " · "
 MUTED_MARK = "⠒⠒⠒ "
-STATE_GAP = 6
 
 
 class StatusBar(Static):
     """The state row of the header, shown on every page.
 
-    The left side names the state: `listening` while the owner speaks or pauses, `thinking` while
-    the reply runs without audio, `speaking` while audio plays, `typing` while a reply is
-    written, `idle` in every other state and `closing` during shutdown. `working` follows the
-    state while a worker task is queued or running. The right side carries the muted indicator,
-    drawn in the faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD`
-    and `READING PAUSED` flags, the `TROUBLE` flag and the detail of every failed system.
-    The glyph of `thinking` and `closing` spins. `show` redraws the bar from the `BrainState` it
-    was built with and changes the widget only when the text changed.
+    The left side holds three slots joined by ` · `. Slot 1 is the audio channel: `listening`
+    while the owner speaks or pauses, `speaking` while audio plays, `typing` while a reply is
+    written, `closing` during shutdown and `quiet` otherwise, a muted microphone included. Slot
+    2 reads `thinking` while System 1 generates and no audio plays. Slot 3 reads `working` while
+    a tool or a worker task runs. Three empty slots read `idle` unless the microphone is muted,
+    and slots 1 and 2 stay empty while the mind or the microphone loads. The right side carries
+    the muted indicator, drawn in the faint engraving and the dim bold name of the muted audio
+    ADC, the `OFF RECORD` and `READING PAUSED` flags, the `TROUBLE` flag and the detail of every
+    failed system. The glyph of `thinking` and `closing` spins. `show` redraws the bar from the
+    `BrainState` it was built with and changes the widget only when the text changed.
     """
 
     DEFAULT_CSS = f"""
@@ -50,24 +40,30 @@ class StatusBar(Static):
     def show(self, now: float) -> None:
         """Redraws the bar for the monotonic time `now`."""
         state = self._state
-        key = phase(
-            state.turn_state,
-            state.playing,
-            state.systems,
-            muted=state.user_muted,
-            hearing=state.speech_active,
-            closing=state.closing,
-            typing=state.typing,
-            provisional=bool(state.provisional),
+        working = state.tool_running or any(
+            task.status in ("queued", "running") for task in state.workers.values()
         )
-        self.word, glyph, style = LOOKS[key]
-        if key in ANIMATED:
-            glyph = SPINNER[int(now * 10) % len(SPINNER)]
+        words = ("", "", "working" if working else "")
+        if not loading(state.systems):
+            words = slots(
+                state.turn_state,
+                state.playing,
+                muted=state.user_muted,
+                hearing=state.speech_active,
+                closing=state.closing,
+                typing=state.typing,
+                generating=state.generating,
+                working=working,
+            )
+        self.word = SEPARATOR.join(word for word in words if word)
         text = Text()
-        if self.word:
-            text.append(f"{glyph} {self.word}", style=f"bold {style}")
-        if any(task.status in ("queued", "running") for task in state.workers.values()):
-            text.append(" " * STATE_GAP + WORKING, style=f"bold {BRASS}")
+        for word in filter(None, words):
+            glyph, style = WORD_LOOK[word]
+            if word in WORD_ANIMATED:
+                glyph = SPINNER[int(now * 10) % len(SPINNER)]
+            if text:
+                text.append(SEPARATOR, style=INK_DIM)
+            text.append(f"{glyph} {word}", style=f"bold {style}")
         right = Text()
         if state.user_muted:
             right.append(MUTED_MARK, style=INK_FAINT)

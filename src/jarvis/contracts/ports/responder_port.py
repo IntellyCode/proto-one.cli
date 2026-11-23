@@ -1,4 +1,5 @@
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Protocol
 
 from jarvis.contracts.literals import HumourType, InjectionKind
@@ -15,16 +16,28 @@ if TYPE_CHECKING:
 class ResponderPort(Protocol):
     """System 1, the conversational self that answers turns and injections."""
 
-    def anticipate(self, heard: Heard, audio_end_ts: float) -> "Reply":
-        """Starts the reply to the words `heard` so far, replacing an earlier one, and returns it.
+    def listen(
+        self,
+        heard: Heard,
+        utterance_id: str,
+        audio_end_ts: float,
+        on_act: Callable[[], str | None],
+    ) -> "asyncio.Future[Reply]":
+        """Queues the piece `heard`, the words said since the previous piece, and returns its reply.
 
-        `heard` covers the audio up to `audio_end_ts`. The reply's `ready` is set at its first
-        answer sentence, its first held tool call or its end; its `outcome` names which.
+        `heard` covers the audio up to `audio_end_ts` of the utterance `utterance_id`. The future
+        resolves with the `Reply` that carries the piece once it is sent. The reply's `ready` is
+        set at its first answer sentence, its first tool call or its end for the latest piece; its
+        `outcome` names which. `on_act` runs when a tool call starts in the reply and returns the
+        id of the turn the call answers, or None.
         """
         ...
 
-    def withdraw(self) -> None:
-        """Drops the reply started by `anticipate`."""
+    async def yield_floor(self, played: str = "") -> None:
+        """Returns a released reply to listening; interrupts any other running reply.
+
+        `played` holds the words the room heard of the reply.
+        """
         ...
 
     def mind(
@@ -32,7 +45,8 @@ class ResponderPort(Protocol):
     ) -> AsyncIterator[AnswerUnit]:
         """Streams the reply to `turn` as answer sentences.
 
-        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn.
+        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn. A voice
+        turn whose utterance the listening reply carries releases that reply.
         """
         ...
 
@@ -61,8 +75,11 @@ class ResponderPort(Protocol):
         """
         ...
 
-    async def interrupt(self) -> None:
-        """Interrupts the running reply and drains its stream."""
+    async def interrupt(self, played: str | None = None) -> None:
+        """Interrupts the running reply and drains its stream.
+
+        `played`, when given, holds the words the room heard of a released reply.
+        """
         ...
 
     def streamed(self, injection: Injection) -> bool:

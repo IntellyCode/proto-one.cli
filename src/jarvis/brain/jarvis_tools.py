@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -172,15 +171,14 @@ class JarvisTools:
     frame provider, returns recent camera frames as JPEG images. `conversation` returns the
     conversation id and turn id of the turn being answered, `frames(n)` returns up to `n` recent
     frames as `(timestamp, RGB uint8 array)` pairs, and `job_id` returns the job id of the current
-    responder session. `extra` tools are served beside these under the same hold and the
-    same `on_action` report. `remember` writes its note only while the conversation is on the
-    record. Every call logs one INFO line, `Tool <name> returned: <text>`, with the first 300
-    characters of its result text. A handler that raises is logged with its traceback at ERROR
+    responder session. `extra` tools are served beside these under the same `on_action` report.
+    `remember` writes its note only while the conversation is on the record. Every call logs one
+    INFO line, `Tool <name> returned: <text>`, with the first 300 characters of its result text.
+    A handler that raises is logged with its traceback at ERROR
     and answers `The tool failed: <error>`; `on_action` hears successful calls only.
 
-    Every call waits for `hold`, the commit of a reply started at a pause: it runs once `hold`
-    resolves true and stays undone when it resolves false. Each call that runs reports
-    `on_action(name, args, result)` with the text of its result.
+    Every call runs at once and reports `on_action(name, args, result)` with the text of its
+    result.
     """
 
     def __init__(
@@ -204,7 +202,6 @@ class JarvisTools:
         off_record: Callable[[], bool] = lambda: False,
     ):
         self._on_action = on_action
-        self.hold: asyncio.Future[bool] | None = None
         self._people = people
         self._tasks = tasks
         self._context = context
@@ -312,13 +309,9 @@ class JarvisTools:
     def _run(
         self, name: str, handler: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
     ) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
-        """Returns `handler` run once `hold` resolves true and reported through `on_action`."""
+        """Returns `handler` reported through `on_action`."""
 
         async def run(args: dict[str, Any]) -> dict[str, Any]:
-            if self.hold is not None and not await asyncio.shield(self.hold):
-                held = text("The person went on speaking; this call stays undone.")
-                logger.info("Tool {} returned: {}", name, _result_text(held)[:300])
-                return held
             try:
                 result = await handler(args)
             except Exception as exc:

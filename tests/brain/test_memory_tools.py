@@ -240,6 +240,10 @@ class FakeSpeakers:
     async def written(self):
         """Returns at once; every turn is written."""
 
+    def covered(self, turn_id: str):
+        """Returns no covered runs."""
+        return None
+
     def of(self, utterance_id: str | None) -> Heard | None:
         """Returns the fixed `Heard` for `utterance_id`, or None."""
         return None if utterance_id is None else self.heard.get(utterance_id)

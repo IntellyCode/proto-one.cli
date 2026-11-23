@@ -11,7 +11,7 @@ class Exchange:
     one `[Said aloud]` line per query. `ExchangeRecorded` is published once, when the generation
     has ended, `bind()` has given the conversation and turn it answers, and every held query has
     its heard text. An exchange built with `always` false publishes only when something was said
-    or done.
+    or done; `published` reads whether the exchange published.
     """
 
     def __init__(self, bus: EventBus, *, always: bool):
@@ -20,10 +20,16 @@ class Exchange:
         self._where: tuple[str, str] | None = None
         self._ended = False
         self._published = False
+        self._published_event = False
         self._held = 0
         self.context: list[str] = []
         self.actions: list[str] = []
         self.said: list[str] = []
+
+    @property
+    def published(self) -> bool:
+        """Returns whether the exchange published `ExchangeRecorded`."""
+        return self._published_event
 
     def bind(self, conversation_id: str, turn_id: str):
         """Names the conversation and turn the exchange answers."""
@@ -51,6 +57,7 @@ class Exchange:
         if not (self._always or self.actions or self.said):
             return
         conversation_id, turn_id = self._where
+        self._published_event = True
         self._bus.publish(
             ExchangeRecorded(
                 ts=time.time(),

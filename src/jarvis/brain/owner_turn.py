@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from jarvis.brain.confirmation import Confirmation
-from jarvis.contracts import Heard, HeardRun
+from jarvis.contracts import Heard, HeardRun, TurnRecord
 from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
 
@@ -19,10 +19,11 @@ class OwnerTurn:
     A turn is the owner's own when it is typed, or when the owner's voice with identity band
     `known` speaks it; a `tentative` band labels the speaker. A voice turn is judged by its runs
     of at least `SpeakerRuns.short_run_s` seconds of labelled speech, the speakers of its
-    request, and by all its runs when none is that long; every judged run is the owner's at
-    band `known`. A run that ends in a sentence mark (`.`, `?` or `!`), whatever its length, is
-    the owner's at band `known` or `tentative`; a sentence no label holds is a run of band
-    `unknown`.
+    request, and by all its runs when none is that long; the runs of a voice turn are every run
+    of the words it covers (`SpeakerRuns.covered`), else the runs of its utterance that overlap
+    its span; every judged run is the owner's at band `known`. A run that ends in a sentence
+    mark (`.`, `?` or `!`), whatever its length, is the owner's at band `known` or `tentative`;
+    a sentence no label holds is a run of band `unknown`.
     `refusal` names what keeps a turn from the owner, and `run_refusal` what keeps the speakers
     of a speech from him. `answer_refusal` names what keeps a turn from being an answer in the
     owner's voice: a typed turn is one, and a voice turn is one when every run is the owner's at
@@ -92,8 +93,7 @@ class OwnerTurn:
             return f"turn {turn_id} is missing from the turn log"
         if turn.channel == "text":
             return None
-        heard = self._speakers.of(turn.utterance_id) if self._speakers else None
-        return self.run_refusal(heard, turn_id)
+        return self.run_refusal(self._runs_of(turn), turn_id)
 
     async def answer_refusal(self, turn_id: str) -> str | None:
         """Returns what keeps `turn_id` from being an answer in the owner's voice, or None."""
@@ -103,7 +103,7 @@ class OwnerTurn:
             return f"turn {turn_id} is missing from the turn log"
         if turn.channel == "text":
             return None
-        heard = self._speakers.of(turn.utterance_id) if self._speakers else None
+        heard = self._runs_of(turn)
         if heard is None or not heard.runs:
             return f"the speakers of turn {turn_id} are unknown"
         other = next((run for run in heard.runs if not _owner_voice(run)), None)
@@ -113,6 +113,15 @@ class OwnerTurn:
             f'{other.display} (band {other.band}, {other.speech_s:.2f} s) said "{other.text}" '
             f"in turn {turn_id}"
         )
+
+    def _runs_of(self, turn: TurnRecord) -> Heard | None:
+        """Returns the runs of the words `turn` covers, else of its utterance within its span."""
+        if self._speakers is None:
+            return None
+        covered = self._speakers.covered(turn.turn_id)
+        if covered is not None:
+            return covered
+        return _within(self._speakers.of(turn.utterance_id), turn)
 
     async def _written(self):
         if self._speakers is not None:
@@ -142,6 +151,14 @@ class OwnerTurn:
             f'{other.display} (band {other.band}, {other.speech_s:.2f} s) said "{other.text}" '
             f"in turn {turn_id}"
         )
+
+
+def _within(heard: Heard | None, turn: TurnRecord) -> Heard | None:
+    """Returns the runs of `heard` that overlap the span of `turn`, or `heard` when none does."""
+    if heard is None:
+        return None
+    runs = [run for run in heard.runs if run.end_ts > turn.t_start and run.start_ts < turn.t_end]
+    return Heard(runs=runs, typed=heard.typed) if runs else heard
 
 
 def _complete(run: HeardRun) -> bool:

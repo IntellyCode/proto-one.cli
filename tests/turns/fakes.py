@@ -431,15 +431,17 @@ class FakeVoice(EchoVoice):
 
 
 class FakeReply:
-    """A started reply: `ready` and the `outcome` it names."""
+    """A listening reply: `ready` and the `outcome` it names, and whether speech waits."""
 
     def __init__(self):
         self.ready = asyncio.Event()
         self.outcome: str | None = None
+        self.speech_waiting = False
 
     def mark_ready(self, outcome: str):
-        """Sets `ready` with `outcome`."""
+        """Sets `ready` with `outcome`; a reply of `words` has speech waiting."""
         self.outcome = outcome
+        self.speech_waiting = outcome == "words"
         self.ready.set()
 
 
@@ -448,7 +450,8 @@ class FakeResponder:
 
     `interrupt` ends the stream; `more` units follow `reply`. With `wait_for_steer`, the stream
     holds after them until `steer` is called and then yields each of `steered`. Each started
-    reply is ready at once with `start_outcome`, or waits for the test when it is None.
+    piece is ready at once with `start_outcome`, or waits for the test when it is None.
+    `listen` records each piece and its `on_act`; `yield_floor` counts.
     """
 
     def __init__(self, clock: VirtualClock, reply: str):
@@ -459,9 +462,11 @@ class FakeResponder:
         self.speech_ends: list[float | None] = []
         self.anticipated: list[Heard] = []
         self.anticipated_audio: list[float] = []
+        self.on_acts: list = []
+        self.yields = 0
+        self.played: list[str] = []
         self.started: list[FakeReply] = []
         self.start_outcome: str | None = "words"
-        self.withdrawn = 0
         self.error: Exception | None = None
         self.injected: list[Injection] = []
         self.conversations: list[str] = []
@@ -483,14 +488,15 @@ class FakeResponder:
         self.rode: list[list[str]] = []
         self.held_replies: list[tuple[str, str]] = []
 
-    def anticipate(self, heard: Heard, audio_end_ts: float) -> FakeReply:
-        """Records the heard words and the audio they cover, and returns the started reply.
+    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float, on_act):
+        """Records the piece and the audio it covers, and returns the future of the started reply.
 
         With `riders` set, the reply takes the waiting riders, records their lines in `rode`
         and absorbs them, as a query that reached the session.
         """
         self.anticipated.append(heard)
         self.anticipated_audio.append(audio_end_ts)
+        self.on_acts.append(on_act)
         if self.riders is not None:
             taken = self.riders.take()
             self.rode.append([line for rider in taken for line in rider.injection.lines])
@@ -499,11 +505,14 @@ class FakeResponder:
         if self.start_outcome is not None:
             reply.mark_ready(self.start_outcome)
         self.started.append(reply)
-        return reply
+        future: asyncio.Future[FakeReply] = asyncio.get_running_loop().create_future()
+        future.set_result(reply)
+        return future
 
-    def withdraw(self):
-        """Counts the call."""
-        self.withdrawn += 1
+    async def yield_floor(self, played: str = ""):
+        """Counts the call and records the words that played."""
+        self.yields += 1
+        self.played.append(played)
 
     def connection_line(self) -> str:
         """Returns the connection-trouble line."""
@@ -558,9 +567,11 @@ class FakeResponder:
         self._steer.set()
         return True
 
-    async def interrupt(self):
+    async def interrupt(self, played: str | None = None):
         """Ends the running stream."""
         self.interrupts += 1
+        if played is not None:
+            self.played.append(played)
         self._interrupted.set()
 
     async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:

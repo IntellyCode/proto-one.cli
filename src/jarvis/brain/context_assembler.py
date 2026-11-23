@@ -153,6 +153,7 @@ class ContextAssembler:
         before: float,
         exclude: set[str],
         session: SessionPrompt | None,
+        interruption_note: bool = True,
     ) -> TurnContext:
         """Returns the paradigm lines of context of the responder turn answering `text`.
 
@@ -169,7 +170,8 @@ class ContextAssembler:
         turns since the last responder turn, as delivered; the expired undelivered proposals, of
         the latest 10 distinct lines, that pass the relevance floor against `text`, as still to
         tell, each line once.
-        `[Context]`: the previous assistant turn's words when it was interrupted.
+        `[Context]`: the previous assistant turn's words when it was interrupted, unless
+        `interruption_note` is false because the message states them as `[Said aloud]`.
         `[Second thought]`: one line per queued second thought of the conversation, oldest
         first. `[Background thought]`: the queued side notes of the conversation merged into one
         line. Reading the queue through `ThoughtPort.take` hands the thoughts to this turn; the
@@ -189,6 +191,7 @@ class ContextAssembler:
             exclude: The memory and trait ids the session already holds, in its prompt and its
                 earlier turns.
             session: The prompt of the session the turn goes to.
+            interruption_note: Whether the interrupted answer joins the context as a note.
 
         Returns:
             The context lines, the memory and trait ids they inject and the assistant turn ids
@@ -249,7 +252,7 @@ class ContextAssembler:
             for thing in await self._untold(text, now)
         ]
         replies = [record for record in earlier if record.speaker == "assistant"]
-        if replies and replies[-1].was_interrupted and replies[-1].text:
+        if interruption_note and replies and replies[-1].was_interrupted and replies[-1].text:
             fixed.append(_line("Context", _interruption(replies[-1])))
         thought_lines, taken = self._take_thoughts(conversation_id)
         fixed += thought_lines

@@ -14,32 +14,35 @@ from jarvis.contracts import (
     TurnProvisional,
     TurnWithdrawn,
 )
+from jarvis.ids import new_id
 from jarvis.turns.commit_sequence import CommitSequence
+from jarvis.turns.final_slice import aligned_end, final_since, normalised, time_at
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 
 
 class UtteranceTracker:
-    """The user's utterance, from its start to the reply System 1 starts at its pause.
+    """The user's utterance, from its start to the commit of the reply System 1 builds on it.
 
     The utterance keeps its start, its VAD stop and the latest partial. The speech input's
     transcript starts as a task once `start_transcript` follows the VAD stop. Silence is clocked
     from the VAD stop alone: `start_silence_s` after it, `user_speaking` opens a pause in
-    `user_paused`, takes that transcript, which covers the audio up to the stop, and starts the
-    responder's reply on its speaker runs. A speech start or a later stop discards the task's
-    result. Once the reply is ready, words or a held tool call commit the turn on that
-    transcript; a reply of `<|nothing|>` enters `user_thinking` and keeps the utterance open,
-    and the silence reaching `silent_close_s` commits it, the reply still `<|nothing|>`. A reply
-    that commits on a held tool call or on `<|nothing|>` has begun its answer at the commit, so
-    speech after it follows the speaking states' rules; after a commit on words, speech before
-    the first audio resumes the turn. A pause whose transcript holds no words starts nothing,
-    and at `silent_close_s` the utterance is dropped. A speech start in a paused state withdraws
-    the reply, writes the pause as resumed and the utterance goes on. A commit on a held tool
-    call calls `task_started`. Starting the reply publishes `TurnProvisional` with the
-    utterance's words; `withdraw` drops the reply and publishes `TurnWithdrawn`, whether the
-    cause is a speech start, closing the utterance unanswered, a dropped utterance or a key
-    stop.
+    `user_paused`, takes that transcript, which covers the audio up to the stop, and sends the
+    words said since the previous piece to the responder as the next piece, on their speaker
+    runs, publishing `TurnProvisional` with the words after the last act turn. A pause with no
+    new words sends nothing, and at `silent_close_s` an utterance that sent no piece is dropped. A
+    speech start in a paused state closes the pause as resumed, publishes `TurnWithdrawn`, and the
+    utterance goes on while the responder's generation runs on.
+
+    The reply to the latest piece decides the pause. A speech sentence waiting in it commits the
+    turn on the whole transcript; a reply of `<|nothing|>` or a tool call enters `user_thinking`
+    and keeps the utterance open; the silence reaching `silent_close_s` commits whatever stands.
+    A tool call the responder starts while the utterance is open calls the tracker's act: the
+    words sent since the last written turn become a user turn of their own, written by the commit
+    sequence, and the call answers that turn; `task_started` follows. The commit passes the whole
+    transcript, where its unwritten words start and the latest act turn. `drop` abandons the
+    utterance and publishes `TurnWithdrawn`.
     """
 
     def __init__(
@@ -70,7 +73,12 @@ class UtteranceTracker:
         self._vad_stop_ts: float | None = None
         self._partial: PartialTranscript | None = None
         self._final: FinalTranscript | None = None
-        self._reply: Reply | None = None
+        self._piece: asyncio.Future[Reply] | None = None
+        self._split: list[str] = []
+        self._sent: list[str] = []
+        self._act_turn: str | None = None
+        self._committed = False
+        self._acts: set[asyncio.Task[None]] = set()
         self._transcript: asyncio.Task[FinalTranscript] | None = None
 
     def begin(self, start_ts: float):
@@ -79,18 +87,22 @@ class UtteranceTracker:
         self._vad_stop_ts = None
         self._partial = None
         self._final = None
-        self._reply = None
+        self._piece = None
+        self._split = []
+        self._sent = []
+        self._act_turn = None
+        self._committed = False
         self._transcript = None
 
     async def speech_started(self, onset_ts: float, now: float):
         """Enters `user_speaking` on a speech start at `onset_ts` outside the speaking states.
 
-        From `idle` a new utterance begins; from a paused state the reply is withdrawn, the pause
-        closes as resumed and the utterance goes on.
+        From `idle` a new utterance begins; from a paused state the pause closes as resumed and
+        the utterance goes on.
         """
         state = self._machine.state
         if state in PAUSED:
-            self.withdraw()
+            self._withdrawn()
             logger.info("Pause resume: the speaker went on")
             await self._pause.close(now, "resume", None, None, "user_resumed")
         elif state == "idle":
@@ -123,15 +135,6 @@ class UtteranceTracker:
         """Keeps the latest partial."""
         self._partial = partial
 
-    async def close_unanswered(self) -> FinalTranscript | None:
-        """Withdraws the reply and closes the utterance; returns its words, or None without any."""
-        final = self._final
-        self.withdraw()
-        final = final or await self._speech_in.transcript()
-        self._speech_in.close(final)
-        self.begin(self._start_ts)
-        return final if final.text.strip() else None
-
     async def open_pause(self, now: float):
         """Opens a pause and starts the reply once `start_silence_s` follows the VAD stop."""
         stop = self._vad_stop_ts
@@ -149,47 +152,102 @@ class UtteranceTracker:
         if not final.text.strip():
             return
         self._final = final
-        self._reply = self._responder.anticipate(self._runs.heard(final), final.t_end)
+        self._runs.heard(final)
+        self._send(final)
+
+    def _send(self, final: FinalTranscript) -> bool:
+        """Sends the words of `final` that earlier pieces did not carry as the next piece.
+
+        Words align by their text against the words already sent, so a re-transcribed word that
+        moved in time is sent once. Returns whether a piece went out.
+        """
+        now = normalised(final)
+        end = aligned_end(self._sent, now)
+        if end >= len(now):
+            return False
+        self._piece = self._responder.listen(
+            self._runs.piece(final, time_at(final, end)), final.utterance_id, final.t_end, self._act
+        )
+        self._sent = now
+        shown = final_since(final, time_at(final, aligned_end(self._split, now)))
         self._bus.publish(
             TurnProvisional(
                 ts=self._now(),
                 utterance_id=final.utterance_id,
-                text=final.text,
+                text=shown.text,
                 end_ts=final.words[-1].end_ts if final.words else final.t_end,
             )
         )
+        return True
 
-    def withdraw(self):
-        """Withdraws the reply started at the pause and publishes `TurnWithdrawn` for its words."""
-        self._responder.withdraw()
+    def drop(self):
+        """Abandons the utterance's words and publishes `TurnWithdrawn` for them."""
+        self._withdrawn()
+        self._final = None
+        self._piece = None
+
+    def _withdrawn(self):
         if self._final is not None:
             self._bus.publish(
                 TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id)
             )
-        self._final = None
-        self._reply = None
+
+    def _act(self) -> str | None:
+        """Writes the words sent since the last written turn as an act turn and returns its id.
+
+        Without such words the latest act turn answers, and None once the utterance committed.
+        """
+        final = self._final
+        if self._committed or final is None:
+            return None
+        if aligned_end(self._split, self._sent) >= len(self._sent):
+            return self._act_turn
+        turn_id = new_id("T")
+        self._runs.expect(turn_id)
+        since = time_at(final, aligned_end(self._split, normalised(final)))
+        act = asyncio.create_task(self._commits.act(turn_id, final, since))
+        self._acts.add(act)
+        act.add_done_callback(self._acts.discard)
+        self._split = list(self._sent)
+        self._act_turn = turn_id
+        self._task_started()
+        return turn_id
 
     async def advance(self, now: float):
-        """Commits the paused turn once its reply is ready, or closes it after a silence."""
+        """Commits the paused turn once its reply has speech waiting, or closes it after a silence.
+
+        A reply of `<|nothing|>` or a tool call keeps the utterance open in `user_thinking`.
+        """
         silent = now - (self._vad_stop_ts or now) >= self._silent_close_s
-        reply = self._reply
-        if reply is None:
+        piece = self._piece
+        if piece is None:
             if silent:
                 logger.info("Utterance with no words dropped after {:.1f} s", self._silent_close_s)
                 self._speech_in.abandon()
                 self._machine.enter("idle", now)
             return
-        if not reply.ready.is_set():
+        if not piece.done():
             return
-        if reply.outcome == "nothing" and not silent:
-            if self._machine.state == "user_paused":
-                logger.info("Reply of nothing: the utterance stays open")
-                self._machine.enter("user_thinking", now)
+        if piece.exception() is not None:
+            logger.warning("The reply to the heard words failed: {}", piece.exception())
+            self._piece = None
             return
+        if self._send(self._final):
+            return
+        reply = piece.result()
+        waiting = reply.speech_waiting
+        if not silent and not waiting:
+            if not reply.ready.is_set():
+                return
+            if reply.outcome in ("nothing", "tool"):
+                if self._machine.state == "user_paused":
+                    logger.info("Reply of {}: the utterance stays open", reply.outcome)
+                    self._machine.enter("user_thinking", now)
+                return
         logger.info("Pause commit: reply ready ({})", reply.outcome)
-        if reply.outcome == "tool":
-            self._task_started()
-        final, self._final, self._reply = self._final, None, None
-        await self._commits.commit("confident", now, self._vad_stop_ts, final)
-        if reply.outcome != "words":
+        final, act_turn = self._final, self._act_turn
+        since = time_at(final, aligned_end(self._split, normalised(final)))
+        self._final, self._piece, self._committed = None, None, True
+        await self._commits.commit("confident", now, self._vad_stop_ts, final, since, act_turn)
+        if not waiting:
             self._pause.answered()

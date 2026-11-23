@@ -10,6 +10,7 @@ from jarvis.contracts import (
     HeartbeatTicked,
     ListeningChanged,
     MaintenanceFinished,
+    MindActivity,
     OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
@@ -49,6 +50,7 @@ class BrainReducer:
     a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
     the pulse, a maintenance pass the sleep and a delivered proposal the voice. A
     `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
+    `MindActivity` sets `generating` and `tool_running`, a
     `PlaybackChanged` sets `playing`, `SpeechStarted` and `SpeechStopped` set `speech_active` and
     a `SystemStatusChanged` replaces the system's status, an `OffRecordChanged` sets the
     record state, a `ReadingPaused` sets the reading state, and a `TraceShown` sets the last
@@ -57,7 +59,9 @@ class BrainReducer:
     words that start at or after that time, the next `TurnProvisional` of the utterance clears
     the time, and a voice user `TurnRecorded` removes every provisional utterance and shown time
     with the
-    partials it closes, as a `ConversationEnded` does. A `QueueNoted` appends to
+    partials it closes, as a `ConversationEnded` does. A voice user `TurnRecorded` with
+    `utterance_open` keeps the utterance open and moves its shown time to the end of the turn, so
+    the live partial shows the words after the turn. A `QueueNoted` appends to
     `notes`, which keeps the last `NOTE_LIMIT`.
     """
 
@@ -89,6 +93,9 @@ class BrainReducer:
                 end_ts = state.provisional_end.pop(utterance_id, None)
                 if end_ts is not None:
                     state.shown_until[utterance_id] = end_ts
+            case MindActivity():
+                state.generating = event.generating
+                state.tool_running = event.tool
             case QueueNoted():
                 state.notes.append((now, event.kind, event.text))
                 del state.notes[:-NOTE_LIMIT]
@@ -121,7 +128,7 @@ class BrainReducer:
                 if new not in SPEAKING:
                     state.clause = None
             case TurnRecorded(record=record):
-                _turn(state, record, now)
+                _turn(state, record, now, event.utterance_open)
             case WorkerEvent():
                 if event.status == "cancelled" or (event.quiet and event.status == "done"):
                     state.workers.pop(event.task_id, None)
@@ -162,12 +169,19 @@ class BrainReducer:
                 state.trace_ts = event.ts
 
 
-def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
+def _turn(state: BrainState, record: TurnRecord, now: float, utterance_open: bool) -> None:
     if record.speaker == "user":
         state.turns += 1
         state.user_ts = record.t_end
         state.pulses["responder"] = now
-        if record.channel == "voice":
+        if record.channel == "voice" and utterance_open:
+            utterance_id = record.utterance_id
+            state.provisional.pop(utterance_id, None)
+            state.provisional_end.pop(utterance_id, None)
+            state.shown_until[utterance_id] = record.t_end
+            state.partials.pop(utterance_id, None)
+            state.partial_corrections.pop(utterance_id, None)
+        elif record.channel == "voice":
             state.closed.update(state.partials)
             state.closed.update(state.provisional)
             state.provisional.clear()

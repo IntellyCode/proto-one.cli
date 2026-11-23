@@ -7,7 +7,6 @@ HOLDING_STATES = frozenset({"user_paused", "user_thinking"})
 PENDING = frozenset({"waiting", "loading"})
 ENDING = frozenset({"closing", "closed"})
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-ANIMATED = frozenset({"LOADING", "THINKING", "CLOSING"})
 LOOK = {
     "LOADING": ("⠋", BRASS),
     "LISTENING": ("●", WARM),
@@ -19,6 +18,18 @@ LOOK = {
     "MUTED": ("○", INK_DIM),
     "CLOSING": ("⠋", BRASS),
 }
+WORD_LOOK = {
+    "closing": ("⠋", BRASS),
+    "speaking": ("▶", STEEL),
+    "typing": ("▶", STEEL),
+    "listening": ("●", WARM),
+    "quiet": ("○", INK_DIM),
+    "thinking": ("⠋", BRASS),
+    "working": ("◆", BRASS),
+    "idle": ("○", INK_DIM),
+}
+WORD_ANIMATED = frozenset({"closing", "thinking"})
+LISTENING_STATES = frozenset({"user_speaking", "user_paused", "user_thinking"})
 
 
 def phase(
@@ -60,6 +71,41 @@ def phase(
     return "LISTENING"
 
 
+def slots(
+    turn_state: TurnState,
+    playing: bool,
+    *,
+    muted: bool,
+    hearing: bool,
+    closing: bool,
+    typing: bool,
+    generating: bool,
+    working: bool,
+) -> tuple[str, str, str]:
+    """Returns the words of the three slots, each a key of `WORD_LOOK` or empty.
+
+    Slot 1 is the audio channel: `closing` at shutdown, `typing` while a written reply is
+    written, `speaking` while audio plays, `listening` while the owner speaks or pauses
+    (`turn_state` or `hearing`) and `quiet` otherwise, a muted microphone included. Slot 2 is
+    `thinking` while System 1 generates (`generating`) and nothing plays. Slot 3 is `working`
+    while a tool or a worker runs (`working`). Three empty slots read `idle` in slot 1, a muted
+    microphone excepted.
+    """
+    if closing:
+        audio = "closing"
+    elif playing:
+        audio = "typing" if typing else "speaking"
+    elif hearing or turn_state in LISTENING_STATES:
+        audio = "listening"
+    else:
+        audio = "quiet"
+    mind = "thinking" if generating and not playing else ""
+    hands = "working" if working else ""
+    if audio == "quiet" and not mind and not hands and not muted:
+        audio = "idle"
+    return audio, mind, hands
+
+
 def loading(systems: dict[str, SystemStatus]) -> bool:
     """Returns whether the mind or the declared microphone is waiting or loading."""
     return any(systems[name].status in PENDING for name in GATE if name in systems)
@@ -75,7 +121,11 @@ def tally(systems: dict[str, SystemStatus]) -> str:
 
 
 class StatusLine:
-    """The one-line live status: state word, presence and running tasks."""
+    """The one-line live status: the slot words, presence and running tasks.
+
+    The slot words are those of `slots`; `thinking` follows the turn state's replying states and
+    `working` follows the running tasks.
+    """
 
     def render(
         self,
@@ -101,16 +151,30 @@ class StatusLine:
             f"{task.core} {task.effort} {task.status}" for task in running
         )
         presence = [] if human is None else [_presence(human)]
-        return " | ".join([_state(view, playing, systems), *presence, f"tasks: {tasks or 'none'}"])
+        state = _state(view, playing, systems, bool(running))
+        return " | ".join([state, *presence, f"tasks: {tasks or 'none'}"])
 
 
-def _state(view: TurnView, playing: bool, systems: dict[str, SystemStatus]) -> str:
-    word = phase(view.state, playing, systems)
-    glyph = LOOK[word][0]
-    text = f"{glyph} {word}"
-    if word in ("LOADING", "CLOSING"):
-        text += f" {tally(systems)}"
-    return text
+def _state(
+    view: TurnView, playing: bool, systems: dict[str, SystemStatus], working: bool
+) -> str:
+    closing = any(s.status in ENDING for s in systems.values())
+    if loading(systems) and not closing:
+        return f"{LOOK['LOADING'][0]} LOADING {tally(systems)}"
+    words = slots(
+        view.state,
+        playing,
+        muted=False,
+        hearing=False,
+        closing=closing,
+        typing=False,
+        generating=view.state in REPLYING,
+        working=working,
+    )
+    parts = [f"{WORD_LOOK[word][0]} {word}" for word in words if word]
+    if closing:
+        parts[0] += f" {tally(systems)}"
+    return " · ".join(parts)
 
 
 def _presence(human: HumanState) -> str:

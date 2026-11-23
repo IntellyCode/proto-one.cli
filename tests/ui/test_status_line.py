@@ -1,5 +1,5 @@
 from jarvis.contracts import SystemStatus, TurnView
-from jarvis.ui.status_line import LOOK, StatusLine, phase
+from jarvis.ui.status_line import LOOK, WORD_LOOK, StatusLine, phase, slots
 from tests.brain.fakes import HUMAN_STATE
 from tests.workers.samples import running
 
@@ -19,12 +19,12 @@ def test_renders_state_presence_and_tasks_by_core_name():
     task = running("K-7", "low").model_copy(update={"core": "Core 1"})
     line = StatusLine().render(view("answer_speaking"), HUMAN_STATE, [task], True, UP)
     assert "K-" not in line
-    assert line == "▶ SPEAKING | present, screen, typing | tasks: Core 1 low running"
+    assert line == "▶ speaking · ◆ working | present, screen, typing | tasks: Core 1 low running"
 
 
 def test_a_user_pause_reads_holding():
     line = StatusLine().render(view("user_thinking"), None, [], False, UP)
-    assert line.startswith("◐ HOLDING | ")
+    assert line.startswith("● listening | ")
 
 
 def test_the_word_follows_playback_and_the_reply():
@@ -49,3 +49,37 @@ def test_a_pause_with_a_provisional_turn_reads_thinking():
     assert phase("user_paused", False, UP, provisional=True) == "THINKING"
     assert phase("user_paused", False, UP) == "HOLDING"
     assert phase("user_thinking", False, UP, provisional=True) == "HOLDING"
+
+
+def test_the_slots_name_the_audio_the_mind_and_the_hands():
+    def words(turn_state="idle", playing=False, **fields):
+        flags = dict(
+            muted=False, hearing=False, closing=False, typing=False, generating=False,
+            working=False,
+        )
+        return slots(turn_state, playing, **{**flags, **fields})
+
+    assert words() == ("idle", "", "")
+    assert words("user_speaking") == ("listening", "", "")
+    assert words("user_thinking") == ("listening", "", "")
+    assert words(hearing=True, generating=True) == ("listening", "thinking", "")
+    assert words(muted=True) == ("quiet", "", "")
+    assert words(generating=True) == ("quiet", "thinking", "")
+    assert words(working=True) == ("quiet", "", "working")
+    assert words(playing=True, generating=True, working=True) == ("speaking", "", "working")
+    assert words(playing=True, typing=True) == ("typing", "", "")
+    assert words(closing=True) == ("closing", "", "")
+    assert set(WORD_LOOK) == {
+        "closing", "speaking", "typing", "listening", "quiet", "thinking", "working",
+        "idle",
+    }
+
+
+def test_the_status_line_joins_the_slots():
+    line = StatusLine().render(view("answer_speaking"), None, [], False, UP)
+    assert line.startswith("○ quiet · ⠋ thinking | ")
+    task = running("K-7", "low")
+    assert StatusLine().render(view("idle"), None, [task], False, UP).startswith(
+        "○ quiet · ◆ working | "
+    )
+    assert StatusLine().render(view("idle"), None, [], False, UP).startswith("○ idle | ")

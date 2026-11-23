@@ -18,6 +18,7 @@ SignalTag = Literal[
     "Typed",
     "Context",
     "Said aloud",
+    "Listening",
     "Unspoken",
     "Thinking",
     "Intent",

@@ -29,7 +29,10 @@ class ResponderSession:
     complete sentences; the start of a tool call releases the sentence written before it. The
     first text logs its time since the query started, and each tool outcome its time since the
     tool call started. `on_tool` receives the name of each tool call as it starts, after the
-    sentence written before it.
+    sentence written before it, and `on_tool_done` hears each tool outcome. The session opens
+    with replay, `tool_running` reads whether a tool call of the current query sits between its
+    start and its outcome, and `append(text)` adds `text` to the query in flight with an empty
+    turn context; its reply streams on the running `stream()`.
     `interrupt()` interrupts the running query and drains it to its result; the cut query's
     stream yields no further sentence and ends early. `result` holds the `RunResult` of the
     latest completed query.
@@ -46,6 +49,7 @@ class ResponderSession:
         cwd: Path,
         job_id: str,
         on_tool: Callable[[str], None],
+        on_tool_done: Callable[[], None],
     ):
         self._gateway = gateway
         self._tools = tools
@@ -56,6 +60,8 @@ class ResponderSession:
         self._cwd = cwd
         self._job_id = job_id
         self._on_tool = on_tool
+        self._on_tool_done = on_tool_done
+        self._tools_running = 0
         self._pending = ""
         self._cut = False
         self._session: SdkSession
@@ -79,12 +85,24 @@ class ResponderSession:
             partial=True,
             thinking=self._config.thinking,
             auto_compact=False,
+            replay=True,
         )
+
+    @property
+    def tool_running(self) -> bool:
+        """Returns whether a tool call of the current query is between its start and outcome."""
+        return self._tools_running > 0
+
+    async def append(self, text: str):
+        """Appends `text` to the query in flight; its reply streams on the running `stream()`."""
+        self._pending = ""
+        await self._session.append(text)
 
     async def stream(self, text: str, context: TurnContext) -> AsyncIterator[AnswerUnit]:
         """Sends `text` with `context` as its per-turn context; yields the answer sentences."""
         self._pending = context.text
         self._cut = False
+        self._tools_running = 0
         answer = Sentences()
         started_ts = asked_ts = time.monotonic()
         first = True
@@ -103,10 +121,13 @@ class ResponderSession:
                 case ToolStarted():
                     for unit in answer.flush():
                         yield AnswerUnit(text=unit + " ")
+                    self._tools_running += 1
                     self._on_tool(message.name)
                     started_ts = time.monotonic()
                 case ToolOutcome():
                     logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
+                    self._tools_running = max(0, self._tools_running - 1)
+                    self._on_tool_done()
                 case RunResult():
                     self.result = message
                     logger.info(
@@ -115,6 +136,9 @@ class ResponderSession:
                         message.cache_read_tokens,
                         message.cache_creation_tokens,
                     )
+        if self._tools_running:
+            self._tools_running = 0
+            self._on_tool_done()
         if not self._cut:
             for unit in answer.flush():
                 yield AnswerUnit(text=unit)

@@ -1064,3 +1064,13 @@ async def test_an_ended_approval_line_does_not_resurface_as_untold(config, memor
     text = (await answer(context, near, set())).text
     assert "still to tell" not in text
     assert "Read back" not in text
+
+
+async def test_the_interruption_note_leaves_the_context_when_the_message_states_what_played(
+    config, memory, tasks
+):
+    current = await seed_conversation(memory, time.time())
+    context = await assembler(config, memory, tasks).for_turn(
+        current.conversation_id, current.text, current.channel, current.t_start, set(), None, False
+    )
+    assert "Your previous answer was interrupted" not in context.text

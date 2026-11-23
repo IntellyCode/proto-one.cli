@@ -6787,3 +6787,55 @@ a budget.
 4. Measured on 24 echo dumps from the audio helper (2026-11-23, research/notes/r11_helpers.md): the cleaned stream's first 0.6 s of each reply sits at -44 to -83 dBFS with fresh-state Silero at most 0.58 on two blocks, 64 ms against the 300 ms barge-in sum; the leak the hold covered came from the in-process canceller re-adapting after timing slips. Silero's state carried from loud speech held a quiet voice under the VAD threshold (live replay: 1 of 24 quiet attempts fired, 7 of 24 with the reset).
 
 **Status:** decided; revises D-469 (opening hold) and D-468 (labels).
+
+## D-475 Jarvis follows the conversation in real time (K/O)
+
+**Date:** 2026-11-23
+
+**Decision:** System 1 hears the room as one continuous session. Each pause appends only the words
+said since the previous one (a piece), nothing sent is taken back, and code decides one thing:
+whether System 1's speech sounds when the floor is free.
+
+**Chosen option:**
+1. `Responder.listen` sends a piece: through `SdkSession.append` into the running generation while
+   one of its tool calls runs, as an interrupt plus a new query while the generation writes, as
+   a new query when none runs. Replies to pieces are `listening` replies whose sentences wait;
+   `mind` releases the reply of the committed utterance, `yield_floor` returns it to listening,
+   and the next message after superseded speech opens with a `[Listening]` line.
+2. A tool call of a listening reply runs at once (`JarvisTools.hold` is gone). An act of an open
+   utterance writes the words sent so far as an act turn (`CommitSequence.act`), and the call
+   answers that turn through `on_act`; `OwnerTurn` judges the runs that overlap a turn's span.
+3. The seven departures from the approved design: (a) the interrupt fires when the next piece is
+   ready to send, at its pause, so the sentence before a tool call is kept; (b) an act splits the
+   utterance into turns; (c) a voice commit leaves held items for the idle reply (revises the
+   commit half of D-445); (d) typed lines wait while the owner's spoken utterance pauses;
+   (e) a reply whose first act is a tool call keeps the utterance open (`user_thinking`) until a
+   speech sentence waits or `silent_close_s` passes; (f) speech in a speaking state while nothing
+   plays takes the floor at its first word (revises D-445 and D-446 for the thinking phase);
+   (g) a listening exchange publishes when it said or did something and hands its context lines
+   to the next one otherwise.
+4. The act turn is written from the speaker labels as they stand: `SpeakerLabeller.settled` waits
+   for the `FinalTranscript` that the commit publishes, so a wait at an open utterance reaches
+   its 1.5 s limit.
+5. `Responder.origin` reads the open conversation from `ConversationStarted`, so an act in the
+   first utterance of a conversation names it.
+6. `MindActivity(generating, tool)` reports System 1's activity for the status bar.
+
+**Assumptions (A1-A12) and sources:** A1-A4 `scratchpad/steer/steer.py` (Sonnet 5.5 adaptive,
+Sonnet 5 thinking off); A5 the logs and database of this Mac (89k cache tokens and 6.4k created per
+query, $0.039 per query, 4.3 pauses per committed turn, tool answers median 0.25 s and p90 3.0 s);
+A6-A9 measured on 2026-11-23 in `research/notes/r11_ko_sdk.md`: the echo of an appended prompt
+precedes the result of the turn that reads it; after an interrupt an appended prompt runs as one
+new turn with one merged echo; the tool-start event reaches the reader 0.15 s before the handler
+runs; a prompt appended at the tool start joins the same turn. A10 awaits the replay run; A11
+`ExchangeRecorded.turn_id` has no reader; A12 `message_task`, `cancel_task` and `relaunch_task`
+serve corrections and cancellations.
+
+**Reason:** Denis's vision: Jarvis follows the conversation as it happens, acts on an instruction
+when it is complete, and stays quiet until the floor is free.
+
+**Status:** K1 and K2 implemented; K3 (status bar) and the replay (R) follow. Live check
+(`tests/brain/test_live_responder.py`, thinking off): a piece appended during a slow tool is
+answered in one responder run on `sonnet` and `claude-sonnet-5`; after an interrupted generation
+`sonnet` answered as unspoken in 2 of 3 runs and `claude-sonnet-5` as said in 3 of 3.
+

@@ -70,9 +70,10 @@ class TurnController:
     the only caller of the speech output's `say()` and `stop()`. The utterance tracker opens and
     decides each pause, the commit sequence answers committed and typed turns, the interruption
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
-    speech, retried on every idle tick. The tracker starts System 1's reply at each pause and
-    commits the turn once the reply is ready. `runs` reads the speakers of the utterance for the
-    tracker and the commit sequence. `typed` is the typed-mode flag the commit sequence sets.
+    speech, retried on every idle tick. The tracker sends the words of each pause to System 1 as
+    a piece and commits the turn once a speech sentence waits in the reply. `runs` reads the
+    speakers of the utterance for the tracker and the commit sequence. `typed` is the typed-mode
+    flag the commit sequence sets.
     `presented` hears the id of each worker question System 1 spoke, with the id and start of the
     turn that spoke it. `unpresented` hears the id of each worker question whose delivery went
     unheard. `ended` names the approval questions whose action left the gate; their waiting
@@ -98,19 +99,18 @@ class TurnController:
     the pool until it is read, and a result with no speech, which the owner sees for himself,
     proposes nothing. A worker's question becomes a proposal for System 1, and the
     questions and results of a round the owner started stay with the owner.
-    A speech start after a commit and before the answer's first audio cuts the reply and continues
-    the owner's turn. A later speech start while nothing plays in a speaking state,
-    as while the mind thinks, waits for the backchannel guard while `gate` reads each partial: a
-    name that addresses Jarvis by the wake rule is a voice barge-in from the name's sentence.
-    Speech that stops and settles in a speaking state is flushed and held, with its speaker runs,
-    and a wordless sound is dropped; playback that begins with words heard holds them the same
-    way. Once the reply has ended, the guard's speech is the start of an utterance. A typed line
-    in a speaking state that addresses Jarvis by `gate`'s rule cuts the reply and is answered;
-    every other typed line is held. While the owner pauses, a typed line that addresses Jarvis
-    withdraws the reply started at the pause, holds the spoken words so far as their own turn and
-    is answered after them; every other typed line waits for the spoken turn's reply and is then
-    held. A key stop while the
-    owner pauses withdraws the reply and drops the utterance. The next
+    A speech start after a commit and before the answer's first audio yields the floor and
+    continues the owner's turn. A later speech start while nothing plays in a speaking state, as
+    while the mind thinks, takes the floor at its first partial transcript with a word, or at the
+    guard's settle when it heard words; a name that addresses Jarvis by the wake rule takes it
+    from the name's sentence, and a wordless sound is dropped. Speech that stops and settles
+    while the reply plays is flushed and held, with its speaker runs, and playback that begins
+    with words heard holds them the same way. Once the reply has ended, the guard's speech is the
+    start of an utterance. A typed line in a speaking state that addresses Jarvis by `gate`'s
+    rule cuts the reply and is answered; every other typed line is held. While the owner pauses,
+    every typed line waits for the spoken turn's reply and is then held. A key stop interrupts
+    System 1's generation in every state, cuts the reply in the speaking states and drops the
+    utterance in the paused states; workers keep running. The next
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. A key stop
     writes the held speech with no reply. Each held speech, cut reply, held item and task started
@@ -298,7 +298,7 @@ class TurnController:
             if state != "user_speaking" and state not in PAUSED:
                 return
             logger.info("Utterance dropped in {}", state)
-            self._utterance.withdraw()
+            self._utterance.drop()
             self._speech_in.abandon()
             self._guard.clear()
             self._machine.enter("idle", self._now())
@@ -415,9 +415,6 @@ class TurnController:
             logger.info("Wordless sound in {} left the turn with Jarvis", self._machine.state)
             self._speech_in.abandon()
             return
-        if speaking:
-            await self._hold_speech()
-            return
         await self._take_turn(onset_ts, offset_ts, now)
 
     async def _hold_speech(self):
@@ -470,6 +467,15 @@ class TurnController:
                 offset_ts = self._guard.offset_ts
                 self._guard.clear()
                 await self._take_turn(hit.sentence_start_ts, offset_ts, now)
+            elif (
+                self._machine.state in SPEAKING
+                and not self._speech_out.is_playing()
+                and event.text.strip()
+            ):
+                logger.info("Words heard in {} with nothing playing", self._machine.state)
+                onset_ts, offset_ts = self._guard.onset_ts, self._guard.offset_ts
+                self._guard.clear()
+                await self._take_turn(onset_ts, offset_ts, now)
         state = self._machine.state
         if state in SPEAKING:
             return
@@ -517,29 +523,29 @@ class TurnController:
     async def _stop(self, now: float):
         """Stops the reply by key and writes the held speech with no reply.
 
-        In a paused state the reply started at the pause is withdrawn and the utterance dropped.
+        System 1's generation is interrupted in every state; a paused utterance is dropped.
         """
         if self._machine.state in PAUSED:
             logger.info("Key stop in {}: the utterance is dropped", self._machine.state)
-            self._utterance.withdraw()
+            self._utterance.drop()
             self._speech_in.abandon()
             self._guard.clear()
             self._machine.enter("idle", now)
+            await self._responder.interrupt()
             return
-        await self._barge_in("key", now)
+        if self._machine.state in SPEAKING:
+            await self._barge_in("key", now)
+        else:
+            await self._responder.interrupt()
         if self._held.pending:
             self._spawn(self._replies.write_held(now))
 
     async def _submit_text(self, text: str, now: float):
         if self._machine.state in PAUSED:
-            if not self._gate.addresses(text):
-                logger.info("Typed line waits for the spoken turn in {}", self._machine.state)
-                self._deferred.hold_text(text)
-                return
-            final = await self._utterance.close_unanswered()
-            if final is not None:
-                self._held.hold_voice(final, self._runs.heard(final))
-        elif self._machine.state in SPEAKING:
+            logger.info("Typed line waits for the spoken turn in {}", self._machine.state)
+            self._deferred.hold_text(text)
+            return
+        if self._machine.state in SPEAKING:
             if not self._gate.addresses(text):
                 logger.info("Held a typed line in {}", self._machine.state)
                 self._held.hold_text(text)

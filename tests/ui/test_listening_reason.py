@@ -46,13 +46,13 @@ def tui():
     return JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources, "truecolor")
 
 
-async def test_the_header_shows_the_muted_indicator_beside_an_idle_state():
+async def test_the_header_shows_the_muted_indicator_beside_the_muted_state():
     app = tui()
     async with app.run_test(size=(130, 42)):
         app.state.user_muted = True
         app._redraw()
         text = str(app.bar.render())
-        assert text.startswith("○ idle") and text.rstrip().endswith("⠒⠒⠒ MUTED")
+        assert text.startswith("○ quiet") and text.rstrip().endswith("⠒⠒⠒ MUTED")
         assert "Not listening" not in text
         app.state.user_muted = False
         app._redraw()

@@ -1,4 +1,3 @@
-import asyncio
 import base64
 
 import cv2
@@ -15,7 +14,7 @@ from jarvis.sdk.tool_reply import text
 from tests.brain.fakes import FakeLexicon, FakeTasks, make_task_tools
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
-from tests.turns.fakes import FakePeople, drain
+from tests.turns.fakes import FakePeople
 
 ALEX = Person(
     person_id="owner", name="Alex", guest_number=None, created_ts=1.0, last_spoken_ts=None
@@ -196,9 +195,7 @@ async def test_task_status_lists_only_the_tasks_system_one_started(
     assert "K-2" not in listing and listing.count("\n") == 0
 
 
-async def test_a_call_reports_its_result_and_waits_for_the_hold(
-    tasks, context, memory, embedder
-):
+async def test_a_call_runs_at_once_and_reports_its_result(tasks, context, memory, embedder):
     seen = []
     tools = JarvisTools(
         tasks,
@@ -213,20 +210,8 @@ async def test_a_call_reports_its_result_and_waits_for_the_hold(
         lambda name, args, result: seen.append((name, args, result)),
         task_tools=make_task_tools(tasks, memory.turns),
     )
-    hold = asyncio.get_running_loop().create_future()
-    tools.hold = hold
-    status = by_name(tools, "task_status")
-    call = asyncio.create_task(status.handler({}))
-    await drain()
-    assert not call.done() and seen == []
-    hold.set_result(True)
-    await call
+    await by_name(tools, "task_status").handler({})
     assert seen == [("task_status", {}, "No tasks are queued or running.")]
-    tools.hold = asyncio.get_running_loop().create_future()
-    tools.hold.set_result(False)
-    skipped = await status.handler({})
-    assert "stays undone" in text_of(skipped)
-    assert len(seen) == 1
 
 
 async def test_a_call_logs_the_text_its_tool_returned(tasks, context, memory, embedder):
@@ -298,9 +283,7 @@ async def remember_place(args: dict) -> dict:
     return {"content": [{"type": "text", "text": f"Remembered {args['path']}."}]}
 
 
-async def test_extra_tools_are_served_and_wait_for_the_hold(
-    tasks, context, memory, embedder
-):
+async def test_extra_tools_are_served_and_report_their_result(tasks, context, memory, embedder):
     seen = []
     extra = tool(
         "remember_place",
@@ -322,17 +305,6 @@ async def test_extra_tools_are_served_and_wait_for_the_hold(
         extra=[extra],
     )
     assert tools.names[-1] == "remember_place"
-    hold = asyncio.get_running_loop().create_future()
-    tools.hold = hold
-    call = asyncio.create_task(by_name(tools, "remember_place").handler({"path": "/notes"}))
-    await drain()
-    assert not call.done() and seen == []
-    hold.set_result(False)
-    skipped = await call
-    assert "stays undone" in text_of(skipped) and seen == []
-    hold = asyncio.get_running_loop().create_future()
-    hold.set_result(True)
-    tools.hold = hold
     result = await by_name(tools, "remember_place").handler({"path": "/notes"})
     assert text_of(result) == "Remembered /notes."
     assert seen == [("remember_place", "Remembered /notes.")]

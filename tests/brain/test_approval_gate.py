@@ -371,6 +371,10 @@ class ReplaySpeakers:
     async def written(self):
         """Returns at once; every turn is written."""
 
+    def covered(self, turn_id: str):
+        """Returns no covered runs."""
+        return None
+
     def of(self, utterance_id: str | None):
         """Returns the `Heard` of `utterance_id`, or None."""
         return self._heard.get(utterance_id)

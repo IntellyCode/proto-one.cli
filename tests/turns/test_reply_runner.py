@@ -2,7 +2,7 @@ import asyncio
 import threading
 from collections.abc import Awaitable, Callable
 
-from jarvis.contracts import Injection
+from jarvis.contracts import Injection, PlaybackCut
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.turn_state_machine import TurnStateMachine
@@ -143,3 +143,32 @@ async def test_speaking_reads_whether_an_utterance_is_open():
     speech_out._texts["U-1"] = []
     assert runner.speaking() is True
     assert speech_out.is_playing() is False
+
+
+def cut_of(prefix: str) -> PlaybackCut:
+    return PlaybackCut(
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="One two three four.",
+        fraction_played=0.5,
+        spoken_prefix=prefix,
+    )
+
+
+async def test_a_cut_hands_the_responder_the_words_that_played():
+    runner, _, speech_out, responder = rig()
+    speech_out.stop = lambda: cut_of("One two")
+    await runner.cut()
+    speech_out.stop = lambda: None
+    await runner.cut()
+    assert responder.played == ["One two", ""]
+
+
+async def test_yielding_the_floor_hands_the_responder_the_words_that_played():
+    runner, _, speech_out, responder = rig()
+    speech_out.stop = lambda: cut_of("One two")
+    await runner.yield_floor()
+    speech_out.stop = lambda: None
+    await runner.yield_floor()
+    assert responder.played == ["One two", ""]
+    assert (responder.yields, responder.interrupts) == (2, 0)

@@ -16,6 +16,7 @@ from jarvis.contracts import (
 from jarvis.memory.person_store import OWNER
 from jarvis.people.display import display
 from jarvis.people.owner_name import OwnerName
+from jarvis.turns.final_slice import corrected_text, final_since
 
 BANDS = ("known", "tentative", "assumed", "unknown")
 KEPT_UTTERANCES = 1000
@@ -47,6 +48,9 @@ class SpeakerRuns:
     `of()`, which the owner checks read a turn's own speakers from. `join()` keeps the runs of
     several turns, in order, under one utterance for `with_held()`, which the mind reads, and
     `of()` keeps each turn's own runs.
+    `piece()` returns the runs of the words after a time without keeping them; `cover()` keeps
+    the runs a turn's words cover, which `covered()` returns and the owner checks judge, and
+    `labelled()` reads whether the labels hold the last complete sentence of a transcript.
     `settled()` returns once the people port has labelled every sentence of an utterance's final.
     `expect()` registers a turn whose record is still to be written with its settled speakers,
     `release()` marks it written, and `written()` returns once every expected turn is written, or
@@ -63,6 +67,7 @@ class SpeakerRuns:
         self._latest: tuple[str, Heard] | None = None
         self._kept: dict[str, Heard] = {}
         self._joined: dict[str, Heard] = {}
+        self._covered: dict[str, Heard] = {}
         self._writing: dict[str, asyncio.Event] = {}
 
     def heard(self, final: FinalTranscript) -> Heard:
@@ -71,6 +76,30 @@ class SpeakerRuns:
         self._latest = (final.utterance_id, heard)
         _keep(self._kept, final.utterance_id, heard)
         return heard
+
+    def piece(self, final: FinalTranscript, ts: float) -> Heard:
+        """Returns the runs of the words of `final` that lie at or after `ts`, kept nowhere."""
+        words = final_since(final, ts)
+        return self._runs(words, words.t_start, words.t_end)
+
+    def cover(self, turn_id: str, heard: Heard):
+        """Keeps `heard`, every run of the words the turn `turn_id` covers, for the owner checks."""
+        _keep(self._covered, turn_id, heard)
+
+    def covered(self, turn_id: str) -> Heard | None:
+        """Returns the runs of the words turn `turn_id` covers, or None."""
+        return self._covered.get(turn_id)
+
+    def labelled(self, final: FinalTranscript) -> bool:
+        """Returns whether the labels hold the last sentence of `final`, when it is complete."""
+        last = final.words[-1] if final.words else None
+        if last is None or not last.text.rstrip().endswith(SENTENCE_MARKS):
+            return True
+        middle = (last.start_ts + last.end_ts) / 2
+        return any(
+            label.start_ts <= middle <= label.end_ts
+            for label in self._people.labels(final.utterance_id)
+        )
 
     def join(self, utterance_id: str, heards: list[Heard]) -> Heard:
         """Returns the runs of `heards`, in order, kept as what the mind hears at `utterance_id`."""
@@ -168,7 +197,11 @@ class SpeakerRuns:
         if len(groups) > 1:
             runs = [
                 self._run(
-                    group, _text(words, transcript), words[0].start_ts, words[-1].end_ts, lost
+                    group,
+                    corrected_text(words, transcript),
+                    words[0].start_ts,
+                    words[-1].end_ts,
+                    lost,
                 )
                 for group, words, lost in groups
             ]
@@ -282,23 +315,3 @@ def _unknown(
             continue
         assigned[first : last + 1] = [assigned[neighbour]] * (last + 1 - first)
     return flags
-
-
-def _text(words: list[Word], transcript: FinalTranscript | PartialTranscript) -> str:
-    """Returns `words` joined, each corrected span of `transcript` in its corrected form."""
-    parts: list[str] = []
-    index = 0
-    while index < len(words):
-        start = words[index].start_ts
-        correction = next((c for c in transcript.corrections if c.start_ts == start), None)
-        if correction is None:
-            parts.append(words[index].text)
-            index += 1
-            continue
-        stop = transcript.text.find(" ", correction.end)
-        parts.append(transcript.text[correction.start : None if stop < 0 else stop])
-        before = index
-        while index < len(words) and words[index].end_ts <= correction.end_ts:
-            index += 1
-        index = max(index, before + 1)
-    return " ".join(parts)

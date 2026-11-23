@@ -15,8 +15,10 @@ class ReplyRunner:
 
     A started reply becomes the current one before its first step runs, under any task factory of
     the loop. A reply that finishes while current returns the state to `idle`. A cut drops the
-    current reply, stops playback and interrupts the responder; a step that raises is logged at
-    WARNING. The current reply attaches its `SpokenReply`; `steer` hands an injection to the
+    current reply and stops playback, then interrupts the responder; `yield_floor` drops the
+    current reply and stops playback, then hands the floor to the owner while the responder's
+    generation runs on. A step that raises is logged at WARNING. The current reply attaches its
+    `SpokenReply`; `steer` hands an injection to the
     responder while it generates, cuts that reply's speech over to the steered answer and returns
     whether the responder took it. `streaming` reads whether the current reply's stream is open.
     `speaking` reads whether an utterance is open. `word_cut` makes a `WordCut` on the speech
@@ -108,8 +110,18 @@ class ReplyRunner:
         """Drops the current reply and silences it."""
         self._task = None
         self._reply = None
-        self._speech_out.stop()
+        cut = self._speech_out.stop()
         try:
-            await self._responder.interrupt()
+            await self._responder.interrupt("" if cut is None else cut.spoken_prefix)
         except Exception as error:
             logger.warning("Responder interrupt failed: {}", error)
+
+    async def yield_floor(self):
+        """Drops the current reply, silences it and returns the responder's reply to listening."""
+        self._task = None
+        self._reply = None
+        cut = self._speech_out.stop()
+        try:
+            await self._responder.yield_floor("" if cut is None else cut.spoken_prefix)
+        except Exception as error:
+            logger.warning("Responder yield failed: {}", error)

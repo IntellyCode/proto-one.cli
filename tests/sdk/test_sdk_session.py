@@ -496,3 +496,131 @@ async def test_send_leaves_the_query_running_and_receive_returns_each_result():
         "Hello there.",
         "Actually, it is from 2019.",
     ]
+
+
+def replaying(client: StubClient) -> StubClient:
+    client.options = replace(client.options, extra_args={"replay-user-messages": None})
+    return client
+
+
+def echo(text: str) -> UserMessage:
+    return UserMessage(content=text)
+
+
+async def test_append_needs_replay_and_a_query_in_flight():
+    plain = session(StubClient(True, [delta("One "), RESULT]))
+    with pytest.raises(RuntimeError):
+        await plain.append("more")
+    live = session(replaying(StubClient(True, [])))
+    with pytest.raises(RuntimeError):
+        await live.append("more")
+
+
+async def test_a_prompt_the_cli_reads_inside_the_turn_ends_with_that_turns_result():
+    client = replaying(StubClient(True, [delta("One "), echo("more"), delta("two"), RESULT]))
+    sdk_session = session(client)
+    stream = sdk_session.ask("go")
+    assert await anext(stream) == TextDelta(text="One ")
+    await sdk_session.append("more")
+    rest = [m async for m in stream]
+    assert client.prompts == ["go", "more"]
+    assert rest == [PromptEcho(text="more"), TextDelta(text="two"), RUN_RESULT]
+
+
+async def test_a_prompt_the_cli_runs_as_a_new_turn_is_read_by_the_same_ask():
+    sink = FakeRunSink()
+    second = replace(RESULT, total_cost_usd=0.004, result="Second.")
+    client = replaying(
+        StubClient(
+            True, [delta("One "), RESULT, echo("more"), delta("Two."), second]
+        )
+    )
+    sdk_session = session(client, sink)
+    stream = sdk_session.ask("go")
+    assert await anext(stream) == TextDelta(text="One ")
+    await sdk_session.append("more")
+    rest = [m async for m in stream]
+    assert [type(m) for m in rest] == [RunResult, PromptEcho, TextDelta, RunResult]
+    assert len(sink.runs) == 2
+
+
+async def test_an_echo_that_joins_two_prompts_settles_both():
+    client = replaying(StubClient(True, [delta("One "), echo("first\nsecond"), RESULT]))
+    sdk_session = session(client)
+    stream = sdk_session.ask("go")
+    await anext(stream)
+    await sdk_session.append("first")
+    await sdk_session.append("second")
+    rest = [m async for m in stream]
+    assert isinstance(rest[-1], RunResult)
+
+
+async def test_interrupt_runs_an_appended_prompt_to_its_echo_and_cuts_that_turn_too():
+    client = replaying(
+        StubClient(
+            True,
+            [
+                delta("One "),
+                echo("[Request interrupted by user]"),
+                RESULT,
+                echo("more"),
+                delta("Two"),
+                echo("[Request interrupted by user]"),
+                RESULT,
+            ],
+        )
+    )
+    sdk_session = session(client)
+    stream = sdk_session.ask("go")
+    await anext(stream)
+    await sdk_session.append("more")
+    await sdk_session.interrupt()
+    assert client.interrupts == 2
+    assert client.queue.empty()
+    assert [m async for m in stream] == []
+
+
+async def test_an_echo_that_arrives_before_the_first_result_sends_no_second_interrupt():
+    client = replaying(
+        StubClient(
+            True,
+            [
+                delta("One "),
+                echo("more"),
+                echo("[Request interrupted by user]"),
+                RESULT,
+            ],
+        )
+    )
+    sdk_session = session(client)
+    stream = sdk_session.ask("go")
+    await anext(stream)
+    await sdk_session.append("more")
+    await sdk_session.interrupt()
+    assert client.interrupts == 1
+    assert client.queue.empty()
+
+
+async def test_a_missing_echo_ends_the_wait_and_frees_the_session(monkeypatch):
+    monkeypatch.setattr("jarvis.sdk.sdk_session.ECHO_WAIT_S", 0.05)
+    client = replaying(StubClient(True, [delta("One "), RESULT]))
+    sdk_session = session(client)
+    stream = sdk_session.ask("go")
+    await anext(stream)
+    await sdk_session.append("never echoed")
+    rest = [m async for m in stream]
+    assert isinstance(rest[-1], RunResult)
+    client.queue.put_nowait(delta("Next."))
+    client.queue.put_nowait(RESULT)
+    assert [type(m) for m in [m async for m in sdk_session.ask("again")]] == [TextDelta, RunResult]
+
+
+async def test_a_missing_echo_after_an_interrupt_ends_the_drain(monkeypatch):
+    monkeypatch.setattr("jarvis.sdk.sdk_session.ECHO_WAIT_S", 0.05)
+    client = replaying(StubClient(True, [delta("One "), RESULT]))
+    sdk_session = session(client)
+    stream = sdk_session.ask("go")
+    await anext(stream)
+    await sdk_session.append("never echoed")
+    await asyncio.wait_for(sdk_session.interrupt(), 2.0)
+    assert [m async for m in stream] == []

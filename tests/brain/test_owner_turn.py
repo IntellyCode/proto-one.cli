@@ -46,6 +46,10 @@ class StubSpeakers:
     async def written(self):
         """Returns at once; every turn is written."""
 
+    def covered(self, turn_id: str):
+        """Returns no covered runs."""
+        return None
+
     def of(self, utterance_id: str | None):
         """Returns the fixed `Heard`."""
         return self._heard
@@ -207,6 +211,10 @@ class UtteranceSpeakers(StubSpeakers):
     def __init__(self, heard: dict[str, Heard]):
         self._by_utterance = heard
 
+    def covered(self, turn_id: str):
+        """Returns no covered runs."""
+        return None
+
     def of(self, utterance_id: str | None):
         """Returns the `Heard` of `utterance_id`."""
         return self._by_utterance.get(utterance_id)
@@ -232,3 +240,17 @@ def test_short_sentences_from_an_unplaced_voice_alone_refuse_the_turn():
     heard = speakers.heard(sentences(("Yes.", 0.0, 0.3), ("Do", 0.5, 0.7), ("it.", 0.7, 0.9)))
     assert OwnerTurn(None, speakers).run_refusal(heard, "T-1") is not None
 
+
+
+async def test_a_turn_is_judged_on_the_runs_that_overlap_its_span():
+    heard = Heard(
+        runs=[
+            spoken("Alex", OWNER, "known", "start the report", 2.0, start_ts=0.0),
+            spoken("Guest 1", "PN-1", "unknown", "did you see the game.", 2.0, start_ts=3.0),
+        ]
+    )
+    record = turn("T-1", "C-1", 0.0, "start the report", speaker="user", utterance_id="U-1")
+    later = turn("T-2", "C-1", 3.0, "did you see the game.", speaker="user", utterance_id="U-1")
+    check = OwnerTurn(StubTurns(record, later), StubSpeakers(heard))
+    assert await check.refusal("T-1") is None
+    assert "Guest 1" in await check.refusal("T-2")

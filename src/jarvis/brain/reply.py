@@ -1,16 +1,19 @@
 import asyncio
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 from jarvis.brain.exchange import Exchange
-from jarvis.contracts import Heard, Injection, Thought
+from jarvis.contracts import AnswerUnit, Heard, Injection, Thought
+from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
 
 if TYPE_CHECKING:
     from jarvis.turns.riders import Rider
 
-ReplyState = Literal["early", "live", "withdrawn"]
+ReplyState = Literal["listening", "live"]
 ReplyOutcome = Literal["words", "tool", "nothing", "ended"]
+YIELDED = object()
 
 
 def words(heard: Heard) -> str:
@@ -19,27 +22,30 @@ def words(heard: Heard) -> str:
 
 
 class Reply:
-    """One generation of System 1: the reply to a turn, an injection or the words heard at a pause.
+    """One generation of System 1: the reply to a turn, an injection or the pieces heard at pauses.
 
-    An `early` reply answers the words heard at a pause: its said lines stay out of the
-    conversation's lines, its tool calls wait on `hold`, and its events wait in `queue` until
-    the commit adopts it (`live`) or withdraws it (`withdrawn`). Every other reply is `live`
-    from the start. `generating` is true while a query of the reply streams, `steers` holds
-    the injections that cut it, and `cut` marks a query an interrupt or a withdrawal cut.
+    A `listening` reply answers the pieces of one utterance: its events wait in `queue`, and its
+    said lines join the conversation's lines when a release plays them. `mind()` moves it to
+    `live` and streams its units; `yield_floor()` returns it to `listening`. Every other reply is
+    `live` from the start. `generating` is true while a query of the reply streams, `steers`
+    holds the injections that cut it, and `cut` marks a query an interrupt cut.
 
-    `ready` is set once an early reply knows what it does, and `outcome` names it: `words` when
-    its first answer sentence carries speech, `nothing` when that sentence is `<|nothing|>`,
-    `tool` when it reaches a held tool call first, and `ended` when its run ends with neither,
-    on an error or a cut. A withdrawn reply leaves `ready` as it stands.
+    `ready` is set once the reply knows what it does with the latest piece it carries, and
+    `outcome` names it: `words` when its first answer sentence carries speech, `nothing` when
+    that sentence is `<|nothing|>`, `tool` when it reaches a tool call first, and `ended` when
+    its run ends with neither, on an error or a cut. A piece appended to the generation clears
+    both. `utterance_id` names the utterance whose latest piece the reply carries, `on_act` the
+    callback that names the turn an act answers, `audio_end_ts` the time of the last audio
+    sample the pieces cover, and `conversation_id` the conversation the reply was started in.
 
-    `exchange` holds the lines of the reply, `words` the heard words an early reply answers,
-    `audio_end_ts` the time of the last audio sample they cover, and `conversation_id` the
-    conversation the reply was started in. `started_ts` is the monotonic time the reply
-    started. `queue` holds an early reply's events, then the end marker. `hold` resolves true
-    at adoption and false at withdrawal. `speech` holds the turn's speech lines, `thoughts` the
-    thoughts the early query takes, `riders` the items that ride with it, `streaming` marks a
-    query sent to the session, `reached` marks its first stream event, and `task` is the early
-    reply's run.
+    `exchange` holds the lines of the reply. `queue` holds the events, then the end marker.
+    `released` holds the texts of the units a release yielded. `thoughts` and `riders` are the
+    items the reply's first query takes, `streaming` marks a query sent to the session, `reached`
+    marks its first stream event, `task` is the reply's run, and `consuming` marks a release in
+    progress. `started_ts` is the monotonic time the reply started. `abandoned` marks a reply
+    dropped before its query reached the session, `finished` its run's end, `settled` that its
+    units were released or superseded, `closed` that its exchange ended, `carried_riders` that
+    its opening query carried riders, and `listened` that it began as a listening reply.
     """
 
     def __init__(
@@ -47,26 +53,33 @@ class Reply:
         exchange: Exchange,
         conversation_id: str | None,
         state: ReplyState,
-        words: str = "",
+        utterance_id: str | None = None,
         audio_end_ts: float = 0.0,
     ):
         self.exchange = exchange
         self.conversation_id = conversation_id
         self.state: ReplyState = state
-        self.words = words
+        self.utterance_id = utterance_id
         self.audio_end_ts = audio_end_ts
+        self.on_act: Callable[[], str | None] | None = None
         self.started_ts = time.monotonic()
         self.queue: asyncio.Queue[object] = asyncio.Queue()
-        self.hold: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-        self.speech: list[str] = []
         self.thoughts: list[Thought] = []
         self.riders: list[Rider] = []
+        self.released: list[str] = []
         self.streaming = False
         self.reached = False
+        self.consuming = False
         self.task: asyncio.Task[None] | None = None
         self.generating = False
         self.steers: list[Injection] = []
         self.cut = False
+        self.abandoned = False
+        self.finished = False
+        self.settled = False
+        self.closed = False
+        self.carried_riders = False
+        self.listened = state == "listening"
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
 
@@ -75,24 +88,43 @@ class Reply:
         """Returns whether the reply's said lines stay out of the conversation's lines."""
         return self.state != "live"
 
-    def adopt(self):
-        """Moves an early reply to `live` and resolves `hold` true when it is open."""
-        self.state = "live"
-        if not self.hold.done():
-            self.hold.set_result(True)
-
-    def withdraw(self):
-        """Moves an early reply to `withdrawn` and resolves `hold` false when it is open."""
-        self.state = "withdrawn"
-        if not self.hold.done():
-            self.hold.set_result(False)
+    @property
+    def speech_waiting(self) -> bool:
+        """Returns whether a speech unit waits in `queue`."""
+        return any(
+            isinstance(item, AnswerUnit) and NOTHING not in item.text
+            for item in list(self.queue._queue)  # type: ignore[attr-defined]
+        )
 
     def mark_ready(self, outcome: ReplyOutcome):
-        """Sets `ready` with `outcome` while the reply is early and `ready` is clear."""
-        if self.state == "early" and not self.ready.is_set():
+        """Sets `ready` with `outcome` while `ready` is clear."""
+        if not self.ready.is_set():
             self.outcome = outcome
             self.ready.set()
+
+    def piece(self, utterance_id: str | None, audio_end_ts: float):
+        """Starts a new piece: `ready` and `outcome` clear and the utterance names move on."""
+        self.utterance_id = utterance_id
+        self.audio_end_ts = audio_end_ts
+        self.ready.clear()
+        self.outcome = None
+
+    def supersede(self) -> bool:
+        """Removes every answer unit waiting in `queue`; returns whether any carried speech."""
+        spoke = self.speech_waiting
+        drop_answer_units(self.queue)
+        return spoke
 
     def drop_units(self):
         """Removes every answer sentence waiting in `queue` and keeps its other items."""
         drop_answer_units(self.queue)
+
+    def forget_yield(self):
+        """Removes the yield markers waiting in `queue` and keeps its other items."""
+        kept = []
+        while not self.queue.empty():
+            item = self.queue.get_nowait()
+            if item is not YIELDED:
+                kept.append(item)
+        for item in kept:
+            self.queue.put_nowait(item)

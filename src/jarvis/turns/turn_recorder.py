@@ -65,8 +65,12 @@ class TurnRecorder:
         mode: EndOfTurnMode | None,
         final: FinalTranscript,
         heard: Heard,
+        *,
+        utterance_open: bool = False,
     ) -> list[TurnRecord]:
         """Writes and returns one user turn per run of `heard`, the runs of `final`, in order.
+
+        `utterance_open` marks each `TurnRecorded` as leaving the utterance open.
 
         `mode` is the end of turn that committed the speech, None for speech held during a reply.
         Each turn carries its run's person, text and span and the utterance id of `final`; the
@@ -78,7 +82,7 @@ class TurnRecorder:
             turn_id, mode, final, heard, await self._clock.touch(self._now())
         )
         for record in records:
-            await self._append(record)
+            await self._append(record, utterance_open)
         return records
 
     async def voice_preview(
@@ -255,7 +259,7 @@ class TurnRecorder:
             "affect_conf": None,
         }
 
-    async def _append(self, record: TurnRecord):
+    async def _append(self, record: TurnRecord, utterance_open: bool = False):
         await self._turns.append(record)
         self._recent.append(record)
         logger.info(
@@ -265,7 +269,9 @@ class TurnRecorder:
             record.person_id,
             record.addressee_id,
         )
-        self._bus.publish(TurnRecorded(ts=self._now(), record=record))
+        self._bus.publish(
+            TurnRecorded(ts=self._now(), record=record, utterance_open=utterance_open)
+        )
 
 
 def _marked(result: SpokenResult) -> str:

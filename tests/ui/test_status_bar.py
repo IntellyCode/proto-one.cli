@@ -1,4 +1,8 @@
+import re
+
 from jarvis.contracts import (
+    ListeningChanged,
+    MindActivity,
     OffRecordChanged,
     PlaybackChanged,
     SpeechStarted,
@@ -63,21 +67,64 @@ async def test_the_screen_starts_empty_and_the_input_waits_for_the_mind():
         assert field.placeholder == "type to Jarvis · empty Enter stops speech"
 
 
-async def test_the_state_follows_the_reply_and_the_audio():
+async def read(bus, app, pilot, *events) -> str:
+    for event in events:
+        bus.publish(event)
+    await settle(pilot)
+    text = bar(app).split("   ")[0].strip()
+    return re.sub("[⠙⠹⠸⠼⠴⠦⠧⠇⠏]", "⠋", text)
+
+
+def mind(generating: bool, tool: bool = False) -> MindActivity:
+    return MindActivity(ts=TS, generating=generating, tool=tool)
+
+
+def turn(new: str, old: str = "idle") -> TurnStateChanged:
+    return TurnStateChanged(ts=TS, old=old, new=new)
+
+
+def play(playing: bool, typed: bool = False) -> PlaybackChanged:
+    return PlaybackChanged(
+        ts=TS, playing=playing, utterance_id="U-1" if playing else None, typed=typed
+    )
+
+
+async def test_the_bar_reads_idle_when_all_three_slots_are_empty():
     async with running() as (bus, app, pilot, _):
-        assert bar(app).strip().endswith("idle") and "LOADING" not in bar(app)
-        bus.publish(TurnStateChanged(ts=TS, old="idle", new="answer_speaking"))
-        await settle(pilot)
-        assert "thinking" in bar(app)
-        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-1"))
-        await settle(pilot)
-        assert "speaking" in bar(app) and "thinking" not in bar(app)
-        bus.publish(PlaybackChanged(ts=TS, playing=False, utterance_id=None))
-        await settle(pilot)
-        assert "thinking" in bar(app)
-        bus.publish(TurnStateChanged(ts=TS, old="answer_speaking", new="idle"))
-        await settle(pilot)
-        assert bar(app).startswith("○ idle")
+        assert bar(app).strip() == "○ idle"
+
+
+async def test_the_audio_slot_words():
+    async with running() as (bus, app, pilot, _):
+        assert await read(bus, app, pilot, turn("user_speaking")) == "● listening"
+        assert await read(bus, app, pilot, turn("user_paused", "user_speaking")) == "● listening"
+        assert await read(bus, app, pilot, turn("idle", "user_paused")) == "○ idle"
+        assert await read(bus, app, pilot, play(True)) == "▶ speaking"
+        assert await read(bus, app, pilot, play(True, typed=True)) == "▶ typing"
+        assert await read(bus, app, pilot, play(False)) == "○ idle"
+        muted = ListeningChanged(ts=TS, muted=True, reason="owner")
+        assert await read(bus, app, pilot, muted) == "○ quiet"
+
+
+async def test_the_mind_slot_follows_generation_and_excludes_speaking():
+    async with running() as (bus, app, pilot, _):
+        assert await read(bus, app, pilot, mind(True)) == "○ quiet · ⠋ thinking"
+        assert await read(bus, app, pilot, play(True)) == "▶ speaking"
+        assert await read(bus, app, pilot, play(False)) == "○ quiet · ⠋ thinking"
+        assert await read(bus, app, pilot, mind(False)) == "○ idle"
+
+
+async def test_the_hands_slot_follows_tools_and_combines():
+    async with running() as (bus, app, pilot, _):
+        assert await read(bus, app, pilot, mind(True, True)) == "○ quiet · ⠋ thinking · ◆ working"
+        assert await read(bus, app, pilot, mind(False, True)) == "○ quiet · ◆ working"
+        assert await read(bus, app, pilot, turn("user_speaking")) == "● listening · ◆ working"
+        both = "● listening · ⠋ thinking · ◆ working"
+        assert await read(bus, app, pilot, mind(True, True)) == both
+        assert await read(bus, app, pilot, turn("idle", "user_speaking"), play(True)) == (
+            "▶ speaking · ◆ working"
+        )
+        assert await read(bus, app, pilot, mind(False, False), play(False)) == "○ idle"
 
 
 async def test_a_failed_microphone_shows_its_detail_on_the_right():

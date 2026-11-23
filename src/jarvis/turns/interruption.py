@@ -14,10 +14,11 @@ class Interruption:
 
     A speech start after a commit and before the answer has begun, its audio not yet `playing`, in
     any state, is a resume:
-    it writes the pause as `committed_then_resumed`, cuts the reply, starts a new utterance at the
-    onset and enters `user_speaking`. A barge-in in a speaking state cuts the reply and enters
-    `user_speaking` (voice), first writing the committed pause as taken back and starting a new
-    utterance, or `idle` (key).
+    it writes the pause as `committed_then_resumed`, yields the floor, starts a new utterance at
+    the onset and enters `user_speaking`. A voice barge-in in a speaking state yields the floor
+    and enters `user_speaking`, first writing the committed pause as taken back and starting a
+    new utterance; a key barge-in cuts the reply and enters `idle`. Yielding the floor silences
+    the reply and leaves System 1's generation running.
     """
 
     def __init__(
@@ -39,7 +40,7 @@ class Interruption:
         if not await self._pause.resume(now, self._playing()):
             return False
         logger.info("Resumed before the answer began, in {}", self._machine.state)
-        await self._runner.cut()
+        await self._runner.yield_floor()
         self._utterance.begin(onset_ts)
         self._machine.enter("user_speaking", now)
         return True
@@ -57,5 +58,7 @@ class Interruption:
         if source == "voice":
             await self._pause.taken_back(now, self._playing())
             self._utterance.begin(now if onset_ts is None else onset_ts)
-        await self._runner.cut()
+            await self._runner.yield_floor()
+        else:
+            await self._runner.cut()
         self._machine.enter("user_speaking" if source == "voice" else "idle", now)

@@ -60,7 +60,7 @@ async def test_a_pipe_gets_the_line_ui_with_the_status_line_from_the_sources(mon
     tty(monkeypatch, False)
     ui = terminal(EventBus(asyncio.get_running_loop()), PLATE, LOG)
     assert isinstance(ui._view, LineUI)
-    assert ui._view._status() == "● LISTENING | tasks: none"
+    assert ui._view._status() == "○ idle | tasks: none"
 
 
 async def test_a_terminal_gets_the_brain_view_in_plate_mode_and_lines_on_request(monkeypatch):
