@@ -1,8 +1,6 @@
 from collections.abc import Callable
 from typing import Any, Literal
 
-import sounddevice
-
 from jarvis.app.app_lifecycle import RELOAD_CODE as RELOAD_CODE
 from jarvis.app.app_lifecycle import AppLifecycle
 from jarvis.app.app_parts import AppParts
@@ -42,7 +40,9 @@ class JarvisApp:
     without speech input or camera, and the narrator counts written text as instant. `vision=True`
     adds the camera in voice mode
     when `vision.enabled` holds too; the command line leaves it out in the current stage.
-    `heartbeat=False` leaves the heartbeat out.
+    `heartbeat=False` leaves the heartbeat out. With `input_stream` and `output_stream` at `None`,
+    voice mode runs the speaker and the microphone in the audio helper; given stream factories
+    serve the speech input and the speech output directly.
 
     `MaintenanceRunner` schedules every maintenance pass. The end tier runs the sleep ingest and
     the lessons capture over the conversations awaiting each, then the character appraisal over
@@ -86,8 +86,8 @@ class JarvisApp:
         heartbeat: bool,
         *,
         vision: bool = False,
-        input_stream: Callable[..., Any] = sounddevice.InputStream,
-        output_stream: Callable[..., Any] = sounddevice.OutputStream,
+        input_stream: Callable[..., Any] | None = None,
+        output_stream: Callable[..., Any] | None = None,
     ):
         self._input_stream = input_stream
         self._output_stream = output_stream

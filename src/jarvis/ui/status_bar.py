@@ -32,9 +32,9 @@ class StatusBar(Static):
     written, `idle` in every other state and `closing` during shutdown. `working` follows the
     state while a worker task is queued or running. The right side carries the muted indicator,
     drawn in the faint engraving and the dim bold name of the muted audio ADC, the `OFF RECORD`
-    and `READING PAUSED` flags, the `TROUBLE` flag and the detail of a failed `microphone`
-    system. The glyph of `thinking` and `closing` spins. `show` redraws the bar from the
-    `BrainState` it was built with and changes the widget only when the text changed.
+    and `READING PAUSED` flags, the `TROUBLE` flag and the detail of every failed system.
+    The glyph of `thinking` and `closing` spins. `show` redraws the bar from the `BrainState` it
+    was built with and changes the widget only when the text changed.
     """
 
     DEFAULT_CSS = f"""
@@ -78,9 +78,9 @@ class StatusBar(Static):
             right.append("   " * bool(right) + "READING PAUSED", style=f"bold {INK_DIM}")
         if state.connection_trouble:
             right.append("   " * bool(right) + "TROUBLE", style=f"bold {WARM}")
-        microphone = state.systems.get("microphone")
-        if microphone is not None and microphone.status == "failed":
-            right.append("   " * bool(right) + str(microphone.detail), style=f"bold {WARM}")
+        for system in state.systems.values():
+            if system.status == "failed":
+                right.append("   " * bool(right) + str(system.detail), style=f"bold {WARM}")
         text.append(" " * max(2, self.content_size.width - len(text) - len(right)))
         text.append_text(right)
         spans = tuple((span.start, span.end, str(span.style)) for span in text.spans)

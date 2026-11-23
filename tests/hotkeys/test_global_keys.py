@@ -1,33 +1,129 @@
 import asyncio
-import sys
+import threading
 from pathlib import Path
+
+import pytest
+from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.helpers import Helper
 from jarvis.hotkeys import GlobalKeys
 
-FAKE_HOST = (
-    "import sys\n"
-    "print('{\"key\": \"interrupt\"}', flush=True)\n"
-    "print('{\"key\": \"mute\"}', flush=True)\n"
-    "sys.stdin.read()\n"
-)
+KEYS = {"interrupt": "option+cmd+grave", "mute": "ctrl+cmd+m"}
+READY = {"handler": "noErr", "keys": {"interrupt": "noErr", "mute": "noErr"}}
 
 
-async def test_the_helper_lines_publish_a_hotkey_stop_and_a_mute_toggle(tmp_path: Path):
+def stand_in(tmp_path: Path, plan: list[str], **extra):
+    """Returns a helper factory that runs the stand-in module under GlobalKeys's callbacks."""
+
+    def factory(name, module, spec: dict, **callbacks):
+        return Helper(
+            name,
+            "tests.fakes.stand_in_helper",
+            {"plan": plan, "counter": str(tmp_path / "counter"), **extra},
+            **callbacks,
+        )
+
+    return factory
+
+
+def keys(tmp_path: Path, bus: EventBus, factory, on_failed=lambda text: None) -> GlobalKeys:
+    return GlobalKeys(bus, KEYS, tmp_path / "hotkeys.log", on_failed, factory)
+
+
+@pytest.fixture
+def warnings():
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="WARNING")
+    yield lines
+    logger.remove(sink)
+
+
+async def test_the_helper_events_publish_a_hotkey_stop_and_a_mute_toggle(tmp_path):
     bus = EventBus(asyncio.get_running_loop())
     subscription = bus.subscribe(StopRequested, MuteToggleRequested)
-    keys = GlobalKeys(bus, [sys.executable, "-c", FAKE_HOST], tmp_path / "hotkeys.log")
-    await keys.start()
+    factory = stand_in(
+        tmp_path, ["events"], ready=READY, events=[{"key": "interrupt"}, {"key": "mute"}]
+    )
+    global_keys = keys(tmp_path, bus, factory)
+    await global_keys.start()
     events = aiter(subscription)
     first = await asyncio.wait_for(anext(events), 5)
     second = await asyncio.wait_for(anext(events), 5)
-    await keys.close()
+    await global_keys.close()
+    await global_keys.close()
     assert isinstance(first, StopRequested) and first.source == "hotkey"
     assert isinstance(second, MuteToggleRequested)
 
 
-def test_the_host_command_names_each_key():
-    command = GlobalKeys.host_command({"interrupt": "option+cmd+grave", "mute": "ctrl+cmd+m"})
-    assert command[-2:] == ["interrupt=option+cmd+grave", "mute=ctrl+cmd+m"]
+async def test_a_failing_start_calls_on_failed_and_the_app_runs_on(tmp_path):
+    failures: list[str] = []
+    factory = stand_in(tmp_path, ["failed"])
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), factory, failures.append)
+    await global_keys.start()
+    await global_keys.close()
+    assert failures == ["boom"]
+
+
+async def test_a_key_registered_with_an_error_status_logs_a_warning(tmp_path, warnings):
+    ready = {"handler": "noErr", "keys": {"interrupt": "eventHotKeyExistsErr", "mute": "noErr"}}
+    factory = stand_in(tmp_path, ["events"], ready=ready)
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), factory)
+    await global_keys.start()
+    await global_keys.close()
+    assert warnings == ["Global key interrupt registered with status eventHotKeyExistsErr"]
+
+
+async def test_the_spec_carries_each_keys_modifiers_and_code(tmp_path):
+    seen: list[dict] = []
+
+    class Recorder:
+        """Records the factory call; start and close do nothing."""
+
+        def __init__(self, name, module, spec, **callbacks):
+            seen.append({"name": name, "module": module, "spec": spec})
+
+        def start(self):
+            """Starts nothing."""
+
+        def close(self):
+            """Closes nothing."""
+
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), Recorder)
+    await global_keys.start()
+    await global_keys.close()
+    assert seen[0]["name"] == "hot-key"
+    assert seen[0]["module"] == "jarvis.hotkeys.hotkey_host"
+    assert seen[0]["spec"]["keys"] == [
+        {"name": "interrupt", "modifiers": 0x900, "code": 50},
+        {"name": "mute", "modifiers": 0x1100, "code": 46},
+    ]
+
+
+async def test_start_returns_while_the_helper_starts_and_close_waits_for_it(tmp_path):
+    release = threading.Event()
+    steps: list[str] = []
+
+    class Slow:
+        """Starts once `release` is set."""
+
+        def __init__(self, name, module, spec, **callbacks):
+            pass
+
+        def start(self):
+            """Waits for `release`."""
+            release.wait(5)
+            steps.append("started")
+
+        def close(self):
+            """Records the close."""
+            steps.append("closed")
+
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), Slow)
+    await asyncio.wait_for(global_keys.start(), 1)
+    assert steps == []
+    release.set()
+    await global_keys.close()
+    assert steps == ["started", "closed"]

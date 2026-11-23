@@ -19,8 +19,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 @pytest.fixture(scope="session")
 def base_config() -> JarvisConfig:
-    """The repository defaults, loaded once for the session."""
-    return JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+    """The repository defaults with the global keys off, loaded once for the session."""
+    config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
+    return config.model_copy(update={"ui": config.ui.model_copy(update={"global_keys": None})})
 
 
 @pytest.fixture(scope="session")

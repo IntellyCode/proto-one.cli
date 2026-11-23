@@ -30,6 +30,14 @@ LOG = Path("unused-native.log")
 IDLE = TurnView(state="idle")
 
 
+def report(system: str, detail: str) -> None:
+    return None
+
+
+def terminal(bus: EventBus, config: UiConfig, log: Path) -> TerminalUI:
+    return TerminalUI(bus, config, sources(), log, report_failed=report)
+
+
 def sources() -> UiSources:
     return UiSources(
         turn=lambda: IDLE,
@@ -50,7 +58,7 @@ def tty(monkeypatch: pytest.MonkeyPatch, value: bool):
 
 async def test_a_pipe_gets_the_line_ui_with_the_status_line_from_the_sources(monkeypatch):
     tty(monkeypatch, False)
-    ui = TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), LOG)
+    ui = terminal(EventBus(asyncio.get_running_loop()), PLATE, LOG)
     assert isinstance(ui._view, LineUI)
     assert ui._view._status() == "● LISTENING | tasks: none"
 
@@ -58,9 +66,9 @@ async def test_a_pipe_gets_the_line_ui_with_the_status_line_from_the_sources(mon
 async def test_a_terminal_gets_the_brain_view_in_plate_mode_and_lines_on_request(monkeypatch):
     tty(monkeypatch, True)
     bus = EventBus(asyncio.get_running_loop())
-    assert isinstance(TerminalUI(bus, PLATE, sources(), LOG)._view, JarvisTui)
+    assert isinstance(terminal(bus, PLATE, LOG)._view, JarvisTui)
     lines = PLATE.model_copy(update={"mode": "lines"})
-    assert isinstance(TerminalUI(bus, lines, sources(), LOG)._view, LineUI)
+    assert isinstance(terminal(bus, lines, LOG)._view, LineUI)
 
 
 async def test_native_writes_land_in_the_log_while_frames_reach_the_terminal(tmp_path, capfd):
@@ -104,7 +112,7 @@ async def test_the_pipe_fallback_publishes_typed_lines_and_stops(monkeypatch, tm
     bus = EventBus(asyncio.get_running_loop())
     subscription = bus.subscribe(Event)
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-        run = asyncio.create_task(TerminalUI(bus, PLATE, sources(), tmp_path / "native.log").run())
+        run = asyncio.create_task(terminal(bus, PLATE, tmp_path / "native.log").run())
         pipe.send_text("hello\r\r\x04")
         await asyncio.wait_for(run, 2.0)
     subscription.close()
@@ -125,7 +133,21 @@ async def test_the_line_ui_sends_native_writes_to_the_log_and_restores_fd_2(
         os.write(2, b"onnxruntime: warning\n")
 
     monkeypatch.setattr(LineUI, "run", run)
-    await TerminalUI(EventBus(asyncio.get_running_loop()), PLATE, sources(), log).run()
+    await terminal(EventBus(asyncio.get_running_loop()), PLATE, log).run()
     assert during == [log.stat().st_ino]
     assert os.fstat(2).st_ino == before
     assert log.read_bytes() == b"onnxruntime: warning\n"
+
+
+async def test_a_failing_hot_key_helper_reports_the_hotkeys_system(tmp_path):
+    reports: list[tuple[str, str]] = []
+    config = PLATE.model_copy(update={"global_keys": {"mute": "ctrl+cmd+m"}})
+    ui = TerminalUI(
+        EventBus(asyncio.get_running_loop()),
+        config,
+        sources(),
+        tmp_path / "native.log",
+        report_failed=lambda system, detail: reports.append((system, detail)),
+    )
+    ui._keys._on_failed("hot-key helper stopped")
+    assert reports == [("hotkeys", "hot-key helper stopped")]

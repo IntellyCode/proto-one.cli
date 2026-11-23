@@ -60,12 +60,12 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
-| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume |
+| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume. `false` runs the same audio helper with the canceller off: the microphone reaches Jarvis as heard, through the high-pass filter, and he stops listening while he speaks |
 | `lexicon.name_max_distance` | `0.8` | how far from his name a misheard form may sound (0 to 1) and still become an alias of it; other terms keep `lexicon.alias_max_distance` |
 | `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest 20 kept |
 | `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on for the cleaned microphone |
-| `audio.stream_latency` | `null` | the latency of the speaker-and-microphone stream: `low`, `high` or seconds; `null` keeps PortAudio's default; a larger value gives the audio callback more time between blocks; each playback span logs a WARNING `audio timing` line when the callback ran late, the output clock stepped or a garbage collection paused |
-| `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate stops him once the speech heard within the last 1.5 seconds adds up to this many milliseconds, so a voice broken into short bursts counts as one; the first 600 ms of each reply are held out; a lower value reacts to shorter sounds, such as a cough |
+| `audio.stream_latency` | `null` | the latency of the speaker-and-microphone stream in the audio helper: `low`, `high` or seconds; `null` keeps PortAudio's default; a larger value gives the audio callback more time between blocks; each playback span logs a WARNING `audio timing` line when the callback ran late, the output clock stepped, the speaker played a gap or a garbage collection paused |
+| `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate stops him once the speech heard within the last 1.5 seconds adds up to this many milliseconds, so a voice broken into short bursts counts as one; a lower value reacts to shorter sounds, such as a cough |
 | `reflection.cut_in` | `true` | his second thought may stop a sentence to correct it |
 
 ## Optional models

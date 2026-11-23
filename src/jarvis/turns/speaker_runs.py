@@ -21,6 +21,7 @@ BANDS = ("known", "tentative", "assumed", "unknown")
 KEPT_UTTERANCES = 1000
 SENTENCE_MARKS = (".", "?", "!")
 WRITTEN_WAIT_S = 1.5
+SHORT_SENTENCE_S = 1.0
 
 
 class SpeakerRuns:
@@ -31,8 +32,11 @@ class SpeakerRuns:
     the label whose span holds the word's midpoint, or to the label nearest the midpoint when no
     span holds it. A complete sentence of a final transcript (its last word ends in `.`, `?` or
     `!`) that no label holds forms a run of its own with no person, band `unknown`, and the
-    display `Unknown`; the unfinished words after the last sentence end join the
-    nearest label's run. Consecutive words of one speaker form one `HeardRun`, with the speaker's
+    display `Unknown`, when it lasts `SHORT_SENTENCE_S` seconds or more; a shorter one joins the
+    run of the next word a label holds, else of the previous one, and stays `Unknown` when no
+    label holds any word of the transcript. The unfinished words after the last sentence end join
+    the nearest label's run. Consecutive words of one speaker form one `HeardRun`, with the
+    speaker's
     person and display, the weakest band of its labels in the order known, tentative, assumed,
     unknown, the span of its words, and the summed length of its labels' segments. A temporary
     guest's run carries the guest's temporary person id from the roster. A run's text is its
@@ -148,14 +152,13 @@ class SpeakerRuns:
         labels = self._people.labels(transcript.utterance_id)
         groups: list[tuple[list[SpeakerLabel], list[Word], bool]] = []
         if labels:
+            assigned = _labels(labels, transcript.words)
             unknown = (
-                _unknown(labels, transcript.words)
+                _unknown(labels, transcript.words, assigned)
                 if isinstance(transcript, FinalTranscript)
                 else [False] * len(transcript.words)
             )
-            for word, label, lost in zip(
-                transcript.words, _labels(labels, transcript.words), unknown, strict=True
-            ):
+            for word, label, lost in zip(transcript.words, assigned, unknown, strict=True):
                 same = lost or groups[-1][0][-1].display == label.display if groups else False
                 if groups and groups[-1][2] == lost and same:
                     groups[-1][0].append(label)
@@ -245,19 +248,39 @@ def _labels(labels: list[SpeakerLabel], words: list[Word]) -> list[SpeakerLabel]
     return [labels[index] for index in distance.argmin(axis=1)]
 
 
-def _unknown(labels: list[SpeakerLabel], words: list[Word]) -> list[bool]:
-    """Returns for each word whether it belongs to a complete sentence that no label holds."""
+def _unknown(
+    labels: list[SpeakerLabel], words: list[Word], assigned: list[SpeakerLabel]
+) -> list[bool]:
+    """Returns for each word whether it belongs to an unknown run.
+
+    A complete sentence that no label holds is unknown when it lasts `SHORT_SENTENCE_S` seconds or
+    more; a shorter one takes, in `assigned`, the label of the next word a label holds, else of
+    the previous one, and is unknown when no word of the transcript is held.
+    """
     held = [
         any(label.start_ts <= (word.start_ts + word.end_ts) / 2 <= label.end_ts for label in labels)
         for word in words
     ]
     flags = [False] * len(words)
+    short: list[tuple[int, int]] = []
     first = 0
     for index, word in enumerate(words):
         if word.text.rstrip().endswith(SENTENCE_MARKS):
             if not any(held[first : index + 1]):
-                flags[first : index + 1] = [True] * (index + 1 - first)
+                seconds = word.end_ts - words[first].start_ts
+                if seconds < SHORT_SENTENCE_S:
+                    short.append((first, index))
+                else:
+                    flags[first : index + 1] = [True] * (index + 1 - first)
             first = index + 1
+    for first, last in short:
+        after = [i for i in range(last + 1, len(words)) if held[i]]
+        before = [i for i in range(first - 1, -1, -1) if held[i]]
+        neighbour = after[0] if after else before[0] if before else None
+        if neighbour is None:
+            flags[first : last + 1] = [True] * (last + 1 - first)
+            continue
+        assigned[first : last + 1] = [assigned[neighbour]] * (last + 1 - first)
     return flags
 
 

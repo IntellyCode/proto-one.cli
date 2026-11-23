@@ -6683,3 +6683,107 @@ revision check carry the whole essay, and the concern list takes each paragraph 
 evolving layer starts from traits the essay states.
 
 **Status:** decided by Denis.
+
+## D-472 The realtime audio path runs in its own process
+
+**Date:** 2026-11-23
+
+**Decision:** the duplex `sounddevice` stream, its two `soxr` resamplers, the `EchoCanceller`, the
+16 kHz sample counter with its ADC stamps and the timing checks run in a child process whose only
+Python work is the audio callback.
+
+**Chosen option:** `DuplexProcess` starts `sys.executable -m jarvis.audio.duplex_child` with
+`subprocess.Popen`. Three single-producer single-consumer `SampleRing`s in shared memory cross the
+boundary: played 24 kHz samples (main to child), 10 ms frame records of near, reference, cleaned,
+stamp, dropouts and input flags (child to main), and timing anomalies (child to main). The child
+writes one byte to a tick pipe after each callback; the main process's `duplex-ticks` thread wakes
+on it, drains the rings, feeds `EchoSpans`, delivers 512-sample blocks to the microphone callback
+and runs the player's callback until the play ring holds `LEAD_S` (0.1 s) ahead of the speaker.
+Control is the child's stdin (one JSON spec line, then EOF ends the child) and stdout (one JSON
+line: opened, failed, or an error at exit). The child ignores SIGINT, freezes and disables its GC
+after setup and takes no lock. A child that exits outside `close` logs one ERROR and `DuplexAudio`
+falls back to separate streams in the main process, the fallback a refused duplex stream takes.
+`jarvis/audio/__init__.py` exports `SpeechInput` lazily, so `python -m jarvis.audio.duplex_child`
+loads numpy, `soxr`, `sounddevice` and `livekit.rtc` (about 59 MB peak RSS with the canceller
+built); a spawned `multiprocessing` child re-runs the parent's `__main__` (`jarvis.cli`, 274 MB
+with mlx and onnxruntime) and is therefore replaced by the module launch. The player's callback
+runs up to `LEAD_S` before the speaker; the child references the samples it actually played. A
+`gap` anomaly (the speaker played zeros for a short ring) and an `overrun` anomaly (a lost
+microphone frame) join the `audio timing` line.
+
+**Reason:** research/notes/r11_audio_process.md: spans where the owner speaks over playback carry
+late callbacks of 40 to 56 ms and DAC steps of 30 to 56 ms while the clean span carries none; the
+main process runs the event loop, Parakeet, the speaker labeller and Pocket TTS beside the callback.
+
+**Status:** decided by Denis; the launch, the exit handling and the separate streams in the main
+process are replaced by D-473, where the audio process is the audio helper and runs both stream
+modes.
+
+## D-473 One toolkit for Jarvis's helper processes
+
+**Date:** 2026-11-23
+
+**Decision:** every helper process that streams events to Jarvis starts, reports ready, restarts
+and stops through one small package, `jarvis.helpers`; the hot-key host is its first user.
+
+**Chosen option:** `Helper(name, module, spec, log_path, on_ready, on_failed, on_event, on_wake)`
+runs `sys.executable -m <module>` through `HelperProcess` (spec line on stdin, `ready` or `failed`
+line on stdout within `READY_S` 10 s, one reader thread over stdout and an optional wake pipe,
+`close` by closing stdin). The first `start` raises `HelperError`; an unplanned exit restarts the
+helper on the reader thread; the third exit within 60 s (a restart that fails to report ready
+counts) leaves it stopped with one ERROR and `on_failed`, wired to `Startup.fail`, which publishes
+`failed` for the system `hotkeys` and shows its detail on the status bar through `EventBus.call_soon`.
+`HelperChannel` is the helper's side and imports the standard library only. The hot-key host runs on
+`ctypes` and Carbon `RunApplicationEventLoop` with no `NSApplication`, PyObjC, pydantic, loguru or
+numpy; `jarvis/helpers/__init__.py` and `jarvis/hotkeys/__init__.py` export their class lazily.
+`hotkey_host --check name=combo ...` keeps its output and exit code.
+
+**Reason:** research/notes/r11_helpers.md: `import jarvis.hotkeys.hotkey_host` before the change
+86.2 MB peak, 561 modules; after it 23.1 MB peak, 79 modules; the running host 26.8 MB (`ps rss`).
+
+All audio runs in the audio helper: `DuplexAudio` runs `Helper("audio",
+"jarvis.audio.audio_helper", spec)` with a wake pipe, and the main process has one audio path
+through the rings. The helper opens one duplex stream on `DuplexChild`; on a `PortAudioError` it
+opens a 24 kHz output stream and a 16 kHz input stream on `TwoStreamChild`, which writes the same
+frame and anomaly records (the reference read through `PlaybackReference` at each frame's ADC
+time, a `CLOCKS` anomaly with the two clocks' difference), and reports `ready(mode="separate")`;
+refused twice, it reports `failed` with both errors. The three rings belong to the main process
+and outlive a restart: a crashed helper restarts within the toolkit's budget, attaches the same
+segments and continues at their positions; the dropout count carries an offset per run. The third
+exit within 60 s reports the `microphone` system failed. `audio.echo_cancel: false` runs the same
+helper with AEC3 off (`EchoCanceller(noise_suppression, echo_cancellation)`). `SampleRing` lives
+in `jarvis.helpers`. `JarvisApp`'s `input_stream` and `output_stream` default to `None`, which
+runs the helper; given factories (the voice harness) serve `SpeechInput` and `SpeechOutput`
+directly. The helper's stderr goes to `data/logs/audio.log`. `import jarvis.audio.audio_helper`
+peaks at 51.7 MB with 398 modules and loads no mlx, onnxruntime, torch, pydantic, loguru or
+`speech_input`; 59.9 MB with the canceller built (research/notes/r11_helpers.md).
+
+**Status:** decided by Denis; packages 1 (toolkit and hot keys) and 2 (audio) implemented, live
+acceptance pending: a press delivered to the process through `RunApplicationEventLoop` with no
+`NSApplication`, no Dock icon, the restart after `kill -9` of each helper, playback resuming
+mid-reply after a restart of the audio helper, and a Bluetooth pair in separate mode.
+`PanelClient` keeps its own asyncio launch and restart code: its helper reads a stream of
+commands on stdin and answers each by `seq` within `show.ack_s`, starts at the first `send`, is
+killed at a missed deadline or a cancelled start and starts fresh at the next `send`; the
+toolkit's helper reads one spec, treats the end of stdin as its close and restarts itself within
+a budget.
+
+## D-474 Second thoughts, spoken labels, short sentences and the reply opening
+
+**Date:** 2026-11-23
+
+**Decision:** four refinements Denis asked for after testing the audio helper.
+
+**Chosen option:**
+1. A `second` thought from System 2 reaches System 1 at once only while a reply is live: it cuts in while Jarvis speaks (`reflection.cut_in`) and steers the reply while the responder generates. While the owner speaks or pauses, and while Jarvis listens or idles, it rides with the owner's next query, as the riders deliver items once (D-457). A stopped Jarvis stays quiet until the owner speaks again.
+2. The transcript names a spoken turn by its speaker label: a turn recorded before its label settles shows `Unknown`, and the row takes the settled name when `SpeakerLabelled` arrives. `You` names typed lines alone; the live and provisional rows show the utterance's latest label, else `Unknown`.
+3. A complete sentence no label holds and shorter than `SHORT_SENTENCE_S` (1.0 s, `turns/speaker_runs.py`) joins the run of the next word a label holds, else of the previous one; short sentences never join each other, and a transcript with no labelled word stays `Unknown`, so an unplaced "Yes. Do it." alone fails the owner check. The length is a property of the voice embedder, so it is a constant.
+4. Voice barge-in hears a reply from its first block: `OPENING_HOLD_S` is gone, and `set_echo_listening(True)` clears Silero's recurrent state.
+
+**Reason:**
+1. Denis: a second thought that wakes Jarvis after the owner stopped him speaks against the owner's wish; at idle the thought loses nothing by riding with the next turn.
+2. A turn recorded before its label (the reply starts at once, D-468) printed under the `You` fallback and was never renamed.
+3. A sentence under a second ("Jarvis.") gives the embedder too little audio to place; the neighbouring sentence the embedder placed is the better guess, and short sentences with no placed neighbour keep `Unknown`.
+4. Measured on 24 echo dumps from the audio helper (2026-11-23, research/notes/r11_helpers.md): the cleaned stream's first 0.6 s of each reply sits at -44 to -83 dBFS with fresh-state Silero at most 0.58 on two blocks, 64 ms against the 300 ms barge-in sum; the leak the hold covered came from the in-process canceller re-adapting after timing slips. Silero's state carried from loud speech held a quiet voice under the VAD threshold (live replay: 1 of 24 quiet attempts fired, 7 of 24 with the reset).
+
+**Status:** decided; revises D-469 (opening hold) and D-468 (labels).

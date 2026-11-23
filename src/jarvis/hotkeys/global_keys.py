@@ -1,77 +1,93 @@
 import asyncio
-import json
-import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
 from jarvis.bus.event_bus import EventBus
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.helpers import Helper
+from jarvis.helpers.helper_error import HelperError
+from jarvis.hotkeys.key_combo import KeyCombo
 
 
 class GlobalKeys:
-    """Runs the hot-key helper process and turns its key lines into events.
+    """Runs the hot-key helper and turns its key events into bus events.
 
-    The helper writes `{"key": name}` per press. `interrupt` publishes `StopRequested` with
-    source `hotkey` and `mute` publishes `MuteToggleRequested`. `start` launches the helper;
-    `close` ends it by closing its stdin, and the helper also ends with Jarvis. The helper's
-    stderr goes to `log_path`.
+    `keys` maps each key's name to its combination. The helper registers them through Carbon and
+    reports `{"key": name}` per press: `interrupt` publishes `StopRequested` with source `hotkey`
+    and `mute` publishes `MuteToggleRequested`. A key whose registration status differs from
+    `noErr` logs a WARNING naming the key and the status. `start` launches the helper in the
+    background and returns at once; when the helper fails to start, one ERROR is logged,
+    `on_failed(text)` is called and Jarvis runs on without keys. The helper restarts when it
+    dies, within the toolkit's budget, and `on_failed` is called when the budget ends. `close`
+    waits for the start to finish, then ends the helper; later calls return. The helper's stderr
+    goes to `log_path`.
     """
 
-    def __init__(self, bus: EventBus, command: list[str], log_path: Path) -> None:
+    def __init__(
+        self,
+        bus: EventBus,
+        keys: dict[str, str],
+        log_path: Path,
+        on_failed: Callable[[str], None],
+        helper_factory: Callable[..., Helper] = Helper,
+    ) -> None:
         self._bus = bus
-        self._command = command
+        self._keys = keys
         self._log_path = log_path
-        self._process: asyncio.subprocess.Process | None = None
-        self._reader: asyncio.Task[None] | None = None
-
-    @staticmethod
-    def host_command(keys: dict[str, str]) -> list[str]:
-        """Returns the command line that runs the helper on `keys` (name to combination)."""
-        return [
-            sys.executable,
-            "-m",
-            "jarvis.hotkeys.hotkey_host",
-            *[f"{name}={combo}" for name, combo in keys.items()],
-        ]
+        self._on_failed = on_failed
+        self._helper_factory = helper_factory
+        self._helper: Helper | None = None
+        self._starting: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
-        """Launches the helper and starts reading its lines."""
-        self._log_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._log_path.open("a") as log_file:
-            self._process = await asyncio.create_subprocess_exec(
-                *self._command,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=log_file,
-            )
-        self._reader = asyncio.create_task(self._read(self._process), name="global_keys")
-        logger.info("Global keys started (pid {})", self._process.pid)
+        """Launches the helper in the background and returns."""
+        specs = []
+        for name, text in self._keys.items():
+            combo = KeyCombo.parse(text)
+            specs.append({"name": name, "modifiers": combo.modifiers, "code": combo.code})
+        self._helper = self._helper_factory(
+            name="hot-key",
+            module="jarvis.hotkeys.hotkey_host",
+            spec={"keys": specs},
+            log_path=self._log_path,
+            on_ready=self._ready,
+            on_failed=self._on_failed,
+            on_event=self._event,
+        )
+        self._starting = asyncio.create_task(self._launch(self._helper), name="global_keys")
 
     async def close(self) -> None:
-        """Ends the helper and the reader; later calls return."""
-        process, self._process = self._process, None
-        if process is None:
+        """Waits for the start to finish and ends the helper; later calls return."""
+        helper, self._helper = self._helper, None
+        if helper is None:
             return
-        process.stdin.close()
-        try:
-            await asyncio.wait_for(process.wait(), 5.0)
-        except TimeoutError:
-            process.kill()
-            await process.wait()
-        if self._reader is not None:
-            await self._reader
+        await self._starting
+        await asyncio.to_thread(helper.close)
 
-    async def _read(self, process: asyncio.subprocess.Process) -> None:
-        while line := await process.stdout.readline():
-            match json.loads(line).get("key"):
-                case "interrupt":
-                    self._bus.publish(StopRequested(ts=time.time(), source="hotkey"))
-                case "mute":
-                    self._bus.publish(MuteToggleRequested(ts=time.time()))
-                case other:
-                    logger.warning("Global keys reported an unknown key {!r}", other)
-        if self._process is process:
-            logger.warning("Global keys helper ended")
+    async def _launch(self, helper: Helper) -> None:
+        try:
+            await asyncio.to_thread(helper.start)
+        except HelperError as error:
+            logger.error("Global keys failed to start: {}", error)
+            self._on_failed(str(error))
+
+    def _ready(self, payload: dict[str, Any]) -> None:
+        if payload["handler"] != "noErr":
+            logger.warning("Global keys handler status {}", payload["handler"])
+        for name, status in payload["keys"].items():
+            if status != "noErr":
+                logger.warning("Global key {} registered with status {}", name, status)
+
+    def _event(self, payload: dict[str, Any]) -> None:
+        match payload.get("key"):
+            case "interrupt":
+                self._bus.publish_threadsafe(StopRequested(ts=time.time(), source="hotkey"))
+            case "mute":
+                self._bus.publish_threadsafe(MuteToggleRequested(ts=time.time()))
+            case other:
+                logger.warning("Global keys reported an unknown key {!r}", other)

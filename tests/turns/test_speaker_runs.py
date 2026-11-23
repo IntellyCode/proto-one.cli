@@ -192,12 +192,46 @@ def test_a_complete_sentence_no_label_holds_is_an_unknown_run_beside_its_neighbo
     heard = speakers.heard(
         sentences(
             ("Read", 0.0, 1.0), ("it", 1.0, 2.0), ("back.", 2.0, 3.0),
-            ("Delete", 3.5, 3.8), ("it.", 3.8, 4.1),
+            ("Delete", 3.5, 4.2), ("it.", 4.2, 4.8),
         )
     )
     assert [(run.person_id, run.display, run.band, run.text) for run in heard.runs] == [
         ("owner", "Alex", "known", "Read it back."),
         (None, "Unknown", "unknown", "Delete it."),
+    ]
+
+
+def test_a_short_sentence_no_label_holds_joins_the_following_run():
+    speakers, _ = runs(label("Alex", 1.0, 4.0))
+    heard = speakers.heard(
+        sentences(
+            ("Jarvis.", 0.0, 0.4),
+            ("Read", 1.0, 2.0), ("it", 2.0, 3.0), ("back.", 3.0, 4.0),
+        )
+    )
+    assert [(run.person_id, run.display, run.text) for run in heard.runs] == [
+        ("owner", "Alex", "Jarvis. Read it back.")
+    ]
+
+
+def test_a_short_last_sentence_no_label_holds_joins_the_previous_run():
+    speakers, _ = runs(label("Alex", 0.0, 3.0))
+    heard = speakers.heard(
+        sentences(
+            ("Read", 0.0, 1.0), ("it", 1.0, 2.0), ("back.", 2.0, 3.0),
+            ("Thanks.", 3.5, 3.9),
+        )
+    )
+    assert [(run.person_id, run.display, run.text) for run in heard.runs] == [
+        ("owner", "Alex", "Read it back. Thanks.")
+    ]
+
+
+def test_a_short_sentence_standing_alone_stays_unknown():
+    speakers, _ = runs(label("Alex", 5.0, 6.0))
+    heard = speakers.heard(sentences(("Yes.", 0.0, 0.4)))
+    assert [(run.person_id, run.display, run.band) for run in heard.runs] == [
+        (None, "Unknown", "unknown")
     ]
 
 
@@ -209,3 +243,37 @@ def test_an_unfinished_tail_no_label_holds_joins_the_nearest_run():
     assert [(run.person_id, run.band, run.text) for run in heard.runs] == [
         ("owner", "known", "Read it back. Uh")
     ]
+
+
+def test_a_transcript_of_short_sentences_alone_stays_unknown():
+    speakers, _ = runs(label("Alex", 5.0, 6.0))
+    heard = speakers.heard(sentences(("Yes.", 0.0, 0.3), ("Do", 0.5, 0.7), ("it.", 0.7, 0.9)))
+    assert [(run.person_id, run.display) for run in heard.runs] == [(None, "Unknown")]
+
+
+def test_a_short_sentence_between_two_matched_sentences_joins_the_following_one():
+    speakers, _ = runs(label("Alex", 0.0, 2.0), label("Sam", 3.0, 5.0))
+    heard = speakers.heard(
+        sentences(
+            ("Read", 0.0, 1.0), ("it.", 1.0, 2.0),
+            ("Okay.", 2.2, 2.6),
+            ("Send", 3.0, 4.0), ("it.", 4.0, 5.0),
+        )
+    )
+    assert [(run.display, run.text) for run in heard.runs] == [
+        ("Alex", "Read it."), ("Sam", "Okay. Send it.")
+    ]
+
+
+def test_two_short_sentences_before_a_matched_one_both_join_it():
+    speakers, _ = runs(label("Alex", 1.5, 4.0))
+    heard = speakers.heard(
+        sentences(
+            ("Jarvis.", 0.0, 0.4), ("Wait.", 0.6, 1.0),
+            ("Read", 1.5, 3.0), ("it.", 3.0, 4.0),
+        )
+    )
+    assert [(run.display, run.text) for run in heard.runs] == [
+        ("Alex", "Jarvis. Wait. Read it.")
+    ]
+

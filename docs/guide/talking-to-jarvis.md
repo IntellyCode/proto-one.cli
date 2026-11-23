@@ -68,7 +68,7 @@ To run Jarvis with typing only, with written answers and no microphone, start hi
 
 Jarvis removes his own voice from what the microphone hears, so your voice comes through over
 his. Any voice that rises above the room's sound for `audio.barge_in_ms` (300 ms) stops him,
-after the first 600 ms of each reply. Speech meant for someone else reaches him as a garbled
+from the first moment of each reply. Speech meant for someone else reaches him as a garbled
 turn, and he carries on.
 
 ## Off the record

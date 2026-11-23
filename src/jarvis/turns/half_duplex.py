@@ -1,3 +1,5 @@
+from loguru import logger
+
 from jarvis.config.audio_config import AudioConfig
 from jarvis.contracts import SpeechInputPort, SpeechOutputPort
 
@@ -26,7 +28,8 @@ class HalfDuplex:
         """Guards the microphone while playback is on or within `mute_tail_ms` of its end."""
         if self._speech_in is None:
             return
-        if self._speech_out.is_playing():
+        playing = self._speech_out.is_playing()
+        if playing:
             self._played_ts = now
         guarded = (
             self._played_ts is not None
@@ -35,6 +38,14 @@ class HalfDuplex:
         if guarded == self._guarded:
             return
         self._guarded = guarded
+        since = None if self._played_ts is None else now - self._played_ts
+        logger.info(
+            "Half-duplex guard {} now={:.3f} is_playing={} since_played={}",
+            "on" if guarded else "off",
+            now,
+            playing,
+            "none" if since is None else f"{since:.3f}",
+        )
         if self._config.echo_cancel:
             self._speech_in.set_echo_listening(guarded)
         else:

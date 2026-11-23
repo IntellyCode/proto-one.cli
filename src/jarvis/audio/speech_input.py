@@ -10,6 +10,7 @@ import sounddevice
 from loguru import logger
 
 from jarvis.audio.foreground_gate import ForegroundGate
+from jarvis.audio.guard_stats import GuardStats
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
 from jarvis.audio.sentence_fixer import SentenceFixer
@@ -36,7 +37,6 @@ from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 
 PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
 NEAR_TIMED_S = 2.0
-OPENING_HOLD_S = 0.6
 BARGE_WINDOW_S = 1.5
 """Sliding window of the barge-in sum; in echo dump 20261122-220226 the VAD marks the carved
 voice as bursts of 120-220 ms spaced up to 1.4 s apart; one frame above the VAD stop
@@ -58,11 +58,8 @@ class SpeechInput:
     then its held events at once, when the VAD has marked `barge_in_ms` of speech within the
     last `BARGE_WINDOW_S` seconds (voiced time adds up across the short gaps the canceller
     carves into a voice); the utterance keeps all its audio from the candidate's first speech
-    start, and a candidate with no speech for `BARGE_WINDOW_S` is dropped. The first
-    `OPENING_HOLD_S` of each playback span, counted from the first block
-    after `set_echo_listening(True)`, is held out like muted time (the canceller leaks the
-    opening of a reply: echo dumps 20261122-203601 and 20261122-203545 fired at 0.35 s and
-    0.42 s). Every other block is scored by Silero VAD on
+    start, and a candidate with no speech for `BARGE_WINDOW_S` is dropped. Every other block is
+    scored by Silero VAD on
     the event loop and published as `VadFrame`. A speech start opens an utterance with the
     pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
     `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
@@ -119,7 +116,8 @@ class SpeechInput:
         self._user_muted = user_muted
         self._muted = False
         self._echo_listening = False
-        self._echo_since: float | None = None
+        self._stats = GuardStats()
+        self._was_playing = False
         self._segment_start_ts = 0.0
         self._mic = MicStream(config.input_device, self._on_block, stream_factory)
         self._vad = VadModel()
@@ -187,18 +185,29 @@ class SpeechInput:
     def set_echo_listening(self, active: bool):
         """Marks playback guarded by echo cancellation while `active` is true.
 
-        Activating drops an open utterance; while it holds, one frame above the VAD stop
-        threshold starts a candidate, and `barge_in_ms` of speech within `BARGE_WINDOW_S` that
-        passes the foreground gate publishes `VoiceBargeIn`.
+        Activating drops an open utterance and clears the VAD's recurrent state; while it holds,
+        one frame above the VAD stop threshold starts a candidate, and `barge_in_ms` of speech
+        within `BARGE_WINDOW_S` that passes the foreground gate publishes `VoiceBargeIn`.
         """
+        if active != self._echo_listening:
+            logger.info(
+                "Echo listening {} t={:.3f} playing={} utterance_open={}",
+                "on" if active else "off",
+                time.time(),
+                self._playing(),
+                self._buffer.utterance_id is not None,
+            )
+            if not active:
+                logger.info("Echo guard summary: {}", self._stats.summary())
+            self._stats = GuardStats()
         self._echo_listening = active
-        self._echo_since = None
         self._hysteresis.start_frames = 1 if active else EDGE_FRAMES
         self._hysteresis.start_threshold = (
             self._config.vad_stop if active else self._config.vad_start
         )
         if active:
             self.abandon()
+            self._vad.reset()
 
     def recent_audio(self, seconds: float) -> np.ndarray:
         """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
@@ -267,10 +276,20 @@ class SpeechInput:
 
     def _process(self, block: np.ndarray, ts: float):
         rms = float(np.sqrt(np.mean(np.square(block))))
-        if self._echo_listening and self._echo_since is None:
-            self._echo_since = ts
-        opening = self._echo_listening and ts - self._echo_since < OPENING_HOLD_S
-        if self._muted or opening or (self._playing() and not self._echo_listening):
+        playing = self._playing()
+        if self._was_playing and not playing and self._stats.playing_unguarded:
+            logger.info(
+                "Playback ended with echo listening off: playing_unguarded={}",
+                self._stats.playing_unguarded,
+            )
+            self._stats = GuardStats()
+        self._was_playing = playing
+        unguarded = playing and not self._echo_listening
+        if self._muted or unguarded:
+            if self._muted:
+                self._stats.muted += 1
+            else:
+                self._stats.playing_unguarded += 1
             if self._buffer.utterance_id is not None:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))
@@ -278,12 +297,18 @@ class SpeechInput:
         if not self._playing() and (self._buffer.utterance_id is None or self._pending):
             self._foreground.hear(rms)
         if self._user_muted() and self._buffer.utterance_id is None:
+            self._stats.user_muted += 1
             self._search.feed(block, ts, rms)
             return
         self._buffer.push(block, ts)
         prob = self._vad.probability(block)
         self._bus.publish(VadFrame(ts=ts, prob=prob, rms=rms, muted=False))
         edge = self._hysteresis.update(prob, ts)
+        self._stats.max_prob = max(self._stats.max_prob, prob)
+        if edge == "start":
+            self._stats.start_edges += 1
+            if self._buffer.utterance_id is not None and not self._barging:
+                self._stats.ignored_starts += 1
         self._track_silence(edge)
         if self._barging and edge is not None and self._buffer.utterance_id is not None:
             self._track_burst(edge)
@@ -299,6 +324,8 @@ class SpeechInput:
             self._pending = self._config.foreground_gate
             self._barging = self._echo_listening
             self._bursts = [[edge_ts_now, None]]
+            if self._barging:
+                self._stats.candidates += 1
         elif self._buffer.utterance_id is not None:
             self._transcriber.feed(block)
         utterance_id = self._buffer.utterance_id
@@ -336,6 +363,7 @@ class SpeechInput:
                 self._segment_start_ts = onset
                 self._barge(end_ts)
             elif not self._hysteresis.speaking and end_ts - self._last_voiced_ts() > BARGE_WINDOW_S:
+                self._stats.abandoned += 1
                 self.abandon()
         elif self._pending:
             end_ts = ts + len(block) / SAMPLE_RATE

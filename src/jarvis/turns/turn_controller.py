@@ -85,9 +85,10 @@ class TurnController:
     sounded is read from its first audio and kept until it ends. A held interjection whose
     query reached the session is raised again in the quiet after the owner's utterance, as a
     delivery of its catch-up line alone, unless the owner's turn starts a reply first.
-    A `second` thought of `ThoughtPassed` rides with the owner's next query while he speaks or
-    pauses, and waits while the current reply's stream is open with nothing generating; it steers
-    the reply while the responder generates, and the interjection runs it when nothing streams.
+    A `second` thought of `ThoughtPassed` reaches System 1 at once only while a reply is live: it
+    steers the reply while the responder generates and waits while the reply's stream is open with
+    nothing generating. While the owner speaks or pauses, and while Jarvis listens or idles, it
+    rides with the owner's next query.
     With `cut_in`, a second thought
     that arrives while an utterance is open, playing or between clauses, stops it at the next word
     and carries the words that played into the injection. Each tick routes the waiting thoughts
@@ -569,15 +570,15 @@ class TurnController:
 
     async def _route_seconds(self, now: float):
         state = self._machine.state
-        if state == "user_speaking" or state in PAUSED:
+        cutting = self._cut_in and self._runner.speaking()
+        live = self._runner.streaming or self._responder.generating or cutting
+        if state == "user_speaking" or state in PAUSED or not live:
             self._ride_seconds()
             return
         for thought_id in list(self._seconds):
             if self._riders.taken(thought_id):
                 continue
-            if self._runner.streaming and not (
-                (self._cut_in and self._runner.speaking()) or self._responder.generating
-            ):
+            if not cutting and not self._responder.generating:
                 continue
             self._seconds.remove(thought_id)
             thought = self._riding.pop(thought_id, None)
@@ -588,12 +589,10 @@ class TurnController:
             if thought is None:
                 continue
             self._delivered[thought_id] = thought
-            if self._cut_in and self._runner.speaking():
+            if cutting:
                 self._spawn(self._cut_into(thought))
-            elif self._responder.generating:
-                self._steer(thought)
             else:
-                await self._interject_thought(thought, now)
+                self._steer(thought)
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]):
         task = asyncio.create_task(coroutine)

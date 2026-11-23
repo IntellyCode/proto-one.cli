@@ -24,7 +24,7 @@ mattered. He brings them up when they fit.
 - "This is off the record." The following conversation stays out of his memory until you say
   "back on the record" or the conversation ends.
 
-While he speaks, any voice above the room's sound stops him after the first 600 ms of a reply:
+While he speaks, any voice above the room's sound stops him, from the first moment of a reply:
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume. When you repeat his name before it works, the garbled forms he heard join his lexicon as aliases of his name at the next
 curation pass; a single-word form may sound up to 0.8 from his name, and a phrase of several
@@ -36,7 +36,8 @@ Asks for: the Microphone permission, asked at the first start. Always on.
 
 Jarvis knows people by their voice. The first voice he hears for about six seconds is you, the
 owner. He tells speakers apart sentence by sentence; a sentence he cannot place carries the label
-Unknown. His reply starts at once, and each check of whether the owner is speaking waits up to
+Unknown, and a sentence under a second long, such as "Jarvis.", joins the speaker of a longer
+sentence spoken with it, keeping Unknown when no such sentence is there. His reply starts at once, and each check of whether the owner is speaking waits up to
 1.5 seconds for the speaker labels to settle. A short reply such as "Yes." takes the voice
 of the sentence spoken with it in one breath, or, right after he spoke to someone, that person's
 voice when it sounds like theirs.

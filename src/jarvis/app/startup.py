@@ -28,11 +28,13 @@ class Startup:
     a detail publishes both. A step that raises publishes
     `failed` with the error; every step runs to its end, then the first error propagates. A step
     that depends on another is registered for a later run. Once every system of `GATE`, the mind,
-    has reported a phase, the open steps run once, one after another. `systems`
-    holds the latest status published for each system.
+    has reported a phase, the open steps run once, one after another. `fail`
+    publishes a failure from any thread. `systems` holds the latest status published for each
+    system.
     """
 
     def __init__(self, bus: EventBus, shutdown: Shutdown) -> None:
+        self._bus = bus
         self._status = StatusPublisher(bus)
         self._shutdown = shutdown
         self._loads: list[tuple[SystemName, Step, Close | None]] = []
@@ -58,6 +60,10 @@ class Startup:
         """Adds a step that runs once the mind has reported."""
         self._opens.append((system, step, close))
         self._status.publish(system, "waiting", None, None)
+
+    def fail(self, system: SystemName, detail: str) -> None:
+        """Publishes `failed` with `detail` for `system`; callable from any thread."""
+        self._bus.call_soon(self._status.publish, system, "failed", detail, None)
 
     async def run(self) -> None:
         """Runs the pending load steps, then the open steps once the gate's systems reported."""

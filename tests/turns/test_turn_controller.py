@@ -1067,31 +1067,20 @@ def fates(rig: Rig) -> list[tuple[str, str]]:
     return [(e.thought_id, e.fate) for e in rig.of(ThoughtResolved)]
 
 
-async def test_a_second_thought_at_idle_is_injected_and_its_repair_is_written(make):
+async def test_a_second_thought_at_idle_rides_with_the_owner_s_next_turn(make):
     rig = await make()
+    rig.responder.start_outcome = None
     await rig.time.advance(1.0)
-    rig.responder.inject_reply = "Actually, it is from 2019."
     pass_thought(rig)
-    await rig.time.advance(1.0)
-    (injected,) = rig.responder.injected
-    assert injected.kind == "second_thought"
-    assert injected.lines == ["[Second thought]: The paper is from 2019 (from the wiki page)."]
-    assert rig.speech_out.said == [("answer", "Actually, it is from 2019.")]
-    repair = rig.turns.records[-1]
-    assert (repair.end_of_turn_mode, repair.text) == ("repair", "Actually, it is from 2019.")
-    assert fates(rig) == [("R-1", "voiced")]
+    await rig.time.advance(2.0)
+    assert rig.responder.injected == []
+    assert rig.speech_out.said == []
     assert rig.controller.state == "idle"
-
-
-async def test_a_second_thought_answered_with_nothing_is_declined_and_writes_no_turn(make):
-    rig = await make()
-    await rig.time.advance(1.0)
-    rig.responder.inject_reply = ""
-    pass_thought(rig)
-    await rig.time.advance(1.0)
-    assert rig.turns.records == []
-    assert fates(rig) == [("R-1", "declined")]
-    assert rig.controller.state == "idle"
+    await rig.commit()
+    assert rig.responder.rode[0] == [
+        "[Second thought]: The paper is from 2019 (from the wiki page)."
+    ]
+    assert fates(rig) == [("R-1", "absorbed")]
 
 
 async def test_a_second_thought_steers_the_reply_in_progress(make):
@@ -1124,7 +1113,7 @@ async def test_a_second_thought_rides_with_the_owner_s_turn_and_is_absorbed(make
     assert fates(rig) == [("R-1", "absorbed")]
 
 
-async def test_a_waiting_second_thought_is_delivered_once_the_owner_stops(make):
+async def test_a_waiting_second_thought_stays_with_the_next_turn_once_the_owner_stops(make):
     rig = await make()
     await rig.time.advance(1.0)
     rig.start_speech()
@@ -1134,8 +1123,8 @@ async def test_a_waiting_second_thought_is_delivered_once_the_owner_stops(make):
     assert rig.responder.injected == []
     await rig.controller.drop_utterance()
     await rig.time.advance(3.0)
-    assert len(rig.responder.injected) == 1
-    assert fates(rig) == [("R-1", "voiced")]
+    assert rig.responder.injected == []
+    assert rig.speech_out.said == []
 
 
 async def test_a_background_thought_is_left_for_the_next_turn(make):

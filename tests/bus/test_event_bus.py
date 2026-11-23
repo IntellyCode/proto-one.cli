@@ -72,3 +72,20 @@ async def test_close_detaches_and_ends_iteration():
     subscription.close()
     bus.publish(text(1))
     assert [e.text async for e in subscription] == ["0"]
+
+
+async def test_call_soon_runs_the_callback_on_the_loop_and_drops_it_after_the_loop_closes():
+    loop = asyncio.get_running_loop()
+    bus = EventBus(loop)
+    seen: list[tuple[str, int]] = []
+    thread = threading.Thread(
+        target=lambda: bus.call_soon(lambda name, n: seen.append((name, n)), "a", 1)
+    )
+    thread.start()
+    thread.join()
+    await asyncio.sleep(0)
+    assert seen == [("a", 1)]
+    closed = asyncio.new_event_loop()
+    closed.close()
+    EventBus(closed).call_soon(seen.append, ("b", 2))
+    assert seen == [("a", 1)]

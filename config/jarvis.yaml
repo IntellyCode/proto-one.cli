@@ -46,7 +46,8 @@ audio:
   # The last words of a partial that the lexicon re-corrects as speech grows.
   partial_tail_words: 50
   mute_tail_ms: 300
-  # Jarvis removes its own voice from the microphone with AEC3, on any device.
+  # Jarvis removes its own voice from the microphone with AEC3, on any device; false runs the
+  # audio helper with AEC3 off.
   echo_cancel: true
   # Each playback span saves its microphone, reference and cleaned audio under data/echo_dumps.
   echo_dump: false

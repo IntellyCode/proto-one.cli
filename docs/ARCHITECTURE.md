@@ -268,6 +268,47 @@ the reflection open with their carried history, people, mute, typed mode and cor
 the saved tasks are submitted again from their original requests and the transcript refills from
 the conversation's stored turns. An unreadable file starts Jarvis as usual.
 
+### 2.1.1 Helper processes
+
+A helper process is a Python module that Jarvis starts as `sys.executable -m <module>`, feeds one
+spec, hears report ready and then events, restarts within a budget when it dies, and ends with
+Jarvis. `jarvis.helpers` holds the toolkit; each helper adds only its own work. The hot-key helper
+and the audio helper use it.
+
+Wire protocol, one JSON object per line. Jarvis to helper: the spec, once (`wake` in the spec holds
+the descriptor of a pipe the helper writes one byte to when it streams). Helper to Jarvis: first
+`{"ready": {...}}` or `{"failed": "text"}`, then `{"event": {...}}` and `{"error": "text"}`. The
+helper's descriptor 1 points at its stderr after the protocol copy is taken, so library prints
+reach the helper's log file.
+
+Lifecycle. `Helper.start` runs one `HelperProcess` and raises `HelperError` when the helper reports
+`failed`, exits before ready or misses `READY_S` (10 s). One reader thread (`helper-<name>`) waits
+on the helper's stdout and the wake pipe and calls `on_event` and `on_wake`; `on_ready` of a run
+precedes that run's first event. An unplanned exit logs ERROR and restarts the helper on the reader
+thread; a restart that fails to report ready counts as one more exit; the third exit within 60 s
+leaves the helper stopped, logs one ERROR and calls `on_failed`, which reaches the status bar
+through `Startup.fail` (any thread; `EventBus.call_soon` schedules the publish on the loop).
+`Helper.close` closes the helper's stdin; the helper ends at EOF, and so does a helper whose owner
+dies or replaces its image with `os.execv` on Ctrl+R (the pipes are non-inheritable). `close`
+returns with no child process and no reader thread left.
+
+Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.hotkeys.hotkey_host", spec)`. The spec lists
+each key's name, Carbon modifiers and virtual key code. The host is `ctypes` and Carbon only
+(about 23 MB resident, 79 modules): it registers each key through `RegisterEventHotKey`, reports
+`ready(handler=..., keys={name: status})`, writes `event(key=name)` per press and runs
+`RunApplicationEventLoop` until stdin ends.
+
+Audio. `DuplexAudio` runs `Helper("audio", "jarvis.audio.audio_helper", spec)` with a wake pipe and
+three `SampleRing`s that belong to the main process: the spec names the rings, the devices, the
+blocksize, the latency, `echo_cancel` and `noise_suppression`. The helper opens one duplex stream
+(`DuplexChild`) and reports `ready(mode="duplex")`; when the devices refuse it, an output and an
+input stream (`TwoStreamChild`) and `ready(mode="separate", reason=...)`. Both modes write the same
+frame and anomaly records, so the main process has one audio path. The rings outlive a restart:
+the new helper attaches the same segments and continues at their positions, so a crash loses at
+most the samples in flight, playback resumes from the ring and AEC3 re-adapts. A stopped audio
+helper reports the `microphone` system failed. The audio helper imports numpy, `soxr`,
+`sounddevice` and `livekit.rtc` (about 52 MB peak at import, 60 MB with the canceller built).
+
 ### 2.2 The event bus
 
 `EventBus` is in-process and typed. Every event is a frozen pydantic model deriving from `Event`.
@@ -328,19 +369,21 @@ lane drains. The first dropped block abandons an utterance open at that moment: 
 utterance is already flushed by then, so an open one began after the commit, and its outcome is
 unknown. The controller records such a pause as censored (3.7.3).
 
-With `audio.echo_cancel` on, `DuplexAudio` runs the speaker and the microphone on one 24 kHz
-duplex stream: each callback plays the player's block, resamples it and the microphone block to
-16 kHz, and passes each 10 ms frame with the block played in the same callback through one
-livekit AEC3 (`EchoCanceller`, echo cancellation and the
-high-pass filter with noise suppression set by `audio.noise_suppression` (off), delay estimated by AEC3) that lives for the run. Devices that refuse a shared
-stream get separate streams, aligned by PortAudio's `outputBufferDacTime` and
-`inputBufferAdcTime` through a `PlaybackReference` and `EchoCancelledInput`. While a lane plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which
-runs the cleaned blocks through the ordinary path (VAD, hysteresis, transcriber); the first 600 ms of each span
-are held out, and after that speech that passes `ForegroundGate` once `audio.barge_in_ms` (300) of speech has accumulated within one second makes `SpeechInput` publish `VoiceBargeIn`
+`DuplexAudio` runs the speaker and the microphone in the audio helper (2.1.1) on one 24 kHz
+duplex stream (`DuplexChild`; shared-memory `SampleRing`s carry the played samples, the 10 ms
+frame records and the timing anomalies, and the player's callback runs in the main process up to
+`LEAD_S`, 0.1 s, before the speaker plays its samples): each helper callback plays the ring's
+block, resamples it and the microphone block to 16 kHz, and passes each 10 ms frame with the
+block played in the same callback through one livekit module (`EchoCanceller`: AEC3 set by
+`audio.echo_cancel`, the high-pass filter, noise suppression set by `audio.noise_suppression`
+(off), delay estimated by AEC3) that lives for the run. Devices that refuse a shared stream get
+separate streams in the same helper (`TwoStreamChild`), aligned by PortAudio's
+`outputBufferDacTime` and `inputBufferAdcTime` through a `PlaybackReference`. While a lane plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which
+runs the cleaned blocks through the ordinary path (VAD, hysteresis, transcriber) with the VAD state cleared, and speech that passes `ForegroundGate` once `audio.barge_in_ms` (300) of speech has accumulated within one second makes `SpeechInput` publish `VoiceBargeIn`
 and decide the held utterance at once. The name search serves waking from mute only; with `echo_cancel` off,
 the half-duplex path above holds (D-469). Barge-in sources:
 
-- **Key**: an empty Enter in the terminal publishes `StopRequested(source="key")`; the global interrupt key publishes `StopRequested(source="hotkey")`.
+- **Key**: an empty Enter in the terminal publishes `StopRequested(source="key")`; the global interrupt key, a Carbon hot key registered by the hot-key helper (2.1.1), publishes `StopRequested(source="hotkey")`.
 - **Voice**: `VoiceBargeIn` while a reply speaks stops playback and opens the owner's utterance at the voice's onset.
 
 Speech that starts while Jarvis holds the floor and nothing plays (between two spoken utterances,
@@ -691,6 +734,7 @@ class EventBus:
     def __init__(self, loop: asyncio.AbstractEventLoop, queue_size: int = 256): ...
     def publish(self, event: Event) -> None: ...             # loop thread only
     def publish_threadsafe(self, event: Event) -> None: ...  # any thread
+    def call_soon(self, callback: Callable[..., None], *args: Any) -> None: ...  # any thread
     def subscribe(self, *types: type[Event], queue_size: int | None = None) -> Subscription: ...
 
 class Subscription:                                          # subscription.py

@@ -25,16 +25,16 @@ class TranscriptPrinter:
     """Formats bus events, spoken text and the live partial as terminal lines.
 
     A `SpeakerLabelled` event adds a labelled span to its utterance, replacing the span of the
-    same segment id; a voice turn prints under
-    the display name of the label whose span overlaps the turn most. A turn that no label
-    overlaps, and a turn without a person or labels, prints under `Unknown`; a turn with a person
-    and no labels prints under the display its person last showed, else `You`. Jarvis's turns
-    print under `Jarvis`, each corrected span in the `corrected` class. A `SpeakerCorrected`
-    event sets the name its turns print under from then on. Text turns print as typed and as
-    written by the text speech output. A worker task that ends a round prints its detail and every
-    source in full; a quiet event prints its head line alone. `revealed` returns the words of
-    Jarvis's reply spoken so far. `live_segments` drops the
-    sentence mark that ends the live partial. `partial_segments`
+    same segment id; a voice turn prints under the display name of the label whose span overlaps
+    the turn most. A turn that no label overlaps, and a turn without a person or labels, prints
+    under `Unknown`; a turn with a person and no labels prints under the display its person last
+    showed, else `Unknown`. `live_label` names the speaker of an utterance still being heard by
+    its latest label, else `Unknown`. Jarvis's turns print under `Jarvis`, each corrected span in
+    the `corrected` class. A `SpeakerCorrected` event sets the name its turns print under from
+    then on. Typed turns print under `You`, as typed, and Jarvis's as written by the text speech
+    output. A worker task that ends a round prints its detail and every source in full; a quiet
+    event prints its head line alone. `revealed` returns the words of Jarvis's reply spoken so
+    far. `live_segments` drops the sentence mark that ends the live partial. `partial_segments`
     cuts the live partial to one line of the terminal width and `partial_rows` wraps it over the
     latest rows.
     """
@@ -69,6 +69,8 @@ class TranscriptPrinter:
         """Returns the label of the speaker of `record`."""
         if record.speaker != "user":
             return ASSISTANT_LABEL
+        if record.channel != "voice":
+            return USER_LABEL
         if record.turn_id in self._corrected:
             return self._corrected[record.turn_id]
         labels = self._labels.get(record.utterance_id or "")
@@ -77,7 +79,12 @@ class TranscriptPrinter:
             return best.display if _overlap(best, record) > 0 else UNKNOWN_LABEL
         if record.person_id is None:
             return UNKNOWN_LABEL
-        return self._shown.get(record.person_id, USER_LABEL)
+        return self._shown.get(record.person_id, UNKNOWN_LABEL)
+
+    def live_label(self, utterance_id: str | None) -> str:
+        """Returns the display of the latest label of `utterance_id`, else `Unknown`."""
+        labels = self._labels.get(utterance_id or "")
+        return labels[-1].display if labels else UNKNOWN_LABEL
 
     def spoken(self, text: str) -> str:
         """Returns the line of one clause of Jarvis's speech."""

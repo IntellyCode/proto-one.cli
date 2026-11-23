@@ -6,6 +6,7 @@ import sys
 import termios
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -43,7 +44,8 @@ class TerminalUI:
     mute. `message_worker`, set in the app, carries the owner's words from the worker view;
     `resume_worker` resumes an ended task on his request and `recent_workers` lists the tasks
     that ended since a time. The global keys of `config.global_keys` run in both UIs, started by
-    `run` and ended by `close`.
+    `run` and ended by `close`; a helper that fails calls `report_failed(system, detail)` with the
+    system `hotkeys`.
     """
 
     def __init__(
@@ -56,13 +58,16 @@ class TerminalUI:
         message_worker: Callable[[str, str], Awaitable[str]] | None = None,
         resume_worker: Callable[[str], Awaitable[str]] | None = None,
         recent_workers: Callable[[float], Awaitable[list[WorkerEvent]]] | None = None,
+        *,
+        report_failed: Callable[[str, str], None],
     ) -> None:
         self._native_log = native_log
         self._keys = (
             GlobalKeys(
                 bus,
-                GlobalKeys.host_command(config.global_keys),
+                config.global_keys,
                 native_log.parent / "hotkeys.log",
+                partial(report_failed, "hotkeys"),
             )
             if config.global_keys is not None
             else None

@@ -189,7 +189,7 @@ def test_a_turn_without_a_person_prints_as_unknown_and_an_unlabelled_one_under_i
     user = TURN_RECORD.model_copy(
         update={"speaker": "user", "utterance_id": "U-1", "person_id": "owner"}
     )
-    assert printer.speaker(user) == "You"
+    assert printer.speaker(user) == "Unknown"
     printer.format(
         SpeakerLabelled(
             ts=TS, utterance_id="U-0", label=SPEAKER_LABEL.model_copy(update={"display": "Den"})

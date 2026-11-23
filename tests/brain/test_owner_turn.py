@@ -183,10 +183,16 @@ async def test_a_read_back_nobody_answered_has_no_confirming_turn():
 READ_BACK = (("Read", 0.0, 1.0), ("it", 1.0, 2.0), ("back.", 2.0, 3.0))
 
 
-def test_a_guests_short_sentence_beside_the_owners_refuses_the_turn():
+def test_an_unplaced_sentence_beside_the_owners_refuses_the_turn():
     speakers, _ = runs(label("Alex", 0.0, 3.0))
-    heard = speakers.heard(sentences(*READ_BACK, ("Delete", 3.5, 3.8), ("it.", 3.8, 4.1)))
+    heard = speakers.heard(sentences(*READ_BACK, ("Delete", 3.5, 4.2), ("it.", 4.2, 4.8)))
     assert OwnerTurn(None, speakers).run_refusal(heard, "T-1") is not None
+
+
+def test_a_sentence_under_a_second_beside_the_owners_joins_the_owners_turn():
+    speakers, _ = runs(label("Alex", 0.0, 3.0))
+    heard = speakers.heard(sentences(*READ_BACK, ("Thanks.", 3.5, 3.9)))
+    assert OwnerTurn(None, speakers).run_refusal(heard, "T-1") is None
 
 
 def test_the_owners_sentence_with_his_own_unfinished_tail_passes():
@@ -219,3 +225,10 @@ async def test_the_owners_short_yes_after_a_read_back_confirms_in_general_mode()
         10.0, "general", 600.0
     )
     assert (answer.turn_id, answer.refusal) == ("T-3", None)
+
+
+def test_short_sentences_from_an_unplaced_voice_alone_refuse_the_turn():
+    speakers, _ = runs(label("Alex", 5.0, 6.0))
+    heard = speakers.heard(sentences(("Yes.", 0.0, 0.3), ("Do", 0.5, 0.7), ("it.", 0.7, 0.9)))
+    assert OwnerTurn(None, speakers).run_refusal(heard, "T-1") is not None
+

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from loguru import logger
+
 from jarvis.config import JarvisConfig
 from jarvis.turns.half_duplex import HalfDuplex
 from tests.turns.fakes import FakeSpeechInput
@@ -48,3 +50,20 @@ def test_with_echo_cancel_the_guard_marks_echo_listening():
     guard.update(1.31)
     assert speech_in.echo_listening == [True, False]
     assert speech_in.muted == []
+
+
+def test_each_guard_change_logs_its_timing():
+    guard, speech_in, speech_out = duplex(True)
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}", level="INFO")
+    try:
+        speech_out.playing = True
+        guard.update(1.0)
+        speech_out.playing = False
+        guard.update(1.31)
+    finally:
+        logger.remove(sink)
+    assert lines == [
+        "Half-duplex guard on now=1.000 is_playing=True since_played=0.000\n",
+        "Half-duplex guard off now=1.310 is_playing=False since_played=0.310\n",
+    ]

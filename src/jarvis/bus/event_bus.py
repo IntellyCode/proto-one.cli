@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import Callable
+from typing import Any
 
 from loguru import logger
 
@@ -25,15 +27,22 @@ class EventBus:
             if isinstance(event, subscription.types):
                 subscription.put(event)
 
+    def call_soon(self, callback: Callable[..., None], *args: Any) -> None:
+        """Schedules `callback(*args)` on the loop; callable from any thread.
+
+        A call scheduled after the loop closes is dropped.
+        """
+        try:
+            self._loop.call_soon_threadsafe(callback, *args)
+        except RuntimeError:
+            logger.debug("Call to {} dropped: the loop is closed", callback.__qualname__)
+
     def publish_threadsafe(self, event: Event) -> None:
         """Schedules `publish(event)` on the loop; callable from any thread.
 
         An event published after the loop closes is dropped.
         """
-        try:
-            self._loop.call_soon_threadsafe(self.publish, event)
-        except RuntimeError:
-            logger.debug("Event {} dropped: the loop is closed", type(event).__name__)
+        self.call_soon(self.publish, event)
 
     def subscribe(self, *types: type[Event], queue_size: int | None = None) -> Subscription:
         """Returns a subscription to `types`, bounded by `queue_size` or the bus default."""

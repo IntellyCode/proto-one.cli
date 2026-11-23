@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import sounddevice as sd
+from loguru import logger
 
 from jarvis.audio import SpeechInput, speech_input, streaming_transcriber
 from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
@@ -57,8 +58,11 @@ class FakeVad:
         """Returns the peak absolute sample of `block`."""
         return float(np.abs(block).max())
 
+    resets = 0
+
     def reset(self):
-        """Does nothing."""
+        """Counts the reset."""
+        FakeVad.resets += 1
 
 
 class FakeTranscriber:
@@ -402,9 +406,11 @@ async def test_echo_listening_activation_abandons_the_open_utterance(setup):
     feed = Feeder()
     await feed(tone(0.9), tone(0.9))
     assert len(speech.recent_audio(8.0)) > 0
+    resets = FakeVad.resets
     speech.set_echo_listening(True)
     assert FakeTranscriber.last.abandoned == 1
     assert len(speech.recent_audio(8.0)) == 0
+    assert FakeVad.resets == resets + 1
 
 
 async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, config, matcher):
@@ -485,7 +491,36 @@ async def test_an_isolated_short_burst_publishes_no_voice_barge_in(monkeypatch, 
     await speech.stop()
 
 
-async def test_the_opening_of_a_playback_span_publishes_no_voice_barge_in(
+async def test_echo_listening_off_logs_the_guard_summary(monkeypatch, config, matcher):
+    speech, events, feed = await _barging_speech(monkeypatch, config, matcher)
+    await feed(*[tone(0.9)] * 6, *[SILENCE] * 40)
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}", level="INFO")
+    try:
+        speech.set_echo_listening(False)
+    finally:
+        logger.remove(sink)
+    assert lines[0].startswith("Echo listening off t=")
+    assert lines[0].endswith("playing=True utterance_open=True\n")
+    summary = lines[1]
+    assert summary.startswith("Echo guard summary: muted=0 playing_unguarded=")
+    assert "candidates=1 abandoned=0 max_prob=0.90" in summary
+    await speech.stop()
+
+
+async def test_echo_listening_set_again_logs_nothing(monkeypatch, config, matcher):
+    speech, events, feed = await _barging_speech(monkeypatch, config, matcher)
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}", level="INFO")
+    try:
+        speech.set_echo_listening(True)
+    finally:
+        logger.remove(sink)
+    assert lines == []
+    await speech.stop()
+
+
+async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge_in(
     monkeypatch, config, matcher
 ):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
@@ -506,9 +541,6 @@ async def test_the_opening_of_a_playback_span_publishes_no_voice_barge_in(
     speech.set_echo_listening(True)
     playing.on = True
     await feed(*[tone(0.9)] * 12)
-    opening = await events.drain()
-    assert [e for e in opening if isinstance(e, VoiceBargeIn | SpeechStarted)] == []
-    await feed(*[tone(0.9)] * 12)
     assert [e for e in await events.drain() if isinstance(e, VoiceBargeIn)]
     await speech.stop()
 
@@ -528,6 +560,7 @@ async def gated(monkeypatch, config, matcher):
     speech.open()
     yield speech, events
     await speech.stop()
+
 
 
 async def test_speech_at_the_level_of_the_room_is_abandoned_before_the_bus_hears_it(gated):

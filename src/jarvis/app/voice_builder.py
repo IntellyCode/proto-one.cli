@@ -5,7 +5,6 @@ from typing import Any
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
 from jarvis.audio.duplex_audio import DuplexAudio
-from jarvis.audio.echo_canceller import EchoCanceller
 from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.name_gate import NameGate
 from jarvis.config import JarvisConfig
@@ -29,20 +28,20 @@ class VoiceBuilder:
     speech input. `controller` runs the second startup round, then sets the conversation clock and
     the turn controller. It reads the parts of `CoreBuilder`, `WorkerBuilder` and `MindBuilder`;
     its wiring lambdas read the UI, the turn controller and the speech output at call time.
-    With `audio.echo_cancel` on in voice mode, `build` creates one `DuplexAudio` on
-    `audio.input_device` and `tts.output_device` and hands its output side to the speech output
-    and its input side to the speech input, so speaker and microphone share one stream and the
-    speech input hears the room with Jarvis's voice removed against the exact block the speaker
-    plays; devices that refuse a shared stream get separate streams aligned by PortAudio's
-    timestamps.
+    In voice mode with both stream factories `None`, `build` creates one `DuplexAudio` on
+    `audio.input_device` and `tts.output_device`, with AEC3 set by `audio.echo_cancel`, and hands
+    its output side to the speech output and its input side to the speech input, so the audio
+    helper runs speaker and microphone and the speech input hears the room with Jarvis's voice
+    removed against the exact block the speaker plays; a stopped helper reports the microphone
+    failed. Given stream factories reach the speech output and the speech input directly.
     """
 
     def __init__(
         self,
         config: JarvisConfig,
         voice: bool,
-        input_stream: Callable[..., Any],
-        output_stream: Callable[..., Any],
+        input_stream: Callable[..., Any] | None,
+        output_stream: Callable[..., Any] | None,
     ):
         self._config = config
         self._voice = voice
@@ -59,17 +58,25 @@ class VoiceBuilder:
         paths = config.paths
         input_stream = self._input_stream
         output_stream = self._output_stream
-        if self._voice and config.audio.echo_cancel:
-            dump = EchoDump(paths.data_dir / "echo_dumps") if config.audio.echo_dump else None
+        if self._voice and input_stream is None and output_stream is None:
+            audio = config.audio
+            dump = EchoDump(paths.data_dir / "echo_dumps") if audio.echo_dump else None
+
+            def audio_failed(text: str) -> None:
+                parts.startup.fail("microphone", text)
+                if parts.tts is not None:
+                    parts.bus.call_soon(parts.tts.stop)
+
             duplex = DuplexAudio(
-                config.audio.input_device,
+                audio.input_device,
                 config.tts.output_device,
                 config.tts.blocksize,
-                EchoCanceller(config.audio.noise_suppression),
+                audio.echo_cancel,
+                audio.noise_suppression,
+                paths.data_dir / "logs" / "audio.log",
+                audio_failed,
                 dump,
-                output_factory=output_stream,
-                input_factory=input_stream,
-                stream_latency=config.audio.stream_latency,
+                stream_latency=audio.stream_latency,
             )
             input_stream = duplex.input_stream
             output_stream = duplex.output_stream
@@ -123,6 +130,7 @@ class VoiceBuilder:
             lambda task_id, text: parts.pool.steer(task_id, text, parts.owner.label),
             lambda task_id: parts.brain.task_tools.relaunch_for_owner(task_id),
             lambda since: parts.pool.recent(since),
+            report_failed=parts.startup.fail,
         )
         parts.speech_in = None
         if self._voice:

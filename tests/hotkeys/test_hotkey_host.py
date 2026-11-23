@@ -1,0 +1,45 @@
+import subprocess
+import sys
+
+from jarvis.hotkeys.hotkey_host import register_all, status_name
+
+IMPORT = (
+    "import resource, sys, jarvis.hotkeys.hotkey_host\n"
+    "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6)\n"
+    "print(' '.join(sys.modules))\n"
+)
+HEAVY = ("AppKit", "objc", "pydantic", "numpy", "loguru", "jarvis.bus", "jarvis.contracts")
+
+
+class FakeCarbon:
+    """Answers each registration with the next status of a list."""
+
+    def __init__(self, statuses: list[int]):
+        self.statuses = statuses
+        self.calls: list[tuple[int, int, int]] = []
+
+    def register(self, index: int, modifiers: int, code: int) -> int:
+        """Records the call and returns its status."""
+        self.calls.append((index, modifiers, code))
+        return self.statuses[index]
+
+
+def test_the_host_imports_ctypes_and_the_standard_library_only():
+    result = subprocess.run(
+        [sys.executable, "-c", IMPORT], capture_output=True, text=True, check=True
+    )
+    rss, modules = result.stdout.splitlines()
+    names = modules.split()
+    assert float(rss) < 30
+    assert [name for name in names if name.split(".")[0] in HEAVY or name.startswith(HEAVY)] == []
+
+
+def test_register_all_names_each_key_with_its_status():
+    carbon = FakeCarbon([0, -9878])
+    lines = register_all(carbon, ["interrupt", "mute"], [(0x900, 50), (0x1100, 46)])
+    assert lines == ["interrupt noErr", "mute eventHotKeyExistsErr"]
+    assert carbon.calls == [(0, 0x900, 50), (1, 0x1100, 46)]
+
+
+def test_an_unknown_status_prints_as_a_number():
+    assert status_name(-50) == "-50"

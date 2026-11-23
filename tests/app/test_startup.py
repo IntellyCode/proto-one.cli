@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -88,3 +89,19 @@ async def test_a_failing_step_lets_its_round_finish_and_every_begun_close_runs()
     ]
     await shutdown.run()
     assert closed == ["mind", "vision", "database"]
+
+
+async def test_fail_from_a_thread_publishes_failed_with_the_detail():
+    bus = EventBus(asyncio.get_running_loop())
+    startup = Startup(bus, Shutdown(bus))
+    subscription = bus.subscribe(SystemStatusChanged)
+    thread = threading.Thread(target=startup.fail, args=("hotkeys", "hot-key helper stopped"))
+    thread.start()
+    thread.join()
+    event = await asyncio.wait_for(anext(aiter(subscription)), 5)
+    assert (event.status.system, event.status.status, event.status.detail) == (
+        "hotkeys",
+        "failed",
+        "hot-key helper stopped",
+    )
+    assert startup.systems["hotkeys"].status == "failed"

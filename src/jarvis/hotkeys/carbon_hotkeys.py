@@ -1,8 +1,6 @@
 import ctypes
 from collections.abc import Callable
 
-from jarvis.hotkeys.key_combo import KeyCombo
-
 CARBON = "/System/Library/Frameworks/Carbon.framework/Carbon"
 EVENT_CLASS_KEYBOARD = int.from_bytes(b"keyb", "big")
 EVENT_HOT_KEY_PRESSED = 5
@@ -27,9 +25,10 @@ _HANDLER = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ct
 class CarbonHotKeys:
     """Registers global hot keys through Carbon `RegisterEventHotKey`; no permission is needed.
 
-    `register` binds a `KeyCombo` exclusively and returns the OSStatus (0 is `noErr`). The
-    handler `install` sets calls `on_press(index)` with the registration's index, on the thread
-    that runs the process's AppKit event loop. `release` unregisters every key.
+    `register` binds a Carbon modifier mask and a virtual key code exclusively and returns the
+    OSStatus (0 is `noErr`). The handler `install` sets calls `on_press(index)` with the
+    registration's index, on the thread that runs `run`, the Carbon application event loop.
+    `release` unregisters every key.
     """
 
     def __init__(self) -> None:
@@ -65,6 +64,8 @@ class CarbonHotKeys:
             ctypes.c_void_p,
         ]
         carbon.GetEventParameter.restype = ctypes.c_int32
+        carbon.RunApplicationEventLoop.argtypes = []
+        carbon.RunApplicationEventLoop.restype = None
         self._carbon = carbon
         self._target = carbon.GetApplicationEventTarget()
         self._refs: list[ctypes.c_void_p] = []
@@ -94,12 +95,12 @@ class CarbonHotKeys:
             self._target, self._handler, 1, ctypes.byref(spec), None, None
         )
 
-    def register(self, index: int, combo: KeyCombo) -> int:
-        """Registers `combo` as registration `index` and returns the OSStatus."""
+    def register(self, index: int, modifiers: int, code: int) -> int:
+        """Registers key `code` with `modifiers` as registration `index`; returns the OSStatus."""
         ref = ctypes.c_void_p()
         status = self._carbon.RegisterEventHotKey(
-            combo.code,
-            combo.modifiers,
+            code,
+            modifiers,
             _EventHotKeyID(SIGNATURE, index),
             self._target,
             HOT_KEY_EXCLUSIVE,
@@ -108,6 +109,10 @@ class CarbonHotKeys:
         if status == NO_ERR:
             self._refs.append(ref)
         return status
+
+    def run(self) -> None:
+        """Runs the Carbon event loop, which dispatches presses on the calling thread."""
+        self._carbon.RunApplicationEventLoop()
 
     def release(self) -> None:
         """Unregisters every registered key."""

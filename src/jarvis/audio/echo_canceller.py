@@ -8,16 +8,17 @@ RATE = 16_000
 class EchoCanceller:
     """WebRTC AEC3 through one livekit `AudioProcessingModule` for the whole run.
 
-    The module runs echo cancellation and the high-pass filter, with noise suppression set by
-    `noise_suppression`, gain control off and a stream delay hint of 0, so AEC3 estimates the
-    delay itself. `process`
-    feeds 10 ms frames of 16 kHz mono audio, the far-end frame first, and returns the cleaned
-    near end. The module keeps its adapted state across calls.
+    The module runs the high-pass filter, with echo cancellation set by `echo_cancellation`,
+    noise suppression set by `noise_suppression`, gain control off and a stream delay hint of 0,
+    so AEC3 estimates the delay itself. With echo cancellation off the module passes the near end
+    through its high-pass filter and noise suppression. `process` feeds 10 ms frames of 16 kHz
+    mono audio, the far-end frame first, and returns the cleaned near end. The module keeps its
+    adapted state across calls.
     """
 
-    def __init__(self, noise_suppression: bool = False):
+    def __init__(self, noise_suppression: bool, echo_cancellation: bool):
         self._module = rtc.AudioProcessingModule(
-            echo_cancellation=True,
+            echo_cancellation=echo_cancellation,
             noise_suppression=noise_suppression,
             high_pass_filter=True,
             auto_gain_control=False,

@@ -1,19 +1,11 @@
-import json
 import os
-import signal
 import sys
 import threading
-from typing import TextIO
 
-from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
-from loguru import logger
-from PyObjCTools import AppHelper
-
-from jarvis.hotkeys.carbon_hotkeys import NO_ERR, CarbonHotKeys
-from jarvis.hotkeys.key_combo import KeyCombo
+from jarvis.helpers.helper_channel import HelperChannel
+from jarvis.hotkeys.carbon_hotkeys import CarbonHotKeys
 
 STATUS_NAMES = {0: "noErr", -9878: "eventHotKeyExistsErr", -9879: "eventHotKeyInvalidErr"}
-QUIT_GRACE_S = 3.0
 
 
 def status_name(status: int) -> str:
@@ -21,60 +13,67 @@ def status_name(status: int) -> str:
     return STATUS_NAMES.get(status, str(status))
 
 
-def register_all(hot_keys: CarbonHotKeys, names: list[str], combos: list[KeyCombo]) -> list[str]:
-    """Registers each combination and returns one `name status` line per key."""
+def register_all(
+    hot_keys: CarbonHotKeys, names: list[str], keys: list[tuple[int, int]]
+) -> list[str]:
+    """Registers each `(modifiers, code)` pair and returns one `name status` line per key."""
     return [
-        f"{name} {status_name(hot_keys.register(index, combo))}"
-        for index, (name, combo) in enumerate(zip(names, combos, strict=True))
+        f"{name} {status_name(hot_keys.register(index, modifiers, code))}"
+        for index, (name, (modifiers, code)) in enumerate(zip(names, keys, strict=True))
     ]
 
 
-def watch(stream: TextIO) -> None:
-    """Leaves through the run loop when `stream` ends, and ends the process shortly after."""
-    stream.read()
-    AppHelper.callAfter(AppHelper.stopEventLoop)
-    timer = threading.Timer(QUIT_GRACE_S, os._exit, (0,))
-    timer.daemon = True
-    timer.start()
+def check(arguments: list[str]) -> int:
+    """Registers and unregisters each `name=combination` and prints `name status` per key.
+
+    Returns 1 when a status is not `noErr`.
+    """
+    from jarvis.hotkeys.key_combo import KeyCombo
+
+    pairs = [argument.split("=", 1) for argument in arguments]
+    combos = [KeyCombo.parse(text) for _, text in pairs]
+    hot_keys = CarbonHotKeys()
+    lines = register_all(
+        hot_keys, [name for name, _ in pairs], [(c.modifiers, c.code) for c in combos]
+    )
+    hot_keys.release()
+    print("\n".join(lines))
+    return int(any(not line.endswith("noErr") for line in lines))
+
+
+def serve() -> None:
+    """Registers the spec's keys, reports ready and runs the Carbon event loop until stdin ends.
+
+    The spec holds `keys`, a list of `{name, modifiers, code}`. Each press writes
+    `{"event": {"key": name}}`; the ready line carries the handler's status and each key's
+    status by name; a registration failure also goes to stderr as one line.
+    """
+    channel = HelperChannel()
+    keys = channel.read_spec()["keys"]
+    names = [key["name"] for key in keys]
+    hot_keys = CarbonHotKeys()
+    handler = hot_keys.install(lambda index: channel.event(key=names[index]))
+    lines = register_all(hot_keys, names, [(key["modifiers"], key["code"]) for key in keys])
+    for line in lines:
+        if not line.endswith("noErr"):
+            print(f"Hot key registration failed: {line}", file=sys.stderr, flush=True)
+    channel.ready(
+        handler=status_name(handler), keys=dict(line.split(" ", 1) for line in lines)
+    )
+    threading.Thread(target=_leave, args=(channel,), daemon=True).start()
+    hot_keys.run()
+
+
+def _leave(channel: HelperChannel) -> None:
+    channel.wait_closed()
+    os._exit(0)
 
 
 def main() -> None:
-    """Runs the hot-key helper.
-
-    Each argument reads `name=combination`. The helper registers every key, writes
-    `{"key": name}` on its stdout at each press, logs a registration failure by name and status
-    on stderr, and runs until stdin closes. With `--check` it registers and unregisters every
-    key, prints `name status` per key and exits with 1 when a status is not `noErr`.
-    """
-    args = sys.argv[1:]
-    check = "--check" in args
-    pairs = [arg.split("=", 1) for arg in args if arg != "--check"]
-    names = [name for name, _ in pairs]
-    combos = [KeyCombo.parse(text) for _, text in pairs]
-    hot_keys = CarbonHotKeys()
-    if check:
-        lines = register_all(hot_keys, names, combos)
-        hot_keys.release()
-        print("\n".join(lines))
-        sys.exit(any(not line.endswith("noErr") for line in lines))
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    out = os.fdopen(os.dup(1), "w", buffering=1)
-    os.dup2(2, 1)
-    app = NSApplication.sharedApplication()
-    app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
-
-    def pressed(index: int) -> None:
-        out.write(json.dumps({"key": names[index]}) + "\n")
-
-    status = hot_keys.install(pressed)
-    if status != NO_ERR:
-        logger.error("Hot-key handler failed: {}", status_name(status))
-    for line in register_all(hot_keys, names, combos):
-        if not line.endswith("noErr"):
-            logger.error("Hot key registration failed: {}", line)
-    threading.Thread(target=watch, args=(sys.stdin,), daemon=True).start()
-    AppHelper.runEventLoop()
-    hot_keys.release()
+    """Runs the hot-key helper, or with `--check name=combination ...` checks the keys."""
+    if sys.argv[1:2] == ["--check"]:
+        sys.exit(check(sys.argv[2:]))
+    serve()
 
 
 if __name__ == "__main__":

@@ -265,6 +265,8 @@ class JarvisTui(App[None]):
         self._subscription: Subscription | None = None
         self._reducer = BrainReducer(config.show_partials)
         self._printer = TranscriptPrinter()
+        self._voice_turns: dict[str, TurnRecord] = {}
+        self._turn_labels: dict[str, str] = {}
         self._polled: tuple[bool, str | None] | None = None
         self._digests: dict[str, WorkerDigest] = {}
         self._clock = ""
@@ -543,8 +545,10 @@ class JarvisTui(App[None]):
                     self._digests.setdefault(entry.task_id, WorkerDigest()).add(entry)
                     self.worker.add(entry)
                 case TurnRecorded(record=record) if record.channel == "voice":
+                    self._voice_turns[record.turn_id] = record
+                    self._turn_labels[record.turn_id] = self._printer.speaker(record)
                     self.transcript.add_turn(
-                        self._printer.speaker(record),
+                        self._turn_labels[record.turn_id],
                         self._marked(record),
                         record.turn_id,
                         (record.t_start, record.t_end),
@@ -552,7 +556,11 @@ class JarvisTui(App[None]):
                     )
                     self.transcript.remove_provisional()
                 case TurnProvisional(utterance_id=utterance_id, text=text):
-                    self.transcript.add_provisional(utterance_id, USER_LABEL, text)
+                    label = self._printer.live_label(utterance_id)
+                    self.transcript.add_provisional(utterance_id, label, text)
+                case SpeakerLabelled(utterance_id=utterance_id):
+                    self._printer.format(event)
+                    self._relabel(utterance_id)
                 case QueueNoted():
                     pass
                 case MuteToggleRequested():
@@ -562,12 +570,23 @@ class JarvisTui(App[None]):
                     self.transcript.remove_provisional()
                 case SpeakerCorrected(turn_ids=turn_ids, display=display):
                     self._printer.format(event)
+                    self._turn_labels.update(dict.fromkeys(turn_ids, display))
                     self.transcript.relabel(turn_ids, display)
                 case _:
                     line = self._printer.format(event)
                     if line is not None:
                         self.transcript.add(line)
             self._redraw()
+
+    def _relabel(self, utterance_id: str) -> None:
+        """Shows the settled speaker of each voice turn of `utterance_id` that changed."""
+        for turn_id, record in self._voice_turns.items():
+            if record.utterance_id != utterance_id:
+                continue
+            label = self._printer.speaker(record)
+            if label != self._turn_labels.get(turn_id):
+                self._turn_labels[turn_id] = label
+                self.transcript.relabel([turn_id], label)
 
     def _poll(self) -> None:
         self.state.connection_trouble = self._sources.connection_trouble()
@@ -638,7 +657,8 @@ class JarvisTui(App[None]):
             label, color, ink = ASSISTANT_LABEL, STEEL, STEEL
             segments = [("", state.clause)]
         else:
-            label, color, ink = USER_LABEL, WARM, WARM
+            label = self._printer.live_label(next(reversed(state.partials), None))
+            color, ink = WARM, WARM
             segments = []
             for utterance_id, text in state.partials.items():
                 if segments:

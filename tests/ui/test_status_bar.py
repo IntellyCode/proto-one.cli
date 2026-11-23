@@ -87,6 +87,15 @@ async def test_a_failed_microphone_shows_its_detail_on_the_right():
         assert bar(app).endswith("microphone silent; restart Jarvis")
 
 
+async def test_every_failed_system_shows_its_detail_in_the_systems_order():
+    async with running() as (bus, app, pilot, _):
+        bus.publish(status("microphone", "failed", detail="audio helper stopped"))
+        bus.publish(status("hotkeys", "failed", detail="hot-key helper stopped"))
+        bus.publish(status("mind", "ready"))
+        await settle(pilot)
+        assert bar(app).endswith("audio helper stopped   hot-key helper stopped")
+
+
 async def test_off_record_shows_on_the_right():
     async with running() as (bus, app, pilot, _):
         bus.publish(OffRecordChanged(ts=TS, on=True))

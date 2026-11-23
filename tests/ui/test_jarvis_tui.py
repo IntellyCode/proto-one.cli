@@ -14,6 +14,7 @@ from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     HeartbeatTicked,
     MaintenanceFinished,
+    SpeakerLabelled,
     StopRequested,
     SystemStatus,
     TurnRecorded,
@@ -27,7 +28,7 @@ from jarvis.ui.jarvis_tui import FUNCTION_VIEWS, VIEWS, JarvisTui
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.transcript_printer import TranscriptPrinter
 from jarvis.ui.ui_sources import UiSources
-from tests.contracts.samples import HEARTBEAT_RECORD, TS, TURN_RECORD
+from tests.contracts.samples import HEARTBEAT_RECORD, SPEAKER_LABEL, TS, TURN_RECORD
 from tests.fakes.held_events import take_held
 from tests.ui.test_brain_reducer import partial, worker
 
@@ -197,6 +198,20 @@ async def test_the_transcript_pane_holds_the_printed_lines():
         assert current(app) == "transcript"
 
 
+async def test_a_spoken_turn_shows_unknown_until_its_speaker_label_settles():
+    record = TURN_RECORD.model_copy(
+        update={"speaker": "user", "utterance_id": "U-1", "person_id": "owner"}
+    )
+    label = SPEAKER_LABEL.model_copy(update={"display": "Denis"})
+    async with running() as (bus, app, pilot, _):
+        bus.publish(TurnRecorded(ts=TS, record=record))
+        await settle(pilot)
+        assert app.transcript.printed[-1].startswith("Unknown: ")
+        bus.publish(SpeakerLabelled(ts=TS, utterance_id="U-1", label=label))
+        await settle(pilot)
+        assert app.transcript.printed[-1].startswith("Denis: ")
+
+
 async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transcript_only():
     clauses: list[str | None] = [None]
     async with running(lambda: clauses[-1], IDLE) as (bus, app, pilot, _):
@@ -205,7 +220,7 @@ async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transc
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
         bus.publish(partial("U-1", "so what did Knight"))
         await settle(pilot)
-        assert live.display and str(live.render()) == "You         so what did Knight"
+        assert live.display and str(live.render()) == "Unknown     so what did Knight"
         assert not live.parent.display
         clauses.append("Knight calls it uncertainty.")
         bus.publish(TurnStateChanged(ts=TS, old="user_paused", new="answer_speaking"))

@@ -198,8 +198,8 @@ async def test_ctrl_d_during_speech_and_a_running_worker_leaves_only_the_final_l
     uis: list[TerminalUI] = []
 
     class RecordingUI(TerminalUI):
-        def __init__(self, *args):
-            super().__init__(*args)
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
             uis.append(self)
 
     monkeypatch.setattr(voice_builder, "TerminalUI", RecordingUI)

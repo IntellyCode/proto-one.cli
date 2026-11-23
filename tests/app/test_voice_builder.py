@@ -1,3 +1,4 @@
+import asyncio
 import io
 from types import SimpleNamespace
 
@@ -40,21 +41,23 @@ async def test_a_text_mode_run_gets_the_text_output_and_a_controller_after_round
     assert parts.controller._queue._ended == parts.gate.ended
 
 
-async def test_echo_cancel_hands_one_duplex_audio_to_the_output_and_the_input(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    audio = config.audio.model_copy(update={"echo_cancel": True, "input_device": 3})
-    config = config.model_copy(update={"audio": audio})
+STOPS: list[str] = []
+
+
+async def build_voice(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, input_stream, output_stream
+) -> tuple[list[tuple], list[tuple]]:
+    """Builds voice mode with recording speech stand-ins; returns their argument lists."""
     parts = await opened(config, monkeypatch)
     parts.pool = SimpleNamespace(running=lambda: True)
     parts.worker = SimpleNamespace(feed=SimpleNamespace(entries=lambda: []))
-    input_stream, output_stream = object(), object()
     outputs: list[tuple] = []
     inputs: list[tuple] = []
 
     def speech_output(*args):
         outputs.append(args)
-        return SimpleNamespace()
+        return SimpleNamespace(stop=lambda: STOPS.append("stop"))
+
 
     def speech_input(*args):
         inputs.append(args)
@@ -67,6 +70,15 @@ async def test_echo_cancel_hands_one_duplex_audio_to_the_output_and_the_input(
         await parts.startup.run()
     finally:
         await parts.memory.close()
+    return outputs, inputs
+
+
+async def test_absent_factories_hand_one_duplex_audio_to_the_output_and_the_input(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    audio = config.audio.model_copy(update={"input_device": 3})
+    config = config.model_copy(update={"audio": audio})
+    outputs, inputs = await build_voice(config, monkeypatch, None, None)
     speaker = outputs[0][2]
     microphone = inputs[0][-1]
     duplex = speaker.__self__
@@ -74,5 +86,25 @@ async def test_echo_cancel_hands_one_duplex_audio_to_the_output_and_the_input(
     assert microphone.__self__ is duplex
     assert (speaker.__name__, microphone.__name__) == ("output_stream", "input_stream")
     assert duplex._devices == (3, config.tts.output_device)
-    assert (duplex._output_factory, duplex._input_factory) == (output_stream, input_stream)
-    assert config.audio.echo_cancel is True
+    assert duplex._echo_cancel is config.audio.echo_cancel
+    assert duplex._helper is None
+
+
+async def test_given_factories_reach_the_speech_output_and_input_directly(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    input_stream, output_stream = object(), object()
+    outputs, inputs = await build_voice(config, monkeypatch, input_stream, output_stream)
+    assert outputs[0][2] is output_stream
+    assert inputs[0][-1] is input_stream
+
+
+async def test_a_failed_audio_helper_stops_the_speech_output(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    STOPS.clear()
+    outputs, _ = await build_voice(config, monkeypatch, None, None)
+    duplex = outputs[0][2].__self__
+    duplex._on_failed("restart cap")
+    await asyncio.sleep(0)
+    assert STOPS == ["stop"]
