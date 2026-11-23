@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import numpy as np
 from loguru import logger
 
@@ -17,11 +19,14 @@ class EchoSpans:
     Blocks whose reference reads all zero wait; they join the span when playback resumes within
     `GAP_S` seconds, so a reply is one span with its clause gaps inside, and `GAP_S` seconds of
     them in a row end the span. `close` ends the open span. Ending a span logs
-    `EchoSpan.summary` at INFO and, with a `dump`, hands the span's blocks to it.
+    `EchoSpan.summary` at INFO, hands the span's blocks to a `dump`, and calls `on_close`.
     """
 
-    def __init__(self, dump: EchoDump | None) -> None:
+    def __init__(
+        self, dump: EchoDump | None, on_close: Callable[[], None] | None = None
+    ) -> None:
         self._dump = dump
+        self._on_close = on_close
         self._span: EchoSpan | None = None
         self._waiting: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         self._first_dropouts = 0
@@ -52,3 +57,5 @@ class EchoSpans:
         logger.info(span.summary(dropouts - self._first_dropouts))
         if self._dump is not None:
             self._dump.write(span.blocks)
+        if self._on_close is not None:
+            self._on_close()

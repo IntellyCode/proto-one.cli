@@ -3,6 +3,7 @@ from typing import Any
 
 import numpy as np
 import sounddevice as sd
+from loguru import logger
 
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.audio.echo_canceller import EchoCanceller
@@ -138,3 +139,74 @@ def test_a_duplex_stream_that_cannot_open_gives_each_side_its_own_stream():
         callback=lambda block, frames, time_info, status: None,
     ).start()
     assert opened["output"].started and opened["input"].started
+
+
+def timing_run(
+    steps: list[tuple[float, float]], latency: str | float | None = None, spoken: int = 10
+) -> tuple[list[str], FakeStream]:
+    """Drives a duplex stream through `steps` of (clock, DAC time) per callback.
+
+    The player speaks in the first `spoken` callbacks and is silent after them. Returns the
+    WARNING messages logged and the stream.
+    """
+    streams: list[FakeStream] = []
+    now = [0.0]
+    calls = [0]
+    duplex = DuplexAudio(
+        None,
+        None,
+        BLOCK,
+        EchoCanceller(),
+        stream_factory=lambda **kwargs: streams.append(FakeStream(**kwargs)) or streams[-1],
+        clock=lambda: now[0],
+        stream_latency=latency,
+    )
+
+    def player(outdata, frames, time_info, status):
+        outdata.fill(0.1 if calls[0] < spoken else 0)
+        calls[0] += 1
+
+    duplex.output_stream(
+        samplerate=24_000,
+        blocksize=BLOCK,
+        device=None,
+        channels=1,
+        dtype="float32",
+        callback=player,
+    ).start()
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    status = SimpleNamespace(input_overflow=False, output_underflow=False)
+    near = np.zeros((BLOCK, 1), np.float32)
+    out = np.zeros((BLOCK, 1), np.float32)
+    for clock, dac in steps:
+        now[0] = clock
+        info = SimpleNamespace(inputBufferAdcTime=1.0, currentTime=1.01, outputBufferDacTime=dac)
+        streams[0].callback(near, out, BLOCK, info, status)
+    logger.remove(sink)
+    return messages, streams[0]
+
+
+def clean_steps(count: int, start: int = 0) -> list[tuple[float, float]]:
+    return [(0.02 * i, 1.0 + 0.02 * i) for i in range(start, start + count)]
+
+
+def test_a_dac_jump_and_a_late_callback_are_logged_at_the_end_of_the_span():
+    steps = clean_steps(5)
+    steps += [(0.18 + 0.02 * i, 1.12 + 0.02 * i) for i in range(90)]
+    messages, _ = timing_run(steps)
+    line = next(message for message in messages if message.startswith("audio timing"))
+    assert "1 DAC steps (max 40.0 ms" in line
+    assert "1 late callbacks (max 100.0 ms" in line
+
+
+def test_a_clean_callback_sequence_logs_no_timing():
+    messages, _ = timing_run(clean_steps(90))
+    assert not any(message.startswith("audio timing") for message in messages)
+
+
+def test_the_latency_setting_reaches_the_stream_factory():
+    _, stream = timing_run(clean_steps(1), latency="high")
+    assert stream.kwargs["latency"] == "high"
+    _, stream = timing_run(clean_steps(1))
+    assert "latency" not in stream.kwargs

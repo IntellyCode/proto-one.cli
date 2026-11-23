@@ -73,6 +73,7 @@ EXPECTED = {
         "echo_cancel": True,
         "echo_dump": False,
         "noise_suppression": False,
+        "stream_latency": None,
         "foreground_gate": True,
         "floor_window_s": 10.0,
         "floor_percentile": 50,

@@ -69,6 +69,7 @@ class VoiceBuilder:
                 dump,
                 output_factory=output_stream,
                 input_factory=input_stream,
+                stream_latency=config.audio.stream_latency,
             )
             input_stream = duplex.input_stream
             output_stream = duplex.output_stream

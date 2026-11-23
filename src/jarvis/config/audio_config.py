@@ -11,6 +11,8 @@ class AudioConfig(BaseModel):
     the foreground gate for `barge_in_ms` milliseconds stops him; with
     `echo_dump` on, the microphone, the reference and the cleaned audio of each playback span go
     to `data/echo_dumps/`.
+    `stream_latency` is the `latency` of the duplex stream: `low`, `high` or seconds; unset keeps
+    PortAudio's default.
     `noise_suppression` switches the canceller's noise suppression on.
     With `foreground_gate` on, speech becomes an utterance when it stands above the room's
     background, the `floor_percentile` of the block levels of the last `floor_window_s` seconds, by
@@ -33,6 +35,7 @@ class AudioConfig(BaseModel):
     echo_cancel: bool
     echo_dump: bool
     noise_suppression: bool
+    stream_latency: str | float | None
     foreground_gate: bool
     floor_window_s: float
     floor_percentile: float

@@ -1,3 +1,4 @@
+import gc
 import threading
 import time
 from collections import deque
@@ -19,6 +20,8 @@ from jarvis.audio.stamped_time import StampedTime
 
 PLAY_RATE = 24_000
 MIC_BLOCK = 512
+GC_PAUSE_S = 0.005
+ANOMALIES = 512
 
 
 class DuplexAudio:
@@ -48,6 +51,16 @@ class DuplexAudio:
     `EchoCancelledInput` over `input_factory`, which reads that reference at each block's
     `inputBufferAdcTime`. The separate streams log once at INFO how far the two streams' clocks
     differ.
+
+    The callback records timing anomalies in a bounded buffer of `(kind, wall time, milliseconds,
+    generation)` tuples: `dac` when `outputBufferDacTime` advances by more than half a block away
+    from the block's duration, `late` when the wall-clock interval since the previous callback
+    exceeds two block durations, and `gc` (with the generation) for each garbage collection
+    longer than 5 ms while the duplex stream is open. `EchoSpans` calls `_flush_timing` at the end
+    of each playback span and the close of the stream; it logs one WARNING with a count, the max
+    and the values of each kind, and nothing when the buffer is empty. `stream_latency` is the
+    `latency` argument of the duplex `sounddevice.Stream` (`"low"`, `"high"` or seconds); `None`
+    leaves PortAudio's default.
     """
 
     def __init__(
@@ -61,6 +74,8 @@ class DuplexAudio:
         output_factory: Callable[..., Any] = sd.OutputStream,
         input_factory: Callable[..., Any] = sd.InputStream,
         wall: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.perf_counter,
+        stream_latency: str | float | None = None,
     ):
         self._devices = (input_device, output_device)
         self._blocksize = blocksize
@@ -70,6 +85,12 @@ class DuplexAudio:
         self._output_factory = output_factory
         self._input_factory = input_factory
         self._wall = wall
+        self._clock = clock
+        self._stream_latency = stream_latency
+        self._anomalies: deque[tuple[str, float, float, int]] = deque(maxlen=ANOMALIES)
+        self._last_call: float | None = None
+        self._last_dac = 0.0
+        self._gc_start = 0.0
         self._lock = threading.Lock()
         self._handles = 0
         self._stream: Any = None
@@ -91,7 +112,7 @@ class DuplexAudio:
         self._resampled = 0
         self._released = 0
         self._dropouts = 0
-        self._spans = EchoSpans(dump)
+        self._spans = EchoSpans(dump, self._flush_timing)
         self._reference = PlaybackReference()
         self._clocks: dict[str, float] = {}
 
@@ -141,16 +162,22 @@ class DuplexAudio:
             last = self._handles == 0
         if last and self._stream is not None:
             stream, self._stream = self._stream, None
+            if self._gc_hook in gc.callbacks:
+                gc.callbacks.remove(self._gc_hook)
             try:
                 stream.stop()
             finally:
                 stream.close()
                 self._spans.close(self._dropouts)
+                self._flush_timing()
                 self._near = self._far = None
 
     def _open_duplex(self) -> None:
         self._near = soxr.ResampleStream(PLAY_RATE, RATE, 1, dtype="float32")
         self._far = soxr.ResampleStream(PLAY_RATE, RATE, 1, dtype="float32")
+        options: dict[str, Any] = {}
+        if self._stream_latency is not None:
+            options["latency"] = self._stream_latency
         try:
             stream = self._stream_factory(
                 samplerate=PLAY_RATE,
@@ -159,6 +186,7 @@ class DuplexAudio:
                 channels=(1, 1),
                 dtype="float32",
                 callback=self._callback,
+                **options,
             )
         except sd.PortAudioError as error:
             self._fall_back(error)
@@ -170,6 +198,38 @@ class DuplexAudio:
             self._fall_back(error)
             return
         self._stream = stream
+        self._last_call = None
+        self._last_dac = 0.0
+        gc.callbacks.append(self._gc_hook)
+
+    def _gc_hook(self, phase: str, info: dict[str, int]) -> None:
+        if phase == "start":
+            self._gc_start = self._clock()
+            return
+        pause = self._clock() - self._gc_start
+        if pause > GC_PAUSE_S:
+            self._anomalies.append(("gc", self._wall(), pause * 1000, info["generation"]))
+
+    def _flush_timing(self) -> None:
+        found: dict[str, list[float]] = {"dac": [], "late": [], "gc": []}
+        generations: list[int] = []
+        while self._anomalies:
+            kind, _, ms, generation = self._anomalies.popleft()
+            found[kind].append(ms)
+            if kind == "gc":
+                generations.append(generation)
+        parts = []
+        for kind, label in (("dac", "DAC steps"), ("late", "late callbacks"), ("gc", "GC pauses")):
+            values = found[kind]
+            if not values:
+                continue
+            detail = f"max {max(values):.1f} ms"
+            if kind == "gc":
+                detail += f", gen {generations[values.index(max(values))]}"
+            listed = ", ".join(f"{value:.1f}" for value in values)
+            parts.append(f"{len(values)} {label} ({detail}; ms: {listed})")
+        if parts:
+            logger.warning("audio timing: {}", ", ".join(parts))
 
     def _fall_back(self, error: Exception) -> None:
         logger.warning(
@@ -232,6 +292,7 @@ class DuplexAudio:
         time_info: Any,
         status: Any,
     ):
+        self._note_timing(frames, time_info)
         play = self._play
         if play is None:
             outdata.fill(0)
@@ -259,6 +320,17 @@ class DuplexAudio:
             self._pending_near = self._pending_near[whole:]
             self._pending_far = self._pending_far[whole:]
         self._deliver(status)
+
+    def _note_timing(self, frames: int, time_info: Any) -> None:
+        now = self._clock()
+        block = frames / PLAY_RATE
+        last, self._last_call = self._last_call, now
+        if last is not None and now - last > 2 * block:
+            self._anomalies.append(("late", self._wall(), (now - last) * 1000, 0))
+        dac = getattr(time_info, "outputBufferDacTime", 0.0)
+        previous, self._last_dac = self._last_dac, dac
+        if dac and previous and abs(dac - previous - block) > block / 2:
+            self._anomalies.append(("dac", self._wall(), (dac - previous) * 1000, 0))
 
     def _deliver(self, status: Any) -> None:
         hear = self._hear

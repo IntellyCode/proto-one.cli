@@ -52,6 +52,8 @@ audio:
   echo_dump: false
   # The canceller's noise suppression, applied to the cleaned microphone.
   noise_suppression: false
+  # The duplex stream's output latency: low, high or seconds; null keeps PortAudio's default.
+  stream_latency: null
   # Speech becomes an utterance when it stands above the room's background: the floor is the
   # floor_percentile of the block levels of the last floor_window_s seconds of room sound,
   # outside playback and the owner's admitted utterances, a segment's level
