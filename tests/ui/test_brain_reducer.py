@@ -9,6 +9,7 @@ from jarvis.contracts import (
     ProposalResolved,
     QueueNoted,
     SdkRunRecorded,
+    TranscriptionChanged,
     TurnProvisional,
     TurnRecorded,
     TurnStateChanged,
@@ -206,3 +207,19 @@ def test_a_turn_that_leaves_its_utterance_open_trims_the_live_partial_to_the_lat
     assert state.partials == {"U-1": "and also"}
     REDUCER.apply(state, turn(speaker="user", channel="voice", utterance_id="U-1"), 4.0)
     assert "U-1" in state.closed
+
+
+def test_transcription_keeps_its_speech_off_the_screen_and_clears_it_at_each_change():
+    state = BrainState()
+    REDUCER.apply(state, partial("U-1", "earlier words"), 1.0)
+    REDUCER.apply(state, TranscriptionChanged(ts=TS, on=True, source="key"), 2.0)
+    assert state.transcribing
+    assert state.partials == {}
+    REDUCER.apply(state, partial("U-2", "dictated words"), 3.0)
+    provisional = TurnProvisional(ts=TS, utterance_id="U-2", text="dictated", end_ts=TS)
+    REDUCER.apply(state, provisional, 3.0)
+    assert (state.partials, state.provisional) == ({}, {})
+    REDUCER.apply(state, TranscriptionChanged(ts=TS, on=False, source="key"), 4.0)
+    assert not state.transcribing
+    REDUCER.apply(state, partial("U-3", "to Jarvis"), 5.0)
+    assert "U-3" in state.partials

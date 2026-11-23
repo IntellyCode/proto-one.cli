@@ -8,18 +8,24 @@ class ListenConfig(BaseModel):
     """Listening by name: the idle deadline and the name gate.
 
     The gate closes `idle_s` seconds after the last user turn's end. A partial's words are
-    corrected through the lexicon and hold `name` when a one- or two-word window spells it, at
-    a token confidence of at least `name_confidence`. A hit starts its sentence at the first
-    word after a sentence mark or `sentence_gap_ms` of silence, at most `wake_back_s` before the
+    corrected through the lexicon and hold `name` when a one- or two-word window spells it, at a
+    token confidence of at least `name_confidence`. A hit starts its sentence at the first word
+    after a sentence mark or `sentence_gap_ms` of silence, at most `wake_back_s` before the
     name; the kept audio starts `wake_preroll_ms` earlier, inside a `wake_window_s` ring. The
     muted transcription of a speech segment starts `preroll_s` before the VAD onset and holds
     pauses shorter than `muted_pause_s` inside the same segment. A muted segment that runs
     `muted_window_s` seconds rolls over into a new transcription that starts `wake_back_s`
-    before the roll. `wake_sound` is the absolute path of the audio file that plays at
-    `wake_sound_gain_db` decibels when the owner's name opens the closed gate; null switches the
-    cue off. `wake` sets the rule that judges the name: `general` accepts a comma after the name,
-    or a sentence mark after it with a comma or sentence mark before it (the start of the text
-    counts as a sentence mark); `strict` accepts a comma after the name.
+    before the roll. `wake_sound` is the absolute path of the on cue, which plays at
+    `wake_sound_gain_db` decibels when the owner's name or mute key opens the closed gate and
+    when transcription starts; null switches both cues off. `off_sound` is the off cue, which
+    plays when the mute key closes the gate and when transcription ends at the owner's key or by
+    System 1's tool: `derived` makes it the on cue a minor third lower at every start, and an
+    absolute path plays that file. In transcription mode, pieces held back from a focus that is
+    clearly no text collect on the clipboard, and speech that starts after
+    `transcribe_collect_s` quiet seconds starts a fresh collection. `wake` sets the rule that
+    judges the name: `general` accepts a comma after the name, or a sentence mark after it with
+    a comma or sentence mark before it (the start of the text counts as a sentence mark);
+    `strict` accepts a comma after the name.
     """
 
     idle_s: int
@@ -35,14 +41,18 @@ class ListenConfig(BaseModel):
     muted_window_s: float
     wake_sound: Path | None
     wake_sound_gain_db: float
+    off_sound: Path | Literal["derived"]
+    transcribe_collect_s: float
 
     @model_validator(mode="after")
     def _absolute_sound(self) -> Self:
-        sound = self.wake_sound
-        if sound is not None and not sound.is_absolute():
-            raise ValueError(f"listen.wake_sound needs an absolute path, got {sound}")
-        if sound is not None and not sound.is_file():
-            raise ValueError(f"listen.wake_sound needs an existing file, got {sound}")
+        for key, sound in (("wake_sound", self.wake_sound), ("off_sound", self.off_sound)):
+            if not isinstance(sound, Path):
+                continue
+            if not sound.is_absolute():
+                raise ValueError(f"listen.{key} needs an absolute path, got {sound}")
+            if not sound.is_file():
+                raise ValueError(f"listen.{key} needs an existing file, got {sound}")
         return self
 
     @model_validator(mode="after")

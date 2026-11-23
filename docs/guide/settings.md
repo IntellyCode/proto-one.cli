@@ -54,8 +54,10 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
 | `listen.wake` | `general` | the rule that judges his name: `general` accepts a comma after the name, or a sentence mark after it with a comma or sentence mark before it; `strict` accepts a comma after the name |
-| `listen.wake_sound` | `/System/Library/Sounds/Tink.aiff` | the sound file when his name wakes him, as a full path to an existing file (`~` is not expanded here); `null` switches it off |
-| `listen.wake_sound_gain_db` | `0` | the loudness of that sound in decibels; a negative number is quieter |
+| `listen.wake_sound` | `/System/Library/Sounds/Glass.aiff` | the on sound: his name or the mute key wakes him, or transcription starts. A full path to an existing file, written out from `/`; `null` switches both sounds off |
+| `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
+| `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
+| `listen.transcribe_collect_s` | `30` | in transcription mode with something other than text clearly in focus, the pieces collect on the clipboard for one paste later; speech after this many quiet seconds starts a fresh collection |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
@@ -114,7 +116,7 @@ responder:
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ui.mode` | `plate` | `plate` for the full screen with the chip drawing, `lines` for plain lines of text |
-| `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | Two shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. `null` switches both off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
+| `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m`, `transcribe: ctrl+cmd+z` | Three shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. A map with some of the names registers those, and `null` switches all of them off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
 | `sessions.poll_s` | `5.0` | seconds between looks at the session list while a message you sent waits |
 | `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |

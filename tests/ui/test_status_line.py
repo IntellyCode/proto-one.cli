@@ -55,11 +55,13 @@ def test_the_slots_name_the_audio_the_mind_and_the_hands():
     def words(turn_state="idle", playing=False, **fields):
         flags = dict(
             muted=False, hearing=False, closing=False, typing=False, generating=False,
-            working=False,
+            working=False, transcribing=False,
         )
         return slots(turn_state, playing, **{**flags, **fields})
 
     assert words() == ("idle", "", "")
+    assert words("user_speaking", transcribing=True, muted=True) == ("transcribing", "", "")
+    assert words(transcribing=True, working=True) == ("transcribing", "", "working")
     assert words("user_speaking") == ("listening", "", "")
     assert words("user_thinking") == ("listening", "", "")
     assert words(hearing=True, generating=True) == ("listening", "thinking", "")
@@ -70,8 +72,8 @@ def test_the_slots_name_the_audio_the_mind_and_the_hands():
     assert words(playing=True, typing=True) == ("typing", "", "")
     assert words(closing=True) == ("closing", "", "")
     assert set(WORD_LOOK) == {
-        "closing", "speaking", "typing", "listening", "quiet", "thinking", "working",
-        "idle",
+        "closing", "speaking", "typing", "listening", "transcribing", "quiet", "thinking",
+        "working", "idle",
     }
 
 

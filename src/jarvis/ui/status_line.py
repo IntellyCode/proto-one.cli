@@ -23,6 +23,7 @@ WORD_LOOK = {
     "speaking": ("▶", STEEL),
     "typing": ("▶", STEEL),
     "listening": ("●", WARM),
+    "transcribing": ("▶", WARM),
     "quiet": ("○", INK_DIM),
     "thinking": ("⠋", BRASS),
     "working": ("◆", BRASS),
@@ -81,12 +82,14 @@ def slots(
     typing: bool,
     generating: bool,
     working: bool,
+    transcribing: bool,
 ) -> tuple[str, str, str]:
     """Returns the words of the three slots, each a key of `WORD_LOOK` or empty.
 
     Slot 1 is the audio channel: `closing` at shutdown, `typing` while a written reply is
-    written, `speaking` while audio plays, `listening` while the owner speaks or pauses
-    (`turn_state` or `hearing`) and `quiet` otherwise, a muted microphone included. Slot 2 is
+    written, `speaking` while audio plays, `transcribing` while transcription mode is on,
+    `listening` while the owner speaks or pauses (`turn_state` or `hearing`) and `quiet`
+    otherwise, a muted microphone included. Slot 2 is
     `thinking` while System 1 generates (`generating`) and nothing plays. Slot 3 is `working`
     while a tool or a worker runs (`working`). Three empty slots read `idle` in slot 1, a muted
     microphone excepted.
@@ -95,6 +98,8 @@ def slots(
         audio = "closing"
     elif playing:
         audio = "typing" if typing else "speaking"
+    elif transcribing:
+        audio = "transcribing"
     elif hearing or turn_state in LISTENING_STATES:
         audio = "listening"
     else:
@@ -170,6 +175,7 @@ def _state(
         typing=False,
         generating=view.state in REPLYING,
         working=working,
+        transcribing=False,
     )
     parts = [f"{WORD_LOOK[word][0]} {word}" for word in words if word]
     if closing:

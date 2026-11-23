@@ -21,6 +21,8 @@ from jarvis.contracts.records.turn_record import TurnRecord
 IDLE: ListenReason = "idle"
 OWNER: ListenReason = "owner"
 NAME: ListenReason = "name"
+TRANSCRIBE: ListenReason = "transcribe"
+RESUME: ListenReason = "resume"
 USER_TURN: tuple[TurnState, ...] = ("user_speaking", "user_paused", "user_thinking")
 TICK_S = 0.1
 POLL_S = 1.0
@@ -30,15 +32,16 @@ class Listening:
     """The one listening gate of the microphone.
 
     The gate is open at the start. It closes `idle_s` seconds after the last user turn's end, at
-    the owner's M key, or at the end of a reply acknowledging a requested mute (the assistant turn
-    of a spoken reply, the return to `idle` of a silent one). It opens at the owner's name or at
-    the M key, and an opening clears a requested mute. The idle deadline that falls while an
-    utterance is open waits for the reply's assistant `TurnRecorded`; the deadline that falls
-    while the owner speaks waits for his turn to end. A name hit and an owner unmute restart the
-    idle deadline at that moment. `woken_by_name` holds from a name that opens the closed gate
-    until the next assistant turn or the next change of the gate. Every change publishes
-    `ListeningChanged`, logs its reason at INFO and calls `set_user_muted`; a close calls
-    `drop_utterance`. Time comes from `now` and waits from `sleep`.
+    the owner's M key, at the start of transcription mode, at a reload that resumes a muted run,
+    or at the end of a reply acknowledging a requested mute (the assistant turn of a spoken
+    reply, the return to `idle` of a silent one). It opens at the owner's name or at the M key,
+    and an opening clears a requested mute. The idle deadline that falls while an utterance is
+    open waits for the reply's assistant `TurnRecorded`; the deadline that falls while the owner
+    speaks waits for his turn to end. A name hit and an owner unmute restart the idle deadline
+    at that moment. `woken_by_name` holds from a name that opens the closed gate until the next
+    assistant turn or the next change of the gate. Every change publishes `ListeningChanged`,
+    logs its reason at INFO and calls `set_user_muted`; a close calls `drop_utterance`. Time
+    comes from `now` and waits from `sleep`.
     """
 
     def __init__(
@@ -89,6 +92,15 @@ class Listening:
         self._last_user_ts = self._now()
         self._deferred = False
         self._apply(False, OWNER)
+
+    def restore_muted(self):
+        """Closes the gate as a reload resumes a muted run."""
+        self._apply(True, RESUME)
+
+    def mute_for_transcription(self):
+        """Closes the gate as transcription mode starts."""
+        self._armed = None
+        self._apply(True, TRANSCRIBE)
 
     def name_heard(self):
         """Opens the gate at the owner's name, restarts the deadline and clears the armed mute."""

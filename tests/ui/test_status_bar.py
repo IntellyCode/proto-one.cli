@@ -9,6 +9,7 @@ from jarvis.contracts import (
     SpeechStopped,
     SystemStatus,
     SystemStatusChanged,
+    TranscriptionChanged,
     TurnStateChanged,
 )
 from jarvis.ui.brain_reducer import BrainReducer
@@ -152,3 +153,22 @@ async def test_off_record_shows_on_the_right():
         bus.publish(OffRecordChanged(ts=TS, on=False))
         await settle(pilot)
         assert "OFF RECORD" not in bar(app)
+
+
+async def test_transcription_reads_transcribing_in_the_audio_slot_and_returns_after():
+    async with running() as (bus, app, pilot, _):
+        on = TranscriptionChanged(ts=TS, on=True, source="key")
+        assert await read(bus, app, pilot, on, turn("user_speaking")) == "▶ transcribing"
+        off = TranscriptionChanged(ts=TS, on=False, source="key")
+        assert await read(bus, app, pilot, off) == "● listening"
+
+
+async def test_the_mute_mark_reads_transcribing_while_transcription_is_on():
+    async with running() as (bus, app, pilot, _):
+        bus.publish(ListeningChanged(ts=TS, muted=True, reason="transcribe"))
+        bus.publish(TranscriptionChanged(ts=TS, on=True, source="key"))
+        await settle(pilot)
+        assert bar(app).endswith("⠒⠒⠒ TRANSCRIBING")
+        bus.publish(TranscriptionChanged(ts=TS, on=False, source="key"))
+        await settle(pilot)
+        assert bar(app).endswith("⠒⠒⠒ MUTED")

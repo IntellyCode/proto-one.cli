@@ -88,9 +88,16 @@ listen:
   muted_pause_s: 1.0
   # The longest stretch of unbroken muted speech one transcription covers; see D-168.
   muted_window_s: 120.0
-  # The cue that plays when the name wakes a muted Jarvis; null switches it off.
-  wake_sound: /System/Library/Sounds/Tink.aiff
+  # The on cue: the name or the mute key opens listening, or transcription starts; null
+  # switches both cues off.
+  wake_sound: /System/Library/Sounds/Glass.aiff
   wake_sound_gain_db: 0
+  # The off cue: the mute key closes listening, or the transcription key ends transcription;
+  # derived is the on cue a minor third lower, or an absolute path to any sound file.
+  off_sound: derived
+  # Transcription with something other than text clearly in focus collects the pieces on the
+  # clipboard; speech after this many quiet seconds starts a fresh collection.
+  transcribe_collect_s: 30
 
 tts:
   engine: pocket
@@ -554,6 +561,7 @@ ui:
   global_keys:
     interrupt: option+cmd+grave
     mute: ctrl+cmd+m
+    transcribe: ctrl+cmd+z
 
 time:
   timezone: null

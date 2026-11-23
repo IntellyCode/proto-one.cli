@@ -59,7 +59,8 @@ EndOfTurnMode = Literal[
     "repair",
 ]
 BridgeSource = Literal["clip_bank", "none"]
-ListenReason = Literal["idle", "said_for_else", "owner", "name"]
+ListenReason = Literal["idle", "said_for_else", "owner", "name", "transcribe", "resume"]
+TranscriptionSource = Literal["key", "tool", "unmute"]
 Gaze = Literal["agent", "screen", "away"]
 Activity = Literal[
     "absent",

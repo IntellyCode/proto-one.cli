@@ -22,6 +22,7 @@ from jarvis.contracts import (
     SpeechStopped,
     SystemStatusChanged,
     TraceShown,
+    TranscriptionChanged,
     TurnProvisional,
     TurnRecord,
     TurnRecorded,
@@ -46,7 +47,9 @@ class BrainReducer:
     Partials are kept with `show_partials` set; a voice user `TurnRecorded` closes the open
     utterances, so a late partial of a closed utterance stays hidden. Leaving the speaking
     states clears the written clause. A `ListeningChanged` sets the microphone mute and its
-    reason. An event that enters a function stamps its pulse:
+    reason. A `TranscriptionChanged` sets `transcribing` and clears every partial and provisional
+    row; while it holds, partials and provisional turns stay off the screen. An event that
+    enters a function stamps its pulse:
     a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
     the pulse, a maintenance pass the sleep and a delivered proposal the voice. A
     `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
@@ -78,10 +81,13 @@ class BrainReducer:
                 state.muted = event.muted
             case PartialTranscript(utterance_id=utterance_id) if (
                 self._show_partials
+                and not state.transcribing
                 and utterance_id not in state.closed
                 and utterance_id not in state.provisional
             ):
                 _live(state, utterance_id, event.text, event.words, event.corrections)
+            case TurnProvisional() if state.transcribing:
+                pass
             case TurnProvisional(utterance_id=utterance_id):
                 state.provisional[utterance_id] = event.text
                 state.provisional_end[utterance_id] = event.end_ts
@@ -93,6 +99,13 @@ class BrainReducer:
                 end_ts = state.provisional_end.pop(utterance_id, None)
                 if end_ts is not None:
                     state.shown_until[utterance_id] = end_ts
+            case TranscriptionChanged(on=on):
+                state.transcribing = on
+                state.partials.clear()
+                state.partial_corrections.clear()
+                state.provisional.clear()
+                state.provisional_end.clear()
+                state.shown_until.clear()
             case MindActivity():
                 state.generating = event.generating
                 state.tool_running = event.tool

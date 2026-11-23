@@ -200,6 +200,21 @@ last spoke.
 Asks for: `automation.screen: true`. Screen & System Audio Recording for looking, Accessibility
 for typing, and Automation of System Events.
 
+## Transcription
+
+- Press Control+Command+Z, or say "Jarvis, transcribe what I say from now on."
+
+Jarvis mutes himself, the status bar reads `transcribing`, and everything the microphone hears is
+typed at your cursor in the app in front, one piece at each pause, each followed by a space. When
+something other than text clearly holds the focus, such as a button, a list or a Finder window, the
+pieces collect on the clipboard instead, for you to paste later; after `listen.transcribe_collect_s`
+quiet seconds (30) the next words start a fresh collection. Press Control+Command+Z again to end it:
+what you collected goes in at the cursor when a field holds the focus, and he stays muted. Say his
+name with a comma ("Jarvis, fix that sentence") and transcription ends, he listens again, and those
+words go to him. The on sound plays when it starts, and the off sound when the key ends it.
+
+Asks for: `automation.screen: true` and Accessibility for typing.
+
 ## Chrome
 
 - Any job in Chrome: "Book the table on the restaurant's website."
@@ -267,10 +282,12 @@ toggles his mute.
 
 The transcript shows your words as soon as Jarvis starts on them, dim until they are final. Your
 words stay on screen when Jarvis sets the reply aside while the live line shows the words after
-them; the cut point "…" on Jarvis's line shows a reply that your voice or the key cut. The status bar shows three slots joined by "·": the
-audio (`listening`, `speaking`, `typing`, `closing` or `quiet`, which a muted microphone also shows beside the MUTED mark), the mind (`thinking` while
-Jarvis generates and no audio plays) and the hands (`working` while a tool or a worker runs). Three
-empty slots read `idle`, and slots combine, as in `listening · thinking` or `speaking · working`.
+them; the cut point "…" on Jarvis's line shows a reply that your voice or the key cut. The status bar shows three slots joined by "·": the audio (`listening`, `speaking`, `typing`,
+`closing`, `transcribing` while transcription types your words into a field, or `quiet`, which a
+muted microphone also shows beside the MUTED mark; that mark reads TRANSCRIBING while transcription
+is on), the mind (`thinking` while Jarvis generates and no audio plays) and the hands (`working`
+while a tool or a worker runs). Three empty slots read `idle`, and slots combine, as in `listening ·
+thinking` or `speaking · working`.
 
 Ctrl-R, or "Jarvis, reload", restarts him with the newest code once the room is quiet, and the
 conversation carries on. Ctrl-R resumes quietly; a reload Jarvis asked for himself resumes with

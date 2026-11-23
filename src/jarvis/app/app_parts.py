@@ -10,6 +10,7 @@ from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.app.startup import Startup
 from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
+from jarvis.audio.transcription import Transcription
 from jarvis.brain import Brain
 from jarvis.brain.approval_gate import ApprovalGate
 from jarvis.bus import EventBus
@@ -43,9 +44,9 @@ from jarvis.show import Show
 from jarvis.skills.skills import Skills
 from jarvis.sleep.maintenance_runner import MaintenanceRunner
 from jarvis.speech import SpeechOutput
+from jarvis.speech.cues import Cues
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
-from jarvis.speech.wake_cue import WakeCue
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.off_record import OffRecord
@@ -105,6 +106,7 @@ class AppParts:
     vision: VisionService | None
     sessions: Sessions | None
     listening: Listening | None
+    transcription: Transcription | None
     shelf: FindingShelf
     reflector: Reflector
     quiet: QuietHours
@@ -114,7 +116,7 @@ class AppParts:
     character: Character
     typed: TypedMode
     tts: SpeechOutput | None
-    wake_cue: WakeCue | None
+    cues: Cues | None
     speech_out: SpeechRouter | TextSpeechOutput
     ui: TerminalUI
     speech_in: SpeechInput | None

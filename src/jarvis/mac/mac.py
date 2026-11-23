@@ -13,7 +13,8 @@ from jarvis.mac.osa_runner import OsaRunner
 class Mac:
     """Jarvis's hands on the Mac: the app classes, the Chrome opener and the tools.
 
-    `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None.
+    `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None;
+    `typer` is the `TextTyper` when `mail` or `screen` is on, else None.
     The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
     `stage` stages a send or a delete for the owner's yes and returns the action's id.
     `queue_name` and `queue_file` name the playlist that plays albums and the file that holds
@@ -64,7 +65,6 @@ class Mac:
                 AppKit,
                 Quartz,
                 Clipboard(AppKit.NSPasteboard.generalPasteboard()),
-                runner,
             )
 
         async def addresses() -> set[str]:
@@ -287,6 +287,7 @@ class Mac:
                     owner_label,
                 )
             )
+        self.typer = typer
         self.tools = MacTools(config, owner_label, sets)
 
     async def end(self, task_id: str):

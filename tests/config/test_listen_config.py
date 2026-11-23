@@ -23,3 +23,16 @@ def test_a_missing_wake_sound_file_is_refused():
 
     with pytest.raises(ValidationError, match="existing file"):
         ListenConfig(**{**EXPECTED["listen"], "wake_sound": "/nowhere/tink.aiff"})
+
+
+def test_a_missing_off_sound_file_is_refused():
+    from tests.config.test_jarvis_config import EXPECTED
+
+    with pytest.raises(ValidationError, match="listen.off_sound needs an existing file"):
+        ListenConfig(**{**EXPECTED["listen"], "off_sound": "/nowhere/low.aiff"})
+
+
+def test_the_off_sound_takes_derived():
+    from tests.config.test_jarvis_config import EXPECTED
+
+    assert ListenConfig(**{**EXPECTED["listen"], "off_sound": "derived"}).off_sound == "derived"

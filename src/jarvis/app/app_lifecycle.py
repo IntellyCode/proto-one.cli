@@ -83,8 +83,12 @@ class AppLifecycle:
         parts.tasks.append(asyncio.create_task(self._follow_roster(), name="roster"))
         if parts.listening is not None:
             parts.tasks.append(asyncio.create_task(parts.listening.run(), name="listening"))
-        if parts.wake_cue is not None:
-            parts.tasks.append(asyncio.create_task(parts.wake_cue.run(), name="wake_cue"))
+        if parts.transcription is not None:
+            parts.tasks.append(
+                asyncio.create_task(parts.transcription.run(), name="transcription")
+            )
+        if parts.cues is not None:
+            parts.tasks.append(asyncio.create_task(parts.cues.run(), name="cues"))
         self._terminal = asyncio.create_task(parts.ui.run(), name="terminal")
         reload_check = ReloadPreflight(paths.config_dir.parent)
         self._reload_watch = asyncio.create_task(
@@ -248,7 +252,7 @@ class AppLifecycle:
         if resume.conversation_id is not None:
             parts.clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
         if parts.listening is not None and resume.muted:
-            parts.listening.set_owner_muted(True)
+            parts.listening.restore_muted()
         parts.typed.on = resume.typed
         self._restore_companions(resume)
         for request in resume.tasks:

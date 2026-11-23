@@ -32,6 +32,10 @@ from jarvis.contracts.events.system_status_changed import SystemStatusChanged
 from jarvis.contracts.events.thought_passed import ThoughtPassed
 from jarvis.contracts.events.thought_resolved import ThoughtResolved
 from jarvis.contracts.events.trace_shown import TraceShown
+from jarvis.contracts.events.transcription_changed import TranscriptionChanged
+from jarvis.contracts.events.transcription_toggle_requested import (
+    TranscriptionToggleRequested,
+)
 from jarvis.contracts.events.turn_provisional import TurnProvisional
 from jarvis.contracts.events.turn_recorded import TurnRecorded
 from jarvis.contracts.events.turn_state_changed import TurnStateChanged
@@ -88,4 +92,6 @@ __all__ = [
     "WorkerEvent",
     "WorkerNotice",
     "WorkerStream",
+    "TranscriptionChanged",
+    "TranscriptionToggleRequested",
 ]

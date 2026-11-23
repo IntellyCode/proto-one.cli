@@ -8,6 +8,7 @@ from loguru import logger
 from jarvis.bus import EventBus
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
 from jarvis.helpers import Helper
 from jarvis.hotkeys import GlobalKeys
 
@@ -56,6 +57,17 @@ async def test_the_helper_events_publish_a_hotkey_stop_and_a_mute_toggle(tmp_pat
     await global_keys.close()
     assert isinstance(first, StopRequested) and first.source == "hotkey"
     assert isinstance(second, MuteToggleRequested)
+
+
+async def test_the_transcription_key_publishes_a_transcription_toggle(tmp_path):
+    bus = EventBus(asyncio.get_running_loop())
+    subscription = bus.subscribe(TranscriptionToggleRequested)
+    factory = stand_in(tmp_path, ["events"], ready=READY, events=[{"key": "transcribe"}])
+    global_keys = keys(tmp_path, bus, factory)
+    await global_keys.start()
+    toggle = await asyncio.wait_for(anext(aiter(subscription)), 5)
+    await global_keys.close()
+    assert isinstance(toggle, TranscriptionToggleRequested)
 
 
 async def test_a_failing_start_calls_on_failed_and_the_app_runs_on(tmp_path):

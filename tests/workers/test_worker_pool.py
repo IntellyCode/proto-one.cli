@@ -15,7 +15,7 @@ from jarvis.contracts import Evidence, TaskPort, WorkerEvent, WorkerNotice, Work
 from jarvis.cores import CoreNames
 from jarvis.memory.task_store import TaskStore
 from jarvis.sdk.usage_paused_error import UsagePausedError
-from jarvis.speech.wake_cue import WakeCue
+from jarvis.speech.cues import Cues
 from jarvis.workers import WorkerPool
 from jarvis.workers.escalation_request import EscalationRequest
 from jarvis.workers.escalation_runner import EscalationRunner
@@ -738,7 +738,7 @@ async def test_a_delivered_owner_message_plays_one_cue_and_x(
     worker = TaskWorker(gateway, context, config.workers, config.paths.wiki_dir, policy, bus=bus)
     pool = pool_of(worker, escalations, tasks, gateway, bus, config)
     played: list[object] = []
-    cue = WakeCue(Path("/System/Library/Sounds/Tink.aiff"), -6, bus, played.append)
+    cue = Cues(Path("/System/Library/Sounds/Tink.aiff"), "derived", -6, bus, played.append)
     cue_task = asyncio.create_task(cue.run())
     stream = aiter(bus.subscribe(WorkerEvent))
     await pool.submit(request())

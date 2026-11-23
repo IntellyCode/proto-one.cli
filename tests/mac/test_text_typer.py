@@ -2,22 +2,48 @@
 import asyncio
 
 import pytest
+from loguru import logger
 
-from jarvis.mac.osa_error import OsaError
-from jarvis.mac.text_typer import AX_ACCESS, PASTE, PASTE_TIMEOUT_S, TextTyper
+from jarvis.mac import text_typer
+from jarvis.mac.text_typer import AX_ACCESS, TextTyper, typing_chunks
 
-APPS = {501: ("TextEdit", "com.apple.TextEdit"), 700: ("Mail", "com.apple.mail")}
+APPS = {
+    501: ("TextEdit", "com.apple.TextEdit"),
+    700: ("Mail", "com.apple.mail"),
+    800: ("Google Chrome", "com.google.Chrome"),
+    900: ("Finder", "com.apple.finder"),
+}
 
 
 class FakeAx:
-    """The ApplicationServices stand-in answering whether the Accessibility grant is in place."""
+    """The ApplicationServices stand-in: the Accessibility grant and the focused element's role."""
 
-    def __init__(self, trusted: bool = True):
+    def __init__(self, trusted: bool = True, role: str | None = "AXTextArea", error: int = 0):
         self._trusted = trusted
+        self._role = role
+        self._error = error
+        self.timeouts: list[float] = []
 
     def AXIsProcessTrusted(self) -> bool:
         """Returns the grant."""
         return self._trusted
+
+    def AXUIElementCreateApplication(self, pid: int) -> str:
+        """Returns the app element of `pid`."""
+        return f"app {pid}"
+
+    def AXUIElementSetMessagingTimeout(self, element, seconds: float) -> int:
+        """Records the timeout."""
+        self.timeouts.append(seconds)
+        return 0
+
+    def AXUIElementCopyAttributeValue(self, element, attribute: str, out):
+        """Returns the focused element, or its role, or the configured error."""
+        if self._error:
+            return self._error, None
+        if attribute == "AXFocusedUIElement":
+            return (0, "focused") if self._role is not None else (-25212, None)
+        return 0, self._role
 
 
 class FakeApplication:
@@ -59,8 +85,40 @@ class FakeQuartz:
     kCGWindowLayer = "kCGWindowLayer"
     kCGWindowOwnerPID = "kCGWindowOwnerPID"
 
+    kCGEventFlagMaskCommand = 1 << 20
+    kCGSessionEventTap = 1
+
     def __init__(self, *pids: int):
         self._pids = list(pids)
+        self.posted: list[tuple] = []
+
+    def CGEventCreateKeyboardEvent(self, source, key: int, down: bool) -> dict:
+        """Returns a recorded keyboard event."""
+        return {"key": key, "down": down, "flags": None, "text": None}
+
+    def CGEventSetFlags(self, event: dict, flags: int):
+        """Sets the event's flags."""
+        event["flags"] = flags
+
+    def CGEventKeyboardSetUnicodeString(self, event: dict, length: int, text: str):
+        """Sets the event's text."""
+        event["text"] = (length, text)
+
+    def CGEventPost(self, tap: int, event: dict):
+        """Records a post to the session tap."""
+        self.posted.append(("tap", tap, event))
+
+    def CGEventPostToPid(self, pid: int, event: dict):
+        """Records a post to a process."""
+        self.posted.append(("pid", pid, event))
+
+    def command_v(self) -> bool:
+        """Returns whether the posts are exactly Command-V down and up."""
+        flags = self.kCGEventFlagMaskCommand
+        return self.posted == [
+            ("tap", 1, {"key": 9, "down": True, "flags": flags, "text": None}),
+            ("tap", 1, {"key": 9, "down": False, "flags": flags, "text": None}),
+        ]
 
     def CGWindowListCopyWindowInfo(self, options: int, window: int) -> list[dict]:
         """Returns a floating panel above the next front pid's window."""
@@ -82,43 +140,27 @@ class FakeClipboard:
         self.texts.append(text)
 
 
-class FakeRunner:
-    """An `OsaRunner` stand-in that records its scripts and can raise."""
-
-    def __init__(self, error: Exception | None = None):
-        self.calls: list[tuple[str, tuple[str, ...], float | None]] = []
-        self._error = error
-
-    async def jxa(self, script: str, *args: str, timeout_s: float | None = None) -> str:
-        """Records the script and returns "ok", or raises the configured error."""
-        self.calls.append((script, args, timeout_s))
-        if self._error is not None:
-            raise self._error
-        return "ok"
-
-
 def build(
-    *pids: int, trusted: bool = True, runner: FakeRunner | None = None
-) -> tuple[TextTyper, FakeClipboard, FakeRunner]:
+    *pids: int, trusted: bool = True, role: str | None = "AXTextArea", ax: FakeAx | None = None
+) -> tuple[TextTyper, FakeClipboard, FakeQuartz]:
     board = FakeClipboard()
-    typing_runner = runner or FakeRunner()
     quartz = FakeQuartz(*(pids or (501,)))
-    typer = TextTyper(FakeAx(trusted), FakeApps(), quartz, board, typing_runner)
-    return typer, board, typing_runner
+    typer = TextTyper(ax or FakeAx(trusted, role), FakeApps(), quartz, board)
+    return typer, board, quartz
 
 
-async def test_a_put_pastes_the_text_into_the_front_app():
-    typer, clipboard, runner = build()
+async def test_a_put_pastes_the_text_with_native_command_v():
+    typer, clipboard, quartz = build()
 
     answer = await typer.put("See you Thursday.", "TextEdit")
 
     assert clipboard.texts == ["See you Thursday."]
-    assert runner.calls == [(PASTE, (), PASTE_TIMEOUT_S)]
+    assert quartz.command_v()
     assert answer == "Pasted 17 characters into TextEdit."
 
 
 async def test_a_front_put_pastes_into_the_app_in_front():
-    typer, clipboard, runner = build()
+    typer, clipboard, _ = build()
 
     answer = await typer.put_front("See you Thursday.")
 
@@ -127,46 +169,36 @@ async def test_a_front_put_pastes_into_the_app_in_front():
 
 
 async def test_another_front_app_takes_nothing():
-    typer, clipboard, runner = build()
+    typer, clipboard, quartz = build()
 
     answer = await typer.put("See you Thursday.", "Mail")
 
     assert answer == (
         "The front app is now TextEdit, and the text was meant for Mail; nothing went in."
     )
-    assert (clipboard.texts, runner.calls) == ([], [])
+    assert (clipboard.texts, quartz.posted) == ([], [])
 
 
 async def test_a_front_change_before_the_paste_sends_no_keystroke():
-    typer, clipboard, runner = build(501, 700)
+    typer, _, quartz = build(501, 700)
 
     answer = await typer.put("See you Thursday.", "TextEdit")
 
-    assert runner.calls == []
+    assert quartz.posted == []
     assert answer == "The front app changed to Mail before the paste; nothing went in."
 
 
-async def test_a_failed_keystroke_answers_the_failure():
-    typer, _, _ = build(runner=FakeRunner(OsaError("Not authorized to send Apple events.")))
-
-    answer = await typer.put("See you Thursday.", "TextEdit")
-
-    assert answer == (
-        "The Command-V into TextEdit failed (Not authorized to send Apple events.)."
-    )
-
-
 async def test_an_untrusted_process_answers_the_access_line():
-    typer, clipboard, runner = build(trusted=False)
+    typer, clipboard, quartz = build(trusted=False)
 
     answer = await typer.put("See you Thursday.", "TextEdit")
 
     assert answer == AX_ACCESS
-    assert (clipboard.texts, runner.calls) == ([], [])
+    assert (clipboard.texts, quartz.posted) == ([], [])
 
 
 async def test_a_put_cancelled_at_the_gate_pastes_nothing():
-    typer, clipboard, runner = build()
+    typer, clipboard, quartz = build()
     await typer._gate.acquire()
 
     task = asyncio.create_task(typer.put("See you Thursday.", "TextEdit"))
@@ -177,4 +209,82 @@ async def test_a_put_cancelled_at_the_gate_pastes_nothing():
     typer._gate.release()
     await asyncio.sleep(0)
 
-    assert (clipboard.texts, runner.calls) == ([], [])
+    assert (clipboard.texts, quartz.posted) == ([], [])
+
+
+async def test_a_chromium_browser_gets_the_text_typed_to_its_process(monkeypatch):
+    monkeypatch.setattr(text_typer, "CHUNK_PAUSE_S", 0)
+    typer, clipboard, quartz = build(800)
+    text = "Typed into Chrome without a paste."
+
+    answer = await typer.put(text, "Google Chrome")
+
+    assert answer == f"Typed {len(text)} characters into Google Chrome."
+    assert {kind for kind, _, _ in quartz.posted} == {"pid"}
+    assert {target for _, target, _ in quartz.posted} == {800}
+    downs = [event["text"][1] for _, _, event in quartz.posted if event["down"]]
+    assert "".join(downs) == text
+    assert clipboard.texts == [text]
+
+
+async def test_a_chromium_text_with_a_line_break_goes_in_by_command_v():
+    typer, _, quartz = build(800)
+
+    await typer.put("Two\nlines.", "Google Chrome")
+
+    assert quartz.command_v()
+
+
+def test_typing_chunks_hold_whole_characters_and_fold_a_lone_tail():
+    chunks = typing_chunks("a" * 20 + "b")
+    assert chunks == ["a" * 19, "ab"]
+    assert typing_chunks("😀" * 11) == ["😀" * 9, "😀" * 2]
+    assert typing_chunks("x") is None
+    assert typing_chunks("tab\there") is None
+    assert typing_chunks("y" * 2001) is None
+
+
+async def test_a_transcription_goes_into_a_text_field_and_leaves_the_text():
+    typer, clipboard, quartz = build()
+
+    assert await typer.transcribe("Hello there. ")
+    assert clipboard.texts == ["Hello there. "]
+    assert quartz.command_v()
+
+
+async def test_a_web_area_a_group_no_focus_and_a_timeout_all_put_the_piece_in():
+    for ax in (FakeAx(role="AXWebArea"), FakeAx(role="AXGroup"), FakeAx(role=None),
+               FakeAx(error=-25204)):
+        typer, _, quartz = build(ax=ax)
+
+        assert await typer.transcribe("Hello there. ")
+        assert quartz.command_v()
+
+
+async def test_a_clear_non_text_focus_holds_the_piece_back():
+    for pid, role in ((501, "AXButton"), (501, "AXOutline"), (501, "AXWindow"),
+                      (900, "AXScrollArea")):
+        typer, clipboard, quartz = build(pid, role=role)
+
+        assert not await typer.transcribe("Hello there. ")
+        assert (clipboard.texts, quartz.posted) == ([], [])
+
+
+async def test_the_focus_query_carries_the_accessibility_timeout():
+    ax = FakeAx()
+    typer, _, _ = build(ax=ax)
+
+    await typer.transcribe("Hello there. ")
+    assert ax.timeouts == [0.5]
+
+
+async def test_a_missing_grant_takes_nothing_and_warns_once():
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="WARNING")
+    typer, clipboard, _ = build(trusted=False)
+
+    assert not await typer.transcribe("One. ")
+    assert not await typer.transcribe("Two. ")
+    logger.remove(sink)
+    assert len(lines) == 1
+    assert clipboard.texts == []

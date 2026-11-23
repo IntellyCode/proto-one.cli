@@ -4,7 +4,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from jarvis.hotkeys.key_combo import KeyCombo
 
-GLOBAL_KEYS = {"interrupt": "option+cmd+grave", "mute": "ctrl+cmd+m"}
+GLOBAL_KEYS = {
+    "interrupt": "option+cmd+grave",
+    "mute": "ctrl+cmd+m",
+    "transcribe": "ctrl+cmd+z",
+}
 
 
 class UiConfig(BaseModel):
@@ -13,10 +17,11 @@ class UiConfig(BaseModel):
     `mode` selects the brain view (`plate`) or the line UI (`lines`); a terminal that is no TTY
     always gets the line UI. `fps` caps the brain view's animation frame rate. `color_system`
     sets the colour depth of the brain view; `auto` picks true colour for terminals known to
-    carry it and 256 colours for the rest. `global_keys` maps `interrupt` and `mute` to key
-    combinations (`ctrl`, `option`, `cmd`, `shift` and one key by physical position) that work in
-    every app and keyboard layout; the defaults are Option+Command+`grave` (the key left of Z on
-    an ISO keyboard) and Control+Command+M; null switches them off.
+    carry it and 256 colours for the rest. `global_keys` maps `interrupt`, `mute` and
+    `transcribe` to key combinations (`ctrl`, `option`, `cmd`, `shift` and one key by physical
+    position) that work in every app and keyboard layout; the defaults are Option+Command+`grave`
+    (the key left of Z on an ISO keyboard), Control+Command+M and Control+Command+Z; a map that
+    holds some of the names registers those, and null switches them off.
     """
 
     show_partials: bool
@@ -31,8 +36,8 @@ class UiConfig(BaseModel):
     def _combinations_parse(cls, keys: dict[str, str] | None) -> dict[str, str] | None:
         if keys is None:
             return None
-        if set(keys) != set(GLOBAL_KEYS):
-            raise ValueError("global_keys holds exactly interrupt and mute")
+        if not set(keys) <= set(GLOBAL_KEYS):
+            raise ValueError("global_keys holds interrupt, mute and transcribe")
         for text in keys.values():
             KeyCombo.parse(text)
         return keys

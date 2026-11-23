@@ -6839,3 +6839,48 @@ when it is complete, and stays quiet until the floor is free.
 answered in one responder run on `sonnet` and `claude-sonnet-5`; after an interrupted generation
 `sonnet` answered as unspoken in 2 of 3 runs and `claude-sonnet-5` as said in 3 of 3.
 
+## D-476 Transcription mode and the on and off sounds
+
+**Status:** accepted, 2026-11-23.
+
+**Decision:** transcription mode types everything the microphone hears at the owner's cursor while
+Jarvis is muted. Control+Command+Z (`ui.global_keys.transcribe`) toggles it, and System 1's
+`transcribe` tool starts it on the owner's turn, as the gate closes at the end of that reply. The
+mode runs on the ordinary speech path: the listening gate stays closed, so Jarvis counts as muted on
+screen, for the cues and for the mute key, while `SpeechInput.set_transcribing(True)` takes every
+utterance on the ordinary path with the foreground gate holding none back. The pieces the utterance
+tracker builds at each pause, aligned word by word against the words already sent and completed from
+the final transcript at `turns.silent_close_s`, go to `Transcription.take` in place of System 1,
+which receives no turns; the mode at the moment a pause opens decides where that pause's piece goes.
+`take` pastes each piece through `TextTyper.transcribe` with one trailing space, and the text stays
+on the clipboard. A piece is held back only where Accessibility clearly reports something other than
+text in focus: a focused element with a non-text role (button, list, outline, table, browser, menu,
+image, window) or a Finder view; an editable answer, a web area, a group, no focused element, a
+timeout of 0.5 s and every other answer put it in. The text goes in by Command-V posted as Quartz
+keyboard events to the session tap, the front app checked before and after the clipboard write;
+System 1's `type_text` shares this path. Chromium browsers (Chrome, Chromium, Brave, Edge, Arc, Dia,
+Vivaldi, Opera, Comet, their channels and web apps) get a text with no line break or control
+character of at most 2,000 UTF-16 units typed instead, as keyboard events carrying chunks of at most
+20 units posted to the browser's process, after OpenWhispr's `macos-fast-paste.swift`. A piece with
+nowhere to go joins a collection that sits on the clipboard whole, for one paste later; speech that
+starts more than `listen.transcribe_collect_s` (30 s) after the previous piece starts a fresh
+collection. A piece holding the owner's name by the comma rule (`listen.wake`), in a sentence the
+foreground gate admits, ends the mode and opens the gate: the words before the name paste, and his
+turn for System 1 starts at the name; a name the foreground gate refuses is pasted. Ending the mode
+by the key pastes the open utterance's words no piece carried, drops it and returns the speech input
+to the muted path, the gate still closed, and then puts the clipboard collection in at the cursor
+through the same path and clears it, leaving it on the clipboard where the focus is clearly no text;
+every opening of the gate ends it. The tool on a gate that is closed already starts the mode at
+once.
+
+The cues follow the owner's switches: `Cues` plays the on sound (`listen.wake_sound`, Glass by
+default) when the name or the mute key opens the gate and when transcription starts, and the off
+sound (`listen.off_sound`, by default `derived`: the on sound resampled a minor third lower at every
+start) when the mute key closes the gate and when the key or the tool ends transcription. The gate's
+other closings play nothing, and a resumed mute closes the gate with reason `resume`, so one switch
+plays one sound.
+
+**Why:** the owner wants a dictation transcriber in any field while Jarvis stays quiet, and a sound
+for each switch he makes; a single note a minor third lower reads as the inverse of the on note for
+any one-note sound. The muted path's segments lose the start of long dictation and drop sentences
+after short pauses, and the ordinary path's word-aligned pieces carry every word once.

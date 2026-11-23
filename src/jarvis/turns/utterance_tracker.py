@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from loguru import logger
 
+from jarvis.audio.transcription import Transcription
 from jarvis.brain.reply import Reply
 from jarvis.bus import EventBus
 from jarvis.config.turns_config import TurnsConfig
@@ -43,6 +44,13 @@ class UtteranceTracker:
     sequence, and the call answers that turn; `task_started` follows. The commit passes the whole
     transcript, where its unwritten words start and the latest act turn. `drop` abandons the
     utterance and publishes `TurnWithdrawn`.
+
+    A pause opened while `transcription` is on sends its pieces to `Transcription.take` in place
+    of the responder, whatever the mode is by the time the transcript arrives: a pasted piece
+    counts as sent, and `flush_transcribed` pastes the words no piece carried as the mode ends,
+    and at `silent_close_s` the final transcript's words that no piece carried go out as a last
+    piece before the utterance is dropped. A piece that wakes Jarvis by name goes to the
+    responder from the name's word on, and his turn starts there.
     """
 
     def __init__(
@@ -57,6 +65,7 @@ class UtteranceTracker:
         task_started: Callable[[], None],
         bus: EventBus,
         now: Callable[[], float],
+        transcription: Transcription | None = None,
     ):
         self._bus = bus
         self._now = now
@@ -69,6 +78,7 @@ class UtteranceTracker:
         self._responder = responder
         self._runs = runs
         self._speech_in = speech_in
+        self._transcription = transcription
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
         self._partial: PartialTranscript | None = None
@@ -78,6 +88,7 @@ class UtteranceTracker:
         self._sent: list[str] = []
         self._act_turn: str | None = None
         self._committed = False
+        self._pasting = False
         self._acts: set[asyncio.Task[None]] = set()
         self._transcript: asyncio.Task[FinalTranscript] | None = None
 
@@ -92,6 +103,7 @@ class UtteranceTracker:
         self._sent = []
         self._act_turn = None
         self._committed = False
+        self._pasting = False
         self._transcript = None
 
     async def speech_started(self, onset_ts: float, now: float):
@@ -144,6 +156,7 @@ class UtteranceTracker:
             return
         self._pause.open(stop)
         self._machine.enter("user_paused", now)
+        self._pasting = self._transcribing()
         try:
             final = await (self._transcript or self._read_transcript())
         except Exception:
@@ -165,6 +178,14 @@ class UtteranceTracker:
         end = aligned_end(self._sent, now)
         if end >= len(now):
             return False
+        if self._pasting:
+            start = self._transcription.take(final_since(final, time_at(final, end)))
+            if start is None:
+                self._sent = now
+                return False
+            self._pasting = False
+            end += start
+            self._split = now[:end]
         self._piece = self._responder.listen(
             self._runs.piece(final, time_at(final, end)), final.utterance_id, final.t_end, self._act
         )
@@ -179,6 +200,16 @@ class UtteranceTracker:
             )
         )
         return True
+
+    def _transcribing(self) -> bool:
+        return self._transcription is not None and self._transcription.on
+
+    async def flush_transcribed(self):
+        """Pastes the open utterance's words that no piece carried, as transcription ends."""
+        if self._machine.state != "user_speaking" and self._machine.state not in PAUSED:
+            return
+        self._pasting = True
+        self._send(await self._speech_in.transcript())
 
     def drop(self):
         """Abandons the utterance's words and publishes `TurnWithdrawn` for them."""
@@ -222,6 +253,10 @@ class UtteranceTracker:
         piece = self._piece
         if piece is None:
             if silent:
+                if self._pasting:
+                    self._send(await self._speech_in.transcript())
+                    if self._piece is not None:
+                        return
                 logger.info("Utterance with no words dropped after {:.1f} s", self._silent_close_s)
                 self._speech_in.abandon()
                 self._machine.enter("idle", now)

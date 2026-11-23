@@ -6,6 +6,7 @@ from typing import Any, Literal
 from loguru import logger
 
 from jarvis.audio.name_gate import NameGate
+from jarvis.audio.transcription import Transcription
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.heartbeat_config import HeartbeatConfig
@@ -112,7 +113,8 @@ class TurnController:
     System 1's generation in every state, cuts the reply in the speaking states and drops the
     utterance in the paused states; workers keep running. The next
     reply takes everything held; an idle tick with
-    speech held replies to it, and writes it with no reply while `muted` holds. A key stop
+    speech held replies to it, and writes it with no reply while `muted` holds. While
+    `transcription` is on, the utterance tracker hands each piece to it. A key stop
     writes the held speech with no reply. Each held speech, cut reply, held item and task started
     from a tool call held at a pause publishes a `QueueNoted` for the screen. Time comes from
     `now` and waits from `sleep`. With `echo_cancel` set, a `VoiceBargeIn` while the reply plays
@@ -147,6 +149,7 @@ class TurnController:
         unpresented: Callable[[str], None] = lambda question_id: None,
         ended: Callable[[str], bool] = lambda question_id: False,
         muted: Callable[[], bool] = lambda: False,
+        transcription: Transcription | None = None,
     ):
         self._tick_s = config.tick_ms / 1000
         self._start_silence_s = config.start_silence_s
@@ -207,6 +210,7 @@ class TurnController:
             task_started=lambda: self._note("task_started", "Acted on your words at the pause"),
             bus=bus,
             now=now,
+            transcription=transcription,
         )
         self._interruption = Interruption(
             self._machine, self._pause, self._utterance, self._runner, speech_out.audio_started
@@ -287,6 +291,12 @@ class TurnController:
                 await self._stop(self._now())
             else:
                 await self._barge_in(source, self._now())
+
+    async def flush_transcribed(self):
+        """Pastes the open utterance's unsent words as transcription ends, then drops it."""
+        async with self._lock:
+            await self._utterance.flush_transcribed()
+        await self.drop_utterance()
 
     async def drop_utterance(self):
         """Drops the user's utterance and returns to `idle`; does nothing in the other states.

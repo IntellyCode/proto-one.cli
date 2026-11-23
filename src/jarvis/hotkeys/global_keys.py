@@ -9,6 +9,7 @@ from loguru import logger
 from jarvis.bus.event_bus import EventBus
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
 from jarvis.helpers import Helper
 from jarvis.helpers.helper_error import HelperError
 from jarvis.hotkeys.key_combo import KeyCombo
@@ -18,9 +19,10 @@ class GlobalKeys:
     """Runs the hot-key helper and turns its key events into bus events.
 
     `keys` maps each key's name to its combination. The helper registers them through Carbon and
-    reports `{"key": name}` per press: `interrupt` publishes `StopRequested` with source `hotkey`
-    and `mute` publishes `MuteToggleRequested`. A key whose registration status differs from
-    `noErr` logs a WARNING naming the key and the status. `start` launches the helper in the
+    reports `{"key": name}` per press: `interrupt` publishes `StopRequested` with source `hotkey`,
+    `mute` publishes `MuteToggleRequested` and `transcribe` publishes
+    `TranscriptionToggleRequested`. A key whose registration status differs from `noErr` logs a
+    WARNING naming the key and the status. `start` launches the helper in the
     background and returns at once; when the helper fails to start, one ERROR is logged,
     `on_failed(text)` is called and Jarvis runs on without keys. The helper restarts when it
     dies, within the toolkit's budget, and `on_failed` is called when the budget ends. `close`
@@ -89,5 +91,7 @@ class GlobalKeys:
                 self._bus.publish_threadsafe(StopRequested(ts=time.time(), source="hotkey"))
             case "mute":
                 self._bus.publish_threadsafe(MuteToggleRequested(ts=time.time()))
+            case "transcribe":
+                self._bus.publish_threadsafe(TranscriptionToggleRequested(ts=time.time()))
             case other:
                 logger.warning("Global keys reported an unknown key {!r}", other)

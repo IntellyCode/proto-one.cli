@@ -9,6 +9,8 @@ from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.self_tools import SelfTools
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.audio.listening import Listening
+from jarvis.audio.name_gate import NameGate
+from jarvis.audio.transcription import Transcription
 from jarvis.brain import Brain
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.day_lines import DayLines
@@ -132,6 +134,7 @@ class MindBuilder:
             else None
         )
         parts.listening = None
+        parts.transcription = None
         if self._voice:
 
             def drop_listening_utterance() -> None:
@@ -146,6 +149,18 @@ class MindBuilder:
                 lambda muted: parts.speech_in.set_user_muted(muted),
                 drop_listening_utterance,
             )
+            if config.automation.screen and parts.mac.typer is not None:
+                parts.transcription = Transcription(
+                    parts.bus,
+                    lambda: parts.listening,
+                    lambda: parts.speech_in,
+                    parts.mac.typer.transcribe,
+                    parts.mac.typer.copy,
+                    lambda: parts.controller.flush_transcribed(),
+                    NameGate(config.listen, parts.lexicon.name_matcher),
+                    config.listen.transcribe_collect_s,
+                    parts.owner.label,
+                )
         parts.shelf = FindingShelf(
             FindingStore(memory.database),
             memory.embedder,
@@ -260,6 +275,7 @@ class MindBuilder:
                 ),
                 *parts.gate.tools(),
                 *parts.show.mind_tools(),
+                *([] if parts.transcription is None else parts.transcription.tools(owner)),
             ],
             places=parts.places.brief,
             day=day_lines.lines,

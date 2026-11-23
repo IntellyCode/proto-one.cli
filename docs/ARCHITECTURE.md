@@ -292,8 +292,8 @@ through `Startup.fail` (any thread; `EventBus.call_soon` schedules the publish o
 dies or replaces its image with `os.execv` on Ctrl+R (the pipes are non-inheritable). `close`
 returns with no child process and no reader thread left.
 
-Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.hotkeys.hotkey_host", spec)`. The spec lists
-each key's name, Carbon modifiers and virtual key code. The host is `ctypes` and Carbon only
+Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.hotkeys.hotkey_host", spec)` for the
+`interrupt`, `mute` and `transcribe` keys. The spec lists each key's name, Carbon modifiers and virtual key code. The host is `ctypes` and Carbon only
 (about 23 MB resident, 79 modules): it registers each key through `RegisterEventHotKey`, reports
 `ready(handler=..., keys={name: status})`, writes `event(key=name)` per press and runs
 `RunApplicationEventLoop` until stdin ends.
@@ -887,6 +887,21 @@ sentence carrying the name (its start is the first word after a sentence mark or
 `sentence_gap_ms` of silence, at most `wake_back_s` back, plus `wake_preroll_ms` of audio),
 reopens the utterance with that audio, publishes `NameHeard` and opens the gate; the sentence
 becomes the first turn. While muted, everything heard stays on the machine.
+
+Transcription mode (D-476). `Transcription` keeps the listening gate closed and switches
+`SpeechInput.set_transcribing(True)`, so every utterance takes the ordinary path with no foreground
+hold. The utterance tracker hands each piece it builds at a pause, aligned word by word and
+completed from the final transcript at `turns.silent_close_s`, to `Transcription.take` in place of
+the responder, by the mode at the moment the pause opened: a piece is pasted through
+`TextTyper.transcribe` with one trailing space unless Accessibility clearly reports something other
+than text in focus, and such a piece joins a collection on the clipboard, fresh after
+`listen.transcribe_collect_s` quiet seconds. A piece with the owner's name in a sentence the
+foreground gate admits ends the mode and opens the gate; its words before the name paste and his
+turn starts at the name. The global key `transcribe` (Control+Command+Z) toggles the mode; System
+1's `transcribe` tool starts it as the gate closes at the end of its reply. Ending it by the key
+pastes the open utterance's unsent words, drops it and returns the speech input to the muted path.
+`Cues` plays the on sound at an opening by the name or the mute key and at the mode's start, and the
+off sound at a closing by the mute key and at the mode's end by the key or the tool.
 
 The muted path hears whole sentences. `MutedNameSearch` begins each muted generation on the
 retained audio from `listen.preroll_s` (1.0 s) before the VAD onset, so the first syllable

@@ -30,6 +30,7 @@ from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.voice_barge_in import VoiceBargeIn
 from jarvis.contracts.records.correction import Correction
+from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
 from jarvis.ids import new_id
@@ -52,6 +53,9 @@ class SpeechInput:
     utterance open, the block goes to `MutedNameSearch`, which keeps it in the retained window
     and searches it for the owner's name, corrected by the `names` matcher; the bus sees
     `VadFrame`s alone until a hit reopens one utterance and publishes `NameHeard`.
+    While `set_transcribing(True)` holds, every block takes the ordinary path below whatever the
+    gate, with no utterance held for the foreground gate; `name_admitted(hit)` asks the
+    foreground gate about the sentence of a name hit.
     `set_echo_listening(active)` marks playback guarded by echo cancellation: activating drops an
     open utterance, and while it holds the cleaned blocks take the ordinary path below. A speech
     start during that playback that the foreground gate admits publishes `VoiceBargeIn` once,
@@ -108,6 +112,7 @@ class SpeechInput:
         self._barging = False
         self._bursts: list[list[float | None]] = []
         self._pending = False
+        self._transcribing = False
         self._held: SpeechStarted | None = None
         self._held_partial: tuple[str, list[Word], list[Token], float] | None = None
         self._bus = bus
@@ -181,6 +186,18 @@ class SpeechInput:
         self._hysteresis.reset()
         self._reset_partial_correction()
         self._silences.clear()
+
+    def set_transcribing(self, on: bool):
+        """Takes every utterance on the ordinary path while `on` holds, the gate's state aside.
+
+        Transcription admits every voice, so the foreground gate holds no utterance back.
+        """
+        self._transcribing = on
+
+    def name_admitted(self, hit: NameHit) -> bool:
+        """Returns whether the sentence carrying `hit` stands above the room as foreground."""
+        span = self._buffer.between(hit.sentence_start_ts, hit.end_ts)
+        return self._foreground.admits(span, "name")
 
     def set_echo_listening(self, active: bool):
         """Marks playback guarded by echo cancellation while `active` is true.
@@ -296,7 +313,7 @@ class SpeechInput:
             return
         if not self._playing() and (self._buffer.utterance_id is None or self._pending):
             self._foreground.hear(rms)
-        if self._user_muted() and self._buffer.utterance_id is None:
+        if self._user_muted() and not self._transcribing and self._buffer.utterance_id is None:
             self._stats.user_muted += 1
             self._search.feed(block, ts, rms)
             return
@@ -321,7 +338,7 @@ class SpeechInput:
             self._silences.clear()
             self._transcriber.begin(self._buffer.utterance_id, self._buffer.start_ts)
             self._transcriber.feed(self._buffer.audio())
-            self._pending = self._config.foreground_gate
+            self._pending = self._config.foreground_gate and not self._transcribing
             self._barging = self._echo_listening
             self._bursts = [[edge_ts_now, None]]
             if self._barging:

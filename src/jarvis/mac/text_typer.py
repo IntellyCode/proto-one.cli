@@ -1,5 +1,6 @@
 import asyncio
 import threading
+import unicodedata
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -7,14 +8,45 @@ from loguru import logger
 
 from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.front_app import FrontApp
-from jarvis.mac.osa_error import OsaError
-from jarvis.mac.osa_runner import OsaRunner
 
-PASTE_TIMEOUT_S = 3.0
-PASTE = (
-    'function run(a){Application("System Events").keystroke("v", '
-    '{using:"command down"});return "ok"}'
-)
+V_KEY = 9
+AX_TIMEOUT_S = 0.5
+CHUNK_UNITS = 20
+TYPED_UNITS = 2000
+CHUNK_PAUSE_S = 0.002
+FINDER = "com.apple.finder"
+NON_TEXT_ROLES = {
+    "AXButton",
+    "AXCheckBox",
+    "AXRadioButton",
+    "AXPopUpButton",
+    "AXMenuButton",
+    "AXList",
+    "AXOutline",
+    "AXTable",
+    "AXBrowser",
+    "AXMenu",
+    "AXMenuBar",
+    "AXMenuBarItem",
+    "AXMenuItem",
+    "AXImage",
+    "AXSlider",
+    "AXTabGroup",
+    "AXToolbar",
+    "AXWindow",
+}
+TYPED_BROWSERS = {
+    "com.google.Chrome",
+    "org.chromium.Chromium",
+    "com.brave.Browser",
+    "com.microsoft.edgemac",
+    "company.thebrowser.Browser",
+    "company.thebrowser.dia",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "ai.perplexity.comet",
+}
+LINE_BREAKS = "\n\r  \x85"
 AX_ACCESS = (
     "Accessibility is off for the terminal app that runs the assistant; the owner turns it on in "
     "System Settings, Privacy & Security, Accessibility."
@@ -22,44 +54,96 @@ AX_ACCESS = (
 
 
 class TextTyper:
-    """Pastes text into the front app with Command-V and reports where it went.
+    """Puts text into the front app with native keyboard events and reports where it went.
 
     The front app is the owner of the frontmost on-screen window, read through `quartz`. The text
-    goes onto the clipboard and Command-V pastes it, while the app named in the call holds the
-    front both before and after the clipboard write. One typing or copy runs at a time, and a call
-    cancelled before its paste pastes nothing.
+    goes onto the clipboard and in through Command-V, posted as Quartz keyboard events (the V key
+    with the Command flag, down and up, to the session tap), while the app named in the call holds
+    the front both before and after the clipboard write. A Chromium browser (`TYPED_BROWSERS`, its
+    channels and web apps included) gets a text with no line break or control character of at
+    most `TYPED_UNITS` UTF-16 units typed instead: keyboard events carrying the text in chunks of
+    whole characters of at most `CHUNK_UNITS` units, posted to the browser's own process. One
+    typing or copy runs at a time, and a call cancelled before its paste puts nothing in.
+
+    `transcribe` holds a piece back only where Accessibility clearly reports something other
+    than text in focus: a focused element with a role of `NON_TEXT_ROLES`, or a Finder view. An
+    editable answer, a web area, a group, no focused element, a timeout of `AX_TIMEOUT_S` and
+    every other answer put the piece in. The query runs off the event loop.
     """
 
-    def __init__(self, ax: Any, apps: Any, quartz: Any, clipboard: Clipboard, runner: OsaRunner):
+    def __init__(self, ax: Any, apps: Any, quartz: Any, clipboard: Clipboard):
         self._ax = ax
         self._apps = apps
+        self._quartz = quartz
         self._front = FrontApp(apps, quartz)
         self._clipboard = clipboard
-        self._runner = runner
         self._gate = asyncio.Lock()
+        self._warned = False
 
     async def put(self, text: str, app: str) -> str:
-        """Pastes `text` into `app` and returns one line saying where it went."""
+        """Puts `text` into `app` and returns one line saying where it went."""
+        return (await self._put(text, app))[1]
+
+    async def put_front(self, text: str) -> str:
+        """Puts `text` into the app in front now and returns one line saying where it went."""
+        return (await self._put_front(text))[1]
+
+    async def transcribe(self, text: str) -> bool:
+        """Puts `text` into the app in front unless its focus is clearly no text; says if it went.
+
+        The text stays on the clipboard. A missing Accessibility grant puts nothing in and logs
+        one WARNING.
+        """
         front = self._front.current()
         if front is None:
-            return self._answer(app, "No app is in front, so nothing went in.")
+            return False
+        if not self._ax.AXIsProcessTrusted():
+            if not self._warned:
+                self._warned = True
+                logger.warning("Transcription puts nothing in: {}", AX_ACCESS)
+            return False
+        pid, bundle = front.processIdentifier(), str(front.bundleIdentifier() or "")
+        if await asyncio.to_thread(self._not_text, pid, bundle):
+            return False
+        pasted, _ = await self._put_front(text)
+        return pasted
+
+    def _not_text(self, pid: int, bundle: str) -> bool:
+        ax = self._ax
+        app = ax.AXUIElementCreateApplication(pid)
+        ax.AXUIElementSetMessagingTimeout(app, AX_TIMEOUT_S)
+        error, focused = ax.AXUIElementCopyAttributeValue(app, "AXFocusedUIElement", None)
+        if error or focused is None:
+            return False
+        error, role = ax.AXUIElementCopyAttributeValue(focused, "AXRole", None)
+        if error or role is None:
+            return False
+        role = str(role)
+        return role in NON_TEXT_ROLES or (bundle == FINDER and role == "AXScrollArea")
+
+    async def _put_front(self, text: str) -> tuple[bool, str]:
+        front = self._front.current()
+        if front is None:
+            return False, self._answer("", "No app is in front, so nothing went in.")
+        return await self._put(text, front.localizedName())
+
+    async def _put(self, text: str, app: str) -> tuple[bool, str]:
+        front = self._front.current()
+        if front is None:
+            return False, self._answer(app, "No app is in front, so nothing went in.")
         name = front.localizedName()
-        if app.strip().casefold() not in (name.casefold(), front.bundleIdentifier().casefold()):
-            return self._answer(
+        bundle = str(front.bundleIdentifier() or "")
+        if app.strip().casefold() not in (name.casefold(), bundle.casefold()):
+            return False, self._answer(
                 name,
                 f"The front app is now {name}, and the text was meant for {app}; nothing went in.",
             )
         if not self._ax.AXIsProcessTrusted():
-            return self._answer(name, AX_ACCESS)
+            return False, self._answer(name, AX_ACCESS)
         pid = front.processIdentifier()
-        return await self._gated(lambda cancelled: self._paste(text, name, pid, cancelled))
-
-    async def put_front(self, text: str) -> str:
-        """Pastes `text` into the app in front now and returns one line saying where it went."""
-        front = self._front.current()
-        if front is None:
-            return self._answer("", "No app is in front, so nothing went in.")
-        return await self.put(text, front.localizedName())
+        return await self._gated(
+            lambda cancelled: self._paste(text, name, pid, bundle, cancelled)
+        )
 
     async def copy(self, text: str):
         """Puts `text` on the clipboard in its turn at the gate."""
@@ -90,22 +174,79 @@ class TextTyper:
             work.exception()
         self._gate.release()
 
-    async def _paste(self, text: str, name: str, pid: int, cancelled: threading.Event) -> str:
+    async def _paste(
+        self, text: str, name: str, pid: int, bundle: str, cancelled: threading.Event
+    ) -> tuple[bool, str]:
         if cancelled.is_set():
-            return ""
+            return False, ""
         self._clipboard.put(text)
         now = self._front.current()
         if now is None or now.processIdentifier() != pid:
             changed = "no app" if now is None else now.localizedName()
-            return self._answer(
+            return False, self._answer(
                 name, f"The front app changed to {changed} before the paste; nothing went in."
             )
-        try:
-            await self._runner.jxa(PASTE, timeout_s=PASTE_TIMEOUT_S)
-        except (OsaError, TimeoutError) as error:
-            return self._answer(name, f"The Command-V into {name} failed ({error}).")
-        return self._answer(name, f"Pasted {len(text)} characters into {name}.")
+        chunks = typing_chunks(text) if typed_browser(bundle) else None
+        if chunks is not None:
+            await self._type(chunks, pid)
+            return True, self._answer(name, f"Typed {len(text)} characters into {name}.")
+        self._command_v()
+        return True, self._answer(name, f"Pasted {len(text)} characters into {name}.")
+
+    def _command_v(self):
+        quartz = self._quartz
+        for down in (True, False):
+            event = quartz.CGEventCreateKeyboardEvent(None, V_KEY, down)
+            quartz.CGEventSetFlags(event, quartz.kCGEventFlagMaskCommand)
+            quartz.CGEventPost(quartz.kCGSessionEventTap, event)
+
+    async def _type(self, chunks: list[str], pid: int):
+        quartz = self._quartz
+        for chunk in chunks:
+            for down in (True, False):
+                event = quartz.CGEventCreateKeyboardEvent(None, 0, down)
+                quartz.CGEventSetFlags(event, 0)
+                quartz.CGEventKeyboardSetUnicodeString(event, _units(chunk), chunk)
+                quartz.CGEventPostToPid(pid, event)
+            await asyncio.sleep(CHUNK_PAUSE_S)
 
     def _answer(self, name: str, line: str) -> str:
         logger.info("Typing into {}: {}", name, line)
         return line
+
+
+def typed_browser(bundle: str) -> bool:
+    """Returns whether `bundle` is a Chromium browser, its channels and web apps included."""
+    return any(bundle == known or bundle.startswith(f"{known}.") for known in TYPED_BROWSERS)
+
+
+def typing_chunks(text: str) -> list[str] | None:
+    """Returns `text` in chunks of whole characters to type, or None where Command-V fits it.
+
+    A text of one character, with a line break or a control character, or longer than
+    `TYPED_UNITS` UTF-16 units goes in by Command-V. Each chunk holds at most `CHUNK_UNITS`
+    units, and a single character left at the end joins the chunk before it.
+    """
+    if (
+        len(text) < 2
+        or _units(text) > TYPED_UNITS
+        or any(character in LINE_BREAKS for character in text)
+        or any(unicodedata.category(character) == "Cc" for character in text)
+    ):
+        return None
+    chunks: list[list[str]] = []
+    length = 0
+    for character in text:
+        size = _units(character)
+        if not chunks or length + size > CHUNK_UNITS:
+            chunks.append([])
+            length = 0
+        chunks[-1].append(character)
+        length += size
+    if len(chunks) > 1 and len(chunks[-1]) == 1 and len(chunks[-2]) > 1:
+        chunks[-1].insert(0, chunks[-2].pop())
+    return ["".join(chunk) for chunk in chunks]
+
+
+def _units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2

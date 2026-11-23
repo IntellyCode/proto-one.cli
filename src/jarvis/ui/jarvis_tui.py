@@ -40,6 +40,7 @@ from jarvis.contracts import (
     StopRequested,
     SystemStatusChanged,
     TraceShown,
+    TranscriptionChanged,
     TurnProvisional,
     TurnRecord,
     TurnRecorded,
@@ -104,6 +105,7 @@ EVENTS = (
     ListeningChanged,
     MaintenanceFinished,
     MindActivity,
+    TranscriptionChanged,
     OffRecordChanged,
     ReadingPaused,
     SdkRunRecorded,
@@ -568,7 +570,7 @@ class JarvisTui(App[None]):
                 case MuteToggleRequested():
                     if self._mute is not None:
                         await self.action_toggle_mute()
-                case ConversationEnded():
+                case ConversationEnded() | TranscriptionChanged():
                     self.transcript.remove_provisional()
                 case SpeakerCorrected(turn_ids=turn_ids, display=display):
                     self._printer.format(event)

@@ -17,14 +17,16 @@ class StatusBar(Static):
 
     The left side holds three slots joined by ` · `. Slot 1 is the audio channel: `listening`
     while the owner speaks or pauses, `speaking` while audio plays, `typing` while a reply is
-    written, `closing` during shutdown and `quiet` otherwise, a muted microphone included. Slot
-    2 reads `thinking` while System 1 generates and no audio plays. Slot 3 reads `working` while
-    a tool or a worker task runs. Three empty slots read `idle` unless the microphone is muted,
-    and slots 1 and 2 stay empty while the mind or the microphone loads. The right side carries
-    the muted indicator, drawn in the faint engraving and the dim bold name of the muted audio
-    ADC, the `OFF RECORD` and `READING PAUSED` flags, the `TROUBLE` flag and the detail of every
-    failed system. The glyph of `thinking` and `closing` spins. `show` redraws the bar from the
-    `BrainState` it was built with and changes the widget only when the text changed.
+    written, `closing` during shutdown, `transcribing` while transcription mode is on and
+    `quiet` otherwise, a muted microphone included. Slot 2 reads `thinking` while System 1
+    generates and no audio plays. Slot 3 reads `working` while a tool or a worker task runs.
+    Three empty slots read `idle` unless the microphone is muted, and slots 1 and 2 stay empty
+    while the mind or the microphone loads. The right side carries the muted indicator, drawn in
+    the faint engraving and the dim bold name of the muted audio ADC, which reads `TRANSCRIBING`
+    while transcription mode is on, the `OFF RECORD` and `READING PAUSED` flags, the `TROUBLE`
+    flag and the detail of every failed system. The glyph of `thinking` and `closing` spins.
+    `show` redraws the bar from the `BrainState` it was built with and changes the widget only
+    when the text changed.
     """
 
     DEFAULT_CSS = f"""
@@ -54,6 +56,7 @@ class StatusBar(Static):
                 typing=state.typing,
                 generating=state.generating,
                 working=working,
+                transcribing=state.transcribing,
             )
         self.word = SEPARATOR.join(word for word in words if word)
         text = Text()
@@ -65,9 +68,11 @@ class StatusBar(Static):
                 text.append(SEPARATOR, style=INK_DIM)
             text.append(f"{glyph} {word}", style=f"bold {style}")
         right = Text()
-        if state.user_muted:
+        if state.user_muted or state.transcribing:
             right.append(MUTED_MARK, style=INK_FAINT)
-            right.append("MUTED", style=f"bold {INK_DIM}")
+            right.append(
+                "TRANSCRIBING" if state.transcribing else "MUTED", style=f"bold {INK_DIM}"
+            )
         if state.off_record:
             right.append("   " * bool(right) + "OFF RECORD", style=f"bold {WARM}")
         if state.reading_paused:
