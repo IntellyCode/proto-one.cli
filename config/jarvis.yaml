@@ -65,7 +65,7 @@ audio:
   floor_window_s: 10.0
   floor_percentile: 50
   segment_level_percentile: 90
-  foreground_margin_db: 13.0
+  foreground_margin_db: 10.0
   min_speech_dbfs: -55.0
   foreground_decide_ms: 800
   # While Jarvis speaks, speech on the cleaned stream that passes the foreground gate for this
