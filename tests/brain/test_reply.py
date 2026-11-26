@@ -37,16 +37,8 @@ async def test_supersede_drops_the_units_and_reports_whether_speech_was_among_th
     assert reply.queue.qsize() == 1
 
 
-async def test_a_new_piece_clears_ready_and_names_the_latest_utterance():
+async def test_ready_keeps_its_first_outcome():
     reply = listening()
-    reply.mark_ready("tool")
-    reply.piece("U-2", 12.0)
-    assert (reply.ready.is_set(), reply.outcome, reply.utterance_id, reply.audio_end_ts) == (
-        False,
-        None,
-        "U-2",
-        12.0,
-    )
     reply.mark_ready("words")
     reply.mark_ready("nothing")
     assert reply.outcome == "words"

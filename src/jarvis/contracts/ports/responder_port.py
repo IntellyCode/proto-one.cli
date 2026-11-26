@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Protocol
 
 from jarvis.contracts.literals import HumourType, InjectionKind
@@ -17,19 +17,15 @@ class ResponderPort(Protocol):
     """System 1, the conversational self that answers turns and injections."""
 
     def listen(
-        self,
-        heard: Heard,
-        utterance_id: str,
-        audio_end_ts: float,
-        on_act: Callable[[], str | None],
+        self, heard: Heard, utterance_id: str, audio_end_ts: float
     ) -> "asyncio.Future[Reply]":
-        """Queues the piece `heard`, the words said since the previous piece, and returns its reply.
+        """Takes the piece `heard`, the words said since the previous piece, and returns its reply.
 
         `heard` covers the audio up to `audio_end_ts` of the utterance `utterance_id`. The future
-        resolves with the `Reply` that carries the piece once it is sent. The reply's `ready` is
-        set at its first answer sentence, its first tool call or its end for the latest piece; its
-        `outcome` names which. `on_act` runs when a tool call starts in the reply and returns the
-        id of the turn the call answers, or None.
+        resolves with the `Reply` that carries the piece, or with the running reply while the
+        piece queues. The reply's `ready` is set at its first answer sentence, its first tool
+        call or its end for the latest piece; its `outcome` names which. The reply's tool calls
+        wait for the commit.
         """
         ...
 

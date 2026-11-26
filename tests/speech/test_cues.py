@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from jarvis.bus import EventBus
-from jarvis.contracts import ListeningChanged, TranscriptionChanged
+from jarvis.contracts import ListeningChanged, SubagentFinished, TranscriptionChanged
 from jarvis.speech.audio_player import SAMPLE_RATE
 from jarvis.speech.cues import Cues
 from tests.turns.fakes import settle
@@ -60,6 +60,14 @@ async def test_an_off_file_is_decoded_as_given():
 async def test_the_name_and_the_owners_unmute_play_the_on_cue():
     player, played = await run_cues(gate(False, "name"), gate(False, "owner"))
     assert [len(samples) for samples in played] == [len(player.on)] * 2
+
+
+async def test_a_finished_subagent_plays_the_on_cue():
+    player, played = await run_cues(SubagentFinished(
+        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
+        source_ref="subagent@t-1", reply_waits=True,
+    ))
+    assert [len(samples) for samples in played] == [len(player.on)]
 
 
 async def test_the_owners_mute_plays_the_off_cue():

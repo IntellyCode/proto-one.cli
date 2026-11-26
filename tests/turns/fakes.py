@@ -364,7 +364,7 @@ class FakeResponder:
 
     `interrupt` ends the stream; `more` units follow `reply`. Each started piece is ready at once
     with `start_outcome`, or waits for the test when it is None.
-    `listen` records each piece and its `on_act`; `yield_floor` counts.
+    `listen` records each piece; `yield_floor` counts.
     """
 
     def __init__(self, clock: VirtualClock, reply: str):
@@ -375,7 +375,6 @@ class FakeResponder:
         self.speech_ends: list[float | None] = []
         self.anticipated: list[Heard] = []
         self.anticipated_audio: list[float] = []
-        self.on_acts: list = []
         self.yields = 0
         self.played: list[str] = []
         self.started: list[FakeReply] = []
@@ -393,7 +392,7 @@ class FakeResponder:
         self.rode: list[list[str]] = []
         self.held_replies: list[tuple[str, str]] = []
 
-    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float, on_act):
+    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float):
         """Records the piece and the audio it covers, and returns the future of the started reply.
 
         With `riders` set, the reply takes the waiting riders, records their lines in `rode`
@@ -401,7 +400,6 @@ class FakeResponder:
         """
         self.anticipated.append(heard)
         self.anticipated_audio.append(audio_end_ts)
-        self.on_acts.append(on_act)
         if self.riders is not None:
             taken = self.riders.take()
             self.rode.append([line for rider in taken for line in rider.injection.lines])

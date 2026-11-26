@@ -1,6 +1,7 @@
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator, Callable
+from typing import Any
 
 from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
@@ -8,6 +9,8 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
+from jarvis.sdk.tool_started import ToolStarted
 
 
 class Hold:
@@ -21,11 +24,16 @@ class Hold:
         self.interval_s = interval_s
 
 
-class AfterAppend:
-    """A script entry that waits for the next `append()` and then yields `messages`."""
+class CallTool:
+    """A script entry for a tool call that passes the session's `PreToolUse` hold first.
 
-    def __init__(self, *messages: SdkMessage):
-        self.messages = messages
+    It yields `ToolStarted`, awaits the hold the session was opened with, and yields the call and
+    its outcome when the hold lets it run, or an error outcome with the denial's reason.
+    """
+
+    def __init__(self, name: str, input: dict | None = None):
+        self.name = name
+        self.input = input or {}
 
 
 class Fail:
@@ -63,21 +71,25 @@ class FakeSdkSession:
     the queries in the order they were sent, and `receive()` yields what the feed produces. The
     feed opens each query with a `PromptEcho` of its prompt, as the CLI echoes a query when it
     takes it up; a scripted `PromptEcho` of the same prompt stands in for it. An `interrupt()`
-    ends the running query before its next message. An `append()` records its prompt in
-    `appended` and lets an `AfterAppend` entry of the running script go on. A script that ends
-    in `Hold` streams empty deltas until the session is interrupted. A `Fail` script entry ends
-    the feed and raises its error from `receive()`.
+    ends the running query before its next message. A `CallTool` entry runs its call through
+    `hold`. A script that ends in `Hold` streams empty deltas until the session is interrupted. A
+    `Fail` script entry ends the feed and raises its error from `receive()`. `put_aside(item)`
+    hands `item` to the reader of `aside()`.
     """
 
-    def __init__(self, asks: list[list[SdkMessage | Hold | Fail | RunTool]]):
+    def __init__(
+        self,
+        asks: list[list[SdkMessage | Hold | Fail | RunTool | CallTool]],
+        hold: Any = None,
+    ):
         self._asks = deque(asks)
+        self._hold = hold
+        self._aside: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
         self._scripts: asyncio.Queue = asyncio.Queue()
         self._stream: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
         self._feeder: asyncio.Task | None = None
         self._error: Exception | None = None
         self.prompts: list[str] = []
-        self.appended: list[str] = []
-        self._appended = asyncio.Event()
         self.interrupts = 0
         self.closed = False
         self._interrupted = asyncio.Event()
@@ -86,7 +98,6 @@ class FakeSdkSession:
         """Records `prompt` and yields the next scripted message list."""
         self.prompts.append(prompt)
         self._interrupted.clear()
-        self._appended.clear()
         for message in self._asks.popleft():
             if isinstance(message, Fail):
                 raise message.error
@@ -94,15 +105,15 @@ class FakeSdkSession:
                 await message.handler(message.input)
                 yield ToolCall(name=message.name, input=message.input)
                 continue
-            if isinstance(message, AfterAppend):
-                while not self._appended.is_set() and not self._interrupted.is_set():
-                    await asyncio.sleep(0.005)
-                for later in message.messages:
-                    if isinstance(later, RunTool):
-                        await later.handler(later.input)
-                        yield ToolCall(name=later.name, input=later.input)
-                    else:
-                        yield later
+            if isinstance(message, CallTool):
+                yield ToolStarted(name=message.name)
+                decision = await self._hold({"tool_name": message.name}, None, None)
+                denial = decision.get("hookSpecificOutput", {}).get("permissionDecisionReason")
+                if denial is not None:
+                    yield ToolOutcome(tool_use_id="t", text=denial, is_error=True)
+                    continue
+                yield ToolCall(name=message.name, input=message.input)
+                yield ToolOutcome(tool_use_id="t", text="done", is_error=False)
                 continue
             if isinstance(message, Hold):
                 while not self._interrupted.is_set():
@@ -116,10 +127,14 @@ class FakeSdkSession:
                 return
             yield message
 
-    async def append(self, prompt: str) -> None:
-        """Records `prompt` as appended to the query in flight."""
-        self.appended.append(prompt)
-        self._appended.set()
+    async def aside(self) -> AsyncIterator[SdkMessage]:
+        """Yields the items handed to `put_aside` until the session closes."""
+        while (item := await self._aside.get()) is not None:
+            yield item
+
+    def put_aside(self, item: SdkMessage) -> None:
+        """Hands `item` to the reader of `aside()`."""
+        self._aside.put_nowait(item)
 
     async def text(self, prompt: str) -> tuple[str, RunResult]:
         """Returns the joined text of the next script and its `RunResult`."""
@@ -164,6 +179,7 @@ class FakeSdkSession:
         """Marks the session closed."""
         self.closed = True
         self._stream.put_nowait(None)
+        self._aside.put_nowait(None)
 
     async def _feed(self) -> None:
         while True:

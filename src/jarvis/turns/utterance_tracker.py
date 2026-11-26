@@ -15,7 +15,6 @@ from jarvis.contracts import (
     TurnProvisional,
     TurnWithdrawn,
 )
-from jarvis.ids import new_id
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.final_slice import aligned_end, final_since, normalised, time_at
 from jarvis.turns.pause_recorder import PauseRecorder
@@ -34,19 +33,17 @@ class UtteranceTracker:
     from the VAD stop alone: `start_silence_s` after it, `user_speaking` opens a pause in
     `user_paused`, takes that transcript, which covers the audio up to the stop, and sends the
     words said since the previous piece to the responder as the next piece, on their speaker
-    runs, publishing `TurnProvisional` with the words after the last act turn. A pause with no
+    runs, publishing `TurnProvisional` with the words of his turn. A pause with no
     new words sends nothing, and at `silent_close_s` an utterance that sent no piece is dropped. A
     speech start in a paused state closes the pause as resumed, publishes `TurnWithdrawn`, and the
     utterance goes on while the responder's generation runs on.
 
-    The reply to the latest piece decides the pause. A speech sentence waiting in it commits the
-    turn on the whole transcript; a reply of `<|nothing|>` or a tool call enters `user_thinking`
-    and keeps the utterance open; the silence reaching `silent_close_s` commits whatever stands.
-    A tool call the responder starts while the utterance is open calls the tracker's act: the
-    words sent since the last written turn become a user turn of their own, written by the commit
-    sequence, and the call answers that turn; `task_started` follows. The commit passes the whole
-    transcript, where its unwritten words start and the latest act turn. `drop` abandons the
-    utterance and publishes `TurnWithdrawn`.
+    The reply to the latest piece decides the pause. A speech sentence waiting in it or a tool
+    call it reached commits the turn on the whole transcript, and the commit lets the held call
+    run; a reply of `<|nothing|>` enters `user_thinking` and keeps the utterance open; the
+    silence reaching `silent_close_s` commits whatever stands. The commit passes the whole
+    transcript and where the turn's words start. `drop` abandons the utterance and publishes
+    `TurnWithdrawn`.
 
     A pause opened while `transcription` is on sends its pieces to `Transcription.take` in place
     of the responder, whatever the mode is by the time the transcript arrives: a pasted piece
@@ -65,14 +62,12 @@ class UtteranceTracker:
         responder: ResponderPort,
         runs: SpeakerRuns,
         speech_in: SpeechInputPort | None,
-        task_started: Callable[[], None],
         bus: EventBus,
         now: Callable[[], float],
         transcription: Transcription | None = None,
     ):
         self._bus = bus
         self._now = now
-        self._task_started = task_started
         self._start_silence_s = config.start_silence_s
         self._silent_close_s = config.silent_close_s
         self._machine = machine
@@ -89,10 +84,7 @@ class UtteranceTracker:
         self._piece: asyncio.Future[Reply] | None = None
         self._split: list[str] = []
         self._sent: list[str] = []
-        self._act_turn: str | None = None
-        self._committed = False
         self._pasting = False
-        self._acts: set[asyncio.Task[None]] = set()
         self._transcript: asyncio.Task[FinalTranscript] | None = None
 
     def begin(self, start_ts: float):
@@ -104,8 +96,6 @@ class UtteranceTracker:
         self._piece = None
         self._split = []
         self._sent = []
-        self._act_turn = None
-        self._committed = False
         self._pasting = False
         self._transcript = None
 
@@ -190,7 +180,7 @@ class UtteranceTracker:
             end += start
             self._split = now[:end]
         self._piece = self._responder.listen(
-            self._runs.piece(final, time_at(final, end)), final.utterance_id, final.t_end, self._act
+            self._runs.piece(final, time_at(final, end)), final.utterance_id, final.t_end
         )
         self._sent = now
         shown = final_since(final, time_at(final, aligned_end(self._split, now)))
@@ -226,30 +216,11 @@ class UtteranceTracker:
                 TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id)
             )
 
-    def _act(self) -> str | None:
-        """Writes the words sent since the last written turn as an act turn and returns its id.
-
-        Without such words the latest act turn answers, and None once the utterance committed.
-        """
-        final = self._final
-        if self._committed or final is None:
-            return None
-        if aligned_end(self._split, self._sent) >= len(self._sent):
-            return self._act_turn
-        turn_id = new_id("T")
-        since = time_at(final, aligned_end(self._split, normalised(final)))
-        act = asyncio.create_task(self._commits.act(turn_id, final, since))
-        self._acts.add(act)
-        act.add_done_callback(self._acts.discard)
-        self._split = list(self._sent)
-        self._act_turn = turn_id
-        self._task_started()
-        return turn_id
-
     async def advance(self, now: float):
-        """Commits the paused turn once its reply has speech waiting, or closes it after a silence.
+        """Commits the paused turn once its reply has speech waiting or reached a tool call.
 
-        A reply of `<|nothing|>` or a tool call keeps the utterance open in `user_thinking`.
+        A reply of `<|nothing|>` keeps the utterance open in `user_thinking`; the silence reaching
+        `silent_close_s` commits it or, with no piece sent, drops it.
         """
         silent = now - (self._vad_stop_ts or now) >= self._silent_close_s
         piece = self._piece
@@ -276,15 +247,15 @@ class UtteranceTracker:
         if not silent and not waiting:
             if not reply.ready.is_set():
                 return
-            if reply.outcome in ("nothing", "tool"):
+            if reply.outcome == "nothing":
                 if self._machine.state == "user_paused":
                     logger.info("Reply of {}: the utterance stays open", reply.outcome)
                     self._machine.enter("user_thinking", now)
                 return
         logger.info("Pause commit: reply ready ({})", reply.outcome)
-        final, act_turn = self._final, self._act_turn
+        final = self._final
         since = time_at(final, aligned_end(self._split, normalised(final)))
-        self._final, self._piece, self._committed = None, None, True
-        await self._commits.commit("confident", now, self._vad_stop_ts, final, since, act_turn)
+        self._final, self._piece = None, None
+        await self._commits.commit("confident", now, self._vad_stop_ts, final, since)
         if not waiting:
             self._pause.answered()

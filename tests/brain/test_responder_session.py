@@ -9,6 +9,7 @@ from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
 from jarvis.contracts import AnswerUnit
+from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
@@ -46,6 +47,9 @@ async def opened(
         job_id="responder-1",
         on_tool=lambda name: None,
         on_tool_done=lambda: None,
+        hold=CommitHold(),
+        on_aside=lambda item: None,
+        plugins=[],
     )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
     return session
@@ -86,7 +90,7 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
 
 async def test_the_session_holds_the_read_tools_over_its_folder(session, gateway, tmp_path):
     [options] = gateway.opens
-    assert options["tools"] == ["Read", "Glob", "Grep"]
+    assert options["tools"] == ["Read", "Glob", "Grep", "Agent"]
     assert options["read_roots"] == [tmp_path]
     assert options["deny"] == ["**/.env"]
     assert options["settings"] == tmp_path / "read.settings.json"
@@ -96,7 +100,7 @@ async def test_read_files_off_opens_without_tools(gateway, tools, config, tmp_pa
     gateway.script("responder", [RESULT])
     await opened(gateway, tools, config, tmp_path, read_files=False)
     [options] = gateway.opens
-    assert options["tools"] == []
+    assert options["tools"] == ["Agent"]
 
 
 async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_tool(

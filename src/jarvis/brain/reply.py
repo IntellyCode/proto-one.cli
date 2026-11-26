@@ -1,6 +1,5 @@
 import asyncio
 import time
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 from jarvis.brain.exchange import Exchange
@@ -33,10 +32,9 @@ class Reply:
     `ready` is set once the reply knows what it does with the latest piece it carries, and
     `outcome` names it: `words` when its first answer sentence carries speech, `nothing` when
     that sentence is `<|nothing|>`, `tool` when it reaches a tool call first, and `ended` when
-    its run ends with neither, on an error or a cut. A piece appended to the generation clears
-    both. `utterance_id` names the utterance whose latest piece the reply carries, `on_act` the
-    callback that names the turn an act answers, `audio_end_ts` the time of the last audio
-    sample the pieces cover, and `conversation_id` the conversation the reply was started in.
+    its run ends with neither, on an error or a cut. `utterance_id` names the utterance whose
+    latest piece the reply carries, `audio_end_ts` the time of the last audio sample the pieces
+    cover, and `conversation_id` the conversation the reply was started in.
 
     `exchange` holds the lines of the reply. `queue` holds the events, then the end marker.
     `released` holds the texts of the units a release yielded. `riders` are the items the
@@ -61,7 +59,6 @@ class Reply:
         self.state: ReplyState = state
         self.utterance_id = utterance_id
         self.audio_end_ts = audio_end_ts
-        self.on_act: Callable[[], str | None] | None = None
         self.started_ts = time.monotonic()
         self.queue: asyncio.Queue[object] = asyncio.Queue()
         self.riders: list[Rider] = []
@@ -99,13 +96,6 @@ class Reply:
         if not self.ready.is_set():
             self.outcome = outcome
             self.ready.set()
-
-    def piece(self, utterance_id: str | None, audio_end_ts: float):
-        """Starts a new piece: `ready` and `outcome` clear and the utterance names move on."""
-        self.utterance_id = utterance_id
-        self.audio_end_ts = audio_end_ts
-        self.ready.clear()
-        self.outcome = None
 
     def supersede(self) -> bool:
         """Removes every answer unit waiting in `queue`; returns whether any carried speech."""

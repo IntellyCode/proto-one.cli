@@ -10,6 +10,7 @@ from claude_agent_sdk import (
     RateLimitInfo,
     ResultMessage,
     StreamEvent,
+    TaskNotificationMessage,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -19,9 +20,11 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
+from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
+from jarvis.sdk.task_ended import TaskEnded
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
@@ -507,120 +510,83 @@ def echo(text: str) -> UserMessage:
     return UserMessage(content=text)
 
 
-async def test_append_needs_replay_and_a_query_in_flight():
-    plain = session(StubClient(True, [delta("One "), RESULT]))
-    with pytest.raises(RuntimeError):
-        await plain.append("more")
-    live = session(replaying(StubClient(True, [])))
-    with pytest.raises(RuntimeError):
-        await live.append("more")
+def ended(task_id: str = "t-1") -> TaskNotificationMessage:
+    return TaskNotificationMessage(
+        subtype="task_notification",
+        data={},
+        task_id=task_id,
+        status="completed",
+        output_file="",
+        summary="Three PDFs.",
+        uuid="u",
+        session_id="s-1",
+    )
 
 
-async def test_a_prompt_the_cli_reads_inside_the_turn_ends_with_that_turns_result():
-    client = replaying(StubClient(True, [delta("One "), echo("more"), delta("two"), RESULT]))
-    sdk_session = session(client)
-    stream = sdk_session.ask("go")
-    assert await anext(stream) == TextDelta(text="One ")
-    await sdk_session.append("more")
-    rest = [m async for m in stream]
-    assert client.prompts == ["go", "more"]
-    assert rest == [PromptEcho(text="more"), TextDelta(text="two"), RUN_RESULT]
+FOUND = AssistantMessage(content=[TextBlock(text="It found three PDFs.")], model="claude-haiku-5-5")
+INJECTED = replace(RESULT, origin={"kind": "task-notification"}, result="It found three PDFs.")
 
 
-async def test_a_prompt_the_cli_runs_as_a_new_turn_is_read_by_the_same_ask():
+async def collect(stream) -> list:
+    return [message async for message in stream]
+
+
+async def collected(stream, count: int) -> list:
+    return [await asyncio.wait_for(anext(stream), 2.0) for _ in range(count)]
+
+
+async def test_between_queries_a_task_end_and_its_injected_turn_go_aside():
     sink = FakeRunSink()
-    second = replace(RESULT, total_cost_usd=0.004, result="Second.")
-    client = replaying(
-        StubClient(
-            True, [delta("One "), RESULT, echo("more"), delta("Two."), second]
-        )
-    )
+    client = StubClient(True, [ended(), FOUND, INJECTED])
     sdk_session = session(client, sink)
-    stream = sdk_session.ask("go")
-    assert await anext(stream) == TextDelta(text="One ")
-    await sdk_session.append("more")
-    rest = [m async for m in stream]
-    assert [type(m) for m in rest] == [RunResult, PromptEcho, TextDelta, RunResult]
-    assert len(sink.runs) == 2
-
-
-async def test_an_echo_that_joins_two_prompts_settles_both():
-    client = replaying(StubClient(True, [delta("One "), echo("first\nsecond"), RESULT]))
-    sdk_session = session(client)
-    stream = sdk_session.ask("go")
-    await anext(stream)
-    await sdk_session.append("first")
-    await sdk_session.append("second")
-    rest = [m async for m in stream]
-    assert isinstance(rest[-1], RunResult)
-
-
-async def test_interrupt_runs_an_appended_prompt_to_its_echo_and_cuts_that_turn_too():
-    client = replaying(
-        StubClient(
-            True,
-            [
-                delta("One "),
-                echo("[Request interrupted by user]"),
-                RESULT,
-                echo("more"),
-                delta("Two"),
-                echo("[Request interrupted by user]"),
-                RESULT,
-            ],
-        )
-    )
-    sdk_session = session(client)
-    stream = sdk_session.ask("go")
-    await anext(stream)
-    await sdk_session.append("more")
-    await sdk_session.interrupt()
-    assert client.interrupts == 2
-    assert client.queue.empty()
-    assert [m async for m in stream] == []
-
-
-async def test_an_echo_that_arrives_before_the_first_result_sends_no_second_interrupt():
-    client = replaying(
-        StubClient(
-            True,
-            [
-                delta("One "),
-                echo("more"),
-                echo("[Request interrupted by user]"),
-                RESULT,
-            ],
-        )
-    )
-    sdk_session = session(client)
-    stream = sdk_session.ask("go")
-    await anext(stream)
-    await sdk_session.append("more")
-    await sdk_session.interrupt()
-    assert client.interrupts == 1
-    assert client.queue.empty()
-
-
-async def test_a_missing_echo_ends_the_wait_and_frees_the_session(monkeypatch):
-    monkeypatch.setattr("jarvis.sdk.sdk_session.ECHO_WAIT_S", 0.05)
-    client = replaying(StubClient(True, [delta("One "), RESULT]))
-    sdk_session = session(client)
-    stream = sdk_session.ask("go")
-    await anext(stream)
-    await sdk_session.append("never echoed")
-    rest = [m async for m in stream]
-    assert isinstance(rest[-1], RunResult)
-    client.queue.put_nowait(delta("Next."))
+    aside = sdk_session.aside()
+    assert await collected(aside, 2) == [
+        TaskEnded(task_id="t-1", status="completed", summary="Three PDFs.", during_query=False),
+        InjectedReply(text="It found three PDFs.", origin="task-notification"),
+    ]
+    assert len(sink.runs) == 1
+    asking = asyncio.create_task(collect(sdk_session.ask("go")))
+    while not client.prompts:
+        await asyncio.sleep(0)
+    client.queue.put_nowait(delta("Hi."))
     client.queue.put_nowait(RESULT)
-    assert [type(m) for m in [m async for m in sdk_session.ask("again")]] == [TextDelta, RunResult]
+    messages = await asyncio.wait_for(asking, 2.0)
+    assert [type(m) for m in messages] == [TextDelta, RunResult]
+    await aside.aclose()
 
 
-async def test_a_missing_echo_after_an_interrupt_ends_the_drain(monkeypatch):
-    monkeypatch.setattr("jarvis.sdk.sdk_session.ECHO_WAIT_S", 0.05)
-    client = replaying(StubClient(True, [delta("One "), RESULT]))
+async def test_an_ask_reads_its_own_answer_after_the_rest_of_an_injected_turn():
+    client = replaying(
+        StubClient(True, [delta("It found "), FOUND, INJECTED, echo("go"), delta("Hi."), RESULT])
+    )
     sdk_session = session(client)
-    stream = sdk_session.ask("go")
-    await anext(stream)
-    await sdk_session.append("never echoed")
-    await asyncio.wait_for(sdk_session.interrupt(), 2.0)
-    assert [m async for m in stream] == []
+    aside = sdk_session.aside()
+    messages = [m async for m in sdk_session.ask("go")]
+    assert [type(m) for m in messages] == [PromptEcho, TextDelta, RunResult]
+    assert messages[1] == TextDelta(text="Hi.")
+    assert await collected(aside, 1) == [
+        InjectedReply(text="It found three PDFs.", origin="task-notification")
+    ]
+    await aside.aclose()
+
+
+async def test_a_task_that_ends_inside_a_query_goes_aside_as_carried_by_it():
+    client = replaying(StubClient(True, [echo("go"), delta("One "), ended(), delta("two"), RESULT]))
+    sdk_session = session(client)
+    aside = sdk_session.aside()
+    messages = [m async for m in sdk_session.ask("go")]
+    assert messages == [
+        PromptEcho(text="go"),
+        TextDelta(text="One "),
+        TextDelta(text="two"),
+        RUN_RESULT,
+    ]
+    [task] = await collected(aside, 1)
+    assert task.during_query
+    await aside.aclose()
+
+
+async def test_a_subagent_stream_yields_no_text_delta_of_the_main_thread():
+    sub = replace(delta("sub text"), parent_tool_use_id="toolu-1")
+    messages = [m async for m in session(StubClient(True, [sub, delta("Main."), RESULT])).ask("go")]
+    assert [m for m in messages if isinstance(m, TextDelta)] == [TextDelta(text="Main.")]

@@ -82,10 +82,12 @@ The path of one spoken question, with the file that does each step.
    `turns/utterance_tracker.py`. After `turns.start_silence_s` of silence the state is
    `user_paused`: the tracker reads `SpeechInput.transcript()` (the sentences fixed so far plus
    the remainder) and calls `Responder.listen` with the words said since the previous piece
-   (`SpeakerRuns.piece`). The turn commits once a speech sentence waits in the reply; a reply of
-   `<|nothing|>` or a tool call holds the utterance open in `user_thinking`, a tool call of the
-   reply writes the words so far as an act turn (`CommitSequence.act`), and a resume leaves the
-   generation running.
+   (`SpeakerRuns.piece`). The responder sends the first `turns.interrupt_sentences` sentences of
+   the utterance at their pauses and queues the rest until `turns.queue_sentences` wait or the
+   turn commits. The turn commits once a speech sentence waits in the reply or the reply reaches a
+   tool call; every tool call of a listening reply waits in `sdk/commit_hold.py` until the
+   commit. A reply of `<|nothing|>` holds the utterance open in `user_thinking`, and a resume
+   leaves the generation running.
 3. **Commit.** `turns/commit_sequence.py` `CommitSequence.commit` enters `answer_speaking` and runs
    `voice()` as the current reply (`reply_runner.py`). `voice()` closes the utterance on the
    whole transcript (`SpeechInput.close`) and runs `Responder.mind()`, which releases the
@@ -159,7 +161,8 @@ is a frozen pydantic model in `contracts/events/`, one per file, deriving from `
 | `SessionFinished`, `SessionBridgeFault` | `SessionWatcher` | `TurnController` (a `session` proposal) |
 | `ProposalResolved` | `ProposalQueue` | `MemoryStore`, `JarvisTui` |
 | `QueueNoted` | `TurnController` | — |
-| `TurnProvisional` (carries the end time of its last word), `TurnWithdrawn` | `UtteranceTracker` (the first at each piece, with the words after the last act turn, the second at a resume or a dropped utterance) | — |
+| `TurnProvisional` (carries the end time of its last word), `TurnWithdrawn` | `UtteranceTracker` (the first at each piece, with the words of the turn, the second at a resume or a dropped utterance) | — |
+| `SubagentFinished` | `Responder` (a background subagent's task notification) | `Cues` (the on cue), `TurnController` (a `status` proposal when its reply waits) |
 | `MindActivity` (`generating`, `tool`) | `Responder` (each change of "a generation runs" or "a tool call runs") | the status bar |
 | `ConversationStarted` | `ConversationClock` | `JarvisTui` |
 | `ConversationEnded` | `ConversationClock` | `Responder` (rotation) |

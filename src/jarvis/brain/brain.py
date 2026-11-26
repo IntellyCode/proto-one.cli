@@ -41,9 +41,10 @@ class Brain:
     holds the items that ride with the responder's next query. `policy` gives System 1's session
     its deny patterns and the settings file that carries them. `extra` tools are served beside
     the responder's own. `chrome` opens the session with the Claude in Chrome integration, and
-    `write_roots` are the folders it writes in under `claude.permissions: auto`. `memory_pass`
-    keeps the owner's memory file and skills; it runs at `close`, at each handover, and at
-    `start` to catch up turns a cut-short pass left.
+    `write_roots` are the folders it writes in under `claude.permissions: auto`. `plugins` are the
+    plugin roots System 1 and its subagents load their skills from. `memory_pass` keeps the
+    owner's memory file and skills; it runs at `close`, at each handover, and at `start` to catch
+    up turns a cut-short pass left.
     """
 
     def __init__(
@@ -61,6 +62,7 @@ class Brain:
         extra: Sequence[SdkMcpTool[Any]] = (),
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
+        plugins: list[Path] | None = None,
     ):
         run_dir = config.paths.data_dir / "run"
         prompts = PromptLibrary(
@@ -105,6 +107,8 @@ class Brain:
             run_dir / "responder",
             owner,
             voice=self.voice,
+            turns=config.turns,
+            plugins=plugins or [],
             speakers=speakers,
             riders=riders,
             chrome=chrome,

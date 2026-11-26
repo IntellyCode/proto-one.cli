@@ -432,8 +432,7 @@ class FaceSourcePort(Protocol):
     def latest_state(self) -> HumanState | None: ...
 
 class ResponderPort(Protocol):
-    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float,
-               on_act: Callable[[], str | None]) -> Future[Reply]: ...   # sends one piece
+    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future[Reply]: ...  # sends or queues one piece
     async def yield_floor(self) -> None: ...                    # a released reply returns to listening
     def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
@@ -871,10 +870,9 @@ began, and `committed` once the answer's first audio plays or the answer begins 
 #### 3.7.5 Commit sequence
 
 `UtteranceTracker` feeds System 1 while the speaker pauses: at each pause it calls
-`Responder.listen(heard, utterance_id, audio_end_ts, on_act)` with the `Heard` runs of the words
-said since the previous piece. A tool call of the reply calls `on_act`, which writes the words
-sent so far as an act turn (`CommitSequence.act`) and names it as the turn the call answers.
-`CommitSequence.commit(mode, now, speech_end_ts, final, since_ts, act_turn)` enters
+`Responder.listen(heard, utterance_id, audio_end_ts)` with the `Heard` runs of the words said
+since the previous piece. A reply that reaches a tool call commits the turn, and the commit lets
+the held call run. `CommitSequence.commit(mode, now, speech_end_ts, final, since_ts)` enters
 `answer_speaking`, starts `voice()` on the words of `final` after `since_ts` as the current
 reply through `ReplyRunner`, and closes the pause as committed. `voice()`
 (`turns/commit_sequence.py`):
@@ -882,8 +880,8 @@ reply through `ReplyRunner`, and closes the pause as committed. `voice()`
 1. closes the speech input's utterance on the whole transcript and starts the reply from the
    responder's `mind(turn, speech_end_ts)`. The listening reply that carries the turn's
    utterance is released and streams its waiting sentences from the first one; every other turn
-   assembles its context through `ContextAssembler.for_turn`. A commit with no word after the
-   act turn answers the act turn with no write. Held items stay in the hold for the idle reply.
+   assembles its context through `ContextAssembler.for_turn`. Held items stay in the hold for the
+   idle reply.
 2. splits the committed `FinalTranscript` with `SpeakerRuns` into the `Heard` runs of
    each speaker and writes one user `TurnRecord` per run with its `person_id` (text, times, mean
    confidence, mode, the latest presence rollup's affect), publishing each. `utterance_id`,
@@ -1168,7 +1166,7 @@ class Responder:                       # responder.py; implements ResponderPort
                  voice: ClauseSpeakerPort, speakers: SpeakerRuns | None = None): ...
     async def start(self) -> SystemPhase: ...         # opens the session for the first conversation
     async def close(self) -> None: ...
-    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float, on_act) -> Future: ...
+    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future: ...
     async def yield_floor(self) -> None: ...
     def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
@@ -1345,19 +1343,28 @@ spoken shape too: short sentences of plain words, one idea each, and a short fir
 
 #### 3.8.3 Pieces and the listening reply
 
-At each pause `UtteranceTracker` calls `Responder.listen(heard, utterance_id, audio_end_ts,
-on_act)` with the words said since the previous piece, found by aligning the words of the new transcript with the words already sent (a re-transcribed word that moved in time is sent once); a pause with no new word sends nothing, and words of the latest transcript no piece carried go out as a last piece before the commit.
-Pieces queued before a send go together. The send has three forms: while a tool call of the
-running generation runs, the piece joins that query through `SdkSession.append` (the session
-opens with replay, and `ask()` ends at the first result after the echo of every appended
-prompt); while the generation still writes, it is interrupted and the piece opens a new query;
-with no generation, the piece opens a query under the session lock. Each reply to pieces is a
-`listening` `Reply`: its sentences wait in its queue, its `ready` and `outcome` describe the latest
-piece, and every send supersedes the sentences waiting. The next message System 1 reads opens with
-a `[Listening]` line after sentences with speech were superseded, a piece interrupted a
-generation, or a released reply was cut. A tool call of a listening reply runs at once; the
-tracker's `on_act` writes the words sent so far as an act turn and the responder names it as the
-turn the call answers (`origin`, `answering`).
+At each pause `UtteranceTracker` calls `Responder.listen(heard, utterance_id, audio_end_ts)` with
+the words said since the previous piece, found by aligning the words of the new transcript with
+the words already sent (a re-transcribed word that moved in time is sent once); a pause with no
+new word sends nothing, and words of the latest transcript no piece carried go out as a last piece
+before the commit. The responder counts the complete sentences of the utterance (ending in `.`,
+`?` or `!`; a pause inside a sentence counts its words with the sentence it completes). While fewer
+than `turns.interrupt_sentences` (3) have been sent, each piece is sent at once: it interrupts a
+generation that still writes and opens a new query, or opens a query under the session lock. From
+then on pieces queue and resolve with the running reply; at `turns.queue_sentences` (5) queued
+sentences, the queue is sent as one piece the same way, and the commit sends what still waits
+before it releases. Each reply to pieces is a `listening` `Reply`: its sentences wait in its
+queue, its `ready` and `outcome` describe the latest piece, and every send supersedes the
+sentences waiting. The next message System 1 reads opens with a `[Listening]` line after
+sentences with speech were superseded, a piece interrupted a generation, or a released reply was
+cut.
+
+Every tool call of a listening reply waits in `CommitHold` (`sdk/commit_hold.py`), the first
+`PreToolUse` hook of the responder session, with a timeout of 600 s; `ToolSearch` and the calls of
+subagents pass at once. The call marks the reply ready with outcome `tool`, which commits the
+turn. The commit releases the hold and the call goes on to the session's permission rules; a
+piece that interrupts the reply cancels the hold, and the call returns the denial "The owner kept
+speaking; his next words come in the next message."
 
 `mind(turn, speech_end_ts)` releases the listening reply whose utterance is the turn's: its queued
 sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's
@@ -1367,10 +1374,20 @@ supersedes its waiting sentences; the key interrupts the generation. Every other
 its context through `ContextAssembler.for_turn`. `MindActivity` reports each change of "a
 generation runs" or "a tool call runs".
 
-Measured on 2026-11-23 (`research/notes/r11_ko_sdk.md`): a prompt appended during a tool call is
-read in the same turn after the tool result; a prompt appended during streamed text runs as a
-new turn; after an interrupt, an appended prompt runs as one new turn, which a second interrupt
-at its echo cuts in 20 ms.
+System 1 holds `Agent` and runs Claude Code subagents in the background, with the owner's plugin
+(`skills.owner_plugin_dir`) for their skills and the external servers of `responder.mcp_servers`
+beside `jarvis`; only the responder session runs background tasks. `SdkSession.aside()` reads the
+stream between queries and sets aside each task notification as `TaskEnded` and each turn the CLI
+runs by itself (a `ResultMessage` whose origin is other than `human`) as `InjectedReply`; inside
+an `ask()`, everything before the echo of the asked prompt goes aside too, so each `ask()` reads
+its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays the on cue; when the
+subagent ended between queries, System 1's own reply to it waits for the floor as a `status`
+proposal, and `Responder.inject` speaks it as written.
+
+Measured on 2026-11-26 (`research/notes/r12_listening.md`): a hook holds a call for 75 s and a
+release reaches the tool in 0.1 s; a deny reaches the model as an error tool result; a subagent
+that ends while the session is idle starts a CLI turn whose result carries origin
+`task-notification`, and one that ends inside a running turn reports inside it.
 
 #### 3.8.4 Connection trouble and the spoken reply
 

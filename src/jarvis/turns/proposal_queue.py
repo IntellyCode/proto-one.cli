@@ -13,6 +13,7 @@ from jarvis.contracts import (
     SessionFinished,
     SignalLine,
     SpeechProposal,
+    SubagentFinished,
 )
 from jarvis.ids import new_id
 from jarvis.memory.proposal_store import ProposalStore
@@ -113,6 +114,29 @@ class ProposalQueue:
         line = SignalLine(tag="Session", label=event.name, text=event.text)
         return self._session_proposal(
             f"{event.session_id}@{event.ts}", SignalRenderer().render([line]), now
+        )
+
+    def from_subagent(self, event: SubagentFinished, now: float) -> SpeechProposal:
+        """Returns the proposal for a finished background subagent, expiring in 30 min.
+
+        The injection is one `[Status]` line naming the subagent's report, under the event's
+        `source_ref`, which `Responder.inject` answers with the reply System 1 wrote by itself.
+        """
+        text = f"A background subagent finished ({event.status}): {event.summary}"
+        line = SignalLine(tag="Status", label=None, text=text)
+        return SpeechProposal(
+            proposal_id=new_id("Q"),
+            source="status",
+            source_ref=event.source_ref,
+            priority=2,
+            injection=Injection(
+                kind="status",
+                lines=[SignalRenderer().render([line])],
+                source_ref=event.source_ref,
+            ),
+            evidence_ids=[],
+            created_ts=now,
+            expires_ts=now + EXPIRY_S,
         )
 
     def from_bridge_fault(self, event: SessionBridgeFault, now: float) -> SpeechProposal:

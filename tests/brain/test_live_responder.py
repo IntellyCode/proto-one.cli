@@ -10,7 +10,14 @@ from jarvis.brain import Brain
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.access_config import AccessConfig
-from jarvis.contracts import AnswerUnit, Heard, HeardRun, SdkRunRecorded, TurnRecord
+from jarvis.contracts import (
+    AnswerUnit,
+    Heard,
+    HeardRun,
+    Injection,
+    SubagentFinished,
+    TurnRecord,
+)
 from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -75,8 +82,12 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
 SLOW_SECONDS = 3.0
 
 
+LOOKUPS: list[float] = []
+
+
 @tool("slow_lookup", "Looks up a key and returns its value. It takes a few seconds.", {"key": str})
 async def slow_lookup(args: dict) -> dict:
+    LOOKUPS.append(time.monotonic())
     await asyncio.sleep(SLOW_SECONDS)
     return {"content": [{"type": "text", "text": "The value of the key is 42 lighthouses."}]}
 
@@ -85,7 +96,7 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
     defaults = JarvisConfig.load(Path("config/jarvis.yaml"))
     config = defaults.model_copy(
         update={
-            "paths": defaults.paths.model_copy(update={"data_dir": tmp_path}),
+            "paths": defaults.paths.model_copy(update={"data_dir": tmp_path, "wiki_dir": tmp_path}),
             "claude": defaults.claude.model_copy(
                 update={"roles": {**defaults.claude.roles, "responder": model}}
             ),
@@ -131,38 +142,60 @@ def voice_turn(text: str) -> TurnRecord:
 
 
 @pytest.mark.sdk
-@pytest.mark.parametrize("model", ["sonnet", "claude-sonnet-5"])
-async def test_a_piece_appended_during_a_slow_tool_is_answered_in_one_run(tmp_path: Path, model):
-    brain, memory, bus = await live_brain(tmp_path, model, extra=[slow_lookup])
-    runs = aiter(bus.subscribe(SdkRunRecorded))
+@pytest.mark.parametrize("model", ["sonnet"])
+async def test_a_tool_call_of_a_listening_reply_waits_for_the_commit(tmp_path: Path, model):
+    brain, memory, _ = await live_brain(tmp_path, model, extra=[slow_lookup])
     responder = brain.responder
+    LOOKUPS.clear()
     first = await responder.listen(
-        piece("Look up the key alpha with the slow_lookup tool.", 0.0), "U-1", 1.0, lambda: None
+        piece("Look up the key alpha with the slow_lookup tool.", 0.0), "U-1", 1.0
     )
     await asyncio.wait_for(first.ready.wait(), 30)
-    assert first.outcome in ("tool", "words")
     await until_tool(responder)
-    second = await responder.listen(
-        piece("And give me the value in capital letters.", 1.5), "U-1", 2.5, lambda: None
-    )
-    assert second is first
-    answer = "".join(
-        [unit.text async for unit in responder.mind(voice_turn("And give me the value."), 2.5)]
-    )
-    recorded = []
-    while True:
-        try:
-            event = await asyncio.wait_for(anext(runs), 1.0)
-        except TimeoutError:
-            break
-        if event.record.role == "responder":
-            recorded.append(event.record)
-    print(f"{model}: {answer!r}; responder runs {len(recorded)}")
+    await asyncio.sleep(2.0)
+    held = (responder._hold.state, list(LOOKUPS))
+    committed = time.monotonic()
+    units = [unit.text async for unit in responder.mind(voice_turn("Look up alpha."), 1.0)]
+    answer = "".join(units)
+    print(f"{model}: hold before the commit {held}; units {units!r}")
     await brain.close()
     await memory.close()
-    assert "LIGHTHOUSES" in answer.upper()
+    assert held == ("armed", [])
+    assert LOOKUPS and LOOKUPS[0] >= committed
+    assert units[0].strip() and "42" not in units[0]
     assert "42" in answer or "FORTY" in answer.upper()
-    assert any(char.isupper() for char in answer) and len(recorded) <= 3
+
+
+@pytest.mark.sdk
+async def test_a_background_subagent_ends_and_the_session_reports_it(tmp_path: Path):
+    brain, memory, bus = await live_brain(tmp_path, "sonnet")
+    box = tmp_path / "box"
+    box.mkdir()
+    for name in ("a", "b", "c"):
+        (box / f"{name}.txt").write_text(name)
+    finished = aiter(bus.subscribe(SubagentFinished))
+    responder = brain.responder
+    typed = turn(
+        "T-1",
+        "C-1",
+        time.time(),
+        f"In the background, have a subagent count the .txt files in {box} and report the count.",
+        speaker="user",
+    )
+    started = "".join([unit.text async for unit in responder.mind(typed)])
+    event = await asyncio.wait_for(anext(finished), 180)
+    injection = Injection(kind="status", lines=["[Status]: done"], source_ref=event.source_ref)
+    told = (
+        "".join([unit.text async for unit in responder.inject(injection, "C-1")])
+        if event.reply_waits
+        else ""
+    )
+    print(f"started: {started!r}; finished: {event!r}; told: {told!r}")
+    await brain.close()
+    await memory.close()
+    assert event.status == "completed"
+    assert "3" in event.summary or "three" in event.summary.lower()
+    assert not event.reply_waits or told.strip()
 
 
 async def until_tool(responder):
@@ -182,11 +215,10 @@ async def test_an_interrupted_generation_is_answered_as_unspoken_never_as_said(
         piece("Tell me a long story about a lighthouse keeper named Pineapple.", 0.0),
         "U-1",
         1.0,
-        lambda: None,
     )
     await asyncio.wait_for(first.ready.wait(), 30)
     second = await responder.listen(
-        piece("Wait, have you said anything out loud to me yet?", 1.5), "U-1", 2.5, lambda: None
+        piece("Wait, have you said anything out loud to me yet?", 1.5), "U-1", 2.5
     )
     assert second is not first
     answer = "".join(

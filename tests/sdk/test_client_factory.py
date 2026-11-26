@@ -5,8 +5,10 @@ from claude_agent_sdk import create_sdk_mcp_server
 
 from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
-from jarvis.sdk.client_factory import CHROME_TOOLS, ClientFactory
+from jarvis.sdk.client_factory import CHROME_TOOLS, HOLD_TIMEOUT_S, ClientFactory
+from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
+from jarvis.skills.skills import Skills
 
 CONFIG = JarvisConfig.load(Path("config/jarvis.yaml"))
 WIKI = CONFIG.paths.wiki_dir
@@ -82,7 +84,8 @@ def test_options_match_the_sdk_topology():
         assert options.cwd == kwargs["cwd"], role
         assert options.max_budget_usd == kwargs.get("max_budget_usd"), role
         assert options.include_partial_messages == kwargs.get("partial", False), role
-        assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == BASE_ENV | (
+        background = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"} if role == "responder" else set()
+        assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == (BASE_ENV - background) | (
             set(REQUEST_ENV) if role == "responder" else set()
         ), role
         assert options.forward_subagent_text, role
@@ -232,3 +235,32 @@ def test_the_responder_runs_on_a_full_model_id_with_thinking_disabled():
     )
     assert options.model == "claude-sonnet-5"
     assert options.thinking == {"type": "disabled"}
+
+
+def test_the_hold_runs_first_for_every_tool_with_its_timeout():
+    hold = CommitHold()
+    options = responder(hold=hold, read_roots=[WIKI])
+    first, *rest = options.hooks["PreToolUse"]
+    assert (first.matcher, first.hooks, first.timeout) == (None, [hold], HOLD_TIMEOUT_S)
+    assert rest[0].matcher == HOOK_MATCHER
+
+
+@pytest.mark.parametrize(("permissions", "allowed"), [("safe", True), ("auto", False)])
+def test_external_servers_sit_beside_jarvis_and_safe_mode_allows_them(permissions, allowed):
+    fusion = {"type": "http", "url": "http://127.0.0.1:27182/mcp"}
+    mcp = create_sdk_mcp_server("jarvis", tools=[])
+    options = responder(permissions, mcp=mcp, mcp_servers={"fusion360": fusion})
+    assert options.mcp_servers == {"jarvis": mcp, "fusion360": fusion}
+    assert ("mcp__fusion360" in options.allowed_tools) is allowed
+
+
+def test_an_owner_root_whose_skills_link_to_the_claude_skills_loads_that_root_alone(tmp_path):
+    claude_skills = tmp_path / "claude" / "skills"
+    (claude_skills / "draft-email").mkdir(parents=True)
+    root = tmp_path / "owner_plugin"
+    root.mkdir()
+    (root / "skills").symlink_to(claude_skills)
+    options = responder(plugins=Skills(root).plugins())
+    assert options.plugins == [{"type": "local", "path": str(root)}]
+    assert [path.name for path in root.iterdir()] == ["skills"]
+    assert (root / "skills" / "draft-email").resolve() == (claude_skills / "draft-email").resolve()
