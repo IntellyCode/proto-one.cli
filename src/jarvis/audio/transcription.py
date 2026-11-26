@@ -52,9 +52,11 @@ class Transcription:
     piece through `typer.replace`, while the caret sits right after that piece and no
     `OwnerTyped` or `FieldFocused` came since it went in. A piece with no field, where something
     other than text clearly holds the focus, joins the collection, which `typer.copy` puts on
-    the clipboard whole; a piece with words that starts more than `collect_s` seconds after the
-    previous piece with words ended starts a fresh collection, and a piece with no words leaves
-    the collection and its timer as they are.
+    the clipboard whole. A piece that lands in a field brings the whole collection in ahead of
+    it, whatever its age; a piece with words that collects and starts more than `collect_s`
+    seconds after the previous piece with words ended starts a fresh collection and logs the
+    discarded one at INFO, and a piece with no words leaves the collection and its timer as they
+    are. The join runs where `TextField.replaces` says the field takes a text set in place.
 
     `enable(source)` starts the mode: the owner's key, and the tool while the gate is closed
     already, close the gate through `mute_for_transcription` and start at once; the tool on an
@@ -92,6 +94,7 @@ class Transcription:
         self._on = False
         self._starting = False
         self._collection = ""
+        self._collection_since = 0.0
         self._last_end_ts: float | None = None
         self._pasting: asyncio.Future[None] | None = None
         self._field: TextField | None = None
@@ -153,7 +156,7 @@ class Transcription:
         fresh = self._last_end_ts is None or words.t_start - self._last_end_ts > self._collect_s
         self._last_end_ts = words.t_end
         self._pasting = asyncio.ensure_future(
-            self._paste_after(self._pasting, f"{said.strip()} ", fresh)
+            self._paste_after(self._pasting, f"{said.strip()} ", fresh, words.t_start)
         )
 
     async def run(self):
@@ -212,14 +215,23 @@ class Transcription:
         self._speech_in().set_transcribing(True)
         self._publish(source)
 
-    async def _paste_after(self, previous: asyncio.Future[None] | None, typed: str, fresh: bool):
+    async def _paste_after(
+        self, previous: asyncio.Future[None] | None, typed: str, fresh: bool, start: float
+    ):
         if previous is not None:
             await asyncio.gather(previous, return_exceptions=True)
-        if fresh:
-            self._collection = ""
         try:
             if await self._put(typed):
                 return
+            if fresh and self._collection:
+                logger.info(
+                    "Transcription drops a collection of {} characters, {:.0f} s old",
+                    len(self._collection),
+                    start - self._collection_since,
+                )
+                self._collection = ""
+            if not self._collection:
+                self._collection_since = start
             self._collection += typed
             await self._typer.copy(self._collection)
         except Exception as error:
@@ -234,7 +246,7 @@ class Transcription:
         if field != self._field:
             self._field, self._last = field, None
             logger.info("Transcription starts a session in {}", field.app)
-        joined = self._joined(typed)
+        joined = self._joined(typed) if field.replaces else None
         self._touched = False
         if joined is not None:
             edit = await self._typer.replace(self._last, joined)

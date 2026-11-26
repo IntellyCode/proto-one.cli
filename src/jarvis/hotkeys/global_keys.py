@@ -33,12 +33,15 @@ class GlobalKeys:
     `mute` publishes `MuteToggleRequested` and `transcribe` publishes
     `TranscriptionToggleRequested`. The helper's key tap reports `{"tap": kind}`: `typed`
     publishes `OwnerTyped`, `paste` publishes `OwnerTyped` with `paste` set, and `focus`
-    publishes `FieldFocused`. A key whose registration status differs from `noErr` logs a
-    WARNING naming the key and the status. Each time transcription turns on (`TranscriptionChanged`
-    with `on`) while the tap is off, `GlobalKeys` sends the helper `{"tap": "request"}`; the
-    helper requests Input Monitoring, which shows the system prompt once, and tries the tap
-    again. The helper answers `{"access": {"tap", "prompted"}}`: `prompted` logs one INFO, and a
-    tap still `off` logs one WARNING per helper run. `start`
+    publishes `FieldFocused`; each tap event logs at INFO while transcription is on
+    (`Key tap: typed|paste|focus`) and at DEBUG otherwise. A key whose registration status
+    differs from `noErr` logs a WARNING naming the key and the status. The ready line carries
+    `tap` and `access`, and one INFO per helper start reads `Key tap: on, Input Monitoring
+    granted` (or `off`, `missing`). The first time transcription turns on (`TranscriptionChanged`
+    with `on`) while Input Monitoring is missing, `GlobalKeys` sends the helper
+    `{"tap": "request"}`; the helper requests Input Monitoring, which shows the system prompt
+    once, and recreates the tap. The helper answers `{"access": {"tap", "prompted", "granted"}}`:
+    `prompted` logs one INFO, and a tap still `off` logs one WARNING per helper run. `start`
     launches the helper in the background and returns at once; when the helper fails to start,
     one ERROR is logged, `on_failed(text)` is called and Jarvis runs on without keys. The helper
     restarts when it dies, within the toolkit's budget, and `on_failed` is called when the
@@ -63,6 +66,9 @@ class GlobalKeys:
         self._starting: asyncio.Task[None] | None = None
         self._watching: asyncio.Task[None] | None = None
         self._tap_on = True
+        self._granted = True
+        self._requested = False
+        self._transcribing = False
         self._warned = False
 
     async def start(self) -> None:
@@ -103,7 +109,9 @@ class GlobalKeys:
         subscription = self._bus.subscribe(TranscriptionChanged)
         try:
             async for event in subscription:
-                if event.on and not self._tap_on and self._helper is not None:
+                self._transcribing = event.on
+                if event.on and not self._granted and not self._requested and self._helper:
+                    self._requested = True
                     self._helper.send({"tap": "request"})
         finally:
             subscription.close()
@@ -115,9 +123,16 @@ class GlobalKeys:
             if status != "noErr":
                 logger.warning("Global key {} registered with status {}", name, status)
         self._tap_on = payload["tap"] == "on"
+        self._granted = payload["access"] == "granted"
+        self._requested = False
         self._warned = False
+        logger.info(
+            "Key tap: {}, Input Monitoring {}", "on" if self._tap_on else "off", payload["access"]
+        )
 
     def _event(self, payload: dict[str, Any]) -> None:
+        if "tap" in payload:
+            logger.log("INFO" if self._transcribing else "DEBUG", "Key tap: {}", payload["tap"])
         match payload:
             case {"key": "interrupt"}:
                 self._bus.publish_threadsafe(StopRequested(ts=time.time(), source="hotkey"))
@@ -129,8 +144,9 @@ class GlobalKeys:
                 self._bus.publish_threadsafe(OwnerTyped(ts=time.time(), paste=kind == "paste"))
             case {"tap": "focus"}:
                 self._bus.publish_threadsafe(FieldFocused(ts=time.time()))
-            case {"access": {"tap": tap, "prompted": prompted}}:
+            case {"access": {"tap": tap, "prompted": prompted, "granted": granted}}:
                 self._tap_on = tap == "on"
+                self._granted = granted
                 if prompted:
                     logger.info("Input Monitoring requested: the system prompt is showing")
                 if not self._tap_on and not self._warned:

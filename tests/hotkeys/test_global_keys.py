@@ -16,7 +16,12 @@ from jarvis.helpers import Helper
 from jarvis.hotkeys import GlobalKeys
 
 KEYS = {"interrupt": "option+cmd+grave", "mute": "ctrl+cmd+m"}
-READY = {"handler": "noErr", "keys": {"interrupt": "noErr", "mute": "noErr"}, "tap": "on"}
+READY = {
+    "handler": "noErr",
+    "keys": {"interrupt": "noErr", "mute": "noErr"},
+    "tap": "on",
+    "access": "granted",
+}
 
 
 def stand_in(tmp_path: Path, plan: list[str], **extra):
@@ -99,8 +104,8 @@ class FakeHelper:
         self.sent: list[dict] = []
 
     def start(self) -> None:
-        """Reports ready with the tap off."""
-        self.on_ready({**READY, "tap": "off"})
+        """Reports ready with the tap off and Input Monitoring missing."""
+        self.on_ready({**READY, "tap": "off", "access": "missing"})
 
     def send(self, command: dict) -> None:
         """Records the command."""
@@ -136,8 +141,8 @@ async def test_transcription_turning_on_with_the_tap_off_requests_input_monitori
     bus.publish(TranscriptionChanged(ts=0.0, on=False, source="key"))
     bus.publish(TranscriptionChanged(ts=0.0, on=True, source="key"))
     await asyncio.sleep(0.05)
-    helper.on_event({"access": {"tap": "off", "prompted": True}})
-    helper.on_event({"access": {"tap": "off", "prompted": False}})
+    helper.on_event({"access": {"tap": "off", "prompted": True, "granted": False}})
+    helper.on_event({"access": {"tap": "off", "prompted": False, "granted": False}})
     await global_keys.close()
     assert helper.sent == [{"tap": "request"}]
     assert sum(line.startswith("Input Monitoring requested") for line in infos) == 1
@@ -150,7 +155,7 @@ async def test_a_granted_tap_stops_the_requests(tmp_path, warnings):
     await global_keys.start()
     helper = global_keys._helper
     await asyncio.sleep(0.05)
-    helper.on_event({"access": {"tap": "on", "prompted": False}})
+    helper.on_event({"access": {"tap": "on", "prompted": False, "granted": True}})
     bus.publish(TranscriptionChanged(ts=0.0, on=True, source="key"))
     await asyncio.sleep(0.05)
     await global_keys.close()
@@ -226,3 +231,45 @@ async def test_start_returns_while_the_helper_starts_and_close_waits_for_it(tmp_
     release.set()
     await global_keys.close()
     assert steps == ["started", "closed"]
+
+
+async def test_the_ready_line_logs_the_tap_and_the_grant_once(tmp_path, infos):
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), FakeHelper)
+    await global_keys.start()
+    await global_keys.close()
+    assert infos.count("Key tap: off, Input Monitoring missing") == 1
+
+
+async def test_a_missing_grant_requests_once_at_the_first_transcription_start(tmp_path):
+    bus = EventBus(asyncio.get_running_loop())
+    global_keys = keys(tmp_path, bus, FakeHelper)
+    await global_keys.start()
+    helper = global_keys._helper
+    await asyncio.sleep(0.05)
+    for on in (True, False, True):
+        bus.publish(TranscriptionChanged(ts=0.0, on=on, source="key"))
+    await asyncio.sleep(0.05)
+    await global_keys.close()
+    assert helper.sent == [{"tap": "request"}]
+
+
+async def test_a_tap_event_logs_at_info_while_transcription_is_on(tmp_path):
+    lines: list[tuple[str, str]] = []
+    sink = logger.add(
+        lambda message: lines.append((message.record["level"].name, message.record["message"])),
+        level="DEBUG",
+    )
+    bus = EventBus(asyncio.get_running_loop())
+    global_keys = keys(tmp_path, bus, FakeHelper)
+    await global_keys.start()
+    helper = global_keys._helper
+    await asyncio.sleep(0.05)
+    helper.on_event({"tap": "typed"})
+    bus.publish(TranscriptionChanged(ts=0.0, on=True, source="key"))
+    await asyncio.sleep(0.05)
+    helper.on_event({"tap": "paste"})
+    helper.on_event({"tap": "focus"})
+    await global_keys.close()
+    logger.remove(sink)
+    assert ("DEBUG", "Key tap: typed") in lines
+    assert ("INFO", "Key tap: paste") in lines and ("INFO", "Key tap: focus") in lines

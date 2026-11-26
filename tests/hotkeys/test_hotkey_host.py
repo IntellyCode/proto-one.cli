@@ -51,6 +51,16 @@ class FakeTap:
     def __init__(self, prompts: bool, starts: bool):
         self.prompts = prompts
         self.starts = starts
+        self.restarts = 0
+
+    def granted(self) -> bool:
+        """Returns whether Input Monitoring is granted: the prompt did not appear."""
+        return not self.prompts
+
+    def restart(self, on_event) -> bool:
+        """Counts the recreation and returns whether the tap exists."""
+        self.restarts += 1
+        return self.starts
 
     def request_access(self) -> bool:
         """Returns whether the prompt appeared."""
@@ -74,12 +84,14 @@ class FakeChannel:
 
 def test_a_tap_request_reports_the_prompt_and_the_tap():
     channel = FakeChannel()
-    answer({"tap": "request"}, FakeTap(True, False), channel)
-    answer({"tap": "request"}, FakeTap(False, True), channel)
+    missing, granted = FakeTap(True, False), FakeTap(False, True)
+    answer({"tap": "request"}, missing, channel)
+    answer({"tap": "request"}, granted, channel)
     assert channel.events == [
-        {"access": {"tap": "off", "prompted": True}},
-        {"access": {"tap": "on", "prompted": False}},
+        {"access": {"tap": "off", "prompted": True, "granted": False}},
+        {"access": {"tap": "on", "prompted": False, "granted": True}},
     ]
+    assert (missing.restarts, granted.restarts) == (1, 1)
 
 
 def test_another_command_is_ignored():

@@ -87,7 +87,8 @@ listen:
   # derived is the on cue a minor third lower, or an absolute path to any sound file.
   off_sound: derived
   # Transcription with something other than text clearly in focus collects the pieces on the
-  # clipboard; speech after this many quiet seconds starts a fresh collection.
+  # clipboard; a collecting piece after this many quiet seconds starts a fresh collection. A
+  # piece that lands in a field brings the whole collection in ahead of it, whatever its age.
   transcribe_collect_s: 30
 
 tts:

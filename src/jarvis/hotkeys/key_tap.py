@@ -47,8 +47,10 @@ class KeyTap:
     a daemon thread's run loop, calling `on_event(kind)` with each event's `event_kind`; the key
     itself stays in the tap. The tap needs Input Monitoring for the app that runs Jarvis, and
     `start` returns whether the tap exists. A tap the system disables for a timeout or for user
-    input is enabled again. `request_access` shows the system's Input Monitoring prompt once and
-    returns whether it did; `start` on a running tap returns True.
+    input is enabled again. `granted` returns whether Input Monitoring is granted;
+    `request_access` shows the system's Input Monitoring prompt once and returns whether it did;
+    `start` on a running tap returns True, and `restart` ends the running tap and creates a new
+    one, which receives keys once the grant exists.
     """
 
     def __init__(self) -> None:
@@ -87,6 +89,8 @@ class KeyTap:
             ctypes.c_void_p,
         ]
         foundation.CFRunLoopAddSource.restype = None
+        foundation.CFRunLoopStop.argtypes = [ctypes.c_void_p]
+        foundation.CFRunLoopStop.restype = None
         foundation.CFRunLoopRun.argtypes = []
         foundation.CFRunLoopRun.restype = None
         self._graphics = graphics
@@ -94,6 +98,7 @@ class KeyTap:
         self._mode = ctypes.c_void_p.in_dll(foundation, "kCFRunLoopDefaultMode")
         self._callback: _CALLBACK | None = None
         self._tap: int | None = None
+        self._loop: int | None = None
 
     def start(self, on_event: Callable[[str], None]) -> bool:
         """Creates the tap and runs it on a daemon thread; returns whether the tap exists."""
@@ -124,15 +129,30 @@ class KeyTap:
         threading.Thread(target=self._run, name="key_tap", daemon=True).start()
         return True
 
+    def restart(self, on_event: Callable[[str], None]) -> bool:
+        """Ends the running tap and creates a new one; returns whether the tap exists."""
+        if self._tap:
+            self._graphics.CGEventTapEnable(self._tap, False)
+            if self._loop:
+                self._foundation.CFRunLoopStop(self._loop)
+            self._tap = None
+            self._loop = None
+        return self.start(on_event)
+
+    def granted(self) -> bool:
+        """Returns whether Input Monitoring is granted to the app that runs Jarvis."""
+        return bool(self._graphics.CGPreflightListenEventAccess())
+
     def request_access(self) -> bool:
         """Asks the system for Input Monitoring when it is missing; returns whether it asked."""
-        if self._graphics.CGPreflightListenEventAccess():
+        if self.granted():
             return False
         self._graphics.CGRequestListenEventAccess()
         return True
 
     def _run(self) -> None:
         foundation = self._foundation
+        self._loop = foundation.CFRunLoopGetCurrent()
         source = foundation.CFMachPortCreateRunLoopSource(None, self._tap, 0)
         foundation.CFRunLoopAddSource(foundation.CFRunLoopGetCurrent(), source, self._mode)
         self._graphics.CGEventTapEnable(self._tap, True)
