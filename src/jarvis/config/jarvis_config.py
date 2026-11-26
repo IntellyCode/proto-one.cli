@@ -13,6 +13,7 @@ from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.config.logging_config import LoggingConfig
 from jarvis.config.memory_config import MemoryConfig
+from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sessions_config import SessionsConfig
@@ -37,6 +38,7 @@ class JarvisConfig(BaseModel):
     responder: ResponderConfig
     automation: AutomationConfig
     memory: MemoryConfig
+    memory_file: MemoryFileConfig
     lexicon: LexiconConfig
     skills: SkillsConfig
     sessions: SessionsConfig = Field(default_factory=SessionsConfig)

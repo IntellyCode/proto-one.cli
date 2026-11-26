@@ -89,6 +89,19 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
+| `claude.roles.memory` | `sonnet` | the model of the memory pass |
+
+## Memory
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `memory_file.enabled` | `true` | the memory pass runs at each quit, at each handover, and at start to catch up |
+| `memory_file.skills_dir` | `~/.claude/skills` | the folder the pass writes the skills it learns into, shared by every Claude Code session |
+| `memory_file.start_timeout_s` | `30` | seconds the start waits for the catch-up pass before his session opens |
+| `memory_file.shutdown_timeout_s` | `180` | seconds the quit waits for the last pass |
+| `memory_file.max_chars` | `6000` | the size cap of `data/memory/MEMORY.md` |
+| `memory_file.max_turns` | `400` | the most recent turns one pass reads |
+| `memory_file.budget_usd` | `1.0` | the usage cap of one pass |
 
 To run System 1 on Sonnet 5 without thinking, put these lines in `config/local.yaml`:
 

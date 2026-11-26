@@ -144,7 +144,8 @@ class Responder:
     closed closes the session it opened. A failed handover, an unusable summary among its causes,
     is logged and retried with a doubling backoff; the live session stays. A normal handover runs
     once per session, and a forced one runs again on a later reply at or above `force_at`. A
-    session opened after a usage pause carries the summary and the most recent lines.
+    session opened after a usage pause carries the summary and the most recent lines. `learn`
+    runs as each handover summarises, and starts the memory pass.
     `context_tokens` is the context size the latest reply reported.
     """
 
@@ -167,7 +168,9 @@ class Responder:
         riders: "Riders | None" = None,
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
+        learn: Callable[[], object] | None = None,
     ):
+        self._learn = learn
         self._speakers = speakers
         self._riders = riders
         self._chrome = chrome
@@ -990,6 +993,8 @@ class Responder:
     async def _summarise(
         self, summary: str | None, aged: list[str], job_id: str
     ) -> str | None:
+        if self._learn is not None:
+            self._learn()
         return await self._summarizer.summarize(summary, aged, job_id)
 
     async def _warm(self):

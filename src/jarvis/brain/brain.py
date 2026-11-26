@@ -9,11 +9,13 @@ from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
+from jarvis.brain.memory_pass import MemoryPass
 from jarvis.brain.responder import Responder
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import HandoverState, ListeningPort, SystemPhase
 from jarvis.memory import MemoryStore
+from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -39,7 +41,9 @@ class Brain:
     holds the items that ride with the responder's next query. `policy` gives System 1's session
     its deny patterns and the settings file that carries them. `extra` tools are served beside
     the responder's own. `chrome` opens the session with the Claude in Chrome integration, and
-    `write_roots` are the folders it writes in under `claude.permissions: auto`.
+    `write_roots` are the folders it writes in under `claude.permissions: auto`. `memory_pass`
+    keeps the owner's memory file and skills; it runs at `close`, at each handover, and at
+    `start` to catch up turns a cut-short pass left.
     """
 
     def __init__(
@@ -73,6 +77,20 @@ class Brain:
         )
         self.voice = Voice(ReplyReader())
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
+        self.memory_pass = MemoryPass(
+            gateway,
+            prompts,
+            memory.turns,
+            memory.kv,
+            MemoryFolder(
+                config.paths.data_dir / "memory",
+                config.memory_file.skills_dir,
+                config.memory_file.max_chars,
+            ),
+            config.memory_file,
+            owner,
+            config.listen.name,
+        )
         self.responder = Responder(
             gateway,
             self.context,
@@ -91,16 +109,18 @@ class Brain:
             riders=riders,
             chrome=chrome,
             write_roots=write_roots,
+            learn=self.memory_pass.start,
         )
         self._listening: asyncio.Task[None] | None = None
 
     async def start(self) -> SystemPhase:
-        """Starts hearing notes and opens the responder session.
+        """Starts hearing notes, catches the memory file up and opens the responder session.
 
         Returns:
             The responder's phase, as `Responder.start`.
         """
         self._listening = asyncio.create_task(self.hearing.run())
+        await self.memory_pass.catch_up()
         return await self.responder.start()
 
     def snapshot(self) -> HandoverState:
@@ -112,8 +132,9 @@ class Brain:
         self.responder.restore(state, conversation_id)
 
     async def close(self):
-        """Stops the hearing notes and closes the responder."""
+        """Stops the hearing notes, closes the responder and runs the memory pass."""
         if self._listening is not None:
             self._listening.cancel()
             await asyncio.gather(self._listening, return_exceptions=True)
         await self.responder.close()
+        await self.memory_pass.close()

@@ -248,6 +248,15 @@ async def test_the_session_prompt_holds_the_essay_the_prompt_the_body_and_the_ho
     assert "## This conversation so far" not in text
 
 
+async def test_the_session_prompt_holds_the_memory_file_whole_after_the_home(config, memory):
+    path = config.paths.data_dir / "memory" / "MEMORY.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("# What I know about Alex\n\n- Alex sources parts from Mouser.\n")
+    text = (await assembler(config, memory).session_prompt("r-1", None, [])).path.read_text()
+    assert text.index("## Where I live") < text.index("## My memory")
+    assert text.rstrip().endswith("- Alex sources parts from Mouser.")
+
+
 async def test_a_handover_prompt_ends_with_the_summary_and_the_carried_lines(config, memory):
     carried = ["[Person: Alex]: " + "Ellsberg " * 3_000, "[Said aloud]: Two urns."]
     prompt = await assembler(config, memory).session_prompt(

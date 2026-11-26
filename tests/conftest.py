@@ -18,10 +18,21 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture(scope="session")
-def base_config() -> JarvisConfig:
-    """The repository defaults with the global keys off, loaded once for the session."""
+def base_config(tmp_path_factory: pytest.TempPathFactory) -> JarvisConfig:
+    """The repository defaults, loaded once for the session, for tests.
+
+    The global keys are off, and the memory pass is off over a scratch skills folder.
+    """
     config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
-    return config.model_copy(update={"ui": config.ui.model_copy(update={"global_keys": None})})
+    skills = tmp_path_factory.mktemp("skills")
+    return config.model_copy(
+        update={
+            "ui": config.ui.model_copy(update={"global_keys": None}),
+            "memory_file": config.memory_file.model_copy(
+                update={"enabled": False, "skills_dir": skills}
+            ),
+        }
+    )
 
 
 @pytest.fixture(scope="session")
