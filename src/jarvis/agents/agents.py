@@ -22,6 +22,7 @@ from jarvis.contracts import (
     AgentAsked,
     AgentChanged,
     AgentEntry,
+    AgentFinished,
     AgentQuestion,
     AgentRecord,
     AgentSender,
@@ -50,7 +51,9 @@ class Agents:
     `delete()` resolve it with "The task was stopped". An answer to a question nobody waits
     on reaches the agent as a message, and reopens a stopped agent. `entries()` returns an
     agent's conversation, rebuilt from its session transcript while the agent has none in memory.
-    `tools` are the System 1 tools of `AgentTools`. An agent is named by its id, the first 8
+    `unsettled()` returns the events of the stored reports and open questions, which the app
+    publishes at start so System 1 receives what a restart interrupted. `tools` are the System 1
+    tools of `AgentTools`. An agent is named by its id, the first 8
     characters of its id or its name. `close()` writes the store and ends every process.
     """
 
@@ -118,6 +121,35 @@ class Agents:
             for agent in self._agents.values()
             if agent.record.live or agent.record.conversation_id == conversation
         ]
+
+    def unsettled(self, since: float) -> list[AgentFinished | AgentAsked]:
+        """Returns the report and every open question of the agents active since `since`.
+
+        The events are the ones the agents published when the report and the questions arose;
+        the proposal queue's delivery ledger tells which of them System 1 already received.
+        """
+        events: list[AgentFinished | AgentAsked] = []
+        for agent in self._agents.values():
+            record = agent.record
+            if (record.ended_ts or record.started_ts) < since:
+                continue
+            if record.report:
+                events.append(
+                    AgentFinished(
+                        ts=self._clock(),
+                        agent_id=record.agent_id,
+                        name=record.name,
+                        report=record.report,
+                    )
+                )
+            events += [
+                AgentAsked(
+                    ts=self._clock(), agent_id=record.agent_id, name=record.name, question=q
+                )
+                for q in record.questions
+                if q.answer is None
+            ]
+        return events
 
     def record(self, agent_id: str) -> AgentRecord:
         """Returns the record of agent `agent_id`."""
@@ -189,7 +221,7 @@ class Agents:
         return record
 
     async def message(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
-        """Sends `text` from `sender` to the live agent `agent_id`."""
+        """Sends `text` from `sender` to agent `agent_id`; an idle agent resumes with it."""
         await self._get(agent_id).message(text, sender)
 
     async def interrupt(self, agent_id: str) -> None:

@@ -41,7 +41,7 @@ Asks for: `paths.wiki_dir`, the root folder. Changing files also needs `claude.p
 ## Longer work
 
 A larger piece of work, such as reading several documents, research on the web or writing code,
-goes to a Claude Code subagent that Jarvis starts and that reports back to him when it is done.
+goes to an agent that Jarvis starts and that reports back to him when it is done.
 
 - "Read the three reports in my Work folder and tell me where they disagree."
 
@@ -218,8 +218,11 @@ Asks for: `skills.owner_plugin_dir` set to that folder, such as `/Users/your-nam
 ## Long work in the background
 
 Quick things Jarvis does at once. Longer work, a search across many files, a CAD change, a
-calculation, he hands to a Claude Code subagent that runs in the background while you talk. He
-says it is running. A finished task is silent and he keeps the result until you ask. Say "tell me
+calculation, he hands to an agent, a Claude Code session of his own that runs in the background
+while you talk. He says it is running. A finished task is silent and he keeps the result until
+you ask. When an agent asks a question, Jarvis answers it himself when the conversation or his
+memory holds the answer; a question only you can answer reaches you as a chime, or as "do you
+have a moment?" once the floor is free, and waits until you ask when you prefer that. Say "tell me
 when it is done" and he tells you the result once the room is free; say "ping me" and you hear the
 on sound.
 

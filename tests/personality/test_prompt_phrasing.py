@@ -43,11 +43,17 @@ def test_responder_waits_on_an_unfinished_thought():
     ) in text
 
 
-def test_responder_keeps_a_finished_background_task_silent_by_default():
+def test_responder_keeps_a_finished_agent_silent_by_default():
     text = " ".join((PROMPTS / "responder.md").read_text().split())
     assert (
-        "A `[Status]` line reports a subagent that finished, and by default you reply "
-        "`<|nothing|>` and keep the result for when he asks. When his request said to tell him "
-        "when it is done, you tell him the result in a sentence. When it said to ping him, you "
-        "call `chime` and reply `<|nothing|>`."
+        "`finished:` carries the agent's report. By default you reply `<|nothing|>` and keep the "
+        "result for when he asks. When his request said to tell him when it is done, you tell him "
+        "the result in a sentence. When it said to ping him, you call `chime` and reply "
+        "`<|nothing|>`."
     ) in text
+
+
+def test_responder_holds_no_agent_tool_of_the_cli_and_names_the_agent_tools():
+    text = (PROMPTS / "responder.md").read_text()
+    assert "`Agent`" not in text and "run_in_background" not in text
+    assert "`agent_start`" in text and "`agent_answer`" in text

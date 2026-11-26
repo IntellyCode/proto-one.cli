@@ -29,6 +29,9 @@ async def test_a_text_mode_mind_holds_self_and_intention_tools_and_no_mute(
         "drop_intention",
         "off_record",
         "lexicon_correct",
+        "agent_start",
+        "agent_read",
+        "agent_answer",
     } <= names
     assert "mute" not in names
 
@@ -70,3 +73,20 @@ async def test_the_mind_holds_the_session_tools_when_enabled(
     )
     names = await mind_tools(switched, monkeypatch)
     assert {"list_sessions", "read_session", "message_session", "interrupt_session"} <= names
+
+
+@pytest.mark.parametrize("permissions", ["safe", "auto"])
+async def test_the_agents_write_roots_follow_the_permission_setting(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, permissions: str
+):
+    switched = config.model_copy(
+        update={"claude": config.claude.model_copy(update={"permissions": permissions})}
+    )
+    parts = await opened(switched, monkeypatch)
+    try:
+        ToolsBuilder(switched).build(parts)
+        MindBuilder(switched, False).build(parts)
+        roots = parts.agents._opener._write_roots
+    finally:
+        await parts.memory.close()
+    assert roots == ([config.paths.wiki_dir] if permissions == "auto" else [])

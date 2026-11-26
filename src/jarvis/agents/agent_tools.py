@@ -106,13 +106,13 @@ class AgentTools:
             )(self._answer),
             tool(
                 "agent_interrupt",
-                "Cuts the query an agent runs; the agent stays alive and idle.",
+                "Cuts the query an agent runs; the agent turns idle and resumes on a message.",
                 _AGENT_SCHEMA,
             )(self._interrupt),
             tool("agent_stop", "Closes an agent's process.", _AGENT_SCHEMA)(self._stop),
             tool(
                 "agent_resume",
-                "Reopens a stopped or failed agent from its session and sends it a message.",
+                "Reopens a stopped, failed or idle agent from its session and sends it a message.",
                 _MESSAGE_SCHEMA,
             )(self._resume),
             tool("agent_delete", "Stops an agent and drops it.", _AGENT_SCHEMA)(self._delete),

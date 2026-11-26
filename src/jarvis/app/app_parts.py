@@ -1,6 +1,7 @@
 import asyncio
 from typing import Any
 
+from jarvis.agents import Agents
 from jarvis.app.loop_watch import LoopWatch
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_store import ReloadStore
@@ -65,6 +66,7 @@ class AppParts:
     mac: Mac
     skills: Skills
     intentions: Intentions
+    agents: Agents
     trigger: ReloadTrigger
     shutdown_trigger: ShutdownTrigger
     sessions: Sessions | None

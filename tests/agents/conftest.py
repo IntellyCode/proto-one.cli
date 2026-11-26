@@ -48,6 +48,7 @@ class Rig:
         self.bus = EventBus(loop)
         self.gateway = FakeAgentGateway()
         self.conversation = "C1"
+        self.write_roots: list[Path] = []
         self.config = AgentsConfig(**config)
         self.skills = Skills(None)
         self.make()
@@ -67,7 +68,7 @@ class Rig:
             WorkerPolicy(AccessConfig(deny_read=["~/.ssh/**"]), self.paths, run),
             mac_tools,
             lambda: self.conversation,
-            [],
+            self.write_roots,
         )
         self.agents.load()
 

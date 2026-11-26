@@ -1,8 +1,10 @@
 from jarvis.contracts import (
+    AgentAsked,
+    AgentFinished,
+    AgentQuestion,
     ProposalResolved,
     SessionBridgeFault,
     SessionFinished,
-    SubagentFinished,
 )
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.riders import Riders
@@ -104,16 +106,29 @@ async def test_a_finished_session_proposes_one_session_line_through_the_gate():
     assert len(outcomes(bus)) == 1
 
 
-def test_a_finished_subagent_proposes_one_status_line_under_its_ref():
+def test_a_finished_agent_proposes_one_agent_line_under_its_report_ref():
     proposals, _, _, _ = queue()
-    proposal = proposals.from_subagent(SubagentFinished(
-        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
-        source_ref="subagent@t-1", reply_waits=True,
-    ), NOW)
-    assert (proposal.source, proposal.source_ref) == ("status", "subagent@t-1")
-    assert proposal.injection.source_ref == "subagent@t-1"
+    event = AgentFinished(ts=0.0, agent_id="a" * 32, name="tea", report="Three PDFs.")
+    proposal = proposals.from_agent_finished(event, NOW)
+    assert (proposal.source, proposal.injection.kind) == ("agent", "agent")
+    assert proposal.source_ref.startswith(f"agent@{'a' * 32}:")
+    assert proposal.injection.source_ref == proposal.source_ref
+    assert proposal.injection.lines == ["[Agent tea]: finished: Three PDFs."]
+    assert proposal.source_ref == proposals.from_agent_finished(event, NOW).source_ref
+    assert proposal.expires_ts == NOW + 86_400
+
+
+def test_an_agent_question_proposes_one_agent_line_with_id_flag_and_default():
+    proposals, _, _, _ = queue()
+    question = AgentQuestion(
+        question_id="3f9a1c", ts=0.0, question="Which year?", blocking=True, default="2025"
+    )
+    proposal = proposals.from_agent_asked(
+        AgentAsked(ts=0.0, agent_id="a" * 32, name="tea", question=question), NOW
+    )
+    assert proposal.source_ref == f"agent-question@{'a' * 32}:3f9a1c"
     assert proposal.injection.lines == [
-        "[Status]: A background subagent finished (completed): Three PDFs."
+        "[Agent tea]: asks (blocking, question id 3f9a1c, default: 2025): Which year?"
     ]
 
 

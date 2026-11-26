@@ -7383,3 +7383,21 @@ they outlast System 1's rewinds, handovers and reloads; decisions sit with whoev
 knowledge. Measured on this machine (2026-11-26): one agent process holds about 210 MiB resident
 (logged at each open).
 
+## D-506 System 1 holds Jarvis's agents in place of the CLI `Agent` tool
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** System 1's session holds the nine `agent_*` tools and no `Agent` tool; the
+`SubagentFinished` event, the aside handling of subagent turns in `Responder` and
+`ResponderSession`, and the rewind's background condition are removed. `AgentFinished` and
+`AgentAsked` become `agent` proposals in the proposal queue (injection kind `agent`, signal line
+`[Agent <name>]`, expiry one day) and reach System 1 through `inject()`. `Agents.unsettled()`
+returns the stored reports and open questions of agents active in the last seven days, and the app
+publishes them at start; the delivery ledger refuses the ones System 1 already received. An agent
+whose query ended closes its process and holds status `idle`; `agent_message` or `resume` reopens
+it from its session id (D-505, decision 23). `Agents` receives the brain's write roots, so an
+agent writes in Jarvis's root under `claude.permissions: auto` and reads only under `safe`.
+`MindActivity.agents` carries the running agent count.
+
+**Why:** an agent's report and questions live in Jarvis's process and on disk, so a rewind, a
+handover, a reload or a restart leaves them waiting for System 1.

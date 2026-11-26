@@ -20,7 +20,6 @@ from jarvis.brain.reply import YIELDED, Reply, words
 from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.sentence_count import count_sentences
-from jarvis.brain.sentences import Sentences
 from jarvis.brain.session_fork import SessionFork
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
@@ -29,6 +28,7 @@ from jarvis.bus.subscription import Subscription
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
+    AgentChanged,
     AnswerUnit,
     ClauseSpeakerPort,
     ConversationEnded,
@@ -42,18 +42,15 @@ from jarvis.contracts import (
     PlaybackChanged,
     SignalLine,
     SpeechStarted,
-    SubagentFinished,
     SystemPhase,
     TurnRecord,
 )
 from jarvis.ids import new_id
 from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
-from jarvis.sdk.task_ended import TaskEnded
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.signals.signal_renderer import SignalRenderer
@@ -69,8 +66,6 @@ EMPTY = TurnContext(text="")
 END = object()
 SCHEMA_TOOL = "ToolSearch"
 ENTRY = re.compile(r"\n(?=\[[A-Z])")
-SUBAGENT_REF = "subagent@"
-INJECTED_WAIT_S = 60.0
 OWN_LINES = ("[Said aloud]",)
 LISTENING = RENDERER.render(
     [
@@ -82,7 +77,7 @@ LISTENING = RENDERER.render(
         )
     ]
 )
-HELD_LABELS: dict[str, str] = {"session": "session message"}
+HELD_LABELS: dict[str, str] = {"session": "session message", "agent": "agent message"}
 HEARD_NOTHING = RENDERER.render([SignalLine(tag="Said aloud", label=None, text="(nothing)")])
 SENT_KEPT = 32
 
@@ -134,22 +129,19 @@ class Responder:
     System 1's session persists its transcript, and a `SpeechStarted` read straight from the bus
     rewinds an unheard reply. While a listening reply that has run no tool call and released no
     unit writes or holds speech, the onset opens a `SessionFork` of the live session rewound to
-    the transcript point before that reply's query, unless the live session runs a background
-    task. A piece that supersedes the reply while its fork is open switches the conversation to
-    the fork: the old session closes, and the piece's query repeats the superseded query's text
-    ahead of the piece's speech, with no `[Listening]` line for that reply. A fork that is still
-    opening at the piece is discarded and the piece takes the `[Listening]` path; a fork is also
-    discarded when its reply is released, when another query clears it, and at rotation.
+    the transcript point before that reply's query. A piece that supersedes the reply while its
+    fork is open switches the conversation to the fork: the old session closes, and the piece's
+    query repeats the superseded query's text ahead of the piece's speech, with no `[Listening]`
+    line for that reply. A fork that is still opening at the piece is discarded and the piece
+    takes the `[Listening]` path; a fork is also discarded when its reply is released, when
+    another query clears it, and at rotation.
 
-    A background subagent's end publishes `SubagentFinished`. When the subagent ended between
-    queries, the CLI runs System 1's turn on it by itself; that reply waits for the floor, and
-    `inject()` of the event's injection speaks it as written, with no further query. When it
-    ended during a query, the running reply carries the report and `reply_waits` is false.
-    `inject()` sends signal lines that carry no speech: a finished Claude Code session, a status
-    line or an intention. `streamed(injection)` reads whether the query of `inject(injection)`
-    reached the session, and `held()` opens the next query with a `[Context]` line that the reply
-    to an injection stayed unheard because the person started speaking before it played. Each
-    generation is one `Reply`, and the latest `[Said aloud]` line a release wrote is one
+    `inject()` sends signal lines that carry no speech: a finished Claude Code session, an
+    agent's report or question, a status line or an intention. `streamed(injection)` reads
+    whether the query of `inject(injection)` reached the session, and `held()` opens the next
+    query with a `[Context]` line that the reply to an injection stayed unheard because the
+    person started speaking before it played. Each generation is one `Reply`, and the latest
+    `[Said aloud]` line a release wrote is one
     `SaidLine`. `generating` is true while System 1 writes a `live` reply: a released reply, a
     turn's reply or an injection's reply. Each change of "a generation runs" or "a tool call
     runs" publishes `MindActivity`.
@@ -225,7 +217,6 @@ class Responder:
         self._appending: set[asyncio.Task[None]] = set()
         self._queued: list[Piece] = []
         self._queued_sentences = 0
-        self._finished: dict[str, asyncio.Future[str]] = {}
         self._chrome = chrome
         self._write_roots = write_roots or []
         self._sent: deque[Injection] = deque(maxlen=SENT_KEPT)
@@ -247,7 +238,8 @@ class Responder:
         self._fact: str | None = None
         self._carry: list[str] = []
         self._conversation_id: str | None = None
-        self._activity = (False, False)
+        self._activity = (False, False, 0)
+        self._agents = 0
         self._running: Reply | None = None
         self._last_said: SaidLine | None = None
         self._trouble = False
@@ -358,7 +350,7 @@ class Responder:
             phase = "failed"
         self._subscription = self._bus.subscribe(ConversationEnded, ConversationStarted)
         self._rotation = asyncio.create_task(self._rotate(self._subscription))
-        self._floor = self._bus.subscribe(SpeechStarted, PlaybackChanged)
+        self._floor = self._bus.subscribe(SpeechStarted, PlaybackChanged, AgentChanged)
         self._floor_task = asyncio.create_task(self._watch_floor(self._floor))
         return phase
 
@@ -629,14 +621,8 @@ class Responder:
         """Streams System 1's reply to `injection` in `conversation_id`, signal lines only.
 
         A `<|nothing|>` reply yields nothing and joins the conversation's lines as nothing. A
-        usage pause yields the refusal line and a connection failure `connection_line()`. The
-        injection of a `SubagentFinished` yields System 1's reply to the subagent, written when it
-        ended, once that reply arrives; `INJECTED_WAIT_S` bounds the wait.
+        usage pause yields the refusal line and a connection failure `connection_line()`.
         """
-        if injection.source_ref in self._finished:
-            async for unit in self._told(injection, conversation_id):
-                yield unit
-            return
         await self._clear_generation()
         if self._origin[0] != conversation_id:
             self._origin = (conversation_id, None)
@@ -724,58 +710,6 @@ class Responder:
         logger.info("Reply to {} held unheard", source_ref)
         return Injection(kind=kind, lines=[line], source_ref=source_ref)
 
-    async def _told(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
-        """Yields the reply System 1 wrote by itself when the subagent of `injection` ended."""
-        written = self._finished[injection.source_ref]
-        try:
-            async with asyncio.timeout(INJECTED_WAIT_S):
-                text = await asyncio.shield(written)
-        except TimeoutError:
-            logger.warning("No reply to {} within {} s", injection.source_ref, INJECTED_WAIT_S)
-            text = ""
-        del self._finished[injection.source_ref]
-        self._sent.append(injection)
-        if NOTHING in text or not text.strip():
-            return
-        exchange = Exchange(self._bus, always=False)
-        exchange.context = list(injection.lines)
-        exchange.bind(conversation_id, injection.source_ref)
-        reply = Reply(exchange, conversation_id, "live")
-        sentences = Sentences()
-        units = [*sentences.feed(text), *sentences.flush()]
-        try:
-            for unit in units:
-                yield AnswerUnit(text=unit)
-        finally:
-            self._said(units, reply)
-            exchange.end()
-
-    def _aside(self, item: TaskEnded | InjectedReply):
-        """Publishes `SubagentFinished` for an ended task and settles the replies that wait."""
-        match item:
-            case TaskEnded():
-                ref = f"{SUBAGENT_REF}{item.task_id}"
-                logger.info("Subagent {} ended: {}", item.task_id, item.status)
-                if not item.during_query:
-                    self._finished[ref] = asyncio.get_running_loop().create_future()
-                self._bus.publish(
-                    SubagentFinished(
-                        ts=time.time(),
-                        task_id=item.task_id,
-                        status=item.status,
-                        summary=item.summary,
-                        source_ref=ref,
-                        reply_waits=not item.during_query,
-                    )
-                )
-            case InjectedReply():
-                logger.info("System 1 replied by itself ({})", item.origin)
-                text = item.text
-                for written in self._finished.values():
-                    if not written.done():
-                        written.set_result(text)
-                        text = ""
-
     async def _send(self):
         """Sends the queued pieces, those queued before a send together, until none wait."""
         while self._pieces:
@@ -835,7 +769,6 @@ class Responder:
             and not generation.released
             and (not generation.finished or generation.speech_waiting)
             and session is not None
-            and not session.background
         )
 
     def _fork_for(self, generation: Reply | None) -> ResponderSession | None:
@@ -862,8 +795,16 @@ class Responder:
         return True
 
     async def _watch_floor(self, subscription: Subscription):
-        """Follows the floor: a reply's audio resets the count, a speech onset opens a fork."""
+        """Follows the floor and the agents.
+
+        A reply's audio resets the count, a speech onset opens a fork, and each agent change
+        updates the running count `MindActivity` carries.
+        """
         async for event in subscription:
+            if isinstance(event, AgentChanged):
+                self._agents = event.running_count
+                self._signal()
+                continue
             if isinstance(event, PlaybackChanged):
                 if event.playing and event.utterance_id is not None:
                     self._hand_over_floor()
@@ -1086,16 +1027,19 @@ class Responder:
         return text
 
     def _signal(self):
-        """Publishes `MindActivity` when a generation or a tool call starts or ends."""
+        """Publishes `MindActivity` when a generation, a tool call or the agent count changes."""
         running = self._running
         session = self._handover.session
         state = (
             running is not None and running.generating,
             session is not None and session.tool_running,
+            self._agents,
         )
         if state != self._activity:
             self._activity = state
-            self._bus.publish(MindActivity(ts=time.time(), generating=state[0], tool=state[1]))
+            self._bus.publish(MindActivity(
+                    ts=time.time(), generating=state[0], tool=state[1], agents=state[2]
+                ))
 
     async def _exchange(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
         await self._clear_generation()
@@ -1368,7 +1312,6 @@ class Responder:
             self._tool_started,
             self._tool_done,
             self._text_started,
-            self._aside,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,

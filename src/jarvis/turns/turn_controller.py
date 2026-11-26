@@ -11,6 +11,8 @@ from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
+    AgentAsked,
+    AgentFinished,
     Event,
     Injection,
     PartialTranscript,
@@ -25,7 +27,6 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     StopRequested,
-    SubagentFinished,
     TurnState,
     TurnView,
     TypedMode,
@@ -72,8 +73,8 @@ class TurnController:
     sounded is read from its first audio and kept until it ends. A held interjection whose
     query reached the session is raised again in the quiet after the owner's utterance, as a
     delivery of its catch-up line alone, unless the owner's turn starts a reply first.
-    A finished Claude Code session and a session bridge fault become proposals, and so does a
-    finished subagent whose reply waits for the floor.
+    A finished Claude Code session, a session bridge fault, an agent's report and an agent's
+    question become proposals; the agent proposals wait a day for the floor.
     A speech start after a commit and before the answer's first audio yields the floor and
     continues the owner's turn. A later speech start while nothing plays in a speaking state, as
     while the mind thinks, takes the floor at its first partial transcript with a word, or at the
@@ -203,7 +204,8 @@ class TurnController:
             StopRequested,
             SessionFinished,
             SessionBridgeFault,
-            SubagentFinished,
+            AgentFinished,
+            AgentAsked,
         )
         ticker = None
         try:
@@ -273,8 +275,10 @@ class TurnController:
                 await self._propose(self._queue.from_session(event, now), now)
             case SessionBridgeFault():
                 await self._propose(self._queue.from_bridge_fault(event, now), now)
-            case SubagentFinished(reply_waits=True):
-                await self._propose(self._queue.from_subagent(event, now), now)
+            case AgentFinished():
+                await self._propose(self._queue.from_agent_finished(event, now), now)
+            case AgentAsked():
+                await self._propose(self._queue.from_agent_asked(event, now), now)
 
     def _speaking(self):
         """Clears the owed retelling when a speaking state begins."""

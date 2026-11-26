@@ -7,6 +7,9 @@ from jarvis.audio.name_gate import NameGate
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
+    AgentAsked,
+    AgentFinished,
+    AgentQuestion,
     ConversationEnded,
     Event,
     FinalTranscript,
@@ -21,7 +24,6 @@ from jarvis.contracts import (
     SpeechStopped,
     SpokenClause,
     StopRequested,
-    SubagentFinished,
     TurnProvisional,
     TurnStateChanged,
     TurnWithdrawn,
@@ -467,28 +469,23 @@ async def test_a_session_report_is_told_the_moment_the_room_is_idle(make):
     assert rig.of(ProposalResolved)[-1].outcome == "refused"
 
 
-async def test_a_finished_subagent_whose_reply_waits_is_told_when_the_room_is_idle(make):
-    rig = await make()
-    rig.responder.inject_reply = "It found three PDFs."
-    await rig.time.advance(1.0)
-    rig.publish(SubagentFinished(
-        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
-        source_ref="subagent@t-1", reply_waits=True,
-    ))
-    await rig.time.advance(1.5)
-    assert rig.responder.injected[-1].source_ref == "subagent@t-1"
-    assert rig.speech_out.said[-1] == ("answer", "It found three PDFs.")
-
-
-async def test_a_subagent_reported_inside_a_reply_is_left_to_that_reply(make):
+async def test_a_finished_agent_is_injected_when_the_room_is_idle(make):
     rig = await make()
     await rig.time.advance(1.0)
-    rig.publish(SubagentFinished(
-        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
-        source_ref="subagent@t-1", reply_waits=False,
-    ))
+    rig.publish(AgentFinished(ts=0.0, agent_id="a" * 32, name="tea", report="Three PDFs."))
     await rig.time.advance(1.5)
-    assert rig.responder.injected == []
+    assert rig.responder.injected[-1].lines == ["[Agent tea]: finished: Three PDFs."]
+
+
+async def test_an_agent_question_is_injected_when_the_room_is_idle(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    question = AgentQuestion(
+        question_id="3f9a1c", ts=0.0, question="Which year?", blocking=False, default="2025"
+    )
+    rig.publish(AgentAsked(ts=0.0, agent_id="a" * 32, name="tea", question=question))
+    await rig.time.advance(1.5)
+    assert rig.responder.injected[-1].kind == "agent"
 
 
 async def test_a_session_report_rides_once_with_the_owner_s_turn(make):

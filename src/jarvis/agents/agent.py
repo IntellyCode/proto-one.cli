@@ -32,16 +32,18 @@ class Agent:
     Each entry is published as `AgentOutput` through `added`, and each change of the record
     reaches `changed`. `start()` opens the session and sends the opening message; the brief sits
     in the system prompt. `message()` sends a message; during a running query the Claude Code
-    process queues it behind that query, and while idle it starts a query. `interrupt()` cuts the
-    query in flight and the agent returns to `idle` once the query's result arrives. `stop()`
-    interrupts and closes the process, status `stopped`. `resume()` reopens a stopped or failed
-    agent from its persisted session id and sends its message, and sends the message to a live
-    agent. `close()` ends the process and leaves the status as it is.
+    process queues it behind that query, and to an `idle` agent it resumes the agent.
+    `interrupt()` cuts the query in flight. `stop()` interrupts and closes the process, status
+    `stopped`. `resume()` reopens a stopped, failed or idle agent from its persisted session id
+    and sends its message, and sends the message to a running agent. `close()` ends the process
+    and leaves the status as it is.
 
     A query's result ends the query: its final text becomes `record.report` and one
-    `AgentFinished` is published, unless `interrupt()` cut the query. The agent is `running`
-    while it owes a result and `idle` otherwise. A stream that raises or ends while the agent is
-    live sets status `failed` with the reason in `record.error`.
+    `AgentFinished` is published, unless `interrupt()` cut the query. Once the agent owes no
+    further result its process closes and the status is `idle`: the agent holds its persisted
+    session and `resume()` reopens it. The agent is `running` while it owes a result. A stream
+    that raises or ends while the agent is live sets status `failed` with the reason in
+    `record.error`.
     """
 
     def __init__(
@@ -80,6 +82,9 @@ class Agent:
         Raises:
             ValueError: The agent is stopped, failed or still starting.
         """
+        if self.record.status == "idle":
+            await self.resume(text, sender)
+            return
         if self._session is None or not self.record.live:
             raise ValueError(
                 f"Agent {self.record.name} is {self.record.status}; resume it to continue."
@@ -163,7 +168,7 @@ class Agent:
     async def _read(self, session: SdkSession) -> None:
         try:
             async for item in session.receive():
-                self._take(session, item)
+                await self._take(session, item)
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -174,7 +179,7 @@ class Agent:
         if not self._closing and self.record.live:
             await self._fail("The Claude process ended")
 
-    def _take(self, session: SdkSession, item: SdkMessage) -> None:
+    async def _take(self, session: SdkSession, item: SdkMessage) -> None:
         if session.point is not None and session.point[0] != self.record.session_id:
             self.record.session_id = session.point[0]
             self._changed(self.record)
@@ -210,9 +215,9 @@ class Agent:
                     )
                 )
             case RunResult():
-                self._ended(item)
+                await self._ended(item)
 
-    def _ended(self, result: RunResult) -> None:
+    async def _ended(self, result: RunResult) -> None:
         self._owed = max(0, self._owed - 1)
         cut, self._cut = self._cut, False
         text, self._last_text = self._last_text, ""
@@ -238,6 +243,8 @@ class Agent:
                     )
                 )
         if not self._owed:
+            await self._shutdown(abort=False)
+            self.record.ended_ts = self._clock()
             self._set("idle")
 
     async def _fail(self, reason: str) -> None:
