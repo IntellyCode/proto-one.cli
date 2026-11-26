@@ -646,3 +646,79 @@ async def test_tasks_hold_each_task_from_its_start_to_its_terminal_status():
     sdk_session = session(client)
     [m async for m in sdk_session.ask("hi")]
     assert sdk_session.tasks == {"c"}
+
+
+async def started_ask(client: StubClient, sdk_session: SdkSession, prompt: str = "go"):
+    asking = asyncio.create_task(collect(sdk_session.ask(prompt)))
+    while not client.prompts:
+        await asyncio.sleep(0)
+    return asking
+
+
+async def test_an_appended_prompt_joins_the_turn_and_its_echo_yields_no_prompt_echo():
+    client = replaying(StubClient(True, []))
+    sdk_session = session(client)
+    asking = await started_ask(client, sdk_session)
+    client.queue.put_nowait(echo("go"))
+    client.queue.put_nowait(delta("One "))
+    await sdk_session.append("more")
+    client.queue.put_nowait(echo("more"))
+    client.queue.put_nowait(delta("two."))
+    client.queue.put_nowait(RESULT)
+    messages = await asyncio.wait_for(asking, 2.0)
+    assert client.prompts == ["go", "more"]
+    assert [type(m) for m in messages] == [PromptEcho, TextDelta, TextDelta, RunResult]
+
+
+async def test_a_prompt_appended_during_text_runs_as_the_next_turn_of_the_same_ask():
+    client = replaying(StubClient(True, []))
+    sdk_session = session(client)
+    asking = await started_ask(client, sdk_session)
+    client.queue.put_nowait(echo("go"))
+    client.queue.put_nowait(delta("One."))
+    await sdk_session.append("more")
+    client.queue.put_nowait(RESULT)
+    client.queue.put_nowait(echo("more"))
+    client.queue.put_nowait(delta("Two."))
+    client.queue.put_nowait(RESULT)
+    messages = await asyncio.wait_for(asking, 2.0)
+    assert [type(m) for m in messages] == [PromptEcho, TextDelta, RunResult, TextDelta, RunResult]
+
+
+async def test_one_echo_that_merges_two_appended_prompts_settles_both():
+    client = replaying(StubClient(True, []))
+    sdk_session = session(client)
+    asking = await started_ask(client, sdk_session)
+    client.queue.put_nowait(echo("go"))
+    await sdk_session.append("first")
+    await sdk_session.append("second")
+    client.queue.put_nowait(echo("first\nsecond"))
+    client.queue.put_nowait(delta("Done."))
+    client.queue.put_nowait(RESULT)
+    messages = await asyncio.wait_for(asking, 2.0)
+    assert [type(m) for m in messages] == [PromptEcho, TextDelta, RunResult]
+
+
+async def test_an_interrupt_with_an_owed_prompt_reads_to_its_echo_and_interrupts_again():
+    client = replaying(StubClient(True, []))
+    sdk_session = session(client)
+    asking = await started_ask(client, sdk_session)
+    client.queue.put_nowait(echo("go"))
+    await sdk_session.append("more")
+    interrupting = asyncio.create_task(sdk_session.interrupt())
+    while not client.interrupts:
+        await asyncio.sleep(0)
+    client.queue.put_nowait(replace(RESULT, is_error=True, subtype="error_during_execution"))
+    client.queue.put_nowait(echo("more"))
+    while client.interrupts < 2:
+        await asyncio.sleep(0)
+    client.queue.put_nowait(replace(RESULT, is_error=True, subtype="error_during_execution"))
+    await asyncio.wait_for(interrupting, 2.0)
+    await asyncio.wait_for(asking, 2.0)
+    assert client.interrupts == 2
+
+
+async def test_append_without_a_running_ask_raises():
+    sdk_session = session(replaying(StubClient(True, [])))
+    with pytest.raises(RuntimeError):
+        await sdk_session.append("more")

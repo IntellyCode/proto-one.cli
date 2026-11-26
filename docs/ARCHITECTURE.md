@@ -1320,13 +1320,23 @@ At each pause `UtteranceTracker` calls `Responder.listen(heard, utterance_id, au
 the words said since the previous piece, found by aligning the words of the new transcript with
 the words already sent (a re-transcribed word that moved in time is sent once); a pause with no
 new word sends nothing, and words of the latest transcript no piece carried go out as a last piece
-before the commit. The responder counts the complete sentences of the utterance (ending in `.`,
-`?` or `!`; a pause inside a sentence counts its words with the sentence it completes). While fewer
-than `turns.interrupt_sentences` (3) have been sent, each piece is sent at once: it interrupts a
-generation that still writes and opens a new query, or opens a query under the session lock. From
-then on pieces queue and resolve with the running reply; at `turns.queue_sentences` (5) queued
-sentences, the queue is sent as one piece the same way, and the commit sends what still waits
-before it releases. Each reply to pieces is a `listening` `Reply`: its sentences wait in its
+before the commit. The responder counts the complete sentences of the owner's speech
+(`brain/sentence_count.py` `count_sentences`: runs of `.`, `?` or `!` before whitespace; a dot that
+closes a known abbreviation counts zero; a pause inside a sentence counts its words with the
+sentence it completes). The count belongs to the floor (D-501): it starts at zero, returns to zero
+when the audio of a reply of Jarvis starts playing (`PlaybackChanged` with an utterance id, read
+on the responder's bus subscription beside `SpeechStarted`) and when the conversation ends, and
+carries across utterances. While fewer than `turns.interrupt_sentences` (3) have been sent, each
+piece is sent at once: it interrupts a generation that still writes and opens a new query, or
+opens a query under the session lock. From then on pieces queue while a listening reply exists and
+resolve with it; the reply carries the utterance of the latest piece it holds. The queue leaves at
+the running reply's next boundary: a tool call in flight (now or when one starts) takes the queued
+pieces into the running query through `ResponderSession.append` (`SdkSession.append`), where they
+join its turn as one speech message; the start of the reply's text (`ResponderSession`'s `on_text`,
+the first text of each assistant step) cuts the reply and sends the queue as one piece the same way
+a send always goes. At `turns.queue_sentences` (5) queued sentences the queue is sent as one piece,
+and the commit sends what still waits before it releases. An appended piece joins the reply's
+exchange as speech lines and grows the reply's `sent` text. Each reply to pieces is a `listening` `Reply`: its sentences wait in its
 queue, its `ready` and `outcome` describe the latest piece, and every send supersedes the
 sentences waiting. The next message System 1 reads opens with a `[Listening]` line after
 sentences with speech were superseded, a piece interrupted a generation, or a released reply was

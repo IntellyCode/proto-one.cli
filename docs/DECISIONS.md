@@ -7273,6 +7273,33 @@ records what the owner said to Jarvis and about himself.
 the lexicon matcher remained after the lean cut. One `off_record` flag serves both kinds of
 withheld turn, so every reader of kept turns honours both.
 
+## D-501 The sentence count belongs to the floor; queued pieces wait for a boundary
+
+**Status:** accepted, 2026-11-26. Amends D-480 and D-491.
+
+**Decision:** The responder counts the owner's sentences with `count_sentences`
+(`brain/sentence_count.py`): runs of `.`, `?` or `!` before whitespace or the end, where a dot
+closing a known abbreviation (e.g., i.e., etc., vs., cf., Mr., Mrs., Ms., Dr., Prof., St.,
+approx., incl., and No. before a number, with or without the inner dots and spaces of "e. g.")
+counts zero. The count and the queue return to zero when a reply's audio starts playing
+(`PlaybackChanged(playing=True)` with an utterance id on the responder's bus subscription;
+cues carry no utterance id and publish nothing) and when the conversation ends. A piece queues
+once the count reaches `turns.interrupt_sentences` and a listening reply exists, whatever its
+utterance. Queued pieces leave at the running reply's next boundary: a tool call in flight takes
+them into the running query through `ResponderSession.append` (`SdkSession.append`), where they
+join the turn; the first text of the reply (`on_text`) cuts the reply and sends the queue as one
+piece; `turns.queue_sentences` (5) and the commit send the queue as before. The reply carries the
+utterance of its latest piece, and an appended piece joins its exchange and its `sent` text.
+`SdkSession.append` owes one replayed echo per appended prompt and ends the ask at the first
+`ResultMessage` once nothing is owed.
+
+**Why:** the owner's flow is the scarce resource. A sentence count that restarts at each
+utterance lets a resumed utterance interrupt the reply again; the floor is Jarvis's reply
+playing. A tool call is the one moment a prompt joins a running turn (research/notes/r11_ko_sdk.md
+A6 and A9, re-checked by the marked `sdk` test in `tests/sdk/test_live_gateway.py`), and the
+start of the reply's text is the moment a cut costs nothing the owner has heard. A `No.` outside
+the number position ends its sentence, since "no." is also a complete answer.
+
 ## D-502 The collection always arrives; joins run only where text is replaced in place
 
 **Status:** accepted, 2026-11-26. Amends D-490.

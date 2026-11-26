@@ -118,8 +118,9 @@ turns:
   transcript_lead_s: 0.15
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
-  # The first sentences of an utterance each reach System 1 at their pause; later ones queue
-  # and go together at queue_sentences or at the commit.
+  # The first sentences you say each reach System 1 at their pause; the count runs until
+  # Jarvis's reply starts playing. Later pieces queue and join a running tool call, cut a
+  # reply that has started writing, or go together at queue_sentences or at the commit.
   interrupt_sentences: 3
   queue_sentences: 5
   tick_ms: 100

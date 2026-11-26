@@ -14,6 +14,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold
@@ -34,6 +35,7 @@ async def opened(
     config: JarvisConfig,
     tmp_path,
     read_files: bool = True,
+    on_text=lambda: None,
 ):
     session = ResponderSession(
         gateway,
@@ -46,6 +48,7 @@ async def opened(
         job_id="responder-1",
         on_tool=lambda name: None,
         on_tool_done=lambda: None,
+        on_text=on_text,
         on_aside=lambda item: None,
         plugins=[],
     )
@@ -147,3 +150,46 @@ async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
     empty = TurnContext(text="", injected_ids=[])
     again = [event async for event in session.stream("Next.", empty)]
     assert again == [AnswerUnit(text="Again.")]
+
+
+async def test_on_text_fires_at_the_first_text_of_each_assistant_step(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [
+            ThinkingStarted(),
+            TextDelta(text=""),
+            TextDelta(text="I'll look. "),
+            TextDelta(text="Checking"),
+            ToolStarted(name="mcp__jarvis__calendar_events"),
+            TextDelta(text=""),
+            ToolCall(name="mcp__jarvis__calendar_events", input={}),
+            ToolOutcome(tool_use_id="t", text="done", is_error=False),
+            TextDelta(text="All "),
+            TextDelta(text="quiet."),
+            RESULT,
+        ],
+    )
+    heard: list[str] = []
+    session = await opened(gateway, tools, config, tmp_path, on_text=lambda: heard.append("text"))
+    units = []
+    async for unit in session.stream("Go.", TurnContext(text="", injected_ids=[])):
+        heard.append(unit.text)
+        units.append(unit)
+    assert heard == ["text", "I'll look. ", "Checking ", "text", "All quiet."]
+
+
+async def test_append_sends_text_into_the_running_query_with_no_extra_context(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [TextDelta(text="One. "), Hold()])
+    session = await opened(gateway, tools, config, tmp_path)
+    context = TurnContext(text="<jarvis-context>x</jarvis-context>", injected_ids=[])
+    stream = session.stream("Go.", context)
+    await anext(stream)
+    await session.append("More.")
+    assert gateway.sessions[0].appended == ["More."]
+    assert await gateway.opens[0]["prompt_context"]() == ""
+    await session.interrupt()
+    assert [unit async for unit in stream] == []

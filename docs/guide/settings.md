@@ -25,8 +25,8 @@ list, such as `access.deny_read`, replaces the default list whole.
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
 | `claude.permissions` | `safe` | `safe` reads only; `auto` lets Jarvis change files anywhere in the root outside the deny list |
 | `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}`, and its tools are his while Fusion runs |
-| `turns.interrupt_sentences` | `3` | the first sentences of what you say that each reach him at their pause |
-| `turns.queue_sentences` | `5` | after those, the sentences that gather before they reach him together; the rest reach him when you finish |
+| `turns.interrupt_sentences` | `3` | the first sentences of what you say that each reach him at their pause; the count runs until his reply starts playing |
+| `turns.queue_sentences` | `5` | after those, the sentences that gather and reach him together, with the rest when you finish; they reach him sooner while a tool runs, and cut a reply that is already writing |
 
 ## Mac apps
 
