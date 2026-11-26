@@ -31,6 +31,7 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     for name in (
         "responder.md",
         "PARADIGM.md",
+        "decision_making.md",
     ):
         shutil.copy(REPO_CONFIG / "prompts" / name, config_dir / "prompts")
     defaults = base_config

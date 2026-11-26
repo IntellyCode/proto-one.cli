@@ -70,3 +70,18 @@ def test_every_prompt_file_loads(tmp_path):
         rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis").text(path.stem)
         assert rendered.strip(), path.stem
         assert "{owner}" not in rendered, path.stem
+
+
+def test_an_include_line_becomes_the_named_prompt(tmp_path):
+    prompts = tmp_path / "prompts"
+    prompts.mkdir()
+    (prompts / "shared.md").write_text("## Shared\n\n{owner} decides.\n")
+    (prompts / "role.md").write_text("Intro.\n\n{include: shared}\n\nOutro.\n")
+    rendered = PromptLibrary(prompts, tmp_path / "run", owner(), "Jarvis").text("role")
+    assert rendered == "Intro.\n\n## Shared\n\nAlex decides.\n\nOutro.\n"
+
+
+def test_the_mind_prompt_carries_who_decides(tmp_path):
+    rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis").text("responder")
+    assert "## Who decides" in rendered
+    assert "{include:" not in rendered
