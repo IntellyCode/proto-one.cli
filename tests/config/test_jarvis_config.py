@@ -42,7 +42,7 @@ EXPECTED = {
         "permissions": "safe",
         "request_timeout_s": 5,
         "request_retries": 1,
-        "roles": {"responder": "sonnet", "summary": "sonnet", "probe": "haiku"},
+        "roles": {"responder": "sonnet", "summary": "sonnet", "memory": "sonnet", "probe": "haiku"},
     },
     "audio": {
         "input_device": None,
@@ -162,6 +162,15 @@ EXPECTED = {
         "poll_s": 0.25,
     },
     "memory": {"embed_model": "nomic-ai/nomic-embed-text-v1.5"},
+    "memory_file": {
+        "enabled": True,
+        "skills_dir": (Path.home() / ".claude" / "skills").resolve(),
+        "start_timeout_s": 30,
+        "shutdown_timeout_s": 180,
+        "max_chars": 6000,
+        "max_turns": 400,
+        "budget_usd": 1.0,
+    },
     "lexicon": {
         "enabled": True,
         "seed": PROJECT / "config" / "lexicon.yaml",
@@ -248,7 +257,12 @@ def test_override_changes_one_nested_value(tmp_path):
     override = tmp_path / "override.yaml"
     override.write_text("claude:\n  roles:\n    summary: haiku\n")
     config = JarvisConfig.load(DEFAULTS, override)
-    assert config.claude.roles == {"responder": "sonnet", "summary": "haiku", "probe": "haiku"}
+    assert config.claude.roles == {
+        "responder": "sonnet",
+        "summary": "haiku",
+        "memory": "sonnet",
+        "probe": "haiku",
+    }
     claude = {**EXPECTED["claude"], "roles": config.claude.roles}
     assert config.model_dump() == {**EXPECTED, "claude": claude}
 

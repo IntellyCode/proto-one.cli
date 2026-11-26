@@ -21,6 +21,8 @@ claude:
     responder: sonnet
     # The rolling summary of a long conversation at the handover.
     summary: sonnet
+    # The memory pass that keeps the owner's memory file and the learned skills.
+    memory: sonnet
     probe: haiku
 
 audio:
@@ -187,6 +189,20 @@ automation:
 
 memory:
   embed_model: nomic-ai/nomic-embed-text-v1.5
+
+memory_file:
+  # data/memory/MEMORY.md, read whole into every System 1 session prompt. The pass runs at
+  # shutdown, at each handover and at start over the turns since its last run, and writes the
+  # skills it learns into the shared Claude Code skills folder.
+  enabled: true
+  skills_dir: ~/.claude/skills
+  # Seconds start waits for the catch-up pass before System 1's session opens, and seconds
+  # shutdown waits for the last pass.
+  start_timeout_s: 30
+  shutdown_timeout_s: 180
+  max_chars: 6000
+  max_turns: 400
+  budget_usd: 1.0
 
 lexicon:
   enabled: true

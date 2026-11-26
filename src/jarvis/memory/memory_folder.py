@@ -1,0 +1,103 @@
+import json
+import os
+import re
+from pathlib import Path
+
+from loguru import logger
+
+MEMORY = "MEMORY.md"
+OWNED = "skills.json"
+SKILL = re.compile(r"^skills/([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md$")
+
+
+class MemoryFolder:
+    """The owner's memory file and the skills the memory pass keeps.
+
+    `root` holds `MEMORY.md`, at most `max_chars` characters, and `skills.json`, the slugs of the
+    skills the pass created. `skills_dir` is the shared Claude Code skills folder: skill `<slug>`
+    is `<skills_dir>/<slug>/SKILL.md`, addressed as `skills/<slug>/SKILL.md`, with a kebab-case
+    slug and front matter that opens with `name: <slug>`. `write` creates new skills, edits the
+    skills the pass owns, and edits any other existing skill only when its slug is instructed.
+    Every write replaces its file atomically.
+    """
+
+    def __init__(self, root: Path, skills_dir: Path, max_chars: int):
+        self.root = root
+        self.skills_dir = skills_dir
+        self.max_chars = max_chars
+
+    def memory(self) -> str:
+        """Returns the text of `MEMORY.md`, empty while the file is absent."""
+        return _text(self.root / MEMORY)
+
+    def owned(self) -> list[str]:
+        """Returns the slugs of the skills the pass created, in creation order."""
+        path = self.root / OWNED
+        return json.loads(path.read_text()) if path.is_file() else []
+
+    def slugs(self) -> list[str]:
+        """Returns the slug of every skill in the skills folder, in name order."""
+        return sorted(path.parent.name for path in self.skills_dir.glob("*/SKILL.md"))
+
+    def skill(self, slug: str) -> str:
+        """Returns the text of skill `slug`, empty while the skill is absent."""
+        return _text(self.skills_dir / slug / "SKILL.md")
+
+    def write(self, files: dict[str, str], instructed: set[str]) -> list[str]:
+        """Replaces each file of `files`, keyed by its path, with its text.
+
+        A new skill joins the owned skills. An existing skill outside the owned skills and
+        outside `instructed` stays as it is.
+
+        Args:
+            files: The new text of each file, keyed by `MEMORY.md` or `skills/<slug>/SKILL.md`.
+            instructed: The slugs of the skills the owner told Jarvis to change.
+
+        Returns:
+            The paths of the refused skills.
+
+        Raises:
+            ValueError: A path is neither `MEMORY.md` nor a skill path, `MEMORY.md` exceeds
+                `max_chars`, or a skill's front matter misses its name; nothing is written.
+        """
+        for name, text in files.items():
+            _check(name, text, self.max_chars)
+        owned, existing = self.owned(), set(self.slugs())
+        refused = []
+        for name, text in files.items():
+            if name == MEMORY:
+                _replace(self.root / MEMORY, text)
+                continue
+            slug = SKILL.match(name)[1]
+            if slug in existing and slug not in owned and slug not in instructed:
+                logger.warning("Memory pass leaves skill {} as it is: it is the owner's", slug)
+                refused.append(name)
+                continue
+            _replace(self.skills_dir / slug / "SKILL.md", text)
+            if slug not in existing and slug not in owned:
+                owned.append(slug)
+                _replace(self.root / OWNED, json.dumps(owned, indent=2) + "\n")
+        return refused
+
+
+def _text(path: Path) -> str:
+    return path.read_text() if path.is_file() else ""
+
+
+def _check(name: str, text: str, max_chars: int):
+    if name == MEMORY:
+        if len(text) > max_chars:
+            raise ValueError(f"{MEMORY} holds {len(text)} characters, over {max_chars}")
+        return
+    skill = SKILL.match(name)
+    if skill is None:
+        raise ValueError(f"{name!r} is outside the memory folder's files")
+    if not text.startswith(f"---\nname: {skill[1]}\n"):
+        raise ValueError(f"{name} opens without the front matter line 'name: {skill[1]}'")
+
+
+def _replace(path: Path, text: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(text)
+    os.replace(partial, path)

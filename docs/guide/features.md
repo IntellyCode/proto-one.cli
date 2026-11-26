@@ -200,6 +200,30 @@ Your own Claude Code skills are Jarvis's skills, loaded from your plugin folder.
 
 Asks for: `skills.owner_plugin_dir` set to your plugin folder.
 
+## Memory
+
+Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
+of every session and after each handover. His memory pass, a Sonnet session beside him, reads
+the conversation at each quit and each handover, adds what he learned, edits and merges what
+changed, and keeps the file within its size cap.
+
+The same pass turns your corrections into skills, one per kind of task, in your skill template,
+in `~/.claude/skills/`, where every Claude Code session finds them. The first correction of a
+kind of task waits in the memory file; the second creates the skill with both as mistake
+entries, and each later one adds an entry; a pattern across entries becomes a rule marked *(proposed)* and listed in the
+memory file until you confirm or drop it.
+
+- "No, address Ben by his first name and sign with just Denis."
+- "Confirm the proposed rule for supplier emails."
+- "Add to my writing style skill: short sentences."
+
+The pass keeps a list of the skills it created in `data/memory/skills.json` and edits those
+freely; your own skills change only when you tell Jarvis to change one by name. Jarvis loads the
+shared skills through `skills.owner_plugin_dir`: a folder whose `skills` links to
+`~/.claude/skills`.
+
+Asks for: nothing; `memory_file.enabled` switches it off.
+
 ## Hearing names right
 
 - Add names to `config/lexicon.yaml`, one `term` each, with the misheard forms under `aliases`;

@@ -59,9 +59,9 @@ class TurnLog:
     A turn's lexicon corrections live in `lexicon_events` and its humour attempts in
     `humour_attempts`; every read returns them on the `TurnRecord`. A user turn carries the
     `person_id` of its speaker and an assistant turn the `addressee_id` of the person it answers.
-    `on_record`, `since` and `answered_since` return kept turns only: spoken on the record and
-    outside the source turns of forgotten memories. `withheld` names the stored turns among a
-    list that memory leaves out. `set_off_record` marks a turn spoken off the record.
+    `on_record`, `since`, `after` and `answered_since` return kept turns only: spoken on the
+    record and outside the source turns of forgotten memories. `withheld` names the stored turns
+    among a list that memory leaves out. `set_off_record` marks a turn spoken off the record.
 
     The latest conversation read or written is served from memory while no pass transaction is
     open; `on_record` reads the database.
@@ -148,6 +148,14 @@ class TurnLog:
             f"AND {kept_turns('turns')} ORDER BY t_start",
             {"ts": ts, "channel": channel, "speaker": speaker},
         )
+
+    async def after(self, ts: float, limit: int) -> list[TurnRecord]:
+        """Returns the latest `limit` kept turns that start after `ts`, in start order."""
+        turns = await self._select(
+            f"t_start > :ts AND {kept_turns('turns')} ORDER BY t_start DESC LIMIT :limit",
+            {"ts": ts, "limit": limit},
+        )
+        return turns[::-1]
 
     async def last_user_turn(self) -> TurnRecord | None:
         """Returns the most recent turn spoken or typed by the user."""

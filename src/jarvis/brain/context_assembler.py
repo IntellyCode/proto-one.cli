@@ -13,6 +13,7 @@ from jarvis.contracts import (
     SignalTag,
     TurnRecord,
 )
+from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
@@ -50,7 +51,14 @@ class ContextAssembler:
         self._body = BodyFacts(config)
         self._screen = config.automation.screen
         self._run_dir = config.paths.data_dir / "run"
-        self._layers = CoreLayers(personality)
+        self._layers = CoreLayers(
+            personality,
+            MemoryFolder(
+                config.paths.data_dir / "memory",
+                config.memory_file.skills_dir,
+                config.memory_file.max_chars,
+            ),
+        )
         self._said: tuple[str, dict[str, SignalLine]] = ("", {})
 
     async def for_turn(
@@ -164,10 +172,11 @@ class ContextAssembler:
         """Writes the system prompt of the responder session `job_id` and returns it.
 
         The file holds, in order: the whole essay of `core.md`, `responder.md`, "## My body"
-        and "## Where I live" from the running config, and, for a session that continues a
-        conversation, "## This conversation so far" with `summary` and the `carried` lines word
-        for word. With `automation.screen` on, the screen paragraph of `responder_screen.md`
-        follows the responder prompt.
+        and "## Where I live" from the running config, "## My memory" with `MEMORY.md` whole
+        while it holds text, and, for a session that continues a conversation, "## This
+        conversation so far" with `summary` and the `carried` lines word for word. With
+        `automation.screen` on, the screen paragraph of `responder_screen.md` follows the
+        responder prompt.
 
         Args:
             job_id: The job id of the session, the name of the file.
@@ -181,6 +190,9 @@ class ContextAssembler:
         if self._screen:
             parts.append(self._prompts.text("responder_screen").strip())
         parts += [self._body.body(), self._body.home()]
+        memory = self._layers.memory()
+        if memory is not None:
+            parts.append(memory)
         path = self._run_dir / "responder" / f"{job_id}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         text = "\n\n".join(parts) + "\n"

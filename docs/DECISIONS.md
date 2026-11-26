@@ -7017,3 +7017,41 @@ skips those. A tap that cannot start reports `off`, and `GlobalKeys` logs one WA
 
 **Why:** every word heard reaches the field once and in order, and Jarvis edits only text it
 pasted and the owner has left alone.
+
+## D-498 One memory file, read whole, kept by a memory pass
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** `data/memory/MEMORY.md` holds everything Jarvis remembers about the owner, and
+`CoreLayers` places it whole under "## My memory" in every System 1 session prompt, after the
+home section. `MemoryPass` runs on the `memory` role (Sonnet, effort medium, no tools) at
+shutdown within `memory_file.shutdown_timeout_s`, at each handover as the summary is folded, and
+at start, where it catches up turns a cut-short pass left and System 1's session waits for it up
+to `memory_file.start_timeout_s` before it opens, the rest running on in the background. Each run reads the kept turns after
+the stored `memory_pass.last_ts`, the latest `memory_file.max_turns`, and rewrites the file
+whole: it adds, edits, merges and deletes lines, within `memory_file.max_chars`; a reply over the
+cap goes back once to be shortened. A stored reply moves the mark; a failed run leaves its turns
+for the next.
+
+**Why:** System 1 reads the file at session start and after the handover, so a pass at those
+moments keeps every session current with one model call per conversation.
+
+## D-499 Learned skills in the shared skills folder, owned by a manifest
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the same pass learns from the owner's corrections per kind of task. The first
+correction of a kind waits in the memory file under "## Corrections waiting for a skill"; the
+second creates a skill from the owner's skill-template (read from `memory_file.skills_dir`,
+`~/.claude/skills` by default) carrying both as mistake entries; a skill the pass owns gains one
+entry per later correction or stated practice. A pattern
+across entries becomes a rule line marked *(proposed)*, listed under the memory file's
+"## Proposed rules"; the owner's yes or no in conversation reaches the next pass, which promotes
+or deletes it. `data/memory/skills.json` lists the skills the pass created; `MemoryFolder.write`
+edits those, creates new ones, and changes any other existing skill only when the reply quotes
+the owner's words naming that skill and the words stand in a user turn of the run. System 1
+loads the shared folder through `skills.owner_plugin_dir`.
+
+**Why:** every Claude Code session shares the skills, the owner never has to write one himself,
+and his own skills change only on his word, enforced in code.
+
