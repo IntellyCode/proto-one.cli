@@ -40,6 +40,7 @@ def automation(**changes) -> AutomationConfig:
         "iwork_guard": 40000,
         "iwork_timeout_s": 120.0,
         "screen": False,
+        "terminal": False,
         "osa_timeout_s": 15.0,
         "library_timeout_s": 60.0,
         "poll_s": 0.25,
@@ -127,6 +128,12 @@ async def test_safari_on_builds_the_safari_tools():
     mac = make_mac(automation(safari=True))
     names = {definition.name for definition in mac.tools.tools()}
     assert {"safari_tabs", "safari_click", "safari_bookmarks"} <= names
+
+
+async def test_terminal_on_builds_the_terminal_tools():
+    mac = make_mac(automation(terminal=True))
+    names = {definition.name for definition in mac.tools.tools()}
+    assert names == {"terminal_run", "terminal_type", "terminal_windows"}
 
 
 async def test_books_on_builds_the_books_tools():

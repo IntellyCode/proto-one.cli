@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import time
 from typing import Any
@@ -7,6 +8,7 @@ from jarvis.mac.safari_app import SafariApp
 
 POLL_S = 0.25
 SETTLE_S = 1.5
+CHUNK_BYTES = 192_000
 
 PRELUDE = """function label(e){const v=e.type==="password"?"":(e.value||"");
 return ((e.innerText||"")+" "+v+" "+(e.getAttribute("aria-label")||"")+" "+
@@ -76,10 +78,31 @@ MEASURE = (
     + """const e=q.selector?pick(q)[q.n]:null;
 return JSON.stringify(size(scroller(e&&e.parentElement)));"""
 )
+BEGIN = """window.__jvUpload={name:q.name,type:q.type,parts:[]};return JSON.stringify(true);"""
+CHUNK = """window.__jvUpload.parts.push(q.data);
+return JSON.stringify(window.__jvUpload.parts.length);"""
+ATTACH = """const u=window.__jvUpload;delete window.__jvUpload;
+const e=pick(q)[q.n];if(!e)return JSON.stringify(null);
+const parts=u.parts.map(p=>{const b=atob(p);const a=new Uint8Array(b.length);
+for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;});
+const file=new File(parts,u.name,{type:u.type});
+const dt=new DataTransfer();dt.items.add(file);
+if(e.tagName==="INPUT"&&e.type==="file"){e.files=dt.files;
+e.dispatchEvent(new Event("input",{bubbles:true}));
+e.dispatchEvent(new Event("change",{bubbles:true}));
+const files=Array.from(e.files).map(f=>({name:f.name,size:f.size}));
+return JSON.stringify({kind:"input",files:files});}
+let handled=false;
+for(const t of ["dragenter","dragover","drop"]){
+const ev=new DragEvent(t,{bubbles:true,cancelable:true,composed:true,dataTransfer:dt});
+e.dispatchEvent(ev);handled=ev.defaultPrevented;}
+return JSON.stringify({kind:"drop",files:[{name:file.name,size:file.size}],handled:handled});"""
 
 
 class SafariPage:
-    """Finds, clicks, fills, submits and scrolls elements of a Safari page through JavaScript.
+    """Finds, clicks, fills, submits, scrolls and uploads to elements of a Safari page.
+
+    Every method runs page JavaScript.
 
     `wait(ref, seconds)` polls the page's load state every `POLL_S` seconds.
 
@@ -150,6 +173,25 @@ class SafariPage:
             await asyncio.sleep(POLL_S)
             place |= await self._run(ref, MEASURE, **query)
         return place
+
+    async def upload(
+        self, ref: str, selector: str, text: str, n: int, name: str, mime: str, data: bytes
+    ) -> dict[str, Any] | None:
+        """Gives the page the file `name` holding `data` through the element picked.
+
+        The bytes travel in base64 chunks of `CHUNK_BYTES` bytes, each in one `do JavaScript`
+        call, into a buffer of the page; the last call assembles a `File` of type `mime`, puts
+        it in a `DataTransfer` and, for an `input[type=file]`, assigns `files` and dispatches
+        input and change, for any other element dispatches dragenter, dragover and drop on it.
+        Returns `kind` (`input` or `drop`) and `files`, the name and size of each file the
+        input holds after the assignment, with `handled` for a drop, true when the page
+        cancelled the drop event; None when no element matches.
+        """
+        await self._run(ref, BEGIN, name=name, type=mime)
+        for start in range(0, len(data), CHUNK_BYTES):
+            chunk = base64.b64encode(data[start : start + CHUNK_BYTES]).decode()
+            await self._run(ref, CHUNK, data=chunk)
+        return await self._run(ref, ATTACH, selector=selector, text=text, n=n)
 
     async def wait(self, ref: str, seconds: float) -> bool:
         """Reads the page's `document.readyState` until it is `complete` or `seconds` pass.

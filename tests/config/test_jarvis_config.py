@@ -156,6 +156,7 @@ EXPECTED = {
         "iwork_guard": 40000,
         "iwork_timeout_s": 120.0,
         "screen": False,
+        "terminal": False,
         "osa_timeout_s": 15.0,
         "library_timeout_s": 60.0,
         "poll_s": 0.25,

@@ -92,6 +92,20 @@ developers" is on, or Settings, Developer in recent versions).
 Reading bookmarks asks for Full Disk Access. Submitting a form, and a click on a submit control,
 wait for your yes.
 
+Files go up through the page: "upload my CV to this form" reads the file under the read rules,
+hands it to the page's file input (or drops it on a drop zone) and reads the input back to confirm.
+Safari stays in the background; the form stays unsent until you say so.
+
+## Terminal
+
+- "Open a Terminal in the repo and run git status." "Start Claude in the thesis folder."
+- "Type yes in that window."
+
+Jarvis opens a Terminal window in the folder and runs the command in it, `claude` included; the
+window stays yours. Every command runs.
+
+Asks for: `automation.terminal: true` and Automation of Terminal.
+
 ## WhatsApp
 
 - "Read my last messages from Maria." "Which chats do I have?"

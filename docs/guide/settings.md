@@ -40,8 +40,55 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `automation.whatsapp` | WhatsApp |
 | `automation.books` | Apple Books |
 | `automation.iwork` | Pages, Keynote and Numbers |
+| `automation.terminal` | Terminal: windows opened in a folder, lines entered in a window |
 | `automation.screen` | looking at your screen, typing at your cursor, the clipboard |
 | `automation.chrome` | Chrome, through the Claude in Chrome extension |
+
+## The Mac tools in Claude Code
+
+`jarvis-mac-mcp` serves the Mac tools of the section above to any Claude Code session over stdio,
+under the server name `jarvis-mac`. Register it once from the repository folder:
+
+```
+claude mcp add --scope user jarvis-mac -- uv run --project /Users/your-name/jarvis jarvis-mac-mcp
+```
+
+Every app is on except Chrome and the screen tools. A YAML file passed as `--config <file>`
+changes the defaults; it names only the keys it changes:
+
+```yaml
+owner: Alex
+timezone: Europe/Berlin
+read_folders: [~/Documents]
+write_folders: [~/Documents/Work]
+deny: ["~/.ssh/**", "**/.env"]
+automation:
+  mail: false
+  whatsapp: false
+```
+
+The send tools run at once in this server, so Claude Code asks for your yes with a permission
+rule. Add the five send tools to `ask` in `~/.claude/settings.json`; Claude Code's prompt shows
+the tool input (recipient, subject, text, attachments), and your yes releases the send.
+
+```json
+{
+  "permissions": {
+    "ask": [
+      "mcp__jarvis-mac__mail_send",
+      "mcp__jarvis-mac__whatsapp_send",
+      "mcp__jarvis-mac__whatsapp_send_file",
+      "mcp__jarvis-mac__safari_submit",
+      "mcp__jarvis-mac__safari_click"
+    ]
+  }
+}
+```
+
+The server marks these five tools with the MCP hints `destructiveHint` and `openWorldHint`.
+`safari_click` sends only when the click submits a form. Every other tool, delete included, runs
+at once. `terminal_run` and `terminal_type` run any command; add them to `ask` as well when a session
+should check with you first.
 
 ## Listening and voice
 

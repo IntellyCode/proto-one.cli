@@ -1,0 +1,53 @@
+from jarvis.mac.osa_runner import OsaRunner
+
+OPEN = """on run argv
+	tell application "Terminal"
+		activate
+		set shellLine to "cd " & quoted form of (item 1 of argv)
+		if (item 2 of argv) is not "" then set shellLine to shellLine & " && " & (item 2 of argv)
+		do script shellLine
+		return (id of front window) as text
+	end tell
+end run"""
+ENTER = """on run argv
+	tell application "Terminal"
+		do script (item 2 of argv) in (window id ((item 1 of argv) as integer))
+		return "ok"
+	end tell
+end run"""
+WINDOWS = """tell application "Terminal"
+	set out to {}
+	repeat with w in windows
+		set end of out to ((id of w) as text) & tab & (name of w) & tab & ¬
+			((busy of selected tab of w) as text)
+	end repeat
+	set AppleScript's text item delimiters to linefeed
+	return out as text
+end tell"""
+
+
+class TerminalApp:
+    """Opens Terminal windows and runs text in them through AppleScript `do script`.
+
+    `open(folder, command)` opens a new window whose shell changes to `folder` and runs `command`
+    when it is not empty, brings Terminal to the front and returns the window's id.
+    `enter(window, text)` runs `text` as a line in the selected tab of the window with that id.
+    `windows()` returns one `id<TAB>title<TAB>busy` line per window. Every call runs one fixed
+    script of this module through `OsaRunner`, with its values as argv; Terminal's scripting
+    needs the Automation permission only.
+    """
+
+    def __init__(self, runner: OsaRunner):
+        self._runner = runner
+
+    async def open(self, folder: str, command: str) -> int:
+        """Opens a window in `folder`, runs `command` there and returns the window's id."""
+        return int(await self._runner.applescript(OPEN, folder, command))
+
+    async def enter(self, window: int, text: str):
+        """Runs `text` as a line in the selected tab of the window with id `window`."""
+        await self._runner.applescript(ENTER, str(window), text)
+
+    async def windows(self) -> list[str]:
+        """Returns one `id<TAB>title<TAB>busy` line per Terminal window."""
+        return (await self._runner.applescript(WINDOWS)).splitlines()
