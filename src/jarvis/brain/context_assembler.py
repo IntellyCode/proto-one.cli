@@ -19,6 +19,7 @@ from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.signals.signal_renderer import SignalRenderer
+from jarvis.skills.skills import Skills
 
 UNKNOWN_OWNER = "The owner's name is unknown."
 WOKEN_BY_NAME = "Your name just woke you."
@@ -58,6 +59,7 @@ class ContextAssembler:
                 config.memory_file.skills_dir,
                 config.memory_file.max_chars,
             ),
+            Skills(config.skills.owner_plugin_dir),
         )
         self._said: tuple[str, dict[str, SignalLine]] = ("", {})
 
@@ -173,7 +175,8 @@ class ContextAssembler:
 
         The file holds, in order: the whole essay of `core.md`, `responder.md`, "## My body"
         and "## Where I live" from the running config, "## My memory" with `MEMORY.md` whole
-        while it holds text, and, for a session that continues a conversation, "## This
+        while it holds text, "## Your skills" with one line per skill of the owner, and, for a
+        session that continues a conversation, "## This
         conversation so far" with `summary` and the `carried` lines word for word. With
         `automation.screen` on, the screen paragraph of `responder_screen.md` follows the
         responder prompt.
@@ -193,6 +196,9 @@ class ContextAssembler:
         memory = self._layers.memory()
         if memory is not None:
             parts.append(memory)
+        skills = self._layers.skills()
+        if skills is not None:
+            parts.append(skills)
         path = self._run_dir / "responder" / f"{job_id}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         text = "\n\n".join(parts) + "\n"

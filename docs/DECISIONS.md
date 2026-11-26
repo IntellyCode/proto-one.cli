@@ -7147,7 +7147,10 @@ a running turn reports inside it.
 **Decision:** the responder session loads `Skills.plugins()`, the plugin root
 `skills.owner_plugin_dir`, for System 1 and its subagents. The owner's Claude Code skills reach it
 through a plugin folder that holds one link, `skills`, to `~/.claude/skills`, so the session loads
-that skills folder and nothing else from `~/.claude`. `responder.mcp_servers` are served beside
+that skills folder and nothing else from `~/.claude`. Sessions run with
+`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, so the CLI's skill listing is absent; the session prompt
+carries "## Your skills" instead: one `plugins:<name>: <description>` line per skill, read from the
+front matter of each `SKILL.md`, written at session start and after the handover. `responder.mcp_servers` are served beside
 `jarvis` by name (Fusion 360's add-in as `{type: http, url: http://127.0.0.1:27182/mcp}`, set in
 `config/local.yaml`); `safe` mode allows each server rule `mcp__<name>`, and under `auto` the
 permission classifier judges each call.

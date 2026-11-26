@@ -257,6 +257,17 @@ async def test_the_session_prompt_holds_the_memory_file_whole_after_the_home(con
     assert text.rstrip().endswith("- Alex sources parts from Mouser.")
 
 
+async def test_the_session_prompt_names_the_owner_skills_after_the_memory(config, memory, tmp_path):
+    skill = tmp_path / "plugin" / "skills" / "writing"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: writing\ndescription: Drafts prose.\n---\n")
+    owned = config.skills.model_copy(update={"owner_plugin_dir": tmp_path / "plugin"})
+    config = config.model_copy(update={"skills": owned})
+    text = (await assembler(config, memory).session_prompt("r-1", None, [])).path.read_text()
+    assert text.rstrip().endswith("- plugins:writing: Drafts prose.")
+    assert text.index("## Where I live") < text.index("## Your skills")
+
+
 async def test_a_handover_prompt_ends_with_the_summary_and_the_carried_lines(config, memory):
     carried = ["[Person: Alex]: " + "Ellsberg " * 3_000, "[Said aloud]: Two urns."]
     prompt = await assembler(config, memory).session_prompt(
