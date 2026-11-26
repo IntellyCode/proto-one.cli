@@ -100,8 +100,7 @@ entries, and takes today as `last_reviewed`.
 
 {owner}'s own skills change only on his explicit word: when he tells {name} to change one of
 them, write the change into that skill and put his words, quoted exactly as they stand in the
-conversation and naming the skill, on its path line: `=== skills/<slug>/SKILL.md instructed:
-<his words>`. Every other finding about one of his skills goes into the memory file.
+conversation and naming the skill, on its path line after the summary (see Reply). Every other finding about one of his skills goes into the memory file.
 
 ## Voice
 
@@ -117,9 +116,13 @@ Reply with one block per file you rewrite, each opening with its path alone on a
 ```
 === MEMORY.md
 <the whole memory file>
-=== skills/<slug>/SKILL.md
+=== skills/<slug>/SKILL.md summary: <slug>: <the change in a few words>
 <the whole skill>
 ```
+
+The summary is the one-line git commit message of that skill, such as
+`cad-sketching: mistake entry, track spacing`. A skill of {owner}'s that carries `instructed:`
+puts it after the summary: `=== skills/<slug>/SKILL.md summary: <summary> instructed: <his words>`.
 
 Each block holds the whole new text of its file. A file you leave unchanged stays out of the
 reply, and the reply is the blocks alone, outside any code fence. When the conversation teaches

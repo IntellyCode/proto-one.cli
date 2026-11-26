@@ -7068,6 +7068,14 @@ edits those, creates new ones, and changes any other existing skill only when th
 the owner's words naming that skill and the words stand in a user turn of the run. System 1
 loads the shared folder through `skills.owner_plugin_dir`.
 
+**Amended (2026-11-26):** the skills folder is a git repository. `SkillsHistory`
+(`memory/skills_history.py`, used by `MemoryFolder`) commits the owner's uncommitted changes as
+`Owner edits` under the repository's default identity at each pass run and before the pass writes
+a skill; each skill the pass writes is its own commit, authored and committed by
+`Jarvis <jarvis@localhost>`, with the pass's `summary:` on the skill's path line as its message.
+A skills folder without a repository logs one INFO line and writes without history; a failing git
+command logs a warning and the write stands.
+
 **Why:** every Claude Code session shares the skills, the owner never has to write one himself,
 and his own skills change only on his word, enforced in code.
 

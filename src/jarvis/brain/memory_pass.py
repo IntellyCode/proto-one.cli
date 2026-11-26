@@ -19,7 +19,9 @@ JOB = "memory-pass"
 LAST_TS = "memory_pass.last_ts"
 NOTHING_NEW = "NOTHING NEW"
 TEMPLATE = "skill-template"
-FILE = re.compile(r"^=== (\S+)(?: instructed: (.+?))?[ \t]*$", re.MULTILINE)
+FILE = re.compile(
+    r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE
+)
 
 
 class MemoryPass:
@@ -34,7 +36,8 @@ class MemoryPass:
     owner's other skills with the whole text of each one a user turn names, and the latest
     `max_turns` kept turns after the stored `memory_pass.last_ts`, one speaker line each.
 
-    The reply is `NOTHING NEW` or one `=== <path>` block per rewritten file. An edit to a skill
+    The reply is `NOTHING NEW` or one `=== <path>` block per rewritten file; a skill's path line
+    carries `summary: <one line>`, the message of the skill's git commit. An edit to a skill
     the pass does not own carries `instructed: <the owner's words>` on its path line, and counts
     as instructed when those words name the skill and stand in a user turn of the run, letter
     case aside. A memory file over
@@ -130,7 +133,8 @@ class MemoryPass:
         turns = await self._turns.after(since, self._config.max_turns)
         if not turns:
             return
-        files, quotes = await self._ask(self._message(turns))
+        self._folder.record_owner_edits()
+        files, quotes, summaries = await self._ask(self._message(turns))
         memory = files.get(MEMORY, "")
         if (excess := self._folder.excess(memory)) is not None:
             files.update((await self._ask(shorten(memory, excess, self._folder.max_chars)))[0])
@@ -142,14 +146,14 @@ class MemoryPass:
             and _names(quote.lower(), slug := skill[1])
             and any(quote.lower() in text for text in said)
         }
-        refused = self._folder.write(files, instructed)
+        refused = self._folder.write(files, instructed, summaries)
         await self._kv.set(LAST_TS, repr(turns[-1].t_start))
         written = [path for path in files if path not in refused]
         logger.info(
             "Memory pass read {} turns and wrote {}", len(turns), ", ".join(written) or "nothing"
         )
 
-    async def _ask(self, message: str) -> tuple[dict[str, str], dict[str, str]]:
+    async def _ask(self, message: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
         system_prompt = self._prompts.file("memory_pass")
         text, result = await self._gateway.ask_once(
             ROLE,
@@ -212,15 +216,15 @@ def _blocks(folder: MemoryFolder, slugs: list[str]) -> str:
     return "\n".join(f"=== skills/{slug}/SKILL.md\n{folder.skill(slug)}" for slug in slugs)
 
 
-def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str]]:
-    """Returns the files of a pass reply by path, and the instruction quoted for each path.
+def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    """Returns the files of a pass reply by path, the instruction quoted and the summary of each.
 
     Raises:
         ValueError: The reply holds text outside its blocks or no block at all.
     """
     text = reply.strip()
     if text == NOTHING_NEW:
-        return {}, {}
+        return {}, {}, {}
     marks = list(FILE.finditer(text))
     if not marks or text[: marks[0].start()].strip():
         raise ValueError(f"Memory pass reply is unusable: {text[:200]!r}")
@@ -229,4 +233,5 @@ def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str]]:
         mark[1]: text[mark.end() : end].strip() + "\n"
         for mark, end in zip(marks, ends, strict=True)
     }
-    return files, {mark[1]: mark[2].strip().strip('"') for mark in marks if mark[2]}
+    quotes = {mark[1]: mark[3].strip().strip('"') for mark in marks if mark[3]}
+    return files, quotes, {mark[1]: mark[2].strip() for mark in marks if mark[2]}

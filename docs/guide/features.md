@@ -237,6 +237,9 @@ in `~/.claude/skills/`, where every Claude Code session finds them. The first co
 kind of task waits in the memory file; the second creates the skill with both as mistake
 entries, and each later one adds an entry; a pattern across entries becomes a rule marked *(proposed)* and listed in the
 memory file until you confirm or drop it.
+When `~/.claude/skills` is a git repository, each pass first commits your uncommitted edits as
+`Owner edits`, then commits every skill it writes as its own commit by `Jarvis <jarvis@localhost>`
+with a one-line summary; the history shows who changed what.
 
 - "No, address Ben by his first name and sign with just Denis."
 - "Confirm the proposed rule for supplier emails."

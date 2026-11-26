@@ -5,6 +5,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from jarvis.memory.skills_history import SkillsHistory
+
 MEMORY = "MEMORY.md"
 OWNED = "skills.json"
 SKILL = re.compile(r"^skills/([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md$")
@@ -28,13 +30,15 @@ class MemoryFolder:
     `skills/<slug>/SKILL.md`, with a kebab-case slug and front matter that opens with
     `name: <slug>`. `write` creates new skills, edits the skills the pass owns, and edits any
     other existing skill only when its slug is instructed.
-    Every write replaces its file atomically.
+    Every write replaces its file atomically, and each skill write joins the skills folder's git
+    history through `SkillsHistory`.
     """
 
     def __init__(self, root: Path, skills_dir: Path, max_chars: int):
         self.root = root
         self.skills_dir = skills_dir
         self.max_chars = max_chars
+        self._history = SkillsHistory(skills_dir)
 
     def memory(self) -> str:
         """Returns the text of `MEMORY.md`, empty while the file is absent."""
@@ -57,7 +61,13 @@ class MemoryFolder:
         """Returns the text of skill `slug`, empty while the skill is absent."""
         return _text(self.skills_dir / slug / "SKILL.md")
 
-    def write(self, files: dict[str, str], instructed: set[str]) -> list[str]:
+    def record_owner_edits(self):
+        """Commits the owner's uncommitted changes in the skills folder as `Owner edits`."""
+        self._history.commit_owner_edits()
+
+    def write(
+        self, files: dict[str, str], instructed: set[str], summaries: dict[str, str] | None = None
+    ) -> list[str]:
         """Replaces each file of `files`, keyed by its path, with its text.
 
         A new skill joins the owned skills. An existing skill outside the owned skills and
@@ -66,6 +76,8 @@ class MemoryFolder:
         Args:
             files: The new text of each file, keyed by `MEMORY.md` or `skills/<slug>/SKILL.md`.
             instructed: The slugs of the skills the owner told Jarvis to change.
+            summaries: The one-line commit message of each skill path; a skill without one is
+                committed as `<slug>: update`.
 
         Returns:
             The paths of the refused skills.
@@ -77,6 +89,8 @@ class MemoryFolder:
         """
         for name, text in files.items():
             _check(name, text, self.max_chars)
+        self.record_owner_edits()
+        summaries = summaries or {}
         owned, existing = self.owned(), set(self.slugs())
         refused = []
         for name, text in files.items():
@@ -89,6 +103,7 @@ class MemoryFolder:
                 refused.append(name)
                 continue
             _replace(self.skills_dir / slug / "SKILL.md", text)
+            self._history.commit_skill(slug, summaries.get(name) or f"{slug}: update")
             if slug not in existing and slug not in owned:
                 owned.append(slug)
                 _replace(self.root / OWNED, json.dumps(owned, indent=2) + "\n")

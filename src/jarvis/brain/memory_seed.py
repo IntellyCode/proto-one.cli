@@ -107,7 +107,7 @@ class MemorySeed:
         )
         if result.is_error:
             raise ValueError(f"Memory seed reply is an error: {text[:200]!r}")
-        files, _ = reply_files(text)
+        files, _, _ = reply_files(text)
         if set(files) != {MEMORY}:
             raise ValueError(f"Memory seed reply holds {sorted(files)}, not {MEMORY}")
         return files
