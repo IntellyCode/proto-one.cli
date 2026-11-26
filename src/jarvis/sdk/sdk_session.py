@@ -97,6 +97,14 @@ class SdkSession:
     user message read before the echo of the asked prompt: the rest of a turn the CLI ran before
     it took the prompt up. Each result is metered.
 
+    `append(prompt)` puts a prompt on the live client during an `ask()` of a session opened with
+    replay. The CLI takes it up inside the running turn after a tool result, or as a turn of its
+    own after the running one; either way it echoes the prompt. The `ask()` owes one echo per
+    appended prompt, an echo that holds several prompts settles them all, and an echo of an
+    appended prompt yields no `PromptEcho`. The `ask()` ends at the first `ResultMessage` once it
+    owes none. An `interrupt()` while prompts are owed drains to their echo, interrupts again and
+    drains the turn that runs them.
+
     `send()` puts a query on the live client and leaves every query in flight running;
     `receive()` yields the whole stream, one `RunResult` per query sent, in send order; and
     `abort()` interrupts the query in flight and leaves its aborted result to the reader.
@@ -142,6 +150,7 @@ class SdkSession:
         self._paused = False
         self._cut = False
         self._asked = ""
+        self._owed: list[str] = []
         self._echoed = True
         self._readers = 0
         self._quiet = asyncio.Event()
@@ -174,6 +183,7 @@ class SdkSession:
             self._in_flight = True
             self._cut = False
             self._asked = prompt
+            self._owed = []
             self._echoed = not self._replay
             failed = False
             await self._client.query(prompt)
@@ -182,7 +192,7 @@ class SdkSession:
                     failed = message.is_error and message.subtype == "success"
                 async for item in self._translated(message):
                     yield item
-                if isinstance(message, ResultMessage):
+                if isinstance(message, ResultMessage) and not self._owed:
                     break
         except CONNECTION_ERRORS as error:
             self._in_flight = False
@@ -195,6 +205,21 @@ class SdkSession:
             raise UsagePausedError(self._gate.refusal())
         if failed and not self._cut:
             raise ConnectionTroubleError("The Claude query ended in an error result")
+
+    async def append(self, prompt: str) -> None:
+        """Puts `prompt` on the live client while an `ask()` runs; the `ask()` owes its echo.
+
+        Raises:
+            RuntimeError: When no `ask()` runs or the session was opened without replay.
+        """
+        if not self._in_flight or not self._replay:
+            raise RuntimeError("append needs a running ask() on a session opened with replay")
+        self._owed.append(prompt)
+        try:
+            await self._client.query(prompt)
+        except BaseException:
+            self._owed.remove(prompt)
+            raise
 
     async def aside(self) -> AsyncIterator[SdkMessage]:
         """Yields the `TaskEnded` and `InjectedReply` items of the stream until it ends.
@@ -292,13 +317,28 @@ class SdkSession:
                     self._ended = True
                     self._aside.put_nowait(None)
                     return None
+                if self._settles(message):
+                    if self._cut:
+                        await self._client.interrupt()
+                    continue
                 if self._goes_aside(message):
                     await self._foreign(message)
                     continue
                 if isinstance(message, ResultMessage):
-                    self._in_flight = False
+                    self._in_flight = bool(self._owed)
                     await self._meter(message)
                 return message
+
+    def _settles(self, message: Message) -> bool:
+        """Returns whether `message` echoes owed prompts, and settles the ones it holds."""
+        echo = _echo_text(message)
+        if echo is None or not self._owed:
+            return False
+        left = [prompt for prompt in self._owed if not _holds(echo, prompt)]
+        if len(left) == len(self._owed):
+            return False
+        self._owed = left
+        return True
 
     def _goes_aside(self, message: Message) -> bool:
         """Returns whether `message`, read inside an `ask()`, belongs to a turn of the CLI's own."""

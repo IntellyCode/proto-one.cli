@@ -39,10 +39,14 @@ class ResponderSession:
     written before it. The first text logs its time since the query started, and each tool
     outcome its time since the tool call started. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
-    outcome. The session opens with replay, and `tool_running` reads whether a tool call of the
+    outcome. `on_text` hears the first text of each assistant step, at the start of a query and
+    after each tool outcome, before the sentence that text forms leaves `stream()`. The session
+    opens with replay, and `tool_running` reads whether a tool call of the
     current query sits between its start and its outcome. `interrupt()` interrupts the running
     query and drains it to its result; the cut query's stream yields no further sentence and
-    ends early. `result` holds the `RunResult` of the latest completed query.
+    ends early. `append(text)` sends `text` into the running query, where it joins the turn at
+    the next tool result or runs as the turn after it. `result` holds the `RunResult` of the
+    latest completed query.
 
     `point` is the latest transcript point of the session, a session id and a message uuid, and
     `fork(point)` opens a second session with the same settings whose history is this one's up
@@ -62,6 +66,7 @@ class ResponderSession:
         job_id: str,
         on_tool: Callable[[str], None],
         on_tool_done: Callable[[], None],
+        on_text: Callable[[], None],
         on_aside: Callable[[TaskEnded | InjectedReply], None],
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
@@ -77,6 +82,7 @@ class ResponderSession:
         self._job_id = job_id
         self._on_tool = on_tool
         self._on_tool_done = on_tool_done
+        self._on_text = on_text
         self._on_aside = on_aside
         self._plugins = plugins
         self._aside: asyncio.Task[None] | None = None
@@ -138,6 +144,7 @@ class ResponderSession:
             self._job_id,
             self._on_tool,
             self._on_tool_done,
+            self._on_text,
             self._on_aside,
             self._plugins,
             chrome=self._chrome,
@@ -169,11 +176,15 @@ class ResponderSession:
         answer = Sentences()
         started_ts = asked_ts = time.monotonic()
         first = True
+        stepping = True
         async for message in self._session.ask(text):
             if self._cut:
                 continue
             match message:
                 case TextDelta():
+                    if stepping and message.text:
+                        stepping = False
+                        self._on_text()
                     if first:
                         first = False
                         logger.info(
@@ -190,6 +201,7 @@ class ResponderSession:
                 case ToolOutcome():
                     logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
                     self._tools_running = max(0, self._tools_running - 1)
+                    stepping = True
                     self._on_tool_done()
                 case RunResult():
                     self.result = message
@@ -205,6 +217,11 @@ class ResponderSession:
         if not self._cut:
             for unit in answer.flush():
                 yield AnswerUnit(text=unit)
+
+    async def append(self, text: str):
+        """Sends `text` into the running query."""
+        self._pending = ""
+        await self._session.append(text)
 
     async def interrupt(self):
         """Interrupts the running query and drains it."""

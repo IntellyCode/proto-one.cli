@@ -20,6 +20,7 @@ from jarvis.contracts import (
     HeardRun,
     Injection,
     MindActivity,
+    PlaybackChanged,
     SpeechStarted,
     Word,
 )
@@ -1107,3 +1108,170 @@ async def test_a_fork_still_opening_at_the_piece_leaves_the_listening_frame(
     assert gateway.sessions[0].prompts[1].startswith(LISTENING)
     release.set()
     await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].closed)
+
+
+THREE = "One. Two. Three."
+
+
+def played(bus, utterance_id: str | None = "R-1"):
+    bus.publish(PlaybackChanged(ts=time.time(), playing=True, utterance_id=utterance_id))
+
+
+async def test_the_count_carries_across_utterances_until_a_reply_plays(responder, gateway, bus):
+    gateway.script("responder", reply("<|nothing|>"), reply("Next."))
+    await responder.start()
+    first = await listen(responder, THREE)
+    await until(lambda: first.finished)
+    second = await responder.listen(heard_run("Four."), "U-2", 20.0)
+    assert second is first
+    assert len(responder._queued) == 1
+    assert len(gateway.sessions[0].prompts) == 1
+    played(bus)
+    await until(lambda: responder._sentences == 0 and not responder._queued)
+    third = await responder.listen(heard_run("Five."), "U-2", 21.0)
+    assert third is not first
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+
+
+async def test_a_cue_without_an_utterance_leaves_the_count(responder, gateway, bus):
+    gateway.script("responder", reply("<|nothing|>"))
+    await responder.start()
+    first = await listen(responder, THREE)
+    await until(lambda: first.finished)
+    played(bus, None)
+    bus.publish(PlaybackChanged(ts=time.time(), playing=False, utterance_id="R-1"))
+    await asyncio.sleep(0.05)
+    assert responder._sentences == 3
+
+
+async def test_the_conversation_end_resets_the_count(responder, gateway, bus):
+    gateway.script("responder", reply("<|nothing|>"))
+    await responder.start()
+    first = await listen(responder, THREE)
+    await until(lambda: first.finished)
+    bus.publish(
+        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
+    )
+    await until(lambda: responder._sentences == 0)
+
+
+async def test_abbreviations_hold_the_count_below_the_interrupt_rule(responder, gateway):
+    gateway.script("responder", reply("<|nothing|>"), reply("<|nothing|>"))
+    await responder.start()
+    first = await listen(responder, "Dr. Ruiz, e.g. now, said so. Then left.")
+    await until(lambda: first.finished)
+    assert responder._sentences == 2
+    second = await responder.listen(heard_run("Again."), "U-1", 12.0)
+    await until(lambda: second.finished)
+    assert second is not first
+
+
+async def test_a_piece_queued_during_a_tool_call_joins_the_running_query(responder, gateway):
+    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
+    await responder.start()
+    started = await listen(responder, THREE)
+    session = responder._handover.session
+    await until(lambda: session is not None and session.tool_running)
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    try:
+        queued = await responder.listen(heard_run("Four."), "U-1", 12.0)
+        await until(lambda: gateway.sessions[0].appended)
+        await until(lambda: any("Piece appended" in line for line in lines))
+    finally:
+        logger.remove(sink)
+    assert queued is started
+    assert gateway.sessions[0].appended == [f"{ALEX}Four."]
+    assert gateway.sessions[0].interrupts == 0
+    assert len(gateway.sessions[0].prompts) == 1
+    assert started.sent.endswith(f"\n{ALEX}Four.")
+    assert f"{ALEX}Four." in started.exchange.context
+    assert responder._handover.lines[-1] == f"{ALEX}Four."
+    assert not responder._queued
+    await responder.interrupt()
+
+
+async def test_a_piece_of_a_new_utterance_appended_moves_the_reply_to_that_utterance(
+    responder, gateway
+):
+    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
+    await responder.start()
+    started = await listen(responder, THREE)
+    session = responder._handover.session
+    await until(lambda: session is not None and session.tool_running)
+    await responder.listen(heard_run("Four."), "U-2", 20.0)
+    await until(lambda: gateway.sessions[0].appended)
+    await until(lambda: started.utterance_id == "U-2")
+    await responder.interrupt()
+
+
+async def test_pieces_queued_before_a_tool_call_join_the_running_query_when_it_starts(
+    responder, gateway
+):
+    gateway.script("responder", [Hold()])
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    await responder.listen(heard_run("Four."), "U-1", 12.0)
+    assert responder._queued
+    responder._handover.session._tools_running = 1
+    responder._tool_started("mcp__jarvis__note")
+    await until(lambda: responder._queued == [] and not responder._appending)
+    assert responder._queued == []
+    await responder.interrupt()
+
+
+async def test_a_piece_queued_while_the_reply_writes_cuts_it_and_goes_as_a_new_piece(
+    responder, gateway
+):
+    gateway.script("responder", [TextDelta(text="Fine, thanks. "), Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: started.speech_waiting)
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    try:
+        await responder.listen(heard_run("Four."), "U-1", 12.0)
+        await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    finally:
+        logger.remove(sink)
+    assert any("Reply cut at its text: 1 queued sentences go in" in line for line in lines)
+    assert gateway.sessions[0].interrupts == 1
+    assert gateway.sessions[0].appended == []
+    assert "Four." in gateway.sessions[0].prompts[1]
+
+
+async def test_the_text_of_a_reply_cuts_it_when_pieces_wait(responder, gateway):
+    gateway.script("responder", [Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    await responder.listen(heard_run("Four."), "U-1", 12.0)
+    assert len(responder._queued) == 1
+    responder._text_started()
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert "Four." in gateway.sessions[0].prompts[1]
+
+
+async def test_five_queued_sentences_go_as_one_piece(responder, gateway):
+    gateway.script("responder", [Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    await responder.listen(heard_run("A. B. C. D. E."), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert not responder._queued
+    assert gateway.sessions[0].appended == []
+
+
+async def test_a_released_reply_leaves_the_pieces_of_the_next_utterance_to_a_new_reply(
+    responder, gateway
+):
+    gateway.script("responder", reply("Fine."), reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", THREE, "U-1"), speech_end_ts=10.0)
+    ) == ["Fine."]
+    second = await responder.listen(heard_run("Four."), "U-2", 20.0)
+    assert second is not started

@@ -19,6 +19,12 @@ While he speaks, any voice above the room's sound stops him, from the first mome
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume.
 
+Jarvis waits for you as long as you keep speaking. The first three sentences of what you say each
+reach him at their pause; the count of sentences belongs to the floor and starts again when his
+reply starts playing. Sentences after those wait for a boundary of his reply: while a tool runs they
+join it at once, and when his reply has started writing it is cut and the waiting sentences go in
+as one piece. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
+
 Asks for: the Microphone permission, asked at the first start. Always on.
 
 ## Your files
