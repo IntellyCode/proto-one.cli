@@ -5,8 +5,7 @@ from claude_agent_sdk import create_sdk_mcp_server
 
 from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
-from jarvis.sdk.client_factory import CHROME_TOOLS, HOLD_TIMEOUT_S, ClientFactory
-from jarvis.sdk.commit_hold import CommitHold
+from jarvis.sdk.client_factory import CHROME_TOOLS, ClientFactory
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.skills.skills import Skills
 
@@ -235,14 +234,6 @@ def test_the_responder_runs_on_a_full_model_id_with_thinking_disabled():
     )
     assert options.model == "claude-sonnet-5"
     assert options.thinking == {"type": "disabled"}
-
-
-def test_the_hold_runs_first_for_every_tool_with_its_timeout():
-    hold = CommitHold()
-    options = responder(hold=hold, read_roots=[WIKI])
-    first, *rest = options.hooks["PreToolUse"]
-    assert (first.matcher, first.hooks, first.timeout) == (None, [hold], HOLD_TIMEOUT_S)
-    assert rest[0].matcher == HOOK_MATCHER
 
 
 @pytest.mark.parametrize(("permissions", "allowed"), [("safe", True), ("auto", False)])

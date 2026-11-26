@@ -129,7 +129,6 @@ EXPECTED = {
         "warm_at_start": True,
         "read_files": True,
         "tool_search": True,
-        "write_folders": [],
         "mcp_servers": {},
         "carry_verbatim": 128000,
         "handover_at": 500000,

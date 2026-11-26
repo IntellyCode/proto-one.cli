@@ -30,8 +30,7 @@ Jarvis reads everything inside his root folder, minus the closed places of the d
   search.
 - "What's in my Downloads folder?" He lists it, newest first.
 
-Asks for: `paths.wiki_dir`, the root folder. Changing files also needs `claude.permissions: auto`
-and the folder in `responder.write_folders`.
+Asks for: `paths.wiki_dir`, the root folder. Changing files also needs `claude.permissions: auto`.
 
 ## Longer work
 
@@ -40,8 +39,7 @@ goes to a Claude Code subagent that Jarvis starts and that reports back to him w
 
 - "Read the three reports in my Work folder and tell me where they disagree."
 
-Asks for: nothing extra for reading. Writing files needs `claude.permissions: auto` and
-`responder.write_folders`.
+Asks for: nothing extra for reading. Writing files needs `claude.permissions: auto`.
 
 ## Things he says later
 
@@ -131,7 +129,7 @@ Allow.
 - "Make a new document in Projects." "Export the slides as PDF." "Save it as a Word file."
 
 Asks for: `automation.iwork: true` and Automation of each app. Creating, saving and exporting
-happen only in the folders of `responder.write_folders`, so writing also needs
+happen inside the root, so writing needs
 `claude.permissions: auto`.
 
 ## Your screen
@@ -217,8 +215,9 @@ and he describes it when you ask.
 - "Find the three newest PDFs in Downloads, in the background."
 - "What did it find?"
 
-While you speak, his tool calls wait until he has heard three sentences of your turn; from the
-third sentence on they run at once, and a shorter turn runs them when you finish.
+His tool calls run the moment he makes them, while you speak or after. With each piece of your
+speech he judges whether your instruction is complete or still being built, and acts once it is
+complete; when you ask him to wait, he takes no actions until you say to go ahead.
 
 ## Memory
 
@@ -285,12 +284,11 @@ even inside the root: by default your passwords and keys, `.env` files and the s
 files. Add a folder there to keep it private. His file tools and his Mac tools follow the same
 root and deny list.
 
-**Writing.** Jarvis changes files only in the folders of `responder.write_folders`, under the
+**Writing.** Jarvis changes files anywhere in his root outside the deny list, under the
 permission mode `auto`:
 
 - `claude.permissions: safe`, the default, makes every part of Jarvis read-only.
-- `claude.permissions: auto` lets Jarvis write in the folders of `responder.write_folders`; with
-  the list empty he stays read-only.
+- `claude.permissions: auto` lets Jarvis write wherever he reads.
 
 **What waits for your yes.** Every send: emails, WhatsApp messages and files, and Safari form
 submits. Jarvis shows you the send in full, with its recipient, account, subject, text and attachments.

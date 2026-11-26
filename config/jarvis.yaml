@@ -134,8 +134,6 @@ responder:
   read_files: true
   # System 1's tool schemas load on demand through ToolSearch.
   tool_search: true
-  # The folders System 1 writes in under claude.permissions auto; empty keeps it read-only.
-  write_folders: []
   # External MCP servers System 1 holds, by name; local.yaml sets the Fusion 360 add-in's
   # local server, {type: http, url: ...}, connected while Fusion runs.
   mcp_servers: {}
@@ -182,7 +180,7 @@ automation:
   books_guard: 40000
   books_download_s: 120.0
   # Pages, Keynote and Numbers: reads under the read rules, changes and moves to the Trash inside
-  # the write folders. iwork_guard bounds one read.
+  # Jarvis's root under claude.permissions auto. iwork_guard bounds one read.
   iwork: false
   iwork_guard: 40000
   iwork_timeout_s: 120.0

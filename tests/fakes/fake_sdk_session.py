@@ -1,7 +1,6 @@
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator, Callable
-from typing import Any
 
 from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
@@ -25,10 +24,9 @@ class Hold:
 
 
 class CallTool:
-    """A script entry for a tool call that passes the session's `PreToolUse` hold first.
+    """A script entry for a tool call that runs at once.
 
-    It yields `ToolStarted`, awaits the hold the session was opened with, and yields the call and
-    its outcome when the hold lets it run, or an error outcome with the denial's reason.
+    It yields `ToolStarted`, then the call and its outcome.
     """
 
     def __init__(self, name: str, input: dict | None = None):
@@ -71,8 +69,8 @@ class FakeSdkSession:
     the queries in the order they were sent, and `receive()` yields what the feed produces. The
     feed opens each query with a `PromptEcho` of its prompt, as the CLI echoes a query when it
     takes it up; a scripted `PromptEcho` of the same prompt stands in for it. An `interrupt()`
-    ends the running query before its next message. A `CallTool` entry runs its call through
-    `hold`. A script that ends in `Hold` streams empty deltas until the session is interrupted. A
+    ends the running query before its next message. A `CallTool` entry yields its call and outcome
+    at once. A script that ends in `Hold` streams empty deltas until the session is interrupted. A
     `Fail` script entry ends the feed and raises its error from `receive()`. `put_aside(item)`
     hands `item` to the reader of `aside()`.
     """
@@ -80,10 +78,8 @@ class FakeSdkSession:
     def __init__(
         self,
         asks: list[list[SdkMessage | Hold | Fail | RunTool | CallTool]],
-        hold: Any = None,
     ):
         self._asks = deque(asks)
-        self._hold = hold
         self._aside: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
         self._scripts: asyncio.Queue = asyncio.Queue()
         self._stream: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
@@ -107,11 +103,6 @@ class FakeSdkSession:
                 continue
             if isinstance(message, CallTool):
                 yield ToolStarted(name=message.name)
-                decision = await self._hold({"tool_name": message.name}, None, None)
-                denial = decision.get("hookSpecificOutput", {}).get("permissionDecisionReason")
-                if denial is not None:
-                    yield ToolOutcome(tool_use_id="t", text=denial, is_error=True)
-                    continue
                 yield ToolCall(name=message.name, input=message.input)
                 yield ToolOutcome(tool_use_id="t", text="done", is_error=False)
                 continue

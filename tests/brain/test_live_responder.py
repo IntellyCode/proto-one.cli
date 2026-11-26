@@ -143,7 +143,7 @@ def voice_turn(text: str) -> TurnRecord:
 
 @pytest.mark.sdk
 @pytest.mark.parametrize("model", ["sonnet"])
-async def test_a_tool_call_of_a_listening_reply_waits_for_the_commit(tmp_path: Path, model):
+async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path: Path, model):
     brain, memory, _ = await live_brain(tmp_path, model, extra=[slow_lookup])
     responder = brain.responder
     LOOKUPS.clear()
@@ -152,17 +152,13 @@ async def test_a_tool_call_of_a_listening_reply_waits_for_the_commit(tmp_path: P
     )
     await asyncio.wait_for(first.ready.wait(), 30)
     await until_tool(responder)
-    await asyncio.sleep(2.0)
-    held = (responder._hold.state, list(LOOKUPS))
-    committed = time.monotonic()
+    ran = list(LOOKUPS)
     units = [unit.text async for unit in responder.mind(voice_turn("Look up alpha."), 1.0)]
     answer = "".join(units)
-    print(f"{model}: hold before the commit {held}; units {units!r}")
+    print(f"{model}: lookups before the commit {ran}; units {units!r}")
     await brain.close()
     await memory.close()
-    assert held == ("armed", [])
-    assert LOOKUPS and LOOKUPS[0] >= committed
-    assert units[0].strip() and "42" not in units[0]
+    assert ran
     assert "42" in answer or "FORTY" in answer.upper()
 
 

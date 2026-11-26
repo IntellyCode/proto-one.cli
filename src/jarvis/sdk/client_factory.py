@@ -7,7 +7,6 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role
 from jarvis.sdk.chrome_hook import ChromeHook
-from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
@@ -16,7 +15,6 @@ MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 CHROME_TOOLS = "mcp__claude-in-chrome"
 ENTRYPOINT = "sdk-py-jarvis"
-HOLD_TIMEOUT_S = 600.0
 
 
 class ClientFactory:
@@ -53,8 +51,7 @@ class ClientFactory:
     runs to its report inside the launching call; the `responder` session runs background tasks,
     and the CLI reports each one's end with a task notification.
 
-    `hold` places a `CommitHold` first among the `PreToolUse` hooks, for every tool, with a
-    timeout of `HOLD_TIMEOUT_S`. `mcp_servers` are served beside `jarvis` under their own names,
+    `mcp_servers` are served beside `jarvis` under their own names,
     and in `safe` mode each server rule `mcp__<name>` is allowed.
 
     Thinking, when on, leaves `display` unset for every role.
@@ -93,7 +90,6 @@ class ClientFactory:
         auto_compact: bool = True,
         tool_search: bool = False,
         plugins: Sequence[Path] = (),
-        hold: CommitHold | None = None,
         mcp_servers: Mapping[str, dict[str, Any]] | None = None,
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
@@ -127,7 +123,6 @@ class ClientFactory:
                 adds `ToolSearch` to `tools` and sets `ENABLE_TOOL_SEARCH=true` in the env.
             plugins: The plugin roots the session loads; with any, the session holds the
                 `Skill` tool, allowed in both permission modes.
-            hold: The hook that holds the session's tool calls until the owner's turn commits.
             mcp_servers: The external MCP server entries served beside `jarvis`, by name.
 
         Returns:
@@ -182,8 +177,6 @@ class ClientFactory:
         if not auto:
             allowed_tools += [f"mcp__{name}" for name in external]
         hooks: dict[Any, list[HookMatcher]] = {}
-        if hold is not None:
-            hooks["PreToolUse"] = [HookMatcher(hooks=[hold], timeout=HOLD_TIMEOUT_S)]
         if read_roots is not None:
             hooks.setdefault("PreToolUse", []).append(
                 HookMatcher(

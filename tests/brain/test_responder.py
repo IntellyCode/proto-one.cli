@@ -19,20 +19,16 @@ from jarvis.contracts import (
     HeardRun,
     Injection,
     MindActivity,
-    SubagentFinished,
 )
 from jarvis.sdk import rolling_handover
-from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
-from jarvis.sdk.task_ended import TaskEnded
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_reply import text
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_paused_error import UsagePausedError
-from jarvis.turns.riders import Rider, Riders
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, RunTool
 from tests.fakes.owner import owner as named_owner
@@ -531,260 +527,20 @@ async def test_a_listening_reply_is_ready_as_nothing_and_holds_no_speech(respond
     assert not started.speech_waiting
 
 
-async def test_a_held_tool_call_marks_the_reply_ready_and_runs_at_the_commit(responder, gateway):
+@pytest.mark.parametrize("utterance", ["How are", "One. Two.", "One. Two. Three."])
+async def test_a_tool_call_of_a_listening_reply_runs_at_once(responder, gateway, utterance):
     gateway.script(
         "responder",
         [CallTool("mcp__jarvis__note"), TextDelta(text="Started."), RESULT],
     )
     await responder.start()
-    started = await listen(responder)
-    await asyncio.wait_for(started.ready.wait(), 2.0)
-    assert started.outcome == "tool"
-    await drain()
-    assert not started.finished
-    assert responder._hold.state == "armed"
-    assert await collect_mind(
-        responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
-    ) == ["Started."]
-    assert responder._hold.state == "open"
-    assert responder.origin[1] == "T-1"
-
-
-async def test_a_call_in_a_two_sentence_utterance_waits_for_the_commit(responder, gateway):
-    gateway.script(
-        "responder",
-        [CallTool("mcp__jarvis__note"), TextDelta(text="Started."), RESULT],
-    )
-    await responder.start()
-    started = await listen(responder, "One. Two.")
-    await asyncio.wait_for(started.ready.wait(), 2.0)
-    assert started.outcome == "tool"
-    await drain()
-    assert not started.finished
-    assert responder._hold.state == "armed"
-    assert await collect_mind(
-        responder.mind(user_turn("T-1", "One. Two.", "U-1"), speech_end_ts=10.0)
-    ) == ["Started."]
-    assert responder._hold.state == "open"
-
-
-async def test_a_call_after_the_third_sentence_runs_while_speech_continues(responder, gateway):
-    gateway.script(
-        "responder",
-        [CallTool("mcp__jarvis__note"), TextDelta(text="Started."), RESULT],
-    )
-    await responder.start()
-    started = await listen(responder, "One. Two. Three.")
+    started = await listen(responder, utterance)
     await until(lambda: started.finished)
-    assert responder._hold.state == "open"
-    assert started.outcome != "tool"
+    assert started.outcome == "tool"
     assert await collect_mind(
-        responder.mind(user_turn("T-1", "One. Two. Three.", "U-1"), speech_end_ts=10.0)
+        responder.mind(user_turn("T-1", utterance, "U-1"), speech_end_ts=10.0)
     ) == ["Started."]
-
-
-async def test_the_acknowledgement_streams_and_the_held_call_runs_after_it_at_the_commit(
-    responder, gateway
-):
-    gateway.script(
-        "responder",
-        [TextDelta(text="On it. "), CallTool("mcp__jarvis__note"), TextDelta(text="Done."), RESULT],
-    )
-    await responder.start()
-    started = await listen(responder, "Note this.")
-    await until(lambda: started.speech_waiting and responder._handover.session.tool_running)
-    await drain()
-    assert not started.finished
-    chunks = await collect_mind(
-        responder.mind(user_turn("T-1", "Note this.", "U-1"), speech_end_ts=10.0)
-    )
-    assert [chunk.strip() for chunk in chunks] == ["On it.", "Done."]
-
-
-async def test_a_new_piece_cancels_the_held_call_and_starts_a_new_query(responder, gateway):
-    gateway.script(
-        "responder",
-        [TextDelta(text="On it. "), CallTool("mcp__jarvis__note"), TextDelta(text="Late."), RESULT],
-        reply("Fresh."),
-    )
-    await responder.start()
-    first = await listen(responder, "Note this.")
-    await until(lambda: first.speech_waiting and responder._handover.session.tool_running)
-    second = await responder.listen(heard_run("And that.", 1.0, 2.0), "U-1", 11.0)
-    assert second is not first
-    assert first.cut
-    session = gateway.sessions[0]
-    assert session.interrupts == 1
-    chunks = await collect_mind(
-        responder.mind(user_turn("T-1", "And that.", "U-1"), speech_end_ts=11.0)
-    )
-    assert chunks == ["Fresh."]
-    assert session.prompts[1].startswith(f"{LISTENING}\n{SAID}(nothing)\n")
-
-
-@pytest.mark.parametrize(
-    ("count", "before", "after"),
-    [(1, 1, 1), (3, 3, 3), (4, 3, 4), (6, 3, 4), (8, 4, 4)],
-)
-async def test_the_first_sentences_interrupt_and_later_ones_queue(
-    responder, gateway, count, before, after
-):
-    gateway.script("responder", *[reply("Noted.") for _ in range(after)])
-    await responder.start()
-    for number in range(1, count + 1):
-        piece = await responder.listen(
-            heard_run(f"Sentence {number}.", number, number + 1), "U-1", 10.0 + number
-        )
-        await until(lambda piece=piece: piece.finished)
-    session = gateway.sessions[0]
-    assert len(session.prompts) == before
-    chunks = await collect_mind(
-        responder.mind(user_turn("T-1", "Sentence.", "U-1"), speech_end_ts=10.0 + count)
-    )
-    assert chunks == ["Noted."]
-    assert len(session.prompts) == after
-    assert f"Sentence {count}." in session.prompts[-1]
-    if count > 3:
-        assert "Sentence 4." in session.prompts[-1]
-
-
-async def test_a_pause_inside_a_sentence_counts_with_the_sentence_it_completes(
-    responder, gateway
-):
-    gateway.script("responder", *[reply("Noted.") for _ in range(4)])
-    await responder.start()
-    for number, words in enumerate(["One. Two", " still two.", "Three.", "Four."]):
-        piece = await responder.listen(heard_run(words, number, number + 1), "U-1", 10.0 + number)
-        await until(lambda piece=piece: piece.finished)
-    assert len(gateway.sessions[0].prompts) == 3
-
-
-async def test_a_subagent_that_ends_between_queries_publishes_and_its_reply_waits_for_inject(
-    responder, gateway, bus
-):
-    gateway.script("responder", reply("Started."))
-    await responder.start()
-    events = aiter(bus.subscribe(SubagentFinished))
-    session = gateway.sessions[0]
-    session.put_aside(
-        TaskEnded(task_id="t1", status="completed", summary="Three PDFs.", during_query=False)
-    )
-    event = await asyncio.wait_for(anext(events), 1.0)
-    assert (event.source_ref, event.reply_waits, event.summary) == (
-        "subagent@t1",
-        True,
-        "Three PDFs.",
-    )
-    session.put_aside(InjectedReply(text="It found three PDFs.", origin="task-notification"))
-    injection = Injection(kind="status", lines=["[Status]: done"], source_ref="subagent@t1")
-    assert await collect_mind(responder.inject(injection, "C-1")) == ["It found three PDFs."]
-    assert session.prompts == []
-    assert responder.streamed(injection)
-    assert responder._handover.lines[-1] == f"{SAID}It found three PDFs."
-
-
-async def test_a_subagent_that_ends_inside_a_query_publishes_with_no_waiting_reply(
-    responder, gateway, bus
-):
-    gateway.script("responder", reply("Started."))
-    await responder.start()
-    events = aiter(bus.subscribe(SubagentFinished))
-    gateway.sessions[0].put_aside(
-        TaskEnded(task_id="t2", status="completed", summary="Done.", during_query=True)
-    )
-    event = await asyncio.wait_for(anext(events), 1.0)
-    assert not event.reply_waits
-    assert "subagent@t2" not in responder._finished
-
-
-async def test_a_schema_search_leaves_a_listening_reply_unready(responder, gateway):
-    gateway.script("responder", [ToolStarted(name="ToolSearch"), Hold()])
-    await responder.start()
-    started = await listen(responder)
-    await until(lambda: gateway.sessions[0].prompts)
-    await drain()
-    assert not started.ready.is_set()
-
-
-async def test_a_listening_reply_that_fails_is_ready_as_ended(responder, gateway):
-    gateway.script("responder", [Fail(CLIConnectionError("gone"))])
-    await responder.start()
-    started = await listen(responder)
-    await asyncio.wait_for(started.ready.wait(), 2.0)
-    assert started.outcome == "ended"
-
-
-async def test_a_streamed_piece_absorbs_its_riders(responder, gateway):
-    riders = Riders()
-    responder._riders = riders
-    rode: list[str] = []
-    riders.offer(Rider(key="Q-1", injection=TASK), lambda: rode.append("Q-1"), lambda: None)
-    gateway.script("responder", [TextDelta(text="Hm. "), Hold()])
-    await responder.start()
-    started = await listen(responder)
-    await until(lambda: gateway.sessions[0].prompts)
-    assert TASK.lines[0] in gateway.sessions[0].prompts[-1]
-    await until(lambda: started.reached)
-    assert rode == ["Q-1"]
-
-
-async def test_a_piece_that_fails_before_its_first_event_returns_its_riders(responder, gateway):
-    riders = Riders()
-    responder._riders = riders
-    rode: list[str] = []
-    riders.offer(Rider(key="Q-1", injection=TASK), lambda: rode.append("Q-1"), lambda: None)
-    gateway.script("responder", [Fail(CLIConnectionError("gone"))])
-    await responder.start()
-    started = await listen(responder)
-    await asyncio.wait_for(started.ready.wait(), 2.0)
-    assert started.outcome == "ended"
-    assert riders.waiting("Q-1")
-    assert rode == []
-
-
-async def test_a_failed_query_returns_its_riders_and_a_streamed_one_adds_their_lines_once(
-    responder, gateway
-):
-    riders = Riders()
-    responder._riders = riders
-    riders.offer(Rider(key="Q-1", injection=TASK), lambda: None, lambda: None)
-    gateway.script("responder", [Fail(ConnectionTroubleError("gone"))])
-    gateway.script("responder", reply("Fine."))
-    await responder.start()
-    with pytest.raises(ConnectionTroubleError):
-        await collect_mind(responder.mind(user_turn("T-1", "Hello"), speech_end_ts=None))
-    assert riders.waiting("Q-1")
-    assert TASK.lines[0] not in responder._handover.lines
-    await collect_mind(responder.mind(user_turn("T-2", "Again"), speech_end_ts=None))
-    assert responder._handover.lines.count(TASK.lines[0]) == 1
-
-
-async def test_speech_while_writing_interrupts_with_listening(responder, gateway):
-    gateway.script(
-        "responder",
-        [TextDelta(text="Early. "), TextDelta(text="More"), Hold()],
-        reply("Fresh."),
-    )
-    await responder.start()
-    first = await listen(responder, "How are")
-    await until(lambda: first.speech_waiting)
-    second = await responder.listen(heard_run("the urns", 1.0, 2.0), "U-1", 11.0)
-    assert second is not first
-    assert gateway.sessions[0].interrupts == 1
-    assert gateway.sessions[0].prompts[0] == (
-        "[Context]: Channel: spoken.\n[Person: Alex]: How are"
-    )
-    chunks = await collect_mind(
-        responder.mind(user_turn("T-1", "the urns", "U-1"), speech_end_ts=11.0)
-    )
-    assert chunks == ["Fresh."]
-    assert gateway.sessions[0].prompts[1].startswith(LISTENING + "\n")
-    assert gateway.sessions[0].prompts[1].endswith(f"{ALEX}the urns")
-    assert responder._handover.lines == [
-        f"{ALEX}How are",
-        f"{ALEX}the urns",
-        f"{SAID}Fresh.",
-    ]
+    assert responder.origin[1] == "T-1"
 
 
 async def test_incomplete_instruction_waits(responder, gateway):
@@ -800,7 +556,6 @@ async def test_incomplete_instruction_waits(responder, gateway):
     second = await responder.listen(heard_run("to call Sam", 1.0, 2.0), "U-1", 12.0)
     await asyncio.wait_for(second.ready.wait(), 2.0)
     assert second.outcome == "tool"
-    assert not second.finished
     assert not gateway.sessions[0].prompts[1].startswith(LISTENING)
 
 

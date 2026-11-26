@@ -8,8 +8,8 @@ class BodyFacts:
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
     text-to-speech engines, the voice, the Mac areas switched on (`calendar`, `mail`, `music`,
-    `spotify`, `whatsapp`, `screen`, `chrome`, `safari` and `books`), the folder's path and the
-    write folders, which System 1 writes in under `claude.permissions: auto`.
+    `spotify`, `whatsapp`, `screen`, `chrome`, `safari` and `books`), the folder's path, in which
+    System 1 also writes under `claude.permissions: auto`.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -76,12 +76,10 @@ class BodyFacts:
         )
 
     def _writes(self) -> str:
-        """Returns the clause naming the write folders, empty while System 1 reads only."""
-        config = self._config
-        folders = config.responder.write_folders
-        if config.claude.permissions != "auto" or not folders:
+        """Returns the clause saying System 1 writes in its folder, empty while it reads only."""
+        if self._config.claude.permissions != "auto":
             return ""
-        return f" I write in {', '.join(str(folder) for folder in folders)}."
+        return " I write in it too."
 
 
 def _engine(name: str) -> str:

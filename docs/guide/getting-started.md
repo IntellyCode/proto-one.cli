@@ -94,14 +94,7 @@ claude:
   permissions: auto
 ```
 
-and name the folders he may change, as full paths:
-
-```yaml
-responder:
-  write_folders: [/Users/your-name/Documents/Projects]
-```
-
-He writes only in those folders and reads everything else as before.
+He then writes anywhere in his root folder outside the deny list.
 
 ### A complete example
 

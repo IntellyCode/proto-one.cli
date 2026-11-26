@@ -7059,6 +7059,7 @@ and his own skills change only on his word, enforced in code.
 ## D-480 Tool calls run at the commit
 
 **Status:** accepted, 2026-11-26. Changes D-475 item 2 and departures (a), (b) and (e).
+Superseded by D-491: `CommitHold` is removed and tool calls run the moment System 1 makes them.
 
 **Decision:** `CommitHold` (`sdk/commit_hold.py`) is the first `PreToolUse` hook of the
 responder session, for every tool, with a timeout of 600 s. A listening reply arms it at the
@@ -7161,7 +7162,7 @@ state in Jarvis.
 
 ## D-489 Tool calls wait for the third sentence
 
-**Status:** accepted, 2026-11-26. Amends D-480.
+**Status:** accepted, 2026-11-26. Amends D-480. Superseded by D-491.
 
 **Decision:** a listening reply arms `CommitHold` when it starts or returns to `listening` while
 fewer than `turns.interrupt_sentences` (3) sentences of the utterance have been sent; from the
@@ -7170,3 +7171,20 @@ Held calls are released by the commit and denied by a new piece as in D-480. A c
 once leaves the turn's commit to the owner's pause.
 
 **Why:** tools run while the owner is still talking; the 3 and 5 sentence rule sets how eager they are.
+
+## D-491 Tool calls are never held
+
+**Status:** accepted, 2026-11-26. Supersedes D-480 and D-489 in their hold.
+
+**Decision:** `CommitHold`, its `PreToolUse` hook, `HOLD_TIMEOUT_S`, and every arm, release and
+cancel path leave the code, with their config, docs and tests. A tool call of a listening reply
+runs the moment System 1 makes it, while the owner talks or after. The 3 and 5 sentence rule
+(`turns.interrupt_sentences`, `turns.queue_sentences`) is unchanged and sets what System 1 has
+seen when it acts. The first tool call of a listening reply marks the reply ready with outcome
+`tool`. `config/prompts/responder.md` carries the rule for acting: with each piece of his speech
+System 1 judges whether the instruction is complete enough to act on or whether he is still
+building it, acts once it is complete, and takes no actions after a request to hold off until
+he says to go ahead.
+
+**Why:** the sentence rule fixes what System 1 has seen when it acts, and the prompt decides
+whether it acts.

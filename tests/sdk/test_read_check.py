@@ -51,3 +51,17 @@ async def test_write_reason_follows_the_write_roots_of_the_same_policy(tmp_path)
     assert "may write" in await check.write_reason(str(tmp_path / "b.pages"))
     assert "closed to every session" in await check.write_reason(str(work / "secret" / "c.key"))
     assert await check.reason(str(tmp_path / "b.pages")) is None
+
+
+async def test_a_check_with_the_root_as_write_root_writes_inside_it_and_nowhere_else(tmp_path):
+    root = tmp_path / "root"
+    (root / "secret").mkdir(parents=True)
+    check = ReadCheck([root], [f"{root}/secret/**"], tmp_path, [root])
+    assert await check.write_reason(str(root / "a.md")) is None
+    assert await check.write_reason(str(root / "secret" / "k")) is not None
+    assert await check.write_reason(str(tmp_path / "outside.md")) is not None
+
+
+async def test_a_check_without_write_roots_refuses_every_write(tmp_path):
+    check = ReadCheck([tmp_path], [], tmp_path)
+    assert await check.write_reason(str(tmp_path / "a.md")) is not None

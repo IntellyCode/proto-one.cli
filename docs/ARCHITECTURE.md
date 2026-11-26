@@ -45,8 +45,8 @@ speech-to-text output and the wake word.
 State lives in one SQLite file under `data/`; `TurnLog` keeps every turn. The folder at
 `paths.wiki_dir` is the root Jarvis reads anywhere in: Claude reaches it through `Read`, `Glob` and
 `Grep`, bounded by `FolderPolicyHook`, and the Mac tools ask one `ReadCheck` on the same root and
-deny list. Under `claude.permissions: auto` System 1 writes in the folders of
-`responder.write_folders` (D-479).
+deny list. Under `claude.permissions: auto` System 1 writes in the same root outside
+the deny list (D-479).
 
 ### 1.1 Component diagram
 
@@ -272,11 +272,10 @@ no marker; a typed reply reads as the same words System 1 would speak.
 Each Jarvis instance has one root folder and one `claude.permissions` value. `safe`, the shipped
 default, opens every session read-only: `setting_sources=[]`, `permission_mode="dontAsk"`, the four
 mutating built-ins disallowed. `auto`, set in a local config, opens System 1's session at
-`permission_mode="auto"`; with `responder.write_folders` set it writes in those folders, and with
-the list empty it stays read-only. The summary pass stays `safe`. In both modes
+`permission_mode="auto"`; it writes in the root outside the deny list. The summary pass stays `safe`. In both modes
 `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` and
 `FolderPolicyHook` on every file tool hold. The Mac tools ask one `ReadCheck` (`sdk/read_check.py`)
-on the same root, deny list and write folders, so a tool's answer is the file tools' answer.
+on the same root and deny list, so a tool's answer is the file tools' answer.
 
 ---
 
@@ -1332,14 +1331,11 @@ sentences waiting. The next message System 1 reads opens with a `[Listening]` li
 sentences with speech were superseded, a piece interrupted a generation, or a released reply was
 cut.
 
-While the utterance has given System 1 fewer than `turns.interrupt_sentences` sentences, every
-tool call of a listening reply waits in `CommitHold` (`sdk/commit_hold.py`), the first
-`PreToolUse` hook of the responder session, with a timeout of 600 s; `ToolSearch` and the calls of
-subagents pass at once. The call marks the reply ready with outcome `tool`, which commits the
-turn. The commit releases the hold and the call goes on to the session's permission rules; a
-piece that interrupts the reply cancels the hold, and the call returns the denial "The owner kept
-speaking; his next words come in the next message." From that sentence count on the hold stays
-open and tool calls run at once while he keeps speaking.
+A tool call of a listening reply runs the moment System 1 makes it, while the owner keeps
+speaking or after (D-491). The first call marks the reply ready with outcome `tool`, which
+commits the turn. The responder prompt carries the rule for acting: System 1 judges with each
+piece whether the instruction is complete, acts once it is, and takes no actions after a request
+to hold off until the owner says to go ahead.
 
 `mind(turn, speech_end_ts)` releases the listening reply whose utterance is the turn's: its queued
 sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's
@@ -1359,8 +1355,7 @@ its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays the on c
 subagent ended between queries, System 1's own reply to it waits for the floor as a `status`
 proposal, and `Responder.inject` speaks it as written.
 
-Measured on 2026-11-26 (`research/notes/r12_listening.md`): a hook holds a call for 75 s and a
-release reaches the tool in 0.1 s; a deny reaches the model as an error tool result; a subagent
+Measured on 2026-11-26 (`research/notes/r12_listening.md`): a subagent
 that ends while the session is idle starts a CLI turn whose result carries origin
 `task-notification`, and one that ends inside a running turn reports inside it.
 

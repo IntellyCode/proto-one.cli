@@ -9,7 +9,6 @@ from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
 from jarvis.contracts import AnswerUnit
-from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
@@ -47,7 +46,6 @@ async def opened(
         job_id="responder-1",
         on_tool=lambda name: None,
         on_tool_done=lambda: None,
-        hold=CommitHold(),
         on_aside=lambda item: None,
         plugins=[],
     )

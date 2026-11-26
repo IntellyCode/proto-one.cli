@@ -98,7 +98,7 @@ class MindBuilder:
                     parts.owner.label,
                 )
         parts.riders = Riders()
-        writes = config.responder.write_folders if config.claude.permissions == "auto" else []
+        writes = [config.paths.wiki_dir] if config.claude.permissions == "auto" else []
         parts.brain = Brain(
             config,
             parts.gateway,

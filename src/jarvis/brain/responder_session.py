@@ -12,7 +12,6 @@ from jarvis.brain.turn_context import TurnContext
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import AnswerUnit
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
@@ -29,8 +28,7 @@ class ResponderSession:
     With `read_files` on, the session holds `Read`, `Glob` and `Grep` over its folder, and the
     folder-policy hook bounds them. `Agent` starts Claude Code subagents, in the background when
     System 1 asks for it; `plugins` give them the owner's skills, and the config's `mcp_servers`
-    are the external MCP servers served beside `jarvis`. `hold` holds every tool call of the
-    session's main thread until the owner's turn commits. `on_aside` hears each `TaskEnded` and
+    are the external MCP servers served beside `jarvis`. `on_aside` hears each `TaskEnded` and
     each `InjectedReply` of the session's stream as the session reads them. With `write_roots`,
     the session writes in those folders under `claude.permissions: auto`. With `tool_search` on,
     the schemas of the `jarvis` tools load on demand through `ToolSearch`. `chrome` opens the
@@ -59,7 +57,6 @@ class ResponderSession:
         job_id: str,
         on_tool: Callable[[str], None],
         on_tool_done: Callable[[], None],
-        hold: CommitHold,
         on_aside: Callable[[TaskEnded | InjectedReply], None],
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
@@ -75,7 +72,6 @@ class ResponderSession:
         self._job_id = job_id
         self._on_tool = on_tool
         self._on_tool_done = on_tool_done
-        self._hold = hold
         self._on_aside = on_aside
         self._plugins = plugins
         self._aside: asyncio.Task[None] | None = None
@@ -110,7 +106,6 @@ class ResponderSession:
             thinking=self._config.thinking,
             auto_compact=False,
             replay=True,
-            hold=self._hold,
             mcp_servers=self._config.mcp_servers,
             plugins=self._plugins,
         )

@@ -44,7 +44,6 @@ from jarvis.contracts import (
 from jarvis.ids import new_id
 from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
@@ -112,16 +111,12 @@ class Responder:
     sentences wait in its queue, its `ready` and `outcome` describe its latest piece, and the
     units waiting when a piece is sent are superseded.
 
-    While the utterance has given System 1 fewer than `turns.interrupt_sentences` sentences,
-    every tool call of a `listening` reply waits in the session's `CommitHold`, `ToolSearch`
-    and subagent calls excepted; the call marks the reply ready with outcome `tool`, and a piece
-    that interrupts the reply denies the call. Once that many sentences have reached System 1,
-    its tool calls run at once while the owner keeps speaking. `mind()` releases the listening
-    reply of the
-    committed turn's utterance: pieces still queued for it are sent first and their reply is the
-    one released; otherwise the hold lets the waiting call run. The released reply's queued
-    sentences stream, then the rest as they arrive. `yield_floor()` returns a released reply to
-    `listening`, holds its next tool calls and supersedes its waiting sentences. The next message
+    A tool call of a `listening` reply runs the moment System 1 makes it, while the owner keeps
+    speaking or after; the first one marks the reply ready with outcome `tool`. `mind()` releases
+    the listening reply of the committed turn's utterance: pieces still queued for it are sent
+    first and their reply is the one released. The released reply's queued sentences stream, then
+    the rest as they arrive. `yield_floor()` returns a released reply to `listening` and
+    supersedes its waiting sentences. The next message
     System 1 reads opens with a `[Listening]` line after units with speech were superseded, a
     piece interrupted a generation, or a released reply was cut.
 
@@ -203,7 +198,6 @@ class Responder:
         self._interrupt_sentences = turns.interrupt_sentences
         self._queue_sentences = turns.queue_sentences
         self._plugins = plugins
-        self._hold = CommitHold()
         self._utterance: str | None = None
         self._sentences = 0
         self._queued: list[Piece] = []
@@ -467,8 +461,6 @@ class Responder:
         if generation.closed:
             self._generation = None
             return
-        if not generation.finished:
-            self._arm_hold()
         generation.supersede()
         if generation.consuming:
             generation.queue.put_nowait(YIELDED)
@@ -498,7 +490,6 @@ class Responder:
         assert generation is not None
         logger.info("Listening reply released")
         generation.state = "live"
-        self._hold.release()
         generation.settled = False
         self._draining = generation
         self._origin = (turn.conversation_id, turn.turn_id)
@@ -782,24 +773,19 @@ class Responder:
                     generation,
                     record=False,
                 )
-                if generation.state == "listening":
-                    self._arm_hold()
                 first = True
-                try:
-                    async for item in stream:
-                        if first and isinstance(item, AnswerUnit):
-                            first = False
-                            logger.info(
-                                "Listening reply first text after {:.2f} s",
-                                time.monotonic() - generation.started_ts,
-                            )
-                        if not generation.reached:
-                            generation.reached = True
-                            self._reached(riders, at, carried)
-                        generation.queue.put_nowait(item)
-                        generation.mark_ready("nothing" if NOTHING in item.text else "words")
-                finally:
-                    self._hold.release()
+                async for item in stream:
+                    if first and isinstance(item, AnswerUnit):
+                        first = False
+                        logger.info(
+                            "Listening reply first text after {:.2f} s",
+                            time.monotonic() - generation.started_ts,
+                        )
+                    if not generation.reached:
+                        generation.reached = True
+                        self._reached(riders, at, carried)
+                    generation.queue.put_nowait(item)
+                    generation.mark_ready("nothing" if NOTHING in item.text else "words")
                 if not generation.reached:
                     generation.reached = True
                     self._reached(riders, at, carried)
@@ -829,7 +815,6 @@ class Responder:
     async def _cut(self, generation: Reply):
         """Denies its held tool call, interrupts the generation's query and waits for its run."""
         generation.cut = True
-        self._hold.cancel()
         task = generation.task
         if task is not None and not task.done():
             if generation.streaming:
@@ -1072,20 +1057,10 @@ class Responder:
         if riders and self._riders is not None:
             self._riders.put_back(riders)
 
-    def _arm_hold(self):
-        """Holds tool calls while the utterance has given System 1 fewer sentences than the rule."""
-        if self._sentences < self._interrupt_sentences:
-            self._hold.arm()
-
     def _tool_started(self, name: str):
-        """Marks the listening reply ready at a tool call that waits in the hold."""
+        """Marks the listening reply ready at its first tool call."""
         generation = self._running
-        if (
-            generation is not None
-            and generation.state == "listening"
-            and self._hold.state == "armed"
-            and name != SCHEMA_TOOL
-        ):
+        if generation is not None and generation.state == "listening" and name != SCHEMA_TOOL:
             generation.mark_ready("tool")
         self._signal()
 
@@ -1192,7 +1167,6 @@ class Responder:
             job_id,
             self._tool_started,
             self._tool_done,
-            self._hold,
             self._aside,
             self._plugins,
             chrome=self._chrome,
