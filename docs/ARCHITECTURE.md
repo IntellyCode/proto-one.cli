@@ -1351,7 +1351,8 @@ beside `jarvis`; only the responder session runs background tasks. `SdkSession.a
 stream between queries and sets aside each task notification as `TaskEnded` and each turn the CLI
 runs by itself (a `ResultMessage` whose origin is other than `human`) as `InjectedReply`; inside
 an `ask()`, everything before the echo of the asked prompt goes aside too, so each `ask()` reads
-its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays the on cue; when the
+its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays no sound (System 1's prompt
+chooses silence, a spoken result or the `chime` tool); when the
 subagent ended between queries, System 1's own reply to it waits for the floor as a `status`
 proposal, and `Responder.inject` speaks it as written.
 

@@ -161,7 +161,7 @@ is a frozen pydantic model in `contracts/events/`, one per file, deriving from `
 | `ProposalResolved` | `ProposalQueue` | `MemoryStore`, `JarvisTui` |
 | `QueueNoted` | `TurnController` | — |
 | `TurnProvisional` (carries the end time of its last word), `TurnWithdrawn` | `UtteranceTracker` (the first at each piece, with the words of the turn, the second at a resume or a dropped utterance) | — |
-| `SubagentFinished` | `Responder` (a background subagent's task notification) | `Cues` (the on cue), `TurnController` (a `status` proposal when its reply waits) |
+| `SubagentFinished` | `Responder` (a background subagent's task notification) | `TurnController` (a `status` proposal when its reply waits) |
 | `MindActivity` (`generating`, `tool`) | `Responder` (each change of "a generation runs" or "a tool call runs") | the status bar |
 | `ConversationStarted` | `ConversationClock` | `JarvisTui` |
 | `ConversationEnded` | `ConversationClock` | `Responder` (rotation) |

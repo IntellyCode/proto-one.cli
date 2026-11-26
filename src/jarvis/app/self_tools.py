@@ -14,7 +14,8 @@ class SelfTools:
     `reload` asks the `ReloadTrigger` for a restart, which reaches the Ctrl-R path: the trigger's
     `wait` hands the request to `ReloadWatch`, and `clear` readies the next one. The request
     carries the turn System 1 is answering, from `turn`. `shut_down` asks
-    the `ShutdownTrigger` to close Jarvis; the lifecycle closes once the turn is idle.
+    the `ShutdownTrigger` to close Jarvis; the lifecycle closes once the turn is idle. `chime`
+    plays the configured on sound through `chime`.
     """
 
     def __init__(
@@ -22,14 +23,16 @@ class SelfTools:
         trigger: ReloadTrigger,
         shutdown: ShutdownTrigger,
         turn: Callable[[], str | None],
+        chime: Callable[[], None],
     ) -> None:
+        self._chime = chime
         self._trigger = trigger
         self._shutdown = shutdown
         self._turn = turn
 
     @property
     def tools(self) -> list[SdkMcpTool[Any]]:
-        """Returns a fresh list holding `reload` and `shut_down`."""
+        """Returns a fresh list holding `reload`, `shut_down` and `chime`."""
         return [
             tool(
                 "reload",
@@ -45,6 +48,12 @@ class SelfTools:
                 "a few words.",
                 EMPTY_SCHEMA,
             )(self._shut_down),
+            tool(
+                "chime",
+                "Plays the short on sound. Call it, with no text, when a background task you "
+                "started for him finishes and he asked only to be pinged.",
+                EMPTY_SCHEMA,
+            )(self._ring),
         ]
 
     async def _reload(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -54,3 +63,7 @@ class SelfTools:
     async def _shut_down(self, args: dict[str, Any]) -> dict[str, Any]:
         self._shutdown.request()
         return text("Closing once this reply has been spoken.")
+
+    async def _ring(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._chime()
+        return text("The chime plays.")

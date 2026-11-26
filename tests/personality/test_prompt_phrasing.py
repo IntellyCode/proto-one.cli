@@ -41,3 +41,13 @@ def test_responder_waits_on_an_unfinished_thought():
         "When the words so far are clearly an unfinished thought, or the speaker is still "
         "searching for words, the reply is `<|nothing|>` and you wait for the rest."
     ) in text
+
+
+def test_responder_keeps_a_finished_background_task_silent_by_default():
+    text = " ".join((PROMPTS / "responder.md").read_text().split())
+    assert (
+        "A `[Status]` line reports a subagent that finished, and by default you reply "
+        "`<|nothing|>` and keep the result for when he asks. When his request said to tell him "
+        "when it is done, you tell him the result in a sentence. When it said to ping him, you "
+        "call `chime` and reply `<|nothing|>`."
+    ) in text

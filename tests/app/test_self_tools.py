@@ -21,7 +21,7 @@ async def test_the_reload_tool_ends_the_reload_watch():
     )
     definition = next(
         definition
-        for definition in SelfTools(trigger, ShutdownTrigger(), lambda: "T-9").tools
+        for definition in SelfTools(trigger, ShutdownTrigger(), lambda: "T-9", lambda: None).tools
         if definition.name == "reload"
     )
     await definition.handler({})
@@ -36,10 +36,22 @@ async def test_shut_down_requests_a_shutdown():
     shutdown = ShutdownTrigger(poll_s=0)
     definition = next(
         definition
-        for definition in SelfTools(trigger, shutdown, lambda: None).tools
+        for definition in SelfTools(trigger, shutdown, lambda: None, lambda: None).tools
         if definition.name == "shut_down"
     )
     assert definition.input_schema == {"type": "object", "properties": {}}
     result = await definition.handler({})
     assert result["content"][0]["text"] == "Closing once this reply has been spoken."
     await asyncio.wait_for(shutdown.run(lambda: True), 1.0)
+
+
+async def test_the_chime_tool_rings_the_chime():
+    rung: list[int] = []
+    ui = asyncio.Event()
+    tools = SelfTools(
+        ReloadTrigger(ui.wait, ui.clear), ShutdownTrigger(), lambda: None, lambda: rung.append(1)
+    )
+    definition = next(definition for definition in tools.tools if definition.name == "chime")
+    result = await definition.handler({})
+    assert result["content"][0]["text"] == "The chime plays."
+    assert rung == [1]

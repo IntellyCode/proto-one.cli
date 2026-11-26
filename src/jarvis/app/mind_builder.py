@@ -55,7 +55,10 @@ class MindBuilder:
         )
         parts.shutdown_trigger = ShutdownTrigger()
         self_tools = SelfTools(
-            parts.trigger, parts.shutdown_trigger, lambda: parts.brain.responder.origin[1]
+            parts.trigger,
+            parts.shutdown_trigger,
+            lambda: parts.brain.responder.origin[1],
+            lambda: parts.cues.chime() if parts.cues is not None else None,
         )
         owner_turn = OwnerTurn(memory.turns)
         parts.sessions = (

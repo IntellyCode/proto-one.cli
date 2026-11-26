@@ -209,8 +209,9 @@ Asks for: `skills.owner_plugin_dir` set to that folder, such as `/Users/your-nam
 
 Quick things Jarvis does at once. Longer work, a search across many files, a CAD change, a
 calculation, he hands to a Claude Code subagent that runs in the background while you talk. He
-says it is running; when it finishes you hear the on sound, he names the result in a sentence,
-and he describes it when you ask.
+says it is running. A finished task is silent and he keeps the result until you ask. Say "tell me
+when it is done" and he tells you the result once the room is free; say "ping me" and you hear the
+on sound.
 
 - "Find the three newest PDFs in Downloads, in the background."
 - "What did it find?"

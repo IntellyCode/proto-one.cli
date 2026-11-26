@@ -62,11 +62,18 @@ async def test_the_name_and_the_owners_unmute_play_the_on_cue():
     assert [len(samples) for samples in played] == [len(player.on)] * 2
 
 
-async def test_a_finished_subagent_plays_the_on_cue():
-    player, played = await run_cues(SubagentFinished(
+async def test_a_finished_subagent_plays_nothing():
+    _, played = await run_cues(SubagentFinished(
         ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
         source_ref="subagent@t-1", reply_waits=True,
     ))
+    assert played == []
+
+
+async def test_the_chime_plays_the_on_cue():
+    played: list[np.ndarray] = []
+    player = Cues(GLASS, "derived", -6, EventBus(asyncio.get_running_loop()), played.append)
+    player.chime()
     assert [len(samples) for samples in played] == [len(player.on)]
 
 

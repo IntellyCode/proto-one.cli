@@ -7126,12 +7126,17 @@ reaches it in a few large pieces, each one a cache-warm query.
 reads the stream between queries and sets aside each task notification as `TaskEnded` and each
 turn whose `ResultMessage` carries an origin other than `human` as `InjectedReply`; inside an
 `ask()`, every message before the echo of the asked prompt goes aside too, so each `ask()` reads
-its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays the on cue (Glass). When
-the subagent ended between queries, System 1's reply to it, written by the CLI's own turn, waits
-for the floor as a `status` proposal and `Responder.inject` speaks it as written; when it ended
+its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays no sound. System 1 decides
+from the prompt: by default it replies `<|nothing|>` and keeps the result for when the owner asks;
+when his request said to tell him, it tells the result; when it said to ping him, it calls the
+`chime` tool (`SelfTools`), which plays the configured on sound (Glass) through `Cues.chime()`,
+and replies `<|nothing|>`. When the subagent ended between queries, System 1's reply to it,
+written by the CLI's own turn, waits for the floor as a `status` proposal and
+`Responder.inject` speaks it as written (a `<|nothing|>` reply speaks nothing); when it ended
 during a query, that reply carries the report.
 
-**Why:** long work runs beside the conversation and reports once. Measured: a subagent that ends
+**Why:** long work runs beside the conversation, and the owner's request sets how it reports.
+Measured: a subagent that ends
 while the session is idle starts a CLI turn with origin `task-notification`; one that ends inside
 a running turn reports inside it.
 
