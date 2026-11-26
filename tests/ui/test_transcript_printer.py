@@ -78,4 +78,4 @@ def test_tool_calls_read_the_action_lines_of_an_exchange():
 
 
 def test_the_owner_label_is_the_printers_argument():
-    assert TranscriptPrinter("Denis").live_label(None) == "Denis"
+    assert TranscriptPrinter("You").live_label(None) == "You"

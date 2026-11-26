@@ -61,7 +61,7 @@ from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.ui_sources import UiSources
 
 VIEWS = ["brain", "transcript"]
-OWNER = "Denis"
+OWNER = "You"
 FUNCTION_VIEWS = {"voice": "transcript", "ear": "transcript"}
 EVENTS = (
     VadFrame,
@@ -109,7 +109,7 @@ class JarvisTui(App[None]):
     speech-to-text transcribes them and Jarvis's words as it speaks, wrapped over at most three
     rows, the newest at the bottom, with the transcript scrolling up as the rows grow. No other
     view shows spoken or transcribed text.
-    The brain view opens first, to the left of the transcript view. Turns draw under `Denis` and
+    The brain view opens first, to the left of the transcript view. Turns draw under `You` and
     `Jarvis`; each tool call of System 1 draws as a one-line block that a click, Enter in the
     view or Ctrl-O (every block) opens and collapses.
     Words the lexicon corrected draw in bold brass, in the live text and in a voice user turn.

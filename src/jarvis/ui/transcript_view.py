@@ -30,6 +30,8 @@ class TranscriptView(FollowingLog):
     selection over the blocks and Enter toggles the selected block. A click on a block selects
     and toggles it; `toggle_all_tools` opens every block, or collapses every block when all are
     open. Toggling keeps the scroll position.
+    A blank line precedes a turn whose speaker differs from the previous entry and the first
+    tool block after a turn; the blocks of one turn stay together.
     Jarvis's label draws steel and each person's label
     in the next colour of `PEOPLE`, in order of first appearance. `relabel` redraws the pane with
     a new speaker label on the turns it names. Other lines draw dim. The pane
@@ -111,6 +113,8 @@ class TranscriptView(FollowingLog):
     def _show_tool(self, entry: tuple[Any, ...]) -> None:
         _, number, name, args, result, expanded = entry
         glyph = "▾" if expanded else "▸"
+        if self._turn_precedes():
+            self.write(Text(""), width=self._render_width())
         head = Text(no_wrap=True, overflow="ellipsis")
         head.append(f"{glyph} ", style=BRASS if number == self._selected else INK_DIM)
         head.append(name, style=f"bold {INK_DIM}")
@@ -245,12 +249,31 @@ class TranscriptView(FollowingLog):
 
     def _show_turn(self, label: str, words: str | Text) -> None:
         text = _text(words)
+        if self._turn_precedes(label):
+            self.write(Text(""), width=self._render_width())
         grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
         grid.add_column(width=LABEL_WIDTH, overflow="fold")
         grid.add_column(ratio=1, overflow="fold")
         grid.add_row(Text(label, style=f"bold {self._color(label)}"), text)
         self.printed.append(f"{label}: {text.plain}")
         self.write(grid, width=self._render_width(), expand=True)
+
+    def _turn_precedes(self, label: str | None = None) -> bool:
+        """Tells whether a blank line separates the latest entry from the one before it.
+
+        A turn of speaker `label` follows an entry of another speaker; a tool block (no `label`)
+        follows a turn.
+        """
+        if len(self._entries) < 2:
+            return False
+        previous = self._entries[-2]
+        if previous[0] == "turn":
+            speaker = previous[1]
+        elif previous[0] == "provisional":
+            speaker = previous[2]
+        else:
+            return label is not None and previous[0] == "tool"
+        return speaker != label
 
     def on_resize(self) -> None:
         """Redraws every line at the pane's content width when that width changes."""

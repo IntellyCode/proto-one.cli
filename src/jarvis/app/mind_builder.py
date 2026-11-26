@@ -9,6 +9,7 @@ from jarvis.audio.name_gate import NameGate
 from jarvis.audio.transcription import Transcription
 from jarvis.brain import Brain
 from jarvis.brain.lexicon_tools import LexiconTools
+from jarvis.brain.owner_tools import OwnerTools
 from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.record_tools import RecordTools
 from jarvis.config import JarvisConfig
@@ -120,6 +121,7 @@ class MindBuilder:
                 *self_tools.tools,
                 *RecordTools(memory.turns, lambda: parts.brain.responder.origin).tools,
                 *LexiconTools(parts.lexicon).tools,
+                *OwnerTools(parts.owner).tools,
                 *parts.intentions.tools(),
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],
