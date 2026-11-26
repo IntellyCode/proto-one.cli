@@ -1,3 +1,6 @@
+from jarvis.contracts.records.agent_entry import AgentEntry
+from jarvis.contracts.records.agent_question import AgentQuestion
+from jarvis.contracts.records.agent_record import AgentRecord
 from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.claude_session import ClaudeSession
 from jarvis.contracts.records.conversation_record import ConversationRecord
@@ -30,6 +33,9 @@ from jarvis.contracts.records.wiki_page import WikiPage
 from jarvis.contracts.records.word import Word
 
 __all__ = [
+    "AgentEntry",
+    "AgentQuestion",
+    "AgentRecord",
     "AnswerUnit",
     "ClaudeSession",
     "ConversationRecord",

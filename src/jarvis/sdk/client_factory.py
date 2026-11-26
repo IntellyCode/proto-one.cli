@@ -9,6 +9,7 @@ from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
+from jarvis.sdk.tool_fence import ToolFence
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 DEFAULT_TOOLS: ToolsPreset = {"type": "preset", "preset": "claude_code"}
@@ -16,6 +17,8 @@ SUBAGENT_TOOLS = ["Agent", "TaskOutput", "TaskStop", "KillShell", "BashOutput"]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
+AGENT_ROLE: Role = "agent"
+PERSISTENT_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
 CHROME_TOOLS = "mcp__claude-in-chrome"
 ENTRYPOINT = "sdk-py-jarvis"
 
@@ -28,8 +31,14 @@ class ClientFactory:
     the `model` given, a 16 MiB `max_buffer_size`, the project settings off
     (`setting_sources=[]`) and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` in the env. The `responder`
     role persists its session transcript; every other role carries the flag
-    `--no-session-persistence` and `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` in the env. `rewind`
-    opens the session as a fork of a persisted session, resumed up to one message of it.
+    `--no-session-persistence` and `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` in the env; the `agent`
+    role persists its transcript too. `rewind` opens the session as a fork of a persisted
+    session, resumed up to one message of it; `resume` reopens a persisted session under its own
+    id.
+
+    The `agent` role always opens at `permission_mode="auto"` with the default tool preset; its
+    `disallowed_tools` hold the four mutating built-ins unless `writes` is set, and the
+    sub-agent tools stay available to it.
 
     With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
     `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
@@ -40,6 +49,9 @@ class ClientFactory:
     classifier. Every other session opens at `permission_mode="dontAsk"` with `tools` as its
     built-ins, allows all of `tools` and the MCP names, and lists the four mutating built-ins
     in `disallowed_tools`.
+
+    `fenced_tools` names tools the session may never call; a `PreToolUse` hook (`ToolFence`)
+    denies them under every MCP server.
 
     Every session opened with `read_roots` carries the folder-policy hook, which bounds reads,
     writes and credential paths for the file tools. `settings` names the settings file that holds
@@ -98,6 +110,8 @@ class ClientFactory:
         plugins: Sequence[Path] = (),
         mcp_servers: Mapping[str, dict[str, Any]] | None = None,
         rewind: tuple[str, str] | None = None,
+        resume: str | None = None,
+        fenced_tools: Sequence[str] = (),
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
 
@@ -133,6 +147,8 @@ class ClientFactory:
             mcp_servers: The external MCP server entries served beside `jarvis`, by name.
             rewind: The session id and the message uuid the session resumes up to, under a new
                 session id (`resume`, `resume_session_at`, `fork_session=True`).
+            resume: The id of a persisted session the client continues under that id.
+            fenced_tools: The tool names a `PreToolUse` hook denies.
 
         Returns:
             The client options.
@@ -143,7 +159,7 @@ class ClientFactory:
         for name, path in (("system_prompt", system_prompt), ("cwd", cwd)):
             if not path.is_absolute():
                 raise ValueError(f"{name} {path} is a relative path")
-        auto = self._config.permissions == "auto" and role == MIND_ROLE
+        auto = role == AGENT_ROLE or (self._config.permissions == "auto" and role == MIND_ROLE)
         env = {
             "CLAUDE_CODE_ENTRYPOINT": ENTRYPOINT,
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
@@ -152,6 +168,7 @@ class ClientFactory:
         }
         if role != MIND_ROLE:
             env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
+        if role not in PERSISTENT_ROLES:
             env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
         if role in LIVE_ROLES:
             timeout_ms = str(round(self._config.request_timeout_s * 1000))
@@ -187,7 +204,7 @@ class ClientFactory:
             allowed_tools += [f"mcp__{name}" for name in external]
         disallowed_tools = [
             *([] if writing else DISALLOWED_TOOLS),
-            *(SUBAGENT_TOOLS if auto else []),
+            *(SUBAGENT_TOOLS if auto and role == MIND_ROLE else []),
         ]
         hooks: dict[Any, list[HookMatcher]] = {}
         if read_roots is not None:
@@ -195,6 +212,14 @@ class ClientFactory:
                 HookMatcher(
                     matcher="Read|Glob|Grep|Write|Edit|NotebookEdit",
                     hooks=[FolderPolicyHook(read_roots, list(write_roots), list(deny))],
+                    on_failure="block",
+                )
+            )
+        if fenced_tools:
+            hooks.setdefault("PreToolUse", []).append(
+                HookMatcher(
+                    matcher=f"mcp__.*__({'|'.join(sorted(fenced_tools))})",
+                    hooks=[ToolFence(frozenset(fenced_tools))],
                     on_failure="block",
                 )
             )
@@ -217,7 +242,9 @@ class ClientFactory:
                 }
 
             hooks["UserPromptSubmit"] = [HookMatcher(hooks=[submit_context])]
-        extra_args: dict[str, None] = {} if role == MIND_ROLE else {"no-session-persistence": None}
+        extra_args: dict[str, None] = (
+            {} if role in PERSISTENT_ROLES else {"no-session-persistence": None}
+        )
         if replay:
             extra_args["replay-user-messages"] = None
         if chrome is not None:
@@ -245,7 +272,7 @@ class ClientFactory:
             thinking=None if thinking is None else {"type": thinking},
             max_buffer_size=MAX_BUFFER_SIZE,
             plugins=[{"type": "local", "path": str(root)} for root in plugins],
-            resume=None if rewind is None else rewind[0],
+            resume=resume if rewind is None else rewind[0],
             resume_session_at=None if rewind is None else rewind[1],
             fork_session=rewind is not None,
         )

@@ -25,6 +25,8 @@ claude:
     # The memory pass that keeps the owner's memory file and the learned skills.
     memory: sonnet
     probe: haiku
+    # Jarvis's agents run on the model System 1 names at agent_start; this alias is the fallback.
+    agent: sonnet
 
 audio:
   input_device: null
@@ -240,6 +242,16 @@ sessions:
   idle_grace_s: 2.0  # seconds a turn end waits for the idle flip before a reply notice
   read_max: 10  # most messages one read_session call returns
   approval_s: 600.0  # seconds a message System 1 sends on its own waits for the owner's yes
+
+agents:
+  # Jarvis's own agents: Claude Code sessions Jarvis opens for long tasks (D-505).
+  max_running: 4  # most agents starting or running at once
+  default_model: sonnet  # the model of an agent started without one
+  default_effort: medium  # the effort of an agent started without one
+  tool_search: true  # the agent's jarvis tool schemas load on demand through ToolSearch
+  read_count: 5  # entries agent_read shows by default
+  read_max: 30  # most entries one agent_read call shows
+  read_chars: 2000  # characters of one entry agent_read shows
 
 budget:
   daily_usd:

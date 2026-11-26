@@ -7352,3 +7352,34 @@ tools and the deny settings apply. `safe` mode and every other role keep their l
 
 **Why:** System 1 reaches `WebFetch`, `SendMessage`, `Bash` and the rest of the default set
 without a per-tool list in code.
+
+## D-505 Jarvis's agents are Claude Code sessions Jarvis opens and holds
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the component `src/jarvis/agents/` (`Agents`) opens one Claude Code session per
+agent as role `agent` through `ClaudeGateway`, on the model and effort `agent_start` names, in
+Jarvis's root, with the system prompt `config/prompts/agent.md` (which includes
+`decision_making.md`), the Facts and Standing preferences sections of `data/memory/MEMORY.md`,
+the owner's skills listing and the brief. The session persists its transcript (`resume` reopens
+it under its own id), holds the Claude Code default tools at `permission_mode="auto"` (the write
+tools when `ClientFactory` receives write roots), the owner's plugins, and the `jarvis` server:
+the Mac tools without the names in `SEND_TOOLS`, plus `escalate`. A `PreToolUse` hook
+(`ToolFence`, `fenced_tools`) denies the `SEND_TOOLS` names under every server. The agents'
+records (id, name, task, model, effort, status, session id, timestamps, conversation id, report,
+questions, error) live in `data/agents/agents.json`, written at every change; a reload brings
+live agents back `stopped`, and `Agents.resume` reopens them from their session ids. Entries live
+in memory and are rebuilt from the session's jsonl (`get_session_messages`) when a view opens.
+`Agents` publishes `AgentChanged`, `AgentFinished` and `AgentAsked`; each `Agent` publishes
+`AgentOutput`. `escalate(question, blocking, default)` records the question; a blocking call
+waits on a future that `agent_answer` resolves and `stop`, `delete` and `close` resolve with
+"The task was stopped"; an answer that finds no waiter reaches the agent as a message from
+Jarvis, which reopens a stopped agent. At most `agents.max_running` agents start or run at once.
+System 1's tools are `agent_start`, `agent_list`, `agent_read`, `agent_message`, `agent_answer`,
+`agent_interrupt`, `agent_stop`, `agent_resume` and `agent_delete`.
+
+**Why:** an agent's reports, questions and conversation live in Jarvis's process and on disk, so
+they outlast System 1's rewinds, handovers and reloads; decisions sit with whoever holds the
+knowledge. Measured on this machine (2026-11-26): one agent process holds about 210 MiB resident
+(logged at each open).
+

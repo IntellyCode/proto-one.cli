@@ -1,0 +1,273 @@
+import asyncio
+import contextlib
+import time
+from collections.abc import Callable
+
+from loguru import logger
+
+from jarvis.agents.agent_history import BEGIN, AgentHistory
+from jarvis.agents.agent_opener import AgentOpener
+from jarvis.bus.event_bus import EventBus
+from jarvis.contracts import (
+    AgentEntry,
+    AgentFinished,
+    AgentOutput,
+    AgentRecord,
+    AgentSender,
+    AgentStatus,
+)
+from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.run_result import RunResult
+from jarvis.sdk.sdk_message import SdkMessage
+from jarvis.sdk.sdk_session import SdkSession
+from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
+
+
+class Agent:
+    """One agent: a Claude Code session Jarvis opens and holds on one task.
+
+    `record` is the agent's stored state and `entries` its conversation in order: every main-thread
+    and sub-agent text, tool call with its arguments, tool result, and message with its sender.
+    Each entry is published as `AgentOutput` through `added`, and each change of the record
+    reaches `changed`. `start()` opens the session and sends the opening message; the brief sits
+    in the system prompt. `message()` sends a message; during a running query the Claude Code
+    process queues it behind that query, and while idle it starts a query. `interrupt()` cuts the
+    query in flight and the agent returns to `idle` once the query's result arrives. `stop()`
+    interrupts and closes the process, status `stopped`. `resume()` reopens a stopped or failed
+    agent from its persisted session id and sends its message, and sends the message to a live
+    agent. `close()` ends the process and leaves the status as it is.
+
+    A query's result ends the query: its final text becomes `record.report` and one
+    `AgentFinished` is published, unless `interrupt()` cut the query. The agent is `running`
+    while it owes a result and `idle` otherwise. A stream that raises or ends while the agent is
+    live sets status `failed` with the reason in `record.error`.
+    """
+
+    def __init__(
+        self,
+        record: AgentRecord,
+        opener: AgentOpener,
+        history: AgentHistory,
+        bus: EventBus,
+        changed: Callable[[AgentRecord], None],
+        loaded: bool,
+        clock: Callable[[], float] = time.time,
+    ):
+        self.record = record
+        self.entries: list[AgentEntry] = []
+        self._opener = opener
+        self._history = history
+        self._bus = bus
+        self._changed = changed
+        self._loaded = loaded
+        self._clock = clock
+        self._session: SdkSession | None = None
+        self._reader: asyncio.Task[None] | None = None
+        self._owed = 0
+        self._cut = False
+        self._closing = False
+        self._last_text = ""
+        self._calls: dict[str, str] = {}
+
+    async def start(self) -> None:
+        """Opens the session and sends the opening message."""
+        await self._launch(BEGIN, resume=False)
+
+    async def message(self, text: str, sender: AgentSender) -> None:
+        """Sends `text` from `sender` to the live agent.
+
+        Raises:
+            ValueError: The agent is stopped, failed or still starting.
+        """
+        if self._session is None or not self.record.live:
+            raise ValueError(
+                f"Agent {self.record.name} is {self.record.status}; resume it to continue."
+            )
+        await self._send(self._history.tagged(sender, text), sender, text)
+
+    async def interrupt(self) -> None:
+        """Cuts the query in flight; the agent stays alive.
+
+        Raises:
+            ValueError: The agent is not live.
+        """
+        if self._session is None or not self.record.live:
+            raise ValueError(f"Agent {self.record.name} is {self.record.status}.")
+        if self._owed:
+            self._cut = True
+            await self._session.abort()
+
+    async def stop(self) -> None:
+        """Interrupts the query in flight, closes the process and sets status `stopped`."""
+        if not self.record.live:
+            return
+        await self._shutdown(abort=True)
+        self.record.ended_ts = self._clock()
+        self._set("stopped")
+
+    async def resume(self, text: str, sender: AgentSender) -> None:
+        """Sends `text` from `sender`, reopening the session first when the agent is not live."""
+        if self.record.live and self._session is not None:
+            await self.message(text, sender)
+            return
+        if self.record.session_id is None:
+            raise ValueError(f"Agent {self.record.name} holds no session to resume.")
+        await self.load_entries()
+        self.record.error = None
+        self.record.ended_ts = None
+        await self._launch(self._history.tagged(sender, text), resume=True, sender=sender, raw=text)
+
+    async def close(self) -> None:
+        """Ends the process and leaves the record as it is."""
+        await self._shutdown(abort=False)
+
+    async def load_entries(self) -> None:
+        """Puts the entries rebuilt from the persisted session in front of the live ones."""
+        if self._loaded or self.record.session_id is None:
+            return
+        self._loaded = True
+        self.entries[:0] = await self._history.entries(
+            self.record.session_id, self.record.started_ts
+        )
+
+    async def _launch(
+        self, prompt: str, resume: bool, sender: AgentSender | None = None, raw: str = ""
+    ) -> None:
+        self._closing = False
+        self._set("starting")
+        try:
+            self._session = await self._opener.open(self.record, resume)
+        except Exception as error:
+            logger.exception("Agent {} failed to open", self.record.name)
+            await self._fail(f"The session did not open: {error}")
+            return
+        if self.record.status != "starting":
+            await self._shutdown(abort=False)
+            return
+        self._reader = asyncio.create_task(self._read(self._session))
+        await self._send(prompt, sender, raw)
+
+    async def _send(self, prompt: str, sender: AgentSender | None, raw: str) -> None:
+        assert self._session is not None
+        if sender is not None:
+            self._add(AgentEntry(ts=self._clock(), kind="message", text=raw, sender=sender))
+        self._owed += 1
+        self._set("running")
+        try:
+            await self._session.send(prompt)
+        except Exception as error:
+            logger.exception("Agent {} failed to send", self.record.name)
+            await self._fail(f"The message did not send: {error}")
+
+    async def _read(self, session: SdkSession) -> None:
+        try:
+            async for item in session.receive():
+                self._take(session, item)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            if not self._closing:
+                logger.exception("Agent {} stream failed", self.record.name)
+                await self._fail(str(error))
+            return
+        if not self._closing and self.record.live:
+            await self._fail("The Claude process ended")
+
+    def _take(self, session: SdkSession, item: SdkMessage) -> None:
+        if session.point is not None and session.point[0] != self.record.session_id:
+            self.record.session_id = session.point[0]
+            self._changed(self.record)
+        match item:
+            case AssistantText():
+                if item.agent is None:
+                    self._last_text = item.text
+                self._add(
+                    AgentEntry(ts=self._clock(), kind="text", text=item.text, parent=item.agent)
+                )
+            case ToolCall():
+                self._calls[item.id] = item.name
+                self._add(
+                    AgentEntry(
+                        ts=self._clock(),
+                        kind="tool_call",
+                        tool=item.name,
+                        arguments=item.input,
+                        call_id=item.id,
+                        parent=item.agent,
+                    )
+                )
+            case ToolOutcome():
+                self._add(
+                    AgentEntry(
+                        ts=self._clock(),
+                        kind="tool_result",
+                        text=item.text,
+                        tool=self._calls.get(item.tool_use_id),
+                        call_id=item.tool_use_id,
+                        is_error=item.is_error,
+                        parent=item.agent,
+                    )
+                )
+            case RunResult():
+                self._ended(item)
+
+    def _ended(self, result: RunResult) -> None:
+        self._owed = max(0, self._owed - 1)
+        cut, self._cut = self._cut, False
+        text, self._last_text = self._last_text, ""
+        if not cut:
+            report = result.result or text
+            if result.is_error:
+                self._add(
+                    AgentEntry(
+                        ts=self._clock(),
+                        kind="text",
+                        text=f"The query ended in an error: {report or result.subtype}",
+                    )
+                )
+            elif report:
+                self.record.report = report
+                self._changed(self.record)
+                self._bus.publish(
+                    AgentFinished(
+                        ts=self._clock(),
+                        agent_id=self.record.agent_id,
+                        name=self.record.name,
+                        report=report,
+                    )
+                )
+        if not self._owed:
+            self._set("idle")
+
+    async def _fail(self, reason: str) -> None:
+        self.record.error = reason
+        self.record.ended_ts = self._clock()
+        self._add(AgentEntry(ts=self._clock(), kind="text", text=f"The agent failed: {reason}"))
+        await self._shutdown(abort=False)
+        self._set("failed")
+
+    async def _shutdown(self, abort: bool) -> None:
+        self._closing = True
+        session, self._session = self._session, None
+        reader, self._reader = self._reader, None
+        if session is not None:
+            if abort and self._owed:
+                with contextlib.suppress(Exception):
+                    await session.abort()
+            with contextlib.suppress(Exception):
+                await session.close()
+        self._owed = 0
+        self._cut = False
+        if reader is not None and reader is not asyncio.current_task():
+            reader.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await reader
+
+    def _add(self, entry: AgentEntry) -> None:
+        self.entries.append(entry)
+        self._bus.publish(AgentOutput(ts=entry.ts, agent_id=self.record.agent_id, entry=entry))
+
+    def _set(self, status: AgentStatus) -> None:
+        self.record.status = status
+        self._changed(self.record)

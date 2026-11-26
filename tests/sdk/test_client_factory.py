@@ -12,6 +12,7 @@ from jarvis.sdk.client_factory import (
     ClientFactory,
 )
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
+from jarvis.sdk.tool_fence import ToolFence
 from jarvis.skills.skills import Skills
 
 CONFIG = JarvisConfig.load(Path("config/jarvis.yaml"))
@@ -289,3 +290,56 @@ def test_a_rewind_opens_the_responder_as_a_fork_resumed_up_to_the_message():
     assert options.resume == "s-1"
     assert options.resume_session_at == "u-7"
     assert options.fork_session is True
+
+
+def agent(permissions: str = "safe", **kwargs):
+    claude = CONFIG.claude.model_copy(update={"permissions": permissions})
+    return ClientFactory(claude).options(
+        "agent",
+        "medium",
+        model="opus",
+        system_prompt=PROMPT,
+        cwd=RUN / "agent",
+        mcp=create_sdk_mcp_server("jarvis"),
+        mcp_tools=["calendar_events", "escalate"],
+        read_roots=[WIKI],
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("permissions", ["safe", "auto"])
+def test_an_agent_opens_in_auto_mode_with_the_default_tools_and_persists(permissions):
+    options = agent(permissions)
+    assert options.model == "opus"
+    assert options.permission_mode == "auto"
+    assert options.tools == DEFAULT_TOOLS
+    assert not set(SUBAGENT_TOOLS) & set(options.disallowed_tools)
+    assert "no-session-persistence" not in options.extra_args
+    assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
+    assert "API_TIMEOUT_MS" not in options.env
+
+
+def test_an_agent_holds_the_write_tools_only_with_writes(tmp_path):
+    assert set(MUTATING) <= set(agent().disallowed_tools)
+    writing = agent(write_roots=[tmp_path], writes=True)
+    assert not set(MUTATING) & set(writing.disallowed_tools)
+
+
+def test_an_agent_resumes_a_persisted_session_under_its_own_id():
+    options = agent(resume="s-9")
+    assert (options.resume, options.fork_session) == ("s-9", False)
+    assert agent().resume is None
+
+
+def test_fenced_tools_carry_a_pre_tool_use_hook_over_every_server():
+    options = agent(fenced_tools=["mail_send", "safari_click"])
+    matcher = next(
+        m for m in options.hooks["PreToolUse"] if isinstance(m.hooks[0], ToolFence)
+    )
+    assert matcher.matcher == "mcp__.*__(mail_send|safari_click)"
+    assert agent().hooks["PreToolUse"][0].matcher == HOOK_MATCHER
+
+
+def test_the_responder_keeps_the_sub_agent_tools_closed_under_auto():
+    options = responder("auto")
+    assert set(SUBAGENT_TOOLS) <= set(options.disallowed_tools)

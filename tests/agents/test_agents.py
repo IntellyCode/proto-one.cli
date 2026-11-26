@@ -1,0 +1,324 @@
+import asyncio
+
+import pytest
+
+from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput
+from jarvis.sdk.assistant_text import AssistantText
+from tests.agents.conftest import Rig
+from tests.agents.fakes import HOLD, SESSION_ID, query, tool_query
+
+
+async def settle(count: int = 5):
+    for _ in range(count):
+        await asyncio.sleep(0)
+
+
+async def until(condition, tries: int = 200):
+    for _ in range(tries):
+        if condition():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("condition never held")
+
+
+def events(rig: Rig, *types):
+    subscription = rig.bus.subscribe(*types)
+    held = subscription._events
+    return held
+
+
+async def test_a_started_agent_runs_reports_and_idles(rig: Rig):
+    found = events(rig, AgentFinished, AgentChanged)
+    rig.gateway.script(tool_query("Read", "The report."))
+    record = await rig.agents.start("Research tea", name="tea")
+    await until(lambda: record.status == "idle")
+    assert record.report == "The report."
+    assert record.session_id == SESSION_ID
+    kinds = [entry.kind for entry in await rig.agents.entries(record.agent_id)]
+    assert kinds == ["tool_call", "tool_result", "text"]
+    finished = [e for e in found if isinstance(e, AgentFinished)]
+    assert [(e.name, e.report) for e in finished] == [("tea", "The report.")]
+    changes = [(e.status, e.running_count) for e in found if isinstance(e, AgentChanged)]
+    assert changes == [("starting", 1), ("running", 1), ("idle", 0)]
+
+
+async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(rig: Rig):
+    rig.gateway.script(query("ok"))
+    record = await rig.agents.start("Research tea", model="opus", effort="high")
+    await until(lambda: record.status == "idle")
+    [opened] = rig.gateway.opens
+    assert (opened["role"], opened["effort"], opened["model"]) == ("agent", "high", "opus")
+    assert opened["mcp_tools"] == ["calendar_events", "escalate"]
+    assert {"mail_send", "safari_click", "whatsapp_send"} <= set(opened["fenced_tools"])
+    assert opened["resume"] is None
+    assert opened["cwd"] == rig.paths.wiki_dir
+
+
+async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig):
+    rig.gateway.script(query("ok"))
+    record = await rig.agents.start("Research tea")
+    await until(lambda: record.status == "idle")
+    prompt = rig.gateway.opens[0]["system_prompt"].read_text()
+    assert "Jarvis's agents" in prompt
+    assert "A decision belongs to whoever holds the knowledge" in prompt
+    assert "{include" not in prompt
+    assert "## Facts\n- Likes tea." in prompt
+    assert "## Standing preferences\n- Short answers." in prompt
+    assert "Yesterday" not in prompt and "Corrections waiting" not in prompt
+    assert prompt.rstrip().endswith("## Your brief\n\nResearch tea")
+
+
+async def test_a_message_during_a_running_query_queues_and_the_agent_stays_running(rig: Rig):
+    rig.gateway.script([HOLD, *query("one")], query("two"))
+    record = await rig.agents.start("Task")
+    session = rig.gateway.sessions[0]
+    await rig.agents.message(record.agent_id, "also check Y")
+    assert session.prompts[1] == "[Alex] also check Y"
+    session.release()
+    await until(lambda: record.status == "idle")
+    assert record.report == "two"
+    entries = await rig.agents.entries(record.agent_id)
+    messages = [e for e in entries if e.kind == "message"]
+    assert [(e.sender, e.text) for e in messages] == [("owner", "also check Y")]
+
+
+async def test_a_message_from_jarvis_carries_its_sender(rig: Rig):
+    rig.gateway.script(query("one"), query("two"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    await rig.agents.message(record.agent_id, "hurry", sender="jarvis")
+    assert rig.gateway.sessions[0].prompts[1] == "[Jarvis] hurry"
+    await until(lambda: record.report == "two")
+
+
+async def test_an_interrupt_cuts_the_query_and_the_agent_idles_without_a_report(rig: Rig):
+    found = events(rig, AgentFinished)
+    rig.gateway.script([AssistantText(text="working"), HOLD])
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "running")
+    await settle()
+    await rig.agents.interrupt(record.agent_id)
+    await until(lambda: record.status == "idle")
+    assert record.report is None and not found
+    assert not rig.gateway.sessions[0].closed
+
+
+async def test_stop_closes_the_process_and_resume_reopens_the_session_id(rig: Rig):
+    rig.gateway.script(query("one"))
+    rig.gateway.script(query("two"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    await rig.agents.stop(record.agent_id)
+    assert record.status == "stopped" and rig.gateway.sessions[0].closed
+    assert record.ended_ts is not None
+    await rig.agents.resume(record.agent_id, "continue", sender="owner")
+    assert rig.gateway.opens[1]["resume"] == SESSION_ID
+    assert rig.gateway.sessions[1].prompts == ["[Alex] continue"]
+    await until(lambda: record.status == "idle" and record.report == "two")
+    assert record.ended_ts is None
+
+
+async def test_a_message_to_a_stopped_agent_is_refused(rig: Rig):
+    rig.gateway.script(query("one"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    await rig.agents.stop(record.agent_id)
+    with pytest.raises(ValueError, match="resume it"):
+        await rig.agents.message(record.agent_id, "hello")
+
+
+async def test_delete_stops_the_agent_and_drops_it(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    await rig.agents.delete(record.agent_id)
+    assert rig.gateway.sessions[0].closed
+    assert rig.agents.snapshot() == []
+    rig.make()
+    assert rig.agents.snapshot() == []
+
+
+async def test_a_stream_that_ends_fails_the_agent(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    await settle()
+    rig.gateway.sessions[0].end_stream()
+    await until(lambda: record.status == "failed")
+    assert record.error == "The Claude process ended"
+    assert rig.gateway.sessions[0].closed
+
+
+async def test_a_stream_error_fails_the_agent_with_its_reason(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    await settle()
+    rig.gateway.sessions[0].fail_stream(RuntimeError("limit"))
+    await until(lambda: record.status == "failed")
+    assert record.error == "limit"
+
+
+async def test_a_session_that_does_not_open_leaves_a_failed_record(rig: Rig):
+    record = await rig.agents.start("Task")
+    assert record.status == "failed" and "did not open" in (record.error or "")
+
+
+async def test_the_cap_counts_starting_and_running_agents(tmp_path):
+    small = Rig(tmp_path / "two", max_running=1)
+    small.gateway.script([HOLD, *query("one")])
+    first = await small.agents.start("One")
+    with pytest.raises(ValueError, match="1 of 1 agents run"):
+        await small.agents.start("Two")
+    small.gateway.sessions[0].release()
+    await until(lambda: first.status == "idle")
+    small.gateway.script(query("ok"))
+    await small.agents.start("Two")
+
+
+async def test_haiku_at_high_effort_is_refused(rig: Rig):
+    with pytest.raises(ValueError, match="Haiku"):
+        await rig.agents.start("Task", model="haiku", effort="high")
+
+
+async def test_names_are_unique_and_derived_from_the_task(rig: Rig):
+    rig.gateway.script([HOLD])
+    rig.gateway.script([HOLD])
+    first = await rig.agents.start("Research the tea market")
+    second = await rig.agents.start("Research the tea market")
+    assert (first.name, second.name) == ("research-the-tea-market", "research-the-tea-market-2")
+    with pytest.raises(ValueError, match="already named"):
+        await rig.agents.start("Other", name="Research-the-tea-market")
+
+
+async def test_an_agent_is_named_by_id_prefix_or_name(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task", name="Tea")
+    assert rig.agents.resolve("tea") == record.agent_id
+    assert rig.agents.resolve(record.agent_id[:8]) == record.agent_id
+    with pytest.raises(ValueError, match="names 0 agents"):
+        rig.agents.resolve("coffee")
+
+
+async def test_a_non_blocking_escalate_returns_the_default_at_once(rig: Rig):
+    found = events(rig, AgentAsked)
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    reply = await rig.agents.ask(record.agent_id, "Which format?", False, "pdf")
+    assert reply == "Noted; continue on your default: pdf"
+    [asked] = found
+    assert asked.question.question == "Which format?" and asked.name == record.name
+    assert record.questions[0].answer is None
+
+
+async def test_a_blocking_escalate_waits_for_the_answer(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Delete it?", True, "keep"))
+    await settle()
+    assert not waiting.done()
+    question = record.questions[0]
+    await rig.agents.answer(record.agent_id, question.question_id, "yes")
+    assert await waiting == "Answer: yes"
+    assert question.answer == "yes"
+    assert rig.gateway.sessions[0].prompts == ["Begin the task in your brief."]
+
+
+async def test_stop_resolves_a_waiting_question(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Delete it?", True, "keep"))
+    await settle()
+    await rig.agents.stop(record.agent_id)
+    assert await waiting == "The task was stopped"
+
+
+async def test_an_answer_nobody_waits_for_reaches_the_agent_as_a_message(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    await rig.agents.ask(record.agent_id, "Which format?", False, "pdf")
+    await rig.agents.answer(record.agent_id, record.questions[0].question_id, "docx")
+    prompts = rig.gateway.sessions[0].prompts
+    assert prompts[1] == "[Jarvis] Answer to your question 'Which format?': docx"
+
+
+async def test_an_answer_to_a_stopped_agent_resumes_it(rig: Rig):
+    rig.gateway.script(query("one"))
+    rig.gateway.script(query("two"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    await rig.agents.ask(record.agent_id, "Which?", False, "a")
+    await rig.agents.stop(record.agent_id)
+    await rig.agents.answer(record.agent_id, record.questions[0].question_id, "b")
+    assert rig.gateway.opens[1]["resume"] == SESSION_ID
+    await until(lambda: record.report == "two")
+
+
+async def test_an_answered_question_is_refused_a_second_time(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    await rig.agents.ask(record.agent_id, "Which?", False, "a")
+    question_id = record.questions[0].question_id
+    await rig.agents.answer(record.agent_id, question_id, "b")
+    with pytest.raises(ValueError, match="no open question"):
+        await rig.agents.answer(record.agent_id, question_id, "c")
+
+
+async def test_records_survive_a_reload_with_reports_and_questions(rig: Rig):
+    rig.gateway.script(query("The report."))
+    record = await rig.agents.start("Task", name="tea")
+    await until(lambda: record.status == "idle")
+    await rig.agents.ask(record.agent_id, "Which?", False, "a")
+    await rig.agents.close()
+    rig.make()
+    [loaded] = rig.agents.snapshot()
+    assert loaded.name == "tea" and loaded.status == "stopped"
+    assert loaded.report == "The report."
+    assert [q.question for q in loaded.questions if q.answer is None] == ["Which?"]
+    assert loaded.session_id == SESSION_ID
+    assert loaded.ended_ts is not None
+
+
+async def test_close_stops_every_process_and_resolves_waiting_questions(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Which?", True, "a"))
+    await settle()
+    await rig.agents.close()
+    assert rig.gateway.sessions[0].closed
+    assert await waiting == "The task was stopped"
+
+
+async def test_snapshot_lists_the_conversation_and_every_live_agent(rig: Rig):
+    rig.gateway.script([HOLD])
+    live = await rig.agents.start("Live")
+    rig.gateway.script(query("one"))
+    old = await rig.agents.start("Old")
+    await until(lambda: old.status == "idle")
+    await rig.agents.stop(old.agent_id)
+    rig.conversation = "C2"
+    assert [r.name for r in rig.agents.snapshot()] == [live.name]
+    rig.conversation = "C1"
+    assert {r.name for r in rig.agents.snapshot()} == {live.name, old.name}
+
+
+async def test_output_events_carry_each_entry(rig: Rig):
+    found = events(rig, AgentOutput)
+    rig.gateway.script(query("hi"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    assert [e.entry.text for e in found] == ["hi"]
+
+
+
+async def test_a_question_open_across_a_reload_is_answered_by_resuming_the_agent(rig: Rig):
+    rig.gateway.script(query("one"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Which?", True, "a"))
+    await settle()
+    await rig.agents.close()
+    assert await waiting == "The task was stopped"
+    rig.make()
+    [loaded] = rig.agents.snapshot()
+    rig.gateway.script(query("two"))
+    await rig.agents.answer(loaded.agent_id, loaded.questions[0].question_id, "b")
+    assert rig.gateway.opens[1]["resume"] == SESSION_ID
+    await until(lambda: loaded.report == "two")

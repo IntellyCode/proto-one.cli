@@ -5,6 +5,7 @@ import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from jarvis.config.access_config import AccessConfig
+from jarvis.config.agents_config import AgentsConfig
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.config.budget_config import BudgetConfig
@@ -42,6 +43,7 @@ class JarvisConfig(BaseModel):
     lexicon: LexiconConfig
     skills: SkillsConfig
     sessions: SessionsConfig = Field(default_factory=SessionsConfig)
+    agents: AgentsConfig = Field(default_factory=AgentsConfig)
     budget: BudgetConfig
     usage: UsageConfig
     ui: UiConfig

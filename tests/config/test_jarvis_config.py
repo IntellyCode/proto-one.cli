@@ -42,7 +42,13 @@ EXPECTED = {
         "permissions": "safe",
         "request_timeout_s": 5,
         "request_retries": 1,
-        "roles": {"responder": "sonnet", "summary": "sonnet", "memory": "sonnet", "probe": "haiku"},
+        "roles": {
+            "responder": "sonnet",
+            "summary": "sonnet",
+            "memory": "sonnet",
+            "probe": "haiku",
+            "agent": "sonnet",
+        },
     },
     "audio": {
         "input_device": None,
@@ -187,6 +193,15 @@ EXPECTED = {
         "same_first_sound": True,
     },
     "skills": {"owner_plugin_dir": None},
+    "agents": {
+        "max_running": 4,
+        "default_model": "sonnet",
+        "default_effort": "medium",
+        "tool_search": True,
+        "read_count": 5,
+        "read_max": 30,
+        "read_chars": 2000,
+    },
     "sessions": {
         "enabled": True,
         "registry_dir": Path.home() / ".claude" / "sessions",
@@ -264,6 +279,7 @@ def test_override_changes_one_nested_value(tmp_path):
         "summary": "haiku",
         "memory": "sonnet",
         "probe": "haiku",
+        "agent": "sonnet",
     }
     claude = {**EXPECTED["claude"], "roles": config.claude.roles}
     assert config.model_dump() == {**EXPECTED, "claude": claude}

@@ -1,3 +1,7 @@
+from jarvis.contracts.events.agent_asked import AgentAsked
+from jarvis.contracts.events.agent_changed import AgentChanged
+from jarvis.contracts.events.agent_finished import AgentFinished
+from jarvis.contracts.events.agent_output import AgentOutput
 from jarvis.contracts.events.clause_started import ClauseStarted
 from jarvis.contracts.events.conversation_ended import ConversationEnded
 from jarvis.contracts.events.conversation_started import ConversationStarted
@@ -36,6 +40,10 @@ from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.voice_barge_in import VoiceBargeIn
 
 __all__ = [
+    "AgentAsked",
+    "AgentChanged",
+    "AgentFinished",
+    "AgentOutput",
     "ClauseStarted",
     "ConversationEnded",
     "ConversationStarted",

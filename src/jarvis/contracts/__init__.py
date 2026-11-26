@@ -1,4 +1,8 @@
 from jarvis.contracts.events import (
+    AgentAsked,
+    AgentChanged,
+    AgentFinished,
+    AgentOutput,
     ClauseStarted,
     ConversationEnded,
     ConversationStarted,
@@ -35,6 +39,8 @@ from jarvis.contracts.events import (
     VoiceBargeIn,
 )
 from jarvis.contracts.literals import (
+    AgentSender,
+    AgentStatus,
     AliasState,
     BridgeSource,
     Channel,
@@ -70,6 +76,9 @@ from jarvis.contracts.ports import (
     SpeechOutputPort,
 )
 from jarvis.contracts.records import (
+    AgentEntry,
+    AgentQuestion,
+    AgentRecord,
     AnswerUnit,
     ClaudeSession,
     ConversationRecord,
@@ -103,6 +112,15 @@ from jarvis.contracts.records import (
 )
 
 __all__ = [
+    "AgentAsked",
+    "AgentChanged",
+    "AgentEntry",
+    "AgentFinished",
+    "AgentOutput",
+    "AgentQuestion",
+    "AgentRecord",
+    "AgentSender",
+    "AgentStatus",
     "AliasState",
     "AnswerUnit",
     "BridgeSource",

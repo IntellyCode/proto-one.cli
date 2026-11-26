@@ -230,6 +230,18 @@ His tool calls run the moment he makes them, while you speak or after. With each
 speech he judges whether your instruction is complete or still being built, and acts once it is
 complete; when you ask him to wait, he takes no actions until you say to go ahead.
 
+## Agents
+
+An agent is a Claude Code session Jarvis opens for one task and holds himself. It works with
+Claude Code's own tools, his Mac tools without any that send, and your skills, and it knows your
+facts and standing preferences. Jarvis starts, reads, messages, interrupts, stops, resumes and
+deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
+the assumption in its report. For a question that needs what Jarvis or you hold it calls
+`escalate`: a question that blocks nothing carries a default the agent continues on, and a
+blocking question waits for the answer. Agents and their reports and open questions are kept in
+`data/agents/agents.json` and return after a restart as stopped agents that resume from their
+sessions.
+
 ## Memory
 
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start

@@ -1,0 +1,77 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+from claude_agent_sdk import SdkMcpTool, tool
+
+from jarvis.agents import Agents
+from jarvis.bus import EventBus
+from jarvis.config.access_config import AccessConfig
+from jarvis.config.agents_config import AgentsConfig
+from jarvis.config.paths_config import PathsConfig
+from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.sdk.tool_reply import text
+from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.skills.skills import Skills
+from tests.agents.fakes import FakeAgentGateway
+from tests.fakes.owner import owner
+
+PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
+MEMORY = (
+    "# What I know\n\n## Facts\n- Likes tea.\n\n## Standing preferences\n- Short answers.\n\n"
+    "## Recent\n- Yesterday.\n\n## Corrections waiting for a skill\n- none\n"
+)
+
+
+async def noop(args: dict) -> dict:
+    return text("ok")
+
+
+def mac_tools() -> list[SdkMcpTool]:
+    schema = {"type": "object", "properties": {}}
+    names = ("calendar_events", "mail_send", "safari_click")
+    return [tool(name, name, schema)(noop) for name in names]
+
+
+class Rig:
+    """An `Agents` over the fake gateway and a scratch data folder."""
+
+    def __init__(self, tmp_path: Path, **config: object):
+        loop = asyncio.get_running_loop()
+        self.paths = PathsConfig(
+            data_dir=tmp_path / "data",
+            models_dir=tmp_path / "models",
+            config_dir=tmp_path / "config",
+            wiki_dir=tmp_path / "root",
+        )
+        self.paths.wiki_dir.mkdir(parents=True)
+        self.bus = EventBus(loop)
+        self.gateway = FakeAgentGateway()
+        self.conversation = "C1"
+        self.config = AgentsConfig(**config)
+        self.skills = Skills(None)
+        self.make()
+
+    def make(self) -> None:
+        """Builds and loads a new `Agents` over the same data folder."""
+        run = self.paths.data_dir / "run"
+        self.agents = Agents(
+            self.config,
+            self.paths,
+            self.gateway,
+            self.bus,
+            owner(),
+            PromptLibrary(PROMPTS, run, owner(), "Jarvis"),
+            self.skills,
+            lambda: MEMORY,
+            WorkerPolicy(AccessConfig(deny_read=["~/.ssh/**"]), self.paths, run),
+            mac_tools,
+            lambda: self.conversation,
+            [],
+        )
+        self.agents.load()
+
+
+@pytest.fixture
+async def rig(tmp_path: Path) -> Rig:
+    return Rig(tmp_path)
