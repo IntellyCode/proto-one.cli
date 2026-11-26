@@ -4,7 +4,6 @@ from pathlib import Path
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import FinalTranscript, TurnProvisional, TurnWithdrawn
-from jarvis.turns.final_slice import time_at
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
@@ -44,12 +43,11 @@ class Pause:
 
 
 class Commits:
-    """Commit sequence recording each commit and each act turn it was asked to write."""
+    """Commit sequence recording each commit and where its words start."""
 
     def __init__(self):
         self.commits: list[tuple[str, float, float | None, str]] = []
-        self.since: list[tuple[float, str | None]] = []
-        self.acts: list[tuple[str, str, float]] = []
+        self.since: list[float] = []
 
     async def commit(
         self,
@@ -58,15 +56,10 @@ class Commits:
         speech_end_ts: float | None,
         final: FinalTranscript,
         since_ts: float,
-        act_turn: str | None,
     ):
         """Records the commit."""
         self.commits.append((mode, now, speech_end_ts, final.text))
-        self.since.append((since_ts, act_turn))
-
-    async def act(self, turn_id: str, final: FinalTranscript, since_ts: float):
-        """Records the act turn."""
-        self.acts.append((turn_id, final.text, since_ts))
+        self.since.append(since_ts)
 
 
 class Responder:
@@ -74,13 +67,11 @@ class Responder:
 
     def __init__(self):
         self.started: list[tuple[str, float, FakeReply]] = []
-        self.acts: list = []
 
-    def listen(self, heard, utterance_id: str, audio_end_ts: float, on_act):
+    def listen(self, heard, utterance_id: str, audio_end_ts: float):
         """Records the piece and returns a reply that waits for the test."""
         reply = FakeReply()
         self.started.append((spoken(heard), audio_end_ts, reply))
-        self.acts.append(on_act)
         future = asyncio.get_running_loop().create_future()
         future.set_result(reply)
         return future
@@ -152,7 +143,6 @@ def tracker(transcription: Transcribing | None = None) -> Parts:
         responder,
         SpeakerRuns(owner()),
         speech_in,
-        task_started=lambda: None,
         bus=BUS,
         now=lambda: NOW,
         transcription=transcription,
@@ -195,21 +185,17 @@ async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
     responder.started[-1][2].mark_ready("words")
     await utterance.advance(now)
     assert commits.commits == [("confident", now, NOW + 1.0, "what is the plan")]
-    assert commits.since == [(-math.inf, None)]
+    assert commits.since == [-math.inf]
     assert pause.answers == 0
 
 
-async def test_a_tool_reply_keeps_the_utterance_open_until_speech_waits():
+async def test_a_reply_that_reaches_a_tool_call_commits_the_turn():
     utterance, machine, pause, commits, responder, _ = await paused()
     responder.started[-1][2].mark_ready("tool")
     await utterance.advance(NOW + 1.5)
-    assert machine.state == "user_thinking"
-    assert commits.commits == []
-    reply = responder.started[-1][2]
-    reply.speech_waiting = True
-    await utterance.advance(NOW + 1.6)
     assert len(commits.commits) == 1
-    assert pause.answers == 0
+    assert machine.state != "user_thinking"
+    assert pause.answers == 1
 
 
 async def test_a_reply_of_nothing_holds_the_utterance_open_until_the_silent_close():
@@ -250,30 +236,6 @@ async def test_a_pause_with_no_new_words_sends_no_piece():
     utterance.stopped(NOW + 3.0)
     await utterance.open_pause(NOW + 3.0 + TURNS.start_silence_s)
     assert len(responder.started) == 1
-
-
-async def test_an_act_writes_the_words_sent_so_far_as_their_own_turn():
-    utterance, _, _, commits, responder, speech_in = await paused("start the report")
-    first = responder.acts[-1]()
-    await asyncio.sleep(0)
-    assert first is not None
-    assert commits.acts == [(first, "start the report", -math.inf)]
-    assert responder.acts[-1]() == first
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
-    speech_in.final = grown(speech_in.final, "and also the budget", NOW + 3.0)
-    utterance.stopped(NOW + 3.0)
-    await utterance.open_pause(NOW + 3.0 + TURNS.start_silence_s)
-    second = responder.acts[-1]()
-    await asyncio.sleep(0)
-    assert second not in (None, first)
-    assert commits.acts[-1][1:] == (
-        "start the report and also the budget",
-        time_at(speech_in.final, 3),
-    )
-    responder.started[-1][2].mark_ready("words")
-    await utterance.advance(NOW + 3.5)
-    assert commits.since == [(math.inf, second)]
-    assert responder.acts[-1]() is None
 
 
 async def test_drop_withdraws_the_provisional_turn():

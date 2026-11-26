@@ -6930,3 +6930,84 @@ stays as the level check of voice barge-in: speech over playback that it admits 
 
 **Why:** results land as editable files in the owner's folders, the root and deny list stay the one
 boundary for every tool, and barge-in needs a guard against residual echo.
+
+
+## D-480 Tool calls run at the commit
+
+**Status:** accepted, 2026-11-26. Changes D-475 item 2 and departures (a), (b) and (e).
+
+**Decision:** `CommitHold` (`sdk/commit_hold.py`) is the first `PreToolUse` hook of the
+responder session, for every tool, with a timeout of 600 s. A listening reply arms it at the
+start of its query; each tool call of the session's main thread then waits, `ToolSearch` and
+subagent calls excepted. The call marks the reply ready with outcome `tool`, which commits the
+turn; the commit releases the hold and the call goes on to the session's permission rules. A
+piece that interrupts the reply cancels the hold: the waiting call returns the denial "The owner
+kept speaking; his next words come in the next message." Act turns (`CommitSequence.act`,
+`on_act`), the `user_thinking` hold on a tool call and the append path (`SdkSession.append`)
+leave.
+
+**Why:** System 1 thinks while the owner speaks and acts once he has finished. Measured
+(`research/notes/r12_listening.md`): a hook holds a call for 75 s, a release reaches the tool in
+0.1 s, and a deny reaches the model as an error tool result.
+
+## D-481 The first sentences interrupt; later ones queue
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the responder counts the complete sentences of each utterance (`.`, `?`, `!`); a
+pause inside a sentence counts its words with the sentence it completes. While fewer than
+`turns.interrupt_sentences` (3) have been sent, each piece is sent at once and interrupts a
+generation that still writes. From then on pieces queue; at `turns.queue_sentences` (5) queued
+sentences they are sent together, and the commit sends what still waits before it releases the
+reply.
+
+**Why:** the first sentences shape System 1's reply while he speaks; a long instruction then
+reaches it in a few large pieces, each one a cache-warm query.
+
+## D-482 Background subagents and the turns the CLI runs by itself
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** System 1 holds `Agent`, and the responder session alone runs background tasks
+(`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` stays on every other session). `SdkSession.aside()`
+reads the stream between queries and sets aside each task notification as `TaskEnded` and each
+turn whose `ResultMessage` carries an origin other than `human` as `InjectedReply`; inside an
+`ask()`, every message before the echo of the asked prompt goes aside too, so each `ask()` reads
+its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays the on cue (Glass). When
+the subagent ended between queries, System 1's reply to it, written by the CLI's own turn, waits
+for the floor as a `status` proposal and `Responder.inject` speaks it as written; when it ended
+during a query, that reply carries the report.
+
+**Why:** long work runs beside the conversation and reports once. Measured: a subagent that ends
+while the session is idle starts a CLI turn with origin `task-notification`; one that ends inside
+a running turn reports inside it.
+
+## D-483 The owner's skills and external MCP servers reach System 1
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the responder session loads `Skills.plugins()`, the plugin root
+`skills.owner_plugin_dir`, for System 1 and its subagents. The owner's Claude Code skills reach it
+through a plugin folder that holds one link, `skills`, to `~/.claude/skills`, so the session loads
+that skills folder and nothing else from `~/.claude`. `responder.mcp_servers` are served beside
+`jarvis` by name (Fusion 360's add-in as `{type: http, url: http://127.0.0.1:27182/mcp}`, set in
+`config/local.yaml`); `safe` mode allows each server rule `mcp__<name>`, and under `auto` the
+permission classifier judges each call.
+
+**Why:** the memory pass writes its skills into `~/.claude/skills`, and the owner's own tools are
+Jarvis's tools. Measured: a session whose HTTP server refuses connection opens in 0.5 s, reports
+the server as `failed` and answers.
+
+## D-484 Acknowledge, report progress rarely, close with the result
+
+**Status:** accepted, 2026-11-26. Replaces the lean character line "results, not conversation".
+
+**Decision:** `responder.md` asks for one short acknowledgement before the first tool call, a
+short progress line now and then over many tool calls, and one closing sentence with the result.
+Quick work is done in place; long work goes to a background subagent with a brief, its result is
+named in one line when it finishes and described when the owner asks. Thinking aloud: "Some of
+what {owner} says is him thinking aloud. When it is, set the current work aside for that turn and
+help him think each part through." `PARADIGM.md` names the one session and its subagents and the
+`[Status]` tag.
+
+**Why:** Denis's decisions of 2026-11-26.

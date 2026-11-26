@@ -132,7 +132,7 @@ class Rig:
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
         await self.sequence.commit(
-            "confident", self.time.now(), None, self.speech_in.final, -math.inf, None
+            "confident", self.time.now(), None, self.speech_in.final, -math.inf
         )
         return end
 
@@ -243,7 +243,7 @@ async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
     await rig.sequence.commit(
-        "confident", rig.time.now(), end, rig.speech_in.final, -math.inf, None
+        "confident", rig.time.now(), end, rig.speech_in.final, -math.inf
     )
     await rig.time.advance(2.0)
     assert rig.responder.speech_ends == [end]

@@ -115,6 +115,10 @@ turns:
   transcript_lead_s: 0.15
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
+  # The first sentences of an utterance each reach System 1 at their pause; later ones queue
+  # and go together at queue_sentences or at the commit.
+  interrupt_sentences: 3
+  queue_sentences: 5
   tick_ms: 100
   conversation_idle_s: 600
   backchannel_ms: 800
@@ -130,6 +134,9 @@ responder:
   tool_search: true
   # The folders System 1 writes in under claude.permissions auto; empty keeps it read-only.
   write_folders: []
+  # External MCP servers System 1 holds, by name; local.yaml sets the Fusion 360 add-in's
+  # local server, {type: http, url: ...}, connected while Fusion runs.
+  mcp_servers: {}
   connection_line:
     - "I'm having trouble reaching Claude, {owner}. I'll try again in a moment."
     - "The connection dropped, {owner}. Ask me again when it's back."

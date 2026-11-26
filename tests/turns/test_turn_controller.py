@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from jarvis.audio.name_gate import NameGate
-from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -22,6 +21,7 @@ from jarvis.contracts import (
     SpeechStopped,
     SpokenClause,
     StopRequested,
+    SubagentFinished,
     TurnProvisional,
     TurnStateChanged,
     TurnWithdrawn,
@@ -465,6 +465,30 @@ async def test_a_session_report_is_told_the_moment_the_room_is_idle(make):
     rig.publish(session_event())
     await rig.time.advance(1.5)
     assert rig.of(ProposalResolved)[-1].outcome == "refused"
+
+
+async def test_a_finished_subagent_whose_reply_waits_is_told_when_the_room_is_idle(make):
+    rig = await make()
+    rig.responder.inject_reply = "It found three PDFs."
+    await rig.time.advance(1.0)
+    rig.publish(SubagentFinished(
+        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
+        source_ref="subagent@t-1", reply_waits=True,
+    ))
+    await rig.time.advance(1.5)
+    assert rig.responder.injected[-1].source_ref == "subagent@t-1"
+    assert rig.speech_out.said[-1] == ("answer", "It found three PDFs.")
+
+
+async def test_a_subagent_reported_inside_a_reply_is_left_to_that_reply(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(SubagentFinished(
+        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
+        source_ref="subagent@t-1", reply_waits=False,
+    ))
+    await rig.time.advance(1.5)
+    assert rig.responder.injected == []
 
 
 async def test_a_session_report_rides_once_with_the_owner_s_turn(make):
@@ -994,40 +1018,14 @@ class SilentVoice(EchoVoice):
             yield SpokenClause(text=unit.text, lane="answer")
 
 
-async def instruction_rig(make) -> tuple[Rig, str]:
-    """Returns a rig whose owner has spoken an instruction and whose reply began a tool call."""
+async def test_a_reply_that_reaches_a_tool_call_commits_the_turn(make):
     rig = await make()
-    rig.responder.voice = SilentVoice()
     rig.responder.start_outcome = "tool"
-    rig.responder.reply = "<|nothing|>"
     await rig.speak(INSTRUCTION)
-    await advance_until(rig, lambda: rig.controller.state == "user_thinking")
-    act = rig.responder.on_acts[-1]()
-    assert act is not None
-    await settle()
-    return rig, act
-
-
-async def test_instruction_then_other_topic(make):
-    rig, act = await instruction_rig(make)
-    assert rig.controller.state == "user_thinking"
-    assert rig.responder.calls == []
-    first = rig.turns.records[0]
-    assert (first.turn_id, first.text, first.end_of_turn_mode) == (act, INSTRUCTION, None)
-    assert await OwnerTurn(rig.turns).holds(act)
-    rig.responder.reply = REPLY
-    rig.responder.start_outcome = "words"
-    await speak_on(rig, "and what is the weather like")
     await advance_until(rig, lambda: rig.responder.calls)
-    await rig.time.advance(2.0)
     (turn,) = rig.responder.calls
-    assert turn.text == "and what is the weather like"
-    assert [t.text for t in rig.turns.records if t.speaker == "user"] == [
-        INSTRUCTION,
-        "and what is the weather like",
-    ]
-    assert rig.responder.interrupts == 0
-    assert rig.speech_out.said == [("answer", REPLY)]
+    assert turn.text == INSTRUCTION
+    assert "user_thinking" not in rig.states()
 
 
 async def test_interrupt_key_stops_the_mind(make):

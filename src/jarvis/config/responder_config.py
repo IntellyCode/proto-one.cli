@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Any, Self
 
 from pydantic import BaseModel, PositiveFloat, model_validator
 
@@ -20,7 +20,9 @@ class ResponderConfig(BaseModel):
     `tool_search` defers the schemas of System 1's tools behind `ToolSearch`, so each tool's
     schema loads when System 1 first reaches for it. `write_folders` are the folders System 1
     writes in under `claude.permissions: auto`; an empty list keeps System 1 read-only, and
-    `safe` keeps it read-only whatever the list holds.
+    `safe` keeps it read-only whatever the list holds. `mcp_servers` are external MCP server
+    entries System 1 holds beside its own tools, by name, such as the Fusion 360 add-in's
+    `{"type": "http", "url": ...}`; a server that refuses connection leaves the session usable.
     `effort` is `medium` or `high`. `connection_line` lists the lines spoken when the
     connection to Claude drops; `{owner}` stands for the owner's name.
     """
@@ -32,6 +34,7 @@ class ResponderConfig(BaseModel):
     read_files: bool = True
     tool_search: bool
     write_folders: list[AbsolutePath]
+    mcp_servers: dict[str, dict[str, Any]]
     carry_verbatim: int
     handover_at: int
     force_at: int

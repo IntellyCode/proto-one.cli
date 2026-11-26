@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -7,6 +7,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role
 from jarvis.sdk.chrome_hook import ChromeHook
+from jarvis.sdk.commit_hold import CommitHold
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
@@ -15,6 +16,7 @@ MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 CHROME_TOOLS = "mcp__claude-in-chrome"
 ENTRYPOINT = "sdk-py-jarvis"
+HOLD_TIMEOUT_S = 600.0
 
 
 class ClientFactory:
@@ -46,9 +48,14 @@ class ClientFactory:
     result once the timeouts elapse. Every other role runs with the CLI's defaults for these
     three variables.
 
-    Every session forwards its sub-agents' text as messages and sets
-    `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so a sub-agent launched through the `Agent` tool
-    runs to its report inside the launching call.
+    Every session forwards its sub-agents' text as messages. Every role other than `responder`
+    sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so a sub-agent launched through the `Agent` tool
+    runs to its report inside the launching call; the `responder` session runs background tasks,
+    and the CLI reports each one's end with a task notification.
+
+    `hold` places a `CommitHold` first among the `PreToolUse` hooks, for every tool, with a
+    timeout of `HOLD_TIMEOUT_S`. `mcp_servers` are served beside `jarvis` under their own names,
+    and in `safe` mode each server rule `mcp__<name>` is allowed.
 
     Thinking, when on, leaves `display` unset for every role.
 
@@ -86,6 +93,8 @@ class ClientFactory:
         auto_compact: bool = True,
         tool_search: bool = False,
         plugins: Sequence[Path] = (),
+        hold: CommitHold | None = None,
+        mcp_servers: Mapping[str, dict[str, Any]] | None = None,
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
 
@@ -118,6 +127,8 @@ class ClientFactory:
                 adds `ToolSearch` to `tools` and sets `ENABLE_TOOL_SEARCH=true` in the env.
             plugins: The plugin roots the session loads; with any, the session holds the
                 `Skill` tool, allowed in both permission modes.
+            hold: The hook that holds the session's tool calls until the owner's turn commits.
+            mcp_servers: The external MCP server entries served beside `jarvis`, by name.
 
         Returns:
             The client options.
@@ -133,10 +144,11 @@ class ClientFactory:
             "CLAUDE_CODE_ENTRYPOINT": ENTRYPOINT,
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
-            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
             "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
         }
+        if role != MIND_ROLE:
+            env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
         if role in LIVE_ROLES:
             timeout_ms = str(round(self._config.request_timeout_s * 1000))
             env["API_TIMEOUT_MS"] = timeout_ms
@@ -166,7 +178,12 @@ class ClientFactory:
         )
         if chrome is not None and not auto:
             allowed_tools.append(CHROME_TOOLS)
+        external = dict(mcp_servers or {})
+        if not auto:
+            allowed_tools += [f"mcp__{name}" for name in external]
         hooks: dict[Any, list[HookMatcher]] = {}
+        if hold is not None:
+            hooks["PreToolUse"] = [HookMatcher(hooks=[hold], timeout=HOLD_TIMEOUT_S)]
         if read_roots is not None:
             hooks.setdefault("PreToolUse", []).append(
                 HookMatcher(
@@ -207,7 +224,7 @@ class ClientFactory:
             tools=session_tools,
             allowed_tools=allowed_tools,
             disallowed_tools=[] if writing else list(DISALLOWED_TOOLS),
-            mcp_servers={"jarvis": mcp} if mcp is not None else {},
+            mcp_servers={**({"jarvis": mcp} if mcp is not None else {}), **external},
             strict_mcp_config=True,
             permission_mode="auto" if auto else "dontAsk",
             setting_sources=[],

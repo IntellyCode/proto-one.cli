@@ -40,7 +40,7 @@ class FakeClaudeGateway:
         if not self.available:
             raise UsagePausedError(self.refusal)
         self.opens.append({"role": role, "effort": effort, "job_id": job_id, **option_kwargs})
-        session = FakeSdkSession(self._scripts[role].popleft())
+        session = FakeSdkSession(self._scripts[role].popleft(), option_kwargs.get("hold"))
         self.sessions.append(session)
         return session
 

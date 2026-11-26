@@ -21,7 +21,8 @@ class MindBuilder:
     It sets the intentions, the reload trigger, the shutdown trigger, the `Sessions` bridge when
     `sessions.enabled`, the voice-mode `Listening` gate and transcription, the riders, and the
     brain, whose tools are the Mac tools, the send gate, the screen and transcription tools,
-    `mute`, `reload` and `shut_down`, the intention tools and the Claude Code session tools; then
+    `mute`, `reload` and `shut_down`, the intention tools and the Claude Code session tools, and
+    whose plugins are the owner's skills root `skills.owner_plugin_dir`; then
     it restores the brain from the saved state. It reads the parts of `CoreBuilder` and
     `ToolsBuilder`; its wiring lambdas read the brain, the turn controller and the speech parts
     at call time.
@@ -119,6 +120,7 @@ class MindBuilder:
             ],
             chrome=None if parts.mac.chrome is None else parts.mac.chrome.ready,
             write_roots=list(writes),
+            plugins=parts.skills.plugins(),
         )
         if parts.resume is not None:
             parts.brain.restore(parts.resume.mind, parts.resume.conversation_id)

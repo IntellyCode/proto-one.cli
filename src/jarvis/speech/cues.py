@@ -10,7 +10,7 @@ from loguru import logger
 from scipy.signal import resample_poly
 
 from jarvis.bus import EventBus
-from jarvis.contracts import ListeningChanged, TranscriptionChanged
+from jarvis.contracts import ListeningChanged, SubagentFinished, TranscriptionChanged
 from jarvis.speech.audio_player import SAMPLE_RATE
 
 DERIVED_SEMITONES = 3
@@ -26,7 +26,8 @@ class Cues:
     `TranscriptionChanged` on `bus` and calls `play`: the on cue when the owner's name or his mute
     key opens the gate and when transcription starts; the off cue when his mute key closes the gate
     and when his key or System 1's tool ends transcription. The gate's other closings, and
-    transcription ending at an opening of the gate, play nothing, so one switch plays one cue.
+    transcription ending at an opening of the gate, play nothing, so one switch plays one cue. A
+    `SubagentFinished` plays the on cue: System 1's background work is done.
     """
 
     def __init__(
@@ -47,7 +48,9 @@ class Cues:
 
         A failed play logs a warning and the task goes on.
         """
-        subscription = self._bus.subscribe(ListeningChanged, TranscriptionChanged)
+        subscription = self._bus.subscribe(
+            ListeningChanged, TranscriptionChanged, SubagentFinished
+        )
         try:
             async for event in subscription:
                 match event:
@@ -59,6 +62,8 @@ class Cues:
                         self._sound(self.on, "on")
                     case TranscriptionChanged(on=False, source="key" | "tool"):
                         self._sound(self.off, "off")
+                    case SubagentFinished():
+                        self._sound(self.on, "on")
         finally:
             subscription.close()
 

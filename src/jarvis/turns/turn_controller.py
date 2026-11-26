@@ -25,6 +25,7 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     StopRequested,
+    SubagentFinished,
     TurnState,
     TurnView,
     TypedMode,
@@ -71,7 +72,8 @@ class TurnController:
     sounded is read from its first audio and kept until it ends. A held interjection whose
     query reached the session is raised again in the quiet after the owner's utterance, as a
     delivery of its catch-up line alone, unless the owner's turn starts a reply first.
-    A finished Claude Code session and a session bridge fault become proposals.
+    A finished Claude Code session and a session bridge fault become proposals, and so does a
+    finished subagent whose reply waits for the floor.
     A speech start after a commit and before the answer's first audio yields the floor and
     continues the owner's turn. A later speech start while nothing plays in a speaking state, as
     while the mind thinks, takes the floor at its first partial transcript with a word, or at the
@@ -87,8 +89,8 @@ class TurnController:
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. While
     `transcription` is on, the utterance tracker hands each piece to it. A key stop
-    writes the held speech with no reply. Each held speech, cut reply, held item and act on the
-    owner's words at a pause publishes a `QueueNoted` for the screen. Time comes from
+    writes the held speech with no reply. Each held speech, cut reply and held item publishes a
+    `QueueNoted` for the screen. Time comes from
     `now` and waits from `sleep`. With `echo_cancel` set, a `VoiceBargeIn` while the reply plays
     cuts it and opens the owner's utterance from the voice's onset.
     """
@@ -163,7 +165,6 @@ class TurnController:
             responder,
             runs,
             speech_in,
-            task_started=lambda: self._note("task_started", "Acted on your words at the pause"),
             bus=bus,
             now=now,
             transcription=transcription,
@@ -202,6 +203,7 @@ class TurnController:
             StopRequested,
             SessionFinished,
             SessionBridgeFault,
+            SubagentFinished,
         )
         ticker = None
         try:
@@ -271,6 +273,8 @@ class TurnController:
                 await self._propose(self._queue.from_session(event, now), now)
             case SessionBridgeFault():
                 await self._propose(self._queue.from_bridge_fault(event, now), now)
+            case SubagentFinished(reply_waits=True):
+                await self._propose(self._queue.from_subagent(event, now), now)
 
     def _speaking(self):
         """Clears the owed retelling when a speaking state begins."""

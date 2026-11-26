@@ -19,6 +19,7 @@ from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.subagent_finished import SubagentFinished
 from jarvis.contracts.events.system_status_changed import SystemStatusChanged
 from jarvis.contracts.events.transcription_changed import TranscriptionChanged
 from jarvis.contracts.events.transcription_toggle_requested import (
@@ -54,6 +55,7 @@ __all__ = [
     "SpeechStarted",
     "SpeechStopped",
     "StopRequested",
+    "SubagentFinished",
     "SystemStatusChanged",
     "TranscriptionChanged",
     "TranscriptionToggleRequested",

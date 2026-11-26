@@ -25,6 +25,9 @@ list, such as `access.deny_read`, replaces the default list whole.
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
 | `claude.permissions` | `safe` | `safe` reads only; `auto` lets Jarvis change files in the folders of `responder.write_folders` |
 | `responder.write_folders` | `[]` | the folders Jarvis writes in under `auto`, as full paths; empty keeps him read-only |
+| `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}`, and its tools are his while Fusion runs |
+| `turns.interrupt_sentences` | `3` | the first sentences of what you say that each reach him at their pause |
+| `turns.queue_sentences` | `5` | after those, the sentences that gather before they reach him together; the rest reach him when you finish |
 
 ## Mac apps
 
@@ -114,7 +117,7 @@ responder:
 | `sessions.idle_grace_s` | `2.0` | seconds he waits for a session to go idle after its turn ends before he reports a reply with work still running |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
 | `sessions.approval_s` | `600` | seconds a message he sends to a session on his own initiative waits for your yes |
-| `skills.owner_plugin_dir` | `null` | the full path of your Claude Code plugin folder, which holds a `skills` folder; his subagents load its skills |
+| `skills.owner_plugin_dir` | `null` | the full path of your Claude Code plugin folder, which holds a `skills` folder; Jarvis and his subagents load its skills |
 | `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
 | `logging.tool_result_chars` | `2000` | the characters of each tool result that the `DEBUG` log keeps |
 

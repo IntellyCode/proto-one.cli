@@ -174,11 +174,30 @@ Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resyn
 
 ## Skills
 
-Your own Claude Code skills are Jarvis's skills, loaded from your plugin folder.
+Your own Claude Code skills are Jarvis's skills, loaded from your plugin folder, for him and for
+the subagents he starts. To share the skills of `~/.claude/skills` and nothing else from
+`~/.claude`, make a folder that holds one link, `skills`, to `~/.claude/skills`:
+
+```
+mkdir -p ~/JarvisPlugin && ln -s ~/.claude/skills ~/JarvisPlugin/skills
+```
 
 - "Use my orchestrator skill for this."
 
-Asks for: `skills.owner_plugin_dir` set to your plugin folder.
+Asks for: `skills.owner_plugin_dir` set to that folder, such as `/Users/your-name/JarvisPlugin`.
+
+## Long work in the background
+
+Quick things Jarvis does at once. Longer work, a search across many files, a CAD change, a
+calculation, he hands to a Claude Code subagent that runs in the background while you talk. He
+says it is running; when it finishes you hear the on sound, he names the result in a sentence,
+and he describes it when you ask.
+
+- "Find the three newest PDFs in Downloads, in the background."
+- "What did it find?"
+
+While you speak, his tool calls wait for the end of your turn, so what he starts follows all of
+what you said.
 
 ## Hearing names right
 

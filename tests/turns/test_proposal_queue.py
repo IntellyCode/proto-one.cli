@@ -1,4 +1,9 @@
-from jarvis.contracts import ProposalResolved, SessionBridgeFault, SessionFinished
+from jarvis.contracts import (
+    ProposalResolved,
+    SessionBridgeFault,
+    SessionFinished,
+    SubagentFinished,
+)
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.riders import Riders
 from jarvis.turns.turn_state_machine import TurnStateMachine
@@ -97,6 +102,19 @@ async def test_a_finished_session_proposes_one_session_line_through_the_gate():
         "[Session s1-60]: replied and finished all its work: Tests pass."
     ]
     assert len(outcomes(bus)) == 1
+
+
+def test_a_finished_subagent_proposes_one_status_line_under_its_ref():
+    proposals, _, _, _ = queue()
+    proposal = proposals.from_subagent(SubagentFinished(
+        ts=0.0, task_id="t-1", status="completed", summary="Three PDFs.",
+        source_ref="subagent@t-1", reply_waits=True,
+    ), NOW)
+    assert (proposal.source, proposal.source_ref) == ("status", "subagent@t-1")
+    assert proposal.injection.source_ref == "subagent@t-1"
+    assert proposal.injection.lines == [
+        "[Status]: A background subagent finished (completed): Three PDFs."
+    ]
 
 
 def test_a_bridge_fault_proposes_one_status_line():
