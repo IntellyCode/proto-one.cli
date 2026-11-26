@@ -7,7 +7,6 @@ from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server
 from mcp.server.stdio import stdio_server
 
 from jarvis.mac import Mac
-from jarvis.mac_mcp.immediate_sends import ImmediateSends
 from jarvis.mac_mcp.mac_mcp_config import MacMcpConfig
 from jarvis.sdk.read_check import ReadCheck
 
@@ -19,9 +18,10 @@ class MacMcpServer:
     """The Mac tools of Jarvis as a stdio MCP server for any MCP client.
 
     `tools()` returns the tools of every app `config.automation` switches on, built by `Mac`
-    with reads and writes under one `ReadCheck` on the config's folders, and sends running at
-    once with the send tools marked by `ImmediateSends`. `serve()` answers the MCP protocol on
-    the process's stdin and stdout until the client closes the connection.
+    with reads and writes under one `ReadCheck` on the config's folders; the send tools take
+    the `confirm` code of `SendApproval` and carry `destructiveHint` and `openWorldHint`.
+    `serve()` answers the MCP protocol on the process's stdin and stdout until the client
+    closes the connection.
     """
 
     def __init__(self, config: MacMcpConfig):
@@ -33,8 +33,6 @@ class MacMcpServer:
             Path.home(),
             config.write_folders,
         )
-        sends = ImmediateSends()
-
         async def absent() -> str:
             return ""
 
@@ -47,7 +45,6 @@ class MacMcpServer:
             config.owner,
             parse,
             lambda ts: datetime.fromtimestamp(ts, zone),
-            sends.stage,
             queue_name="Jarvis queue",
             queue_file=config.data_dir / "music_queue.json",
             absence=absent,
@@ -55,7 +52,7 @@ class MacMcpServer:
             writable=check.write_reason,
             task=lambda: CALLER,
         )
-        self._tools = [sends.wrap(definition) for definition in mac.tools.tools()]
+        self._tools = mac.tools.tools()
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns the tools the server lists."""

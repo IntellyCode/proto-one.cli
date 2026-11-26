@@ -111,7 +111,6 @@ class MindBuilder:
             riders=parts.riders,
             extra=[
                 *parts.mac.tools.tools(),
-                *parts.gate.tools(),
                 *([] if parts.transcription is None else parts.transcription.tools()),
                 *self_tools.tools,
                 *parts.intentions.tools(),

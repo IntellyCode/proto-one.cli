@@ -240,5 +240,4 @@ class AppLifecycle:
         parts = self._parts
         parts.shutdown.register("conversation", self._end_conversation)
         parts.shutdown.register("mind", parts.brain.close)
-        parts.shutdown.register("gate", parts.gate.close)
         return await parts.brain.start()

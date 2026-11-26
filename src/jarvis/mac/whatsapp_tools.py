@@ -8,7 +8,8 @@ from typing import Any, TypeVar
 from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.tool_reply import STAGED, guarded
+from jarvis.mac.send_approval import CONFIRM, MARK, SendApproval
+from jarvis.mac.tool_reply import guarded
 from jarvis.mac.whatsapp_app import BUNDLE, WhatsAppApp
 from jarvis.sdk.tool_reply import READ_ONLY, text
 
@@ -66,13 +67,16 @@ SCROLL = (
 
 SEND = (
     "whatsapp_send",
-    "Sends a WhatsApp message, one line or several, to the chat with exactly this name. The "
-    "send waits for the owner's yes; the tool answers with the staged action.",
+    "Sends a WhatsApp message, one line or several, to the chat with exactly this name. Call it "
+    "only after the owner has explicitly asked for this send. Call it first without `confirm`: "
+    "it returns the preview and a one-time code; show the owner the preview and wait for his "
+    "yes, then call it again with the same arguments and `confirm` set to the code.",
     {
         "type": "object",
         "properties": {
             "chat": {"type": "string", "description": "The chat's exact name."},
             "message": {"type": "string", "description": "The message text; lines allowed."},
+            "confirm": CONFIRM,
         },
         "required": ["chat", "message"],
     },
@@ -81,8 +85,10 @@ SEND = (
 SEND_FILE = (
     "whatsapp_send_file",
     "Sends a file or a photo from a readable absolute path to the WhatsApp chat with exactly "
-    "this name, through the plus button, with an optional caption. The send waits for the "
-    "owner's yes; the tool answers with the staged action.",
+    "this name, through the plus button, with an optional caption. Call it only after the "
+    "owner has explicitly asked for this send. Call it first without `confirm`: it returns the "
+    "preview and a one-time code; show the owner the preview and wait for his yes, then call "
+    "it again with the same arguments and `confirm` set to the code.",
     {
         "type": "object",
         "properties": {
@@ -95,6 +101,7 @@ SEND_FILE = (
                 "description": "photo sends through Photos and videos, file through File.",
             },
             "caption": {"type": "string", "description": "A caption under the file."},
+            "confirm": CONFIRM,
         },
         "required": ["chat", "path"],
     },
@@ -121,22 +128,20 @@ class WhatsAppTools:
     `tools()` returns a fresh list of every WhatsApp tool. Each tool runs the driver on a
     thread, one at a time, and gives the front back to the app that held it. Chats are found,
     opened and scrolled and calls start at once; `whatsapp_send` and `whatsapp_send_file` stage
-    their send through `stage` and run it once the owner says yes. `whatsapp_send_file` reads the
-    file's real path through `readable`.
+    their send through `approval`: a call without `confirm` answers the preview and a code, a
+    call with the code sends. `whatsapp_send_file` reads the file's real path through `readable`.
     """
 
     def __init__(
         self,
         app: WhatsAppApp,
         keeper: FocusKeeper,
-        stage: Callable[..., str],
-        owner_label: str,
+        approval: SendApproval,
         readable: Callable[[str], Awaitable[str | None]],
     ):
         self._app = app
         self._keeper = keeper
-        self._stage = stage
-        self._owner = owner_label
+        self._approval = approval
         self._readable = readable
         self._gate = asyncio.Lock()
 
@@ -146,8 +151,8 @@ class WhatsAppTools:
             tool(*CHATS)(guarded(self._chats)),
             tool(*OPEN)(guarded(self._open)),
             tool(*SCROLL)(guarded(self._scroll)),
-            tool(*SEND)(guarded(self._send)),
-            tool(*SEND_FILE)(guarded(self._send_file)),
+            tool(*SEND, annotations=MARK)(guarded(self._send)),
+            tool(*SEND_FILE, annotations=MARK)(guarded(self._send_file)),
             tool(*CALL)(guarded(self._call)),
         ]
 
@@ -194,7 +199,9 @@ class WhatsAppTools:
             sent = await self._run(self._app.send_message, chat, message)
             return f"Sent to {chat}: {sent}"
 
-        return self._staged(f"Send WhatsApp message to {chat}: «{message}»", run)
+        return await self._approval.send(
+            "whatsapp_send", args, f"Send WhatsApp message to {chat}: «{message}»", run
+        )
 
     async def _send_file(self, args: dict[str, Any]) -> dict[str, Any]:
         chat, kind, caption = args["chat"], args.get("kind", "file"), args.get("caption", "")
@@ -208,7 +215,7 @@ class WhatsAppTools:
             return f"Sent {os.path.basename(path)} to {chat}: {sent}"
 
         await self._run(self._app.open, chat)
-        return self._staged(readback, run)
+        return await self._approval.send("whatsapp_send_file", args, readback, run)
 
     async def _call(self, args: dict[str, Any]) -> dict[str, Any]:
         chat, kind = args["chat"], args["kind"]
@@ -232,7 +239,3 @@ class WhatsAppTools:
         if not os.path.isfile(real):
             raise ValueError(f"WhatsApp sends single files; {path} is a folder or missing.")
         return real
-
-    def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))

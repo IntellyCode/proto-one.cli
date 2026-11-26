@@ -15,8 +15,9 @@ from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_log import logged
 from jarvis.mac.mail_reader import MailReader
 from jarvis.mac.mail_sender import MailSender
+from jarvis.mac.send_approval import CONFIRM, MARK, SendApproval
 from jarvis.mac.text_typer import TextTyper
-from jarvis.mac.tool_reply import STAGED, N, guarded
+from jarvis.mac.tool_reply import N, guarded
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 SEARCH_N = {
@@ -322,16 +323,18 @@ MAIL_MAILBOX_DELETE = (
 
 MAIL_SEND = (
     "mail_send",
-    "Sends a message in the owner's name, after he says yes. `to`, `cc` and `bcc` are arrays "
+    "Sends a message in the owner's name. Call it only after the owner has explicitly asked for "
+    "this send. Call it first without `confirm`: it returns the preview, which names the sender "
+    "account, every recipient, the subject, the whole body and every attachment, and a "
+    "one-time code; show the owner the preview and wait for his yes, then call it again with "
+    "the same arguments and `confirm` set to the code. `to`, `cc` and `bcc` are arrays "
     "of addresses, for example ['anna@example.com']; `subject` is the subject line; `body` is "
     "the whole message text; `from` is an account address to send from, the default account "
     "when left out; `attachments` is an array of absolute paths, for example "
     "['/Users/alex/slides.pdf']; each path lies inside a folder you may read, and the "
     "read-back names each file. A folder is refused; give each file. `signature` is a "
     "signature's name as Mail holds it. `draft_id`, the number after `draft:`, sends that open "
-    "draft as it stands, in place of the other arguments. The call returns an id and a "
-    "read-back naming the sender account, every recipient, the subject, the whole body and "
-    "every attachment; read it to the owner, and the send runs after his yes.",
+    "draft as it stands, in place of the other arguments.",
     {
         "type": "object",
         "properties": {
@@ -354,6 +357,7 @@ MAIL_SEND = (
                 "type": "integer",
                 "description": "The number after `draft:` of an open draft to send.",
             },
+            "confirm": CONFIRM,
         },
     },
 )
@@ -427,13 +431,15 @@ MAIL_DISCARD = (
 
 MAIL_REDIRECT = (
     "mail_redirect",
-    "Redirects a message to other recipients in the owner's name, after he says yes: it "
-    "reaches `to` with its original sender. `message_id` is the number after `id:` that a mail "
-    "list wrote; `account` and `mailbox` name its mailbox; `to` is an array of addresses, for "
-    "example ['anna@example.com']. The call returns an id and a read-back naming the account "
-    "it sends from, the message, its sender and the recipients; read it to the owner, and the "
-    "redirect runs after his yes. A reply or a forward opens as a draft with "
-    "`mail_compose`.",
+    "Redirects a message to other recipients in the owner's name. Call it only after the owner "
+    "has explicitly asked for this redirect. Call it first without `confirm`: it returns the "
+    "preview and a one-time code; show the owner the preview and wait for his yes, then call "
+    "it again with the same arguments and `confirm` set to the code. It reaches `to` with its "
+    "original sender. `message_id` is the number after `id:` that a mail list wrote; "
+    "`account` and `mailbox` name its mailbox; `to` is an array of addresses, for "
+    "example ['anna@example.com']. The preview names the account "
+    "it sends from, the message, its sender and the recipients. A reply or a forward opens "
+    "as a draft with `mail_compose`.",
     {
         "type": "object",
         "properties": {
@@ -441,6 +447,7 @@ MAIL_REDIRECT = (
             "account": ACCOUNT,
             "mailbox": MAILBOX,
             "to": TO,
+            "confirm": CONFIRM,
         },
         "required": ["message_id", "to"],
     },
@@ -460,16 +467,16 @@ class MailTools:
     open in front; each opening is logged without the body, and opening needs no approval.
     `mail_drafts` lists the open drafts and `mail_discard` closes one without saving.
     `mail_delete` and `mail_mailbox_delete` run at once. The sending tools, `mail_send` and
-    `mail_redirect`, read the message's header, call `stage` once with a read-back naming the
-    sender account, the recipients, the subject, the body and the attachments, and return the
-    staging reply; the send runs when the owner says yes to the read-back. They log one INFO
-    line when the send is submitted and one with its outcome, the body left out. `mail_send`
-    with `draft_id` stages the open draft with a read-back of its own sender, recipients,
+    `mail_redirect`, read the message's header, pass `approval` a preview naming the
+    sender account, the recipients, the subject, the body and the attachments: a call without
+    `confirm` answers the preview and a one-time code, and a call with the code sends. They
+    log one INFO line when the send is submitted and one with its outcome, the body
+    left out. `mail_send` with `draft_id` previews the open draft with its own sender, recipients,
     subject, body and attachment count; a body Mail reads as empty, as in reply and forward
-    windows, reads back as the window's text with Mail's quoted original. `mail_compose`
+    windows, previews as the window's text with Mail's quoted original. `mail_compose`
     changes any open draft at once.
     `mail_send` and `mail_compose` attach each file at its real path once `readable` accepts
-    it, and `mail_mailbox_add` imports a mailbox the same way. The read-back names each
+    it, and `mail_mailbox_add` imports a mailbox the same way. The preview names each
     attachment by file name. `mail_read` saves attachments into a folder once `writable`
     accepts the folder's real path, the write rules of the file tools.
     """
@@ -480,8 +487,7 @@ class MailTools:
         editor: MailEditor,
         sender: MailSender,
         typer: TextTyper,
-        stage: Callable[..., str],
-        owner_label: str,
+        approval: SendApproval,
         local: Callable[[float], datetime],
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
@@ -490,8 +496,7 @@ class MailTools:
         self._editor = editor
         self._sender = sender
         self._typer = typer
-        self._stage = stage
-        self._owner = owner_label
+        self._approval = approval
         self._local = local
         self._readable = readable
         self._writable = writable
@@ -511,11 +516,11 @@ class MailTools:
             tool(*MAIL_MAILBOX_ADD)(guarded(self._mailbox_add)),
             tool(*MAIL_DELETE)(guarded(self._delete)),
             tool(*MAIL_MAILBOX_DELETE)(guarded(self._mailbox_delete)),
-            tool(*MAIL_SEND)(guarded(self._send)),
+            tool(*MAIL_SEND, annotations=MARK)(guarded(self._send)),
             tool(*MAIL_COMPOSE)(guarded(self._compose)),
             tool(*MAIL_DRAFTS)(guarded(self._drafts)),
             tool(*MAIL_DISCARD)(guarded(self._discard)),
-            tool(*MAIL_REDIRECT)(guarded(self._redirect)),
+            tool(*MAIL_REDIRECT, annotations=MARK)(guarded(self._redirect)),
         ]
 
     async def _accounts(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -678,7 +683,7 @@ class MailTools:
 
     async def _send(self, args: dict[str, Any]) -> dict[str, Any]:
         if "draft_id" in args:
-            return await self._send_draft(args["draft_id"])
+            return await self._send_draft(args["draft_id"], args)
         missing = [key for key in ("to", "subject", "body") if key not in args]
         if missing:
             return text(f"mail_send takes {', '.join(missing)}, or the draft_id of an open draft.")
@@ -691,7 +696,8 @@ class MailTools:
             f"Send from {sender or 'the default account'} to {_names(to)}; "
             f"cc {_names(cc)}; bcc {_names(bcc)}; subject «{args['subject']}»; "
             f"body «{args['body']}»; attachments "
-            f"{_names([Path(path).name for path in attachments])}."
+            f"{_names([Path(path).name for path in attachments])}; "
+            f"signature {args.get('signature') or 'the default'}."
         )
 
         facts = (
@@ -715,9 +721,9 @@ class MailTools:
                 ),
             )
 
-        return self._staged(readback, run)
+        return await self._approval.send("mail_send", args, readback, run)
 
-    async def _send_draft(self, draft_id: int) -> dict[str, Any]:
+    async def _send_draft(self, draft_id: int, args: dict[str, Any]) -> dict[str, Any]:
         draft = await self._editor.draft(draft_id)
         body = (
             f"body «{draft['body']}»"
@@ -741,7 +747,7 @@ class MailTools:
                 "draft send", facts, lambda: self._sender.send_draft(draft_id)
             )
 
-        return self._staged(readback, run)
+        return await self._approval.send("mail_send", args, readback, run)
 
     async def _attachments(self, paths: list[str]) -> list[str]:
         return [await self._attachment(path) for path in paths]
@@ -846,16 +852,12 @@ class MailTools:
                 ),
             )
 
-        return self._staged(readback, run)
+        return await self._approval.send("mail_redirect", args, readback, run)
 
     async def _header(self, args: dict[str, Any]) -> MailHeader:
         return await self._reader.header(
             str(args["message_id"]), _account(args), _mailbox(args)
         )
-
-    def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
     def _remember(self, headers: list[MailHeader]):
         for header in headers:

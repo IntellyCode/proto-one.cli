@@ -1,7 +1,7 @@
 """The replies and parameter schemas the Mac tool sets share.
 
-`guarded` answers their errors as text, `STAGED` is the reply to a staged action, and `N` and
-`LIMIT` are the count parameters of their listing tools.
+`guarded` answers their errors as text, and `N` and `LIMIT` are the count parameters of their
+listing tools.
 """
 
 from collections.abc import Awaitable, Callable
@@ -12,10 +12,6 @@ from jarvis.mac.osa_error import OsaError
 from jarvis.sdk.tool_reply import text
 
 ALREADY = "You already said so; the reply ends here unless more was asked."
-STAGED = (
-    "Staged as {id}; it waits for {owner}'s yes. Read it back to him now with every detail: "
-    "«{readback}». When his next words mean yes, call confirm_action; anything else drops it."
-)
 N = {
     "type": "integer",
     "minimum": 1,

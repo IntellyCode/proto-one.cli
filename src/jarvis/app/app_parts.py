@@ -12,7 +12,6 @@ from jarvis.audio import SpeechInput
 from jarvis.audio.listening import Listening
 from jarvis.audio.transcription import Transcription
 from jarvis.brain import Brain
-from jarvis.brain.approval_gate import ApprovalGate
 from jarvis.bus import EventBus
 from jarvis.contracts import TypedMode
 from jarvis.intentions import Intentions
@@ -64,7 +63,6 @@ class AppParts:
     runs: SpeakerRuns
     riders: Riders
     mac: Mac
-    gate: ApprovalGate
     skills: Skills
     intentions: Intentions
     trigger: ReloadTrigger

@@ -58,11 +58,6 @@ def local(ts: float) -> datetime:
     return datetime.fromtimestamp(ts)
 
 
-def stage(readback: str, run: Callable[[], Awaitable[str]]) -> str:
-    """Returns a fixed action id."""
-    return "A-1"
-
-
 async def readable(path: str) -> str | None:
     """Returns None for a readable path."""
     return None
@@ -89,7 +84,6 @@ def make_mac(
         "the owner",
         parse,
         local,
-        stage,
         queue_name="Jarvis queue",
         queue_file=QUEUE_FILE,
         absence=present,

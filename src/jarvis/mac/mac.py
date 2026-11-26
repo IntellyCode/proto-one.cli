@@ -8,6 +8,7 @@ from jarvis.mac.app_launcher import AppLauncher
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mac_tools import MacTools
 from jarvis.mac.osa_runner import OsaRunner
+from jarvis.mac.send_approval import SendApproval
 
 
 class Mac:
@@ -16,8 +17,9 @@ class Mac:
     `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None;
     `typer` is the `TextTyper` when `mail` or `screen` is on, else None.
     The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
-    `stage` stages a send of Mail, WhatsApp or a Safari submit for the owner's yes and returns
-    the action's id; every other tool runs at once. `queue_name` and `queue_file` name the
+    The sends of Mail, WhatsApp and Safari take a `confirm` code through one `SendApproval`: a
+    call without it answers the preview and a code, a call with it sends; every other tool runs
+    at once. `queue_name` and `queue_file` name the
     playlist that plays albums and the file that holds its persistent id. With `screen`, the
     screen tools join the sets; a look runs while `absence` returns an empty string. Mail alerts
     of the calendar go to the addresses of Mail's accounts, read through
@@ -38,7 +40,6 @@ class Mac:
         owner_label: str,
         parse: Callable[[str], float],
         local: Callable[[float], datetime],
-        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
         queue_name: str,
         queue_file: Path,
         absence: Callable[[], Awaitable[str]],
@@ -46,6 +47,7 @@ class Mac:
         writable: Callable[[str], Awaitable[str | None]],
         task: Callable[[], str],
     ):
+        approval = SendApproval()
         runner = OsaRunner(config.osa_timeout_s)
         launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
         keeper = FocusKeeper(runner)
@@ -120,8 +122,7 @@ class Mac:
                     MailEditor(app, keeper),
                     MailSender(app, keeper, config.mail_timeout_s),
                     typer,
-                    stage,
-                    owner_label,
+                    approval,
                     local,
                     readable,
                     writable,
@@ -176,8 +177,7 @@ class Mac:
                         config.osa_timeout_s,
                     ),
                     keeper,
-                    stage,
-                    owner_label,
+                    approval,
                     readable,
                 )
             )
@@ -193,8 +193,7 @@ class Mac:
                     safari,
                     SafariPage(safari),
                     SafariBookmarks(BOOKMARKS),
-                    stage,
-                    owner_label,
+                    approval,
                     readable,
                     writable,
                 )

@@ -1,8 +1,10 @@
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from jarvis.mac.safari_tab import SafariTab
 from jarvis.mac.safari_tools import WEB_ONLY, SafariTools
+from jarvis.sdk.tool_reply import text
 
 TAB = SafariTab(window=7, tab=2, title="Shop", url="https://shop.example/cart", current=True)
 
@@ -140,10 +142,12 @@ class Gate:
     def __init__(self):
         self.staged: list[tuple[str, Callable[[], Awaitable[str]]]] = []
 
-    def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
-        """Keeps the action and returns its id."""
-        self.staged.append((readback, run))
-        return f"A-{len(self.staged)}"
+    async def send(
+        self, tool: str, args: dict[str, Any], preview: str, run: Callable[[], Awaitable[str]]
+    ) -> dict[str, Any]:
+        """Keeps the action and answers a staged reply."""
+        self.staged.append((preview, run))
+        return text(f"Staged as A-{len(self.staged)}")
 
 
 def tools(
@@ -157,7 +161,7 @@ def tools(
     async def writable(path: str) -> str | None:
         return None if path.startswith(str(root)) else f"{path} lies outside the write folders."
 
-    return SafariTools(app, page, None, gate.stage, "Alex", readable, writable)
+    return SafariTools(app, page, None, gate, readable, writable)
 
 
 async def call(hands: SafariTools, name: str, args: dict) -> str:
@@ -179,7 +183,7 @@ async def test_a_submit_control_click_stages_and_clicks_after_the_yes():
     assert reply.startswith("Staged as A-1")
     assert page.clicks == []
     readback, run = gate.staged[0]
-    assert readback == "click «Pay now» on shop.example, which submits its form"
+    assert readback == "Click «Pay now» on shop.example, which submits its form."
     await run()
     assert page.clicks == [("7:2", page.clicks[0][1], "x", 0)]
 
@@ -201,7 +205,7 @@ async def test_submit_stages_with_host_action_and_field_names():
     await call(tools(FakeApp(), page, gate), "safari_submit", {"tab": "7:2"})
     readback, run = gate.staged[0]
     assert readback == (
-        "submit the form on shop.example to https://shop.example/pay, with card, password"
+        "Submit the form on shop.example to https://shop.example/pay, with card, password."
     )
     assert page.submits == []
     assert await run() == "Submitted the form on shop.example."

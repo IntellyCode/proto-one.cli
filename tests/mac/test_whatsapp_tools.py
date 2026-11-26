@@ -1,8 +1,11 @@
 # ruff: noqa: D102
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
+from jarvis.mac.send_approval import SendApproval
 from jarvis.mac.whatsapp_tools import WhatsAppTools
+from jarvis.sdk.tool_reply import text
 
 BUBBLE = "Your message, Hi, 13:52, Sent to Anna, Sent"
 
@@ -79,9 +82,11 @@ class Gate:
     def __init__(self):
         self.staged: list[tuple[str, Callable[[], Awaitable[str]]]] = []
 
-    def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
-        self.staged.append((readback, run))
-        return f"A-{len(self.staged)}"
+    async def send(
+        self, tool: str, args: dict[str, Any], preview: str, run: Callable[[], Awaitable[str]]
+    ) -> dict[str, Any]:
+        self.staged.append((preview, run))
+        return text(f"Staged as A-{len(self.staged)}")
 
 
 async def readable(path: str) -> str | None:
@@ -89,7 +94,7 @@ async def readable(path: str) -> str | None:
 
 
 def build(app: FakeApp, gate: Gate, keeper: FakeKeeper | None = None) -> WhatsAppTools:
-    return WhatsAppTools(app, keeper or FakeKeeper(), gate.stage, "Alex", readable)
+    return WhatsAppTools(app, keeper or FakeKeeper(), gate, readable)
 
 
 async def call(hands: WhatsAppTools, name: str, args: dict) -> str:
@@ -194,3 +199,25 @@ async def test_a_call_starts_at_once():
     await call(build(app, gate), "whatsapp_call", {"chat": "Anna", "kind": "video"})
     assert ("call", "Anna", "video") in app.calls
     assert gate.staged == []
+
+
+async def test_the_real_approval_stages_without_a_code_and_sends_once_with_it():
+    app = FakeApp()
+    hands = WhatsAppTools(app, FakeKeeper(), SendApproval(), readable)
+    args = {"chat": "Anna", "message": "Hi"}
+    staged = await call(hands, "whatsapp_send", args)
+    assert "Send WhatsApp message to Anna: «Hi»" in staged
+    assert ("send_message", "Anna", "Hi") not in app.calls
+    code = staged.split("Code: ")[1].split(",")[0]
+    sent = await call(hands, "whatsapp_send", {**args, "confirm": code})
+    again = await call(hands, "whatsapp_send", {**args, "confirm": code})
+    assert sent == f"Sent to Anna: {BUBBLE}" and "unknown or already used" in again
+    assert app.calls.count(("send_message", "Anna", "Hi")) == 1
+
+
+async def test_a_message_changed_after_staging_refuses():
+    hands = WhatsAppTools(FakeApp(), FakeKeeper(), SendApproval(), readable)
+    staged = await call(hands, "whatsapp_send", {"chat": "Anna", "message": "Hi"})
+    code = staged.split("Code: ")[1].split(",")[0]
+    reply = await call(hands, "whatsapp_send", {"chat": "Anna", "message": "Bye", "confirm": code})
+    assert "differs" in reply

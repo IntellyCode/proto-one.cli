@@ -160,7 +160,7 @@ automation:
   calendar: false
   eventkit_timeout_s: 10.0
   # Mail: one Mail call ends within mail_timeout_s seconds (ten times the measured 48 s);
-  # mail_guard bounds one message body. A send waits for the owner's yes.
+  # mail_guard bounds one message body. A send shows its preview and waits for the owner's yes.
   mail: false
   mail_timeout_s: 480.0
   mail_guard: 40000

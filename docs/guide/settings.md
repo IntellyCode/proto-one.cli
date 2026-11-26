@@ -70,25 +70,15 @@ automation:
   whatsapp: false
 ```
 
-The send tools run at once in this server, so Claude Code asks for your yes with a permission
-rule. Add the five send tools to `ask` in `~/.claude/settings.json`; Claude Code's prompt shows
-the tool input (recipient, subject, text, attachments), and your yes releases the send.
+The send tools check in two steps, in Jarvis and in this server alike. A call without
+`confirm` stages the send: it returns the full preview (recipient, account, subject, text,
+attachments; for Safari the form and its fields) and a one-time code bound to exactly that
+content, valid for 10 minutes. The client shows you the preview, and after your yes it calls the
+same tool with the same arguments and `confirm` set to the code. A wrong, expired or used code,
+or changed content, refuses with a line that says which.
 
-```json
-{
-  "permissions": {
-    "ask": [
-      "mcp__jarvis-mac__mail_send",
-      "mcp__jarvis-mac__whatsapp_send",
-      "mcp__jarvis-mac__whatsapp_send_file",
-      "mcp__jarvis-mac__safari_submit",
-      "mcp__jarvis-mac__safari_click"
-    ]
-  }
-}
-```
-
-The server marks these five tools with the MCP hints `destructiveHint` and `openWorldHint`.
+The server marks `mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`,
+`safari_submit` and `safari_click` with the MCP hints `destructiveHint` and `openWorldHint`.
 `safari_click` sends only when the click submits a form. Every other tool, delete included, runs
 at once. `terminal_run` and `terminal_type` run any command; add them to `ask` as well when a session
 should check with you first.

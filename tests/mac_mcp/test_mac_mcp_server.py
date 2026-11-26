@@ -4,8 +4,8 @@ from pathlib import Path
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 
+from jarvis.mac.send_approval import SEND_TOOLS
 from jarvis.mac_mcp import MacMcpServer
-from jarvis.mac_mcp.immediate_sends import SEND_TOOLS
 from jarvis.mac_mcp.mac_mcp_config import MacMcpConfig
 
 SWITCHES = (

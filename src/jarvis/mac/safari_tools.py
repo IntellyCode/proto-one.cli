@@ -14,7 +14,8 @@ from claude_agent_sdk import SdkMcpTool, tool
 from jarvis.mac.safari_app import SafariApp
 from jarvis.mac.safari_bookmarks import SafariBookmarks
 from jarvis.mac.safari_page import SafariPage
-from jarvis.mac.tool_reply import LIMIT, STAGED, guarded
+from jarvis.mac.send_approval import CONFIRM, MARK, SendApproval
+from jarvis.mac.tool_reply import LIMIT, guarded
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 TAB_CAP = 200
@@ -209,11 +210,18 @@ SCROLL = (
 CLICK = (
     "safari_click",
     "Clicks an element of a Safari page: a link, a button, a tab or another control. A click "
-    "on a form's submit button is a submit and waits for the owner's yes, as safari_submit "
-    "does.",
+    "on a form's submit button is a submit and follows the two steps of safari_submit: call it "
+    "first without `confirm`, show the owner the preview and wait for his yes, then call it "
+    "again with the code.",
     {
         "type": "object",
-        "properties": {"tab": TAB, "selector": SELECTOR, "text": TEXT, "n": N},
+        "properties": {
+            "tab": TAB,
+            "selector": SELECTOR,
+            "text": TEXT,
+            "n": N,
+            "confirm": CONFIRM,
+        },
     },
 )
 
@@ -237,11 +245,19 @@ FILL = (
 
 SUBMIT = (
     "safari_submit",
-    "Submits a form of a Safari page, picked as the form or its submit button. The submit "
-    "waits for the owner's yes; the tool answers with the staged submit and its read-back.",
+    "Submits a form of a Safari page, picked as the form or its submit button. Call it only "
+    "after the owner has explicitly asked for this submit. Call it first without `confirm`: it "
+    "returns the form with its fields and a one-time code; show the owner the preview and wait "
+    "for his yes, then call it again with the same arguments and `confirm` set to the code.",
     {
         "type": "object",
-        "properties": {"tab": TAB, "selector": SELECTOR, "text": TEXT, "n": N},
+        "properties": {
+            "tab": TAB,
+            "selector": SELECTOR,
+            "text": TEXT,
+            "n": N,
+            "confirm": CONFIRM,
+        },
     },
 )
 
@@ -303,8 +319,8 @@ class SafariTools:
     """The Safari tools of System 1.
 
     `tools()` returns a fresh list of every Safari tool. Every tool runs at once except a
-    submit: `stage(readback, run)` takes a form's submit and a click on a submit control, with a
-    read-back naming the site, the form's target and its filled fields. Opening and
+    submit: a form's submit and a click on a submit control go through `approval`, whose preview
+    names the site, the form's target and its filled fields. Opening and
     navigating take http and https addresses; a local file opens once `readable` returns None
     for its path, and `save_to` writes a new file once `writable` returns None for its path,
     the read and write rules of the file tools; any other answer is the tool's reply.
@@ -318,16 +334,14 @@ class SafariTools:
         app: SafariApp,
         page: SafariPage,
         bookmarks: SafariBookmarks,
-        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
-        owner_label: str,
+        approval: SendApproval,
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
     ):
         self._app = app
         self._page = page
         self._bookmarks = bookmarks
-        self._stage = stage
-        self._owner = owner_label
+        self._approval = approval
         self._readable = readable
         self._writable = writable
 
@@ -342,9 +356,9 @@ class SafariTools:
             tool(*OPEN)(guarded(self._open)),
             tool(*NAVIGATE)(guarded(self._navigate)),
             tool(*SCROLL)(guarded(self._scroll)),
-            tool(*CLICK)(guarded(self._click)),
+            tool(*CLICK, annotations=MARK)(guarded(self._click)),
             tool(*FILL)(guarded(self._fill)),
-            tool(*SUBMIT)(guarded(self._submit)),
+            tool(*SUBMIT, annotations=MARK)(guarded(self._submit)),
             tool(*UPLOAD)(guarded(self._upload)),
             tool(*CLOSE)(guarded(self._close)),
             tool(*SCRIPT)(guarded(self._script)),
@@ -510,8 +524,10 @@ class SafariTools:
             return text(MISSING)
         if element["submit"]:
             ref = ref or (await self._app.tab("")).ref
-            return self._staged(
-                f"click «{element['text']}» on {element['host']}, which submits its form",
+            return await self._approval.send(
+                "safari_click",
+                args,
+                f"Click «{element['text']}» on {element['host']}, which submits its form.",
                 lambda: self._click_now(ref, selector, words, n),
             )
         return text(await self._click_now(ref, selector, words, n))
@@ -536,11 +552,13 @@ class SafariTools:
             return text(MISSING)
         ref = ref or (await self._app.tab("")).ref
         fields = ", ".join(element["fields"]) or "no filled fields"
-        readback = (
-            f"submit the form on {element['host']} to {element['action'] or 'the same page'}, "
-            f"with {fields}"
+        preview = (
+            f"Submit the form on {element['host']} to {element['action'] or 'the same page'}, "
+            f"with {fields}."
         )
-        return self._staged(readback, lambda: self._submit_now(ref, selector, words, n))
+        return await self._approval.send(
+            "safari_submit", args, preview, lambda: self._submit_now(ref, selector, words, n)
+        )
 
     async def _submit_now(self, ref: str, selector: str, words: str, n: int) -> str:
         element = await self._page.submit(ref, selector, words, n)
@@ -595,10 +613,6 @@ class SafariTools:
         if len(answer) > RESULT_CAP:
             return text(f"{answer[:RESULT_CAP]}\n[{len(answer) - RESULT_CAP} more characters]")
         return text(answer or "The script ran; its value is empty.")
-
-    def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
 
 def _absolute(raw: str) -> str:

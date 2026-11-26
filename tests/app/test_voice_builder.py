@@ -30,7 +30,6 @@ async def test_a_text_mode_run_gets_the_text_output_and_a_controller_after_round
             voice.build(parts)
             await voice.controller(parts)
     finally:
-        await parts.gate.close()
         await parts.memory.close()
     assert (parts.tts, parts.speech_in) == (None, None)
     assert isinstance(parts.speech_out, TextSpeechOutput)

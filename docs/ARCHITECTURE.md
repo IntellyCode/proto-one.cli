@@ -60,7 +60,7 @@ flowchart LR
   CA[ContextAssembler<br/>CoreLayers, BodyFacts] --> RS
   HN[HearingNotes] --> RS
   RS -- jarvis tools via ToolSearch --> JT[JarvisTools<br/>Mac, screen, transcription, mute,<br/>reload, intentions, sessions]
-  JT -- sends --> AG[ApprovalGate<br/>read-back, owner's next yes]
+  JT -- sends --> AG[SendApproval<br/>preview, one-time code]
   RS -- Agent --> SUB[Claude Code subagents]
   RS -. handover summary .-> CS[ConversationSummarizer<br/>Sonnet]
   SE[Sessions bridge] -- SessionFinished --> TC
@@ -1038,31 +1038,10 @@ class OwnerTurn:                       # owner_turn.py; whether a turn is the ow
     def __init__(self, turns: TurnLog, speakers: SpeakerRuns | None): ...
     async def holds(self, turn_id: str | None) -> bool: ...
 
-class StagedAction(BaseModel):         # staged_action.py; one staged send or delete
-    action_id: str; readback: str; staged_ts: float; run: Callable[[], Awaitable[str]]
-    task_id: str | None = None; question_id: str | None = None
-    core: str | None = None; put_ts: float | None = None
-    read_turn_id: str | None = None; read_ts: float | None = None
-    read_question_id: str | None = None
-
-class ApprovalGate:                    # approval_gate.py; staged sends and deletes,
-                                       # one presented at a time, the owner's yes
-    def __init__(self, turns: TurnLog, owner: OwnerTurn, owner_label: str, expiry_s: float,
-                 report: Callable[[str, str], Awaitable[str]],
-                 ask: Callable[[str, str | None, str, str, str], Awaitable[str]],
-                 resolve: Callable[[str, str], bool],
-                 bus: EventBus,
-                 clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep): ...
-    def bind(self, task_id: str, core: str | None,
-             tools: list[SdkMcpTool[Any]]) -> list[SdkMcpTool[Any]]: ...
-    def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str: ...
-    def present(self, question_id: str, turn_id: str, ts: float): ...
-    def ended(self, question_id: str) -> bool: ...
-    def tools(self) -> list[SdkMcpTool[Any]]: ...      # confirm_action and drop_action, fresh objects
-    async def run(self): ...
-    def end_task(self, task_id: str) -> int: ...
-    async def close(self, wait_s: float = CLOSE_WAIT_S): ...
+class SendApproval:                    # mac/send_approval.py; the two-step check of the send tools
+    def __init__(self, ttl_s: float = CODE_TTL_S, clock: Callable[[], float] = time.monotonic): ...
+    async def send(self, tool: str, args: dict[str, Any], preview: str,
+                   run: Callable[[], Awaitable[str]]) -> dict[str, Any]: ...
 
 class HearingNotes:                    # hearing_notes.py; follows FinalTranscript on the bus
     async def run(self) -> None: ...
@@ -1232,20 +1211,14 @@ with `earlier` it marks the person's turn before that one and Jarvis's reply to 
 the held tasks and the gists read since; `ContextAssembler.for_turn` adds them once per
 conversation and adds `FindingShelf.lines`'s `[Background thought]` lines to every turn.
 
-The approval gate. `ApprovalGate` (`brain/approval_gate.py`) holds the owner's yes on every
-send; every other tool runs at once. A send tool resolves the item, builds the read-back with every
-detail the send carries (recipient, account, subject, text, attachments), calls
-`stage(readback, run)` and returns the full read-back as its tool result, which System 1 reads to
-the owner. On his next words, when they mean yes, System 1 calls `confirm_action`, which takes an
-empty argument object and sends every staged send once a user turn, typed or spoken, has
-started after the staging (`OwnerTurn.confirmation`, the latest user turn since the read-back).
-While no turn stands it answers that the owner has yet to answer.
-`drop_action` drops every staged send. Each send runs as a background task, and its outcome line
-(`done`, `failed`, or the timed-out line that names the Sent mailbox check) reaches System 1 as a
-`[Status]` proposal through `report`. `close(wait_s)` waits at most `CLOSE_WAIT_S` (30 s) for
-running sends. `StagedAction` holds the send's id, its read-back, its staging time and its `run`
-callable; staged sends live in memory. The gate's two tools join System 1's `extra` list beside
-the Mac tools (3.29).
+The send approval. `SendApproval` (`mac/send_approval.py`) is the two-step check of the send tools
+(`mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`, `safari_submit` and a
+`safari_click` that submits a form), shared by Jarvis and the stdio server. A call without
+`confirm` answers the full preview (recipient, account, subject, text, attachments) and a one-time
+code bound to the tool and exactly that preview, valid `CODE_TTL_S` (600 s); System 1 shows the
+preview to the owner and, on his yes, calls the same tool with the same arguments and the code,
+which sends and answers the outcome. An unknown, used, expired or mismatched code refuses and is
+spent. Codes live in memory.
 
 #### 3.8.1 The `remember` and `lexicon_correct` tools
 
@@ -2606,12 +2579,11 @@ runs on the owner's own turn; the two `*_now_playing` tools serve every voice. E
 its error as text through `tool_reply.guarded`, and a lookup that finds its name absent raises a
 `ValueError` listing the names that exist.
 
-The approval gate's flow. A send tool stages its send through `ApprovalGate.stage` and returns
-the full read-back as its tool result; System 1 reads it to the owner, and his next words decide:
-a yes calls `confirm_action`, which sends every staged send, and any other words drop them. Delete
-and every other tool run at once.
+The send approval's flow. A send tool passes its preview and its send to `SendApproval.send`; the
+first call answers the preview and a code, the call with the code sends. Delete and every other
+tool run at once.
 
-`Mac(config: AutomationConfig, owner_label, parse, local, stage)` builds the runner, launcher and
+`Mac(config: AutomationConfig, owner_label, parse, local)` builds the runner, launcher and
 keeper once, then each area behind its switch with a lazy import, so EventKit loads with `calendar`
 and the area's classes build on its first use. `automation.music` and `automation.spotify` switch
 the two players independently.

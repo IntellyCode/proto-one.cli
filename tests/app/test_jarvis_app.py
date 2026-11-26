@@ -387,7 +387,6 @@ async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_f
         "background",
         "loop_watch",
         "input",
-        "gate",
         "mind",
         "conversation",
         "database",

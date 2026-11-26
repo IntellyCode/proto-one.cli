@@ -7135,3 +7135,22 @@ help him think each part through." `PARADIGM.md` names the one session and its s
 `[Status]` tag.
 
 **Why:** Denis's decisions of 2026-11-26.
+
+## D-488 The send tools check in two steps themselves
+
+**Status:** accepted, 2026-11-26. Replaces the send approval of D-477 (`ApprovalGate`,
+`confirm_action`, `drop_action`) and of D-485 (`ImmediateSends`, the client's `ask` rule).
+
+**Decision:** `mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`, `safari_submit`
+and a `safari_click` that submits a form take an optional `confirm` code, through one
+`SendApproval` (`mac/send_approval.py`) that `Mac` builds for Jarvis and for the stdio server. A
+call without `confirm` returns the full preview and a one-time code bound to the tool and exactly
+that preview, valid 10 minutes. A call with the matching code sends once and answers the outcome;
+an unknown, used, expired or mismatched code refuses and is spent. The tools carry
+`destructiveHint` and `openWorldHint`, and each description tells the caller to send only after
+the owner asked for the send, to show him the preview and to call again with the code after his
+yes. System 1's prompt carries the same rule. Delete and every other tool run at once.
+`mail_redirect` sends in the owner's name and joins the four tools.
+
+**Why:** the check lives in the tool, so every client gets it with no client-side rule and no
+state in Jarvis.

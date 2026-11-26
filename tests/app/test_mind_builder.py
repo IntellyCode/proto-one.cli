@@ -14,17 +14,14 @@ async def mind_tools(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch) -> s
         assert (parts.listening, parts.transcription) == (None, None)
         return set(parts.brain.tools.names)
     finally:
-        await parts.gate.close()
         await parts.memory.close()
 
 
-async def test_a_text_mode_mind_holds_the_gate_self_and_intention_tools_and_no_mute(
+async def test_a_text_mode_mind_holds_self_and_intention_tools_and_no_mute(
     config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
 ):
     names = await mind_tools(config, monkeypatch)
     assert {
-        "confirm_action",
-        "drop_action",
         "reload",
         "shut_down",
         "hold_intention",

@@ -9,6 +9,7 @@ from loguru import logger
 from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_search_result import MailSearchResult
 from jarvis.mac.mail_tools import MailTools
+from jarvis.sdk.tool_reply import text
 
 A_MOMENT = datetime.datetime(2026, 11, 14, 9, 30).timestamp()
 
@@ -313,11 +314,13 @@ class FakeStage:
         self.readbacks: list[str] = []
         self.runs: list[Callable[[], Awaitable[str]]] = []
 
-    def __call__(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
-        """Records the read-back and the run and returns an action id."""
-        self.readbacks.append(readback)
+    async def send(
+        self, tool: str, args: dict[str, Any], preview: str, run: Callable[[], Awaitable[str]]
+    ) -> dict[str, Any]:
+        """Records the preview and the run and answers a staged reply."""
+        self.readbacks.append(preview)
         self.runs.append(run)
-        return "A-1"
+        return text("Staged as A-1")
 
 
 class FakeTyper:
@@ -369,7 +372,6 @@ def mail_tools(
         sender or FakeSender(),
         typer or FakeTyper(),
         stage or FakeStage(),
-        "Alex",
         datetime.datetime.fromtimestamp,
         readable or FakeReadable(),
         writable or FakeReadable(),
@@ -381,10 +383,7 @@ def find(tools: MailTools, name: str):
 
 
 def staged_line(readback: str) -> str:
-    return (
-        f"Staged as A-1; it waits for Alex's yes. Read it back to him now with every detail: "
-        f"«{readback}». When his next words mean yes, call confirm_action; anything else drops it."
-    )
+    return "Staged as A-1"
 
 
 def _addressed(headers: list[MailHeader], account: str, mailbox: str) -> list[MailHeader]:
@@ -590,7 +589,7 @@ async def test_mail_send_stages_the_whole_message_and_runs_it_on_the_run(tmp_pat
     )
     readback = (
         "Send from maya@work.example to anna@example.com; cc bo@example.com; bcc none; "
-        "subject «Slides»; body «Here they are.»; attachments slides.pdf."
+        "subject «Slides»; body «Here they are.»; attachments slides.pdf; signature the default."
     )
     assert stage.readbacks == [readback]
     assert sender.send_calls == []

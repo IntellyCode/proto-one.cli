@@ -67,7 +67,7 @@ reminder also asks for Automation of Reminders.
 - "Show me my drafts." Mail rules, signatures and account options too.
 
 Asks for: `automation.mail: true`. Automation of Mail, and Accessibility for writing in a Mail
-window. Sending waits for your yes.
+window. A send shows you its preview and waits for your yes.
 
 ## Music and Spotify
 
@@ -112,7 +112,7 @@ Asks for: `automation.terminal: true` and Automation of Terminal.
 - "Send Maria: I'll be late." "Send her the photo from my Desktop." "Call Maria."
 
 Asks for: `automation.whatsapp: true` and the WhatsApp desktop app. Accessibility, and
-Automation of System Events. Every send waits for your yes.
+Automation of System Events. Every send shows you its preview and waits for your yes.
 
 ## Apple Books
 
@@ -293,9 +293,9 @@ permission mode `auto`:
   the list empty he stays read-only.
 
 **What waits for your yes.** Every send: emails, WhatsApp messages and files, and Safari form
-submits. Jarvis reads the send back to you in full, with its recipient, account, subject, text and
-attachments, and your next words decide: a yes, typed or spoken, sends it, and anything else drops
-it. Every other step, deletes included, runs when you ask for it.
+submits. Jarvis shows you the send in full, with its recipient, account, subject, text and attachments.
+Your yes, typed or spoken, makes him call the tool again with its one-time code, and the send
+goes out; the code lapses after 10 minutes. Every other step, deletes included, runs when you ask for it.
 
 **What stays on your Mac.** Hearing, speech and the turn log's search run on the Mac. The log and
 his state live in the `data/` folder inside `jarvis`. What he thinks and says goes through Claude
