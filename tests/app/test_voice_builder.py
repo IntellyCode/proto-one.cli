@@ -46,6 +46,7 @@ async def build_voice(
 ) -> tuple[list[tuple], list[tuple]]:
     """Builds voice mode with recording speech stand-ins; returns their argument lists."""
     parts = await opened(config, monkeypatch)
+    parts.agents = None
     outputs: list[tuple] = []
     inputs: list[tuple] = []
 
