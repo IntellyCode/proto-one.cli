@@ -3,9 +3,10 @@ from typing import Any
 
 from rich.table import Table
 from rich.text import Text
+from textual.binding import Binding
 
 from jarvis.ui.following_log import FollowingLog
-from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, STEEL, WARM
+from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 
 LABEL_WIDTH = 10
 JARVIS = "Jarvis"
@@ -22,6 +23,10 @@ class TranscriptView(FollowingLog):
     seconds before the new turn starts; the entry then shows the words joined with a space.
     A provisional turn, the words System 1 has started a reply on, draws dim under its label and
     gives way in place to the recorded turn of the same utterance or leaves on a withdrawal.
+    A tool call is a block under the turns: one line holding a glyph, the tool's name and its
+    arguments cut to the pane width, and `toggle_tool` opens it to show the result below. The
+    selected block, the latest at first, draws its glyph in brass; Tab and Shift+Tab move the
+    selection over the blocks and Enter toggles the selected block.
     Jarvis's label draws steel and each person's label
     in the next colour of `PEOPLE`, in order of first appearance. `relabel` redraws the pane with
     a new speaker label on the turns it names. Other lines draw dim. The pane
@@ -33,12 +38,73 @@ class TranscriptView(FollowingLog):
     TranscriptView {{ width: 1fr; background: {BG}; color: {INK}; scrollbar-size: 1 1; }}
     """
 
+    BINDINGS = [
+        Binding("enter", "toggle_tool", show=False),
+        Binding("tab", "select_tool(1)", show=False),
+        Binding("shift+tab", "select_tool(-1)", show=False),
+    ]
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(wrap=True, markup=False, highlight=False, min_width=1, **kwargs)
         self.printed: list[str] = []
         self._colors: dict[str, str] = {JARVIS: STEEL}
         self._width = 0
         self._entries: list[tuple[Any, ...]] = []
+        self._selected: int | None = None
+        self._next_tool = 0
+
+    def add_tool(self, name: str, args: str, result: str) -> None:
+        """Appends the collapsed block of the tool call `name` with its `args` and `result`.
+
+        The new block becomes the selected one.
+        """
+        self._selected = self._next_tool
+        self._next_tool += 1
+        self._entries.append(("tool", self._selected, name, args, result, False))
+        self._show_tool(self._entries[-1])
+
+    def toggle_tool(self) -> None:
+        """Opens the selected block when it is collapsed and collapses it when it is open."""
+        for index, entry in enumerate(self._entries):
+            if entry[:2] == ("tool", self._selected):
+                self._entries[index] = (*entry[:5], not entry[5])
+        self._replay(lambda label, _: label)
+
+    def select_tool(self, delta: int) -> None:
+        """Moves the selection `delta` blocks along the blocks of the transcript."""
+        tools = [entry[1] for entry in self._entries if entry[0] == "tool"]
+        if self._selected in tools:
+            self._selected = tools[(tools.index(self._selected) + delta) % len(tools)]
+            self._replay(lambda label, _: label)
+
+    def action_toggle_tool(self) -> None:
+        """Toggles the selected block."""
+        self.toggle_tool()
+
+    def action_select_tool(self, delta: int) -> None:
+        """Moves the selection `delta` blocks."""
+        self.select_tool(delta)
+
+    def _show_tool(self, entry: tuple[Any, ...]) -> None:
+        _, number, name, args, result, expanded = entry
+        glyph = "▾" if expanded else "▸"
+        head = Text(no_wrap=True, overflow="ellipsis")
+        head.append(f"{glyph} ", style=BRASS if number == self._selected else INK_DIM)
+        head.append(name, style=f"bold {INK_DIM}")
+        head.append(f"({args})", style=INK_FAINT)
+        self.printed.append(f"{glyph} {name}({args})")
+        self.write(self._indented(head), width=self._render_width(), expand=True)
+        if expanded:
+            body = Text(result or "(no result)", style=INK_DIM)
+            self.printed.append(body.plain)
+            self.write(self._indented(body), width=self._render_width(), expand=True)
+
+    def _indented(self, text: Text) -> Table:
+        grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
+        grid.add_column(width=LABEL_WIDTH)
+        grid.add_column(ratio=1, overflow="fold", no_wrap=text.no_wrap)
+        grid.add_row("", text)
+        return grid
 
     def add(self, line: str | Text, dim: bool = False) -> None:
         """Appends `line`, which may span several terminal lines, to the pane and `printed`.
@@ -66,6 +132,9 @@ class TranscriptView(FollowingLog):
             for entry in entries:
                 if entry[0] == "line":
                     self.add(entry[1], entry[2])
+                elif entry[0] == "tool":
+                    self._entries.append(entry)
+                    self._show_tool(entry)
                 elif entry[0] == "provisional":
                     self._entries.append(entry)
                     self._show_turn(entry[2], Text(entry[3], style=INK_DIM))

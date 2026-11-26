@@ -137,11 +137,9 @@ def caption_text(state: BrainState, now: float) -> dict[str, Caption]:
         "hands": _hands(state),
         "memory": ("idle", INK_DIM, "turn log"),
         "self": ("idle", INK_DIM, "constitution sealed"),
-        "eye": ("off", INK_DIM, "camera off this stage"),
         "ear": _ear(state),
         "voice": _voice(state),
         "sleep": ("saving", BRASS, "closing") if state.closing else ("idle", INK_DIM, "awake"),
-        "pulse": ("off", INK_DIM, "heartbeat off this stage"),
     }
 
 

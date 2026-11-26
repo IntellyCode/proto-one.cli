@@ -49,8 +49,7 @@ class DiePlate(Widget, can_focus=True):
     and carries no overlay; while Jarvis
     speaks the audio DAC carries moving bands, brass on the bridge lane and steel on the answer
     lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per
-    running worker, the system cache lights one star field per recall, the clock PLL beats on a
-    heartbeat tick, the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
+    running tool, the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
     pulse runs along the leader of a function an event enters. The audio DAC carries its bands
     while audio reaches the device. The stages of `stages` set what each block shows: nothing,
     its name in grey, its name and enclosure in faint ink, or everything lit; a block whose

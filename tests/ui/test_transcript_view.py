@@ -155,3 +155,49 @@ async def test_a_provisional_turn_gives_way_in_place_to_the_recorded_turn():
         view.remove_provisional("U-2")
         await pilot.pause()
     assert view.printed == ["Jarvis: before", "You: what is risk", "held note"]
+
+
+async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_turn("Denis", "draft a mail")
+        view.add_tool("mail_draft", '{"to": "a@b.c"}', "draft saved")
+        view.add_turn("Jarvis", "done")
+        await pilot.pause()
+        assert view.printed == [
+            "Denis: draft a mail", '▸ mail_draft({"to": "a@b.c"})', "Jarvis: done",
+        ]
+        view.toggle_tool()
+        await pilot.pause()
+        assert view.printed == [
+            "Denis: draft a mail", '▾ mail_draft({"to": "a@b.c"})', "draft saved", "Jarvis: done",
+        ]
+        view.toggle_tool()
+        await pilot.pause()
+    assert view.printed[1].startswith("▸ mail_draft")
+
+
+async def test_a_long_tool_call_is_cut_to_one_line():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_tool("note", '{"text": "' + "x" * 200 + '"}', "ok")
+        await pilot.pause()
+        rows = ["".join(segment.text for segment in strip).rstrip() for strip in view.lines]
+    assert len(rows) == 1 and rows[0].endswith("…") and len(rows[0]) <= 60
+
+
+async def test_tab_moves_the_selection_and_enter_opens_that_block():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_tool("first", "{}", "one")
+        view.add_tool("second", "{}", "two")
+        view.focus()
+        await pilot.press("shift+tab", "enter")
+        await pilot.pause()
+        assert view.printed == ["▾ first({})", "one", "▸ second({})"]
+        await pilot.press("tab", "enter")
+        await pilot.pause()
+    assert view.printed == ["▾ first({})", "one", "▾ second({})", "two"]

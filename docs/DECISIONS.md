@@ -6930,3 +6930,26 @@ stays as the level check of voice barge-in: speech over playback that it admits 
 
 **Why:** results land as editable files in the owner's folders, the root and deny list stay the one
 boundary for every tool, and barge-in needs a guard against residual echo.
+
+## D-495 The transcript is the main view; tool calls are collapsible blocks
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the Textual screen opens on the transcript (`VIEWS = ["transcript", "brain"]`). Turns
+draw under `Denis` and `Jarvis`; each `[Action]` line of an `ExchangeRecorded` draws as a one-line
+block (glyph, tool name, arguments cut to the pane width) that Ctrl-O, or Enter with the view
+focused, opens to show the result. Tab and Shift-Tab choose the block. The input prompt `❯` sits at
+the bottom and keeps focus. The status bar keeps its three slots and the muted and transcribing
+marks. The line UI keeps its `You` label.
+
+**Why:** the owner reads a conversation with actions the way he reads a Claude Code transcript.
+
+## D-496 The Brain view draws the parts that remain
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the die holds the performance cores, GPU, system cache, enclave, audio ADC and DAC
+and power manager. The image processor and clock PLL blocks, their captions and the system-to-block
+entries of the cut reflection, heartbeat, vision, maintenance and worker systems are gone.
+
+**Why:** every block shows a part that exists after the cut.

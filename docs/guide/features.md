@@ -187,11 +187,16 @@ Asks for: `skills.owner_plugin_dir` set to your plugin folder.
 
 ## The screen and its keys
 
-The screen has two views. Ctrl-B opens the Brain, a drawing of a chip whose blocks light up as
-the parts of Jarvis work; click a block to open its view. Ctrl-T opens the Transcript, the whole
-conversation, one line per speaker until a pause of five seconds or another speaker, with the
-words being heard and spoken at the bottom. The ← and → keys move between views while the input line is empty, Esc moves
-between the input line and the view, and M in a view mutes him. Speaking over Jarvis stops him. Option+Command+` stops him from any app and Control+Command+M
+The screen opens on the Transcript (Ctrl-T), the whole conversation under the labels Denis and
+Jarvis, one line per speaker until a pause of five seconds or another speaker, with the words being
+heard and spoken at the bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
+the tool's name and its arguments; Ctrl-O opens the latest block to show the result and collapses
+it again, and with the Transcript focused (Esc) Tab and Shift-Tab choose another block and Enter
+opens it. The prompt `❯` sits at the bottom. Ctrl-B opens the Brain, a drawing of a chip whose
+blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
+as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →
+keys move between views while the input line is empty, Esc moves between the input line and the
+view, and M in a view mutes him. Speaking over Jarvis stops him. Option+Command+` stops him from any app and Control+Command+M
 toggles his mute.
 
 The transcript shows your words as soon as Jarvis starts on them, dim until they are final. Your

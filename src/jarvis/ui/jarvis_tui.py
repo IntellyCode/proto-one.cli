@@ -21,6 +21,7 @@ from jarvis.contracts import (
     ClauseStarted,
     ConversationEnded,
     ConversationStarted,
+    ExchangeRecorded,
     ListeningChanged,
     MindActivity,
     PartialTranscript,
@@ -48,7 +49,6 @@ from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_captions import DieCaptions
 from jarvis.ui.die_plate import DiePlate
 from jarvis.ui.layout_keys import KEY_M, LayoutKeys
-from jarvis.ui.line_ui import PROMPT
 from jarvis.ui.live_text import ROWS, LiveText
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
@@ -56,15 +56,12 @@ from jarvis.ui.status_bar import MARGIN, StatusBar
 from jarvis.ui.status_line import PENDING, loading
 from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.terminal_driver import TerminalDriver
-from jarvis.ui.transcript_printer import (
-    ASSISTANT_LABEL,
-    USER_LABEL,
-    TranscriptPrinter,
-)
+from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.ui_sources import UiSources
 
-VIEWS = ["brain", "transcript"]
+VIEWS = ["transcript", "brain"]
+OWNER = "Denis"
 FUNCTION_VIEWS = {"voice": "transcript", "ear": "transcript"}
 EVENTS = (
     VadFrame,
@@ -81,6 +78,7 @@ EVENTS = (
     SdkRunRecorded,
     ProposalResolved,
     ConversationStarted,
+    ExchangeRecorded,
     PlaybackChanged,
     ClauseStarted,
     SpeechStarted,
@@ -90,7 +88,10 @@ EVENTS = (
 )
 QUEUE_SIZE = 1024
 POLL_S = 0.25
-KEYS = "esc map ↔ input · ←/→ views · ctrl+t/b tabs · ctrl+r reload · ctrl+d quit"
+KEYS = (
+    "esc view ↔ input · ←/→ views · ctrl+t/b tabs · ctrl+o fold tool · ctrl+r reload"
+    " · ctrl+d quit"
+)
 MUTE_KEY = " · esc m mute"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
 TRANSCRIPT_MARGIN = 8
@@ -100,7 +101,7 @@ FADE_S = 1.0
 
 
 class JarvisTui(App[None]):
-    """The brain view: the die with its captions, the transcript view, the input.
+    """The main screen: the transcript view, the brain view with the die, and the input prompt.
 
     The header carries the name, the view tabs and the date and time; under it the `StatusBar`
     shows the state and the muted indicator on every view. Clicking the voice or ear block opens
@@ -108,6 +109,9 @@ class JarvisTui(App[None]):
     speech-to-text transcribes them and Jarvis's words as it speaks, wrapped over at most three
     rows, the newest at the bottom, with the transcript scrolling up as the rows grow. No other
     view shows spoken or transcribed text.
+    The transcript view opens first. Turns draw under `Denis` and `Jarvis`; each tool call of
+    System 1 draws as a one-line block that Ctrl-O, Enter in the view or Tab to another block
+    opens and collapses.
     Words the lexicon corrected draw in bold brass, in the live text and in a voice user turn.
     The screen starts empty. Each system that reports makes its block appear, first as its name
     in grey and then with its enclosure; once the mind and the microphone report, the header and the
@@ -120,8 +124,8 @@ class JarvisTui(App[None]):
 
     Keys: Esc moves focus between the input line and the current view; ← and → change view
     while the input line is focused and empty; Ctrl-T and Ctrl-B open the transcript and the
-    brain view. A printable key pressed in a view goes to the input line, and opening a block
-    returns focus there.
+    brain view, and Ctrl-O toggles the selected tool block. A printable key pressed in a view goes
+    to the input line, and opening a block returns focus there.
 
     With `mute` set, which is voice mode, M pressed in a view toggles the owner's microphone mute
     and calls `mute` with the new state; the header then shows the muted indicator and the
@@ -142,7 +146,7 @@ class JarvisTui(App[None]):
 
     CSS = f"""
     Screen {{ background: {BG}; color: {INK}; }}
-    Screen.booting #top, Screen.booting #status, Screen.booting MessageBox, Screen.booting #keys {{
+    Screen.booting #top, Screen.booting #status, Screen.booting #prompt, Screen.booting #keys {{
         visibility: hidden;
     }}
     #top {{ height: 1; margin-top: 1; background: {BG}; padding: 0 {MARGIN}; }}
@@ -157,8 +161,10 @@ class JarvisTui(App[None]):
     #die {{ height: 1fr; }}
     #transcript {{ padding: 1 {TRANSCRIPT_MARGIN}; }}
     #log {{ height: 1fr; }}
-    MessageBox {{ border: none; height: auto; min-height: 1; max-height: 3; padding: 0 {MARGIN};
-        background: {BG}; color: {INK}; }}
+    #prompt {{ height: auto; padding: 0 {MARGIN}; background: {BG}; }}
+    #caret {{ width: 2; color: {BRASS}; }}
+    MessageBox {{ border: none; height: auto; min-height: 1; max-height: 3; padding: 0;
+        width: 1fr; background: {BG}; color: {INK}; }}
     MessageBox:focus {{ border: none; }}
     MessageBox .text-area--cursor-line {{ background: {BG}; }}
     #keys {{ height: auto; max-height: 2; color: {INK_FAINT}; padding: 0 {MARGIN};
@@ -170,6 +176,7 @@ class JarvisTui(App[None]):
         Binding("ctrl+d", "quit", show=False, priority=True),
         Binding("ctrl+c", "quit", show=False, priority=True),
         Binding("ctrl+r", "reload", show=False, priority=True),
+        Binding("ctrl+o", "toggle_tool", show=False, priority=True),
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
@@ -204,7 +211,7 @@ class JarvisTui(App[None]):
         self._bus = bus
         self._subscription: Subscription | None = None
         self._reducer = BrainReducer(config.show_partials)
-        self._printer = TranscriptPrinter()
+        self._printer = TranscriptPrinter(OWNER)
         self._voice_turns: dict[str, TurnRecord] = {}
         self._turn_labels: dict[str, str] = {}
         self._polled: tuple[bool, str | None] | None = None
@@ -223,16 +230,18 @@ class JarvisTui(App[None]):
             yield Tabs(*[Tab(view.capitalize(), id=f"tab-{view}") for view in VIEWS])
             yield Static("", id="clock")
         yield self.bar
-        with ContentSwitcher(initial="brain"):
+        with ContentSwitcher(initial="transcript"):
+            with Vertical(id="transcript"):
+                yield self.transcript
+                yield self.live
             with Vertical(id="brain"):
                 with Horizontal(id="die"):
                     yield DieCaptions("left", self.plate)
                     yield self.plate
                     yield DieCaptions("right", self.plate)
-            with Vertical(id="transcript"):
-                yield self.transcript
-                yield self.live
-        yield MessageBox(PLACEHOLDER, loading(self.state.systems), "input")
+        with Horizontal(id="prompt"):
+            yield Static("❯", id="caret")
+            yield MessageBox(PLACEHOLDER, loading(self.state.systems), "input")
         yield Static(KEYS if self._mute is None else KEYS + MUTE_KEY, id="keys")
 
     def on_mount(self) -> None:
@@ -258,6 +267,10 @@ class JarvisTui(App[None]):
     async def action_quit(self) -> None:
         """Sets `quit_requested`; the app runs on until its owner exits it."""
         self.quit_requested.set()
+
+    def action_toggle_tool(self) -> None:
+        """Opens or collapses the selected tool block of the transcript."""
+        self.transcript.toggle_tool()
 
     async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""
@@ -303,7 +316,7 @@ class JarvisTui(App[None]):
     def action_step(self, delta: int) -> None:
         """Moves `delta` views along the tabs while the input line is focused and empty."""
         field = self.query_one(MessageBox)
-        current = self.query_one(ContentSwitcher).current or "brain"
+        current = self.query_one(ContentSwitcher).current or "transcript"
         if self.focused is not field or field.value:
             raise SkipAction()
         index = VIEWS.index(current)
@@ -362,7 +375,7 @@ class JarvisTui(App[None]):
 
     def on_message_box_submitted(self, event: MessageBox.Submitted) -> None:
         """Publishes a typed line, or a stop for an empty one, and records it as typed."""
-        self.transcript.add_turn(USER_LABEL, PROMPT + event.value)
+        self.transcript.add_turn(OWNER, event.value)
         event.box.clear()
         text = event.value.strip()
         if text:
@@ -397,6 +410,9 @@ class JarvisTui(App[None]):
                 case TurnProvisional(utterance_id=utterance_id, text=text):
                     label = self._printer.live_label(utterance_id)
                     self.transcript.add_provisional(utterance_id, label, text)
+                case ExchangeRecorded():
+                    for call in self._printer.tool_calls(event):
+                        self.transcript.add_tool(*call)
                 case QueueNoted():
                     pass
                 case MuteToggleRequested():

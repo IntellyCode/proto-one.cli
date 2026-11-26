@@ -11,6 +11,7 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
+    ExchangeRecorded,
     StopRequested,
     SystemStatus,
     TurnStateChanged,
@@ -55,6 +56,7 @@ async def running(
     turn: TurnView = IDLE,
     mute: Callable[[bool], Awaitable[None]] | None = None,
     systems: dict[str, SystemStatus] | None = None,
+    first: str = "brain",
 ) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot, Subscription]]:
     bus = EventBus(asyncio.get_running_loop())
     published = bus.subscribe(UserTextSubmitted, StopRequested)
@@ -68,6 +70,7 @@ async def running(
     app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
     async with app.run_test(size=SIZE) as pilot:
         app._poll()
+        app.show_view(first)
         await relayout(pilot)
         yield bus, app, pilot, published
 
@@ -106,7 +109,7 @@ async def test_keys_reach_every_view_and_back():
         for _ in VIEWS:
             await pilot.press("right")
             seen.append(current(app))
-        assert seen == [*VIEWS[1:], "brain"]
+        assert seen == VIEWS
         await pilot.press("left")
         assert current(app) == "transcript"
         await pilot.press("ctrl+b", "h", "left")
@@ -165,7 +168,7 @@ async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transc
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
         bus.publish(partial("U-1", "so what did Knight"))
         await settle(pilot)
-        assert live.display and str(live.render()) == "You         so what did Knight"
+        assert live.display and str(live.render()) == "Denis       so what did Knight"
         assert not live.parent.display
         clauses.append("Knight calls it uncertainty.")
         bus.publish(TurnStateChanged(ts=TS, old="user_paused", new="answer_speaking"))
@@ -293,3 +296,37 @@ async def test_the_transcript_follows_turns_that_arrive_between_partials():
             transcript.add_turn("Jarvis", f"later {k}")
         await relayout(pilot)
         assert transcript.max_scroll_y - transcript.scroll_y <= 1
+
+
+async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_the_prompt():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        assert current(app) == "transcript"
+        assert str(app.query_one("#caret", Static).render()) == "❯"
+        assert app.focused is app.query_one(MessageBox)
+        await pilot.press(*"hi", "enter")
+        bus.publish(
+            ExchangeRecorded(
+                ts=TS,
+                conversation_id="c",
+                turn_id="t",
+                lines=['[Action]: note({"text": "milk"}) -> saved'],
+            )
+        )
+        await settle(pilot)
+        app.write("Noted.")
+        await settle(pilot)
+        assert app.transcript.printed == ["Denis: hi", '▸ note({"text": "milk"})', "Jarvis: Noted."]
+        await pilot.press("ctrl+o")
+        await settle(pilot)
+        assert app.transcript.printed[1:3] == ['▾ note({"text": "milk"})', "saved"]
+        await pilot.press("ctrl+o")
+        await settle(pilot)
+        assert app.transcript.printed[1] == '▸ note({"text": "milk"})'
+
+
+async def test_the_brain_view_shows_the_parts_that_remain():
+    async with running() as (_, app, pilot, _):
+        assert current(app) == "brain"
+        assert set(app.plate.geometry().anchor) == {
+            "responder", "hands", "memory", "self", "ear", "voice", "sleep",
+        }

@@ -126,7 +126,7 @@ class DieGeometry:
         for nx, ny in neighbours:
             inside = 0 <= nx < self.cols * 2 and 0 <= ny < self.rows * 4
             if not inside or self._part_at[ny][nx] != i:
-                return INK_DIM if part.dormant else INK
+                return INK
         x, y = self.plate_xy(sx, sy)
         self.interior[i].append((sx, sy, x, y))
         return _texture(part, x, y, sx, sy)
@@ -160,10 +160,6 @@ def _texture(part: DiePart, x: float, y: float, sx: int, sy: int) -> str | None:
             return INK_FAINT if (sx + sy) % 7 == 0 else None
         case "stack":
             return INK_FAINT if sy % 4 == 0 else None
-        case "coil":
-            x0, y0, x1, y1 = part.rect
-            depth = min(x - x0, x1 - x, y - y0, y1 - y)
-            return INK_DIM if int(depth * 2) % 2 == 0 and depth > 0.6 else None
     x0, y0, x1, y1 = part.rect
     columns, rows = part.tiles or (1, 1)
     fx = (x - x0) / (x1 - x0) * columns

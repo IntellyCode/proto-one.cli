@@ -6,7 +6,7 @@ from jarvis.ui.die_stage import BLOCK_SYSTEMS, ENCLOSURE, LABEL, LIT, STAGE_S, s
 from tests.contracts.samples import TS
 
 REDUCER = BrainReducer(show_partials=True)
-NAMES = ["database", "vad", "parakeet", "pocket_tts", "mind", "reflection", "heartbeat"]
+NAMES = ["database", "vad", "parakeet", "pocket_tts", "mind"]
 FUNCTIONS = {part.function for part in PARTS}
 
 
@@ -63,10 +63,10 @@ def test_a_block_goes_dark_when_its_systems_close():
     state = registered(*[status(name, "ready", 0.1) for name in NAMES])
     state.closing = True
     assert stages(state, FUNCTIONS, 3.0)[1] == frozenset()
-    REDUCER.apply(state, status("heartbeat", "closed", 0.1), 3.0)
-    REDUCER.apply(state, status("reflection", "closing"), 3.0)
-    assert stages(state, FUNCTIONS, 3.0)[1] == {"pulse"}
-    for name in ("reflection", "pocket_tts", "mind", "parakeet", "vad", "database"):
+    REDUCER.apply(state, status("pocket_tts", "closed", 0.1), 3.0)
+    REDUCER.apply(state, status("mind", "closing"), 3.0)
+    assert stages(state, FUNCTIONS, 3.0)[1] == {"voice"}
+    for name in ("pocket_tts", "mind", "parakeet", "vad", "database"):
         REDUCER.apply(state, status(name, "closed", 0.1), 4.0)
     levels, dark = stages(state, FUNCTIONS, 4.0)
     assert set(levels.values()) == {LIT} and dark == FUNCTIONS

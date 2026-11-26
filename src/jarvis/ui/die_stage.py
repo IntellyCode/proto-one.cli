@@ -19,11 +19,6 @@ BLOCK_SYSTEMS = {
     "pocket_tts": "voice",
     "qwen_tts": "voice",
     "mind": "responder",
-    "reflection": "responder",
-    "heartbeat": "pulse",
-    "vision": "eye",
-    "maintenance": "sleep",
-    "workers": "hands",
 }
 
 type Stages = tuple[dict[str, int], frozenset[str]]

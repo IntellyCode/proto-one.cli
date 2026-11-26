@@ -57,7 +57,7 @@ async def test_the_screen_starts_empty_and_the_input_waits_for_the_mind():
         field = app.query_one(MessageBox)
         assert app.screen.has_class("booting") and field.disabled and field.placeholder == ""
         assert all(not painted(app, y).strip() for y in range(app.plate.size.height))
-        bus.publish(status("reflection", "ready", 0.4))
+        bus.publish(status("database", "ready", 0.4))
         await settle(pilot)
         assert field.disabled
         bus.publish(status("mind", "ready", 1.0))
