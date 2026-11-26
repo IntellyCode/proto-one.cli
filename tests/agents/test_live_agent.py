@@ -52,6 +52,7 @@ def rig(tmp_path: Path):
             WorkerPolicy(config.access, paths, run),
             mac_tools,
             lambda: "C1",
+            "Jarvis",
         )
         agents.load()
         return agents
