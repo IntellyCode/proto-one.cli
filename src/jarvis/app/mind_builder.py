@@ -8,7 +8,9 @@ from jarvis.audio.listening import Listening
 from jarvis.audio.name_gate import NameGate
 from jarvis.audio.transcription import Transcription
 from jarvis.brain import Brain
+from jarvis.brain.lexicon_tools import LexiconTools
 from jarvis.brain.owner_turn import OwnerTurn
+from jarvis.brain.record_tools import RecordTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
 from jarvis.sessions import Sessions
@@ -21,11 +23,11 @@ class MindBuilder:
     It sets the intentions, the reload trigger, the shutdown trigger, the `Sessions` bridge when
     `sessions.enabled`, the voice-mode `Listening` gate and transcription, the riders, and the
     brain, whose tools are the Mac tools, the send gate, the screen and transcription tools,
-    `mute`, `reload` and `shut_down`, the intention tools and the Claude Code session tools, and
-    whose plugins are the owner's skills root `skills.owner_plugin_dir`; then
-    it restores the brain from the saved state. It reads the parts of `CoreBuilder` and
-    `ToolsBuilder`; its wiring lambdas read the brain, the turn controller and the speech parts
-    at call time.
+    `mute`, `reload` and `shut_down`, `off_record`, `lexicon_correct`, the intention tools and the
+    Claude Code session tools, and whose plugins are the owner's skills root
+    `skills.owner_plugin_dir`; then it restores the brain from the saved state. It reads the
+    parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
+    controller and the speech parts at call time.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -116,6 +118,8 @@ class MindBuilder:
                 *parts.mac.tools.tools(),
                 *([] if parts.transcription is None else parts.transcription.tools()),
                 *self_tools.tools,
+                *RecordTools(memory.turns, lambda: parts.brain.responder.origin).tools,
+                *LexiconTools(parts.lexicon).tools,
                 *parts.intentions.tools(),
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],

@@ -6937,8 +6937,9 @@ boundary for every tool, and barge-in needs a guard against residual echo.
 
 **Decision:** the Textual screen opens on the transcript (`VIEWS = ["transcript", "brain"]`). Turns
 draw under `Denis` and `Jarvis`; each `[Action]` line of an `ExchangeRecorded` draws as a one-line
-block (glyph, tool name, arguments cut to the pane width) that Ctrl-O, or Enter with the view
-focused, opens to show the result. Tab and Shift-Tab choose the block. The input prompt `❯` sits at
+block (glyph, tool name, arguments cut to the pane width) that Enter with the view
+focused opens to show the result. A click on a block toggles it; Ctrl-O opens every block and, with all
+open, collapses every block; the scroll position holds. Tab and Shift-Tab choose the block. The input prompt `❯` sits at
 the bottom and keeps focus. The status bar keeps its three slots and the muted and transcribing
 marks. The line UI keeps its `You` label.
 
@@ -7220,3 +7221,55 @@ he says to go ahead.
 
 **Why:** the sentence rule fixes what System 1 has seen when it acts, and the prompt decides
 whether it acts.
+
+## D-492 An unheard reply leaves the session by a fork rewound at the owner's onset
+
+**Status:** accepted, 2026-11-26. Amends D-481 and the `[Listening]` line of the listening reply.
+
+**Decision:** the `responder` role persists its session transcript: its options carry neither
+`--no-session-persistence` nor `CLAUDE_CODE_SKIP_PROMPT_HISTORY`; every other role keeps both.
+`SdkSession.point` holds the session id and uuid of the latest main-thread assistant message, and
+`SdkSession.tasks` the tasks the CLI process runs. Each query records its framed text (`sent`) and
+the session's point when it started (`anchor`) on its `Reply`. `Responder` reads `SpeechStarted`
+on its own bus subscription. At an onset, while a listening reply has sent its query, released no
+unit, run no tool call, and writes or holds speech, and the live session runs no background task,
+`SessionFork` (`brain/session_fork.py`) opens `ResponderSession.fork(anchor)`: the same settings
+with `resume`, `resume_session_at` and `fork_session=True`, beside the live session. A piece that
+supersedes the reply (one of the first `turns.interrupt_sentences` sentences, or the
+`turns.queue_sentences` flush) takes the open fork: the reply is cut, the fork becomes the live
+session under the same job id, the old session closes in the background, and the piece's query
+repeats the reply's `sent` text ahead of the piece's speech, with no `[Listening]` line for that
+reply. The turn-context `[Said aloud]` ids of the reply's query return to the session prompt's
+pending set. A fork still opening at the piece is discarded and the piece takes the `[Listening]`
+path; a fork is discarded when its reply is released, when an injection or turn query clears the
+reply, and at rotation. A released reply, played in part or not at all, keeps the `[Said aloud]`
+fact path. Each fork logs at INFO its onset and rewind uuid, its time to ready, its use with the
+switch time, and its discard with the reason and age.
+
+**Why:** the owner's speech supersedes most unheard replies, and a session that never held the
+reply answers his words alone. Measured (`research/notes/r12_rewind.md`, `r12_onset.md`, and the
+addendum there): the fork is ready in 0.33-0.39 s, inside the 0.46 s minimum from onset to piece;
+the switch takes 0.01 s; 2% of onsets with a reply present bring no piece.
+
+## D-500 Off the record, taught words and silent turns stay out of memory
+
+**Status:** accepted, 2026-11-26. Extends D-498.
+
+**Decision:** System 1 holds two tools beside its others, served through `Brain`'s `extra` hook by
+`MindBuilder`. `off_record` (`RecordTools`, `brain/record_tools.py`) takes the conversation off
+the record: with `on` true it marks the asking turn and opens the turn log's span on the
+conversation (`TurnLog.begin_off_record`), after which `TurnLog.append` stores every turn of that
+conversation with `off_record` set; with `earlier` true the two turns before the asking turn join;
+`on` false ends the span, and a new conversation starts on the record. `kept_turns` leaves
+off-record turns out of `MemoryPass`, `MemorySeed` and every other pass. `lexicon_correct`
+(`LexiconTools`, `brain/lexicon_tools.py`) calls `Lexicon.correct_now(heard, meant)`: `meant`
+becomes an active term with source `correction` when its spelling is new, `heard` an active owner
+alias of it at confidence 0.9 (`LexiconStore.upsert_alias`), and the matcher reloads; a `heard`
+that is a single ordinary word or spells a stored term stays as heard. A reply of `<|nothing|>`
+marks the user turns it answered off the record (`CommitSequence`, `TurnRecorder.withhold`), so
+speech meant for someone else stays out of memory; `memory_pass.md` states that the memory
+records what the owner said to Jarvis and about himself.
+
+**Why:** the full Jarvis (tag `full-jarvis-2026-11-26`) held both tools; the stored columns and
+the lexicon matcher remained after the lean cut. One `off_record` flag serves both kinds of
+withheld turn, so every reader of kept turns honours both.

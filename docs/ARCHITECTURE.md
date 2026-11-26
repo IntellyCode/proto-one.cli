@@ -273,8 +273,9 @@ Each Jarvis instance has one root folder and one `claude.permissions` value. `sa
 default, opens every session read-only: `setting_sources=[]`, `permission_mode="dontAsk"`, the four
 mutating built-ins disallowed. `auto`, set in a local config, opens System 1's session at
 `permission_mode="auto"`; it writes in the root outside the deny list. The summary pass stays `safe`. In both modes
-`strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` and
-`FolderPolicyHook` on every file tool hold. The Mac tools ask one `ReadCheck` (`sdk/read_check.py`)
+`strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for
+every role but System 1's (whose transcript persists, D-492) and `FolderPolicyHook` on every file
+tool hold. The Mac tools ask one `ReadCheck` (`sdk/read_check.py`)
 on the same root and deny list, so a tool's answer is the file tools' answer.
 
 ---
@@ -1331,6 +1332,18 @@ sentences waiting. The next message System 1 reads opens with a `[Listening]` li
 sentences with speech were superseded, a piece interrupted a generation, or a released reply was
 cut.
 
+System 1's session persists its transcript, and an unheard reply leaves it (D-492). `Responder`
+reads `SpeechStarted` on its own bus subscription, at the VAD edge, apart from the turn
+controller's lock. At an onset over a listening reply that has sent its query, released no unit,
+run no tool call and writes or holds speech, while the live session runs no background task,
+`SessionFork` opens a fork of the live session rewound to the transcript point at the start of that
+reply's query (`resume`, `resume_session_at`, `fork_session=True`), beside the live session. A
+piece that supersedes the reply while the fork is open switches the conversation to the fork, closes
+the old session, and sends the reply's own query text followed by the piece's speech, with no
+`[Listening]` line for that reply. A fork still opening at the piece is discarded and the piece takes
+the `[Listening]` path; the reply's release, a query of another kind and rotation discard the fork.
+A released reply keeps the `[Said aloud]` fact path.
+
 A tool call of a listening reply runs the moment System 1 makes it, while the owner keeps
 speaking or after (D-491). The first call marks the reply ready with outcome `tool`, which
 commits the turn. The responder prompt carries the rule for acting: System 1 judges with each
@@ -1600,10 +1613,11 @@ class OneShot:                         # one_shot.py; one question in a fresh se
 With `claude.permissions` `safe` (the default) every option set includes `setting_sources=[]`, `permission_mode="dontAsk"`,
 `disallowed_tools=["Write", "Edit", "Bash", "NotebookEdit"]`, `allowed_tools` equal to the built-in
 tools listed plus `mcp__jarvis__<name>` for each MCP tool, `strict_mcp_config=True`,
-`extra_args={"no-session-persistence": None}` for a one-shot session, `max_buffer_size` of 16 MiB (the largest JSON message the
+`extra_args={"no-session-persistence": None}` for every role but `responder`, `max_buffer_size` of 16 MiB (the largest JSON message the
 SDK reads from the CLI's stdout), and `env` with `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
-`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` and
-`ENABLE_CLAUDEAI_MCP_SERVERS=false`; `ClaudeConfig.config_dir` adds `CLAUDE_CONFIG_DIR`. A session
+`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` (every role but
+`responder`) and `ENABLE_CLAUDEAI_MCP_SERVERS=false`; `rewind=(session_id, uuid)` opens a fork
+of that session resumed up to that message (D-492); `ClaudeConfig.config_dir` adds `CLAUDE_CONFIG_DIR`. A session
 opened with `persist=True` carries its `session_id` and the CLI keeps its conversation on disk under
 that id; `resume=<session_id>` reopens it; `replay=True` adds `replay-user-messages`, so the CLI
 echoes each query when it takes it up (D-170). An option set with `read_roots` carries
@@ -3041,7 +3055,7 @@ navigations stay inside that folder through `LocalOnly`.
 
 Common to all roles in `safe` mode (the shipped default of `claude.permissions`; the worker role
 differs in `auto`, 2.7): `setting_sources=[]`, `permission_mode="dontAsk"`, `disallowed_tools` for
-the four mutating built-ins; common to all in both modes: `strict_mcp_config=True`, `--no-session-persistence`, `env` as in 3.11, absolute
+the four mutating built-ins; common to all in both modes: `strict_mcp_config=True`, `--no-session-persistence` (System 1's session persists, D-492), `env` as in 3.11, absolute
 paths for the system prompt and `cwd`, model alias from `ClaudeConfig.roles`, cost metered into
 `sdk_runs` with role and job id, and the daily cap of the role from `budget.daily_usd` (D-034,
 D-040). Effort is fixed per client, so a different effort means a different client.

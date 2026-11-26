@@ -295,3 +295,17 @@ async def test_catch_up_returns_at_its_timeout_and_the_run_goes_on(
     assert not task.done()
     await gateway.sessions[0].interrupt()
     await task
+
+
+async def test_the_run_reads_kept_turns_alone(learner, gateway, memory):
+    gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
+    await memory.turns.append(
+        turn("T-4", "C-1", 1_006.0, "A secret.", speaker="user", off_record=True)
+    )
+    await memory.turns.append(
+        turn("T-5", "C-1", 1_008.0, "Between us.", speaker="assistant", off_record=True)
+    )
+    await learner.run()
+    message = gateway.sessions[0].prompts[0]
+    assert "secret" not in message and "Between us" not in message
+    assert message.endswith("Alex: No, open with Ben's first name.")

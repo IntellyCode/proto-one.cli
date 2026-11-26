@@ -89,7 +89,7 @@ EVENTS = (
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
-    "esc view ↔ input · ←/→ views · ctrl+t/b tabs · ctrl+o fold tool · ctrl+r reload"
+    "esc view ↔ input · ←/→ views · ctrl+t/b tabs · ctrl+o fold tools · ctrl+r reload"
     " · ctrl+d quit"
 )
 MUTE_KEY = " · esc m mute"
@@ -110,8 +110,8 @@ class JarvisTui(App[None]):
     rows, the newest at the bottom, with the transcript scrolling up as the rows grow. No other
     view shows spoken or transcribed text.
     The brain view opens first, to the left of the transcript view. Turns draw under `Denis` and
-    `Jarvis`; each tool call of System 1 draws as a one-line block that Ctrl-O, Enter in the view
-    or Tab to another block opens and collapses.
+    `Jarvis`; each tool call of System 1 draws as a one-line block that a click, Enter in the
+    view or Ctrl-O (every block) opens and collapses.
     Words the lexicon corrected draw in bold brass, in the live text and in a voice user turn.
     The screen starts empty. Each system that reports makes its block appear, first as its name
     in grey and then with its enclosure; once the mind and the microphone report, the header and the
@@ -124,8 +124,8 @@ class JarvisTui(App[None]):
 
     Keys: Esc moves focus between the input line and the current view; ← and → change view
     while the input line is focused and empty; Ctrl-T and Ctrl-B open the transcript and the
-    brain view, and Ctrl-O toggles the selected tool block. A printable key pressed in a view goes
-    to the input line, and opening a block returns focus there.
+    brain view, and Ctrl-O opens or collapses every tool block. A printable key pressed in a view
+    goes to the input line, and opening a block returns focus there.
 
     With `mute` set, which is voice mode, M pressed in a view toggles the owner's microphone mute
     and calls `mute` with the new state; the header then shows the muted indicator and the
@@ -176,7 +176,7 @@ class JarvisTui(App[None]):
         Binding("ctrl+d", "quit", show=False, priority=True),
         Binding("ctrl+c", "quit", show=False, priority=True),
         Binding("ctrl+r", "reload", show=False, priority=True),
-        Binding("ctrl+o", "toggle_tool", show=False, priority=True),
+        Binding("ctrl+o", "toggle_all_tools", show=False, priority=True),
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
@@ -268,9 +268,9 @@ class JarvisTui(App[None]):
         """Sets `quit_requested`; the app runs on until its owner exits it."""
         self.quit_requested.set()
 
-    def action_toggle_tool(self) -> None:
-        """Opens or collapses the selected tool block of the transcript."""
-        self.transcript.toggle_tool()
+    def action_toggle_all_tools(self) -> None:
+        """Opens every tool block of the transcript, or collapses them all when all are open."""
+        self.transcript.toggle_all_tools()
 
     async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""

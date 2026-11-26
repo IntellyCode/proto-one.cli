@@ -488,6 +488,13 @@ class FakeTurnLog:
         """Returns turn `turn_id`, or None."""
         return next((r for r in self.records if r.turn_id == turn_id), None)
 
+    async def set_off_record(self, turn_id: str) -> bool:
+        """Marks turn `turn_id` off the record."""
+        for index, record in enumerate(self.records):
+            if record.turn_id == turn_id:
+                self.records[index] = record.model_copy(update={"off_record": True})
+        return True
+
     async def conversation(self, conversation_id: str) -> list[TurnRecord]:
         """Returns the turns of one conversation."""
         return [r for r in self.records if r.conversation_id == conversation_id]

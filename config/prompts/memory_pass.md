@@ -20,6 +20,12 @@ turn, `{owner}:` for his words and `{name}:` for {name}'s.
   emails, sourcing a component, a CAD change, a calculation. A kind of task is named by the work
   it produces; the skill's slug is that name in kebab case, such as `supplier-emails`.
 
+## What the memory records
+
+The memory records what {owner} said to {name} and what he said about himself. A turn of
+{owner}'s that {name} answered with nothing is speech meant for someone else, and the message
+leaves those turns out.
+
 ## The memory file
 
 Rewrite it whole whenever the conversation changes what is true, in this shape:

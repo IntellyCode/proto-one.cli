@@ -83,7 +83,11 @@ def test_options_match_the_sdk_topology():
         assert options.cwd == kwargs["cwd"], role
         assert options.max_budget_usd == kwargs.get("max_budget_usd"), role
         assert options.include_partial_messages == kwargs.get("partial", False), role
-        background = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"} if role == "responder" else set()
+        background = (
+            {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_SKIP_PROMPT_HISTORY"}
+            if role == "responder"
+            else set()
+        )
         assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == (BASE_ENV - background) | (
             set(REQUEST_ENV) if role == "responder" else set()
         ), role
@@ -91,7 +95,9 @@ def test_options_match_the_sdk_topology():
         assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false", role
         assert options.strict_mcp_config is True, role
         assert options.mcp_servers == ({"jarvis": kwargs["mcp"]} if "mcp" in kwargs else {})
-        assert options.extra_args == {"no-session-persistence": None}, role
+        persisted = {} if role == "responder" else {"no-session-persistence": None}
+        assert options.extra_args == persisted, role
+        assert options.resume is None and not options.fork_session, role
         assert options.max_buffer_size == 16 * 1024 * 1024, role
         hooks = options.hooks or {}
         folder_policy = [
@@ -135,7 +141,7 @@ def test_a_safe_responder_keeps_the_write_tools_out_whatever_it_writes(tmp_path)
 def test_chrome_carries_the_flag_the_hook_and_in_safe_mode_the_allow_rule():
     safe = responder("safe", chrome=chrome)
     auto = responder("auto", chrome=chrome)
-    assert safe.extra_args == {"no-session-persistence": None, "chrome": None}
+    assert safe.extra_args == {"chrome": None}
     assert CHROME_TOOLS in safe.allowed_tools
     assert CHROME_TOOLS not in auto.allowed_tools
     hooks = [m for m in safe.hooks["PreToolUse"] if isinstance(m.hooks[0], ChromeHook)]
@@ -172,7 +178,7 @@ def test_a_model_overrides_the_role_alias():
 
 def test_replay_adds_the_echo_flag():
     options = responder(replay=True)
-    assert options.extra_args == {"no-session-persistence": None, "replay-user-messages": None}
+    assert options.extra_args == {"replay-user-messages": None}
 
 
 def test_settings_and_add_dirs_reach_the_options(tmp_path):
@@ -255,3 +261,10 @@ def test_an_owner_root_whose_skills_link_to_the_claude_skills_loads_that_root_al
     assert options.plugins == [{"type": "local", "path": str(root)}]
     assert [path.name for path in root.iterdir()] == ["skills"]
     assert (root / "skills" / "draft-email").resolve() == (claude_skills / "draft-email").resolve()
+
+
+def test_a_rewind_opens_the_responder_as_a_fork_resumed_up_to_the_message():
+    options = responder(rewind=("s-1", "u-7"))
+    assert options.resume == "s-1"
+    assert options.resume_session_at == "u-7"
+    assert options.fork_session is True

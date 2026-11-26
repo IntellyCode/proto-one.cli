@@ -16,6 +16,22 @@ TERM_COLUMNS = (
     "created_ts",
     "last_seen_ts",
 )
+ALIAS_COLUMNS = (
+    "alias_id",
+    "term_id",
+    "person_id",
+    "alias",
+    "state",
+    "confidence",
+    "evidence",
+    "n_conversations",
+    "hits",
+    "undone",
+    "created_ts",
+    "accepted_ts",
+    "retired_ts",
+    "retired_reason",
+)
 
 
 class LexiconStore:
@@ -55,15 +71,35 @@ class LexiconStore:
         Raises:
             LostWriteError: The stored term differs from `term` on read-back.
         """
-        await self._database.run(lambda connection: _upsert(connection, term.model_dump()))
+        await self._database.run(
+            lambda connection: _upsert(connection, "lexicon_terms", TERM_COLUMNS, term.model_dump())
+        )
+
+    async def upsert_alias(self, alias: LexiconAlias) -> None:
+        """Stores `alias`, replacing every field of the stored alias with the same `alias_id`.
+
+        Raises:
+            LostWriteError: The stored alias differs from `alias` on read-back.
+        """
+        await self._database.run(
+            lambda connection: _upsert(
+                connection,
+                "lexicon_aliases",
+                ALIAS_COLUMNS,
+                {**alias.model_dump(), "evidence": json.dumps(alias.evidence)},
+            )
+        )
 
 
-def _upsert(connection: sqlite3.Connection, values: dict) -> None:
-    updates = ", ".join(f"{column} = excluded.{column}" for column in TERM_COLUMNS[1:])
+def _upsert(
+    connection: sqlite3.Connection, table: str, columns: tuple[str, ...], values: dict
+) -> None:
+    key = columns[0]
+    updates = ", ".join(f"{column} = excluded.{column}" for column in columns[1:])
     connection.execute(
-        f"INSERT INTO lexicon_terms ({', '.join(TERM_COLUMNS)}) "
-        f"VALUES ({', '.join(':' + column for column in TERM_COLUMNS)}) "
-        f"ON CONFLICT (term_id) DO UPDATE SET {updates}",
+        f"INSERT INTO {table} ({', '.join(columns)}) "
+        f"VALUES ({', '.join(':' + column for column in columns)}) "
+        f"ON CONFLICT ({key}) DO UPDATE SET {updates}",
         values,
     )
-    verify(connection, "lexicon_terms", ("term_id",), [{c: values[c] for c in TERM_COLUMNS}])
+    verify(connection, table, (key,), [{column: values[column] for column in columns}])

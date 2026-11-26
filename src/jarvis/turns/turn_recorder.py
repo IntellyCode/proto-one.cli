@@ -50,6 +50,11 @@ class TurnRecorder:
         """The last two turns written, oldest first."""
         return list(self._recent)
 
+    async def withhold(self, turns: list[TurnRecord]):
+        """Marks the user `turns` off the record, which keeps them out of memory."""
+        for turn in turns:
+            await self._turns.set_off_record(turn.turn_id)
+
     async def conversation(self, now: float) -> str:
         """Returns the id of the conversation a turn at `now` belongs to, touching the clock."""
         return await self._clock.touch(now)

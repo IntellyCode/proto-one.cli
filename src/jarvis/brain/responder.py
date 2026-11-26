@@ -4,6 +4,7 @@ import re
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,7 @@ from jarvis.brain.reply import YIELDED, Reply, words
 from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.sentences import Sentences
+from jarvis.brain.session_fork import SessionFork
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.bus import EventBus
@@ -37,6 +39,7 @@ from jarvis.contracts import (
     InjectionKind,
     MindActivity,
     SignalLine,
+    SpeechStarted,
     SubagentFinished,
     SystemPhase,
     TurnRecord,
@@ -119,6 +122,16 @@ class Responder:
     supersedes its waiting sentences. The next message
     System 1 reads opens with a `[Listening]` line after units with speech were superseded, a
     piece interrupted a generation, or a released reply was cut.
+
+    System 1's session persists its transcript, and a `SpeechStarted` read straight from the bus
+    rewinds an unheard reply. While a listening reply that has run no tool call and released no
+    unit writes or holds speech, the onset opens a `SessionFork` of the live session rewound to
+    the transcript point before that reply's query, unless the live session runs a background
+    task. A piece that supersedes the reply while its fork is open switches the conversation to
+    the fork: the old session closes, and the piece's query repeats the superseded query's text
+    ahead of the piece's speech, with no `[Listening]` line for that reply. A fork that is still
+    opening at the piece is discarded and the piece takes the `[Listening]` path; a fork is also
+    discarded when its reply is released, when another query clears it, and at rotation.
 
     A background subagent's end publishes `SubagentFinished`. When the subagent ended between
     queries, the CLI runs System 1's turn on it by itself; that reply waits for the floor, and
@@ -234,6 +247,9 @@ class Responder:
         self._owner = owner
         self._lock = asyncio.Lock()
         self._opening = asyncio.Lock()
+        self._fork = SessionFork()
+        self._onsets: Subscription | None = None
+        self._onset_task: asyncio.Task[None] | None = None
         self._origin: tuple[str | None, str | None] = (None, None)
         self._answering: str | None = None
         self._prompt: SessionPrompt | None = None
@@ -332,6 +348,8 @@ class Responder:
             phase = "failed"
         self._subscription = self._bus.subscribe(ConversationEnded, ConversationStarted)
         self._rotation = asyncio.create_task(self._rotate(self._subscription))
+        self._onsets = self._bus.subscribe(SpeechStarted)
+        self._onset_task = asyncio.create_task(self._watch_onsets(self._onsets))
         return phase
 
     async def close(self):
@@ -345,6 +363,12 @@ class Responder:
         if generation is not None and generation.task is not None:
             await self._cut(generation)
         try:
+            if self._onsets is not None:
+                self._onsets.close()
+                self._onsets = None
+            if self._onset_task is not None:
+                onset_task, self._onset_task = self._onset_task, None
+                await onset_task
             if self._subscription is not None:
                 self._subscription.close()
                 self._subscription = None
@@ -352,6 +376,7 @@ class Responder:
                 rotation, self._rotation = self._rotation, None
                 await rotation
         finally:
+            await self._fork.close()
             await self._handover.close()
 
     def snapshot(self) -> HandoverState:
@@ -489,6 +514,7 @@ class Responder:
             return
         assert generation is not None
         logger.info("Listening reply released")
+        self._fork.discard("the reply plays")
         generation.state = "live"
         generation.settled = False
         self._draining = generation
@@ -697,24 +723,90 @@ class Responder:
                     piece.future.set_result(reply)
 
     async def _deliver(self, batch: list[Piece]) -> Reply:
-        """Sends `batch` to the running generation or to a new query; returns the reply."""
+        """Sends `batch` to the running generation or to a new query; returns the reply.
+
+        A superseded listening reply whose fork is open leaves the conversation: the query goes
+        to the fork, rewound to the point before that reply, and repeats the reply's own query.
+        """
+        started_ts = time.monotonic()
         heard = Heard(runs=[run for piece in batch for run in piece.heard.runs])
         generation = self._generation
-        if (
+        fork = self._fork_for(generation)
+        cut = (
             generation is not None
             and generation.state == "listening"
             and generation.task is not None
             and not generation.task.done()
-        ):
+        )
+        if cut:
             logger.info("Piece interrupts the generation that still writes")
+            assert generation is not None
             await self._cut(generation)
+        if fork is not None and generation is not None:
+            fork = fork if await self._switch(fork, generation) else None
+        if cut and fork is None:
             self._due = True
         if generation is not None and generation.state == "listening":
-            self._supersede(generation)
-        return self._start_generation(heard, batch)
+            self._supersede(generation, framed=fork is None)
+        if fork is None or generation is None:
+            return self._start_generation(heard, batch)
+        logger.info(
+            "Piece goes to the session fork, switched in {:.2f} s",
+            time.monotonic() - started_ts,
+        )
+        return self._start_generation(heard, batch, generation.sent)
 
-    def _start_generation(self, heard: Heard, batch: list[Piece]) -> Reply:
-        """Starts a listening reply on the words `heard` and returns it."""
+    def _rewinds(self, generation: Reply) -> bool:
+        """Returns whether a fork can take `generation` out of the conversation."""
+        session = self._handover.session
+        return (
+            generation.state == "listening"
+            and generation.streaming
+            and generation.anchor is not None
+            and not generation.acted
+            and not generation.released
+            and (not generation.finished or generation.speech_waiting)
+            and session is not None
+            and not session.background
+        )
+
+    def _fork_for(self, generation: Reply | None) -> ResponderSession | None:
+        """Returns the open fork of the listening reply a piece supersedes, or None."""
+        if generation is None or generation.state != "listening":
+            return None
+        if not self._rewinds(generation):
+            self._fork.discard("the reply is past rewinding")
+            return None
+        return self._fork.take(generation)
+
+    async def _switch(self, fork: ResponderSession, generation: Reply) -> bool:
+        """Makes `fork` the live session and retires the old one; returns whether it did."""
+        async with self._lock:
+            old, job_id = self._handover.session, self._handover.job_id
+            if old is None or job_id is None:
+                self._fork.retire(fork)
+                return False
+            self._handover.attach(fork, job_id)
+            self._due = False
+            if self._prompt is not None:
+                self._prompt.said.difference_update(generation.said_ids)
+        self._fork.retire(old)
+        return True
+
+    async def _watch_onsets(self, subscription: Subscription):
+        """Opens a fork at each speech onset that finds an unheard reply to rewind."""
+        async for _ in subscription:
+            generation = self._generation
+            session = self._handover.session
+            if generation is None or session is None or not self._rewinds(generation):
+                continue
+            anchor = generation.anchor
+            assert anchor is not None
+            logger.info("Speech onset opens a session fork rewound to {}", anchor[1])
+            self._fork.open(generation, partial(session.fork, anchor))
+
+    def _start_generation(self, heard: Heard, batch: list[Piece], prefix: str = "") -> Reply:
+        """Starts a listening reply on the words `heard`, after `prefix`, and returns it."""
         last = batch[-1]
         conversation_id = self._origin[0] or self._conversation_id
         generation = Reply(
@@ -727,6 +819,7 @@ class Responder:
         if conversation_id is not None:
             generation.exchange.bind(conversation_id, last.utterance_id)
         generation.exchange.context, self._carry = self._carry, []
+        generation.prefix = prefix
         generation.task = asyncio.create_task(self._listen_run(generation, heard))
         self._generation = generation
         logger.info("Listening reply started, covers audio to {:.2f}", last.audio_end_ts)
@@ -750,6 +843,7 @@ class Responder:
                     self._fact is None,
                 )
                 context = self._hearing.annotate(context, generation.utterance_id)
+                generation.said_ids = list(context.said_ids)
                 generation.riders = self._take_riders()
                 if generation.abandoned:
                     self._put_back_riders(generation.riders)
@@ -766,9 +860,14 @@ class Responder:
                 at = len(self._handover.lines)
                 self._handover.lines.extend(speech)
                 riders = generation.riders
+                query = (
+                    [generation.prefix, *carried, *speech]
+                    if generation.prefix
+                    else [*carried, *lines, *speech]
+                )
                 stream = self._stream(
                     session,
-                    "\n".join([*carried, *lines, *speech]),
+                    "\n".join(query),
                     context,
                     generation.utterance_id or "listening",
                     generation,
@@ -828,12 +927,15 @@ class Responder:
         if task is not None:
             await asyncio.gather(task, return_exceptions=True)
 
-    def _supersede(self, generation: Reply):
-        """Drops the sentences waiting in `generation`, logs their text and settles it."""
+    def _supersede(self, generation: Reply, framed: bool = True):
+        """Drops the sentences waiting in `generation`, logs their text and settles it.
+
+        With `framed`, dropped speech makes the next message open with the `[Listening]` line.
+        """
         unheard = generation.waiting_text()
         if unheard:
             logger.info("Listening reply superseded unheard: {}", unheard[:200])
-        if generation.supersede():
+        if generation.supersede() and framed:
             self._due = True
         generation.settled = True
         self._settle(generation)
@@ -842,6 +944,7 @@ class Responder:
 
     async def _clear_generation(self):
         """Cuts and supersedes the listening reply before a query of another kind."""
+        self._fork.discard("another query runs")
         generation = self._generation
         if generation is None or generation.state != "listening":
             return
@@ -1007,6 +1110,7 @@ class Responder:
         record: bool,
     ) -> AsyncIterator[AnswerUnit]:
         text = self._framed(text)
+        reply.sent, reply.anchor = text, session.point
         chunks: list[str] = []
         reply.cut = False
         before = session.result
@@ -1065,6 +1169,7 @@ class Responder:
         """Marks the listening reply ready at its first tool call."""
         generation = self._running
         if generation is not None and generation.state == "listening" and name != SCHEMA_TOOL:
+            generation.acted = True
             generation.mark_ready("tool")
         self._signal()
 
@@ -1125,6 +1230,7 @@ class Responder:
                 self._conversation_id = event.conversation_id
                 continue
             self._conversation_id = None
+            self._fork.discard("the conversation ended")
             async with self._lock:
                 session = self._handover.session
                 self._handover.clear()

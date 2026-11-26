@@ -62,6 +62,9 @@ class TurnLog:
     `on_record`, `since`, `after` and `answered_since` return kept turns only: spoken on the
     record and outside the source turns of forgotten memories. `withheld` names the stored turns
     among a list that memory leaves out. `set_off_record` marks a turn spoken off the record.
+    `begin_off_record(conversation_id)` opens an off-the-record span: every turn appended to that
+    conversation is marked off the record until `end_off_record`; `off_record_in` tells whether a
+    conversation is inside the span.
 
     The latest conversation read or written is served from memory while no pass transaction is
     open; `on_record` reads the database.
@@ -71,6 +74,19 @@ class TurnLog:
         self._database = database
         self._embedder = embedder
         self._cached: tuple[str, list[TurnRecord]] | None = None
+        self._off_record_in: str | None = None
+
+    def begin_off_record(self, conversation_id: str) -> None:
+        """Marks every turn appended to `conversation_id` off the record, until the span ends."""
+        self._off_record_in = conversation_id
+
+    def end_off_record(self) -> None:
+        """Ends the off-the-record span."""
+        self._off_record_in = None
+
+    def off_record_in(self, conversation_id: str) -> bool:
+        """Returns whether `conversation_id` is inside the off-the-record span."""
+        return self._off_record_in == conversation_id
 
     async def append(self, record: TurnRecord) -> None:
         """Stores `record` with its indexes, corrections and humour attempts in one transaction.
@@ -81,6 +97,8 @@ class TurnLog:
             LostWriteError: The stored turn, its embedding, a correction or a humour attempt
                 differs from its row on read-back.
         """
+        if self.off_record_in(record.conversation_id):
+            record = record.model_copy(update={"off_record": True})
         vector = (await self._embedder.documents([record.text]))[0]
         stored = await self._database.run(lambda connection: _insert(connection, record, vector))
         if self._cached is not None and self._cached[0] == record.conversation_id:

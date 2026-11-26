@@ -11,6 +11,8 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     TaskNotificationMessage,
+    TaskStartedMessage,
+    TaskUpdatedMessage,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -590,3 +592,57 @@ async def test_a_subagent_stream_yields_no_text_delta_of_the_main_thread():
     sub = replace(delta("sub text"), parent_tool_use_id="toolu-1")
     messages = [m async for m in session(StubClient(True, [sub, delta("Main."), RESULT])).ask("go")]
     assert [m for m in messages if isinstance(m, TextDelta)] == [TextDelta(text="Main.")]
+
+
+async def test_the_point_follows_the_latest_main_thread_assistant_message():
+    sub = AssistantMessage(
+        content=[TextBlock(text="sub")],
+        model="claude-haiku-5-5",
+        parent_tool_use_id="t-1",
+        session_id="s-1",
+        uuid="u-sub",
+    )
+    main = replace(TEXT, session_id="s-1", uuid="u-2")
+    client = StubClient(False, [main, sub, RESULT])
+    sdk_session = session(client)
+    assert sdk_session.point is None
+    [m async for m in sdk_session.ask("hi")]
+    assert sdk_session.point == ("s-1", "u-2")
+
+
+async def test_tasks_hold_each_task_from_its_start_to_its_terminal_status():
+    def started(task_id: str) -> TaskStartedMessage:
+        return TaskStartedMessage(
+            subtype="task_started",
+            data={},
+            task_id=task_id,
+            description="d",
+            uuid="u",
+            session_id="s-1",
+        )
+
+    client = StubClient(
+        False,
+        [
+            started("a"),
+            started("b"),
+            started("c"),
+            TaskNotificationMessage(
+                subtype="task_notification",
+                data={},
+                task_id="a",
+                status="completed",
+                output_file="",
+                summary="",
+                uuid="u",
+                session_id="s-1",
+            ),
+            TaskUpdatedMessage(
+                subtype="task_updated", data={}, task_id="b", patch={"status": "killed"}
+            ),
+            RESULT,
+        ],
+    )
+    sdk_session = session(client)
+    [m async for m in sdk_session.ask("hi")]
+    assert sdk_session.tasks == {"c"}

@@ -72,7 +72,8 @@ class FakeSdkSession:
     ends the running query before its next message. A `CallTool` entry yields its call and outcome
     at once. A script that ends in `Hold` streams empty deltas until the session is interrupted. A
     `Fail` script entry ends the feed and raises its error from `receive()`. `put_aside(item)`
-    hands `item` to the reader of `aside()`.
+    hands `item` to the reader of `aside()`. Each `RunResult` an `ask()` yields sets `point` to
+    its session id and the query's number; `tasks` holds the ids of the tasks a test sets running.
     """
 
     def __init__(
@@ -89,6 +90,8 @@ class FakeSdkSession:
         self.interrupts = 0
         self.closed = False
         self._interrupted = asyncio.Event()
+        self.point: tuple[str, str] | None = None
+        self.tasks: set[str] = set()
 
     async def ask(self, prompt: str) -> AsyncIterator[SdkMessage]:
         """Records `prompt` and yields the next scripted message list."""
@@ -116,6 +119,8 @@ class FakeSdkSession:
             await asyncio.sleep(0)
             if self._interrupted.is_set():
                 return
+            if isinstance(message, RunResult):
+                self.point = (message.session_id, f"query-{len(self.prompts)}")
             yield message
 
     async def aside(self) -> AsyncIterator[SdkMessage]:

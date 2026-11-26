@@ -112,3 +112,12 @@ async def test_an_unusable_reply_leaves_the_file_absent(seed, gateway, folder, m
     assert await seed.run() is False
     assert folder.memory() == ""
     assert await memory.kv.get(LAST_TS) is None
+
+
+async def test_the_seed_reads_kept_turns_alone(seed, gateway, memory):
+    await memory.turns.append(
+        turn("T-3", "C-1", 1_004.0, "A secret.", speaker="user", off_record=True)
+    )
+    gateway.script("memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file()}"), RESULT])
+    await seed.run()
+    assert "secret" not in gateway.sessions[0].prompts[0]

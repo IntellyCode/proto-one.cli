@@ -367,3 +367,20 @@ async def test_a_held_voice_line_and_a_held_typed_line_write_in_order():
     assert (voice.channel, voice.person_id, typed.channel) == ("voice", "owner", "text")
     assert rig.responder.calls == [typed]
     assert assistant.speaker == "assistant"
+
+
+async def test_a_nothing_reply_marks_the_answered_user_turn_off_the_record():
+    rig = Rig(voice=FakeVoice(""))
+    rig.responder.reply = "<|nothing|>"
+    await rig.committed()
+    await rig.time.advance(2.0)
+    (user,) = rig.log.records
+    assert (user.speaker, user.off_record) == ("user", True)
+
+
+async def test_a_spoken_reply_leaves_the_answered_user_turn_on_the_record():
+    rig = Rig()
+    await rig.committed()
+    await rig.time.advance(2.5)
+    user, _ = rig.log.records
+    assert user.off_record is False

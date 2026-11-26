@@ -19,6 +19,7 @@ from jarvis.contracts import (
     TypedMode,
 )
 from jarvis.ids import new_id
+from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.final_slice import final_since
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.queued_speech import QueuedItem, QueuedSpeech
@@ -43,8 +44,9 @@ class CommitSequence:
 
     The assistant turn holds the words of the utterance, with the mind's sentences in
     `raw_text`, and addresses the person of the user turn it answers. A turn whose answer is
-    `<|nothing|>` speaks nothing and writes no assistant turn. A reply cut before any word
-    played writes no assistant turn. A reply that raises is logged at ERROR and recorded as
+    `<|nothing|>` speaks nothing, writes no assistant turn and marks the user turns it answered
+    off the record, which keeps speech meant for someone else out of memory. A reply cut before
+    any word played writes no assistant turn. A reply that raises is logged at ERROR and recorded as
     interrupted with what was spoken. A mind error leaves the turn silent when nothing played.
     A reply a usage limit refuses or cuts before any answer speaks the gate's
     line. A mind that loses its
@@ -169,6 +171,7 @@ class CommitSequence:
                 commit_ts,
                 last_word_end,
                 turns[-1].person_id,
+                turns,
             )
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
@@ -226,6 +229,7 @@ class CommitSequence:
             now,
             None,
             turn.person_id,
+            [turn],
             channel="text" if turn.channel == "text" else None,
         )
 
@@ -344,8 +348,11 @@ class CommitSequence:
         started_ts: float,
         last_word_end: float | None,
         addressee_id: str | None,
+        answered: list[TurnRecord],
         channel: Channel | None = None,
     ) -> TurnRecord | None:
+        if NOTHING in reply.text and not reply.text.replace(NOTHING, "").strip():
+            await self._recorder.withhold(answered)
         spoken = any(result.text_spoken for result in results)
         humour_types = reply.humour_types if spoken else []
         return await self._recorder.reply(

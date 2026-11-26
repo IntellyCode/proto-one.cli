@@ -43,6 +43,11 @@ class ResponderSession:
     current query sits between its start and its outcome. `interrupt()` interrupts the running
     query and drains it to its result; the cut query's stream yields no further sentence and
     ends early. `result` holds the `RunResult` of the latest completed query.
+
+    `point` is the latest transcript point of the session, a session id and a message uuid, and
+    `fork(point)` opens a second session with the same settings whose history is this one's up
+    to `point`, under a new session id; a fork's `point` is the point it resumed at until it reads
+    a message of its own. `background` reads whether the session's CLI process runs a task.
     """
 
     def __init__(
@@ -81,10 +86,18 @@ class ResponderSession:
         self._pending = ""
         self._cut = False
         self._session: SdkSession
+        self._prompt: SessionPrompt
+        self._rewind: tuple[str, str] | None = None
         self.result: RunResult | None = None
 
-    async def open(self, prompt: SessionPrompt):
-        """Connects the session with `prompt` as its system prompt."""
+    async def open(self, prompt: SessionPrompt, rewind: tuple[str, str] | None = None):
+        """Connects the session with `prompt` as its system prompt.
+
+        With `rewind`, the session resumes the history of that session id up to that message
+        uuid, under a new session id.
+        """
+        self._prompt = prompt
+        self._rewind = rewind
         self._session = await self._gateway.open(
             "responder",
             self._config.effort,
@@ -108,14 +121,45 @@ class ResponderSession:
             replay=True,
             mcp_servers=self._config.mcp_servers,
             plugins=self._plugins,
+            rewind=rewind,
         )
         self._aside = asyncio.create_task(self._read_aside())
+
+    async def fork(self, point: tuple[str, str]) -> "ResponderSession":
+        """Opens and returns a session with this one's settings and its history up to `point`."""
+        session = ResponderSession(
+            self._gateway,
+            self._tools,
+            self._config,
+            self._read_roots,
+            self._deny,
+            self._settings,
+            self._cwd,
+            self._job_id,
+            self._on_tool,
+            self._on_tool_done,
+            self._on_aside,
+            self._plugins,
+            chrome=self._chrome,
+            write_roots=self._write_roots,
+        )
+        await session.open(self._prompt, point)
+        return session
+
+    @property
+    def point(self) -> tuple[str, str] | None:
+        """Returns the session id and uuid of the latest transcript point."""
+        return self._session.point or self._rewind
+
+    @property
+    def background(self) -> bool:
+        """Returns whether the session's CLI process runs a task."""
+        return bool(self._session.tasks)
 
     @property
     def tool_running(self) -> bool:
         """Returns whether a tool call of the current query is between its start and outcome."""
         return self._tools_running > 0
-
 
     async def stream(self, text: str, context: TurnContext) -> AsyncIterator[AnswerUnit]:
         """Sends `text` with `context` as its per-turn context; yields the answer sentences."""

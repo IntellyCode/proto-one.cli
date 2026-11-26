@@ -178,3 +178,14 @@ async def test_a_cached_read_equals_a_fresh_read_on_every_field(
         )
     )
     assert await log.conversation(cid) == await TurnLog(database, embedder).conversation(cid)
+
+
+async def test_an_off_record_span_marks_every_turn_appended_to_its_conversation(log: TurnLog):
+    log.begin_off_record("C-1")
+    await log.append(turn("T-1", "C-1", 1_000.0, "between us"))
+    await log.append(turn("T-2", "C-2", 1_001.0, "another conversation"))
+    assert log.off_record_in("C-1") and not log.off_record_in("C-2")
+    assert [(await log.get(t)).off_record for t in ("T-1", "T-2")] == [True, False]
+    log.end_off_record()
+    await log.append(turn("T-3", "C-1", 1_002.0, "on the record again"))
+    assert (await log.get("T-3")).off_record is False

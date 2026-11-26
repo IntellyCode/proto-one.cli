@@ -62,3 +62,26 @@ async def test_a_stored_term_keeps_its_id_and_corrects(lexicon: Lexicon, store: 
     corrected = lexicon.matcher.correct(final("ask Ghirardatto"))
     assert corrected.text == "ask Ghirardato"
     assert [c.term_id for c in corrected.corrections] == ["L-9"]
+
+
+async def test_correct_now_teaches_a_term_and_an_alias_the_matcher_applies(
+    lexicon: Lexicon, store: MemoryStore
+):
+    await lexicon.start()
+    line = await lexicon.correct_now("nigh tian", "Zorbian")
+    assert line.startswith("Saved: nigh tian now reads as Zorbian.")
+    terms = await store.lexicon.terms("shared", ["active"])
+    [knightian] = [t for t in terms if t.term == "Zorbian"]
+    assert knightian.source == "correction"
+    assert lexicon.matcher.correct(final("a nigh tian risk")).text == "a Zorbian risk"
+    assert lexicon.matcher.correct(final("Hey Javis")).text == "Hey Jarvis"
+    await lexicon.correct_now("nigh tian", "Zorbian")
+    assert len(await store.lexicon.aliases("owner", ["active"])) == 1
+
+
+async def test_correct_now_keeps_a_single_ordinary_word_as_heard(lexicon: Lexicon):
+    await lexicon.start()
+    assert (await lexicon.correct_now("the", "Zorbian")).startswith(
+        "the is an ordinary word; it stays as heard."
+    )
+    assert lexicon.matcher.correct(final("the risk")).text == "the risk"

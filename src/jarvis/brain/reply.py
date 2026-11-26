@@ -44,6 +44,12 @@ class Reply:
     dropped before its query reached the session, `finished` its run's end, `settled` that its
     units were released or superseded, `closed` that its exchange ended, `carried_riders` that
     its opening query carried riders, and `listened` that it began as a listening reply.
+
+    `sent` is the text of the reply's latest query as the session received it, `anchor` the
+    session's transcript point when that query started, `said_ids` the assistant turn ids whose
+    `[Said aloud]` lines its turn context carried, and `acted` marks a tool call of the reply.
+    `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
+    its own lines, on a session rewound past that reply.
     """
 
     def __init__(
@@ -75,6 +81,11 @@ class Reply:
         self.closed = False
         self.carried_riders = False
         self.listened = state == "listening"
+        self.sent = ""
+        self.anchor: tuple[str, str] | None = None
+        self.said_ids: list[str] = []
+        self.acted = False
+        self.prefix = ""
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
 

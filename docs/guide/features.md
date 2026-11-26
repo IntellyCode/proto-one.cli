@@ -253,8 +253,19 @@ shared skills through `skills.owner_plugin_dir`: a folder whose `skills` links t
 
 Asks for: nothing; `memory_file.enabled` switches it off.
 
+### Off the record
+
+- "Off the record." / "Forget what I just said." / "Back on the record."
+
+Jarvis takes the conversation off the record: from your word until you go back on, or the
+conversation ends, every turn, yours and his, stays in the conversation and out of his memory.
+"Forget what I just said" takes your last remark and his reply to it off the record too. Speech
+that Jarvis answers with nothing, meant for someone else, stays out of memory as well.
+
 ## Hearing names right
 
+- Say how he heard a word and what you meant ("you heard nation, I said Knightian"); Jarvis teaches
+  the transcript the word, and every later sentence carries the right spelling.
 - Add names to `config/lexicon.yaml`, one `term` each, with the misheard forms under `aliases`;
   the lexicon corrects what he hears and recognises his own name.
 
@@ -264,9 +275,10 @@ The screen opens on the Brain (Ctrl-B), the first view, to the left of the Trans
 Transcript shows the whole conversation under the labels Denis and Jarvis, one line per speaker
 until a pause of five seconds or another speaker, with the words being heard and spoken at the
 bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
-the tool's name and its arguments; Ctrl-O opens the latest block to show the result and collapses
-it again, and with the Transcript focused (Esc) Tab and Shift-Tab choose another block and Enter
-opens it. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
+the tool's name and its arguments; a click opens a block to show its result and collapses it
+again, and Ctrl-O opens every block, or collapses every block when all are open; the scroll
+position stays where it is. With the Transcript focused (Esc) Tab and Shift-Tab choose another
+block and Enter opens it. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
 blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
 as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →
 keys move between views while the input line is empty, Esc moves between the input line and the

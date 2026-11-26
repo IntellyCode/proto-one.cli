@@ -17,8 +17,8 @@ class TurnRecord(BaseModel):
     `interrupted_clause_text`.
 
     `person_id` is the person who spoke a user turn; `addressee_id` is the person an assistant
-    turn answers. `off_record` marks a turn spoken off the record; memory, lessons and character
-    passes leave it out.
+    turn answers. `off_record` marks a turn spoken off the record, or a user turn System 1 answered
+    with `<|nothing|>`; memory, lessons and character passes leave it out.
     """
 
     turn_id: str

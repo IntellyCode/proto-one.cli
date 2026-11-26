@@ -4,6 +4,7 @@ from typing import Any
 from rich.table import Table
 from rich.text import Text
 from textual.binding import Binding
+from textual.events import Click
 
 from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
@@ -26,7 +27,9 @@ class TranscriptView(FollowingLog):
     A tool call is a block under the turns: one line holding a glyph, the tool's name and its
     arguments cut to the pane width, and `toggle_tool` opens it to show the result below. The
     selected block, the latest at first, draws its glyph in brass; Tab and Shift+Tab move the
-    selection over the blocks and Enter toggles the selected block.
+    selection over the blocks and Enter toggles the selected block. A click on a block selects
+    and toggles it; `toggle_all_tools` opens every block, or collapses every block when all are
+    open. Toggling keeps the scroll position.
     Jarvis's label draws steel and each person's label
     in the next colour of `PEOPLE`, in order of first appearance. `relabel` redraws the pane with
     a new speaker label on the turns it names. Other lines draw dim. The pane
@@ -69,6 +72,26 @@ class TranscriptView(FollowingLog):
             if entry[:2] == ("tool", self._selected):
                 self._entries[index] = (*entry[:5], not entry[5])
         self._replay(lambda label, _: label)
+
+    def toggle_all_tools(self) -> None:
+        """Opens every block, or collapses every block when all of them are open."""
+        tools = [entry for entry in self._entries if entry[0] == "tool"]
+        opened = not all(entry[5] for entry in tools)
+        self._entries = [
+            (*entry[:5], opened) if entry[0] == "tool" else entry for entry in self._entries
+        ]
+        self._replay(lambda label, _: label)
+
+    def on_click(self, event: Click) -> None:
+        """Selects and toggles the block whose first row is under the click."""
+        row = event.y + int(self.scroll_offset.y)
+        if not 0 <= row < len(self.lines) or not self._is_block_row(row):
+            return
+        self._selected = sum(self._is_block_row(above) for above in range(row))
+        self.toggle_tool()
+
+    def _is_block_row(self, row: int) -> bool:
+        return self.lines[row].text.lstrip()[:1] in ("▸", "▾")
 
     def select_tool(self, delta: int) -> None:
         """Moves the selection `delta` blocks along the blocks of the transcript."""

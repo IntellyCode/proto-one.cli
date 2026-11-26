@@ -22,9 +22,11 @@ class ClientFactory:
 
     Every option set carries `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS="false"` in
     the env, a file-form system prompt, the model alias of the role from `ClaudeConfig.roles` or
-    the `model` given, a 16 MiB `max_buffer_size`, the flag `--no-session-persistence`, the
-    project settings off (`setting_sources=[]`) and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and
-    `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` in the env.
+    the `model` given, a 16 MiB `max_buffer_size`, the project settings off
+    (`setting_sources=[]`) and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` in the env. The `responder`
+    role persists its session transcript; every other role carries the flag
+    `--no-session-persistence` and `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` in the env. `rewind`
+    opens the session as a fork of a persisted session, resumed up to one message of it.
 
     With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
     `permission_mode="auto"`. A writing session (`writes=True`) adds the four mutating
@@ -91,6 +93,7 @@ class ClientFactory:
         tool_search: bool = False,
         plugins: Sequence[Path] = (),
         mcp_servers: Mapping[str, dict[str, Any]] | None = None,
+        rewind: tuple[str, str] | None = None,
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
 
@@ -124,6 +127,8 @@ class ClientFactory:
             plugins: The plugin roots the session loads; with any, the session holds the
                 `Skill` tool, allowed in both permission modes.
             mcp_servers: The external MCP server entries served beside `jarvis`, by name.
+            rewind: The session id and the message uuid the session resumes up to, under a new
+                session id (`resume`, `resume_session_at`, `fork_session=True`).
 
         Returns:
             The client options.
@@ -139,11 +144,11 @@ class ClientFactory:
             "CLAUDE_CODE_ENTRYPOINT": ENTRYPOINT,
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
-            "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
             "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
         }
         if role != MIND_ROLE:
             env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
+            env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
         if role in LIVE_ROLES:
             timeout_ms = str(round(self._config.request_timeout_s * 1000))
             env["API_TIMEOUT_MS"] = timeout_ms
@@ -204,7 +209,7 @@ class ClientFactory:
                 }
 
             hooks["UserPromptSubmit"] = [HookMatcher(hooks=[submit_context])]
-        extra_args: dict[str, None] = {"no-session-persistence": None}
+        extra_args: dict[str, None] = {} if role == MIND_ROLE else {"no-session-persistence": None}
         if replay:
             extra_args["replay-user-messages"] = None
         if chrome is not None:
@@ -232,4 +237,7 @@ class ClientFactory:
             thinking=None if thinking is None else {"type": thinking},
             max_buffer_size=MAX_BUFFER_SIZE,
             plugins=[{"type": "local", "path": str(root)} for root in plugins],
+            resume=None if rewind is None else rewind[0],
+            resume_session_at=None if rewind is None else rewind[1],
+            fork_session=rewind is not None,
         )

@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from claude_agent_sdk import (
+    TERMINAL_TASK_STATUSES,
     AssistantMessage,
     ClaudeSDKClient,
     CLIConnectionError,
@@ -15,6 +16,8 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     TaskNotificationMessage,
+    TaskStartedMessage,
+    TaskUpdatedMessage,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -105,6 +108,10 @@ class SdkSession:
     with `is_error` and subtype `success` (the CLI's API-error result) left uncut by
     `interrupt()`, raises `ConnectionTroubleError` after its
     `RunResult`.
+
+    `point` holds the session id and uuid of the latest main-thread assistant message read, the
+    last transcript entry a fork of the session can resume up to, and `tasks` the ids of the
+    tasks the CLI process runs, from each task's start to its terminal status.
     """
 
     def __init__(
@@ -146,6 +153,8 @@ class SdkSession:
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
+        self.point: tuple[str, str] | None = None
+        self.tasks: set[str] = set()
 
     async def ask(self, prompt: str) -> AsyncIterator[SdkMessage]:
         """Sends `prompt` and yields its messages.
@@ -349,6 +358,7 @@ class SdkSession:
                 except Exception as error:
                     logger.warning("{} stream read between queries failed: {}", self._role, error)
                     continue
+                self._observe(message)
                 if message is None:
                     self._ended = True
                     self._aside.put_nowait(None)
@@ -470,7 +480,23 @@ class SdkSession:
         with contextlib.suppress(Exception):
             await asyncio.shield(self._pending)
         pending, self._pending = self._pending, None
-        return pending.result()
+        message = pending.result()
+        self._observe(message)
+        return message
+
+    def _observe(self, message: Message | None):
+        """Keeps `point` and `tasks` up to date with `message`."""
+        match message:
+            case AssistantMessage(parent_tool_use_id=None, session_id=str(), uuid=str()):
+                self.point = (message.session_id, message.uuid)
+            case TaskStartedMessage():
+                self.tasks.add(message.task_id)
+            case TaskNotificationMessage():
+                self.tasks.discard(message.task_id)
+            case TaskUpdatedMessage() if (
+                message.status or message.patch.get("status")
+            ) in TERMINAL_TASK_STATUSES:
+                self.tasks.discard(message.task_id)
 
     async def _meter(self, message: ResultMessage):
         total = message.total_cost_usd

@@ -20,6 +20,7 @@ from jarvis.contracts import (
     HeardRun,
     Injection,
     MindActivity,
+    SpeechStarted,
     Word,
 )
 from jarvis.sdk import rolling_handover
@@ -958,3 +959,151 @@ async def test_the_played_words_appear_once_in_the_next_query(responder, gateway
 
 
 
+
+
+def onset(bus):
+    bus.publish(SpeechStarted(ts=time.time(), utterance_id="U-1", onset_ts=time.time()))
+
+
+async def unheard(responder, gateway, live: list, fork: list) -> object:
+    """Starts the responder at a known transcript point and leaves a listening reply unheard.
+
+    `live` holds the asks of the live session and `fork` those of the session fork.
+    """
+    gateway.script("responder", *live)
+    gateway.script("responder", *fork)
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder)
+    await until(lambda: started.speech_waiting)
+    return started
+
+
+async def test_an_onset_over_an_unheard_reply_opens_a_fork_rewound_before_it(
+    responder, gateway, bus
+):
+    started = await unheard(
+        responder, gateway, [[TextDelta(text="Fine. "), Hold()]], [reply("Next.")]
+    )
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    assert started.anchor == ("s-1", "u-0")
+    assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
+    assert gateway.opens[1]["job_id"] == gateway.opens[0]["job_id"]
+
+
+async def test_a_superseding_piece_goes_to_the_fork_with_the_reply_gone(
+    responder, gateway, bus
+):
+    started = await unheard(
+        responder, gateway, [[TextDelta(text="Fine. "), Hold()]], [reply("Fine, and you?")]
+    )
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    live, fork = gateway.sessions
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    assert started.state == "listening" and started.closed
+    assert fork.prompts == [f"{asked('How are')}\n{ALEX}you"]
+    assert LISTENING not in fork.prompts[0]
+    assert live.prompts == [asked("How are")]
+    await until(lambda: live.closed)
+    assert responder._handover.session._session is fork
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are you", "U-1"), speech_end_ts=12.0)
+    ) == ["Fine, and you?"]
+    assert responder._handover.lines == [
+        f"{ALEX}How are",
+        f"{ALEX}you",
+        f"{SAID}Fine, and you?",
+    ]
+
+
+async def test_a_fork_with_no_piece_is_discarded_when_the_reply_plays(responder, gateway, bus):
+    started = await unheard(
+        responder, gateway, [[TextDelta(text="Fine. "), Hold()], reply("Sure.")], []
+    )
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    live, fork = gateway.sessions
+    stream = responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
+    assert (await anext(stream)).text == "Fine. "
+    await responder.interrupt()
+    await collect_mind(stream)
+    await until(lambda: fork.closed)
+    assert started.state == "live"
+    assert await collect_mind(responder.mind(user_turn("T-2", "go on"))) == ["Sure."]
+    assert len(live.prompts) == 2 and not live.closed
+    assert fork.prompts == []
+
+
+async def test_an_onset_with_nothing_unheard_opens_no_fork(responder, gateway, bus):
+    gateway.script("responder", reply("<|nothing|>"), reply("Fine."))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    onset(bus)
+    started = await listen(responder)
+    await until(lambda: started.finished)
+    onset(bus)
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
+    ) == ["<|nothing|>"]
+    onset(bus)
+    await asyncio.sleep(0.05)
+    assert len(gateway.sessions) == 1
+
+
+async def test_an_onset_after_a_tool_call_opens_no_fork(responder, gateway, bus):
+    gateway.script(
+        "responder", [TextDelta(text="On it. "), CallTool("note"), TextDelta(text="Done. "), Hold()]
+    )
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder)
+    await until(lambda: started.acted and started.speech_waiting)
+    onset(bus)
+    await asyncio.sleep(0.05)
+    assert len(gateway.sessions) == 1
+
+
+async def test_played_words_keep_the_said_aloud_fact_path(responder, gateway, bus):
+    gateway.script(
+        "responder",
+        [TextDelta(text="One. "), TextDelta(text="Two. "), Hold()],
+        reply("Next."),
+    )
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder)
+    await until(lambda: started.speech_waiting)
+    stream = responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
+    assert (await anext(stream)).text == "One. "
+    onset(bus)
+    await responder.yield_floor("One")
+    await collect_mind(stream)
+    onset(bus)
+    await responder.listen(heard_run("so", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert len(gateway.sessions) == 1
+    assert gateway.sessions[0].prompts[1].startswith(f"{LISTENING}\n{SAID}One\n")
+
+
+async def test_a_fork_still_opening_at_the_piece_leaves_the_listening_frame(
+    responder, gateway, bus
+):
+    await unheard(responder, gateway, [[TextDelta(text="Fine. "), Hold()], reply("Next.")], [])
+    release = asyncio.Event()
+    opened = gateway.open
+
+    async def slow(*args, **kwargs):
+        await release.wait()
+        return await opened(*args, **kwargs)
+
+    gateway.open = slow
+    onset(bus)
+    await asyncio.sleep(0.02)
+    await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert gateway.sessions[0].prompts[1].startswith(LISTENING)
+    release.set()
+    await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].closed)

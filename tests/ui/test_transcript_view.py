@@ -201,3 +201,39 @@ async def test_tab_moves_the_selection_and_enter_opens_that_block():
         await pilot.press("tab", "enter")
         await pilot.pause()
     assert view.printed == ["▾ first({})", "one", "▾ second({})", "two"]
+
+
+async def test_a_click_toggles_the_block_under_it_alone():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_tool("first", "{}", "one")
+        view.add_turn("Alex", "between")
+        view.add_tool("second", "{}", "two")
+        await pilot.pause()
+        await pilot.click(TranscriptView, offset=(12, 0))
+        await pilot.pause()
+        assert view.printed == ["▾ first({})", "one", "Alex: between", "▸ second({})"]
+        await pilot.click(TranscriptView, offset=(12, 0))
+        await pilot.pause()
+    assert view.printed[0] == "▸ first({})"
+
+
+async def test_ctrl_o_opens_every_block_and_again_collapses_them_without_scrolling():
+    app = Stacked()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = app.query_one(TranscriptView)
+        for i in range(30):
+            view.add_tool(f"tool{i}", "{}", "result")
+            await pilot.pause()
+        await pilot._wait_for_screen()
+        view.scroll_to(y=3, animate=False, immediate=True)
+        await pilot.pause()
+        view.toggle_all_tools()
+        await pilot.pause()
+        await pilot.pause()
+        assert view.printed.count("result") == 30 and view.scroll_y == 3
+        view.toggle_all_tools()
+        await pilot.pause()
+        await pilot.pause()
+        assert view.printed.count("result") == 0 and view.scroll_y == 3
