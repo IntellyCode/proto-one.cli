@@ -305,3 +305,62 @@ async def test_close_window_runs_at_once_in_every_window():
             tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2", "window": True}
         )
         assert app.events == [("close_window", "7:2")] and gate.staged == []
+
+
+class UploadPage:
+    """Stand-in for `SafariPage` that records an upload and answers a scripted placement."""
+
+    def __init__(self, placed: dict | None):
+        self._placed = placed
+        self.uploads: list[tuple] = []
+
+    async def upload(
+        self, ref: str, selector: str, text: str, n: int, name: str, mime: str, data: bytes
+    ) -> dict | None:
+        """Records the upload and returns the scripted placement."""
+        self.uploads.append((ref, selector, name, mime, data))
+        return self._placed
+
+
+def upload_tools(page: UploadPage, root: Path) -> SafariTools:
+    return tools(FakeApp(), page, Gate(), root)
+
+
+async def test_upload_sends_the_file_and_confirms_the_input_holds_it(tmp_path):
+    (tmp_path / "cv.pdf").write_bytes(b"%PDF-1")
+    placed = {"kind": "input", "files": [{"name": "cv.pdf", "size": 6}]}
+    page = UploadPage(placed)
+    reply = await call(
+        upload_tools(page, tmp_path), "safari_upload", {"path": str(tmp_path / "cv.pdf")}
+    )
+    assert reply == "The file input holds cv.pdf (6 bytes)."
+    assert page.uploads == [("", "input[type=file]", "cv.pdf", "application/pdf", b"%PDF-1")]
+
+
+async def test_upload_answers_the_mismatch_of_the_input_read_back(tmp_path):
+    (tmp_path / "cv.pdf").write_bytes(b"%PDF-1")
+    page = UploadPage({"kind": "input", "files": []})
+    reply = await call(
+        upload_tools(page, tmp_path), "safari_upload", {"path": str(tmp_path / "cv.pdf")}
+    )
+    assert reply.startswith("The input holds []")
+
+
+async def test_upload_reports_a_drop(tmp_path):
+    (tmp_path / "a.txt").write_bytes(b"hi")
+    page = UploadPage({"kind": "drop", "files": [{"name": "a.txt", "size": 2}], "handled": True})
+    reply = await call(
+        upload_tools(page, tmp_path),
+        "safari_upload",
+        {"path": str(tmp_path / "a.txt"), "selector": ".zone"},
+    )
+    assert reply.startswith("Dropped a.txt (2 bytes)") and "took" in reply
+    assert page.uploads[0][1] == ".zone"
+
+
+async def test_upload_reads_only_what_the_rules_grant(tmp_path):
+    page = UploadPage(None)
+    reply = await call(
+        upload_tools(page, tmp_path / "granted"), "safari_upload", {"path": str(tmp_path / "x")}
+    )
+    assert "outside the read folders" in reply and page.uploads == []

@@ -199,6 +199,11 @@ class Mac:
                     writable,
                 )
             )
+        if config.terminal:
+            from jarvis.mac.terminal_app import TerminalApp
+            from jarvis.mac.terminal_tools import TerminalTools
+
+            sets.append(TerminalTools(TerminalApp(runner)))
         if config.books:
             import Foundation
             import Quartz

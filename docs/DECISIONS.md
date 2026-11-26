@@ -6930,3 +6930,42 @@ stays as the level check of voice barge-in: speech over playback that it admits 
 
 **Why:** results land as editable files in the owner's folders, the root and deny list stay the one
 boundary for every tool, and barge-in needs a guard against residual echo.
+
+## D-485 The Mac tools as a stdio MCP server
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** `src/jarvis/mac_mcp/` serves `Mac`'s tools over stdio (`python -m jarvis.mac_mcp`,
+script `jarvis-mac-mcp`), built from the same tool classes Jarvis serves in-process. A YAML file
+(`--config`) sets the owner, time zone, read and write folders, deny list and the `automation`
+switches. A staged send runs inside its own call; the five staging tools (`mail_send`,
+`whatsapp_send`, `whatsapp_send_file`, `safari_submit`, `safari_click`) carry `destructiveHint` and
+`openWorldHint`, and a Claude Code session lists them under `ask` in its permissions, so Claude
+Code's prompt is the owner's yes.
+
+**Why:** every Claude Code session gets the Mac tools, and the owner's yes stays one step before a
+send.
+
+## D-486 The Terminal tools
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** `automation.terminal` serves `terminal_run(folder, command)`, which opens a Terminal
+window in `folder` and runs `command` through AppleScript `do script`, `terminal_type(window,
+text)`, which enters a line in a window's selected tab, and `terminal_windows`. Every command runs;
+the folder must exist. Terminal's scripting needs the Automation permission only.
+
+**Why:** Claude Code and any shell command start from Jarvis's voice, and `do script` needs no
+Accessibility.
+
+## D-487 Safari upload through the page
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** `safari_upload(tab, path, selector)` reads the file under the read rules (up to
+20 MB), sends it in base64 chunks of 192,000 bytes, one `do JavaScript` call each, into a page
+buffer, builds a `File` in a `DataTransfer`, assigns `files` to an `input[type=file]` and
+dispatches `input` and `change`; any other element receives `dragenter`, `dragover` and `drop`.
+The tool reads the input back and compares name and size. Tests run the page scripts under node with stub pages.
+
+**Why:** the page route works with Safari in the background and needs no Accessibility.

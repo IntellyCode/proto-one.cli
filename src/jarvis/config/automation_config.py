@@ -22,7 +22,8 @@ class AutomationConfig(BaseModel):
     read rules and created, edited, saved, exported and moved to the Trash inside the write
     folders; `iwork_guard` is the most characters one read returns, and one iWork call ends
     within `iwork_timeout_s` seconds. `screen` serves the screen tools: a look at the owner's
-    screen, typing at his caret and the clipboard. Every osascript call ends within
+    screen, typing at his caret and the clipboard. `terminal` serves the Terminal tools: a window
+    opened in a folder, lines entered in a window. Every osascript call ends within
     `osa_timeout_s` seconds, every Music library call within `library_timeout_s` seconds, and
     the tools read app state every `poll_s` seconds.
     """
@@ -48,6 +49,7 @@ class AutomationConfig(BaseModel):
     iwork_guard: PositiveInt
     iwork_timeout_s: PositiveFloat
     screen: bool
+    terminal: bool
     osa_timeout_s: PositiveFloat
     library_timeout_s: PositiveFloat
     poll_s: PositiveFloat

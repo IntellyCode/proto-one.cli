@@ -160,7 +160,10 @@ automation:
   # Apple Music and Spotify, each its own tool set.
   music: false
   spotify: false
-  # Safari: tabs, page text, links, bookmarks, clicks and fills; a submit waits for his yes.
+  # Terminal: a window opened in a folder and lines entered in a window; every command runs.
+  terminal: false
+  # Safari: tabs, page text, links, bookmarks, clicks, fills and file uploads; a submit waits for
+  # his yes.
   safari: false
   # WhatsApp: chats, messages, files and calls; a sent message waits for his yes.
   whatsapp: false

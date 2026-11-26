@@ -1,5 +1,7 @@
 """The Safari tools of System 1: tabs, pages, bookmarks and the page actions."""
 
+import asyncio
+import mimetypes
 import os
 import unicodedata
 from collections.abc import Awaitable, Callable
@@ -29,7 +31,8 @@ FORMS = "form,button[type=submit],input[type=submit],input[type=image]"
 MISSING = "No element of the page matches; safari_find lists the elements with their n."
 WEB = ("http", "https")
 FILES = (".html", ".htm", ".pdf")
-WEB_ONLY ="Safari opens http and https addresses only."
+UPLOAD_CAP = 20_000_000
+WEB_ONLY = "Safari opens http and https addresses only."
 
 TAB = {
     "type": "string",
@@ -242,6 +245,29 @@ SUBMIT = (
     },
 )
 
+UPLOAD = (
+    "safari_upload",
+    "Gives a Safari page a local file through its file input, or by dropping it on a drop zone "
+    "when the element picked is no file input, and reads the input back to confirm the file "
+    "arrived. The page receives the file as if the owner had chosen it; the form stays unsent, "
+    "and safari_submit sends it. Works with Safari in the background.",
+    {
+        "type": "object",
+        "properties": {
+            "tab": TAB,
+            "path": {"type": "string", "description": "The absolute path of the file."},
+            "selector": {
+                "type": "string",
+                "description": "A CSS selector for the file input or the drop zone; "
+                "`input[type=file]` by default.",
+            },
+            "text": TEXT,
+            "n": N,
+        },
+        "required": ["path"],
+    },
+)
+
 CLOSE = (
     "safari_close_tab",
     "Closes a Safari tab, or with `window` the whole window that holds it.",
@@ -282,6 +308,7 @@ class SafariTools:
     navigating take http and https addresses; a local file opens once `readable` returns None
     for its path, and `save_to` writes a new file once `writable` returns None for its path,
     the read and write rules of the file tools; any other answer is the tool's reply.
+    `safari_upload` reads a file once `readable` returns None for its path.
     Page text, page source and JavaScript answers end at their character caps, the tab list at
     `TAB_CAP` tabs.
     """
@@ -318,6 +345,7 @@ class SafariTools:
             tool(*CLICK)(guarded(self._click)),
             tool(*FILL)(guarded(self._fill)),
             tool(*SUBMIT)(guarded(self._submit)),
+            tool(*UPLOAD)(guarded(self._upload)),
             tool(*CLOSE)(guarded(self._close)),
             tool(*SCRIPT)(guarded(self._script)),
         ]
@@ -519,6 +547,33 @@ class SafariTools:
         if element is None:
             return MISSING
         return f"Submitted the form on {element['host']}."
+
+    async def _upload(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = _absolute(args["path"])
+        reason = await self._readable(path)
+        if reason is not None:
+            return text(reason)
+        if not os.path.isfile(path):
+            return text(f"{path} is no file.")
+        if os.path.getsize(path) > UPLOAD_CAP:
+            return text(f"Safari uploads files up to {UPLOAD_CAP // 1_000_000} MB.")
+        data = await asyncio.to_thread(Path(path).read_bytes)
+        name = Path(path).name
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        ref, selector, words, n = _target(args, "input[type=file]")
+        placed = await self._page.upload(ref, selector, words, n, name, mime, data)
+        if placed is None:
+            return text(MISSING)
+        if placed["kind"] == "drop":
+            state = "took" if placed["handled"] else "left uncancelled"
+            return text(
+                f"Dropped {name} ({len(data)} bytes) on the element; the page {state} the "
+                "drop event, and safari_read shows what it did with the file."
+            )
+        held = [(file["name"], file["size"]) for file in placed["files"]]
+        if held != [(name, len(data))]:
+            raise RuntimeError(f"The input holds {held} after the upload; expected {name}.")
+        return text(f"The file input holds {name} ({len(data)} bytes).")
 
     async def _close(self, args: dict[str, Any]) -> dict[str, Any]:
         tab = await self._app.tab(args["tab"])
