@@ -120,6 +120,7 @@ class VoiceBuilder:
                 connection_trouble=lambda: parts.brain.responder.connection_trouble,
                 playing=lambda: parts.speech_out.is_playing(),
                 systems=lambda: {**parts.startup.systems, **parts.shutdown.systems},
+                agents=parts.agents,
             ),
             paths.data_dir / "logs" / "native.log",
             mute if self._voice else None,
