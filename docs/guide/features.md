@@ -217,8 +217,8 @@ and he describes it when you ask.
 - "Find the three newest PDFs in Downloads, in the background."
 - "What did it find?"
 
-While you speak, his tool calls wait for the end of your turn, so what he starts follows all of
-what you said.
+While you speak, his tool calls wait until he has heard three sentences of your turn; from the
+third sentence on they run at once, and a shorter turn runs them when you finish.
 
 ## Memory
 

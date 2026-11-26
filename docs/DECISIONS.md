@@ -7074,6 +7074,10 @@ leave.
 (`research/notes/r12_listening.md`): a hook holds a call for 75 s, a release reaches the tool in
 0.1 s, and a deny reaches the model as an error tool result.
 
+**Amended (D-489):** the hold applies while the utterance has given System 1 fewer than
+`turns.interrupt_sentences` sentences; from that count on a listening reply's tool calls run at
+once and do not mark the reply ready.
+
 ## D-481 The first sentences interrupt; later ones queue
 
 **Status:** accepted, 2026-11-26.
@@ -7154,3 +7158,15 @@ yes. System 1's prompt carries the same rule. Delete and every other tool run at
 
 **Why:** the check lives in the tool, so every client gets it with no client-side rule and no
 state in Jarvis.
+
+## D-489 Tool calls wait for the third sentence
+
+**Status:** accepted, 2026-11-26. Amends D-480.
+
+**Decision:** a listening reply arms `CommitHold` when it starts or returns to `listening` while
+fewer than `turns.interrupt_sentences` (3) sentences of the utterance have been sent; from the
+third sentence on the hold stays open and each tool call runs at once while the owner speaks.
+Held calls are released by the commit and denied by a new piece as in D-480. A call that runs at
+once leaves the turn's commit to the owner's pause.
+
+**Why:** tools run while the owner is still talking; the 3 and 5 sentence rule sets how eager they are.

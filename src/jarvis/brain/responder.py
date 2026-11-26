@@ -112,9 +112,12 @@ class Responder:
     sentences wait in its queue, its `ready` and `outcome` describe its latest piece, and the
     units waiting when a piece is sent are superseded.
 
-    Every tool call of a `listening` reply waits in the session's `CommitHold`, `ToolSearch`
+    While the utterance has given System 1 fewer than `turns.interrupt_sentences` sentences,
+    every tool call of a `listening` reply waits in the session's `CommitHold`, `ToolSearch`
     and subagent calls excepted; the call marks the reply ready with outcome `tool`, and a piece
-    that interrupts the reply denies the call. `mind()` releases the listening reply of the
+    that interrupts the reply denies the call. Once that many sentences have reached System 1,
+    its tool calls run at once while the owner keeps speaking. `mind()` releases the listening
+    reply of the
     committed turn's utterance: pieces still queued for it are sent first and their reply is the
     one released; otherwise the hold lets the waiting call run. The released reply's queued
     sentences stream, then the rest as they arrive. `yield_floor()` returns a released reply to
@@ -465,7 +468,7 @@ class Responder:
             self._generation = None
             return
         if not generation.finished:
-            self._hold.arm()
+            self._arm_hold()
         generation.supersede()
         if generation.consuming:
             generation.queue.put_nowait(YIELDED)
@@ -780,7 +783,7 @@ class Responder:
                     record=False,
                 )
                 if generation.state == "listening":
-                    self._hold.arm()
+                    self._arm_hold()
                 first = True
                 try:
                     async for item in stream:
@@ -1069,10 +1072,20 @@ class Responder:
         if riders and self._riders is not None:
             self._riders.put_back(riders)
 
+    def _arm_hold(self):
+        """Holds tool calls while the utterance has given System 1 fewer sentences than the rule."""
+        if self._sentences < self._interrupt_sentences:
+            self._hold.arm()
+
     def _tool_started(self, name: str):
         """Marks the listening reply ready at a tool call that waits in the hold."""
         generation = self._running
-        if generation is not None and generation.state == "listening" and name != SCHEMA_TOOL:
+        if (
+            generation is not None
+            and generation.state == "listening"
+            and self._hold.state == "armed"
+            and name != SCHEMA_TOOL
+        ):
             generation.mark_ready("tool")
         self._signal()
 

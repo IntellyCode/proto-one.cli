@@ -550,6 +550,39 @@ async def test_a_held_tool_call_marks_the_reply_ready_and_runs_at_the_commit(res
     assert responder.origin[1] == "T-1"
 
 
+async def test_a_call_in_a_two_sentence_utterance_waits_for_the_commit(responder, gateway):
+    gateway.script(
+        "responder",
+        [CallTool("mcp__jarvis__note"), TextDelta(text="Started."), RESULT],
+    )
+    await responder.start()
+    started = await listen(responder, "One. Two.")
+    await asyncio.wait_for(started.ready.wait(), 2.0)
+    assert started.outcome == "tool"
+    await drain()
+    assert not started.finished
+    assert responder._hold.state == "armed"
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "One. Two.", "U-1"), speech_end_ts=10.0)
+    ) == ["Started."]
+    assert responder._hold.state == "open"
+
+
+async def test_a_call_after_the_third_sentence_runs_while_speech_continues(responder, gateway):
+    gateway.script(
+        "responder",
+        [CallTool("mcp__jarvis__note"), TextDelta(text="Started."), RESULT],
+    )
+    await responder.start()
+    started = await listen(responder, "One. Two. Three.")
+    await until(lambda: started.finished)
+    assert responder._hold.state == "open"
+    assert started.outcome != "tool"
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "One. Two. Three.", "U-1"), speech_end_ts=10.0)
+    ) == ["Started."]
+
+
 async def test_the_acknowledgement_streams_and_the_held_call_runs_after_it_at_the_commit(
     responder, gateway
 ):

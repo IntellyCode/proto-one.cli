@@ -1332,12 +1332,14 @@ sentences waiting. The next message System 1 reads opens with a `[Listening]` li
 sentences with speech were superseded, a piece interrupted a generation, or a released reply was
 cut.
 
-Every tool call of a listening reply waits in `CommitHold` (`sdk/commit_hold.py`), the first
+While the utterance has given System 1 fewer than `turns.interrupt_sentences` sentences, every
+tool call of a listening reply waits in `CommitHold` (`sdk/commit_hold.py`), the first
 `PreToolUse` hook of the responder session, with a timeout of 600 s; `ToolSearch` and the calls of
 subagents pass at once. The call marks the reply ready with outcome `tool`, which commits the
 turn. The commit releases the hold and the call goes on to the session's permission rules; a
 piece that interrupts the reply cancels the hold, and the call returns the denial "The owner kept
-speaking; his next words come in the next message."
+speaking; his next words come in the next message." From that sentence count on the hold stays
+open and tool calls run at once while he keeps speaking.
 
 `mind(turn, speech_end_ts)` releases the listening reply whose utterance is the turn's: its queued
 sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's

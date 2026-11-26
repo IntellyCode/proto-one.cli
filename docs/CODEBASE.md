@@ -85,8 +85,9 @@ The path of one spoken question, with the file that does each step.
    (`SpeakerRuns.piece`). The responder sends the first `turns.interrupt_sentences` sentences of
    the utterance at their pauses and queues the rest until `turns.queue_sentences` wait or the
    turn commits. The turn commits once a speech sentence waits in the reply or the reply reaches a
-   tool call; every tool call of a listening reply waits in `sdk/commit_hold.py` until the
-   commit. A reply of `<|nothing|>` holds the utterance open in `user_thinking`, and a resume
+   tool call; a tool call of a listening reply waits in `sdk/commit_hold.py` until the
+   commit while the utterance has given System 1 fewer than `turns.interrupt_sentences`
+   sentences, and runs at once from that count on. A reply of `<|nothing|>` holds the utterance open in `user_thinking`, and a resume
    leaves the generation running.
 3. **Commit.** `turns/commit_sequence.py` `CommitSequence.commit` enters `answer_speaking` and runs
    `voice()` as the current reply (`reply_runner.py`). `voice()` closes the utterance on the
