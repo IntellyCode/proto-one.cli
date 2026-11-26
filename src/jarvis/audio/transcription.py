@@ -1,7 +1,7 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
@@ -9,13 +9,20 @@ from loguru import logger
 from jarvis.audio.name_gate import NameGate
 from jarvis.bus import EventBus
 from jarvis.contracts import (
+    FieldFocused,
     FinalTranscript,
     ListeningChanged,
+    OwnerTyped,
     TranscriptionChanged,
     TranscriptionToggleRequested,
 )
 from jarvis.contracts.literals import TranscriptionSource
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
+
+if TYPE_CHECKING:
+    from jarvis.mac.text_field import TextField
+    from jarvis.mac.text_insert import TextInsert
+    from jarvis.mac.text_typer import TextTyper
 
 TRANSCRIBE = (
     "Starts transcription: from the end of this reply everything the microphone hears is typed "
@@ -33,23 +40,33 @@ class Transcription:
     turn controller hands each piece of a pause the mode covered to `take(words)`: a piece
     holding the owner's name by `gate`, in a sentence the foreground gate admits, ends the mode,
     opens the gate as the name does, pastes the words before the name and returns the index of
-    the name's word, where his turn for System 1 starts; every other piece goes to `paste` with
-    one trailing space, one paste after the other, and `take` returns None. A piece `paste`
-    keeps out, where something other than text clearly holds the focus, joins the collection,
-    which `copy` puts on the clipboard whole; a piece with words that starts more than
-    `collect_s` seconds after the previous piece with words ended starts a fresh collection, and
-    a piece with no words leaves the collection and its timer as they are.
+    the name's word, where his turn for System 1 starts; every other piece goes in with one
+    trailing space, one piece after the other, and `take` returns None.
+
+    Each piece goes into the field `typer.focus()` reports. A session is one field: a field
+    other than the session's starts a new session, and the same field continues it. The piece
+    goes in through `typer.insert`, after any selection, with the collection in front of it,
+    and the collection clears. A piece that starts with a lowercase letter after a session piece
+    ending in one full stop continues a sentence the transcriber split at the pause: Jarvis puts
+    the latest piece, its full stop dropped, joined with the new piece, in place of the latest
+    piece through `typer.replace`, while the caret sits right after that piece and no
+    `OwnerTyped` or `FieldFocused` came since it went in. A piece with no field, where something
+    other than text clearly holds the focus, joins the collection, which `typer.copy` puts on
+    the clipboard whole; a piece with words that starts more than `collect_s` seconds after the
+    previous piece with words ended starts a fresh collection, and a piece with no words leaves
+    the collection and its timer as they are.
 
     `enable(source)` starts the mode: the owner's key, and the tool while the gate is closed
     already, close the gate through `mute_for_transcription` and start at once; the tool on an
     open gate closes it through `request_mute` at the end of the current reply, and the mode
     starts as the gate closes. `disable(source)` ends it and returns the speech input to the
     muted path; `flush` then pastes the open utterance's words no piece carried and drops it,
-    and an end by the key then puts the collection in at the cursor through `paste` and clears
-    it, keeping it on the clipboard where the focus is clearly no text. The gate stays closed.
-    Each start and end publishes `TranscriptionChanged`. `run()` toggles the mode at each
-    `TranscriptionToggleRequested` and ends it with source `unmute` at every opening of the
-    gate. `tools()` returns System 1's `transcribe`, which starts the mode.
+    and an end by the key then puts the collection in at the cursor and clears it, keeping it on
+    the clipboard where the focus is clearly no text. The gate stays closed. Each start and end
+    publishes `TranscriptionChanged`. `run()` toggles the mode at each
+    `TranscriptionToggleRequested`, ends it with source `unmute` at every opening of the gate
+    and notes each `OwnerTyped` and `FieldFocused`. `tools()` returns System 1's `transcribe`,
+    which starts the mode.
     """
 
     def __init__(
@@ -57,8 +74,7 @@ class Transcription:
         bus: EventBus,
         listening: Callable[[], Any],
         speech_in: Callable[[], Any],
-        paste: Callable[[str], Awaitable[bool]],
-        copy: Callable[[str], Awaitable[None]],
+        typer: "TextTyper",
         flush: Callable[[], Awaitable[None]],
         gate: NameGate,
         collect_s: float,
@@ -67,8 +83,7 @@ class Transcription:
         self._bus = bus
         self._listening = listening
         self._speech_in = speech_in
-        self._paste = paste
-        self._copy = copy
+        self._typer = typer
         self._flush = flush
         self._flushing: set[asyncio.Task[None]] = set()
         self._gate = gate
@@ -79,6 +94,9 @@ class Transcription:
         self._collection = ""
         self._last_end_ts: float | None = None
         self._pasting: asyncio.Future[None] | None = None
+        self._field: TextField | None = None
+        self._last: TextInsert | None = None
+        self._touched = False
 
     @property
     def on(self) -> bool:
@@ -139,8 +157,10 @@ class Transcription:
         )
 
     async def run(self):
-        """Toggles the mode at the owner's key and follows the gate's changes."""
-        subscription = self._bus.subscribe(TranscriptionToggleRequested, ListeningChanged)
+        """Toggles the mode at the owner's key, follows the gate and notes the owner's input."""
+        subscription = self._bus.subscribe(
+            TranscriptionToggleRequested, ListeningChanged, OwnerTyped, FieldFocused
+        )
         try:
             async for event in subscription:
                 match event:
@@ -153,6 +173,8 @@ class Transcription:
                         self._start("tool")
                     case ListeningChanged(muted=False):
                         self.disable("unmute")
+                    case OwnerTyped() | FieldFocused():
+                        self._touched = True
         finally:
             subscription.close()
 
@@ -180,13 +202,9 @@ class Transcription:
         if not self._collection:
             return
         try:
-            inserted = await self._paste(self._collection)
+            await self._put("")
         except Exception as error:
             logger.warning("Transcription collection insert failed: {}", error)
-            return
-        if inserted:
-            logger.info("Transcription inserts {} collected characters", len(self._collection))
-            self._collection = ""
 
     def _start(self, source: TranscriptionSource):
         self._starting = False
@@ -200,15 +218,51 @@ class Transcription:
         if fresh:
             self._collection = ""
         try:
-            if await self._paste(typed):
-                logger.info("Transcription pasted {} characters", len(typed))
+            if await self._put(typed):
                 return
             self._collection += typed
-            await self._copy(self._collection)
+            await self._typer.copy(self._collection)
         except Exception as error:
             logger.warning("Transcription paste failed: {}", error)
             return
         logger.info("Transcription collects {} characters", len(self._collection))
+
+    async def _put(self, typed: str) -> bool:
+        field = await self._typer.focus()
+        if field is None:
+            return False
+        if field != self._field:
+            self._field, self._last = field, None
+            logger.info("Transcription starts a session in {}", field.app)
+        joined = self._joined(typed)
+        self._touched = False
+        if joined is not None:
+            edit = await self._typer.replace(self._last, joined)
+            if edit is not None:
+                self._last = edit
+                logger.info("Transcription joins {} characters to its last piece", len(typed))
+                return True
+        text = self._collection + typed
+        insert = await self._typer.insert(field, text)
+        if insert is None:
+            return False
+        self._last = insert
+        logger.info(
+            "Transcription pasted {} characters after {} collected",
+            len(typed),
+            len(self._collection),
+        )
+        self._collection = ""
+        return True
+
+    def _joined(self, typed: str) -> str | None:
+        last = self._last
+        if last is None or self._collection or self._touched or not typed[:1].islower():
+            return None
+        said = last.text.rstrip()
+        if not said.endswith(".") or said.endswith(".."):
+            return None
+        return f"{said[:-1]} {typed}"
 
     def _publish(self, source: TranscriptionSource):
         logger.info("Transcription {} by {}", "on" if self._on else "off", source)

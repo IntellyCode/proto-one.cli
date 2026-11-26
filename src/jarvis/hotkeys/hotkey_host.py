@@ -4,6 +4,7 @@ import threading
 
 from jarvis.helpers.helper_channel import HelperChannel
 from jarvis.hotkeys.carbon_hotkeys import CarbonHotKeys
+from jarvis.hotkeys.key_tap import KeyTap
 
 STATUS_NAMES = {0: "noErr", -9878: "eventHotKeyExistsErr", -9879: "eventHotKeyInvalidErr"}
 
@@ -42,11 +43,12 @@ def check(arguments: list[str]) -> int:
 
 
 def serve() -> None:
-    """Registers the spec's keys, reports ready and runs the Carbon event loop until stdin ends.
+    """Registers the spec's keys, starts the key tap, reports ready and runs until stdin ends.
 
     The spec holds `keys`, a list of `{name, modifiers, code}`. Each press writes
-    `{"event": {"key": name}}`; the ready line carries the handler's status and each key's
-    status by name; a registration failure also goes to stderr as one line.
+    `{"event": {"key": name}}`, and each event the key tap reports writes
+    `{"event": {"tap": kind}}`; the ready line carries the handler's status, each key's status
+    by name and `tap`, `on` or `off`; a registration failure also goes to stderr as one line.
     """
     channel = HelperChannel()
     keys = channel.read_spec()["keys"]
@@ -57,8 +59,11 @@ def serve() -> None:
     for line in lines:
         if not line.endswith("noErr"):
             print(f"Hot key registration failed: {line}", file=sys.stderr, flush=True)
+    tapped = KeyTap().start(lambda kind: channel.event(tap=kind))
     channel.ready(
-        handler=status_name(handler), keys=dict(line.split(" ", 1) for line in lines)
+        handler=status_name(handler),
+        keys=dict(line.split(" ", 1) for line in lines),
+        tap="on" if tapped else "off",
     )
     threading.Thread(target=_leave, args=(channel,), daemon=True).start()
     hot_keys.run()

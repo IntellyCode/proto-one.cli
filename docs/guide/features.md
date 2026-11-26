@@ -152,12 +152,18 @@ Jarvis mutes himself, the status bar reads `transcribing`, and everything the mi
 typed at your cursor in the app in front, one piece at each pause, each followed by a space. When
 something other than text clearly holds the focus, such as a button, a list or a Finder window, the
 pieces collect on the clipboard instead, for you to paste later; after `listen.transcribe_collect_s`
-quiet seconds (30) the next words start a fresh collection. Press Control+Command+Z again to end it:
-what you collected goes in at the cursor when a field holds the focus, and he stays muted. Say his
+quiet seconds (30) the next words start a fresh collection, and the collection goes in ahead of the
+next piece once a field holds the focus again. A piece goes in after any text you selected. When the
+transcriber ends a sentence at a pause and your next words continue it, Jarvis joins the two in place,
+as long as the cursor still sits right after his text and you have typed and clicked nothing since.
+Each field is its own session: clicking into another field starts a new one. Press Control+Command+Z
+again to end it: what you collected goes in at the cursor when a field holds the focus, and he stays
+muted. Say his
 name with a comma ("Jarvis, fix that sentence") and transcription ends, he listens again, and those
 words go to him. The on sound plays when it starts, and the off sound when the key ends it.
 
-Asks for: `automation.screen: true` and Accessibility for typing.
+Asks for: `automation.screen: true`, Accessibility for typing, and Input Monitoring for joining
+sentences only where you have left his text alone.
 
 ## Chrome
 

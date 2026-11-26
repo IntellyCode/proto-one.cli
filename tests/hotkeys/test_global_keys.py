@@ -6,14 +6,16 @@ import pytest
 from loguru import logger
 
 from jarvis.bus import EventBus
+from jarvis.contracts.events.field_focused import FieldFocused
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
+from jarvis.contracts.events.owner_typed import OwnerTyped
 from jarvis.contracts.events.stop_requested import StopRequested
 from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
 from jarvis.helpers import Helper
 from jarvis.hotkeys import GlobalKeys
 
 KEYS = {"interrupt": "option+cmd+grave", "mute": "ctrl+cmd+m"}
-READY = {"handler": "noErr", "keys": {"interrupt": "noErr", "mute": "noErr"}}
+READY = {"handler": "noErr", "keys": {"interrupt": "noErr", "mute": "noErr"}, "tap": "on"}
 
 
 def stand_in(tmp_path: Path, plan: list[str], **extra):
@@ -70,6 +72,31 @@ async def test_the_transcription_key_publishes_a_transcription_toggle(tmp_path):
     assert isinstance(toggle, TranscriptionToggleRequested)
 
 
+async def test_the_key_tap_events_publish_owner_typing_pasting_and_clicks(tmp_path):
+    bus = EventBus(asyncio.get_running_loop())
+    subscription = bus.subscribe(OwnerTyped, FieldFocused)
+    taps = [{"tap": "typed"}, {"tap": "paste"}, {"tap": "focus"}]
+    factory = stand_in(tmp_path, ["events"], ready=READY, events=taps)
+    global_keys = keys(tmp_path, bus, factory)
+    await global_keys.start()
+    events = aiter(subscription)
+    seen = [await asyncio.wait_for(anext(events), 5) for _ in taps]
+    await global_keys.close()
+    assert [(type(event), getattr(event, "paste", None)) for event in seen] == [
+        (OwnerTyped, False),
+        (OwnerTyped, True),
+        (FieldFocused, None),
+    ]
+
+
+async def test_a_tap_reported_off_logs_one_warning(tmp_path, warnings):
+    factory = stand_in(tmp_path, ["events"], ready={**READY, "tap": "off"})
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), factory)
+    await global_keys.start()
+    await global_keys.close()
+    assert len(warnings) == 1 and warnings[0].startswith("The key tap is off")
+
+
 async def test_a_failing_start_calls_on_failed_and_the_app_runs_on(tmp_path):
     failures: list[str] = []
     factory = stand_in(tmp_path, ["failed"])
@@ -80,7 +107,7 @@ async def test_a_failing_start_calls_on_failed_and_the_app_runs_on(tmp_path):
 
 
 async def test_a_key_registered_with_an_error_status_logs_a_warning(tmp_path, warnings):
-    ready = {"handler": "noErr", "keys": {"interrupt": "eventHotKeyExistsErr", "mute": "noErr"}}
+    ready = {**READY, "keys": {"interrupt": "eventHotKeyExistsErr", "mute": "noErr"}}
     factory = stand_in(tmp_path, ["events"], ready=ready)
     global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), factory)
     await global_keys.start()

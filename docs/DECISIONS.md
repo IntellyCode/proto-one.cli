@@ -6993,3 +6993,27 @@ dispatches `input` and `change`; any other element receives `dragenter`, `dragov
 The tool reads the input back and compares name and size. Tests run the page scripts under node with stub pages.
 
 **Why:** the page route works with Safari in the background and needs no Accessibility.
+
+## D-490 Transcription v2: the collection, the caret, sessions, joins and the key tap
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the clipboard collection lives in `Transcription`: the next piece that finds a
+field goes in with the collection in front of it, and the collection clears. Each piece goes into
+the field `TextTyper.focus` reports; a session is one field (app and Accessibility element), a
+different field starts a new session, and the same field continues it. `TextTyper.insert`
+collapses a non-empty `AXSelectedTextRange` to its end before the paste and holds the piece back
+where the selection stays. A piece that starts with a lowercase letter after a session piece
+ending in one full stop continues a sentence the transcriber split at a pause: `TextTyper.replace`
+puts the last piece, its full stop dropped, joined with the new piece, in place of the last
+piece, while that field holds the focus with the caret and no selection right after it and no
+`OwnerTyped` or `FieldFocused` came since. The replace sets `AXSelectedText` over the piece's
+range where the field takes it; a field that refuses gets one backspace per character and a
+paste. The
+hot-key helper runs `KeyTap`, a listen-only Quartz event tap for key downs and mouse downs under
+Input Monitoring, written in `ctypes`, and reports `typed`, `paste` (Command-V) and `focus`
+(a click); every event `TextTyper` posts carries `OWN_EVENT` as its source user data, and the tap
+skips those. A tap that cannot start reports `off`, and `GlobalKeys` logs one WARNING.
+
+**Why:** every word heard reaches the field once and in order, and Jarvis edits only text it
+pasted and the owner has left alone.
