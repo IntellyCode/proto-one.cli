@@ -7336,3 +7336,19 @@ session opens.
 
 **Why:** `OwnerName.label` is the one source of the owner's name for prompts and records, and the
 transcript names the owner by role.
+
+## D-504 System 1 holds every default Claude Code tool under `auto`
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** under `claude.permissions: auto`, `ClientFactory` opens System 1's session with
+`tools={"type": "preset", "preset": "claude_code"}` (`--tools default`) beside its MCP servers.
+`disallowed_tools` holds `Agent`, `TaskOutput`, `TaskStop`, `KillShell` and `BashOutput`, which
+Jarvis's own agents replace, and, without write folders, `Write`, `Edit`, `Bash` and
+`NotebookEdit`. `allowed_tools` holds `Read`, `Glob`, `Grep`, `ToolSearch`, `Skill` and the MCP
+names; the permission classifier judges every other call, `FolderPolicyHook` bounds the file
+tools and the deny settings apply. `safe` mode and every other role keep their listed tools.
+`ResponderSession` passes the read tools alone as `tools`.
+
+**Why:** System 1 reaches `WebFetch`, `SendMessage`, `Bash` and the rest of the default set
+without a per-tool list in code.

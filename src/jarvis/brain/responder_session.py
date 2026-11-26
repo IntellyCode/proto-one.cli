@@ -23,12 +23,13 @@ from jarvis.sdk.tool_started import ToolStarted
 
 
 class ResponderSession:
-    """System 1's session of one conversation, with the `jarvis` tools, the read tools and `Agent`.
+    """System 1's session of one conversation, with the `jarvis` tools and the read tools.
 
     With `read_files` on, the session holds `Read`, `Glob` and `Grep` over its folder, and the
-    folder-policy hook bounds them. `Agent` starts Claude Code subagents, in the background when
-    System 1 asks for it; `plugins` give them the owner's skills, and the config's `mcp_servers`
-    are the external MCP servers served beside `jarvis`. `on_aside` hears each `TaskEnded` and
+    folder-policy hook bounds them. Under `claude.permissions: auto` the session holds the Claude
+    Code default tools beside them (the factory excludes `Agent` and the background-task tools);
+    `plugins` give the session the owner's skills, and the config's `mcp_servers` are the external
+    MCP servers served beside `jarvis`. `on_aside` hears each `TaskEnded` and
     each `InjectedReply` of the session's stream as the session reads them. With `write_roots`,
     the session writes in those folders under `claude.permissions: auto`. With `tool_search` on,
     the schemas of the `jarvis` tools load on demand through `ToolSearch`. `chrome` opens the
@@ -112,7 +113,7 @@ class ResponderSession:
             cwd=self._cwd,
             mcp=self._tools.server(),
             mcp_tools=self._tools.names,
-            tools=[*(READ_TOOLS if self._config.read_files else []), "Agent"],
+            tools=READ_TOOLS if self._config.read_files else [],
             read_roots=self._read_roots,
             write_roots=self._write_roots,
             writes=bool(self._write_roots),

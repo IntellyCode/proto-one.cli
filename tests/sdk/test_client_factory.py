@@ -5,7 +5,12 @@ from claude_agent_sdk import create_sdk_mcp_server
 
 from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
-from jarvis.sdk.client_factory import CHROME_TOOLS, ClientFactory
+from jarvis.sdk.client_factory import (
+    CHROME_TOOLS,
+    DEFAULT_TOOLS,
+    SUBAGENT_TOOLS,
+    ClientFactory,
+)
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.skills.skills import Skills
 
@@ -122,13 +127,27 @@ def test_permissions_open_auto_mode_for_the_responder_alone(permissions):
 def test_an_auto_responder_allows_the_read_tools_and_the_jarvis_tools_alone():
     options = responder("auto", tools=[*READ_TOOLS, "WebSearch"])
     assert options.allowed_tools == [*READ_TOOLS] + [f"mcp__jarvis__{n}" for n in RESPONDER_MCP]
-    assert options.disallowed_tools == MUTATING
+    assert options.disallowed_tools == [*MUTATING, *SUBAGENT_TOOLS]
+
+
+def test_an_auto_responder_opens_with_the_default_tool_preset():
+    options = responder("auto")
+    assert options.tools == DEFAULT_TOOLS == {"type": "preset", "preset": "claude_code"}
+    assert "Agent" in options.disallowed_tools
+
+
+def test_the_other_roles_keep_their_tool_lists_under_auto():
+    claude = CONFIG.claude.model_copy(update={"permissions": "auto"})
+    for role in ("summary", "probe"):
+        _, effort, kwargs = ROLES[role]
+        options = ClientFactory(claude).options(role, effort, system_prompt=PROMPT, **kwargs)
+        assert options.tools == [] and options.disallowed_tools == MUTATING, role
 
 
 def test_a_writing_auto_responder_holds_the_write_tools_over_its_write_roots(tmp_path):
     options = responder("auto", writes=True, write_roots=[tmp_path])
-    assert options.tools == [*READ_TOOLS, *MUTATING]
-    assert options.disallowed_tools == []
+    assert options.tools == DEFAULT_TOOLS
+    assert options.disallowed_tools == SUBAGENT_TOOLS
     assert options.add_dirs == [tmp_path]
 
 
@@ -163,10 +182,12 @@ def test_a_plugin_loads_and_brings_the_skill_tool(permissions, tmp_path):
     with_plugin = responder(permissions, plugins=[tmp_path])
     without = responder(permissions)
     assert with_plugin.plugins == [{"type": "local", "path": str(tmp_path)}]
-    assert "Skill" in with_plugin.tools
     assert "Skill" in with_plugin.allowed_tools
     assert without.plugins == []
-    assert "Skill" not in without.tools
+    assert "Skill" not in without.allowed_tools
+    if permissions == "safe":
+        assert "Skill" in with_plugin.tools
+        assert "Skill" not in without.tools
 
 
 def test_a_model_overrides_the_role_alias():

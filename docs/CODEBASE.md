@@ -103,7 +103,8 @@ The path of one spoken question, with the file that does each step.
    owner's speech line and `[Hearing]` (`brain/hearing_notes.py`); the conversation's spoken
    record opens it. Every sentence System 1 writes is spoken as it completes. It replies
    `<|nothing|>` when the speech is meant for someone else or adds nothing. Longer work goes to
-   Claude Code subagents through its `Agent` tool. `brain/exchange.py` publishes
+   agents. Under `claude.permissions: auto` System 1 holds the Claude Code default tools (D-504;
+   `sdk/client_factory.py` excludes `Agent` and the background-task tools). `brain/exchange.py` publishes
    `ExchangeRecorded` with the reply's speech, context and `[Action]` lines when its generation
    ends.
 5. **The voice.** `voice/voice.py` reads each `AnswerUnit` of the reply with

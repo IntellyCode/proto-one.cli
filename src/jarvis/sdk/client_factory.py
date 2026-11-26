@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
+from claude_agent_sdk.types import ToolsPreset
 
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role
@@ -10,6 +11,8 @@ from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
+DEFAULT_TOOLS: ToolsPreset = {"type": "preset", "preset": "claude_code"}
+SUBAGENT_TOOLS = ["Agent", "TaskOutput", "TaskStop", "KillShell", "BashOutput"]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
@@ -29,13 +32,14 @@ class ClientFactory:
     opens the session as a fork of a persisted session, resumed up to one message of it.
 
     With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
-    `permission_mode="auto"`. A writing session (`writes=True`) adds the four mutating
-    built-ins to `tools` and clears `disallowed_tools`; a read-only auto session keeps `tools`
-    as given and the four mutating built-ins in `disallowed_tools`. In auto mode
-    `allowed_tools` holds the `Read`, `Glob`, `Grep`, `Agent`, `ToolSearch` and `Skill` entries
-    of `tools` plus the MCP names, so every other call reaches the permission classifier. Every
-    other session opens at `permission_mode="dontAsk"`, allows all of `tools` and the MCP names,
-    and lists the four mutating built-ins in `disallowed_tools`.
+    `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
+    built-in tools. `disallowed_tools` holds the sub-agent and background-task tools
+    (`SUBAGENT_TOOLS`); a read-only auto session (`writes=False`) adds the four mutating
+    built-ins. In auto mode `allowed_tools` holds the `Read`, `Glob`, `Grep`, `ToolSearch` and
+    `Skill` entries of `tools` plus the MCP names, so every other call reaches the permission
+    classifier. Every other session opens at `permission_mode="dontAsk"` with `tools` as its
+    built-ins, allows all of `tools` and the MCP names, and lists the four mutating built-ins
+    in `disallowed_tools`.
 
     Every session opened with `read_roots` carries the folder-policy hook, which bounds reads,
     writes and credential paths for the file tools. `settings` names the settings file that holds
@@ -104,7 +108,7 @@ class ClientFactory:
                 `ClaudeConfig.roles`.
             system_prompt: The absolute path of the file holding the system prompt.
             cwd: The absolute working directory of the CLI process.
-            tools: The built-in tools placed in context and allowed.
+            tools: The built-in tools allowed; outside auto mode also the session's built-ins.
             mcp: The in-process MCP server registered as `jarvis`.
             mcp_tools: The tool names of `mcp`, allowed as `mcp__jarvis__<name>`.
             prompt_context: Returns the `additionalContext` of each `UserPromptSubmit`.
@@ -170,7 +174,7 @@ class ClientFactory:
             [
                 name
                 for name in session_tools
-                if name in ("Read", "Glob", "Grep", "Agent", "ToolSearch", "Skill")
+                if name in ("Read", "Glob", "Grep", "ToolSearch", "Skill")
             ]
             + mcp_names
             if auto
@@ -181,6 +185,10 @@ class ClientFactory:
         external = dict(mcp_servers or {})
         if not auto:
             allowed_tools += [f"mcp__{name}" for name in external]
+        disallowed_tools = [
+            *([] if writing else DISALLOWED_TOOLS),
+            *(SUBAGENT_TOOLS if auto else []),
+        ]
         hooks: dict[Any, list[HookMatcher]] = {}
         if read_roots is not None:
             hooks.setdefault("PreToolUse", []).append(
@@ -219,9 +227,9 @@ class ClientFactory:
             effort=effort,
             system_prompt={"type": "file", "path": str(system_prompt)},
             cwd=cwd,
-            tools=session_tools,
+            tools=DEFAULT_TOOLS if auto else session_tools,
             allowed_tools=allowed_tools,
-            disallowed_tools=[] if writing else list(DISALLOWED_TOOLS),
+            disallowed_tools=disallowed_tools,
             mcp_servers={**({"jarvis": mcp} if mcp is not None else {}), **external},
             strict_mcp_config=True,
             permission_mode="auto" if auto else "dontAsk",

@@ -14,6 +14,7 @@ access:
 
 claude:
   config_dir: null
+  # auto: System 1 holds the Claude Code default tools (D-504), the classifier judges each call.
   permissions: safe
   request_timeout_s: 5
   request_retries: 1
