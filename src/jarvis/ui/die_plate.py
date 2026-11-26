@@ -23,8 +23,6 @@ from jarvis.ui.status_line import HOLDING_STATES as HOLDING
 
 LISTENING = "user_speaking"
 LANE_COLORS = {"answer_speaking": STEEL, "interjecting": STEEL}
-RECALL_S = 3.0
-BEAT_S = 1.2
 PULSE_S = 0.6
 BREATH_S = 4.0
 VOICE_BAND = 3
@@ -274,9 +272,7 @@ class DiePlate(Widget, can_focus=True):
             or staging(state, now)
             or state.playing
             or state.turn_state != "idle"
-            or any(worker.status == "running" for worker in state.workers.values())
-            or now - state.recall_ts < RECALL_S
-            or now - state.beat_ts < BEAT_S
+            or state.tool_running
             or any(now - ts < PULSE_S for ts in state.pulses.values())
         )
 
@@ -291,7 +287,6 @@ class DiePlate(Widget, can_focus=True):
             out[key] = (bits | BITS[sy % 4][sx % 2], color)
 
         state = self.state
-        running = sum(worker.status == "running" for worker in state.workers.values())
         for i, part in enumerate(PARTS):
             interior = geometry.interior[i]
             match part.function:
@@ -306,17 +301,10 @@ class DiePlate(Widget, can_focus=True):
                     _bands(interior, int(now * 10), color, put)
                 case "responder" if state.turn_state in THINKING:
                     _hatch(interior, int(now * 6), 5, -1, put)
-                case "hands" if running:
-                    _hatch(interior, int(now * 4), 5 if running == 1 else 3, 1, put)
-                case "memory" if now - state.recall_ts < RECALL_S:
-                    lit = 6 * len(state.recalled) * (1 - (now - state.recall_ts) / RECALL_S)
-                    _stars(interior, lit, put)
+                case "hands" if state.tool_running:
+                    _hatch(interior, int(now * 4), 5, 1, put)
                 case "sleep" if state.closing:
                     _breath(interior, 0.5 + 0.5 * math.sin(now * 2 * math.pi / BREATH_S), put)
-                case "pulse" if now - state.beat_ts < BEAT_S / 2:
-                    for sx, sy, _, _ in interior:
-                        if (sx + sy) % 2 == 0:
-                            put(sx, sy, BRASS)
         for function, ts in state.pulses.items():
             if now - ts < PULSE_S and function in geometry.anchor:
                 _leader_pulse(geometry, function, (now - ts) / PULSE_S, put)
@@ -354,12 +342,6 @@ def _hatch(interior: Interior, phase: int, step: int, slope: int, put: Put) -> N
 def _breath(interior: Interior, depth: float, put: Put) -> None:
     for sx, sy, _, _ in interior:
         if sy % 4 == 0 and (sx * 31 + sy * 7) % 10 < 3 + 5 * depth:
-            put(sx, sy, BRASS)
-
-
-def _stars(interior: Interior, lit: float, put: Put) -> None:
-    for sx, sy, _, _ in interior:
-        if (sx * 7919 + sy * 104729) % 97 < lit:
             put(sx, sy, BRASS)
 
 

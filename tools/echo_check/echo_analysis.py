@@ -12,12 +12,8 @@ from jarvis.config import JarvisConfig
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.memory.database import Database
-from jarvis.memory.kv_store import KvStore
 from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.person_store import OWNER, PersonStore
-from jarvis.memory.voice_profile_store import VoiceProfileStore
-from jarvis.people.speaker_embedder import MODEL_FILE, SpeakerEmbedder
-from jarvis.people.voice_gallery import VoiceGallery
 from jarvis.speech.windowed_pass import WindowedPass
 from tools.echo_check.echo_canceller import Backend, EchoCanceller
 from tools.echo_check.echo_metrics import EchoMetrics
@@ -46,10 +42,9 @@ class EchoAnalysis:
     microphone (ERLE), and its level above the room floor of run 1 beside the `foreground_margin_db`
     that a residual must stay under; the figures repeat for the second half of the span, where AEC3
     has converged. The talk table covers the SPEAK window of `SPEAK_WINDOW_S` seconds in the talking
-    runs: the Parakeet transcript, whether `NameGate` finds the name under the live wake mode, and
-    the cosine to the owner's centroid in the gallery of the database copy with its change from the
-    voice-alone run. A backend whose wheel fails to import is named in the report with its error and
-    its rows are left out.
+    runs: the Parakeet transcript and whether `NameGate` finds the name under the live wake mode,
+    with the lexicon of the database copy. A backend whose wheel fails to import is named in the
+    report with its error and its rows are left out.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -164,53 +159,37 @@ class EchoAnalysis:
                 for backend, pair in cancelled.items()
             },
         }
-        parakeet, embedder = self._models()
-        gallery, names = asyncio.run(self._people(out_dir))
+        parakeet = self._parakeet()
+        names = asyncio.run(self._names(out_dir))
         windowed = WindowedPass(
             parakeet, SAMPLE_RATE, self._config.audio.final_window_s,
             self._config.audio.final_overlap_s,
         )
-        lines = [
-            "| Signal | Transcript | Name found | Owner cosine | Change from run 2 |",
-            "|---|---|---|---|---|",
-        ]
-        baseline: float | None = None
+        lines = ["| Signal | Transcript | Name found |", "|---|---|---|"]
         for label, (samples, at_s) in rows.items():
             if samples is None:
-                lines.append(f"| {label} | missing | - | - | - |")
+                lines.append(f"| {label} | missing | - |")
                 continue
             lo = round(at_s * SAMPLE_RATE)
             window = np.ascontiguousarray(samples[lo : lo + round(SPEAK_WINDOW_S * SAMPLE_RATE)])
             text, _, tokens = windowed.run(window, 0.0)
             found = names.match(tokens, "batch") is not None
-            cosine = (
-                gallery.scores(embedder.embed(window))[OWNER] if gallery.knows(OWNER) else None
-            )
-            if baseline is None:
-                baseline = cosine
-            change = "-" if cosine is None or baseline is None else f"{cosine - baseline:+.2f}"
-            score = "-" if cosine is None else f"{cosine:.2f}"
             lines.append(
                 f"| {label} | {text.strip().replace('|', '/') or '(nothing)'} "
-                f"| {'yes' if found else 'no'} | {score} | {change} |"
+                f"| {'yes' if found else 'no'} |"
             )
         return lines
 
-    def _models(self) -> tuple[BaseParakeet, SpeakerEmbedder]:
+    def _parakeet(self) -> BaseParakeet:
         models_dir = self._config.paths.models_dir
-        logger.info("Echo analysis loads Parakeet and the speaker model from {}", models_dir)
-        return (
-            from_pretrained(str(models_dir / PARAKEET_DIR)),
-            SpeakerEmbedder(models_dir / MODEL_FILE),
-        )
+        logger.info("Echo analysis loads Parakeet from {}", models_dir)
+        return from_pretrained(str(models_dir / PARAKEET_DIR))
 
-    async def _people(self, out_dir: Path) -> tuple[VoiceGallery, NameGate]:
+    async def _names(self, out_dir: Path) -> NameGate:
         config = self._config
         database = Database()
         await database.open(out_dir / "jarvis.db", out_dir / "backups")
         try:
-            gallery = VoiceGallery(VoiceProfileStore(database), KvStore(database), config.people)
-            await gallery.load()
             lexicon = LexiconStore(database)
             people = await PersonStore(database).persons()
             matcher = LexiconMatcher(config.lexicon, OrdinaryWords(config.paths.models_dir))
@@ -222,7 +201,7 @@ class EchoAnalysis:
             matcher.load(await lexicon.terms(SHARED, ["known", "active"]), aliases)
         finally:
             await database.close()
-        return gallery, NameGate(config.listen, matcher)
+        return NameGate(config.listen, matcher)
 
 
 def _cancel(

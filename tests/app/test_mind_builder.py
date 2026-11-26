@@ -1,28 +1,40 @@
 import pytest
 
 from jarvis.app.mind_builder import MindBuilder
-from jarvis.app.worker_builder import WorkerBuilder
+from jarvis.app.tools_builder import ToolsBuilder
 from jarvis.config import JarvisConfig
 from tests.app.test_core_builder import opened
 
 
-async def test_a_text_mode_mind_holds_the_mind_s_tools_without_gate_or_camera(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
+async def mind_tools(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch) -> set[str]:
     parts = await opened(config, monkeypatch)
     try:
-        WorkerBuilder(config).build(parts)
+        ToolsBuilder(config).build(parts)
         MindBuilder(config, False).build(parts)
-        names = set(parts.brain.tools.names)
+        assert (parts.listening, parts.transcription) == (None, None)
+        return set(parts.brain.tools.names)
     finally:
-        await parts.pool.close()
+        await parts.gate.close()
         await parts.memory.close()
-    assert (parts.listening, parts.vision) == (None, None)
-    assert {"recall_about", "off_record", "sleep_on", "briefing", "waiting_thoughts"} <= names
+
+
+async def test_a_text_mode_mind_holds_the_gate_self_and_intention_tools_and_no_mute(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    names = await mind_tools(config, monkeypatch)
+    assert {
+        "confirm_action",
+        "drop_action",
+        "reload",
+        "shut_down",
+        "hold_intention",
+        "list_intentions",
+        "drop_intention",
+    } <= names
     assert "mute" not in names
 
 
-async def test_the_mind_holds_the_mac_quick_tools_and_the_gate(
+async def test_the_mind_holds_every_mac_tool_of_the_apps_switched_on(
     config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
 ):
     switched = config.model_copy(
@@ -32,17 +44,8 @@ async def test_the_mind_holds_the_mac_quick_tools_and_the_gate(
             )
         }
     )
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(switched).build(parts)
-        MindBuilder(switched, False).build(parts)
-        names = set(parts.brain.tools.names)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
+    names = await mind_tools(switched, monkeypatch)
     assert {
-        "confirm_action",
-        "drop_action",
         "music_control",
         "music_now_playing",
         "spotify_control",
@@ -52,21 +55,7 @@ async def test_the_mind_holds_the_mac_quick_tools_and_the_gate(
     } <= names
 
 
-async def test_the_mind_holds_the_panel_tools(
-    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
-):
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(config).build(parts)
-        MindBuilder(config, False).build(parts)
-        names = set(parts.brain.tools.names)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
-    assert {"reopen_panel", "close_panel"} <= names
-
-
-async def test_system_1_sends_to_sessions_and_system_2_reads_them_when_enabled(
+async def test_the_mind_holds_the_session_tools_when_enabled(
     config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
     switched = config.model_copy(
@@ -80,17 +69,5 @@ async def test_system_1_sends_to_sessions_and_system_2_reads_them_when_enabled(
             )
         }
     )
-    parts = await opened(config, monkeypatch)
-    try:
-        WorkerBuilder(switched).build(parts)
-        MindBuilder(switched, False).build(parts)
-        mind = set(parts.brain.tools.names)
-        reflection = set(parts.reflector._session._tools.names)
-    finally:
-        await parts.pool.close()
-        await parts.memory.close()
-    reads = {"list_sessions", "read_session"}
-    sends = {"message_session", "interrupt_session"}
-    assert reads | sends <= mind
-    assert reads <= reflection
-    assert not sends & reflection
+    names = await mind_tools(switched, monkeypatch)
+    assert {"list_sessions", "read_session", "message_session", "interrupt_session"} <= names

@@ -1,5 +1,5 @@
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 from loguru import logger
@@ -23,7 +23,10 @@ class ResponderSession:
     """System 1's session of one conversation, with the `jarvis` tools and the read tools.
 
     With `read_files` on, the session holds `Read`, `Glob` and `Grep` over its folder, and the
-    folder-policy hook bounds them. The session runs as role `responder` at the configured effort
+    folder-policy hook bounds them. With `write_roots`, the session writes in those folders under
+    `claude.permissions: auto`. With `tool_search` on, the schemas of the `jarvis` tools load on
+    demand through `ToolSearch`. `chrome` opens the session with the Claude in Chrome
+    integration. The session runs as role `responder` at the configured effort
     and thinking mode, with the CLI's auto-compaction off. Each query's `UserPromptSubmit` hook
     returns the context set by the latest `stream()` call. `stream()` yields the answer as
     complete sentences; the start of a tool call releases the sentence written before it. The
@@ -50,6 +53,8 @@ class ResponderSession:
         job_id: str,
         on_tool: Callable[[str], None],
         on_tool_done: Callable[[], None],
+        chrome: Callable[[], Awaitable[bool]] | None = None,
+        write_roots: list[Path] | None = None,
     ):
         self._gateway = gateway
         self._tools = tools
@@ -61,6 +66,8 @@ class ResponderSession:
         self._job_id = job_id
         self._on_tool = on_tool
         self._on_tool_done = on_tool_done
+        self._chrome = chrome
+        self._write_roots = write_roots or []
         self._tools_running = 0
         self._pending = ""
         self._cut = False
@@ -79,6 +86,10 @@ class ResponderSession:
             mcp_tools=self._tools.names,
             tools=READ_TOOLS if self._config.read_files else [],
             read_roots=self._read_roots,
+            write_roots=self._write_roots,
+            writes=bool(self._write_roots),
+            chrome=self._chrome,
+            tool_search=self._config.tool_search,
             deny=self._deny,
             settings=self._settings,
             prompt_context=self._context,

@@ -1,8 +1,8 @@
 # Jarvis
 
 Jarvis is a personal assistant that lives on your Mac. You talk to him, he answers aloud, and he
-can read your files, run longer jobs in the background and work in your Mac apps when you switch
-them on. His thinking runs on Claude through your Claude subscription; hearing and speaking run
+can read your files, work in your Mac apps when you switch them on, and hand longer jobs to
+Claude Code. His thinking runs on Claude through your Claude subscription; hearing and speaking run
 on the Mac itself.
 
 ## What you need
@@ -26,7 +26,7 @@ uv run jarvis fetch-models
 uv run jarvis init
 ```
 
-`fetch-models` downloads the default voice, hearing, speaker and memory models, about 3 GB.
+`fetch-models` downloads the default voice, hearing and memory models.
 `init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
 Code sessions that a message from Jarvis carries your instructions. It also writes his character,
 `config/personality/core.md`, from the preset `config/presets/jarvis.md`; edits to his character go into the preset file,
@@ -40,8 +40,8 @@ reads your `~/Documents` folder by default; to change it, see
 uv run jarvis
 ```
 
-Every command runs from the `jarvis` folder. Say hello and talk for a few seconds: the first
-voice he hears is the owner, you. Press Ctrl-D, or say "Jarvis, shut down", to close him.
+Every command runs from the `jarvis` folder. Say hello: every voice he hears is the owner's,
+yours. Press Ctrl-D, or say "Jarvis, shut down", to close him.
 
 A few things to know from the start:
 

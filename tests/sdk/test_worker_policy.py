@@ -24,7 +24,7 @@ def build(
             "config_dir": config_dir or tmp_path / "repo" / "config",
         }
     )
-    return WorkerPolicy(access, CONFIG.workers, paths, tmp_path)
+    return WorkerPolicy(access, paths, tmp_path)
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def read(path: Path) -> dict:
 
 def test_the_file_holds_a_read_and_an_edit_rule_per_pattern(tmp_path):
     policy = build(tmp_path, ["~/.ssh/**", "**/.env"])
-    rules = read(policy.write("read", writes=False))["permissions"]["deny"]
+    rules = read(policy.write("read"))["permissions"]["deny"]
     home = Path.home().as_posix()
     absolute = f"//{home[1:]}/.ssh/**"
     assert rules[:4] == [
@@ -51,23 +51,13 @@ def test_the_file_holds_a_read_and_an_edit_rule_per_pattern(tmp_path):
 
 
 def test_osascript_and_shortcuts_are_denied_for_bash(policy):
-    rules = read(policy.write("read", writes=False))["permissions"]["deny"]
+    rules = read(policy.write("read"))["permissions"]["deny"]
     assert "Bash(osascript:*)" in rules
     assert "Bash(shortcuts:*)" in rules
 
 
-def test_a_writing_worker_gets_no_sandbox(tmp_path):
-    document = read(build(tmp_path).write("K-1", writes=True))
-    assert "sandbox" not in document
-
-
-def test_a_read_only_worker_gets_none(tmp_path):
-    document = read(build(tmp_path).write("read", writes=False))
-    assert "sandbox" not in document
-
-
 def test_the_file_is_private(policy):
-    path = policy.write("read", writes=False)
+    path = policy.write("read")
     assert path.stat().st_mode & 0o777 == 0o600
 
 
@@ -96,20 +86,6 @@ def test_the_policy_closes_the_whole_data_folder(tmp_path):
 
 def test_the_settings_file_denies_reads_in_the_data_folder(tmp_path):
     policy = build(tmp_path)
-    rules = read(policy.write("x", writes=False))["permissions"]["deny"]
+    rules = read(policy.write("x"))["permissions"]["deny"]
     data = tmp_path / "data"
     assert f"Read(//{str(data)[1:]}/**)" in rules
-
-
-def test_a_task_writing_in_jarvis_may_read_its_data(tmp_path):
-    repo = tmp_path / "jarvis"
-    data = repo / "data"
-    data.mkdir(parents=True)
-    policy = build(tmp_path, ["**/.env"], data_dir=data, config_dir=repo / "config")
-    rules = read(policy.write("K-1", writes=True, jarvis=True))["permissions"]["deny"]
-    assert policy.deny(jarvis=True) == ["**/.env"]
-    assert not any("data" in rule for rule in rules)
-    ordinary = read(policy.write("K-2", writes=True))["permissions"]["deny"]
-    assert str(data) in policy.deny()
-    assert f"{data}/**" in policy.deny()
-    assert any(str(data) in rule for rule in ordinary)

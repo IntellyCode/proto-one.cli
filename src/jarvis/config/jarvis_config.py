@@ -8,30 +8,20 @@ from jarvis.config.access_config import AccessConfig
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.config.budget_config import BudgetConfig
-from jarvis.config.character_config import CharacterConfig
 from jarvis.config.claude_config import ClaudeConfig
-from jarvis.config.findings_config import FindingsConfig
-from jarvis.config.heartbeat_config import HeartbeatConfig
-from jarvis.config.lessons_config import LessonsConfig
 from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.config.logging_config import LoggingConfig
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.config.paths_config import PathsConfig
-from jarvis.config.people_config import PeopleConfig
-from jarvis.config.reflection_config import ReflectionConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sessions_config import SessionsConfig
-from jarvis.config.show_config import ShowConfig
 from jarvis.config.skills_config import SkillsConfig
-from jarvis.config.sleep_config import SleepConfig
 from jarvis.config.time_config import TimeConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.config.ui_config import UiConfig
 from jarvis.config.usage_config import UsageConfig
-from jarvis.config.vision_config import VisionConfig
-from jarvis.config.workers_config import WorkersConfig
 
 
 class JarvisConfig(BaseModel):
@@ -43,23 +33,13 @@ class JarvisConfig(BaseModel):
     audio: AudioConfig
     listen: ListenConfig
     tts: TtsConfig
-    people: PeopleConfig
-    vision: VisionConfig
     turns: TurnsConfig
     responder: ResponderConfig
-    reflection: ReflectionConfig
-    findings: FindingsConfig
-    workers: WorkersConfig
     automation: AutomationConfig
-    show: ShowConfig
     memory: MemoryConfig
-    sleep: SleepConfig
     lexicon: LexiconConfig
-    character: CharacterConfig
-    lessons: LessonsConfig
     skills: SkillsConfig
     sessions: SessionsConfig = Field(default_factory=SessionsConfig)
-    heartbeat: HeartbeatConfig
     budget: BudgetConfig
     usage: UsageConfig
     ui: UiConfig

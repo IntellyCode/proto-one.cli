@@ -14,7 +14,7 @@ class ForegroundGate:
     `segment_level_percentile` of its block levels and its SNR that level minus the floor. The
     span is foreground at a level of `min_speech_dbfs` or more and an SNR of
     `foreground_margin_db` or more. Each decision logs one INFO line with the source, floor, level,
-    SNR and verdict. With `foreground_gate` off, every span is admitted.
+    SNR and verdict.
     """
 
     def __init__(self, config: AudioConfig):
@@ -33,8 +33,6 @@ class ForegroundGate:
             source: The path that asks, named in the log line.
         """
         config = self._config
-        if not config.foreground_gate:
-            return True
         floor = self._floor.level
         level = float(np.percentile(block_levels(samples), config.segment_level_percentile))
         snr = level - floor

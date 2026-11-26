@@ -7,21 +7,16 @@ from jarvis.contracts import (
     ConversationStarted,
     Correction,
     Event,
-    HeartbeatTicked,
     ListeningChanged,
-    MaintenanceFinished,
     MindActivity,
-    OffRecordChanged,
     PartialTranscript,
     PlaybackChanged,
     ProposalResolved,
     QueueNoted,
-    ReadingPaused,
     SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
     SystemStatusChanged,
-    TraceShown,
     TranscriptionChanged,
     TurnProvisional,
     TurnRecord,
@@ -30,7 +25,6 @@ from jarvis.contracts import (
     TurnWithdrawn,
     VadFrame,
     Word,
-    WorkerEvent,
 )
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ui.brain_state import NOTE_LIMIT, BrainState
@@ -45,27 +39,22 @@ class BrainReducer:
 
     A microphone level enters the wave on a dBFS scale from `DB_FLOOR` (0) to full scale (1).
     Partials are kept with `show_partials` set; a voice user `TurnRecorded` closes the open
-    utterances, so a late partial of a closed utterance stays hidden. Leaving the speaking
-    states clears the written clause. A `ListeningChanged` sets the microphone mute and its
-    reason. A `TranscriptionChanged` sets `transcribing` and clears every partial and provisional
-    row; the utterances heard while it holds join `dictated`, and their partials and provisional
-    turns stay off the screen, those that arrive after it ends included. An event that
-    enters a function stamps its pulse:
-    a user turn the responder, a recall the memory, a worker event the hands, a heartbeat tick
-    the pulse, a maintenance pass the sleep and a delivered proposal the voice. A
-    `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
-    `MindActivity` sets `generating` and `tool_running`, a
-    `PlaybackChanged` sets `playing`, `SpeechStarted` and `SpeechStopped` set `speech_active` and
-    a `SystemStatusChanged` replaces the system's status, an `OffRecordChanged` sets the
-    record state, a `ReadingPaused` sets the reading state, and a `TraceShown` sets the last
-    trace. A `TurnProvisional` stores the utterance in `provisional` and hides its partials, a
-    `TurnWithdrawn` moves the end time of its last word to `shown_until` and its partials show the
-    words that start at or after that time, the next `TurnProvisional` of the utterance clears
-    the time, and a voice user `TurnRecorded` removes every provisional utterance and shown time
-    with the
-    partials it closes, as a `ConversationEnded` does. A voice user `TurnRecorded` with
-    `utterance_open` keeps the utterance open and moves its shown time to the end of the turn, so
-    the live partial shows the words after the turn. A `QueueNoted` appends to
+    utterances, so a late partial of a closed utterance stays hidden. Leaving the speaking states
+    clears the written clause. A `ListeningChanged` sets the microphone mute and its reason. A
+    `TranscriptionChanged` sets `transcribing` and clears every partial and provisional row; the
+    utterances heard while it holds join `dictated`, and their partials and provisional turns stay
+    off the screen, those that arrive after it ends included. An event that enters a function stamps
+    its pulse: a user turn the responder, a tool call the hands and a delivered proposal the voice.
+    A `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
+    `MindActivity` sets `generating` and `tool_running`, a `PlaybackChanged` sets `playing`,
+    `SpeechStarted` and `SpeechStopped` set `speech_active` and a `SystemStatusChanged` replaces the
+    system's status. A `TurnProvisional` stores the utterance in `provisional` and hides its
+    partials, a `TurnWithdrawn` moves the end time of its last word to `shown_until` and its
+    partials show the words that start at or after that time, the next `TurnProvisional` of the
+    utterance clears the time, and a voice user `TurnRecorded` removes every provisional utterance
+    and shown time with the partials it closes, as a `ConversationEnded` does. A voice user
+    `TurnRecorded` with `utterance_open` keeps the utterance open and moves its shown time to the
+    end of the turn, so the live partial shows the words after the turn. A `QueueNoted` appends to
     `notes`, which keeps the last `NOTE_LIMIT`.
     """
 
@@ -111,6 +100,8 @@ class BrainReducer:
             case MindActivity():
                 state.generating = event.generating
                 state.tool_running = event.tool
+                if event.tool:
+                    state.pulses["hands"] = now
             case QueueNoted():
                 state.notes.append((now, event.kind, event.text))
                 del state.notes[:-NOTE_LIMIT]
@@ -144,26 +135,6 @@ class BrainReducer:
                     state.clause = None
             case TurnRecorded(record=record):
                 _turn(state, record, now, event.utterance_open)
-            case WorkerEvent():
-                if event.status == "cancelled" or (event.quiet and event.status == "done"):
-                    state.workers.pop(event.task_id, None)
-                else:
-                    previous = state.workers.get(event.task_id)
-                    if event.status == "running" and (
-                        previous is None or previous.status != "running"
-                    ):
-                        event = event.model_copy(update={"started_ts": event.ts})
-                    elif previous is not None and previous.started_ts is not None:
-                        event = event.model_copy(update={"started_ts": previous.started_ts})
-                    state.workers[event.task_id] = event
-                state.pulses["hands"] = now
-            case HeartbeatTicked(record=record):
-                state.beats.append(record)
-                state.beat_ts = now
-                state.pulses["pulse"] = now
-            case MaintenanceFinished():
-                state.passes.append(event)
-                state.pulses["sleep"] = now
             case SdkRunRecorded(record=record):
                 state.runs.append(record)
             case ProposalResolved(outcome="delivered"):
@@ -174,14 +145,6 @@ class BrainReducer:
                 state.provisional_end.clear()
             case ConversationStarted():
                 state.turns = 0
-            case OffRecordChanged():
-                state.off_record = event.on
-            case ReadingPaused():
-                state.reading_paused = event.paused
-            case TraceShown():
-                state.trace_claim = event.claim
-                state.trace = list(event.lines)
-                state.trace_ts = event.ts
 
 
 def _turn(state: BrainState, record: TurnRecord, now: float, utterance_open: bool) -> None:
@@ -210,10 +173,6 @@ def _turn(state: BrainState, record: TurnRecord, now: float, utterance_open: boo
         state.latency_ms = record.latency_to_first_audio_ms
     if record.end_of_turn_mode is not None:
         state.end_mode = record.end_of_turn_mode
-    if record.injected_ids:
-        state.recalled = list(record.injected_ids)
-        state.recall_ts = now
-        state.pulses["memory"] = now
 
 
 def _live(

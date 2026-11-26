@@ -10,7 +10,7 @@ from loguru import logger
 from scipy.signal import resample_poly
 
 from jarvis.bus import EventBus
-from jarvis.contracts import ListeningChanged, TranscriptionChanged, WorkerNotice
+from jarvis.contracts import ListeningChanged, TranscriptionChanged
 from jarvis.speech.audio_player import SAMPLE_RATE
 
 DERIVED_SEMITONES = 3
@@ -20,14 +20,13 @@ class Cues:
     """The two short sounds that mark the owner's switches: an on cue and an off cue.
 
     The constructor decodes `on_path` once: it averages the channels to mono, resamples to the
-    player's 24 kHz, scales by `gain_db` decibels and clips to [-1, 1]. With `off` set to
-    `derived`, the off cue is the on cue a minor third lower, made by resampling it at every
-    start; with a path, the off cue is that file, decoded the same way. `run()` follows
-    `ListeningChanged`, `TranscriptionChanged` and `WorkerNotice` on `bus` and calls `play`:
-    the on cue when the owner's name or his mute key opens the gate, when transcription starts and
-    for each `owner_message` notice; the off cue when his mute key closes the gate and when his
-    key or System 1's tool ends transcription. The gate's other closings, and transcription
-    ending at an opening of the gate, play nothing, so one switch plays one cue.
+    player's 24 kHz, scales by `gain_db` decibels and clips to [-1, 1]. With `off` set to `derived`,
+    the off cue is the on cue a minor third lower, made by resampling it at every start; with a
+    path, the off cue is that file, decoded the same way. `run()` follows `ListeningChanged` and
+    `TranscriptionChanged` on `bus` and calls `play`: the on cue when the owner's name or his mute
+    key opens the gate and when transcription starts; the off cue when his mute key closes the gate
+    and when his key or System 1's tool ends transcription. The gate's other closings, and
+    transcription ending at an opening of the gate, play nothing, so one switch plays one cue.
     """
 
     def __init__(
@@ -48,12 +47,10 @@ class Cues:
 
         A failed play logs a warning and the task goes on.
         """
-        subscription = self._bus.subscribe(ListeningChanged, TranscriptionChanged, WorkerNotice)
+        subscription = self._bus.subscribe(ListeningChanged, TranscriptionChanged)
         try:
             async for event in subscription:
                 match event:
-                    case WorkerNotice(kind="owner_message"):
-                        self._sound(self.on, "on")
                     case ListeningChanged(muted=False, reason="name" | "owner"):
                         self._sound(self.on, "on")
                     case ListeningChanged(muted=True, reason="owner"):

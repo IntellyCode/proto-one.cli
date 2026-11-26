@@ -23,7 +23,6 @@ TRANSCRIBE = (
     "His name brings you back, and his transcription key ends it. Call it, with no text, when he "
     "asks you to transcribe or take dictation into a field from now on."
 )
-REFUSAL = "Transcription starts at {owner}'s own request; this one came from another voice."
 
 
 class Transcription:
@@ -50,8 +49,7 @@ class Transcription:
     it, keeping it on the clipboard where the focus is clearly no text. The gate stays closed.
     Each start and end publishes `TranscriptionChanged`. `run()` toggles the mode at each
     `TranscriptionToggleRequested` and ends it with source `unmute` at every opening of the
-    gate. `tools(owner)` returns System 1's `transcribe`, which starts the mode once `owner()`
-    holds and answers another voice with a refusal line.
+    gate. `tools()` returns System 1's `transcribe`, which starts the mode.
     """
 
     def __init__(
@@ -158,12 +156,10 @@ class Transcription:
         finally:
             subscription.close()
 
-    def tools(self, owner: Callable[[], Awaitable[bool]]) -> list[SdkMcpTool[Any]]:
-        """Returns a fresh list holding System 1's `transcribe`, gated on the owner's turn."""
+    def tools(self) -> list[SdkMcpTool[Any]]:
+        """Returns a fresh list holding System 1's `transcribe`."""
 
         async def transcribe(args: dict[str, Any]) -> dict[str, Any]:
-            if not await owner():
-                return text(REFUSAL.format(owner=self._owner_label))
             self.enable("tool")
             return text("Transcription starts as this reply ends; the reply ends here.")
 

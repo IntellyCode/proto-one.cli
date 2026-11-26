@@ -9,12 +9,8 @@ from jarvis.config import JarvisConfig
 from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.lexicon.ordinary_words import VOCABULARY, OrdinaryWords
 from jarvis.memory import MemoryStore
-from jarvis.personality.prompt_library import PromptLibrary
-from jarvis.wiki import WikiReader
 from tests.db_template import preopened
-from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.fakes.owner import owner
 
 ROOT = Path(__file__).parents[2]
 PIECES = ["<unk>", "▁the", "▁um", "▁uh", "▁Um", "▁zorblax", "quuxen"]
@@ -86,19 +82,3 @@ async def store(
         await store.open()
     yield store
     await store.close()
-
-
-@pytest.fixture
-def gateway() -> FakeClaudeGateway:
-    return FakeClaudeGateway()
-
-
-@pytest.fixture
-def prompts(config: JarvisConfig) -> PromptLibrary:
-    paths = config.paths
-    return PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", owner(), "Jarvis")
-
-
-@pytest.fixture
-def reader(config: JarvisConfig) -> WikiReader:
-    return WikiReader(config.paths.wiki_dir, lambda: ["Wiki"])

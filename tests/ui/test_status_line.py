@@ -1,7 +1,5 @@
 from jarvis.contracts import SystemStatus, TurnView
 from jarvis.ui.status_line import LOOK, WORD_LOOK, StatusLine, phase, slots
-from tests.brain.fakes import HUMAN_STATE
-from tests.workers.samples import running
 
 
 def view(state: str) -> TurnView:
@@ -15,16 +13,9 @@ def system(name: str, status: str) -> tuple[str, SystemStatus]:
 UP = dict([system("mind", "ready"), system("voice", "ready")])
 
 
-def test_renders_state_presence_and_tasks_by_core_name():
-    task = running("K-7", "low").model_copy(update={"core": "Core 1"})
-    line = StatusLine().render(view("answer_speaking"), HUMAN_STATE, [task], True, UP)
-    assert "K-" not in line
-    assert line == "▶ speaking · ◆ working | present, screen, typing | tasks: Core 1 low running"
-
-
 def test_a_user_pause_reads_holding():
-    line = StatusLine().render(view("user_thinking"), None, [], False, UP)
-    assert line.startswith("● listening | ")
+    line = StatusLine().render(view("user_thinking"), False, UP)
+    assert line == "● listening"
 
 
 def test_the_word_follows_playback_and_the_reply():
@@ -77,11 +68,3 @@ def test_the_slots_name_the_audio_the_mind_and_the_hands():
     }
 
 
-def test_the_status_line_joins_the_slots():
-    line = StatusLine().render(view("answer_speaking"), None, [], False, UP)
-    assert line.startswith("○ quiet · ⠋ thinking | ")
-    task = running("K-7", "low")
-    assert StatusLine().render(view("idle"), None, [task], False, UP).startswith(
-        "○ quiet · ◆ working | "
-    )
-    assert StatusLine().render(view("idle"), None, [], False, UP).startswith("○ idle | ")

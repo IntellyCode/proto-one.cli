@@ -6,26 +6,10 @@ from huggingface_hub import constants
 
 from jarvis.app.claude_login import ClaudeLogin
 from jarvis.audio.speech_input import PARAKEET_DIR
-from jarvis.character.probe_writer import probe_header
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 
-RUN_DIRS = (
-    "responder",
-    "worker",
-    "policy",
-    "reflect",
-    "escalation",
-    "sleep",
-    "sleep_agent",
-    "sleep_light",
-    "verifier",
-    "lessons",
-    "personality",
-    "probe",
-    "lexicon",
-    "prompts",
-)
+RUN_DIRS = ("responder", "policy", "summary", "probe", "prompts")
 
 
 class Preflight:
@@ -60,13 +44,6 @@ class Preflight:
         core = paths.config_dir / "personality" / "core.md"
         if not core.exists():
             errors.append(f"the character essay {core} is missing; run `uv run jarvis init`")
-        else:
-            probes = core.with_name("probes.yaml")
-            header = probe_header(core.read_text().strip())
-            if not probes.exists() or not probes.read_text().startswith(header):
-                errors.append(
-                    f"the probe set {probes} is missing or stale; run `uv run jarvis init`"
-                )
         if not ClaudeLogin().is_logged_in(config.claude.config_dir):
             errors.append("Claude is logged out; run `claude` in a terminal and log in")
         errors.extend(self.check_writes(config))

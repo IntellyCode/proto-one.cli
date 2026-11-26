@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 from jarvis.brain.exchange import Exchange
-from jarvis.contracts import AnswerUnit, Heard, Injection, Thought
+from jarvis.contracts import AnswerUnit, Heard
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
 
@@ -27,8 +27,8 @@ class Reply:
     A `listening` reply answers the pieces of one utterance: its events wait in `queue`, and its
     said lines join the conversation's lines when a release plays them. `mind()` moves it to
     `live` and streams its units; `yield_floor()` returns it to `listening`. Every other reply is
-    `live` from the start. `generating` is true while a query of the reply streams, `steers`
-    holds the injections that cut it, and `cut` marks a query an interrupt cut.
+    `live` from the start. `generating` is true while a query of the reply streams, and `cut`
+    marks a query an interrupt cut.
 
     `ready` is set once the reply knows what it does with the latest piece it carries, and
     `outcome` names it: `words` when its first answer sentence carries speech, `nothing` when
@@ -39,8 +39,8 @@ class Reply:
     sample the pieces cover, and `conversation_id` the conversation the reply was started in.
 
     `exchange` holds the lines of the reply. `queue` holds the events, then the end marker.
-    `released` holds the texts of the units a release yielded. `thoughts` and `riders` are the
-    items the reply's first query takes, `streaming` marks a query sent to the session, `reached`
+    `released` holds the texts of the units a release yielded. `riders` are the items the
+    reply's first query takes, `streaming` marks a query sent to the session, `reached`
     marks its first stream event, `task` is the reply's run, and `consuming` marks a release in
     progress. `started_ts` is the monotonic time the reply started. `abandoned` marks a reply
     dropped before its query reached the session, `finished` its run's end, `settled` that its
@@ -64,7 +64,6 @@ class Reply:
         self.on_act: Callable[[], str | None] | None = None
         self.started_ts = time.monotonic()
         self.queue: asyncio.Queue[object] = asyncio.Queue()
-        self.thoughts: list[Thought] = []
         self.riders: list[Rider] = []
         self.released: list[str] = []
         self.streaming = False
@@ -72,7 +71,6 @@ class Reply:
         self.consuming = False
         self.task: asyncio.Task[None] | None = None
         self.generating = False
-        self.steers: list[Injection] = []
         self.cut = False
         self.abandoned = False
         self.finished = False

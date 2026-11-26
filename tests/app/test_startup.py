@@ -72,23 +72,23 @@ async def test_a_failing_step_lets_its_round_finish_and_every_begun_close_runs()
     startup = Startup(bus, shutdown)
     closed: list[str] = []
 
-    async def camera():
-        raise RuntimeError("camera failed to open")
+    async def microphone():
+        raise RuntimeError("microphone failed to open")
 
     startup.register("database", lambda: None, lambda: closed.append("database"))
-    startup.register("vision", camera, lambda: closed.append("vision"))
+    startup.register("microphone", microphone, lambda: closed.append("microphone"))
     startup.register("mind", lambda: None, lambda: closed.append("mind"))
 
     async def run():
-        with pytest.raises(RuntimeError, match="camera failed"):
+        with pytest.raises(RuntimeError, match="microphone failed"):
             await startup.run()
 
     reported = await statuses(bus, run)
     assert [(s.system, s.detail) for s in reported if s.status == "failed"] == [
-        ("vision", "camera failed to open")
+        ("microphone", "microphone failed to open")
     ]
     await shutdown.run()
-    assert closed == ["mind", "vision", "database"]
+    assert closed == ["mind", "microphone", "database"]
 
 
 async def test_fail_from_a_thread_publishes_failed_with_the_detail():

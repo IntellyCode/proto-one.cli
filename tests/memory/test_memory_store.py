@@ -7,11 +7,10 @@ import pytest
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import PresenceRollup, PresenceTransition, ProposalResolved
+from jarvis.contracts import ProposalResolved
 from jarvis.memory import MemoryStore
-from tests.contracts.samples import HEARTBEAT_RECORD, PRINCIPLE_REVISION, SPEECH_PROPOSAL
+from tests.contracts.samples import SPEECH_PROPOSAL
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.memory.samples import add
 
 
 @pytest.fixture
@@ -23,86 +22,8 @@ async def store(config: JarvisConfig, tmp_path: Path):
     await store.open()
     await store.conversations.open("C-1", 1_000.0)
     await store.conversations.close("C-1", 1_100.0, 4)
-    await store.heartbeats.append(HEARTBEAT_RECORD)
     yield store
     await store.close()
-
-
-async def lessons_pass(store: MemoryStore, fail: bool):
-    async with store.pass_scope("C-1", marker="captured") as scope:
-        await scope.apply([add("lesson", "Alex said: be brief")], "lessons", "C-1")
-        [rule_id] = await scope.apply([add("lesson", "Be brief.")], "lessons", "C-1")
-        await scope.append_revision(
-            PRINCIPLE_REVISION.model_copy(update={"principle_id": rule_id})
-        )
-        assert len(await store.memories.by_kind(["lesson"])) == 2
-        if fail:
-            raise RuntimeError("pass failed")
-
-
-async def table_counts(store: MemoryStore) -> dict[str, int]:
-    def counts(connection) -> dict[str, int]:
-        tables = ["memories", "memory_vec", "memory_fts", "principle_revisions"]
-        return {
-            table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in tables
-        }
-
-    return await store.database.run(counts)
-
-
-EMPTY = {"memories": 0, "memory_vec": 0, "memory_fts": 0, "principle_revisions": 0}
-ONE_PASS = {"memories": 2, "memory_vec": 2, "memory_fts": 2, "principle_revisions": 1}
-
-
-async def test_pass_scope_commits_writes_and_marker_together(store: MemoryStore):
-    await lessons_pass(store, fail=False)
-    assert await table_counts(store) == ONE_PASS
-    assert await store.conversations.pending_capture() == []
-    assert [c.conversation_id for c in await store.conversations.pending_ingest()] == ["C-1"]
-
-
-async def test_pass_scope_rolls_back_writes_and_marker_on_failure(store: MemoryStore):
-    with pytest.raises(RuntimeError):
-        await lessons_pass(store, fail=True)
-    assert await table_counts(store) == EMPTY
-    assert [c.conversation_id for c in await store.conversations.pending_capture()] == ["C-1"]
-
-
-async def test_pass_scope_holds_other_tasks_until_it_ends(store: MemoryStore):
-    entered = asyncio.Event()
-    held = asyncio.Event()
-
-    async def failing_pass():
-        """Holds the scope until `held` is set, then raises."""
-        async with store.pass_scope("C-1", marker="ingested") as scope:
-            await scope.apply([add("episode", "a chat")], "sleep_agent", "C-1")
-            entered.set()
-            await held.wait()
-            raise RuntimeError("pass failed")
-
-    task = asyncio.create_task(failing_pass())
-    await entered.wait()
-    write = asyncio.create_task(store.kv.set("key", "value"))
-    await asyncio.sleep(0)
-    assert not write.done()
-    held.set()
-    with pytest.raises(RuntimeError):
-        await task
-    await write
-    assert task.done()
-    assert await store.kv.get("key") == "value"
-    assert await table_counts(store) == EMPTY
-
-
-WATERMARK = {"lexicon.through_ts": "1200.0", "sleep.last_long_ts": "1100.0"}
-
-
-async def test_pass_scope_commits_its_kv_pairs_with_the_marker(store: MemoryStore):
-    async with store.pass_scope("C-1", marker="ingested", kv=WATERMARK) as scope:
-        await scope.mark_task_gisted("K-404")
-    assert await store.conversations.pending_ingest() == []
-    assert await store.kv.get("sleep.last_long_ts") == "1100.0"
 
 
 async def test_open_migrates_into_the_backups_directory_of_the_data_dir(
@@ -128,7 +49,7 @@ async def test_open_seeds_an_unnamed_owner(store: MemoryStore):
     assert await store.persons.names("owner") == []
 
 
-async def test_run_persists_presence_and_proposal_events(config: JarvisConfig, tmp_path: Path):
+async def test_run_persists_proposal_resolutions(config: JarvisConfig, tmp_path: Path):
     config = config.model_copy(
         update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
     )
@@ -138,21 +59,6 @@ async def test_run_persists_presence_and_proposal_events(config: JarvisConfig, t
     await store.proposals.record(SPEECH_PROPOSAL, "accepted")
     runner = asyncio.create_task(store.run())
     await asyncio.sleep(0)
-    rollup = PresenceRollup(
-        ts=60.0,
-        window_start=60.0,
-        present_fraction=1.0,
-        dominant_activity="reading",
-        mean_valence=None,
-        mean_arousal=None,
-        n_frames_with_face=30,
-    )
-    bus.publish(
-        PresenceTransition(
-            ts=1.0, present=True, identity="owner", attention="agent", activity="sitting", conf=1.0
-        )
-    )
-    bus.publish(rollup)
     bus.publish(
         ProposalResolved(
             ts=2.0,
@@ -166,11 +72,6 @@ async def test_run_persists_presence_and_proposal_events(config: JarvisConfig, t
             break
         await asyncio.sleep(0.01)
     runner.cancel()
-    transitions = await store.database.run(
-        lambda connection: connection.execute("SELECT COUNT(*) FROM presence_log").fetchone()[0]
-    )
-    assert transitions == 1
-    assert await store.presence.rollups(0.0, 1e12) == [rollup]
     assert await store.proposals.delivered_refs(0.0) == {SPEECH_PROPOSAL.source_ref}
     assert (tmp_path / "data" / "jarvis.db").exists()
     await store.close()

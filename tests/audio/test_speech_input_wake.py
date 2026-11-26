@@ -179,7 +179,7 @@ def mute(speech: SpeechInput, gate: Gate, muted: bool):
 def config() -> JarvisConfig:
     config = JarvisConfig.load(Path("config/jarvis.yaml"))
     config.audio = config.audio.model_copy(
-        update={"echo_cancel": False, "foreground_gate": False}
+        update={"echo_cancel": False, "foreground_margin_db": -1000.0, "min_speech_dbfs": -1000.0}
     )
     return config
 

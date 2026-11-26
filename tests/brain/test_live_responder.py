@@ -14,7 +14,6 @@ from jarvis.contracts import AnswerUnit, Heard, HeardRun, SdkRunRecorded, TurnRe
 from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
-from tests.brain.fakes import FakeTasks
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
@@ -40,15 +39,12 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(
         AccessConfig(deny_read=[]),
-        config.workers.model_copy(update={"trusted_folders": []}),
         config.paths.model_copy(
             update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
         ),
         tmp_path,
     )
-    brain = Brain(
-        config, gateway, memory, FakeTasks(), None, None, bus, owner(), policy=policy
-    )
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
     await brain.start()
     now = time.time()
     await memory.conversations.open("C-1", now)
@@ -104,15 +100,12 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(
         AccessConfig(deny_read=[]),
-        config.workers.model_copy(update={"trusted_folders": []}),
         config.paths.model_copy(
             update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
         ),
         tmp_path,
     )
-    brain = Brain(
-        config, gateway, memory, FakeTasks(), None, None, bus, owner(), policy=policy, extra=extra
-    )
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, extra=extra)
     await brain.start()
     await memory.conversations.open("C-1", time.time())
     return brain, memory, bus

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
+from jarvis.audio.name_gate import NameGate
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -24,13 +25,12 @@ from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
     FakePauseLog,
-    FakePeople,
     FakeProposalStore,
     FakeResponder,
     FakeSpeechInput,
     FakeSpeechOutput,
-    FakeThoughts,
     FakeTurnLog,
+    PlainMatcher,
     tokens,
     words,
 )
@@ -110,21 +110,18 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
     controller = TurnController(
         config.turns,
         config.audio,
-        config.heartbeat,
         bus,
         speech_in,
         speech_out,
         TypedMode(),
-        SpeakerRuns(FakePeople(), owner()),
-        None,
+        SpeakerRuns(owner()),
         FakeResponder(wall, "The answer follows."),
-        FakeThoughts(),
         Riders(),
         turns,
         FakePauseLog(),
         FakeProposalStore(),
         clock,
-        lambda now: False,
+        NameGate(config.listen, PlainMatcher()),
     )
     lines: list[str] = []
     sink = logger.add(lambda line: lines.append(line.record["message"]), level="DEBUG")

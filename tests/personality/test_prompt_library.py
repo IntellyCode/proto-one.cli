@@ -7,9 +7,7 @@ from tests.fakes.owner import owner
 
 PROMPT = 'Tell {owner} the result. Reply as {"speak": true, "text": "..."}; {owner} decides.\n'
 PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
-PARADIGM = (
-    "# The paradigm\n\n## Common\n\nLines.\n\n## Mind\n\nNothing.\n\n## Reflection\n\nTags.\n"
-)
+PARADIGM = "# The paradigm\n\n## Common\n\nLines.\n\n## Mind\n\nNothing.\n"
 
 
 def _library(tmp_path: Path) -> PromptLibrary:
@@ -38,9 +36,8 @@ def test_prompts_render_the_owner_before_and_after_the_name_is_known(tmp_path):
 
 
 @pytest.mark.parametrize("name", [None, "Alex"])
-def test_the_mind_prompt_asks_the_name_while_it_is_unknown(tmp_path, name):
+def test_the_mind_prompt_names_the_owner_by_his_label(tmp_path, name):
     rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(name), "Jarvis").text("responder")
-    assert "When a `[Context]` line says the owner's name is unknown, ask the owner" in rendered
     assert "{owner}" not in rendered
     assert (f"[Person: {name}]" in rendered) == (name is not None)
     assert ("[Person: the owner]" in rendered) == (name is None)
@@ -59,7 +56,6 @@ def test_file_writes_the_rendered_prompt_under_run_prompts(tmp_path):
     [
         ("common", "Lines.\n\nSpeak to Alex.\n"),
         ("mind", "Lines.\n\nNothing.\n\nSpeak to Alex.\n"),
-        ("reflection", "Lines.\n\nTags.\n\nSpeak to Alex.\n"),
     ],
 )
 def test_a_paradigm_header_assembles_its_parts_before_the_role_prompt(tmp_path, part, expected):

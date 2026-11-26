@@ -3,7 +3,6 @@
 import os
 import unicodedata
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,7 @@ from jarvis.mac.iwork_documents import IWorkDocuments
 from jarvis.mac.keynote_document import KeynoteDocument
 from jarvis.mac.numbers_document import NumbersDocument
 from jarvis.mac.pages_document import PagesDocument
-from jarvis.mac.tool_reply import STAGED, guarded
+from jarvis.mac.tool_reply import guarded
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 FORMATS = {
@@ -38,7 +37,7 @@ TEXT = {"type": "string", "description": "The text to write."}
 
 DOCUMENTS = (
     "iwork_documents",
-    "Lists the documents open in Pages, Keynote and Numbers that the task may read, each with "
+    "Lists the documents open in Pages, Keynote and Numbers that you may read, each with "
     "its app, name, path and whether it holds unsaved changes. Apps that are closed stay closed.",
     EMPTY_SCHEMA,
     READ_ONLY,
@@ -94,7 +93,7 @@ READ = (
 CREATE = (
     "iwork_create",
     "Makes a new Pages, Keynote or Numbers document, picked by the path's ending, and saves it "
-    "at that path inside the task's write folders; it stays open for edits.",
+    "at that path inside the write folders; it stays open for edits.",
     {
         "type": "object",
         "properties": {
@@ -111,10 +110,9 @@ CREATE = (
 
 SAVE = (
     "iwork_save",
-    "Saves a document inside the task's write folders, or saves it as a new file there with "
+    "Saves a document inside the write folders, or saves it as a new file there with "
     "`save_as`; the open document then lives at the new path. `password` with `hint` sets the "
-    "document's password, and `remove_password` with the current `password` removes it; both "
-    "stage for the owner's yes and save once he agrees.",
+    "document's password, and `remove_password` with the current `password` removes it.",
     {
         "type": "object",
         "properties": {
@@ -137,7 +135,7 @@ SAVE = (
 
 EXPORT = (
     "iwork_export",
-    "Exports a readable document to a new file inside the task's write folders. Pages takes "
+    "Exports a readable document to a new file inside the write folders. Pages takes "
     "PDF, Microsoft Word, EPUB, unformatted text, formatted text and Pages 09; Keynote PDF, "
     "Microsoft PowerPoint, HTML, QuickTime movie, slide images and Keynote 09; Numbers PDF, "
     "Microsoft Excel, CSV and Numbers 09. `options` takes the app's export options by name: "
@@ -147,8 +145,7 @@ EXPORT = (
     "format2160p, native size), movie_codec, movie_framerate, export_style (IndividualSlides, "
     "SlideWithNotes, Handouts), all_stages, skipped_slides, borders, slide_numbers, date, "
     "raw_kpf, password, password_hint, include_comments, pdf_image_quality; Numbers "
-    "exclude_summary_worksheet, password, password_hint, image_quality, include_comments. An "
-    "export with a password stages for the owner's yes.",
+    "exclude_summary_worksheet, password, password_hint, image_quality, include_comments.",
     {
         "type": "object",
         "properties": {
@@ -163,7 +160,7 @@ EXPORT = (
 
 CLOSE = (
     "iwork_close",
-    "Closes a document the task opened or created. A document inside the write folders saves "
+    "Closes a document you opened or created. A document inside the write folders saves "
     "as it closes; any other document closes when it holds no changes. Documents the owner "
     "opened stay open.",
     {
@@ -182,8 +179,7 @@ CLOSE = (
 
 DELETE = (
     "iwork_delete",
-    "Moves a document inside the task's write folders to the Trash, after the owner says yes. "
-    "It stages for his yes.",
+    "Moves a document inside the write folders to the Trash.",
     {"type": "object", "properties": {"path": PATH}, "required": ["path"]},
 )
 
@@ -337,7 +333,7 @@ def _edit(name: str, description: str, ops: list[str], properties: dict) -> tupl
 
 PAGES_EDIT = _edit(
     "pages_edit",
-    "Edits a Pages document inside the task's write folders. `append` adds `text` as a new "
+    "Edits a Pages document inside the write folders. `append` adds `text` as a new "
     "paragraph at the end; `replace` swaps the one passage matching `find` exactly, inside one "
     "paragraph, for `text` and keeps the rest of the document as it stands; `set_body` writes "
     "the whole body in the body style; `fill_placeholder` fills the template placeholder `tag` "
@@ -385,7 +381,7 @@ PLAY_ACTIONS = [
 
 KEYNOTE_EDIT = _edit(
     "keynote_edit",
-    "Edits and plays a Keynote deck inside the task's write folders. `add_slide` appends a "
+    "Edits and plays a Keynote deck inside the write folders. `add_slide` appends a "
     "slide in `layout` with any of `title`, `body` and `notes`; `set_slide` changes slide `n`'s "
     "`layout`, `title`, `body`, `notes`, `skipped`, `title_showing` and `body_showing`; "
     "`remove_slide` removes slide `n`; `duplicate_slide` copies slide `n` after slide `to` "
@@ -438,7 +434,7 @@ KEYNOTE_EDIT = _edit(
 
 NUMBERS_EDIT = _edit(
     "numbers_edit",
-    "Edits a Numbers document inside the task's write folders. `add_sheet` adds the sheet "
+    "Edits a Numbers document inside the write folders. `add_sheet` adds the sheet "
     "`name`, `delete_sheet` deletes `sheet`, `rename_sheet` names `sheet` `name`; on a table, "
     "`transpose` swaps rows and columns, `remove` removes `row` or `column`, and "
     "`add_row_above`, `add_row_below`, `add_column_before` and `add_column_after` insert beside "
@@ -464,21 +460,20 @@ NUMBERS_EDIT = _edit(
 
 
 class IWorkTools:
-    """The Pages, Keynote and Numbers tools of a worker, each document named by its path.
+    """The Pages, Keynote and Numbers tools of System 1, each document named by its path.
 
     `tools()` returns a fresh list of the ten tools. A document opens and reads once `readable`
     returns None for its path, the read rules every file tool follows. Creating, editing,
     saving, Save As, an export's target and a move to the Trash need `writable` to return None
-    for each path they write, the write rules of the task's file tools; any other answer is the
+    for each path they write, the write rules of the file tools; any other answer is the
     tool's reply. A read closes a document it opened itself once the content is read, and a
-    path is taken as its real path in NFC. A move to the Trash calls `stage(readback, run)` with
-    a read-back naming the app, file, folder and last change, and a password change stages with
-    a read-back naming the action and the document; the password travels only as argv. The edit
+    path is taken as its real path in NFC. A move to the Trash, a password change and a
+    password export run at once and log a line naming the action and the document; the password
+    travels only as argv. The edit
     tools pass the shared table, item and document ops to `content` and the rest to the app's
     document class, and every media file they place passes `readable`. A slideshow belongs to
-    the task, named by `task()`, that started it: only that task moves or stops it, and its
-    close of the deck or `end(task_id)` stops it. An export with a password stages like a
-    password change. Reads end at `guard` characters.
+    the caller, named by `task()`, that started it: only that caller moves or stops it, and its
+    close of the deck or `end(task_id)` stops it. Reads end at `guard` characters.
     """
 
     def __init__(
@@ -488,7 +483,6 @@ class IWorkTools:
         keynote: KeynoteDocument,
         numbers: NumbersDocument,
         content: IWorkContent,
-        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
         owner_label: str,
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
@@ -500,7 +494,6 @@ class IWorkTools:
         self._keynote = keynote
         self._numbers = numbers
         self._content = content
-        self._stage = stage
         self._owner = owner_label
         self._readable = readable
         self._writable = writable
@@ -530,7 +523,7 @@ class IWorkTools:
                 continue
             changed = ", unsaved changes" if item["modified"] else ""
             lines.append(f"{item['app']}: {item['name']} at {item['path']}{changed}")
-        return text("\n".join(lines) or "The open iWork documents the task may read: none.")
+        return text("\n".join(lines) or "The open iWork documents you may read: none.")
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         path = _path(args["path"])
@@ -608,18 +601,10 @@ class IWorkTools:
             await self._documents.open(path)
             await self._documents.export(path, to, args["format"], options)
             return text(f"Exported {path} as {args['format']} to {to}.")
-        readback = (
-            f"Export the {app.name} document {Path(path).name} as {args['format']} to {to}, "
-            "locked with the password you gave."
-        )
-
-        async def run() -> str:
-            await self._documents.open(path)
-            await self._documents.export(path, to, args["format"], options)
-            return f"Exported {path} as {args['format']} to {to} with a password."
-
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        logger.info("iWork export of {} as {} to {} with a password", path, args["format"], to)
+        await self._documents.open(path)
+        await self._documents.export(path, to, args["format"], options)
+        return text(f"Exported {path} as {args['format']} to {to} with a password.")
 
     async def _close(self, args: dict[str, Any]) -> dict[str, Any]:
         path = _path(args["path"])
@@ -646,14 +631,8 @@ class IWorkTools:
             return text(reason)
         if not os.path.exists(path):
             return text(f"{path} names a file that exists nowhere.")
-        changed = datetime.fromtimestamp(os.stat(path).st_mtime).strftime("%-d %B %Y at %H:%M")
-        file = Path(path)
-        readback = (
-            f"Move the {app.name} document {file.name} in {file.parent}, last changed "
-            f"{changed}, to the Trash."
-        )
-        action_id = self._stage(readback, lambda: self._documents.trash(path))
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        logger.info("iWork move to the Trash: {} document {}", app.name, path)
+        return text(await self._documents.trash(path))
 
     def _editor(
         self, name: str, document: PagesDocument | KeynoteDocument | NumbersDocument
@@ -696,23 +675,9 @@ class IWorkTools:
         await self._documents.open(path)
         remove = args.get("remove_password", False)
         password, hint = args["password"], args.get("hint", "")
-        file = Path(path)
-        if remove:
-            readback = (
-                f"Remove the password from the {app.name} document {file.name} in {file.parent}."
-            )
-        else:
-            readback = (
-                f"Set a password on the {app.name} document {file.name} in {file.parent}; it then "
-                "opens only with the password you gave."
-            )
-
-        async def run() -> str:
-            await self._documents.open(path)
-            return await self._documents.password(path, password, hint, remove)
-
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        action = "removed from" if remove else "set on"
+        logger.info("iWork password {} the {} document {}", action, app.name, path)
+        return text(await self._documents.password(path, password, hint, remove))
 
     async def end(self, task_id: str):
         """Stops the slideshow `task_id` started when it still runs."""
@@ -729,7 +694,7 @@ class IWorkTools:
             self._shows[task] = path
             return ""
         if self._shows.get(task) != path:
-            return f"{action} acts on a show this task started from {path} with play start."
+            return f"{action} acts on a show you started from {path} with play start."
         if action == "stop":
             del self._shows[task]
         return ""

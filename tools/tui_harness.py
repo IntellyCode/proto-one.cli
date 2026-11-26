@@ -13,7 +13,7 @@ Usage:
 Steps:
     wait:<screen>      Pause until the screen reaches a named state. Screens are the state
                        words idle, listening, thinking, speaking and closing, and the view
-                       names brain, transcript and work.
+                       names brain and transcript.
     key:<keys>         Press comma-separated Textual key names, for example `key:ctrl+t` or
                        `key:escape,m`. Escape moves focus from the input line to the view, so
                        `key:escape,m` toggles the microphone mute in voice mode.
@@ -21,7 +21,7 @@ Steps:
                        (every system ready), `ready=a,b` (the named systems ready), `close=a,b`
                        (the named systems closed), `closing` (the closing view), `fade` (the
                        fade into the background, running while the next steps proceed),
-                       `agents` (runs, tasks, passes and a tick for several agents),
+                       `agents` (runs of the responder, the summary and the probe),
                        `history` (a few transcript turns), `listening`, `listening_long` (a
                        partial of more than three rows), `thinking` (reply running, no audio),
                        `speaking` (audio playing), `speaking_long` (a clause of more than three
@@ -47,9 +47,6 @@ from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     Correction,
-    HeartbeatRecord,
-    HeartbeatTicked,
-    MaintenanceFinished,
     PartialTranscript,
     PlaybackChanged,
     SdkRunRecord,
@@ -59,7 +56,6 @@ from jarvis.contracts import (
     TurnStateChanged,
     TurnView,
     VadFrame,
-    WorkerEvent,
 )
 from jarvis.ui.jarvis_tui import VIEWS, JarvisTui
 from jarvis.ui.status_bar import LOOKS
@@ -75,9 +71,7 @@ SYSTEM_NAMES = [
     "parakeet",
     "pocket_tts",
     "embedder",
-    "reflection",
     "mind",
-    "heartbeat",
 ]
 CLOSE_ORDER = list(reversed(SYSTEM_NAMES))
 WAIT_POLL_S = 0.05
@@ -106,26 +100,9 @@ HISTORY = [
     ("Jarvis", "Profit is the reward for bearing exactly that unmeasurable kind of risk."),
 ]
 AGENT_RUNS = [
-    ("responder", "claude-haiku-4-5", "low", 0.012),
-    ("reflect", "claude-opus-4-7", "medium", 0.09),
-    ("worker", "claude-opus-4-7", "high", 0.42),
-    ("heartbeat", "claude-sonnet-5-5", "medium", 0.03),
-    ("sleep_agent", "claude-sonnet-5-5", "medium", 0.21),
-    ("lessons", "claude-sonnet-5-5", "medium", 0.08),
-    ("personality", "claude-sonnet-5-5", "medium", 0.06),
-    ("sleep_light", "claude-sonnet-5-5", "low", 0.02),
-    ("verifier", "claude-opus-4-7", "medium", 0.15),
-]
-TASKS = [
-    ("K-1", "done", "Compare Knight and Keynes on uncertainty"),
-    ("K-2", "running", "Read the insurance chapter and list its claims"),
-    ("K-3", "queued", "Check the wiki for pages citing Knight"),
-]
-PASSES = [
-    ("sleep_agent", "2 gists written from the last conversation"),
-    ("lessons", "1 lesson consolidated"),
-    ("sleep_light", "lexicon: 1 alias added"),
-    ("personality", "character appraised after the talk"),
+    ("responder", "claude-sonnet-5-5", "medium", 0.012),
+    ("summary", "claude-sonnet-5-5", "low", 0.21),
+    ("probe", "claude-haiku-4-5", "low", 0.001),
 ]
 SCREENS = frozenset(word for word, _, _ in LOOKS.values() if word) | frozenset(VIEWS)
 EVENTS = frozenset({
@@ -171,8 +148,6 @@ def _listening_correction() -> Correction:
 def _sources(clause: list[str]) -> UiSources:
     return UiSources(
         turn=_idle_turn,
-        human=lambda: None,
-        running=lambda: [],
         clause=lambda: clause[-1] if clause else None,
         connection_trouble=lambda: False,
         playing=lambda: False,
@@ -201,20 +176,6 @@ def _agents(harness: _Harness) -> None:
             stop_reason="end_turn", is_error=False,
         )
         publish(SdkRunRecorded(ts=ts, record=record))
-    for task_id, status, summary in TASKS:
-        publish(WorkerEvent(
-            ts=ts, task_id=task_id, conversation_id="C-1", origin_turn_id="T-1",
-            kind="research", status=status, effort="high", summary=summary, speech=None,
-            detail=None, sources=[], priority=3, cost_usd=None, error=None,
-        ))
-    for role, summary in PASSES:
-        publish(MaintenanceFinished(ts=ts, role=role, job_id="J-2", summary=summary,
-                                    cost_usd=0.05))
-    publish(HeartbeatTicked(ts=ts, record=HeartbeatRecord(
-        tick_id="H-1", tick_type="wiki_read", ts=ts, page="PoliticalRiskWiki/index.md",
-        outcome="finding", summary="A new link between two pages.", question=None,
-        importance=8, proposal_id=None, cost_usd=0.03, stop_reason=None, is_error=False,
-    )))
 
 
 def _listen(harness: _Harness, text: str, corrections: list[Correction]) -> None:

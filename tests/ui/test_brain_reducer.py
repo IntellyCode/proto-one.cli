@@ -1,14 +1,9 @@
 from jarvis.contracts import (
     ClauseStarted,
-    ConversationStarted,
-    HeartbeatTicked,
-    MaintenanceFinished,
     MindActivity,
     PartialTranscript,
     PlaybackChanged,
-    ProposalResolved,
     QueueNoted,
-    SdkRunRecorded,
     TranscriptionChanged,
     TurnProvisional,
     TurnRecorded,
@@ -16,29 +11,12 @@ from jarvis.contracts import (
     TurnWithdrawn,
     VadFrame,
     Word,
-    WorkerEvent,
 )
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import WAVE_LENGTH, BrainState
-from tests.contracts.samples import (
-    HEARTBEAT_RECORD,
-    SDK_RUN_RECORD,
-    TS,
-    TURN_RECORD,
-    WORKER_TASK_RECORD,
-)
+from tests.contracts.samples import TS, TURN_RECORD
 
 REDUCER = BrainReducer(show_partials=True)
-
-
-def worker(status: str) -> WorkerEvent:
-    record = WORKER_TASK_RECORD
-    return WorkerEvent(
-        ts=TS, task_id=record.task_id, conversation_id=record.conversation_id,
-        origin_turn_id=record.origin_turn_id, status=status,
-        effort=record.effort, summary=f"{record.task_id} {status}", speech=None, detail=None,
-        sources=[], priority=3, cost_usd=None, error=None,
-    )
 
 
 def turn(**fields) -> TurnRecorded:
@@ -51,18 +29,6 @@ def partial(utterance_id: str, text: str, words: list[Word] | None = None) -> Pa
 
 def timed(*pieces: tuple[str, float]) -> list[Word]:
     return [Word(text=text, start_ts=start, end_ts=start + 0.3) for text, start in pieces]
-
-
-def test_a_cancelled_task_and_an_ended_companion_leave_the_work_list():
-    state = BrainState()
-    REDUCER.apply(state, worker("running"), 1.0)
-    REDUCER.apply(state, worker("cancelled"), 2.0)
-    assert state.workers == {}
-    REDUCER.apply(state, worker("waiting"), 3.0)
-    REDUCER.apply(state, worker("done").model_copy(update={"quiet": True}), 4.0)
-    assert state.workers == {}
-    REDUCER.apply(state, worker("done"), 5.0)
-    assert list(state.workers) == [WORKER_TASK_RECORD.task_id]
 
 
 def test_microphone_levels_enter_the_wave_on_a_decibel_scale():
@@ -85,11 +51,10 @@ def test_a_voice_final_closes_its_utterance_and_hides_late_partials():
     assert state.turns == 1 and state.pulses == {"responder": 2.0}
 
 
-def test_an_assistant_turn_sets_latency_and_the_recall():
+def test_an_assistant_turn_sets_latency_and_the_end_mode():
     state = BrainState()
     REDUCER.apply(state, turn(), 7.0)
     assert (state.latency_ms, state.end_mode) == (620.0, "confident")
-    assert (state.recalled, state.recall_ts, state.pulses) == (["M-1", "M-2"], 7.0, {"memory": 7.0})
     assert state.spoke_ts == TS + 2.0
 
 
@@ -113,25 +78,6 @@ def test_clause_starts_collect_per_utterance_until_playback_goes_idle():
     assert state.reply == [("Next.", 3.0, None)]
     REDUCER.apply(state, PlaybackChanged(ts=TS, playing=False, utterance_id=None), 4.0)
     assert state.reply == []
-
-
-def test_background_events_fill_their_functions():
-    state = BrainState(turns=3)
-    passes = MaintenanceFinished(ts=TS, role="sleep_agent", job_id="J-1", summary="2 gists",
-                                 cost_usd=0.04)
-    REDUCER.apply(state, worker("running"), 1.0)
-    REDUCER.apply(state, worker("done"), 2.0)
-    REDUCER.apply(state, HeartbeatTicked(ts=TS, record=HEARTBEAT_RECORD), 3.0)
-    REDUCER.apply(state, passes, 4.0)
-    REDUCER.apply(state, SdkRunRecorded(ts=TS, record=SDK_RUN_RECORD), 5.0)
-    REDUCER.apply(state, ProposalResolved(ts=TS, proposal_id="Q", source_ref="K",
-                                          outcome="delivered"), 6.0)
-    REDUCER.apply(state, ConversationStarted(ts=TS, conversation_id="C-2"), 7.0)
-    assert state.workers["K-1"].status == "done"
-    assert state.beats == [HEARTBEAT_RECORD] and state.beat_ts == 3.0
-    assert state.passes == [passes] and state.runs == [SDK_RUN_RECORD]
-    assert state.pulses == {"hands": 2.0, "pulse": 3.0, "sleep": 4.0, "voice": 6.0}
-    assert state.turns == 0
 
 
 def test_a_provisional_turn_hides_its_partials_until_withdrawn_or_recorded():

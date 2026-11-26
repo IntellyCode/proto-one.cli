@@ -22,14 +22,10 @@ def sources(trouble: list[bool]) -> UiSources:
     """Returns pull values whose connection trouble follows `trouble`."""
     return UiSources(
         turn=lambda: IDLE,
-        human=lambda: None,
-        running=lambda: [],
         clause=lambda: None,
         connection_trouble=lambda: trouble[0],
         playing=lambda: False,
         systems=lambda: {},
-        feed=lambda task_id: [],
-        feed_size=500,
     )
 
 

@@ -6884,3 +6884,49 @@ plays one sound.
 for each switch he makes; a single note a minor third lower reads as the inverse of the on note for
 any one-note sound. The muted path's segments lose the start of long dictation and drop sentences
 after short pauses, and the ordinary path's word-aligned pieces carry every word once.
+## D-477 The lean Jarvis
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** Jarvis is one listening, speaking System 1 session on the owner's Mac that acts
+through the Mac tools and hands long work to Claude Code subagents. The packages `reflection`,
+`workers`, `cores`, `panel`, `show`, `heartbeat`, `lessons`, `character`, `sleep`, `night`,
+`findings`, `places`, `wiki`, `vision` and `people` leave with their wiring, config sections,
+prompts, contracts, tests and documentation; the UI holds the brain and transcript views. Every
+voice is the owner's: `SpeakerRuns` makes each final one run of the owner. `OwnerTurn` reads the
+owner's answer to a read-back as the latest user turn since it. `intentions/` stays and carries
+Jarvis's own reminders beside the Reminders app. The full design lives at the tag
+`full-jarvis-2026-11-26`.
+
+**Why:** a day of real work showed the instant answers in place as the value and System 2, the
+workers, the panel and the passes as interruptions and tokens; the owner chose subtraction on a
+branch with the full version tagged.
+
+## D-478 System 1 carries the full Mac set behind ToolSearch
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** `MacTools.tools()` returns every tool of every switched-on app set, and System 1's
+`jarvis` server serves them beside the screen, transcription, `mute`, `reload`, intention and
+Claude Code session tools. With `responder.tool_search` on (the shipped default) the session sets
+`ENABLE_TOOL_SEARCH=true` and holds `ToolSearch`, so each schema loads when System 1 first reaches
+for it. Every tool runs at once except sends: a send tool stages its send through `ApprovalGate`
+and returns the full read-back as its tool result, and the owner's next yes, typed or spoken,
+releases it through `confirm_action`. Delete runs at once.
+
+**Why:** System 1 acts on the Mac itself, and on-demand loading keeps the session prompt small
+while the whole tool set stays in reach.
+
+## D-479 One read boundary, writes under auto, the foreground gate for barge-in
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** one `ReadCheck` on Jarvis's root and deny list answers every Mac tool's read and
+write, by the same rules as the session's `FolderPolicyHook`. Under `claude.permissions: auto`
+System 1's session opens in auto permission mode and writes in the folders of
+`responder.write_folders`; under `safe`, or with the list empty, it reads only. `ForegroundGate`
+stays as the level check of voice barge-in: speech over playback that it admits for
+`audio.barge_in_ms` publishes `VoiceBargeIn`.
+
+**Why:** results land as editable files in the owner's folders, the root and deny list stay the one
+boundary for every tool, and barge-in needs a guard against residual echo.

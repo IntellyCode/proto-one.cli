@@ -1,4 +1,4 @@
-from jarvis.contracts import HumanState, SystemStatus, TurnState, TurnView, WorkerTaskRecord
+from jarvis.contracts import SystemStatus, TurnState, TurnView
 from jarvis.contracts.literals import SPEAKING_STATES as REPLYING
 from jarvis.ui.palette import BRASS, INK_DIM, STEEL, WARM
 
@@ -91,7 +91,7 @@ def slots(
     `listening` while the owner speaks or pauses (`turn_state` or `hearing`) and `quiet`
     otherwise, a muted microphone included. Slot 2 is
     `thinking` while System 1 generates (`generating`) and nothing plays. Slot 3 is `working`
-    while a tool or a worker runs (`working`). Three empty slots read `idle` in slot 1, a muted
+    while a tool runs (`working`). Three empty slots read `idle` in slot 1, a muted
     microphone excepted.
     """
     if closing:
@@ -126,43 +126,26 @@ def tally(systems: dict[str, SystemStatus]) -> str:
 
 
 class StatusLine:
-    """The one-line live status: the slot words, presence and running tasks.
+    """The one-line live status: the slot words.
 
-    The slot words are those of `slots`; `thinking` follows the turn state's replying states and
-    `working` follows the running tasks.
+    The slot words are those of `slots`; `thinking` follows the turn state's replying states.
     """
 
-    def render(
-        self,
-        view: TurnView,
-        human: HumanState | None,
-        running: list[WorkerTaskRecord],
-        playing: bool,
-        systems: dict[str, SystemStatus],
-    ) -> str:
+    def render(self, view: TurnView, playing: bool, systems: dict[str, SystemStatus]) -> str:
         """Returns the status line.
 
         Args:
             view: The turn controller's view.
-            human: The latest human state; None leaves the presence segment out.
-            running: The queued and running worker tasks.
             playing: Whether audio reaches the device.
             systems: The latest status of every registered system.
 
         Returns:
-            The parts joined by ` | `.
+            The slot words.
         """
-        tasks = ", ".join(
-            f"{task.core} {task.effort} {task.status}" for task in running
-        )
-        presence = [] if human is None else [_presence(human)]
-        state = _state(view, playing, systems, bool(running))
-        return " | ".join([state, *presence, f"tasks: {tasks or 'none'}"])
+        return _state(view, playing, systems)
 
 
-def _state(
-    view: TurnView, playing: bool, systems: dict[str, SystemStatus], working: bool
-) -> str:
+def _state(view: TurnView, playing: bool, systems: dict[str, SystemStatus]) -> str:
     closing = any(s.status in ENDING for s in systems.values())
     if loading(systems) and not closing:
         return f"{LOOK['LOADING'][0]} LOADING {tally(systems)}"
@@ -174,7 +157,7 @@ def _state(
         closing=closing,
         typing=False,
         generating=view.state in REPLYING,
-        working=working,
+        working=False,
         transcribing=False,
     )
     parts = [f"{WORD_LOOK[word][0]} {word}" for word in words if word]
@@ -182,8 +165,3 @@ def _state(
         parts[0] += f" {tally(systems)}"
     return " · ".join(parts)
 
-
-def _presence(human: HumanState) -> str:
-    if not human.present:
-        return "absent"
-    return f"present, {human.attention or 'gaze unknown'}, {human.activity.replace('_', ' ')}"

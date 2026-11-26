@@ -16,7 +16,6 @@ import objc
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
-from jarvis.people.speaker_embedder import MODEL_FILE as SPEAKER_MODEL
 from tools.echo_check import EchoCheck
 from tools.echo_check.empty_recording_error import EmptyRecordingError
 
@@ -30,8 +29,7 @@ def main(argv: list[str] | None = None) -> int:
 
     With `--analyse DIR` the session in `DIR` is analysed alone, its missing runs marked. A run
     that captures no audio prints one line and exits 1, the finished runs saved. The Parakeet
-    and speaker models are required; the first missing one is named in one line and the exit
-    code is 1.
+    model is required; when it is missing, its path is named in one line and the exit code is 1.
     """
     parser = argparse.ArgumentParser(
         prog="echo_check", description="Record and analyse an echo check."
@@ -49,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         config = config.model_copy(update={"paths": paths})
     models = config.paths.models_dir
-    needed = (models / PARAKEET_DIR, models / SPEAKER_MODEL)
+    needed = (models / PARAKEET_DIR,)
     missing = [path for path in needed if not path.exists()]
     if missing:
         print(

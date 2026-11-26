@@ -11,7 +11,6 @@ from jarvis.contracts import (
     FinalTranscript,
     Heard,
     HeardRun,
-    PresenceRollup,
     SpokenResult,
     TurnRecord,
     TurnRecorded,
@@ -28,8 +27,7 @@ class TurnRecorder:
     """Writes the user and assistant turns.
 
     Each turn touches the conversation clock, is appended to the turn log, joins the last two
-    turns and is published as `TurnRecorded`. User turns carry the affect of the latest presence
-    rollup. Time comes from `now`.
+    turns and is published as `TurnRecorded`. Time comes from `now`.
     """
 
     def __init__(
@@ -39,16 +37,13 @@ class TurnRecorder:
         clock: ConversationClock,
         channel: Literal["voice", "text"],
         now: Callable[[], float],
-        off_record: Callable[[], bool] = lambda: False,
     ):
         self._turns = turns
         self._bus = bus
         self._clock = clock
         self._channel = channel
         self._now = now
-        self._off_record = off_record
         self._recent: deque[TurnRecord] = deque(maxlen=2)
-        self.rollup: PresenceRollup | None = None
 
     @property
     def recent(self) -> list[TurnRecord]:
@@ -133,7 +128,7 @@ class TurnRecorder:
                 if whole
                 else [c for c in final.corrections if run.start_ts <= c.start_ts < run.end_ts],
                 person_id=run.person_id,
-                off_record=self._off_record(),
+                off_record=False,
             )
             records.append(record)
         return records
@@ -161,7 +156,7 @@ class TurnRecorder:
             created_ts=now,
             utterance_id=utterance_id,
             person_id=OWNER,
-            off_record=self._off_record(),
+            off_record=False,
         )
         await self._append(record)
         return record
@@ -186,7 +181,7 @@ class TurnRecorder:
             **self._affect(),
             created_ts=self._now(),
             person_id=run.person_id,
-            off_record=self._off_record(),
+            off_record=False,
         )
         await self._append(record)
         return record
@@ -245,19 +240,14 @@ class TurnRecorder:
             user_arousal=None,
             affect_conf=None,
             created_ts=now,
-            off_record=self._off_record(),
+            off_record=False,
             **fields,
         )
         await self._append(record)
         return record
 
     def _affect(self) -> dict[str, float | None]:
-        rollup = self.rollup
-        return {
-            "user_valence": rollup.mean_valence if rollup is not None else None,
-            "user_arousal": rollup.mean_arousal if rollup is not None else None,
-            "affect_conf": None,
-        }
+        return {"user_valence": None, "user_arousal": None, "affect_conf": None}
 
     async def _append(self, record: TurnRecord, utterance_open: bool = False):
         await self._turns.append(record)

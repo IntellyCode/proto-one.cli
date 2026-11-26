@@ -1,8 +1,6 @@
 import asyncio
-import contextlib
 import io
 import json
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,22 +12,14 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 from jarvis.app import preflight as preflight_module
 from jarvis.app.jarvis_app import JarvisApp
 from jarvis.app.preflight import Preflight
-from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
-from jarvis.memory import MemoryStore
 from jarvis.sdk.text_delta import TextDelta
-from tests.app.test_jarvis_app import RESULT, of_type, rig, runners, until
-from tests.fakes.fake_embedder import FakeEmbedder
-from tests.lessons.samples import capture
-from tests.memory.samples import turn
-from tests.sleep.samples import extraction, seed, verdicts
-from tests.sleep.samples import reply as json_reply
-from tests.workers.samples import answer_reply
+from tests.app.test_jarvis_app import RESULT, of_type, rig, until
 
-__all__ = ["rig", "runners"]
+__all__ = ["rig"]
 
 
 @pytest.fixture(autouse=True)
@@ -92,13 +82,6 @@ def test_reports_a_missing_core_md(config: JarvisConfig, tmp_path: Path):
     errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
     core = empty / "personality" / "core.md"
     assert errors == [f"the character essay {core} is missing; run `uv run jarvis init`"]
-
-
-def test_reports_a_stale_probe_set(config: JarvisConfig):
-    probes = config.paths.config_dir / "personality" / "probes.yaml"
-    probes.write_text("# Probe set of core.md sha256 0000\n")
-    errors = Preflight().check(config, "text")
-    assert errors == [f"the probe set {probes} is missing or stale; run `uv run jarvis init`"]
 
 
 def test_reports_a_logged_out_claude(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch):
@@ -192,50 +175,16 @@ def test_an_unknown_pocket_voice_names_the_voices_it_knows(config: JarvisConfig)
 
 
 async def test_every_path_a_fake_run_creates_is_a_write_location(
-    config: JarvisConfig,
-    rig: SimpleNamespace,
-    runners: list[SimpleNamespace],
-    monkeypatch: pytest.MonkeyPatch,
+    config: JarvisConfig, rig: SimpleNamespace
 ):
     (config.paths.models_dir / VOCABULARY).write_text(json.dumps({"joint": {"vocabulary": []}}))
-    rig.gateway.denied = set()
-    store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())
-    await store.open()
-    await seed(store, [turn("T-1", "C-old", time.time() - 3600, "Short answers.", speaker="user")])
-    await store.close()
-    rig.gateway.script(
-        "responder", [TextDelta(text="Hello."), RESULT], [TextDelta(text="Done."), RESULT]
-    )
-    rig.gateway.script("sleep_agent", json_reply(extraction()))
-    rig.gateway.script("verifier", json_reply(verdicts(1)))
-    rig.gateway.script("lessons", json_reply(capture()))
-    rig.gateway.script("worker", answer_reply())
+    rig.gateway.script("responder", [TextDelta(text="Hello."), RESULT])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "text", heartbeat=False).run())
+        run = asyncio.create_task(JarvisApp(config, "text").run())
         await until(lambda: rig.gateway.opens)
         pipe.send_text("hello Jarvis\r")
         await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 2)
-        start_task = rig.brains[0].tools.tools[0]
-        await start_task.handler(
-            {
-                "said": "hello Jarvis",
-                "question": "Who is Knight?",
-                "done_when": "the name",
-                "effort": "low",
-                "model": "sonnet",
-            }
-        )
-        await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 3)
-        jobs = runners[0].jobs
-        for job in [
-            *jobs.long.values(),
-            *jobs.light.values(),
-            *jobs.daily.values(),
-            *jobs.weekly.values(),
-        ]:
-            with contextlib.suppress(Exception):
-                await job()
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
     data_dir = config.paths.data_dir

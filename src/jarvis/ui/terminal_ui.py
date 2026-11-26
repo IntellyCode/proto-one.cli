@@ -14,7 +14,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
-from jarvis.contracts import TurnRecord, WorkerEvent
+from jarvis.contracts import TurnRecord
 from jarvis.hotkeys import GlobalKeys
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.line_ui import LineUI
@@ -41,9 +41,7 @@ class TerminalUI:
     UI runs with descriptor 2 on `native_log` too, returned to the terminal when its run ends
     on any path, and renders its status line from `sources`. `write` shows one clause of
     Jarvis's speech in the active UI. `mute`, set in voice mode, is the brain view's microphone
-    mute. `message_worker`, set in the app, carries the owner's words from the worker view;
-    `resume_worker` resumes an ended task on his request and `recent_workers` lists the tasks
-    that ended since a time. The global keys of `config.global_keys` run in both UIs, started by
+    mute. The global keys of `config.global_keys` run in both UIs, started by
     `run` and ended by `close`; a helper that fails calls `report_failed(system, detail)` with the
     system `hotkeys`.
     """
@@ -55,9 +53,6 @@ class TerminalUI:
         sources: UiSources,
         native_log: Path,
         mute: Callable[[bool], Awaitable[None]] | None = None,
-        message_worker: Callable[[str, str], Awaitable[str]] | None = None,
-        resume_worker: Callable[[str], Awaitable[str]] | None = None,
-        recent_workers: Callable[[float], Awaitable[list[WorkerEvent]]] | None = None,
         *,
         report_failed: Callable[[str, str], None],
     ) -> None:
@@ -85,22 +80,13 @@ class TerminalUI:
                 sources,
                 _color_system(config.color_system),
                 mute,
-                message_worker,
-                resume_worker,
-                recent_workers,
             )
         else:
             status = StatusLine()
             self._view = LineUI(
                 bus,
                 config,
-                lambda: status.render(
-                    sources.turn(),
-                    sources.human(),
-                    sources.running(),
-                    sources.playing(),
-                    sources.systems(),
-                ),
+                lambda: status.render(sources.turn(), sources.playing(), sources.systems()),
                 sources.turn,
             )
 

@@ -129,7 +129,10 @@ class Run:
 
     def __init__(self, transcriber: FakeTranscriber | None = None, gated: bool = False):
         config = JarvisConfig.load(ROOT / "config" / "jarvis.yaml")
-        config.audio = config.audio.model_copy(update={"foreground_gate": gated})
+        if not gated:
+            config.audio = config.audio.model_copy(
+                update={"foreground_margin_db": -1000.0, "min_speech_dbfs": -1000.0}
+            )
         self.foreground = ForegroundGate(config.audio)
         self.listen = config.listen
         self.preroll_s = config.listen.preroll_s

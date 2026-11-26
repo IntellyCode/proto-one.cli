@@ -15,18 +15,17 @@ MUTED_MARK = "⠒⠒⠒ "
 class StatusBar(Static):
     """The state row of the header, shown on every page.
 
-    The left side holds three slots joined by ` · `. Slot 1 is the audio channel: `listening`
-    while the owner speaks or pauses, `speaking` while audio plays, `typing` while a reply is
-    written, `closing` during shutdown, `transcribing` while transcription mode is on and
-    `quiet` otherwise, a muted microphone included. Slot 2 reads `thinking` while System 1
-    generates and no audio plays. Slot 3 reads `working` while a tool or a worker task runs.
-    Three empty slots read `idle` unless the microphone is muted, and slots 1 and 2 stay empty
-    while the mind or the microphone loads. The right side carries the muted indicator, drawn in
-    the faint engraving and the dim bold name of the muted audio ADC, which reads `TRANSCRIBING`
-    while transcription mode is on, the `OFF RECORD` and `READING PAUSED` flags, the `TROUBLE`
-    flag and the detail of every failed system. The glyph of `thinking` and `closing` spins.
-    `show` redraws the bar from the `BrainState` it was built with and changes the widget only
-    when the text changed.
+    The left side holds three slots joined by ` · `. Slot 1 is the audio channel: `listening` while
+    the owner speaks or pauses, `speaking` while audio plays, `typing` while a reply is written,
+    `closing` during shutdown, `transcribing` while transcription mode is on and `quiet` otherwise,
+    a muted microphone included. Slot 2 reads `thinking` while System 1 generates and no audio
+    plays. Slot 3 reads `working` while a tool runs. Three empty slots read `idle` unless the
+    microphone is muted, and slots 1 and 2 stay empty while the mind or the microphone loads. The
+    right side carries the muted indicator, drawn in the faint engraving and the dim bold name of
+    the muted audio ADC, which reads `TRANSCRIBING` while transcription mode is on, the `TROUBLE`
+    flag and the detail of every failed system. The glyph of `thinking` and `closing` spins. `show`
+    redraws the bar from the `BrainState` it was built with and changes the widget only when the
+    text changed.
     """
 
     DEFAULT_CSS = f"""
@@ -42,9 +41,7 @@ class StatusBar(Static):
     def show(self, now: float) -> None:
         """Redraws the bar for the monotonic time `now`."""
         state = self._state
-        working = state.tool_running or any(
-            task.status in ("queued", "running") for task in state.workers.values()
-        )
+        working = state.tool_running
         words = ("", "", "working" if working else "")
         if not loading(state.systems):
             words = slots(
@@ -73,10 +70,6 @@ class StatusBar(Static):
             right.append(
                 "TRANSCRIBING" if state.transcribing else "MUTED", style=f"bold {INK_DIM}"
             )
-        if state.off_record:
-            right.append("   " * bool(right) + "OFF RECORD", style=f"bold {WARM}")
-        if state.reading_paused:
-            right.append("   " * bool(right) + "READING PAUSED", style=f"bold {INK_DIM}")
         if state.connection_trouble:
             right.append("   " * bool(right) + "TROUBLE", style=f"bold {WARM}")
         for system in state.systems.values():

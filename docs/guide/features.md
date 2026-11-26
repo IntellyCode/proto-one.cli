@@ -10,46 +10,16 @@ macOS asks the first time; you can also turn it on in System Settings, Privacy &
 quit Terminal and open it again. The last section, [Safety and access](#safety-and-access),
 explains what Jarvis may read, write and do.
 
-## Conversation and memory
+## Conversation
 
-Jarvis remembers your conversations as short notes: what was discussed, who said it, why it
-mattered. He brings them up when they fit.
-
-- "Remember that the meeting moved to Thursday." He keeps your exact words.
-- "What do you remember about Anna?"
-- "Forget what I said about the trip." He can bring it back: "Restore that memory."
-- "That's wrong, the meeting is on Friday." He corrects the memory and keeps the old version.
-- "Why do you think that?" He names the memories and pages his belief comes from.
-- "What's on your mind?" He tells you the thoughts that wait for a good moment.
-- "This is off the record." The following conversation stays out of his memory until you say
-  "back on the record" or the conversation ends.
+Jarvis answers in place, acts through his tools, and hands longer work to Claude Code. Every voice
+he hears is the owner's, yours, and a typed line is yours too. Every turn is kept in his turn log.
 
 While he speaks, any voice above the room's sound stops him, from the first moment of a reply:
 he removes his own voice from what the microphone hears, and your music and calls keep their
-volume. When you repeat his name before it works, the garbled forms he heard join his lexicon as aliases of his name at the next
-curation pass; a single-word form may sound up to 0.8 from his name, and a phrase of several
-words keeps the ordinary limit.
+volume.
 
 Asks for: the Microphone permission, asked at the first start. Always on.
-
-## People
-
-Jarvis knows people by their voice. The first voice he hears for about six seconds is you, the
-owner. He tells speakers apart sentence by sentence; a sentence he cannot place carries the label
-Unknown, and a sentence under a second long, such as "Jarvis.", joins the speaker of a longer
-sentence spoken with it, keeping Unknown when no such sentence is there. His reply starts at once, and each check of whether the owner is speaking waits up to
-1.5 seconds for the speaker labels to settle. A short reply such as "Yes." takes the voice
-of the sentence spoken with it in one breath, or, right after he spoke to someone, that person's
-voice when it sounds like theirs.
-
-- "I'm Anna." He calls you by that name.
-- "This is my daughter, Maria." He creates a new person and learns her voice.
-- Guests he hears without a name are temporary; he forgets them after the conversation.
-- "That was me, not Maria." He moves those words to the right person.
-- "Forget my voice." He learns it afresh from new speech.
-- "Forget me." He deletes that person.
-
-Asks for: the Microphone permission. Always on.
 
 ## Your files
 
@@ -59,55 +29,19 @@ Jarvis reads everything inside his root folder, minus the closed places of the d
 - "Find my notes on the garden." He searches file names and contents through the Mac's own
   search.
 - "What's in my Downloads folder?" He lists it, newest first.
-- "Remember that the tax papers are in Documents/Taxes." Next time he finds them at once.
 
 Asks for: `paths.wiki_dir`, the root folder. Changing files also needs `claude.permissions: auto`
-and the folder named in your request.
+and the folder in `responder.write_folders`.
 
-## Background jobs
+## Longer work
 
-A larger piece of work runs as a background job, a worker, while you keep talking: reading
-documents, research on the web, writing code or documents, and work in your Mac apps. The result
-comes back the moment the room is quiet. While you speak, it rides with your turn, so Jarvis
-answers you and adds the news; when you start speaking before Jarvis's first word, Jarvis stays
-silent and raises it at the next natural moment.
+A larger piece of work, such as reading several documents, research on the web or writing code,
+goes to a Claude Code subagent that Jarvis starts and that reports back to him when it is done.
 
 - "Read the three reports in my Work folder and tell me where they disagree."
-- "Look this up and tell me only when I ask." He keeps the result until you ask for it.
-- "Stop that job." "Do it again, more thoroughly."
-- "Stay with me while I work on this presentation." A companion job stays open and waits for
-  your next words.
 
-Each job gets a name on screen, Core 1, Core 2 and so on. Press Ctrl-W for the Work view: it
-lists the jobs, and Enter opens one so you see each step live. Type in the input line there to
-send that job a message; it reads it at its next step. Esc goes back. In the Recent list (Tab),
-`r` resumes an ended job.
-
-Asks for: nothing extra for reading. Web search is on through `workers.allow_web`. A job that
-changes files needs `claude.permissions: auto` and your own words naming the folder.
-
-## Reading on his own
-
-Between conversations Jarvis reads in his root folder on his own and tells you when he finds
-something worth saying.
-
-- "Read more about solar panels." He turns part of his reading toward that idea.
-- "What are you reading about?"
-- "Stop reading for now." "Start reading again."
-
-Asks for: `heartbeat.enabled` (on by default). He reads nothing in the quiet hours,
-`heartbeat.quiet_start` to `heartbeat.quiet_end`, 22:00 to 06:00 by default.
-
-## Overnight and the morning briefing
-
-- "Sleep on this question." A worker thinks it over during the quiet hours.
-- "What's in my briefing?" The morning briefing holds what he read and noticed overnight, the
-  answers to the night's questions, and what is due today.
-
-A pass whose slot came while he was stopped runs in the background at the next start. A restart in
-the middle of a pass runs only the jobs still missing.
-
-Asks for: Jarvis running overnight. Always on.
+Asks for: nothing extra for reading. Writing files needs `claude.permissions: auto` and
+`responder.write_folders`.
 
 ## Things he says later
 
@@ -124,8 +58,7 @@ Asks for: nothing extra. For a reminder on your phone, use Reminders below.
 - New calendars and reminder lists, renaming them, changing their colour.
 
 Asks for: `automation.calendar: true`. The Calendars and Reminders permissions; flagging a
-reminder also asks for Automation of Reminders. Deleting an event, a reminder, a calendar or a
-list waits for your yes.
+reminder also asks for Automation of Reminders.
 
 ## Mail
 
@@ -134,7 +67,7 @@ list waits for your yes.
 - "Show me my drafts." Mail rules, signatures and account options too.
 
 Asks for: `automation.mail: true`. Automation of Mail, and Accessibility for writing in a Mail
-window. Sending and deleting wait for your yes.
+window. Sending waits for your yes.
 
 ## Music and Spotify
 
@@ -143,7 +76,7 @@ window. Sending and deleting wait for your yes.
 - "Play this album on Spotify."
 
 Asks for: `automation.music: true` for Apple Music, `automation.spotify: true` for Spotify, and
-Automation of each app. Deleting a playlist or removing a song from one waits for your yes.
+Automation of each app.
 
 ## Safari
 
@@ -156,8 +89,8 @@ yours.
 Asks for: `automation.safari: true`. Automation of Safari, and in Safari itself "Allow
 JavaScript from Apple Events" (in the Develop menu, which Safari shows once Settings, Advanced, "Show features for web
 developers" is on, or Settings, Developer in recent versions).
-Reading bookmarks asks for Full Disk Access. Submitting a form, a click that buys, sends, posts
-or deletes, closing your own tabs and running page scripts wait for your yes.
+Reading bookmarks asks for Full Disk Access. Submitting a form, and a click on a submit control,
+wait for your yes.
 
 ## WhatsApp
 
@@ -165,7 +98,7 @@ or deletes, closing your own tabs and running page scripts wait for your yes.
 - "Send Maria: I'll be late." "Send her the photo from my Desktop." "Call Maria."
 
 Asks for: `automation.whatsapp: true` and the WhatsApp desktop app. Accessibility, and
-Automation of System Events. Every send and every call waits for your yes.
+Automation of System Events. Every send waits for your yes.
 
 ## Apple Books
 
@@ -184,8 +117,8 @@ Allow.
 - "Make a new document in Projects." "Export the slides as PDF." "Save it as a Word file."
 
 Asks for: `automation.iwork: true` and Automation of each app. Creating, saving and exporting
-happen only in the folders you named for the job, so writing also needs
-`claude.permissions: auto`. Moving a document to the Trash waits for your yes.
+happen only in the folders of `responder.write_folders`, so writing also needs
+`claude.permissions: auto`.
 
 ## Your screen
 
@@ -193,9 +126,6 @@ happen only in the folders you named for the job, so writing also needs
 - "Type this where my cursor is." "Copy that to the clipboard."
 - "Paste what I say into this field." Jarvis types your words at the cursor of the app in front,
   so he works as a transcriber in any text field.
-
-The screen job stays with you while you work, and its tools stay open for ten minutes after you
-last spoke.
 
 Asks for: `automation.screen: true`. Screen & System Audio Recording for looking, Accessibility
 for typing, and Automation of System Events.
@@ -222,15 +152,6 @@ Asks for: `automation.screen: true` and Accessibility for typing.
 Asks for: `automation.chrome: true` and the Claude in Chrome extension installed in Chrome.
 Chrome opens in the background on the first use.
 
-## The show panel
-
-A job can show you something in a small floating window: a picture, a chart, a web page or a 3D
-model. The window keeps its place and size, and the content scales as you resize it. Esc or the
-close button puts it away; "show that again" brings it back. Jobs can save what they show, open
-it again later and export it as a file.
-
-Asks for: nothing extra. Always on; `show.area` sets the panel's size.
-
 ## Your Claude Code sessions
 
 When you run Claude Code yourself, in the terminal or in an editor, Jarvis can reach those sessions.
@@ -239,8 +160,7 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
 - "Tell the session in my website folder to run the tests." The message runs after the
   session's current turn, and Jarvis tells you when the session replies. A session with
   background agents or commands still running gets a second notice when all its work is done.
-  A message you asked for goes out at once. A message that started elsewhere, such as an idea of
-  Jarvis's own, a line from a task's result, or a second thought that reached the reply, is read
+  A message you asked for goes out at once. A message Jarvis sends on his own initiative is read
   back to you first and goes out after your yes.
 - "Tell me when that session is done." Jarvis watches any session, whoever started its turn, and
   says so once when the session turns idle, when it closes, or that it finished without a reply.
@@ -254,29 +174,23 @@ Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resyn
 
 ## Skills
 
-Your own Claude Code skills are Jarvis's skills. He lists them in his menu, names the ones a
-task needs when he starts it, and hands a worker the skill's text. When you ask him to change one
-of them, a worker edits it.
+Your own Claude Code skills are Jarvis's skills, loaded from your plugin folder.
 
 - "Use my orchestrator skill for this."
-- "Change my weekly report skill to open with the figures."
 
 Asks for: `skills.owner_plugin_dir` set to your plugin folder.
 
 ## Hearing names right
 
-- "I said Klibanoff, not Klee." He hears it right from then on.
-- "That was Jarvis, not Narvis." A misheard form of his own name joins his lexicon at once, however
-  far it sounds from the name.
-- For many names at once, add them to `config/lexicon.yaml`, one `term` each, with the misheard
-  forms under `aliases`.
+- Add names to `config/lexicon.yaml`, one `term` each, with the misheard forms under `aliases`;
+  the lexicon corrects what he hears and recognises his own name.
 
 ## The screen and its keys
 
-The screen has three views. Ctrl-B opens the Brain, a drawing of a chip whose blocks light up as
+The screen has two views. Ctrl-B opens the Brain, a drawing of a chip whose blocks light up as
 the parts of Jarvis work; click a block to open its view. Ctrl-T opens the Transcript, the whole
-conversation, one line per speaker until a pause of five seconds or another speaker, with the words being heard and spoken at the bottom. Ctrl-W opens the Work view
-with the jobs. The ← and → keys move between views while the input line is empty, Esc moves
+conversation, one line per speaker until a pause of five seconds or another speaker, with the
+words being heard and spoken at the bottom. The ← and → keys move between views while the input line is empty, Esc moves
 between the input line and the view, and M in a view mutes him. Speaking over Jarvis stops him. Option+Command+` stops him from any app and Control+Command+M
 toggles his mute.
 
@@ -286,7 +200,7 @@ them; the cut point "…" on Jarvis's line shows a reply that your voice or the 
 `closing`, `transcribing` while transcription types your words into a field, or `quiet`, which a
 muted microphone also shows beside the MUTED mark; that mark reads TRANSCRIBING while transcription
 is on), the mind (`thinking` while Jarvis generates and no audio plays) and the hands (`working`
-while a tool or a worker runs). Three empty slots read `idle`, and slots combine, as in `listening ·
+while a tool runs). Three empty slots read `idle`, and slots combine, as in `listening ·
 thinking` or `speaking · working`.
 
 Ctrl-R, or "Jarvis, reload", restarts him with the newest code once the room is quiet, and the
@@ -298,27 +212,22 @@ him speaking. Ctrl-D, or "Jarvis, shut down", closes him.
 **Reading.** Jarvis reads files inside one folder, the root, set in `paths.wiki_dir`. Every
 subfolder of the root is open to him. The deny list, `access.deny_read`, keeps places closed
 even inside the root: by default your passwords and keys, `.env` files and the shell settings
-files. Add a folder there to keep it private.
+files. Add a folder there to keep it private. His file tools and his Mac tools follow the same
+root and deny list.
 
-**Writing.** Jarvis changes files only through a background job, and only in the folders you
-name for that job in your own words, inside the root or a folder in `workers.trusted_folders`.
-This needs the permission mode `auto`:
+**Writing.** Jarvis changes files only in the folders of `responder.write_folders`, under the
+permission mode `auto`:
 
 - `claude.permissions: safe`, the default, makes every part of Jarvis read-only.
-- `claude.permissions: auto` lets a job you ask for write in the folders you named. His talking
-  mind, his second thought and his own reading stay read-only. A job Jarvis starts himself stays
-  read-only.
+- `claude.permissions: auto` lets Jarvis write in the folders of `responder.write_folders`; with
+  the list empty he stays read-only.
 
-A typed "yes" confirms a waiting action as well as a spoken one.
+**What waits for your yes.** Every send: emails, WhatsApp messages and files, and Safari form
+submits. Jarvis reads the send back to you in full, with its recipient, account, subject, text and
+attachments, and your next words decide: a yes, typed or spoken, sends it, and anything else drops
+it. Every other step, deletes included, runs when you ask for it.
 
-**What waits for your yes.** Every send, call and delete: emails, WhatsApp messages and calls,
-deleted events, reminders, calendars, lists and playlists, documents moved to the Trash, Safari
-form submits and weighty clicks, closing your Safari tabs, and page scripts. Jarvis reads the
-step back to you in full and acts on your yes. Without a yes within ten minutes
-(`automation.approval_s`) he drops it.
-
-**What stays on your Mac.** Hearing, speech, voice recognition and the memory search run on the
-Mac. His memory, his notes and the log live in the `data/` folder inside `jarvis`. What he
-thinks and says goes through Claude on your Claude subscription, so the words of the
-conversation and the files a job reads travel to Claude to be answered. Each Mac app joins only
-when you switch it on.
+**What stays on your Mac.** Hearing, speech and the turn log's search run on the Mac. The log and
+his state live in the `data/` folder inside `jarvis`. What he thinks and says goes through Claude
+on your Claude subscription, so the words of the conversation and the files he reads travel to
+Claude to be answered. Each Mac app joins only when you switch it on.

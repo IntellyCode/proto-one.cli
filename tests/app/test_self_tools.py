@@ -6,14 +6,6 @@ from jarvis.app.self_tools import SelfTools
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 
 
-async def owner() -> bool:
-    return True
-
-
-async def guest() -> bool:
-    return False
-
-
 async def test_the_reload_tool_ends_the_reload_watch():
     ui = asyncio.Event()
     trigger = ReloadTrigger(ui.wait, ui.clear)
@@ -29,7 +21,7 @@ async def test_the_reload_tool_ends_the_reload_watch():
     )
     definition = next(
         definition
-        for definition in SelfTools(trigger, ShutdownTrigger(), owner, lambda: "T-9").tools
+        for definition in SelfTools(trigger, ShutdownTrigger(), lambda: "T-9").tools
         if definition.name == "reload"
     )
     await definition.handler({})
@@ -38,37 +30,16 @@ async def test_the_reload_tool_ends_the_reload_watch():
     assert trigger.requester_turn_id == "T-9"
 
 
-async def test_shut_down_from_the_owner_requests_a_shutdown():
+async def test_shut_down_requests_a_shutdown():
     ui = asyncio.Event()
     trigger = ReloadTrigger(ui.wait, ui.clear)
     shutdown = ShutdownTrigger(poll_s=0)
     definition = next(
         definition
-        for definition in SelfTools(trigger, shutdown, owner, lambda: None).tools
+        for definition in SelfTools(trigger, shutdown, lambda: None).tools
         if definition.name == "shut_down"
     )
     assert definition.input_schema == {"type": "object", "properties": {}}
     result = await definition.handler({})
     assert result["content"][0]["text"] == "Closing once this reply has been spoken."
     await asyncio.wait_for(shutdown.run(lambda: True), 1.0)
-
-
-async def test_shut_down_from_another_voice_leaves_jarvis_running():
-    ui = asyncio.Event()
-    trigger = ReloadTrigger(ui.wait, ui.clear)
-    shutdown = ShutdownTrigger(poll_s=0)
-    definition = next(
-        definition
-        for definition in SelfTools(trigger, shutdown, guest, lambda: None).tools
-        if definition.name == "shut_down"
-    )
-    result = await definition.handler({})
-    assert result["content"][0]["text"] == (
-        "Closing follows the owner's own request; this one came from another voice."
-    )
-    run = asyncio.create_task(shutdown.run(lambda: True))
-    for _ in range(5):
-        await asyncio.sleep(0)
-    assert not run.done()
-    run.cancel()
-    await asyncio.gather(run, return_exceptions=True)

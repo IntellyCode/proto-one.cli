@@ -11,7 +11,7 @@ from textual.widget import Widget
 
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_part import CAPTIONS
-from jarvis.ui.die_plate import HOLDING, LISTENING, RECALL_S, THINKING, DiePlate
+from jarvis.ui.die_plate import HOLDING, LISTENING, THINKING, DiePlate
 from jarvis.ui.die_stage import LIT
 from jarvis.ui.palette import BG, BRASS, INK_DIM, INK_FAINT, STEEL, WARM
 
@@ -130,18 +130,18 @@ def caption_text(state: BrainState, now: float) -> dict[str, Caption]:
 
     Args:
         state: The brain state.
-        now: The monotonic time, against which a recall and a heartbeat tick fade.
+        now: The monotonic time of the draw.
     """
     return {
         "responder": _responder(state),
         "hands": _hands(state),
-        "memory": _memory(state, now),
+        "memory": ("idle", INK_DIM, "turn log"),
         "self": ("idle", INK_DIM, "constitution sealed"),
         "eye": ("off", INK_DIM, "camera off this stage"),
         "ear": _ear(state),
         "voice": _voice(state),
-        "sleep": _sleep(state),
-        "pulse": _pulse(state, now),
+        "sleep": ("saving", BRASS, "closing") if state.closing else ("idle", INK_DIM, "awake"),
+        "pulse": ("off", INK_DIM, "heartbeat off this stage"),
     }
 
 
@@ -159,20 +159,9 @@ def _thinking(state: BrainState) -> bool:
 
 
 def _hands(state: BrainState) -> Caption:
-    active = [w for w in state.workers.values() if w.status in ("queued", "running")]
-    if active:
-        return "working", BRASS, f"{len(active)} active · {active[0].effort}"
-    done = [w for w in state.workers.values() if w.status == "done"]
-    cost = sum(w.cost_usd or 0.0 for w in done)
-    return "idle", INK_DIM, f"{len(done)} done · ${cost:.2f}"
-
-
-def _memory(state: BrainState, now: float) -> Caption:
-    if not state.recalled:
-        return "idle", INK_DIM, "nothing recalled yet"
-    color = BRASS if now - state.recall_ts < RECALL_S else INK_DIM
-    word = "recalled" if color == BRASS else "idle"
-    return word, color, f"{len(state.recalled)} in turn {state.turns}"
+    if state.tool_running:
+        return "working", BRASS, "a tool runs"
+    return "idle", INK_DIM, "tools ready"
 
 
 def _ear(state: BrainState) -> Caption:
@@ -193,25 +182,6 @@ def _voice(state: BrainState) -> Caption:
     if _thinking(state):
         return "thinking", BRASS, "reply running"
     return "idle", INK_DIM, f"last spoke {_clock(state.spoke_ts)}"
-
-
-def _sleep(state: BrainState) -> Caption:
-    if state.closing:
-        return "saving", BRASS, f"{len(state.passes) - state.closing_from} passes done"
-    if not state.passes:
-        return "idle", INK_DIM, "no pass this run"
-    last = state.passes[-1]
-    return "idle", INK_DIM, f"{last.role} · {_clock(last.ts)}"
-
-
-def _pulse(state: BrainState, now: float) -> Caption:
-    if not state.beats:
-        return "idle", INK_DIM, "no tick this run"
-    last = state.beats[-1]
-    recent = now - state.beat_ts < RECALL_S
-    return (last.outcome if recent else "idle"), BRASS if recent else INK_DIM, (
-        f"last tick {_clock(last.ts)}"
-    )
 
 
 def _clock(ts: float | None) -> str:

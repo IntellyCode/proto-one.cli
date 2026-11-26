@@ -1,16 +1,16 @@
-import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, Literal
 
 from claude_agent_sdk import SdkMcpTool, tool
+from loguru import logger
 
 from jarvis.mac.calendar_book import DEFAULT_SOUND, CalendarBook
 from jarvis.mac.calendar_event import CalendarEvent
 from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.place import ALARM_ON, PLACE, Place
 from jarvis.mac.recurrence import RECURRENCE, Recurrence
-from jarvis.mac.tool_reply import ALREADY, STAGED, N, guarded
+from jarvis.mac.tool_reply import ALREADY, N, guarded
 from jarvis.sdk.tool_reply import READ_ONLY, text
 
 ACCOUNT = {
@@ -273,12 +273,10 @@ CALENDAR_EDIT = (
 
 CALENDAR_DELETE = (
     "calendar_delete",
-    "Deletes an event the owner asked to remove, after he says yes. `event_id` is the id "
+    "Deletes an event the owner asked to remove. `event_id` is the id "
     "calendar_events wrote after `id:`; for one occurrence of a repeating event give "
     "`occurrence`, the start ISO it printed, and `span` this for that occurrence alone (the "
-    "default) or future for it with every later one. The call returns an id and a read-back "
-    "naming the event, its calendar and its date; the gate reads it to the owner, and the "
-    "deletion runs after his yes.",
+    "default) or future for it with every later one. Returns a line naming the event deleted.",
     {
         "type": "object",
         "properties": {
@@ -326,10 +324,8 @@ CALENDAR_RENAME = (
 
 CALENDAR_REMOVE = (
     "calendar_remove",
-    "Deletes a calendar with every event in it, after the owner says yes. `name` is the "
-    "calendar, `account` the account when two calendars share a name. The call returns an id "
-    "and a read-back naming the calendar and its account; the gate reads it to the owner, and "
-    "the deletion runs after his yes.",
+    "Deletes a calendar with every event in it. `name` is the calendar, `account` the account "
+    "when two calendars share a name. Returns a line naming the calendar deleted.",
     {
         "type": "object",
         "properties": {
@@ -362,26 +358,23 @@ _EDIT_FIELDS = (
 
 
 class CalendarTools:
-    """The Calendar tools of System 1 and of the workers.
+    """The Calendar tools of System 1.
 
     Reading tools return one event or calendar per line, `id:<id>` first for an
-    event. Acting tools call the book with the arguments they take. Staging tools resolve the
-    event or the calendar, call `stage` once with a read-back naming it, and return the staging
-    reply; the deletion runs when the owner says yes to the read-back. `addresses` returns the
-    owner's own addresses; a mail alert goes only to one of them.
+    event. Acting tools, deletes included, call the book with the arguments they take and run at
+    once; each delete logs what it deletes. `addresses` returns the owner's own addresses; a mail
+    alert goes only to one of them.
     """
 
     def __init__(
         self,
         book: CalendarBook,
-        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
         owner_label: str,
         parse: Callable[[str], float],
         local: Callable[[float], datetime],
         addresses: Callable[[], Awaitable[set[str]]],
     ):
         self._book = book
-        self._stage = stage
         self._owner = owner_label
         self._parse = parse
         self._local = local
@@ -491,16 +484,9 @@ class CalendarTools:
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         event = await self._book.item(args["event_id"], args.get("occurrence"))
         span: Literal["this", "future"] = args.get("span", "this")
-        readback = _delete_readback(event, span, self._local)
-
-        async def run() -> str:
-            label = await self._book.delete(
-                args["event_id"], args.get("occurrence"), span
-            )
-            return f"Deleted {label}."
-
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        logger.info("Calendar delete: {}", _delete_readback(event, span, self._local))
+        label = await self._book.delete(args["event_id"], args.get("occurrence"), span)
+        return text(f"Deleted {label}.")
 
     async def _create(self, args: dict[str, Any]) -> dict[str, Any]:
         return text(
@@ -517,18 +503,8 @@ class CalendarTools:
     async def _remove(self, args: dict[str, Any]) -> dict[str, Any]:
         rows = await self._book.calendars()
         name, account = _one_calendar(rows, args["name"], args.get("account"))
-        now = time.time()
-        count = len(await self._book.events(now, now + 365 * 86400, name, account))
-        readback = (
-            f"Delete the calendar {name} (account {account}) with its {count} events of the "
-            "coming year."
-        )
-
-        async def run() -> str:
-            return await self._book.remove(name, account)
-
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        logger.info("Calendar remove: {} (account {})", name, account)
+        return text(await self._book.remove(name, account))
 
     def _line(self, event: CalendarEvent) -> str:
         start = self._local(event.start_ts)

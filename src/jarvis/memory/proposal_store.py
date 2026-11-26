@@ -1,5 +1,4 @@
 import json
-import sqlite3
 import time
 from typing import Literal
 
@@ -54,24 +53,3 @@ class ProposalStore:
             ).fetchall()
         )
         return {row["source_ref"] for row in rows}
-
-    async def pending(self) -> list[SpeechProposal]:
-        """Returns the deferred and expired proposals of undelivered source refs, oldest first."""
-        rows = await self._database.run(
-            lambda connection: connection.execute(
-                "SELECT * FROM proposals WHERE outcome IN ('deferred', 'expired') AND source_ref "
-                "NOT IN (SELECT source_ref FROM proposals WHERE outcome = 'delivered') "
-                "ORDER BY created_ts"
-            ).fetchall()
-        )
-        return [_proposal(row) for row in rows]
-
-
-def _proposal(row: sqlite3.Row) -> SpeechProposal:
-    return SpeechProposal.model_validate(
-        {
-            **row,
-            "injection": json.loads(row["instruction"]),
-            "evidence_ids": json.loads(row["evidence_ids"]),
-        }
-    )

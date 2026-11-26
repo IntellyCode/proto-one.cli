@@ -1,13 +1,7 @@
 import json
 
-from jarvis.contracts import (
-    AppraisalDraft,
-    Place,
-    PlaybackCut,
-    TurnRecord,
-)
+from jarvis.contracts import Place, PlaybackCut, TurnRecord
 from jarvis.contracts.records.playback_cut import words_heard
-from tests.character.samples import draft
 from tests.contracts.samples import PLACE, TURN_RECORD_V2
 
 
@@ -73,10 +67,3 @@ def test_words_heard_floors_an_unsealed_clause_and_rounds_a_sealed_one():
     assert words_heard(0.95, 6, False) == 6
     assert words_heard(0.5, 4, False) == 2
 
-
-def test_an_appraisal_draft_holds_the_owner_agency_as_the_stored_value():
-    complete = draft("T-1")
-    owner = AppraisalDraft.model_validate({**complete, "agency": "owner"})
-    assert owner.agency == "denis"
-    author = AppraisalDraft.model_validate({**complete, "agency": "author"})
-    assert author.agency == "author"

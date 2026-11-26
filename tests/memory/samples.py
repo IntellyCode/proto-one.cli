@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import sqlite_vec
 
-from jarvis.contracts import MemoryKind, MemoryOp, TurnRecord
+from jarvis.contracts import TurnRecord
 from jarvis.memory.database import Database
 from tests.contracts.samples import TURN_RECORD
 
@@ -119,29 +119,3 @@ def turn(
     )
 
 
-def add(kind: MemoryKind, text: str, importance: float = 0.5, **fields: Any) -> MemoryOp:
-    return MemoryOp(
-        op="add",
-        kind=kind,
-        target_id=None,
-        text=text,
-        importance=importance,
-        confidence=None,
-        scope=None,
-        **fields,
-    )
-
-
-def op(name: str, kind: MemoryKind, target_id: str, **fields: Any) -> MemoryOp:
-    return MemoryOp(
-        **{
-            "op": name,
-            "kind": kind,
-            "target_id": target_id,
-            "text": None,
-            "importance": None,
-            "confidence": None,
-            "scope": None,
-            **fields,
-        }
-    )

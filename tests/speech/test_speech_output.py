@@ -18,7 +18,6 @@ from jarvis.contracts import (
 )
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import RAMP, AudioPlayer
-from jarvis.turns.word_cut import WordCut
 from tests.speech.fakes import (
     CHUNK,
     SINE,
@@ -490,10 +489,6 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
         pull(streams[0], CHUNK)
         assert output.current_clause_text() == "Hello there."
         assert output.current_clause_progress() is None
-        cut = WordCut(output, refuse_sleep)
-        assert cut.point() is None
-        await cut.wait()
-        assert 0.0 < output._player.progress()["U-1-0"] < 1.0
         assert not say.done()
         gate.set()
         pumping = asyncio.create_task(pump(streams[0]))

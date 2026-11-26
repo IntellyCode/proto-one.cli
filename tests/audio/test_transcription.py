@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from jarvis.audio.transcription import REFUSAL, Transcription
+from jarvis.audio.transcription import Transcription
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     FinalTranscript,
@@ -231,10 +231,7 @@ async def test_an_opening_of_the_gate_ends_the_mode_as_an_unmute(setup):
 
 
 async def test_the_tool_starts_the_mode_as_the_gate_closes(setup):
-    async def owner() -> bool:
-        return True
-
-    (tool,) = setup.mode.tools(owner)
+    (tool,) = setup.mode.tools()
     answer = await tool.handler({})
     assert tool.name == "transcribe"
     assert answer["content"][0]["text"].startswith("Transcription starts")
@@ -243,17 +240,6 @@ async def test_the_tool_starts_the_mode_as_the_gate_closes(setup):
     setup.bus.publish(ListeningChanged(ts=0.0, muted=True, reason="transcribe"))
     assert await setup.changed() == [(True, "tool")]
     assert setup.speech_in.transcribing == [True]
-
-
-async def test_another_voice_gets_the_refusal(setup):
-    async def guest() -> bool:
-        return False
-
-    (tool,) = setup.mode.tools(guest)
-    answer = await tool.handler({})
-    assert answer["content"][0]["text"] == REFUSAL.format(owner="Denis")
-    assert not setup.mode.on
-    assert await setup.changed() == []
 
 
 async def test_noise_with_no_words_leaves_the_collection_and_its_timer(setup):
@@ -277,11 +263,8 @@ async def test_the_words_before_the_name_paste_and_his_turn_starts_at_it(setup):
 
 
 async def test_the_tool_starts_at_once_when_jarvis_is_muted_already(setup):
-    async def owner() -> bool:
-        return True
-
     setup.listening.muted = True
-    (tool,) = setup.mode.tools(owner)
+    (tool,) = setup.mode.tools()
     await tool.handler({})
     assert setup.mode.on
     assert setup.listening.calls == ["close now"]

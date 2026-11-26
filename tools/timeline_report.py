@@ -6,8 +6,6 @@ from tools.stored_turn import StoredTurn
 LOGGED = (
     ("committed", re.compile(r"^Committed turn ")),
     ("first_word", re.compile(r"^Voice turn: first_word ")),
-    ("thought_passed", re.compile(r"^Reflection passed ")),
-    ("thought_fate", re.compile(r"^Thought \S+ (voiced|declined|absorbed|expired)$")),
     ("clause", re.compile(r"^Clause .* (started|ended)$")),
     ("cut", re.compile(r"^(Playback cut|Barge-in|Resumed within|False commit)")),
 )
@@ -18,9 +16,9 @@ LABEL_WIDTH = 16
 class TimelineReport:
     """The voice path of one run as a single time-ordered table.
 
-    The rows come from the recorder (speech edges, turn states, `ExchangeRecorded`,
-    `ThoughtPassed`, `ThoughtResolved`) and from the app log lines that name the same moments:
-    commits, the voice's first-word timing, thoughts passed and their fates, clauses and cuts.
+    The rows come from the recorder (speech edges, turn states, `ExchangeRecorded`) and from the
+    app log lines that name the same moments: commits, the voice's first-word timing, clauses
+    and cuts.
     Times read in seconds from `t0`. `render()` returns the table, one line per row, then the
     commit summary with each commit's first-sound latency and `Voice.speak` first-word time,
     then the stored turns.

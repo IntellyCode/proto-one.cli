@@ -18,7 +18,7 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
     prompt = REPO_CONFIG / "prompts" / "handover_summary.md"
     shutil.copy(prompt, config.paths.config_dir / "prompts")
     gateway.script(
-        "sleep_agent", [TextDelta(text="Alex compares "), TextDelta(text="models.\n"), RESULT]
+        "summary", [TextDelta(text="Alex compares "), TextDelta(text="models.\n"), RESULT]
     )
     lines = ["Alex: What about maxmin?", "Jarvis: It takes the worst prior."]
     summarizer = ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd)
@@ -28,12 +28,12 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
     assert summary == "Alex compares models."
     [options] = gateway.opens
     assert (options["role"], options["effort"], options["job_id"]) == (
-        "sleep_agent",
+        "summary",
         "low",
         "responder-1",
     )
     assert options["max_budget_usd"] == config.responder.summary_budget_usd
-    assert options["cwd"] == config.paths.data_dir / "run" / "sleep_agent"
+    assert options["cwd"] == config.paths.data_dir / "run" / "summary"
     assert "Alex" in options["system_prompt"].read_text()
     assert "{owner}" not in options["system_prompt"].read_text()
     assert gateway.sessions[0].prompts == [
@@ -54,7 +54,7 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
 async def test_an_unusable_summary_raises(gateway, prompts, config, reply):
     prompt = REPO_CONFIG / "prompts" / "handover_summary.md"
     shutil.copy(prompt, config.paths.config_dir / "prompts")
-    gateway.script("sleep_agent", reply)
+    gateway.script("summary", reply)
     summarizer = ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd)
     with pytest.raises(ValueError, match="unusable"):
         await summarizer.summarize(None, ["Alex: Hi."], "responder-1")

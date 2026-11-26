@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from datetime import datetime
 from typing import Any
 
 from jarvis.app.app_parts import AppParts
@@ -26,7 +25,7 @@ class VoiceBuilder:
     speech and text in voice mode, the text output in text mode), the terminal UI, and, in voice
     mode, the `Cues` when `listen.wake_sound` is set, and registers the VAD load that sets the
     speech input. `controller` runs the second startup round, then sets the conversation clock and
-    the turn controller. It reads the parts of `CoreBuilder`, `WorkerBuilder` and `MindBuilder`;
+    the turn controller. It reads the parts of `CoreBuilder`, `ToolsBuilder` and `MindBuilder`;
     its wiring lambdas read the UI, the turn controller and the speech output at call time.
     In voice mode with both stream factories `None`, `build` creates one `DuplexAudio` on
     `audio.input_device` and `tts.output_device`, with AEC3 set by `audio.echo_cancel`, and hands
@@ -52,7 +51,7 @@ class VoiceBuilder:
         """Sets the speech output and the terminal UI, and registers the voice-mode loads.
 
         Args:
-            parts: The run's parts, with the parts of the core, worker and mind builders set.
+            parts: The run's parts, with the parts of the core, tools and mind builders set.
         """
         config = self._config
         paths = config.paths
@@ -117,20 +116,13 @@ class VoiceBuilder:
             config.ui,
             UiSources(
                 turn=lambda: parts.controller.view,
-                human=lambda: parts.vision.latest_state() if parts.vision is not None else None,
-                running=parts.pool.running,
                 clause=lambda: parts.speech_out.current_clause_text(),
                 connection_trouble=lambda: parts.brain.responder.connection_trouble,
                 playing=lambda: parts.speech_out.is_playing(),
                 systems=lambda: {**parts.startup.systems, **parts.shutdown.systems},
-                feed=parts.worker.feed.entries,
-                feed_size=config.workers.view_entries,
             ),
             paths.data_dir / "logs" / "native.log",
             mute if self._voice else None,
-            lambda task_id, text: parts.pool.steer(task_id, text, parts.owner.label),
-            lambda task_id: parts.brain.task_tools.relaunch_for_owner(task_id),
-            lambda since: parts.pool.recent(since),
             report_failed=parts.startup.fail,
         )
         parts.speech_in = None
@@ -143,7 +135,7 @@ class VoiceBuilder:
                     paths.models_dir,
                     parts.bus,
                     parts.lexicon.matcher,
-                    parts.lexicon.name_matcher,
+                    parts.lexicon.matcher,
                     parts.speech_out.is_playing,
                     lambda: parts.listening.muted,
                     input_stream,
@@ -164,27 +156,18 @@ class VoiceBuilder:
         parts.controller = TurnController(
             config.turns,
             config.audio,
-            config.heartbeat,
             parts.bus,
             parts.speech_in,
             parts.speech_out,
             parts.typed,
             parts.runs,
-            parts.vision,
             parts.brain.responder,
-            parts.reflector.thoughts,
             parts.riders,
             memory.turns,
             memory.pauses,
             memory.proposals,
             parts.clock,
-            lambda now: parts.quiet.contains(datetime.fromtimestamp(now)),
-            NameGate(config.listen, parts.lexicon.name_matcher),
-            cut_in=config.reflection.cut_in,
-            off_record=lambda: parts.off_record.on,
-            presented=parts.gate.present,
-            unpresented=parts.gate.unpresented,
-            ended=parts.gate.ended,
+            NameGate(config.listen, parts.lexicon.matcher),
             muted=lambda: parts.listening is not None and parts.listening.muted,
             transcription=parts.transcription,
         )

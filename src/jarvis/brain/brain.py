@@ -1,35 +1,21 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 from claude_agent_sdk import SdkMcpTool
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.responder import Responder
-from jarvis.brain.task_admission import TaskAdmission
-from jarvis.brain.task_origin import TaskOrigin
-from jarvis.brain.task_tools import TaskTools
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import (
-    FaceSourcePort,
-    HandoverState,
-    ListeningPort,
-    PeoplePort,
-    SignalLine,
-    SystemPhase,
-    TaskPort,
-    ThoughtPort,
-)
-from jarvis.lexicon import Lexicon
+from jarvis.contracts import HandoverState, ListeningPort, SystemPhase
 from jarvis.memory import MemoryStore
-from jarvis.people.owner_name import OwnerName
 from jarvis.personality import Personality
+from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -38,7 +24,6 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.voice import Voice
 
 if TYPE_CHECKING:
-    from jarvis.skills.skills import Skills
     from jarvis.turns.riders import Riders
 
 
@@ -47,22 +32,14 @@ class Brain:
 
     `responder` implements `ResponderPort`, with the `hearing` notes, and writes the words the
     room hears; `voice` reads its answer sentences into spoken clauses through one `ReplyReader`.
-    `context.for_task` builds worker task prompts. `owner` is the app's `OwnerName`, loaded
-    before the brain is built. The app passes the shared `Lexicon` as `lexicon`, which gives the
-    responder its `lexicon_correct` tool and the session prompt its terms line; without it both
-    are absent. `listening` gives the responder its `mute` tool, gives the turn context its
-    woken-by-name line, and is the app's one `Listening` gate in voice mode. `people` gives the
-    responder its `introduce` and `forget_person` tools, and `speakers`, the `SpeakerRuns` the
-    turn controller fills, gives the responder each turn's speakers and the people present.
-    `thoughts` is System 2's `ThoughtPort`; the turn context carries the thoughts it holds and
-    the responder reports the fate of each query's thoughts. `riders` holds the items that ride
-    with the responder's next query.
-    `frames` is the camera frame provider of the camera stage, which gives the responder its
-    `look` tool. `policy` gives System 1's session its folder, its deny patterns and the settings
-    file that carries them. `extra` tools are served beside the responder's own, and `places`
-    returns the `[Context]` place lines of a worker task's brief. `day` and `waiting` give the
-    turn context its first-turn `[Last time]`, `[Today]` and `[Briefing ready]` lines and its
-    `[Background thought]` findings.
+    `owner` is the app's `OwnerName`, loaded before the brain is built. `listening` gives the
+    responder its `mute` tool, gives the turn context its woken-by-name line, and is the app's
+    one `Listening` gate in voice mode. `speakers`, the `SpeakerRuns` the turn controller fills,
+    gives the responder the words of each turn joined with the speech held before it. `riders`
+    holds the items that ride with the responder's next query. `policy` gives System 1's session
+    its deny patterns and the settings file that carries them. `extra` tools are served beside
+    the responder's own. `chrome` opens the session with the Claude in Chrome integration, and
+    `write_roots` are the folders it writes in under `claude.permissions: auto`.
     """
 
     def __init__(
@@ -70,25 +47,16 @@ class Brain:
         config: JarvisConfig,
         gateway: ClaudeGateway,
         memory: MemoryStore,
-        tasks: TaskPort,
-        faces: FaceSourcePort | None,
-        frames: Callable[[int], list[tuple[float, np.ndarray]]] | None,
         bus: EventBus,
         owner: OwnerName,
         *,
         policy: WorkerPolicy,
-        lexicon: Lexicon | None = None,
         listening: ListeningPort | None = None,
-        people: PeoplePort | None = None,
         speakers: SpeakerRuns | None = None,
-        thoughts: ThoughtPort | None = None,
         riders: "Riders | None" = None,
         extra: Sequence[SdkMcpTool[Any]] = (),
-        places: Callable[[str], Awaitable[list[str]]] | None = None,
-        day: Callable[[str, float], Awaitable[list[SignalLine]]] | None = None,
-        waiting: Callable[[str, str], Awaitable[list[SignalLine]]] | None = None,
-        off_record: Callable[[], bool] = lambda: False,
-        skills: "Skills | None" = None,
+        chrome: Callable[[], Awaitable[bool]] | None = None,
+        write_roots: list[Path] | None = None,
     ):
         run_dir = config.paths.data_dir / "run"
         prompts = PromptLibrary(
@@ -96,67 +64,12 @@ class Brain:
         )
         self.personality = Personality(config, memory, owner)
         self.context = ContextAssembler(
-            self.personality,
-            memory.retriever,
-            memory.embedder,
-            memory.memories,
-            memory.turns,
-            tasks,
-            memory.tasks,
-            faces,
-            memory.proposals,
-            lexicon,
-            prompts,
-            memory.persons,
-            owner,
-            config,
-            listening,
-            thoughts,
-            places=places,
-            day=day,
-            waiting=waiting,
-            present=speakers.bands if speakers is not None else dict,
-            skills=skills,
-        )
-        async def origin() -> TaskOrigin:
-            conversation_id, turn_id = self.responder.origin
-            return TaskOrigin(
-                conversation_id=conversation_id,
-                origin_turn_id=turn_id,
-                requester_turn_id=turn_id,
-            )
-
-        self.task_tools = task_tools = TaskTools(
-            tasks,
-            TaskAdmission(
-                root=config.paths.wiki_dir,
-                trusted=policy.trusted(),
-                auto=config.claude.permissions == "auto",
-            ),
-            OwnerTurn(memory.turns, speakers),
-            origin,
-            "quick",
-            owner_label=owner.label,
-            skills=skills,
-            screen=config.automation.screen,
+            self.personality, memory.turns, prompts, owner, config, listening
         )
         self.tools = JarvisTools(
-            tasks,
-            self.context,
-            lambda: self.responder.origin,
-            frames,
-            memory.memories,
-            memory.turns,
-            memory.embedder,
-            lexicon,
-            lambda: self.responder.job_id,
             lambda name, args, result: self.responder.record_action(name, args, result),
             listening=listening,
-            people=people,
-            task_tools=task_tools,
-            speakers=speakers,
             extra=extra,
-            off_record=off_record,
         )
         self.voice = Voice(ReplyReader())
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
@@ -169,14 +82,15 @@ class Brain:
             config.responder,
             [config.paths.wiki_dir],
             policy.deny(),
-            policy.write("read", writes=False),
+            policy.write("read"),
             bus,
             run_dir / "responder",
             owner,
             voice=self.voice,
             speakers=speakers,
-            thoughts=thoughts,
             riders=riders,
+            chrome=chrome,
+            write_roots=write_roots,
         )
         self._listening: asyncio.Task[None] | None = None
 

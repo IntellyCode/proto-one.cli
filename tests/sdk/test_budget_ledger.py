@@ -24,23 +24,23 @@ def run(role: str, cost_usd: float) -> SdkRunRecord:
 
 async def test_refuses_once_spending_reaches_the_cap():
     sink = FakeRunSink()
-    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"heartbeat": 1.0}))
-    await sink.record(run("heartbeat", 0.6))
-    assert await ledger.allows("heartbeat")
-    await sink.record(run("heartbeat", 0.4))
-    assert not await ledger.allows("heartbeat")
+    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"summary": 1.0}))
+    await sink.record(run("summary", 0.6))
+    assert await ledger.allows("summary")
+    await sink.record(run("summary", 0.4))
+    assert not await ledger.allows("summary")
 
 
 async def test_allows_roles_without_a_cap():
     sink = FakeRunSink()
-    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"heartbeat": 1.0}))
+    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"summary": 1.0}))
     await sink.record(run("responder", 50.0))
     assert await ledger.allows("responder")
 
 
 async def test_spent_today_totals_every_role():
     sink = FakeRunSink()
-    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"heartbeat": 1.0}))
-    await sink.record(run("heartbeat", 0.6))
+    ledger = BudgetLedger(sink, BudgetConfig(daily_usd={"summary": 1.0}))
+    await sink.record(run("summary", 0.6))
     await sink.record(run("responder", 0.4))
     assert await ledger.spent_today() == pytest.approx(1.0)

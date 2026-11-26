@@ -1,5 +1,5 @@
 from jarvis.memory.person_store import PersonStore
-from jarvis.people.owner_name import OwnerName
+from jarvis.personality.owner_name import OwnerName
 
 
 def owner(name: str | None = "Alex", persons: PersonStore | None = None) -> OwnerName:

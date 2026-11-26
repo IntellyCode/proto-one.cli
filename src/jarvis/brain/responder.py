@@ -3,7 +3,7 @@ import json
 import re
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,13 +36,10 @@ from jarvis.contracts import (
     MindActivity,
     SignalLine,
     SystemPhase,
-    Thought,
-    ThoughtPort,
-    ThoughtResolved,
     TurnRecord,
 )
 from jarvis.ids import new_id
-from jarvis.people.owner_name import OwnerName
+from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
@@ -58,12 +55,11 @@ if TYPE_CHECKING:
 RENDERER = SignalRenderer()
 PRIME = "This session continues the conversation above. Reply with the single word: ready."
 WARM = "Reply with the single word: ready."
-EMPTY = TurnContext(text="", injected_ids=[])
+EMPTY = TurnContext(text="")
 END = object()
 JARVIS_TOOLS = "mcp__jarvis__"
 ENTRY = re.compile(r"\n(?=\[[A-Z])")
-OWN_LINES = ("[Said aloud]", "[Style]", "[Second thought]", "[Background thought]")
-SHOWN_INJECTIONS = ("task", "heartbeat", "intention", "question", "status")
+OWN_LINES = ("[Said aloud]",)
 LISTENING = RENDERER.render(
     [
         SignalLine(
@@ -74,11 +70,7 @@ LISTENING = RENDERER.render(
         )
     ]
 )
-HELD_LABELS: dict[str, str] = {
-    "task": "finished work",
-    "session": "session message",
-    "second_thought": "second thought",
-}
+HELD_LABELS: dict[str, str] = {"session": "session message"}
 HEARD_NOTHING = RENDERER.render([SignalLine(tag="Said aloud", label=None, text="(nothing)")])
 SENT_KEPT = 32
 
@@ -86,21 +78,19 @@ SENT_KEPT = 32
 class Responder:
     """System 1, the quick self: answers every turn and injection, one session per conversation.
 
-    System 1 hears each turn as paradigm lines: the `[Context]` lines of who spoke and who is
-    present, then one speech line per speaker's run, read from `speakers.with_held` for a turn
+    System 1 hears each turn as paradigm lines: the `[Context]` lines of how the turn reached it,
+    then one speech line per run of the owner's words, read from `speakers.with_held` for a turn
     whose runs it built or joined with the speech held before it, and the owner's words for every
-    other voice turn. It answers `<|nothing|>` for
-    speech meant for someone else, calls a tool when the turn needs an action, and answers with
-    speech for every other turn. `mind()` and `inject()` stream the reply as complete answer
-    sentences, spoken as written. Each exchange joins the conversation's lines and the catch-up
-    lines as speech, injection and `[Said aloud]` lines, so System 1 reads it at the start of its
-    next prompt; a `<|nothing|>` answer joins as nothing. The `[Hearing]` line of `hearing` joins
-    the context of every voice turn, and the turn context carries the queued thoughts of
-    `ThoughtPort`. A turn's query also carries the items of `riders`, their lines first: results
-    and notices that arrived while the person spoke. A query's thoughts and riders reach
-    `absorbed` when it yields its first sentence or ends without error, and return when it fails
-    first, so each line enters the session once; a piece appended to a running generation carries
-    speech only.
+    other voice turn. It answers `<|nothing|>` for speech meant for someone else, calls a tool
+    when the turn needs an action, and answers with speech for every other turn. `mind()` and
+    `inject()` stream the reply as complete answer sentences, spoken as written. Each exchange
+    joins the conversation's lines and the catch-up lines as speech, injection and `[Said aloud]`
+    lines, so System 1 reads it at the start of its next prompt; a `<|nothing|>` answer joins as
+    nothing. The `[Hearing]` line of `hearing` joins the context of every voice turn. A turn's
+    query also carries the items of `riders`, their lines first: notices that arrived while the
+    owner spoke. A query's riders reach `absorbed` when it yields its first sentence or ends
+    without error, and return when it fails first, so each line enters the session once; a piece
+    appended to a running generation carries speech only.
 
     `listen()` sends the words heard since the previous pause to System 1 as one piece and
     returns a future that resolves with the `Reply` that carries it. A piece goes to the running
@@ -108,27 +98,20 @@ class Responder:
     generation that still writes and opens a new query, and opens a new query when none runs.
     Each reply to pieces is `listening`: its answer sentences wait in its queue, its `ready` and
     `outcome` describe its latest piece, and the units waiting when a piece is sent are superseded.
-    A tool call System 1 makes in a `listening`
-    reply runs at once, and `on_act` names the turn it answers. `mind()` releases the listening
-    reply of the committed turn's utterance: its queued sentences stream, then the rest as they
-    arrive. `yield_floor()` returns a released reply to `listening` and supersedes its waiting
-    sentences. The next message System 1 reads opens with a `[Listening]` line after units with
-    speech were superseded, a piece interrupted a generation, or a released reply was cut.
-    `inject()` sends signal lines that carry no speech: a finished task, a heartbeat or a second
-    thought. `streamed(injection)` reads whether the query of `inject(injection)` reached the
-    session, and `held()` opens the next query with a `[Context]` line that the reply to an
-    injection stayed unheard because the person started speaking before it played. A second
-    thought's exchange carries its `[Context]` lines, so System 2 reads where a cut stopped the
-    speech. Each generation is one `Reply`, and each `[Said aloud]` line a cut or `heard_last()`
-    corrects is one `SaidLine`. `steer()` interrupts the running released reply, drains it to its
-    aborted result and sends its injection as the next query; the reply to it streams on the
-    running `mind()` or `inject()` iterator, and the interrupted query's remaining sentences are
-    dropped. `heard()` sets the `[Said aloud]` text of each cut query to the words the room heard,
-    and the exchange publishes once the generation ended and every cut query has that text.
-    `heard_last()` sets the `[Said aloud]` text of the latest finished query to the words that
-    played, and removes the line when no words played. `generating` is true while System 1 writes
-    a `live` reply: a released reply, a turn's reply or an injection's reply. Each change of "a
-    generation runs" or "a tool call runs" publishes `MindActivity`.
+    A tool call System 1 makes in a `listening` reply runs at once, and `on_act` names the turn it
+    answers. `mind()` releases the listening reply of the committed turn's utterance: its queued
+    sentences stream, then the rest as they arrive. `yield_floor()` returns a released reply to
+    `listening` and supersedes its waiting sentences. The next message System 1 reads opens with
+    a `[Listening]` line after units with speech were superseded, a piece interrupted a
+    generation, or a released reply was cut.
+    `inject()` sends signal lines that carry no speech: a finished Claude Code session, a status
+    line or an intention. `streamed(injection)` reads whether the query of `inject(injection)`
+    reached the session, and `held()` opens the next query with a `[Context]` line that the reply
+    to an injection stayed unheard because the person started speaking before it played. Each
+    generation is one `Reply`, and the latest `[Said aloud]` line a release wrote is one
+    `SaidLine`. `generating` is true while System 1 writes a `live` reply: a released reply, a
+    turn's reply or an injection's reply. Each change of "a generation runs" or "a tool call
+    runs" publishes `MindActivity`.
 
     Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and
     context lines the turn carried, one `[Action]` line per tool call with its result, and the
@@ -138,13 +121,10 @@ class Responder:
     Queries run one at a time under a lock. On `ConversationEnded` the session closes and the next
     one opens in the background with a fresh session prompt, so the next turn finds a connected
     client. A rotation that fails is logged, and the next turn opens the fresh session itself.
-    Each turn's `injected_ids` are the session prompt's ids followed by the turn context's. The
-    turn context leaves out every id the session prompt and the session's earlier turns hold, so
-    a memory enters a session at most once; a handover or a rotation opens a session whose prompt
-    starts a fresh set. The turn context carries the `[Said aloud]` lines the session lacks, and
-    the session prompt's `said` records each one it carried, so a spoken line enters a session
-    once. A reply that ends without answer text, as an error or without a result,
-    raises `RuntimeError` unless `interrupt()` or `steer()` cut it.
+    The turn context carries the `[Said aloud]` lines the session lacks, and the session prompt's
+    `said` records each one it carried, so a spoken line enters a session once. A reply that ends
+    without answer text, as an error or without a result, raises `RuntimeError` unless
+    `interrupt()` cut it.
 
     A turn refused while Claude usage is spent raises `UsagePausedError` carrying the gate's
     refusal line. A limit that lands mid-turn ends the turn, raises the line when no text has
@@ -184,12 +164,14 @@ class Responder:
         owner: OwnerName,
         voice: ClauseSpeakerPort,
         speakers: "SpeakerRuns | None" = None,
-        thoughts: ThoughtPort | None = None,
         riders: "Riders | None" = None,
+        chrome: Callable[[], Awaitable[bool]] | None = None,
+        write_roots: list[Path] | None = None,
     ):
         self._speakers = speakers
-        self._thoughts = thoughts
         self._riders = riders
+        self._chrome = chrome
+        self._write_roots = write_roots or []
         self._sent: deque[Injection] = deque(maxlen=SENT_KEPT)
         self._gateway = gateway
         self._context = context
@@ -211,7 +193,6 @@ class Responder:
         self._conversation_id: str | None = None
         self._activity = (False, False)
         self._running: Reply | None = None
-        self._unheard: deque[SaidLine] = deque()
         self._last_said: SaidLine | None = None
         self._trouble = False
         self._line_index = 0
@@ -222,7 +203,6 @@ class Responder:
         self._opening = asyncio.Lock()
         self._origin: tuple[str | None, str | None] = (None, None)
         self._answering: str | None = None
-        self._injected: list[str] = []
         self._prompt: SessionPrompt | None = None
         self._subscription: Subscription | None = None
         self._rotation: asyncio.Task[None] | None = None
@@ -270,7 +250,7 @@ class Responder:
         """Returns the owner turn the running query answers.
 
         A query whose every line comes from the owner's turn names it; a query that carries
-        riders or a steer, and an injection query, answer None.
+        riders, and an injection query, answer None.
         """
         return self._answering
 
@@ -278,11 +258,6 @@ class Responder:
     def job_id(self) -> str:
         """Returns the job id of the current session, the run id of the notes it saves."""
         return self._handover.job_id or ""
-
-    @property
-    def last_injected_ids(self) -> list[str]:
-        """Returns the memory and trait ids injected into the latest query."""
-        return self._injected
 
     @property
     def last_humour_types(self) -> list[HumourType]:
@@ -495,9 +470,8 @@ class Responder:
     ) -> AsyncIterator[AnswerUnit]:
         """Streams System 1's reply to `injection` in `conversation_id`, signal lines only.
 
-        The queued thoughts of the conversation join the query as context. A `<|nothing|>`
-        reply yields nothing and joins the conversation's lines as nothing. A usage pause yields
-        the refusal line and a connection failure `connection_line()`.
+        A `<|nothing|>` reply yields nothing and joins the conversation's lines as nothing. A
+        usage pause yields the refusal line and a connection failure `connection_line()`.
         """
         await self._clear_generation()
         if self._origin[0] != conversation_id:
@@ -516,109 +490,40 @@ class Responder:
                 yield AnswerUnit(text=self.connection_line())
                 return
             self._catch_up = [line for line in self._catch_up if line not in injection.lines]
-            context = self._context.thoughts(conversation_id)
-            thought_refs = [injection.source_ref] if injection.kind == "second_thought" else []
-            self._injected = list(
-                dict.fromkeys([*self._prompt_ids(), *thought_refs, *context.injected_ids])
-            )
             exchange = Exchange(self._bus, always=False)
-            if injection.kind in SHOWN_INJECTIONS:
-                exchange.context = [*injection.lines, *_shown(context.text)]
-            elif injection.kind == "second_thought":
-                exchange.context = [
-                    line for line in injection.lines if not line.startswith(OWN_LINES)
-                ]
+            exchange.context = list(injection.lines)
             exchange.bind(conversation_id, injection.source_ref)
             self._handover.lines.extend(injection.lines)
             spoken = False
-            thoughts, absorbed = context.thoughts, False
             reply = Reply(exchange, conversation_id, "live")
             self._sent.append(injection)
             try:
                 stream = self._stream(
-                    session, "\n".join(injection.lines), context, injection.source_ref, reply
+                    session, "\n".join(injection.lines), EMPTY, injection.source_ref, reply
                 )
                 async for unit in stream:
-                    if not absorbed:
-                        self._absorb(thoughts)
-                        absorbed = True
                     if NOTHING in unit.text:
                         continue
                     spoken = True
                     yield unit
-                if not absorbed:
-                    self._absorb(thoughts)
             except UsagePausedError as paused:
-                if not absorbed:
-                    self._put_back(thoughts)
                 await self._drop(session)
                 if not spoken:
                     yield AnswerUnit(text=str(paused))
             except ConnectionTroubleError as error:
-                if not absorbed:
-                    self._put_back(thoughts)
                 logger.warning("Responder inject failed (role responder): {}", error)
                 await self._drop(session)
                 if not spoken:
                     yield AnswerUnit(text=self.connection_line())
-            except BaseException:
-                if not absorbed:
-                    self._put_back(thoughts)
-                raise
-
-    async def steer(self, injection: Injection) -> bool:
-        """Interrupts the running reply and sends `injection` as its next query.
-
-        The interrupted query is drained to its aborted result before this returns; the reply to
-        `injection` streams on the running `mind()` or `inject()` iterator; the interrupted
-        query's remaining sentences, queued ahead of the consumer included, are dropped.
-
-        Returns:
-            Whether a running reply took the injection; false when System 1 has nothing running.
-        """
-        running = self._running
-        if running is None or not self.generating:
-            return False
-        running.steers.append(injection)
-        if self._draining is not None:
-            self._draining.drop_units()
-        if running.listened:
-            said, lines = len(running.exchange.said), len(self._handover.lines)
-            self._say_released(running)
-            running.released.clear()
-            self._hold(running, said, lines)
-        session = self._handover.session
-        if session is not None:
-            await session.interrupt()
-        return True
-
-    def heard(self, text: str):
-        """Sets the `[Said aloud]` text of the query the latest steer cut to `text`."""
-        if not self._unheard:
-            return
-        said = self._unheard.popleft()
-        said.set_heard(text, self._handover.lines)
-        said.exchange.release()
-
-    def heard_last(self, text: str):
-        """Sets the `[Said aloud]` text of the latest finished query to the words that played.
-
-        Removes the line when `text` has no words.
-        """
-        if self._last_said is None:
-            return
-        self._last_said.set_heard(text, self._handover.lines)
-        self._last_said = None
 
     async def interrupt(self, played: str | None = None):
-        """Interrupts the running reply of System 1, dropping pending steers, and drains it.
+        """Interrupts the running reply of System 1 and drains it.
 
         `played`, when given, holds the words the room heard of a released listening reply.
         """
         running = self._running
         if running is not None:
             running.cut = True
-            running.steers.clear()
             if running.listened:
                 self._due = True
         generation = self._generation
@@ -700,8 +605,7 @@ class Responder:
         session = self._handover.session
         assert session is not None
         turn = TurnRecord.model_construct(channel="voice", text=words(heard))
-        present = [] if self._speakers is None else self._speakers.present()
-        lines = self._context.speakers(turn, heard, present)
+        lines = self._context.speakers(turn)
         speech = self._context.speech(turn, heard)
         due, catch_up = self._due, self._catch_up
         if generation.supersede():
@@ -748,26 +652,19 @@ class Responder:
                 if generation.abandoned:
                     return
                 session = await self._connected()
-                text_words = words(heard)
-                turn = TurnRecord.model_construct(channel="voice", text=text_words)
-                present = [] if self._speakers is None else self._speakers.present()
-                lines = self._context.speakers(turn, heard, present)
+                turn = TurnRecord.model_construct(channel="voice", text=words(heard))
+                lines = self._context.speakers(turn)
                 speech = self._context.speech(turn, heard)
                 context = await self._context.for_turn(
                     generation.conversation_id or "",
-                    text_words,
-                    "voice",
                     time.time(),
-                    self._held(),
                     self._prompt,
                     self._fact is None,
                 )
-                generation.thoughts = context.thoughts
                 generation.riders = self._take_riders()
                 if generation.abandoned:
-                    self._put_back(generation.thoughts)
                     self._put_back_riders(generation.riders)
-                    generation.thoughts, generation.riders = [], []
+                    generation.riders = []
                     return
                 carried = _rider_lines(generation.riders)
                 generation.carried_riders = bool(generation.riders)
@@ -775,17 +672,11 @@ class Responder:
                     [*carried, *lines, *speech, *_shown(context.text)]
                 )
                 if self._prompt is not None:
-                    self._prompt.recalled.update(context.injected_ids)
                     self._prompt.said.update(context.said_ids)
-                self._injected = list(
-                    dict.fromkeys(
-                        self._prompt_ids() + _rider_refs(generation.riders) + context.injected_ids
-                    )
-                )
                 generation.streaming = True
                 at = len(self._handover.lines)
                 self._handover.lines.extend(speech)
-                thoughts, riders = generation.thoughts, generation.riders
+                riders = generation.riders
                 stream = self._stream(
                     session,
                     "\n".join([*carried, *lines, *speech]),
@@ -804,12 +695,12 @@ class Responder:
                         )
                     if not generation.reached:
                         generation.reached = True
-                        self._reached(thoughts, riders, at, carried)
+                        self._reached(riders, at, carried)
                     generation.queue.put_nowait(item)
                     generation.mark_ready("nothing" if NOTHING in item.text else "words")
                 if not generation.reached:
                     generation.reached = True
-                    self._reached(thoughts, riders, at, carried)
+                    self._reached(riders, at, carried)
         except (UsagePausedError, ConnectionTroubleError) as error:
             logger.warning("Listening reply failed (role responder): {}", error)
             self._return_unreached(generation)
@@ -827,17 +718,15 @@ class Responder:
             self._settle(generation)
 
     def _return_unreached(self, generation: Reply):
-        """Puts back the thoughts and riders of a query that ended before its first event."""
+        """Puts back the riders of a query that ended before its first event."""
         if generation.reached:
             return
-        self._put_back(generation.thoughts)
         self._put_back_riders(generation.riders)
-        generation.thoughts, generation.riders = [], []
+        generation.riders = []
 
     async def _cut(self, generation: Reply):
         """Interrupts the generation's query and waits for its run to end."""
         generation.cut = True
-        generation.steers.clear()
         task = generation.task
         if task is not None and not task.done():
             if generation.streaming:
@@ -940,30 +829,19 @@ class Responder:
             session = await self._connected()
             self._origin = (turn.conversation_id, turn.turn_id)
             heard = None if self._speakers is None else self._speakers.with_held(turn.utterance_id)
-            present = [] if self._speakers is None else self._speakers.present()
             speech = self._context.speech(turn, heard)
-            lines = self._context.speakers(turn, heard, present)
+            lines = self._context.speakers(turn)
             text = "\n".join([*lines, *speech])
             context = await self._context.for_turn(
-                turn.conversation_id,
-                turn.text,
-                turn.channel,
-                turn.t_start,
-                self._held(),
-                self._prompt,
-                self._fact is None,
+                turn.conversation_id, turn.t_start, self._prompt, self._fact is None
             )
             context = self._hearing.annotate(context, turn.utterance_id)
             if self._prompt is not None:
-                self._prompt.recalled.update(context.injected_ids)
                 self._prompt.said.update(context.said_ids)
             riders = self._take_riders()
             self._answering = None if riders else turn.turn_id
             carried = _rider_lines(riders)
             text = "\n".join([*carried, text])
-            self._injected = list(
-                dict.fromkeys(self._prompt_ids() + _rider_refs(riders) + context.injected_ids)
-            )
             at = len(self._handover.lines)
             self._handover.lines.extend(speech)
             exchange = Exchange(self._bus, always=True)
@@ -971,33 +849,30 @@ class Responder:
             exchange.bind(turn.conversation_id, turn.turn_id)
             reply = Reply(exchange, turn.conversation_id, "live")
             stream = self._stream(session, text, context, turn.turn_id, reply)
-            thoughts, absorbed, spoken = context.thoughts, False, False
+            absorbed, spoken = False, False
             try:
                 async for item in stream:
                     if not absorbed:
-                        self._reached(thoughts, riders, at, carried)
+                        self._reached(riders, at, carried)
                         absorbed = True
                     spoken = True
                     yield item
                 if not absorbed:
-                    self._reached(thoughts, riders, at, carried)
+                    self._reached(riders, at, carried)
             except UsagePausedError:
                 if not absorbed:
-                    self._put_back(thoughts)
                     self._put_back_riders(riders)
                 await self._drop(session)
                 if not spoken:
                     raise
             except ConnectionTroubleError as error:
                 if not absorbed:
-                    self._put_back(thoughts)
                     self._put_back_riders(riders)
                 logger.warning("Responder query failed (role responder): {}", error)
                 await self._drop(session)
                 raise
             except BaseException:
                 if not absorbed:
-                    self._put_back(thoughts)
                     self._put_back_riders(riders)
                 raise
 
@@ -1010,45 +885,20 @@ class Responder:
         reply: Reply,
         record: bool = True,
     ) -> AsyncIterator[AnswerUnit]:
-        """Streams the query `text` of `reply`, then the query of each steer that cut it.
+        """Streams the query `text` of `reply`.
 
-        With `record` true the run adds its `[Said aloud]` lines to the reply's exchange, holds
-        a cut query's line until `heard()` fills it, and ends the exchange; a run with `record`
-        false leaves those to its consumer.
+        With `record` true the run adds its `[Said aloud]` line to the reply's exchange and ends
+        the exchange; a run with `record` false leaves those to its consumer.
         """
         exchange = reply.exchange
         self._running = reply
         reply.generating = True
         self._signal()
         try:
-            while True:
-                said, lines_before = len(exchange.said), len(self._handover.lines)
-                async for unit in self._query(session, text, context, ref, reply, record):
-                    yield unit
-                if not reply.steers:
-                    break
-                if record:
-                    self._hold(reply, said, lines_before)
-                steered, reply.steers = reply.steers, []
-                self._answering = None
-                lines = [line for injection in steered for line in injection.lines]
-                self._handover.lines.extend(lines)
-                self._injected = list(
-                    dict.fromkeys(
-                        [
-                            *self._injected,
-                            *(
-                                injection.source_ref
-                                for injection in steered
-                                if injection.kind == "second_thought"
-                            ),
-                        ]
-                    )
-                )
-                text, context = "\n".join(lines), EMPTY
+            async for unit in self._query(session, text, context, ref, reply, record):
+                yield unit
         finally:
             reply.generating = False
-            reply.steers.clear()
             if self._running is reply:
                 self._running = None
             self._signal()
@@ -1077,12 +927,7 @@ class Responder:
                 self._said(chunks, reply)
         answer = "".join(chunks)
         result = session.result
-        if (
-            not answer.strip()
-            and not reply.cut
-            and not reply.steers
-            and (result is before or result.is_error)
-        ):
+        if not answer.strip() and not reply.cut and (result is before or result.is_error):
             raise ConnectionTroubleError(
                 f"System 1's reply to {ref} ended without an answer: {result!r}"
             )
@@ -1102,35 +947,11 @@ class Responder:
             exchange.said.append(line)
             self._last_said = SaidLine(exchange, len(exchange.said) - 1, at, line)
 
-    def _hold(self, reply: Reply, said: int, lines: int):
-        """Holds a cut query's `[Said aloud]` line open until its heard text arrives."""
-        exchange = reply.exchange
-        exchange.hold()
-        if len(exchange.said) > said:
-            index = len(exchange.said) - 1
-            at = len(self._handover.lines) - 1 if len(self._handover.lines) > lines else None
-            self._unheard.append(SaidLine(exchange, index, at, exchange.said[index]))
-        else:
-            self._unheard.append(SaidLine(exchange, None, None, None))
-
-    def _absorb(self, thoughts: list[Thought]):
-        """Publishes `absorbed` for each of `thoughts`."""
-        for thought in thoughts:
-            self._bus.publish(
-                ThoughtResolved(ts=time.time(), thought_id=thought.thought_id, fate="absorbed")
-            )
-
-    def _put_back(self, thoughts: list[Thought]):
-        """Returns `thoughts` to the thought queue."""
-        if thoughts and self._thoughts is not None:
-            self._thoughts.put_back(thoughts)
-
-    def _reached(self, thoughts: list[Thought], riders: list["Rider"], at: int, carried: list[str]):
-        """Settles the thoughts and riders of a query that reached the session.
+    def _reached(self, riders: list["Rider"], at: int, carried: list[str]):
+        """Settles the riders of a query that reached the session.
 
         The carried rider lines join the handover lines at `at`, ahead of the turn's speech.
         """
-        self._absorb(thoughts)
         self._absorb_riders(riders)
         self._handover.lines[at:at] = carried
 
@@ -1165,14 +986,6 @@ class Responder:
 
     def _tool_done(self):
         self._signal()
-
-    def _prompt_ids(self) -> list[str]:
-        return [] if self._prompt is None else self._prompt.injected_ids
-
-    def _held(self) -> set[str]:
-        if self._prompt is None:
-            return set()
-        return set(self._prompt.injected_ids) | self._prompt.recalled
 
     async def _summarise(
         self, summary: str | None, aged: list[str], job_id: str
@@ -1272,6 +1085,8 @@ class Responder:
             job_id,
             self._tool_started,
             self._tool_done,
+            chrome=self._chrome,
+            write_roots=self._write_roots,
         )
         await session.open(prompt)
         return session, job_id, prompt
@@ -1282,15 +1097,6 @@ def _rider_lines(riders: list["Rider"]) -> list[str]:
     return [line for rider in riders for line in rider.injection.lines]
 
 
-def _rider_refs(riders: list["Rider"]) -> list[str]:
-    """Returns the thought ids of the second thoughts among `riders`."""
-    return [
-        rider.injection.source_ref
-        for rider in riders
-        if rider.injection.kind == "second_thought"
-    ]
-
-
 def _shown(context: str) -> list[str]:
-    """Returns the lines of a turn context that System 2 reads, one entry per paradigm line."""
+    """Returns the lines of a turn context the exchange shows, one entry per paradigm line."""
     return [line for line in ENTRY.split(context) if line and not line.startswith(OWN_LINES)]

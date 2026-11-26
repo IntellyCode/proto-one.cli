@@ -2,9 +2,9 @@ from datetime import datetime
 
 import pytest
 
-from jarvis.contracts import ConversationRecord, HeartbeatRecord
+from jarvis.contracts import ConversationRecord
 from jarvis.personality.time_sense import TimeSense
-from tests.contracts.samples import CONVERSATION_RECORD, HEARTBEAT_RECORD
+from tests.contracts.samples import CONVERSATION_RECORD
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 from tests.personality.samples import BERLIN, NOW
@@ -12,10 +12,6 @@ from tests.personality.samples import BERLIN, NOW
 
 def at(hour: int, minute: int, day: int = 6) -> float:
     return datetime(2026, 11, day, hour, minute, tzinfo=BERLIN).timestamp()
-
-
-def finding(tick_id: str, ts: float, **fields) -> HeartbeatRecord:
-    return HEARTBEAT_RECORD.model_copy(update={"tick_id": tick_id, "ts": ts, **fields})
 
 
 def current(started_ts: float) -> ConversationRecord:
@@ -70,27 +66,23 @@ def test_parse_reads_naive_times_in_the_configured_zone(time_sense: TimeSense):
     assert time_sense.parse("2026-11-06T18:12+00:00") == NOW
 
 
-async def test_block_renders_the_clock_in_words(time_sense, turns, conversations, heartbeats):
+async def test_block_renders_the_clock_in_words(time_sense, turns, conversations):
     await conversations.open("C-1", at(21, 0, day=5))
     await conversations.close("C-1", at(22, 40, day=5), 4)
     await conversations.open("C-2", NOW - 14 * 60)
     await turns.append(turn("T-1", "C-2", NOW - 201, "Are you there?", speaker="user"))
-    await heartbeats.append(finding("H-1", at(20, 0, day=5)))
-    await heartbeats.append(finding("H-2", at(17, 40)))
-    await heartbeats.append(finding("H-3", at(18, 0), outcome="quiet"))
     block = await time_sense.block(NOW, current(NOW - 14 * 60))
     assert block == (
         "Now: Fri 2026-11-06 19:12 CET, evening.\n"
         "This conversation started 14 min ago.\n"
         "Last message from Alex: 3 min 20 s ago.\n"
-        "Previous conversation ended yesterday 22:40 (20 h 32 min ago).\n"
-        "Heartbeat findings since then: 1, the latest today 17:40 (1 h 32 min ago)."
+        "Previous conversation ended yesterday 22:40 (20 h 32 min ago)."
     )
 
 
-async def test_block_names_the_owner_by_the_current_name(turns, conversations, heartbeats):
+async def test_block_names_the_owner_by_the_current_name(turns, conversations):
     named = owner(None)
-    time_sense = TimeSense(turns, conversations, heartbeats, "Europe/Berlin", named)
+    time_sense = TimeSense(turns, conversations, "Europe/Berlin", named)
     await conversations.open("C-1", NOW - 60)
     await turns.append(turn("T-1", "C-1", NOW - 42, "Hello.", speaker="user"))
     block = await time_sense.block(NOW, None)

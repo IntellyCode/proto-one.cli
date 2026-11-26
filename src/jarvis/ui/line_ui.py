@@ -13,16 +13,12 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
-    HeartbeatTicked,
-    MaintenanceFinished,
     PartialTranscript,
-    SpeakerCorrected,
     StopRequested,
     TurnRecord,
     TurnRecorded,
     TurnView,
     UserTextSubmitted,
-    WorkerEvent,
 )
 from jarvis.ui.status_line import HOLDING_STATES
 from jarvis.ui.transcript_printer import TranscriptPrinter
@@ -87,11 +83,7 @@ class LineUI:
         subscription = self._bus.subscribe(
             TurnRecorded,
             PartialTranscript,
-            WorkerEvent,
-            HeartbeatTicked,
-            MaintenanceFinished,
-            SpeakerCorrected,
-        )
+                                        )
         with patch_stdout():
             printer = asyncio.create_task(self._print(subscription, session))
             try:

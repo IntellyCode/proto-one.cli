@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from jarvis.people.owner_name import OwnerName
+from jarvis.personality.owner_name import OwnerName
 
 
 class CoreCharacter:

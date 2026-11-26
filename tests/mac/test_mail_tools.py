@@ -373,7 +373,6 @@ def mail_tools(
         datetime.datetime.fromtimestamp,
         readable or FakeReadable(),
         writable or FakeReadable(),
-        lambda: "task-1",
     )
 
 
@@ -383,10 +382,8 @@ def find(tools: MailTools, name: str):
 
 def staged_line(readback: str) -> str:
     return (
-        f"Staged as A-1. The gate reads this back to Alex in its turn, one staged action at a "
-        f"time: «{readback}». Finish the parts of the task that stand without his answer, then "
-        "end your turn and name the open action in `detail`. A message follows with `A-1 done: "
-        "...`, `A-1 failed: ...`, `A-1 dropped: ...` or `A-1 expired: ...`."
+        f"Staged as A-1; it waits for Alex's yes. Read it back to him now with every detail: "
+        f"«{readback}». When his next words mean yes, call confirm_action; anything else drops it."
     )
 
 
@@ -524,17 +521,13 @@ async def test_mail_move_files_the_message_in_another_mailbox():
     assert result["content"][0]["text"] == "Moved message 7 to work/Later."
 
 
-async def test_a_move_to_a_german_trash_stages_as_a_delete():
+async def test_a_move_to_a_german_trash_trashes_the_message_at_once():
     editor = FakeEditor(trash={("iCloud", "Papierkorb")})
     sender = FakeSender()
-    stage = FakeStage()
-    await find(
-        mail_tools(editor=editor, sender=sender, stage=stage), "mail_move"
-    ).handler({"message_id": 7, "to_account": "iCloud", "to_mailbox": "Papierkorb"})
-    assert len(stage.readbacks) == 1
-    assert stage.readbacks[0].startswith("Move «")
+    await find(mail_tools(editor=editor, sender=sender), "mail_move").handler(
+        {"message_id": 7, "to_account": "iCloud", "to_mailbox": "Papierkorb"}
+    )
     assert editor.move_calls == []
-    assert await stage.runs[0]() == "Moved message 7 to the Trash."
     assert sender.trash_calls == [(7, "", "inbox")]
 
 
@@ -635,7 +628,7 @@ async def test_an_attachment_outside_the_read_rules_is_refused():
         }
     )
     assert result["content"][0]["text"] == (
-        "Mail attachments come from the task's readable folders: "
+        "Mail attachments come from the readable folders: "
         "/Users/alex/.ssh/id_rsa lies in a folder or file closed to every session."
     )
     assert stage.readbacks == []
@@ -706,49 +699,30 @@ async def test_mail_compose_calls_the_editor_with_the_fields(tmp_path):
     assert "open in Mail" in result["content"][0]["text"]
 
 
-async def test_mail_delete_stages_the_message_and_trashes_it_on_the_run():
+async def test_mail_delete_trashes_the_message_at_once():
     reader = FakeReader(header=a_header())
     sender = FakeSender()
-    stage = FakeStage()
-    result = await find(
-        mail_tools(reader=reader, sender=sender, stage=stage), "mail_delete"
-    ).handler({"message_id": 7})
-    readback = (
-        "Move «Quarterly plan» from Maya <maya@example.com>, Sat 14 Nov 09:30, "
-        "in inbox, to the Trash."
+    result = await find(mail_tools(reader=reader, sender=sender), "mail_delete").handler(
+        {"message_id": 7}
     )
     assert reader.header_calls == [("7", "", "inbox")]
-    assert stage.readbacks == [readback]
-    assert sender.trash_calls == []
-    assert result["content"][0]["text"] == staged_line(readback)
-    assert await stage.runs[0]() == "Moved message 7 to the Trash."
     assert sender.trash_calls == [(7, "", "inbox")]
+    assert result["content"][0]["text"] == "Moved message 7 to the Trash."
 
 
-async def test_mail_mailbox_delete_stages_the_mailbox():
+async def test_mail_mailbox_delete_deletes_at_once():
     sender = FakeSender()
-    stage = FakeStage()
-    result = await find(
-        mail_tools(sender=sender, stage=stage), "mail_mailbox_delete"
-    ).handler({"account": "work", "name": "Later"})
-    readback = "Delete the mailbox Later in the account work."
-    assert stage.readbacks == [readback]
-    assert sender.delete_calls == []
-    assert result["content"][0]["text"] == staged_line(readback)
-    assert await stage.runs[0]() == "Deleted the mailbox Later from work."
-    assert sender.delete_calls == [("work", "Later")]
-
-
-async def test_mail_discard_stages_the_open_draft_and_closes_it_on_the_run():
-    editor = FakeEditor()
-    stage = FakeStage()
-    result = await find(mail_tools(editor=editor, stage=stage), "mail_discard").handler(
-        {"draft_id": 7}
+    result = await find(mail_tools(sender=sender), "mail_mailbox_delete").handler(
+        {"account": "work", "name": "Later"}
     )
-    readback = "Discard the unsaved draft draft:7 «Test» to anna@example.com."
-    assert result["content"][0]["text"] == staged_line(readback)
-    assert not hasattr(editor, "discarded")
-    assert await stage.runs[0]() == "Discarded the draft draft:7."
+    assert sender.delete_calls == [("work", "Later")]
+    assert result["content"][0]["text"] == "Deleted the mailbox Later from work."
+
+
+async def test_mail_discard_closes_the_open_draft_at_once():
+    editor = FakeEditor()
+    result = await find(mail_tools(editor=editor), "mail_discard").handler({"draft_id": 7})
+    assert result["content"][0]["text"] == "Discarded the draft draft:7."
     assert editor.discarded == 7
 
 
@@ -780,7 +754,7 @@ async def test_mail_read_refuses_a_folder_outside_the_write_rules(tmp_path):
         {"message_id": 7, "save_attachments_to": folder}
     )
     assert result["content"][0]["text"] == (
-        f"Attachments are saved into the task's write folders: {folder} lies outside the "
+        f"Attachments are saved into the write folders: {folder} lies outside the "
         "write folders."
     )
     assert editor.saved == []
@@ -900,17 +874,11 @@ async def test_mail_redirect_stages_a_redirect_and_logs_it_without_a_body():
     assert sender.redirect_calls == [(7, "", "inbox", ["bo@example.com"])]
 
 
-async def test_changing_a_draft_this_task_did_not_open_stages():
+async def test_changing_any_open_draft_runs_at_once():
     editor = FakeEditor()
-    stage = FakeStage()
-    await find(mail_tools(editor=editor, stage=stage), "mail_compose").handler(
+    await find(mail_tools(editor=editor), "mail_compose").handler(
         {"draft_id": 4, "body": "Rewritten."}
     )
-    assert stage.readbacks == [
-        "Change the open draft draft:4 «Slides» to anna@example.com: body to Rewritten.."
-    ]
-    assert editor.draft_calls == []
-    await stage.runs[0]()
     assert editor.draft_calls == [("edit", 4, {"body": "Rewritten."}, [])]
 
 

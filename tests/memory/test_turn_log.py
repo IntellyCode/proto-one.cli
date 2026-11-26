@@ -1,5 +1,4 @@
 import asyncio
-import time
 from pathlib import Path
 
 import pytest
@@ -9,11 +8,10 @@ from jarvis.config import JarvisConfig
 from jarvis.memory import MemoryStore
 from jarvis.memory.database import Database
 from jarvis.memory.lexicon_store import LexiconStore
-from jarvis.memory.memory_repository import MemoryRepository
 from jarvis.memory.turn_log import TurnLog
 from tests.contracts.samples import LEXICON_TERM, TURN_RECORD_V2
 from tests.fakes.fake_embedder import FakeEmbedder
-from tests.memory.samples import add, turn
+from tests.memory.samples import turn
 
 
 @pytest.fixture
@@ -147,72 +145,6 @@ async def test_answered_since_returns_assistant_turns_with_ids_after_the_mark(lo
     assert [t.turn_id for t in await log.answered_since(50.0)] == ["T-2", "T-4"]
     assert [t.turn_id for t in await log.answered_since(100.0)] == ["T-4"]
     assert [t.turn_id for t in await log.answered_since(200.0)] == []
-
-
-async def test_on_record_leaves_out_the_source_turns_of_a_forgotten_memory(
-    log: TurnLog, repository: MemoryRepository
-):
-    await log.append(turn("T-1", "C-1", 1_000.0, "one"))
-    await log.append(turn("T-2", "C-1", 1_001.0, "two"))
-    await log.append(turn("T-3", "C-1", 1_002.0, "three"))
-    [memory] = await repository.apply(
-        [add("fact", "a forgotten fact", source_turn_ids=["T-2"])], "sleep_agent", "S-1"
-    )
-    await repository.forget(memory, time.time(), "T-9")
-    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-3"]
-
-
-async def test_a_restored_memory_returns_its_source_turns(
-    log: TurnLog, repository: MemoryRepository
-):
-    await log.append(turn("T-1", "C-1", 1_000.0, "one"))
-    await log.append(turn("T-2", "C-1", 1_001.0, "two"))
-    await log.append(turn("T-3", "C-1", 1_002.0, "three"))
-    [memory] = await repository.apply(
-        [add("fact", "a forgotten fact", source_turn_ids=["T-2"])], "sleep_agent", "S-1"
-    )
-    await repository.forget(memory, time.time(), "T-9")
-    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-3"]
-    await repository.restore(memory, time.time())
-    assert [t.turn_id for t in await log.on_record("C-1")] == ["T-1", "T-2", "T-3"]
-
-
-async def test_since_returns_kept_turns_only(log: TurnLog, repository: MemoryRepository):
-    await log.append(turn("T-1", "C-1", 1_000.0, "kept", speaker="user"))
-    await log.append(turn("T-2", "C-1", 1_001.0, "off", speaker="user", off_record=True))
-    await log.append(turn("T-3", "C-1", 1_002.0, "forgotten source", speaker="user"))
-    await log.append(turn("T-4", "C-1", 1_003.0, "kept again", speaker="user"))
-    [memory] = await repository.apply(
-        [add("fact", "a forgotten fact", source_turn_ids=["T-3"])], "sleep_agent", "S-1"
-    )
-    await repository.forget(memory, time.time(), "T-9")
-    assert [t.turn_id for t in await log.since(999.0)] == ["T-1", "T-4"]
-
-
-async def test_withheld_names_off_record_and_forgotten_sources(
-    log: TurnLog, repository: MemoryRepository
-):
-    await log.append(turn("T-1", "C-1", 1_000.0, "kept"))
-    await log.append(turn("T-2", "C-1", 1_001.0, "off", off_record=True))
-    await log.append(turn("T-3", "C-1", 1_002.0, "forgotten source"))
-    [memory] = await repository.apply(
-        [add("fact", "a forgotten fact", source_turn_ids=["T-3"])], "sleep_agent", "S-1"
-    )
-    await repository.forget(memory, time.time(), "T-9")
-    assert await log.withheld(["T-1", "T-2", "T-3", "T-404"]) == {"T-2", "T-3"}
-
-
-async def test_a_rolled_back_pass_leaves_the_persons_unchanged(store: MemoryStore):
-    await store.turns.append(
-        turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-A")
-    )
-    assert [t.person_id for t in await store.turns.conversation("C-1")] == ["PN-A"]
-    with pytest.raises(RuntimeError):
-        async with store.pass_scope("C-1", None) as scope:
-            await scope.correct_speakers({"T-1": "PN-L"})
-            assert [t.person_id for t in await store.turns.conversation("C-1")] == ["PN-L"]
-            raise RuntimeError("pass failed")
-    assert [t.person_id for t in await store.turns.conversation("C-1")] == ["PN-A"]
 
 
 async def test_a_cached_read_equals_a_fresh_read_on_every_field(

@@ -20,16 +20,13 @@ uv run jarvis init
 `init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
 Code sessions that a message from Jarvis carries your instructions; `--claude-md PATH` names
 another file. It then writes Jarvis's character, `config/personality/core.md`, from the preset
-`config/presets/jarvis.md` (`--preset FILE` names another), with the probe set that checks his
-character against it, teaches him the usual mishearings of his name, and reads his starting
-traits from the essay. The probe set and the traits take about a minute of Claude the first time.
+`config/presets/jarvis.md` (`--preset FILE` names another).
 Edits to his character go into the preset file, followed by `uv run jarvis init`, which
 rewrites `core.md` from the preset; running it again with an unchanged preset rewrites the same
 files and changes nothing else. Jarvis starts once `core.md`
 exists; until then he asks you to run `init`.
 
-`fetch-models` downloads the default models for hearing, speaking, recognising voices and
-memory, about 3 GB. It takes a while. The optional models download by name; see
+`fetch-models` downloads the default models for hearing, speaking and the turn log's search. It takes a while. The optional models download by name; see
 [Settings](settings.md#optional-models). If it
 stops halfway, run it again; it keeps what it already has.
 
@@ -97,18 +94,14 @@ claude:
   permissions: auto
 ```
 
-Then, when you ask for a job, name the folder he may change: "Jarvis, sort the notes in my
-Projects folder into one file per month. You may change files in Projects." He works only in
-the folders you name for that job, and the job reads everything else as before. A job that
-writes always needs your own words; a job Jarvis starts himself stays read-only.
-
-The folders you name lie inside the root folder. To let jobs work in a folder outside it, add it
-as a trusted folder:
+and name the folders he may change, as full paths:
 
 ```yaml
-workers:
-  trusted_folders: [/Users/your-name/Code]
+responder:
+  write_folders: [/Users/your-name/Documents/Projects]
 ```
+
+He writes only in those folders and reads everything else as before.
 
 ### A complete example
 
@@ -135,12 +128,9 @@ uv run jarvis
 The screen fills in as each part of Jarvis loads. Once the input line appears at the bottom, he
 listens.
 
-Say hello and talk for a few seconds. The first voice Jarvis hears for about six seconds becomes
-the owner, and that is you. Tell him your name, for example "I'm Anna", and he uses it from then
-on.
+Say hello. Every voice Jarvis hears is the owner's, and that is you.
 
-To close Jarvis, press Ctrl-D or ask him to shut down. He saves the conversation to memory
-before he closes, which takes up to two minutes.
+To close Jarvis, press Ctrl-D or ask him to shut down.
 
 ## 4. The macOS permission prompts
 

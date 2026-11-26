@@ -1,4 +1,3 @@
-from collections.abc import Awaitable, Callable
 
 from jarvis.mac.music_tools import MusicTools
 from jarvis.mac.now_playing import NowPlaying
@@ -146,28 +145,12 @@ class FakeLibrary:
         return self._eq_state
 
 
-class FakeStage:
-    """Stand-in for `ApprovalGate.stage` that holds the action and returns an id."""
-
-    def __init__(self, action_id: str = "A-1"):
-        self._action_id = action_id
-        self.staged: list[tuple[str, Callable[[], Awaitable[str]]]] = []
-
-    def __call__(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
-        """Holds the read-back and the action, and returns the scripted id."""
-        self.staged.append((readback, run))
-        return self._action_id
-
-
 def music(
     player: FakePlayer | None = None,
     library: FakeLibrary | None = None,
-    stage: FakeStage | None = None,
 ) -> MusicTools:
     """Builds `MusicTools` over the fakes."""
-    return MusicTools(
-        player or FakePlayer(), library or FakeLibrary(), stage or FakeStage(), "the owner"
-    )
+    return MusicTools(player or FakePlayer(), library or FakeLibrary())
 
 
 def handler(hands: MusicTools, name: str):
@@ -178,17 +161,6 @@ def handler(hands: MusicTools, name: str):
 def text_of(result: dict) -> str:
     """Returns the text of an MCP tool reply."""
     return result["content"][0]["text"]
-
-
-def staged_line(action_id: str, readback: str) -> str:
-    """Returns the staging line that carries `action_id` and `readback`."""
-    return (
-        f"Staged as {action_id}. The gate reads this back to the owner in its turn, one "
-        f"staged action at a time: «{readback}». Finish the parts of the task that stand "
-        f"without his answer, then end your turn and name the open action in `detail`. A "
-        f"message follows with `{action_id} done: ...`, `{action_id} failed: ...`, "
-        f"`{action_id} dropped: ...` or `{action_id} expired: ...`."
-    )
 
 
 async def test_now_playing_reads_music_and_answers_the_line():
@@ -261,32 +233,19 @@ async def test_create_rename_and_add_report_their_result():
     ]
 
 
-async def test_playlist_remove_stages_the_read_back_and_waits_for_the_yes():
+async def test_playlist_remove_runs_at_once():
     library = FakeLibrary(playlists=[RUNNING], tracks=[TRACK])
-    stage = FakeStage()
-    result = await handler(music(library=library, stage=stage), "music_playlist_remove")(
+    result = await handler(music(library=library), "music_playlist_remove")(
         {"playlist": "Running", "track_id": "t1"}
     )
-    assert text_of(result) == staged_line(
-        "A-1", "Remove «So What» by Miles Davis from the playlist Running."
-    )
-    readback, run = stage.staged[0]
-    assert readback == "Remove «So What» by Miles Davis from the playlist Running."
-    assert ("remove_from_playlist", "Running", "t1") not in library.calls
-    assert await run() == "Removed «So What» by Miles Davis from the playlist Running."
+    assert text_of(result) == "Removed «So What» by Miles Davis from the playlist Running."
     assert library.calls[-1] == ("remove_from_playlist", "Running", "t1")
 
 
-async def test_playlist_delete_stages_the_count_and_waits_for_the_yes():
+async def test_playlist_delete_runs_at_once():
     library = FakeLibrary(playlists=[RUNNING])
-    stage = FakeStage("A-7")
-    result = await handler(music(library=library, stage=stage), "music_playlist_delete")(
-        {"name": "Running"}
-    )
-    readback, run = stage.staged[0]
-    assert text_of(result) == staged_line("A-7", readback)
-    assert readback == "Delete the playlist Running with 2 songs."
-    assert await run() == "Deleted the playlist Running."
+    result = await handler(music(library=library), "music_playlist_delete")({"name": "Running"})
+    assert text_of(result) == "Deleted the playlist Running with 2 songs."
     assert library.calls[-1] == ("delete_playlist", "Running")
 
 

@@ -8,7 +8,7 @@ from loguru import logger
 
 from jarvis.config.usage_config import UsageConfig
 from jarvis.memory.kv_store import KvStore
-from jarvis.people.owner_name import OwnerName
+from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk.usage_pause import UsagePause
 
 PAUSE_KEY = "usage.pause"

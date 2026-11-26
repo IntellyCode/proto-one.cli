@@ -20,8 +20,8 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     rig = SimpleNamespace(apps=[], fetched=[], errors=[])
 
     class FakeApp:
-        def __init__(self, config, mode, heartbeat, **options):
-            app = SimpleNamespace(config=config, mode=mode, heartbeat=heartbeat, options=options)
+        def __init__(self, config, mode, **options):
+            app = SimpleNamespace(config=config, mode=mode, options=options)
             rig.apps.append(app)
 
         async def run(self) -> int:
@@ -55,10 +55,10 @@ def test_the_parser_rejects_no_camera(rig, tmp_path: Path):
     assert rig.apps == []
 
 
-def test_plain_run_starts_voice_mode_with_heartbeat_and_no_vision_flag(rig, tmp_path: Path):
+def test_plain_run_starts_voice_mode(rig, tmp_path: Path):
     assert main(["--data-dir", str(tmp_path)]) == 0
     app = rig.apps[0]
-    assert (app.mode, app.heartbeat, app.options) == ("voice", True, {})
+    assert (app.mode, app.options) == ("voice", {})
     assert app.config.paths.data_dir == tmp_path
     assert (tmp_path / "logs" / "jarvis.log").exists()
 
@@ -66,10 +66,10 @@ def test_plain_run_starts_voice_mode_with_heartbeat_and_no_vision_flag(rig, tmp_
 def test_every_flag_reaches_the_app(rig, tmp_path: Path):
     override = tmp_path / "override.yaml"
     override.write_text("ui:\n  show_partials: false\n")
-    argv = ["--text", "--no-heartbeat", "--config", str(override)]
+    argv = ["--text", "--config", str(override)]
     assert main([*argv, "--data-dir", str(tmp_path)]) == 0
     app = rig.apps[0]
-    assert (app.mode, app.heartbeat, app.options) == ("text", False, {})
+    assert (app.mode, app.options) == ("text", {})
     assert app.config.ui.show_partials is False
     assert app.config.ui.status_line is True
 
@@ -110,7 +110,7 @@ def test_fetch_models_fetches_all_or_the_named_models(rig, tmp_path: Path):
     assert main(["--data-dir", str(tmp_path), "fetch-models", "parakeet", "embedder"]) == 0
     assert rig.fetched == [cli.DEFAULT_MODELS, ["parakeet", "embedder"]]
     assert "qwen" not in cli.DEFAULT_MODELS
-    assert {"qwen", "vision"} <= set(cli.MODEL_NAMES)
+    assert "qwen" in cli.MODEL_NAMES
     assert rig.apps == []
 
 
@@ -159,7 +159,7 @@ def test_init_reports_an_unwritable_file_in_one_line_and_exits_1(tmp_path, capsy
 def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_path, capsys):
     class FailingInitializer:
         def __init__(self, config, claude_md, preset):
-            self.step = "the probe set probes.yaml"
+            self.step = "the character core core.md"
 
         def claude_md(self) -> str:
             return "ok"
@@ -172,5 +172,5 @@ def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_pa
     assert main(["init", "--claude-md", str(tmp_path / "CLAUDE.md")]) == 1
 
     captured = capsys.readouterr()
-    line = "jarvis: init failed at the probe set probes.yaml: Claude is logged out\n"
+    line = "jarvis: init failed at the character core core.md: Claude is logged out\n"
     assert captured.err == line

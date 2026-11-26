@@ -39,14 +39,7 @@ LIMIT = replace(
     result="You've hit your 5-hour limit · resets 3:15am",
 )
 CAPPED = replace(RESULT, subtype="error_max_budget_usd", is_error=True, result=None)
-CONVERTED_ROLES = [
-    "personality",
-    "escalation",
-    "sleep_agent",
-    "sleep_light",
-    "verifier",
-    "lessons",
-]
+CONVERTED_ROLES = ["summary", "probe"]
 
 
 class StubClient:
@@ -122,7 +115,7 @@ def build(config: JarvisConfig) -> ClaudeGateway:
 
 async def ask(gateway: ClaudeGateway, prompt: Path, cwd: Path, **options):
     return await gateway.ask_once(
-        "personality",
+        "summary",
         "A question.",
         prompt,
         cwd,
@@ -135,7 +128,7 @@ async def ask(gateway: ClaudeGateway, prompt: Path, cwd: Path, **options):
 
 async def test_ask_once_creates_the_folder_and_returns_the_text(config, prompt, tmp_path):
     StubClient.messages = [TEXT, RESULT]
-    cwd = tmp_path / "run" / "personality"
+    cwd = tmp_path / "run" / "summary"
     text, result = await ask(build(config), prompt, cwd)
     assert text == "An answer."
     assert result == RunResult(
@@ -156,7 +149,7 @@ async def test_the_gateway_closes_on_error(config, prompt, tmp_path):
     StubClient.error = CLIConnectionError("connection dropped")
     gateway = build(config)
     with pytest.raises(ConnectionTroubleError):
-        await ask(gateway, prompt, tmp_path / "personality")
+        await ask(gateway, prompt, tmp_path / "summary")
     assert StubClient.instances[0].disconnected
 
 
@@ -166,7 +159,7 @@ async def test_usage_paused_closes_the_session_and_the_error_passes_on(
     StubClient.messages = [LIMIT]
     gateway = build(config)
     with pytest.raises(UsagePausedError):
-        await ask(gateway, prompt, tmp_path / "personality")
+        await ask(gateway, prompt, tmp_path / "summary")
     assert StubClient.instances[0].disconnected
     assert not gateway.available
 
@@ -175,7 +168,7 @@ async def test_the_budget_cap_result_is_returned_and_the_session_closes(
     config, prompt, tmp_path
 ):
     StubClient.messages = [TEXT, CAPPED]
-    text, result = await ask(build(config), prompt, tmp_path / "personality")
+    text, result = await ask(build(config), prompt, tmp_path / "summary")
     assert text == "An answer."
     assert result.is_error
     assert result.subtype == "error_max_budget_usd"

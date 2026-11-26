@@ -80,7 +80,7 @@ class FolderPolicyHook:
         writing = tool_name in WRITE_TOOLS
         roots = self._write_roots if writing else self._read_roots
         reason = (
-            "is outside the folders this task may write"
+            "is outside the folders this session may write"
             if writing
             else "is outside the readable folders"
         )

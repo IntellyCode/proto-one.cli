@@ -12,7 +12,6 @@ from jarvis.memory import MemoryStore
 from jarvis.personality import Personality
 from jarvis.personality.preset import Preset
 from jarvis.personality.prompt_library import PromptLibrary
-from tests.brain.fakes import FakeTasks
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
@@ -34,7 +33,6 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
         "PARADIGM.md",
     ):
         shutil.copy(REPO_CONFIG / "prompts" / name, config_dir / "prompts")
-    (config_dir / "prompts" / "worker.md").write_text("Answer as JSON.\n")
     defaults = base_config
     paths = defaults.paths.model_copy(
         update={"data_dir": tmp_path / "data", "config_dir": config_dir}
@@ -64,11 +62,6 @@ async def memory(
 
 
 @pytest.fixture
-def tasks() -> FakeTasks:
-    return FakeTasks()
-
-
-@pytest.fixture
 def gateway() -> FakeClaudeGateway:
     return FakeClaudeGateway()
 
@@ -80,23 +73,7 @@ def prompts(config: JarvisConfig) -> PromptLibrary:
 
 
 @pytest.fixture
-def context(
-    config: JarvisConfig, memory: MemoryStore, tasks: FakeTasks, prompts: PromptLibrary
-) -> ContextAssembler:
+def context(config: JarvisConfig, memory: MemoryStore, prompts: PromptLibrary) -> ContextAssembler:
     return ContextAssembler(
-        Personality(config, memory, owner()),
-        memory.retriever,
-        memory.embedder,
-        memory.memories,
-        memory.turns,
-        tasks,
-        memory.tasks,
-        None,
-        memory.proposals,
-        None,
-        prompts,
-        memory.persons,
-        owner(),
-        config,
-        present=dict,
+        Personality(config, memory, owner()), memory.turns, prompts, owner(), config
     )

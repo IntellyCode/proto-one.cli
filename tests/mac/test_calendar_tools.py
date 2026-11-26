@@ -189,18 +189,6 @@ class FakeBook:
         return f"Removed the calendar {name}."
 
 
-class Stage:
-    """Stand-in for `ApprovalGate.stage` that records the read-back and its run."""
-
-    def __init__(self):
-        self.calls: list[tuple[str, Any]] = []
-
-    def __call__(self, readback: str, run: Any) -> str:
-        """Records the staging and returns its id."""
-        self.calls.append((readback, run))
-        return "A-1"
-
-
 async def owner_addresses() -> set[str]:
     """Returns the owner's own addresses."""
     return {"alex@example.com"}
@@ -208,13 +196,11 @@ async def owner_addresses() -> set[str]:
 
 def hands(
     book: FakeBook | None = None,
-    stage: Stage | None = None,
     addresses: Callable[[], Awaitable[set[str]]] | None = None,
 ) -> CalendarTools:
     """Builds `CalendarTools` over the fakes."""
     return CalendarTools(
         book or FakeBook(),
-        stage or Stage(),
         "the owner",
         parse,
         local,
@@ -446,32 +432,19 @@ async def test_editing_an_event_passes_only_the_changes():
     ]
 
 
-async def test_an_event_delete_stages_once_and_deletes_on_run():
-    book, stage = FakeBook(), Stage()
-    result = await answer(
-        hands(book, stage).tools(), "calendar_delete", {"event_id": "e1"}
-    )
-    readback = "Delete «Dentist» from the calendar Work, 2026-11-15T09:00."
-    assert [call[0] for call in stage.calls] == [readback]
-    assert book.deleted == []
-    assert result == (
-        f"Staged as A-1. The gate reads this back to the owner in its turn, one staged "
-        f"action at a time: «{readback}». Finish the parts of the task that stand without his "
-        "answer, then end your turn and name the open action in `detail`. A message follows "
-        "with `A-1 done: ...`, `A-1 failed: ...`, `A-1 dropped: ...` or `A-1 expired: ...`."
-    )
-    assert await stage.calls[0][1]() == "Deleted Dentist, Work."
+async def test_an_event_delete_runs_at_once():
+    book = FakeBook()
+    result = await answer(hands(book).tools(), "calendar_delete", {"event_id": "e1"})
+    assert result == "Deleted Dentist, Work."
     assert book.deleted == [("e1", None, "this")]
 
 
 async def test_a_missing_event_is_answered_as_text():
-    book, stage = FakeBook(), Stage()
+    book = FakeBook()
     book.item_error = ValueError("No event has the identifier e9.")
-    result = await answer(
-        hands(book, stage).tools(), "calendar_delete", {"event_id": "e9"}
-    )
+    result = await answer(hands(book).tools(), "calendar_delete", {"event_id": "e9"})
     assert result == "No event has the identifier e9."
-    assert stage.calls == []
+    assert book.deleted == []
 
 
 async def test_a_calendar_is_created():
@@ -574,23 +547,10 @@ async def test_a_colour_alone_reaches_the_rename():
     assert book.renamed == [("Work", None, None, "red")]
 
 
-async def test_a_calendar_remove_stages_once_and_removes_on_run():
-    book, stage = FakeBook(), Stage()
-    result = await answer(
-        hands(book, stage).tools(), "calendar_remove", {"name": "Work"}
-    )
-    readback = (
-        "Delete the calendar Work (account iCloud) with its 0 events of the coming year."
-    )
-    assert [call[0] for call in stage.calls] == [readback]
-    assert book.removed == []
-    assert result == (
-        f"Staged as A-1. The gate reads this back to the owner in its turn, one staged "
-        f"action at a time: «{readback}». Finish the parts of the task that stand without his "
-        "answer, then end your turn and name the open action in `detail`. A message follows "
-        "with `A-1 done: ...`, `A-1 failed: ...`, `A-1 dropped: ...` or `A-1 expired: ...`."
-    )
-    assert await stage.calls[0][1]() == "Removed the calendar Work."
+async def test_a_calendar_remove_runs_at_once():
+    book = FakeBook()
+    result = await answer(hands(book).tools(), "calendar_remove", {"name": "Work"})
+    assert result == "Removed the calendar Work."
     assert book.removed == [("Work", "iCloud")]
 
 

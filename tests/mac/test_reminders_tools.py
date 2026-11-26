@@ -199,28 +199,14 @@ class FakeFlags:
         return flagged
 
 
-class Stage:
-    """Stand-in for `ApprovalGate.stage` that records the read-back and its run."""
-
-    def __init__(self):
-        self.calls: list[tuple[str, Any]] = []
-
-    def __call__(self, readback: str, run: Any) -> str:
-        """Records the staging and returns its id."""
-        self.calls.append((readback, run))
-        return "A-1"
-
-
 def hands(
     book: FakeBook | None = None,
     flags: FakeFlags | None = None,
-    stage: Stage | None = None,
 ) -> RemindersTools:
     """Builds `RemindersTools` over the fakes."""
     return RemindersTools(
         book or FakeBook(),
         flags or FakeFlags(),
-        stage or Stage(),
         "the owner",
         parse,
         local,
@@ -236,17 +222,6 @@ async def answer(tools, name: str, args: dict[str, Any]) -> str:
     """Calls the tool called `name` and returns its text."""
     result = await named(tools, name).handler(args)
     return result["content"][0]["text"]
-
-
-def staged_line(action_id: str, readback: str) -> str:
-    """Returns the staging line that carries `action_id` and `readback`."""
-    return (
-        f"Staged as {action_id}. The gate reads this back to the owner in its turn, one "
-        f"staged action at a time: «{readback}». Finish the parts of the task that stand "
-        f"without his answer, then end your turn and name the open action in `detail`. A "
-        f"message follows with `{action_id} done: ...`, `{action_id} failed: ...`, "
-        f"`{action_id} dropped: ...` or `{action_id} expired: ...`."
-    )
 
 
 async def test_the_lists_come_back_with_their_account_and_default():
@@ -403,27 +378,19 @@ async def test_flagging_a_reminder_goes_through_the_reminders_scripting():
     assert result == "Unflagged «Call the garage»."
 
 
-async def test_a_reminder_delete_stages_once_and_deletes_on_run():
-    book, stage = FakeBook(), Stage()
-    result = await answer(
-        hands(book, stage=stage).tools(), "reminder_delete", {"reminder_id": "r1"}
-    )
-    readback = "Delete «Call the garage» from the list Errands, due 2026-11-15T17:00."
-    assert [call[0] for call in stage.calls] == [readback]
-    assert book.deleted == []
-    assert result == staged_line("A-1", readback)
-    assert await stage.calls[0][1]() == "Deleted Call the garage, list Errands."
+async def test_a_reminder_delete_runs_at_once():
+    book = FakeBook()
+    result = await answer(hands(book).tools(), "reminder_delete", {"reminder_id": "r1"})
+    assert result == "Deleted Call the garage, list Errands."
     assert book.deleted == ["r1"]
 
 
 async def test_a_missing_reminder_is_answered_as_text():
-    book, stage = FakeBook(), Stage()
+    book = FakeBook()
     book.item_error = ValueError("No reminder has the identifier r9.")
-    result = await answer(
-        hands(book, stage=stage).tools(), "reminder_delete", {"reminder_id": "r9"}
-    )
+    result = await answer(hands(book).tools(), "reminder_delete", {"reminder_id": "r9"})
     assert result == "No reminder has the identifier r9."
-    assert stage.calls == []
+    assert book.deleted == []
 
 
 async def test_a_list_is_added():
@@ -448,31 +415,21 @@ async def test_a_list_is_renamed():
     assert result == "Changed the list to Groceries, account iCloud."
 
 
-async def test_a_list_delete_stages_once_and_deletes_on_run():
-    book, stage = FakeBook(), Stage()
-    result = await answer(
-        hands(book, stage=stage).tools(),
-        "reminders_list_delete",
-        {"name": "Errands"},
-    )
-    readback = (
-        "Delete the reminder list Errands (account iCloud) with its 0 open reminders."
-    )
-    assert [call[0] for call in stage.calls] == [readback]
-    assert book.deleted_lists == []
-    assert result == staged_line("A-1", readback)
-    assert await stage.calls[0][1]() == "Deleted the list Errands, account iCloud."
+async def test_a_list_delete_runs_at_once():
+    book = FakeBook()
+    result = await answer(hands(book).tools(), "reminders_list_delete", {"name": "Errands"})
+    assert result == "Deleted the list Errands, account iCloud."
     assert book.deleted_lists == [("Errands", "iCloud")]
 
 
 async def test_two_lists_with_one_name_ask_for_the_account():
-    book, stage = FakeBook(), Stage()
+    book = FakeBook()
     book.rows = [
         list_info("Errands", "iCloud", True, "#FF9500"),
         list_info("Errands", "Google", False, "#1BADF8"),
     ]
     result = await answer(
-        hands(book, stage=stage).tools(),
+        hands(book).tools(),
         "reminders_list_delete",
         {"name": "Errands"},
     )
@@ -480,7 +437,7 @@ async def test_two_lists_with_one_name_ask_for_the_account():
         "More than one reminder list is named Errands; name the account: "
         "Errands (iCloud), Errands (Google)."
     )
-    assert stage.calls == []
+    assert book.deleted_lists == []
 
 
 async def test_a_list_that_does_not_exist_names_the_lists():

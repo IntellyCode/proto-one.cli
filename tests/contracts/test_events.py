@@ -1,10 +1,4 @@
-from jarvis.contracts import (
-    Event,
-    HumanState,
-    PartialTranscript,
-    VadFrame,
-    WorkerStream,
-)
+from jarvis.contracts import Event, PartialTranscript, VadFrame
 
 
 def test_lossy_marks_exactly_the_telemetry():
@@ -15,10 +9,5 @@ def test_lossy_marks_exactly_the_telemetry():
         for value in vars(events).values()
         if isinstance(value, type) and issubclass(value, Event)
     }
-    assert {cls for cls in classes if cls.lossy} == {
-        VadFrame,
-        PartialTranscript,
-        HumanState,
-        WorkerStream,
-    }
+    assert {cls for cls in classes if cls.lossy} == {VadFrame, PartialTranscript}
     assert "lossy" not in VadFrame.model_fields

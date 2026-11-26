@@ -1,4 +1,4 @@
-"""The WhatsApp tools of a worker: finding, opening and scrolling chats, and staged sends."""
+"""The WhatsApp tools of System 1: finding, opening and scrolling chats, calls and sends."""
 
 import asyncio
 import os
@@ -102,9 +102,8 @@ SEND_FILE = (
 
 CALL = (
     "whatsapp_call",
-    "Starts a WhatsApp voice or video call with the chat of exactly this name. The call waits "
-    "for the owner's yes; the tool answers with the staged action, and answers at once when "
-    "WhatsApp offers no such call in that chat.",
+    "Starts a WhatsApp voice or video call with the chat of exactly this name, and answers that "
+    "WhatsApp offers no such call when the chat has none.",
     {
         "type": "object",
         "properties": {
@@ -117,12 +116,12 @@ CALL = (
 
 
 class WhatsAppTools:
-    """The WhatsApp tools of a worker.
+    """The WhatsApp tools of System 1.
 
     `tools()` returns a fresh list of every WhatsApp tool. Each tool runs the driver on a
     thread, one at a time, and gives the front back to the app that held it. Chats are found,
-    opened and scrolled at once; `whatsapp_send`, `whatsapp_send_file` and `whatsapp_call` stage
-    their act through `stage` and run it once the owner says yes. `whatsapp_send_file` reads the
+    opened and scrolled and calls start at once; `whatsapp_send` and `whatsapp_send_file` stage
+    their send through `stage` and run it once the owner says yes. `whatsapp_send_file` reads the
     file's real path through `readable`.
     """
 
@@ -221,10 +220,7 @@ class WhatsAppTools:
         if not await self._run(look):
             return text(f"WhatsApp offers no {kind} call in {chat}.")
 
-        async def run() -> str:
-            return await self._run(self._app.call, chat, kind)
-
-        return self._staged(f"Start a WhatsApp {kind} call with {chat}", run)
+        return text(await self._run(self._app.call, chat, kind))
 
     async def _real(self, path: str) -> str:
         if not path.startswith("/"):
@@ -232,7 +228,7 @@ class WhatsAppTools:
         real = os.path.realpath(path)
         reason = await self._readable(real)
         if reason is not None:
-            raise ValueError(f"WhatsApp sends files from the task's readable folders: {reason}.")
+            raise ValueError(f"WhatsApp sends files from the readable folders: {reason}.")
         if not os.path.isfile(real):
             raise ValueError(f"WhatsApp sends single files; {path} is a folder or missing.")
         return real

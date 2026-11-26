@@ -28,10 +28,10 @@ async def test_a_failed_phase_publishes_its_detail_and_time():
     bus = EventBus(asyncio.get_running_loop())
     publisher = StatusPublisher(bus)
     [event] = await published(
-        bus, publisher, "vision", "failed", "camera failed to open", 0.5
+        bus, publisher, "microphone", "failed", "microphone failed to open", 0.5
     )
-    assert event.status.system == "vision"
+    assert event.status.system == "microphone"
     assert event.status.status == "failed"
-    assert event.status.detail == "camera failed to open"
+    assert event.status.detail == "microphone failed to open"
     assert event.status.took_s == 0.5
-    assert publisher.systems["vision"] == event.status
+    assert publisher.systems["microphone"] == event.status

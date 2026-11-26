@@ -13,10 +13,8 @@ from jarvis.sdk.tool_reply import text
 
 ALREADY = "You already said so; the reply ends here unless more was asked."
 STAGED = (
-    "Staged as {id}. The gate reads this back to {owner} in its turn, one staged action at a "
-    "time: «{readback}». Finish the parts of the task that stand without his answer, then end "
-    "your turn and name the open action in `detail`. A message follows with `{id} done: ...`, "
-    "`{id} failed: ...`, `{id} dropped: ...` or `{id} expired: ...`."
+    "Staged as {id}; it waits for {owner}'s yes. Read it back to him now with every detail: "
+    "«{readback}». When his next words mean yes, call confirm_action; anything else drops it."
 )
 N = {
     "type": "integer",

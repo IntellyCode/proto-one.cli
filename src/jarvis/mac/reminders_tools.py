@@ -1,8 +1,9 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
+from loguru import logger
 
 from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.place import ALARM_ON, PLACE, Place
@@ -10,7 +11,7 @@ from jarvis.mac.recurrence import RECURRENCE, Recurrence
 from jarvis.mac.reminder_book import ReminderBook
 from jarvis.mac.reminder_flags import ReminderFlags
 from jarvis.mac.reminder_item import ReminderItem
-from jarvis.mac.tool_reply import ALREADY, STAGED, N, guarded
+from jarvis.mac.tool_reply import ALREADY, N, guarded
 from jarvis.sdk.tool_reply import READ_ONLY, text
 
 PRIORITY = {
@@ -310,10 +311,8 @@ REMINDER_FLAG = (
 
 REMINDER_DELETE = (
     "reminder_delete",
-    "Deletes a reminder the owner asked to remove, after he says yes. `reminder_id` is the id "
-    "reminders_open wrote after `id:`. The call returns an id and a read-back naming the "
-    "reminder, its list and its due time; the gate reads it to the owner, and the deletion runs "
-    "after his yes.",
+    "Deletes a reminder the owner asked to remove. `reminder_id` is the id reminders_open wrote "
+    "after `id:`. Returns a line naming the reminder deleted.",
     {
         "type": "object",
         "properties": {"reminder_id": REMINDER_ID},
@@ -357,10 +356,8 @@ REMINDERS_LIST_RENAME = (
 
 REMINDERS_LIST_DELETE = (
     "reminders_list_delete",
-    "Deletes a reminder list with every reminder in it, after the owner says yes. `name` is the "
-    "list, `account` the account when two lists share a name. The call returns an id and a "
-    "read-back naming the list and its account; the gate reads it to the owner, and the deletion "
-    "runs after his yes.",
+    "Deletes a reminder list with every reminder in it. `name` is the list, `account` the "
+    "account when two lists share a name. Returns a line naming the list deleted.",
     {
         "type": "object",
         "properties": {
@@ -394,26 +391,23 @@ _EDIT_FIELDS = (
 
 
 class RemindersTools:
-    """The Reminders tools of System 1 and of the workers.
+    """The Reminders tools of System 1.
 
-    Reading tools return one reminder per line, `id:<id>` first. Acting tools call the
-    book with the arguments they take. Staging tools resolve the reminder or the list, call
-    `stage` once with a read-back naming it, and return the staging reply; the deletion runs
-    when the owner says yes to the read-back.
+    Reading tools return one reminder per line, `id:<id>` first. Acting tools, deletes
+    included, call the book with the arguments they take and run at once; each delete logs what
+    it deletes.
     """
 
     def __init__(
         self,
         book: ReminderBook,
         flags: ReminderFlags,
-        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
         owner_label: str,
         parse: Callable[[str], float],
         local: Callable[[float], datetime],
     ):
         self._book = book
         self._flags = flags
-        self._stage = stage
         self._owner = owner_label
         self._parse = parse
         self._local = local
@@ -535,13 +529,8 @@ class RemindersTools:
 
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         reminder = await self._book.item(args["reminder_id"])
-        readback = _delete_readback(reminder, self._local)
-
-        async def run() -> str:
-            return f"Deleted {await self._book.delete(reminder.reminder_id)}."
-
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        logger.info("Reminder delete: {}", _delete_readback(reminder, self._local))
+        return text(f"Deleted {await self._book.delete(reminder.reminder_id)}.")
 
     async def _list_add(self, args: dict[str, Any]) -> dict[str, Any]:
         label = await self._book.add_list(args["name"], args.get("account"), args.get("color"))
@@ -556,17 +545,8 @@ class RemindersTools:
     async def _list_delete(self, args: dict[str, Any]) -> dict[str, Any]:
         rows = await self._book.lists()
         name, account = _one_list(rows, args["name"], args.get("account"))
-        count = len(await self._book.open(None, name, account))
-        readback = (
-            f"Delete the reminder list {name} (account {account}) with its {count} open "
-            "reminders."
-        )
-
-        async def run() -> str:
-            return f"Deleted the list {await self._book.delete_list(name, account)}."
-
-        action_id = self._stage(readback, run)
-        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
+        logger.info("Reminder list delete: {} (account {})", name, account)
+        return text(f"Deleted the list {await self._book.delete_list(name, account)}.")
 
     def _line(self, reminder: ReminderItem, flagged: bool = False) -> str:
         when = _when(reminder, self._local)

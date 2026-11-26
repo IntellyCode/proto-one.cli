@@ -34,14 +34,10 @@ def test_closing_the_gate_clears_the_live_partials():
 def tui():
     sources = UiSources(
         turn=lambda: IDLE,
-        human=lambda: None,
-        running=lambda: [],
         clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: {},
-        feed=lambda task_id: [],
-        feed_size=500,
     )
     return JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources, "truecolor")
 

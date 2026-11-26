@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "fetch-models":
         ModelFetcher(config).fetch(args.names or DEFAULT_MODELS)
         return 0
-    app = JarvisApp(config, mode, heartbeat=not args.no_heartbeat)
+    app = JarvisApp(config, mode)
     code = asyncio.run(app.run())
     if code == RELOAD_CODE:
         logger.info("Reloading: {}", sys.orig_argv)
@@ -93,7 +93,6 @@ def _parser() -> argparse.ArgumentParser:
         prog="jarvis", description="A local voice assistant for your Mac."
     )
     parser.add_argument("--text", action="store_true", help="typed input, replies as text")
-    parser.add_argument("--no-heartbeat", action="store_true", help="run without the heartbeat")
     parser.add_argument(
         "--config",
         type=Path,

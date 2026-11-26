@@ -6,7 +6,6 @@ from jarvis.config import JarvisConfig
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
-from jarvis.memory.memory_repository import MemoryRepository
 from tests.db_template import preopened
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import version_1, version_2
@@ -37,13 +36,6 @@ async def database(
         await database.open(path)
     yield database
     await database.close()
-
-
-@pytest.fixture
-def repository(
-    database: Database, embedder: FakeEmbedder, memory_config: MemoryConfig
-) -> MemoryRepository:
-    return MemoryRepository(database, embedder, memory_config)
 
 
 @pytest.fixture

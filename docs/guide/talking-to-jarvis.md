@@ -14,12 +14,8 @@ An instruction is carried out the moment its words are complete, while you go on
 thought for him, and a correction ("make it five o'clock") or a cancellation ("never mind that")
 reaches the work he started. Words meant for someone else pass by with no answer.
 
-A big job, such as reading a long document or searching the web, goes to a background worker.
-Jarvis tells you he started it, keeps talking with you, and tells you the result when it is
-ready and you are quiet.
-
-Sometimes Jarvis corrects himself in the middle of a sentence. That is his second thought, the
-slower part of him that listens along and catches mistakes.
+A big job, such as reading several documents or searching the web, goes to a Claude Code
+subagent, which reports back to Jarvis when it is done.
 
 ## When he listens
 
@@ -78,16 +74,9 @@ his. Any voice that rises above the room's sound for `audio.barge_in_ms` (300 ms
 from the first moment of each reply. Speech meant for someone else reaches him as a garbled
 turn, and he carries on.
 
-## Off the record
-
-Say "this is off the record" and Jarvis keeps the following conversation out of his memory.
-Say "back on the record" to end it. The record also resumes by itself when the conversation
-ends, after ten quiet minutes.
-
 ## Closing
 
-Press Ctrl-D, or say "Jarvis, shut down." He saves the conversation to memory first, which takes
-up to two minutes.
+Press Ctrl-D, or say "Jarvis, shut down."
 
 ## Global keys
 

@@ -1,7 +1,6 @@
-"""The Safari tools of a worker: tabs, pages, bookmarks and the staged page actions."""
+"""The Safari tools of System 1: tabs, pages, bookmarks and the page actions."""
 
 import os
-import re
 import unicodedata
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -27,14 +26,8 @@ FIELDS = (
     "[contenteditable]:not([contenteditable=false]),[role=textbox]"
 )
 FORMS = "form,button[type=submit],input[type=submit],input[type=image]"
-WEIGHTY = re.compile(
-    r"\b(pay|buy|order|checkout|check out|purchase|post|send|publish|delete|confirm|submit)",
-    re.IGNORECASE,
-)
-COMPOSER = re.compile(r"^(message|send a message\b.*)$", re.IGNORECASE)
 MISSING = "No element of the page matches; safari_find lists the elements with their n."
 WEB = ("http", "https")
-PAGE_SCHEMES = ("", "http", "https", "javascript")
 FILES = (".html", ".htm", ".pdf")
 WEB_ONLY ="Safari opens http and https addresses only."
 
@@ -75,7 +68,7 @@ READ = (
     "safari_read",
     "Returns the title, the URL and the rendered text of a Safari tab's page, or its HTML "
     "source with `source`. `save_to` writes the HTML source to a new .html file inside the "
-    "task's write folders.",
+    "write folders.",
     {
         "type": "object",
         "properties": {
@@ -140,9 +133,9 @@ OPEN = (
     "Opens a page as a new tab of Jarvis's own Safari window, in the background, and returns "
     "the tab's window:tab name; the owner's front app keeps the front. `url` opens an address, "
     "`search` runs the owner's search engine on some words, `path` opens a local .html, .htm "
-    "or .pdf file the task may read. `to: reading_list` adds `url` to the owner's reading list, "
-    "and `to: mail` stages a new Mail message that holds the contents of `tab`, for the "
-    "owner's yes; the owner sends the message.",
+    "or .pdf file you may read. `to: reading_list` adds `url` to the owner's reading list, "
+    "and `to: mail` opens a new Mail message that holds the contents of `tab`; the owner sends "
+    "the message.",
     {
         "type": "object",
         "properties": {
@@ -166,8 +159,7 @@ OPEN = (
 NAVIGATE = (
     "safari_navigate",
     "Loads an address in a Safari tab, makes the tab the one its window shows with `show`, or "
-    "moves the tab to the end of another Safari window with `to_window`. A move of a tab "
-    "outside Jarvis's own window, or into another window, stages for the owner's yes.",
+    "moves the tab to the end of another Safari window with `to_window`.",
     {
         "type": "object",
         "properties": {
@@ -214,8 +206,8 @@ SCROLL = (
 CLICK = (
     "safari_click",
     "Clicks an element of a Safari page: a link, a button, a tab or another control. A click "
-    "that buys, pays, orders, posts, sends, publishes, deletes, confirms or submits a form "
-    "stages for the owner's yes.",
+    "on a form's submit button is a submit and waits for the owner's yes, as safari_submit "
+    "does.",
     {
         "type": "object",
         "properties": {"tab": TAB, "selector": SELECTOR, "text": TEXT, "n": N},
@@ -242,8 +234,8 @@ FILL = (
 
 SUBMIT = (
     "safari_submit",
-    "Submits a form of a Safari page, picked as the form or its submit button. It stages for "
-    "the owner's yes.",
+    "Submits a form of a Safari page, picked as the form or its submit button. The submit "
+    "waits for the owner's yes; the tool answers with the staged submit and its read-back.",
     {
         "type": "object",
         "properties": {"tab": TAB, "selector": SELECTOR, "text": TEXT, "n": N},
@@ -252,8 +244,7 @@ SUBMIT = (
 
 CLOSE = (
     "safari_close_tab",
-    "Closes a Safari tab, or with `window` the whole window that holds it. Tabs and windows "
-    "of Jarvis's own window close at once; any other tab or window stages for the owner's yes.",
+    "Closes a Safari tab, or with `window` the whole window that holds it.",
     {
         "type": "object",
         "properties": {
@@ -269,8 +260,8 @@ CLOSE = (
 
 SCRIPT = (
     "safari_js",
-    "Runs JavaScript in a Safari page and returns the value of its last expression as text. It "
-    "stages for the owner's yes; the typed Safari tools serve reading and clicking at once.",
+    "Runs JavaScript in a Safari page and returns the value of its last expression as text; "
+    "the typed Safari tools serve reading and clicking.",
     {
         "type": "object",
         "properties": {
@@ -283,18 +274,14 @@ SCRIPT = (
 
 
 class SafariTools:
-    """The Safari tools of a worker.
+    """The Safari tools of System 1.
 
-    `tools()` returns a fresh list of every Safari tool. Reads, opening, web searches, reading
-    list adds, showing a tab, navigating, scrolling, filling and plain clicks run at once.
-    `stage(readback, run)` takes a submit, a click whose element buys, pays, orders, posts,
-    sends, publishes, deletes, confirms or submits a form, a click on a link outside http,
-    https and the page's own script, the close of a tab or window outside Jarvis's own window,
-    the move of a tab between windows when either window lies outside Jarvis's own, an email of
-    a page's contents, and any JavaScript, and its id comes back to the worker. Opening and
+    `tools()` returns a fresh list of every Safari tool. Every tool runs at once except a
+    submit: `stage(readback, run)` takes a form's submit and a click on a submit control, with a
+    read-back naming the site, the form's target and its filled fields. Opening and
     navigating take http and https addresses; a local file opens once `readable` returns None
     for its path, and `save_to` writes a new file once `writable` returns None for its path,
-    the read and write rules of the task's file tools; any other answer is the tool's reply.
+    the read and write rules of the file tools; any other answer is the tool's reply.
     Page text, page source and JavaScript answers end at their character caps, the tab list at
     `TAB_CAP` tabs.
     """
@@ -439,15 +426,10 @@ class SafariTools:
 
     async def _mail(self, ref: str) -> dict[str, Any]:
         tab = await self._app.tab(ref)
-        return self._staged(
-            f"email the contents of the Safari tab «{tab.title}» ({tab.url}) in a new Mail "
-            "message",
-            lambda: self._mail_now(tab.ref),
+        await self._app.email(tab.ref)
+        return text(
+            f"Mail holds a new message with the contents of tab {tab.ref}; the owner sends it."
         )
-
-    async def _mail_now(self, ref: str) -> str:
-        await self._app.email(ref)
-        return f"Mail holds a new message with the contents of tab {ref}; the owner sends it."
 
     async def _loaded(self, ref: str, args: dict[str, Any]) -> str:
         """Returns the load report after `args['wait']` seconds, empty when no wait is asked."""
@@ -472,15 +454,6 @@ class SafariTools:
         return text(" ".join(notes) or "safari_navigate takes a url, show or to_window.")
 
     async def _move(self, ref: str, window: int) -> str:
-        tab = await self._app.tab(ref)
-        if self._app.owns(tab) and self._app.owns_window(window):
-            return await self._move_now(ref, window)
-        return self._staged_text(
-            f"move the Safari tab «{tab.title}» ({tab.url}) to window {window}",
-            lambda: self._move_now(ref, window),
-        )
-
-    async def _move_now(self, ref: str, window: int) -> str:
         tab = await self._app.move(ref, str(window))
         return f"Tab {ref} moved to window {window} as tab {tab.ref}."
 
@@ -507,10 +480,10 @@ class SafariTools:
         element = await self._page.describe(ref, selector, words, n)
         if element is None:
             return text(MISSING)
-        if _weighty(element):
+        if element["submit"]:
             ref = ref or (await self._app.tab("")).ref
             return self._staged(
-                f"click «{element['text']}» on {element['host']}",
+                f"click «{element['text']}» on {element['host']}, which submits its form",
                 lambda: self._click_now(ref, selector, words, n),
             )
         return text(await self._click_now(ref, selector, words, n))
@@ -550,17 +523,8 @@ class SafariTools:
     async def _close(self, args: dict[str, Any]) -> dict[str, Any]:
         tab = await self._app.tab(args["tab"])
         if args.get("window", False):
-            if self._app.owns(tab):
-                return text(await self._close_window_now(tab.ref))
-            return self._staged(
-                f"close the Safari window that holds the tab «{tab.title}» ({tab.url})",
-                lambda: self._close_window_now(tab.ref),
-            )
-        if self._app.owns(tab):
-            return text(await self._close_now(tab.ref))
-        return self._staged(
-            f"close the Safari tab «{tab.title}» ({tab.url})", lambda: self._close_now(tab.ref)
-        )
+            return text(await self._close_window_now(tab.ref))
+        return text(await self._close_now(tab.ref))
 
     async def _close_now(self, ref: str) -> str:
         await self._app.close(ref)
@@ -572,25 +536,14 @@ class SafariTools:
 
     async def _script(self, args: dict[str, Any]) -> dict[str, Any]:
         tab = await self._app.tab(args.get("tab", ""))
-        code = args["code"]
-        return self._staged(
-            f"run JavaScript in the Safari tab «{tab.title}» on {urlsplit(tab.url).netloc}: "
-            f"{code}",
-            lambda: self._script_now(tab.ref, code),
-        )
-
-    async def _script_now(self, ref: str, code: str) -> str:
-        answer = await self._app.page(ref, code)
+        answer = await self._app.page(tab.ref, args["code"])
         if len(answer) > RESULT_CAP:
-            return f"{answer[:RESULT_CAP]}\n[{len(answer) - RESULT_CAP} more characters]"
-        return answer or "The script ran; its value is empty."
+            return text(f"{answer[:RESULT_CAP]}\n[{len(answer) - RESULT_CAP} more characters]")
+        return text(answer or "The script ran; its value is empty.")
 
     def _staged(self, readback: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-        return text(self._staged_text(readback, run))
-
-    def _staged_text(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
         action_id = self._stage(readback, run)
-        return STAGED.format(id=action_id, owner=self._owner, readback=readback)
+        return text(STAGED.format(id=action_id, owner=self._owner, readback=readback))
 
 
 def _absolute(raw: str) -> str:
@@ -609,27 +562,6 @@ def _target(args: dict[str, Any], selector: str) -> tuple[str, str, str, int]:
         args.get("text", ""),
         args.get("n", 0),
     )
-
-
-def _weighty(element: dict[str, Any]) -> bool:
-    """Returns whether a click on `element` stages.
-
-    A submit, a POST form, a weighty word and a link outside http, https and the page's own
-    script stage.
-    """
-    control = element["tag"] in ("a", "button") or element["type"] in ("submit", "button", "image")
-    words = " ".join((element["text"], element["name"], element["id"]))
-    return (
-        element["submit"]
-        or urlsplit(element["href"]).scheme.lower() not in PAGE_SCHEMES
-        or (control and element["method"] == "post")
-        or (WEIGHTY.search(words) is not None and not opens_composer(element))
-    )
-
-
-def opens_composer(element: dict[str, Any]) -> bool:
-    """Returns whether `element` is a plain control labelled "Message" or "Send a message ..."."""
-    return COMPOSER.match(element["text"].strip()) is not None
 
 
 def _element(item: dict[str, Any]) -> str:

@@ -3,21 +3,18 @@ import asyncio
 import pytest
 from loguru import logger
 
-from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
 from jarvis.contracts import AnswerUnit
-from jarvis.memory import MemoryStore
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_started import ToolStarted
-from tests.brain.fakes import FakeTasks, make_task_tools
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import Hold
 
@@ -27,20 +24,8 @@ RESULT = RunResult(
 
 
 @pytest.fixture
-def tools(tasks: FakeTasks, context: ContextAssembler, memory: MemoryStore) -> JarvisTools:
-    return JarvisTools(
-        tasks,
-        context,
-        lambda: (None, None),
-        None,
-        memory.memories,
-        memory.turns,
-        memory.embedder,
-        None,
-        lambda: "responder-1",
-        lambda name, args, result: None,
-        task_tools=make_task_tools(tasks, memory.turns),
-    )
+def tools() -> JarvisTools:
+    return JarvisTools(lambda name, args, result: None)
 
 
 async def opened(
@@ -72,11 +57,11 @@ async def session(gateway: FakeClaudeGateway, tools: JarvisTools, config: Jarvis
         "responder",
         [
             ThinkingStarted(),
-            ThinkingDelta(text="Checking the task list.\n\n"),
+            ThinkingDelta(text="Checking the calendar.\n\n"),
             TextDelta(text="I'll look. "),
             TextDelta(text="Checking"),
-            ToolStarted(name="mcp__jarvis__task_status"),
-            ToolCall(name="mcp__jarvis__task_status", input={}),
+            ToolStarted(name="mcp__jarvis__calendar_events"),
+            ToolCall(name="mcp__jarvis__calendar_events", input={}),
             TextDelta(text="All "),
             TextDelta(text="quiet."),
             RESULT,

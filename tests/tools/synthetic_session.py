@@ -1,6 +1,5 @@
 """Writes a synthetic echo-check session: Pocket TTS speech through a synthetic room."""
 
-import asyncio
 import shutil
 import threading
 from pathlib import Path
@@ -13,12 +12,6 @@ from tools.echo_check.echo_check import SAY, SENTENCE, SPEAK_AT_S
 from tools.echo_check.echo_session import WAVS, EchoSession
 
 from jarvis.config import JarvisConfig
-from jarvis.memory.database import Database
-from jarvis.memory.kv_store import KvStore
-from jarvis.memory.person_store import OWNER, PersonStore
-from jarvis.memory.voice_profile_store import VoiceProfileStore
-from jarvis.people.speaker_embedder import MODEL_FILE, SpeakerEmbedder
-from jarvis.people.voice_gallery import VoiceGallery
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 
 RATE = 16000
@@ -102,17 +95,3 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
     )
     (out_dir / "session.json").write_text(session.model_dump_json(indent=2))
     shutil.copy(template_db, out_dir / "jarvis.db")
-    embedder = SpeakerEmbedder(config.paths.models_dir / MODEL_FILE)
-    asyncio.run(_enrol_owner(out_dir / "jarvis.db", config, embedder.embed(talker)))
-
-
-async def _enrol_owner(path: Path, config: JarvisConfig, vector: np.ndarray) -> None:
-    database = Database()
-    await database.open(path, path.parent / "backups")
-    try:
-        persons = PersonStore(database)
-        await persons.seed_owner()
-        gallery = VoiceGallery(VoiceProfileStore(database), KvStore(database), config.people)
-        await gallery.enrol(OWNER, [vector])
-    finally:
-        await database.close()

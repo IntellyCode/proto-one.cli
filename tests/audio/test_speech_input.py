@@ -218,7 +218,7 @@ def matcher() -> FakeMatcher:
 def config() -> JarvisConfig:
     config = JarvisConfig.load(Path("config/jarvis.yaml"))
     config.audio = config.audio.model_copy(
-        update={"echo_cancel": False, "foreground_gate": False}
+        update={"echo_cancel": False, "foreground_margin_db": -1000.0, "min_speech_dbfs": -1000.0}
     )
     return config
 
@@ -417,7 +417,9 @@ async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, c
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
-    audio = config.audio.model_copy(update={"foreground_gate": True, "barge_in_ms": 100})
+    audio = config.audio.model_copy(
+        update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0, "barge_in_ms": 100}
+    )
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     playing = SimpleNamespace(on=False)
@@ -455,7 +457,9 @@ async def _barging_speech(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
-    audio = config.audio.model_copy(update={"foreground_gate": True, "barge_in_ms": 300})
+    audio = config.audio.model_copy(
+        update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0, "barge_in_ms": 300}
+    )
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     playing = SimpleNamespace(on=False)
@@ -526,7 +530,9 @@ async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
-    audio = config.audio.model_copy(update={"foreground_gate": True, "barge_in_ms": 100})
+    audio = config.audio.model_copy(
+        update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0, "barge_in_ms": 100}
+    )
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     playing = SimpleNamespace(on=False)
@@ -550,7 +556,7 @@ async def gated(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
-    audio = config.audio.model_copy(update={"foreground_gate": True})
+    audio = config.audio.model_copy(update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0})
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     speech = SpeechInput(
@@ -561,32 +567,6 @@ async def gated(monkeypatch, config, matcher):
     yield speech, events
     await speech.stop()
 
-
-
-async def test_speech_at_the_level_of_the_room_is_abandoned_before_the_bus_hears_it(gated):
-    _, events = gated
-    feed = Feeder()
-    await feed(*[tone(0.4)] * 40, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
-    queued = await events.drain()
-    assert [e for e in queued if isinstance(e, SpeechStarted | SpeechStopped | SpeechSegment)] == []
-    assert FakeTranscriber.last.abandoned == 1
-
-
-async def test_speech_above_the_room_publishes_its_held_start_at_the_verdict(gated):
-    speech, events = gated
-    feed = Feeder()
-    await feed(*[tone(0.1)] * 40, tone(0.9), tone(0.9), tone(0.9))
-    assert edges(await events.drain()) == []
-    await feed(SILENCE, SILENCE)
-    kinds = SpeechStarted | SpeechStopped | SpeechSegment
-    queued = [e for e in await events.drain() if isinstance(e, kinds)]
-    assert [type(e) for e in queued] == [SpeechStarted, SpeechStopped, SpeechSegment]
-    assert queued[0].onset_ts == pytest.approx(100.0 + 40 * BLOCK_S)
-    speech.abandon()
-    await feed(*[tone(0.9)] * 24)
-    assert edges(await events.drain()) == []
-    await feed(tone(0.9), tone(0.9))
-    assert [type(e) for e in edges(await events.drain())] == [SpeechStarted]
 
 
 async def test_an_admitted_utterance_leaves_the_floor_at_the_room(gated):

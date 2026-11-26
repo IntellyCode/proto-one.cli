@@ -1,7 +1,7 @@
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 
-ROLE = "sleep_agent"
+ROLE = "summary"
 
 
 class ConversationSummarizer:
@@ -9,7 +9,7 @@ class ConversationSummarizer:
 
     The query runs in a fresh session on `handover_summary.md` with no tools, effort low and a cap
     of `max_budget_usd`, metered under the job it hands over from. Its
-    working directory is `<run_dir>/sleep_agent/`.
+    working directory is `<run_dir>/summary/`.
 
     Args:
         gateway: The Claude gateway.

@@ -9,8 +9,8 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from jarvis.app import voice_builder
 from jarvis.app.mind_builder import MindBuilder
+from jarvis.app.tools_builder import ToolsBuilder
 from jarvis.app.voice_builder import VoiceBuilder
-from jarvis.app.worker_builder import WorkerBuilder
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.config import JarvisConfig
 from jarvis.speech.text_speech_output import TextSpeechOutput
@@ -24,21 +24,19 @@ async def test_a_text_mode_run_gets_the_text_output_and_a_controller_after_round
     output = PlainTextOutput(io.StringIO())
     try:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-            WorkerBuilder(config).build(parts)
+            ToolsBuilder(config).build(parts)
             MindBuilder(config, False).build(parts)
             voice = VoiceBuilder(config, False, object, object)
             voice.build(parts)
             await voice.controller(parts)
     finally:
-        await parts.pool.close()
+        await parts.gate.close()
         await parts.memory.close()
     assert (parts.tts, parts.speech_in) == (None, None)
     assert isinstance(parts.speech_out, TextSpeechOutput)
     phases = {system: status.status for system, status in parts.startup.systems.items()}
-    assert (phases["lexicon"], phases["people"]) == ("ready", "ready")
+    assert phases["lexicon"] == "ready"
     assert parts.controller.view.state == "idle"
-    assert parts.controller._interjection._presented == parts.gate.present
-    assert parts.controller._queue._ended == parts.gate.ended
 
 
 STOPS: list[str] = []
@@ -49,15 +47,12 @@ async def build_voice(
 ) -> tuple[list[tuple], list[tuple]]:
     """Builds voice mode with recording speech stand-ins; returns their argument lists."""
     parts = await opened(config, monkeypatch)
-    parts.pool = SimpleNamespace(running=lambda: True)
-    parts.worker = SimpleNamespace(feed=SimpleNamespace(entries=lambda: []))
     outputs: list[tuple] = []
     inputs: list[tuple] = []
 
     def speech_output(*args):
         outputs.append(args)
         return SimpleNamespace(stop=lambda: STOPS.append("stop"))
-
 
     def speech_input(*args):
         inputs.append(args)

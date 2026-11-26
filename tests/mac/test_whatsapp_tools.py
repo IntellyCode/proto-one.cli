@@ -189,11 +189,8 @@ async def test_a_call_the_chat_does_not_offer_answers_without_staging():
     assert gate.staged == []
 
 
-async def test_a_call_stages_and_starts_after_the_yes():
+async def test_a_call_starts_at_once():
     app, gate = FakeApp(), Gate()
     await call(build(app, gate), "whatsapp_call", {"chat": "Anna", "kind": "video"})
-    readback, run = gate.staged[0]
-    assert readback == "Start a WhatsApp video call with Anna"
-    assert not any(c[0] == "call" for c in app.calls)
-    await run()
     assert ("call", "Anna", "video") in app.calls
+    assert gate.staged == []

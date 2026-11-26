@@ -8,24 +8,17 @@ import numpy as np
 from jarvis.contracts import (
     AnswerUnit,
     Event,
-    Expression,
-    FaceFrame,
     FinalTranscript,
-    Gaze,
     Heard,
     HeardRun,
-    HumanState,
     Injection,
     Lane,
     PauseRecord,
-    Person,
     PlaybackCut,
     ProposalResolved,
-    SpeakerLabel,
     SpeechProposal,
     SpokenClause,
     SpokenResult,
-    Thought,
     Token,
     TurnRecord,
     Word,
@@ -41,50 +34,6 @@ class PlainMatcher:
     def correct_words(self, words: list[Word]) -> tuple[str, list]:
         """Returns the words joined as they came, with no corrections."""
         return " ".join(word.text for word in words), []
-
-
-class FakePeople:
-    """People whose labels and roster are set by the test; `introduce` and `forget` record.
-
-    `correct_speaker` answers from the roster's names.
-    """
-
-    def __init__(self, roster: list[Person] | None = None):
-        self.roster = roster or []
-        self.by_utterance: dict[str, list[SpeakerLabel]] = {}
-        self.introduced: list[tuple[str, str | None]] = []
-        self.forgotten: list[str] = []
-        self.voices_forgotten: list[str] = []
-
-    async def introduce(self, name: str, label: str | None = None) -> Person:
-        """Records the call and returns the named person."""
-        self.introduced.append((name, label))
-        return Person(
-            person_id="PN-1", name=name, guest_number=1, created_ts=0.0, last_spoken_ts=None
-        )
-
-    async def forget_person(self, name: str) -> bool:
-        """Records the call and returns whether `name` is in the roster."""
-        self.forgotten.append(name)
-        return any(person.name == name for person in self.roster)
-
-    async def forget_voice(self, name: str) -> bool:
-        """Records the call and returns whether `name` is in the roster."""
-        self.voices_forgotten.append(name)
-        return any(person.name == name for person in self.roster)
-
-    async def correct_speaker(self, said_by: str | None, turns: list[TurnRecord]) -> int | None:
-        """Returns 1 when `said_by` is absent or in the roster, else None."""
-        if said_by is None:
-            return 1
-        return 1 if any(person.name == said_by for person in self.roster) else None
-
-    async def settled(self, utterance_id: str) -> None:
-        """Returns at once; the labels are set by the test."""
-
-    def labels(self, utterance_id: str) -> list[SpeakerLabel]:
-        """Returns the labels set for `utterance_id`."""
-        return list(self.by_utterance.get(utterance_id, []))
 
 
 def heard(text: str, display: str = "Alex", person_id: str | None = "owner") -> Heard:
@@ -106,21 +55,6 @@ def heard(text: str, display: str = "Alex", person_id: str | None = "owner") -> 
 def spoken(heard: Heard) -> str:
     """Returns the words of every run of `heard`."""
     return " ".join(run.text for run in heard.runs)
-
-
-def label(
-    display: str, start_ts: float, end_ts: float, person_id: str | None = "owner", band="known"
-) -> SpeakerLabel:
-    """Returns the label of a segment of `display` from `start_ts` to `end_ts`."""
-    return SpeakerLabel(
-        segment_id=f"SG-{start_ts}",
-        start_ts=start_ts,
-        end_ts=end_ts,
-        person_id=person_id,
-        display=display,
-        band=band,
-        score=0.8,
-    )
 
 
 async def settle():
@@ -381,26 +315,6 @@ class FakeSpeechOutput:
         )
 
 
-class FakeFaceSource:
-    """Face source with two frames 100 ms apart ending now, looking at `gaze`."""
-
-    def __init__(self, clock: VirtualClock, gaze: Gaze | None):
-        self._clock = clock
-        self.gaze = gaze
-        self.state: HumanState | None = None
-
-    def window(self, ms: int) -> list[FaceFrame]:
-        """Returns the frames, or none when `gaze` is None."""
-        if self.gaze is None:
-            return []
-        now = self._clock.now()
-        return [frame(now - 0.1, self.gaze), frame(now, self.gaze)]
-
-    def latest_state(self) -> HumanState | None:
-        """Returns `state`."""
-        return self.state
-
-
 class EchoVoice:
     """Voice that speaks each answer unit as its own text and tags it `understatement`."""
 
@@ -448,9 +362,8 @@ class FakeReply:
 class FakeResponder:
     """Responder that streams `reply` after `delay_s` virtual seconds.
 
-    `interrupt` ends the stream; `more` units follow `reply`. With `wait_for_steer`, the stream
-    holds after them until `steer` is called and then yields each of `steered`. Each started
-    piece is ready at once with `start_outcome`, or waits for the test when it is None.
+    `interrupt` ends the stream; `more` units follow `reply`. Each started piece is ready at once
+    with `start_outcome`, or waits for the test when it is None.
     `listen` records each piece and its `on_act`; `yield_floor` counts.
     """
 
@@ -470,20 +383,12 @@ class FakeResponder:
         self.error: Exception | None = None
         self.injected: list[Injection] = []
         self.conversations: list[str] = []
-        self.heard_texts: list[str] = []
-        self.heard_last_texts: list[str] = []
-        self.steered_with: list[Injection] = []
-        self.steer_gate: asyncio.Event | None = None
         self.inject_reply = reply
         self.more: list[str] = []
-        self.wait_for_steer = False
-        self.steered: list[str] = []
         self.interrupts = 0
         self.generating = False
-        self.last_injected_ids = ["M-1"]
         self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
-        self._steer = asyncio.Event()
         self.riders: Riders | None = None
         self.rode: list[list[str]] = []
         self.held_replies: list[tuple[str, str]] = []
@@ -521,7 +426,7 @@ class FakeResponder:
     async def mind(
         self, turn: TurnRecord, speech_end_ts: float | None = None
     ) -> AsyncIterator[AnswerUnit]:
-        """Records the call and streams `reply` as one answer unit, then the steered answer."""
+        """Records the call and streams `reply` as one answer unit."""
         self.calls.append(turn)
         self.speech_ends.append(speech_end_ts)
         async for unit in self._stream(self.reply):
@@ -536,10 +441,6 @@ class FakeResponder:
         async for unit in self._stream(self.inject_reply):
             yield unit
 
-    def heard(self, text: str):
-        """Records the words the room heard of a cut query."""
-        self.heard_texts.append(text)
-
     def streamed(self, injection: Injection) -> bool:
         """Returns whether `inject` received `injection`."""
         return any(sent is injection for sent in self.injected)
@@ -552,21 +453,6 @@ class FakeResponder:
             source_ref=source_ref,
         )
 
-    def heard_last(self, text: str):
-        """Records the words that played of the latest finished query."""
-        self.heard_last_texts.append(text)
-
-    async def steer(self, injection: Injection) -> bool:
-        """Records the injection and lets the held stream go on with the steered answer.
-
-        A `steer_gate` holds the call open until the test sets it.
-        """
-        self.steered_with.append(injection)
-        if self.steer_gate is not None:
-            await self.steer_gate.wait()
-        self._steer.set()
-        return True
-
     async def interrupt(self, played: str | None = None):
         """Ends the running stream."""
         self.interrupts += 1
@@ -576,7 +462,6 @@ class FakeResponder:
 
     async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:
         interrupted = self._interrupted = asyncio.Event()
-        self._steer = asyncio.Event()
         self.generating = True
         try:
             if self.delay_s:
@@ -585,37 +470,10 @@ class FakeResponder:
                 yield AnswerUnit(text=reply)
                 for text in self.more:
                     yield AnswerUnit(text=text)
-            if self.wait_for_steer and not interrupted.is_set():
-                await first(self._steer.wait(), interrupted.wait())
-                for text in self.steered:
-                    if not interrupted.is_set():
-                        yield AnswerUnit(text=text)
             if self.error is not None:
                 raise self.error
         finally:
             self.generating = False
-
-
-class FakeThoughts:
-    """Thought port over the thoughts a test queues."""
-
-    def __init__(self):
-        self.queued: dict[str, Thought] = {}
-
-    def take(self, conversation_id: str) -> list[Thought]:
-        """Returns and removes every queued thought."""
-        taken = list(self.queued.values())
-        self.queued.clear()
-        return taken
-
-    def put_back(self, thoughts: list[Thought]):
-        """Returns `thoughts` to the front of the queue, oldest first."""
-        returned = {thought.thought_id: thought for thought in thoughts}
-        self.queued = returned | self.queued
-
-    def take_second(self, thought_id: str) -> Thought | None:
-        """Returns and removes the queued thought `thought_id`."""
-        return self.queued.pop(thought_id, None)
 
 
 class FakeTurnLog:
@@ -673,6 +531,10 @@ class FakeProposalStore:
     async def resolve(self, event: ProposalResolved):
         """Does nothing."""
 
+    async def delivered_refs(self, since: float) -> set[str]:
+        """Returns no delivered refs."""
+        return set()
+
 
 class FakeConversationStore:
     """In-memory conversation store."""
@@ -690,69 +552,21 @@ class FakeConversationStore:
         self.closed.append((conversation_id, ended_ts, n_turns))
 
 
-def frame(ts: float, gaze: Gaze | None, jaw: float = 0.3, brow: float = 0.2) -> FaceFrame:
-    return FaceFrame(
-        ts=ts,
-        face_present=gaze is not None,
-        gaze=gaze,
-        gaze_conf=0.9,
-        head_yaw_deg=0.0,
-        head_pitch_deg=0.0,
-        jaw_open=jaw,
-        brow_lowerer=brow,
-        eyes_closed=0.0,
-        lip_corner_pull=0.0,
-        upper_lip_raiser=0.0,
-        mouth_funnel_or_pucker=0.0,
-    )
-
-
-def human(present: bool = True, activity: str = "sitting") -> HumanState:
-    return HumanState(
-        ts=0.0,
-        present=present,
-        n_people=int(present),
-        identity=None,
-        identity_conf=0.0,
-        attention="screen" if present else None,
-        head_yaw_deg=None,
-        head_pitch_deg=None,
-        expression=Expression(top_label=None, valence=None, arousal=None, conf=0.0),
-        activity=activity,
-        activity_conf=0.9,
-        description="Alex is at the desk.",
-        description_source="template",
-        description_age_s=0.0,
-    )
-
-
-def proposal(source: str, priority: int, now: float, ref: str = "K-1") -> SpeechProposal:
+def proposal(source: str, priority: int, now: float, ref: str = "S-1") -> SpeechProposal:
     return SpeechProposal(
         proposal_id=f"Q-{ref}",
         source=source,
         source_ref=ref,
         priority=priority,
         injection=Injection(
-            kind="heartbeat" if source == "heartbeat" else "task",
-            lines=["[Context]: Mention the new page." if source == "heartbeat" else "[Task]: Done"],
+            kind=source,
+            lines=["[Session build]: finished all its work." if source == "session" else
+                   "[Context]: The reload succeeded."],
             source_ref=ref,
         ),
         evidence_ids=[],
         created_ts=now,
         expires_ts=now + 600,
-    )
-
-
-def thought(thought_id: str = "R-1", text: str = "The paper is from 2019.") -> Thought:
-    return Thought(
-        thought_id=thought_id,
-        conversation_id="C-1",
-        level="second",
-        text=text,
-        grounds="the wiki page",
-        as_of_turn_id="T-1",
-        fate="queued",
-        created_ts=0.0,
     )
 
 

@@ -2,10 +2,9 @@ import sqlite3
 
 import pytest
 
-from jarvis.contracts import Person, VoiceProfile
+from jarvis.contracts import Person
 from jarvis.memory.database import Database
 from jarvis.memory.person_store import PersonStore
-from jarvis.memory.voice_profile_store import VoiceProfileStore
 
 VARGA = Person(person_id="P-L", name=None, guest_number=1, created_ts=10.0, last_spoken_ts=None)
 
@@ -56,17 +55,8 @@ async def test_spoke_records_the_latest_speech(persons: PersonStore):
     assert (await persons.get("P-L")).last_spoken_ts == 99.0
 
 
-async def test_delete_removes_the_person_its_names_and_its_profile(
-    persons: PersonStore, database: Database
-):
+async def test_delete_removes_the_person_and_its_names(persons: PersonStore):
     await persons.add(VARGA)
-    voices = VoiceProfileStore(database)
-    await voices.put(
-        VoiceProfile(
-            person_id="P-L", centroid=[1.0], embeddings=[[1.0]], n_updates=1, updated_ts=1.0
-        )
-    )
     await persons.delete("P-L")
     assert await persons.get("P-L") is None
     assert await persons.names("P-L") == []
-    assert await voices.get("P-L") is None

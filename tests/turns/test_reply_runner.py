@@ -1,13 +1,8 @@
 import asyncio
-import threading
-from collections.abc import Awaitable, Callable
 
-from jarvis.contracts import Injection, PlaybackCut
-from jarvis.speech import SpeechOutput, speech_output
+from jarvis.contracts import PlaybackCut
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.turn_state_machine import TurnStateMachine
-from tests.speech.fakes import CHUNK, FakeEngine, FakeStream, pull, recording_factory
-from tests.speech.test_speech_output import TTS, clauses, holding, sealed, spoken, until
 from tests.turns.fakes import (
     FakeResponder,
     FakeSpeechOutput,
@@ -17,13 +12,11 @@ from tests.turns.fakes import (
 )
 
 
-def rig(
-    sleep: Callable[[float], Awaitable[None]] | None = None,
-) -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder]:
+def rig() -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder]:
     time = VirtualClock()
     machine = TurnStateMachine(RecordingBus(), time.now(), lambda: None)
     speech_out, responder = FakeSpeechOutput(time), FakeResponder(time, "Ok.")
-    runner = ReplyRunner(machine, speech_out, responder, time.now, sleep or asyncio.sleep)
+    runner = ReplyRunner(machine, speech_out, responder, time.now)
     return runner, machine, speech_out, responder
 
 
@@ -79,70 +72,6 @@ async def test_cut_drops_the_reply_and_silences_the_speaker():
     assert seen == [False]
     assert machine.state == "answer_speaking"
     assert (speech_out.stops, responder.interrupts) == (1, 1)
-
-
-async def test_steer_hands_the_word_cut_to_the_reply():
-    runner, _, _, responder = rig()
-    responder.generating = True
-    seen: list[object] = []
-
-    class FakeReply:
-        async def steer(self, steering, thought_id, word=None):
-            taken = await steering
-            seen.append(word)
-            return taken
-
-    reply = FakeReply()
-    runner._reply = reply
-    word = runner.word_cut()
-    injection = Injection(kind="second_thought", lines=["[Second thought]"], source_ref="R-1")
-    assert await runner.steer(injection, word) is True
-    assert seen == [word]
-
-
-async def test_cut_at_word_stops_an_utterance_between_its_clauses(monkeypatch):
-    engine = FakeEngine("alba", 2)
-    monkeypatch.setattr(speech_output, "ENGINES", {"pocket": lambda config: engine})
-    streams: list[FakeStream] = []
-    output = SpeechOutput(TTS, RecordingBus(), recording_factory(streams))
-    await output.start()
-    stream = streams[0]
-    time = VirtualClock()
-    machine = TurnStateMachine(RecordingBus(), time.now(), lambda: None)
-    runner = ReplyRunner(machine, output, FakeResponder(time, "Ok."), time.now)
-    gate = threading.Event()
-    holding(engine, "World again", gate, 0)
-    say = asyncio.create_task(
-        output.say(
-            clauses(spoken("Hello there", "answer"), spoken("World again", "answer")), "U-1"
-        )
-    )
-    try:
-        await until(lambda: sealed(output, "U-1-0") and len(output._texts["U-1"]) == 2)
-        pull(stream, 2 * CHUNK + 10)
-        assert not output.is_playing()
-        assert output.speaking()
-        cut = await runner.cut_at_word(runner.word_cut())
-        assert cut is not None
-        assert cut.clause_index == 1
-        assert cut.spoken_prefix == "Hello there"
-        assert cut.heard_words == ""
-        result = await asyncio.wait_for(say, 2.0)
-        assert result.text_spoken == "Hello there"
-        assert result.was_stopped
-        assert result.cut == cut
-    finally:
-        gate.set()
-        await until(lambda: not output._feeds)
-        await output.close()
-
-
-async def test_speaking_reads_whether_an_utterance_is_open():
-    runner, _, speech_out, _ = rig()
-    assert runner.speaking() is False
-    speech_out._texts["U-1"] = []
-    assert runner.speaking() is True
-    assert speech_out.is_playing() is False
 
 
 def cut_of(prefix: str) -> PlaybackCut:

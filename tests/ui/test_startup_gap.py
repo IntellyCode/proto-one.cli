@@ -20,14 +20,10 @@ async def test_systems_reported_between_construction_and_mount_leave_loading():
     }
     sources = UiSources(
         turn=lambda: IDLE,
-        human=lambda: None,
-        running=lambda: [],
         clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
         systems=lambda: systems,
-        feed=lambda task_id: [],
-        feed_size=500,
     )
     app = JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources, "truecolor")
     assert loading(app.state.systems)

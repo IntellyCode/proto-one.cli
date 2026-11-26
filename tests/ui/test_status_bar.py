@@ -3,7 +3,6 @@ import re
 from jarvis.contracts import (
     ListeningChanged,
     MindActivity,
-    OffRecordChanged,
     PlaybackChanged,
     SpeechStarted,
     SpeechStopped,
@@ -142,17 +141,6 @@ async def test_every_failed_system_shows_its_detail_in_the_systems_order():
         bus.publish(status("mind", "ready"))
         await settle(pilot)
         assert bar(app).endswith("audio helper stopped   hot-key helper stopped")
-
-
-async def test_off_record_shows_on_the_right():
-    async with running() as (bus, app, pilot, _):
-        bus.publish(OffRecordChanged(ts=TS, on=True))
-        await settle(pilot)
-        assert bar(app).startswith("○ idle")
-        assert bar(app).endswith("OFF RECORD")
-        bus.publish(OffRecordChanged(ts=TS, on=False))
-        await settle(pilot)
-        assert "OFF RECORD" not in bar(app)
 
 
 async def test_transcription_reads_transcribing_in_the_audio_slot_and_returns_after():

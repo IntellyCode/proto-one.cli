@@ -7,12 +7,9 @@ from jarvis.contracts import (
     ExchangeRecorded,
     FinalTranscript,
     PlaybackChanged,
-    SpeakerLabelled,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
-    ThoughtPassed,
-    ThoughtResolved,
     TurnRecorded,
     TurnStateChanged,
 )
@@ -21,12 +18,9 @@ RECORDED = (
     ExchangeRecorded,
     FinalTranscript,
     PlaybackChanged,
-    SpeakerLabelled,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
-    ThoughtPassed,
-    ThoughtResolved,
     TurnRecorded,
     TurnStateChanged,
 )
@@ -36,8 +30,8 @@ class TimelineRecorder:
     """Records the speaking path of a running `JarvisApp` as `(ts, kind, detail)` rows.
 
     `install()` swaps `jarvis_app.EventBus` for a bus that notes every speech edge, turn state
-    change, final transcript, speaker label, playback edge, recorded turn, generation end
-    (`ExchangeRecorded`) and thought passed or resolved by System 2. `restore()` puts the
+    change, final transcript, playback edge, recorded turn and generation end
+    (`ExchangeRecorded`). `restore()` puts the
     original bus back. `last_ts` is the time of the latest row and `last_commit_ts` the time of
     the latest user turn.
     """
@@ -85,19 +79,10 @@ class TimelineRecorder:
                 self.note("state", f"{event.old} -> {event.new}", event.ts)
             case FinalTranscript():
                 self.note("final", repr(event.text), event.ts)
-            case SpeakerLabelled():
-                label = event.label
-                detail = f"{label.segment_id} {label.display} band={label.band} score={label.score}"
-                self.note("speaker_labelled", detail, event.ts)
             case PlaybackChanged():
                 self.note("playback", "playing" if event.playing else "idle", event.ts)
             case ExchangeRecorded():
                 self.note("generation_end", f"{event.turn_id} {len(event.lines)} lines", event.ts)
-            case ThoughtPassed():
-                thought = event.thought
-                self.note("thought_passed", f"{thought.thought_id} {thought.level}", event.ts)
-            case ThoughtResolved():
-                self.note("thought_resolved", f"{event.thought_id} {event.fate}", event.ts)
             case TurnRecorded():
                 record = event.record
                 if record.speaker == "user":

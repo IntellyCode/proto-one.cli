@@ -16,20 +16,20 @@ class Mac:
     `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None;
     `typer` is the `TextTyper` when `mail` or `screen` is on, else None.
     The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
-    `stage` stages a send or a delete for the owner's yes and returns the action's id.
-    `queue_name` and `queue_file` name the playlist that plays albums and the file that holds
-    its persistent id. With `screen`, the screen tools join the sets; a task's look, typing and
-    copy run while `absence` returns an empty string, and System 1's copy runs on System 1's own
-    owner check. Mail alerts of the calendar go to the addresses of Mail's accounts, read through
+    `stage` stages a send of Mail, WhatsApp or a Safari submit for the owner's yes and returns
+    the action's id; every other tool runs at once. `queue_name` and `queue_file` name the
+    playlist that plays albums and the file that holds its persistent id. With `screen`, the
+    screen tools join the sets; a look runs while `absence` returns an empty string. Mail alerts
+    of the calendar go to the addresses of Mail's accounts, read through
     the Mail reader while `mail` is on. `readable` returns None for a readable path and the
     policy's reason for any other; `mail_send`, `mail_compose` and `whatsapp_send_file` ask it
     for each attachment, and the Books tools for every database and book file they open.
-    `writable` returns None for a path inside the task's write folders and the policy's reason
+    `writable` returns None for a path inside the write folders and the policy's reason
     for any other; the iWork tools
     ask it for every document they create, change, save, export to or move to the Trash,
     `mail_read` for the folder it saves attachments into, and
-    `task` names the task of the running tool call. `end(task_id)` stops the slideshow a task
-    left running.
+    `task` names the caller of the running tool call. `end(task_id)` stops the slideshow that
+    caller left running.
     """
 
     def __init__(
@@ -83,7 +83,6 @@ class Mac:
                 RemindersTools(
                     ReminderBook(store, parse),
                     ReminderFlags(runner, launcher, keeper),
-                    stage,
                     owner_label,
                     parse,
                     local,
@@ -92,7 +91,6 @@ class Mac:
             sets.append(
                 CalendarTools(
                     CalendarBook(store, parse),
-                    stage,
                     owner_label,
                     parse,
                     local,
@@ -127,10 +125,9 @@ class Mac:
                     local,
                     readable,
                     writable,
-                    task,
                 )
             )
-            sets.append(MailSettingsTools(MailSettings(app, keeper), stage, owner_label))
+            sets.append(MailSettingsTools(MailSettings(app, keeper)))
         if config.music or config.spotify:
             from jarvis.mac.player_remote import PlayerRemote
 
@@ -152,8 +149,6 @@ class Mac:
                         queue_name,
                         queue_file,
                     ),
-                    stage,
-                    owner_label,
                 )
             )
         if config.spotify:
@@ -250,7 +245,6 @@ class Mac:
                     KeynoteDocument(keynote),
                     NumbersDocument(numbers),
                     IWorkContent(),
-                    stage,
                     owner_label,
                     readable,
                     writable,
@@ -288,7 +282,7 @@ class Mac:
                 )
             )
         self.typer = typer
-        self.tools = MacTools(config, owner_label, sets)
+        self.tools = MacTools(sets)
 
     async def end(self, task_id: str):
         """Stops what the task left running in the apps: its Keynote slideshow."""

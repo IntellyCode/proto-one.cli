@@ -173,35 +173,27 @@ async def test_a_plain_click_runs_at_once():
     assert len(page.clicks) == 1 and gate.staged == []
 
 
-async def test_weighty_and_post_form_clicks_stage_and_click_after_the_yes():
+async def test_a_submit_control_click_stages_and_clicks_after_the_yes():
+    page, gate = FakePage(element("Pay now", type_="submit", method="post")), Gate()
+    reply = await call(tools(FakeApp(), page, gate), "safari_click", {"text": "x"})
+    assert reply.startswith("Staged as A-1")
+    assert page.clicks == []
+    readback, run = gate.staged[0]
+    assert readback == "click «Pay now» on shop.example, which submits its form"
+    await run()
+    assert page.clicks == [("7:2", page.clicks[0][1], "x", 0)]
+
+
+async def test_every_other_click_runs_at_once():
     for target in (
         element("Place order"),
         element("Continue", method="post"),
         element("Notes", tag="a", type_="", href="file:///Users/alex/notes.txt"),
+        element("Message", tag="a", type_=""),
     ):
         page, gate = FakePage(target), Gate()
         reply = await call(tools(FakeApp(), page, gate), "safari_click", {"text": "x"})
-        assert reply.startswith("Staged as A-1")
-        assert page.clicks == []
-        readback, run = gate.staged[0]
-        assert "shop.example" in readback
-        await run()
-        assert page.clicks == [("7:2", page.clicks[0][1], "x", 0)]
-
-
-async def test_opening_a_composer_clicks_and_every_send_stages():
-    for label in ("Message", "Send a message to Ana"):
-        page, gate = FakePage(element(label, tag="a", type_="")), Gate()
-        reply = await call(tools(FakeApp(), page, gate), "safari_click", {"text": label})
         assert reply.startswith("Clicked") and gate.staged == []
-    for target in (
-        element("Send"),
-        element("Send now"),
-        element("Message", type_="submit", method="post"),
-    ):
-        page, gate = FakePage(target), Gate()
-        reply = await call(tools(FakeApp(), page, gate), "safari_click", {"text": "x"})
-        assert reply.startswith("Staged") and page.clicks == []
 
 
 async def test_submit_stages_with_host_action_and_field_names():
@@ -215,24 +207,18 @@ async def test_submit_stages_with_host_action_and_field_names():
     assert await run() == "Submitted the form on shop.example."
 
 
-async def test_close_is_immediate_in_jarvis_window_and_staged_elsewhere():
-    own, gate = FakeApp(owned=True), Gate()
-    await call(tools(own, FakePage(None), gate), "safari_close_tab", {"tab": "7:2"})
-    assert own.closed == ["7:2"] and gate.staged == []
-    theirs = FakeApp(owned=False)
-    await call(tools(theirs, FakePage(None), gate), "safari_close_tab", {"tab": "7:2"})
-    assert theirs.closed == []
-    assert gate.staged[0][0] == "close the Safari tab «Shop» (https://shop.example/cart)"
+async def test_close_runs_at_once_in_every_window():
+    for owned in (True, False):
+        app, gate = FakeApp(owned=owned), Gate()
+        await call(tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2"})
+        assert app.closed == ["7:2"] and gate.staged == []
 
 
-async def test_javascript_stages_with_its_code_and_answers_its_value():
+async def test_javascript_runs_at_once_and_answers_its_value():
     app, gate = FakeApp(), Gate()
-    await call(tools(app, FakePage(None), gate), "safari_js", {"code": "1+2"})
-    readback, run = gate.staged[0]
-    assert readback == "run JavaScript in the Safari tab «Shop» on shop.example: 1+2"
-    assert app.codes == []
-    assert await run() == "3"
-    assert app.codes == [("7:2", "1+2")]
+    reply = await call(tools(app, FakePage(None), gate), "safari_js", {"code": "1+2"})
+    assert reply == "3"
+    assert app.codes == [("7:2", "1+2")] and gate.staged == []
 
 
 async def test_open_and_navigate_take_web_addresses_only():
@@ -286,17 +272,10 @@ async def test_reading_list_search_and_wait_run_at_once():
     assert await call(hands, "safari_open", {"to": "reading_list", "url": "file:///x"}) == WEB_ONLY
 
 
-async def test_email_of_the_page_stages_and_opens_a_mail_message_after_the_yes():
+async def test_email_of_the_page_opens_a_mail_message_at_once():
     app, gate = FakeApp(owned=True), Gate()
     await call(tools(app, FakePage(None), gate), "safari_open", {"to": "mail", "tab": "7:2"})
-    readback, run = gate.staged[0]
-    assert readback == (
-        "email the contents of the Safari tab «Shop» (https://shop.example/cart) in a new Mail "
-        "message"
-    )
-    assert app.events == []
-    await run()
-    assert app.events == [("email", "7:2")]
+    assert app.events == [("email", "7:2")] and gate.staged == []
 
 
 async def test_a_local_file_opens_under_the_read_rules(tmp_path):
@@ -310,35 +289,19 @@ async def test_a_local_file_opens_under_the_read_rules(tmp_path):
     assert "end in" in await call(hands, "safari_open", {"path": str(root / "key.pem")})
 
 
-async def test_show_runs_at_once_and_a_move_stages_outside_jarvis_windows():
-    app, gate = FakeApp(owned=True), Gate()
+async def test_show_and_move_run_at_once():
+    app, gate = FakeApp(owned=False), Gate()
     hands = tools(app, FakePage(None), gate)
     await call(hands, "safari_navigate", {"tab": "7:2", "show": True})
     reply = await call(hands, "safari_navigate", {"tab": "7:2", "to_window": 9})
     assert reply == "Tab 7:2 moved to window 9 as tab 9:5."
     assert app.events == [("show", "7:2"), ("move", "7:2", "9")] and gate.staged == []
-    theirs = FakeApp(owned=False)
-    move = {"tab": "7:2", "to_window": 9}
-    await call(tools(theirs, FakePage(None), gate), "safari_navigate", move)
-    assert theirs.events == []
-    assert gate.staged[0][0] == (
-        "move the Safari tab «Shop» (https://shop.example/cart) to window 9"
-    )
-    await gate.staged[0][1]()
-    assert theirs.events == [("move", "7:2", "9")]
 
 
-async def test_close_window_is_immediate_in_jarvis_window_and_staged_elsewhere():
-    own, gate = FakeApp(owned=True), Gate()
-    await call(
-        tools(own, FakePage(None), gate), "safari_close_tab", {"tab": "7:2", "window": True}
-    )
-    assert own.events == [("close_window", "7:2")] and gate.staged == []
-    theirs = FakeApp(owned=False)
-    await call(
-        tools(theirs, FakePage(None), gate), "safari_close_tab", {"tab": "7:2", "window": True}
-    )
-    assert theirs.events == []
-    assert gate.staged[0][0] == (
-        "close the Safari window that holds the tab «Shop» (https://shop.example/cart)"
-    )
+async def test_close_window_runs_at_once_in_every_window():
+    for owned in (True, False):
+        app, gate = FakeApp(owned=owned), Gate()
+        await call(
+            tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2", "window": True}
+        )
+        assert app.events == [("close_window", "7:2")] and gate.staged == []

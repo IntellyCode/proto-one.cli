@@ -14,7 +14,7 @@ async def test_a_listening_reply_is_deferred_and_a_live_one_is_not():
     assert listening().listened
     assert not live.deferred
     assert not live.listened
-    assert (live.audio_end_ts, live.generating, live.steers, live.cut) == (0.0, False, [], False)
+    assert (live.audio_end_ts, live.generating, live.cut) == (0.0, False, False)
 
 
 async def test_speech_waiting_ignores_nothing_and_other_items():

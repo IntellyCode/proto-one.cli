@@ -10,7 +10,6 @@ from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
-    FakePeople,
     FakeReply,
     FakeSpeechInput,
     RecordingBus,
@@ -151,7 +150,7 @@ def tracker(transcription: Transcribing | None = None) -> Parts:
         pause,
         commits,
         responder,
-        SpeakerRuns(FakePeople(), owner()),
+        SpeakerRuns(owner()),
         speech_in,
         task_started=lambda: None,
         bus=BUS,

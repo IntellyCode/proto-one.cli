@@ -15,8 +15,7 @@ def test_the_body_names_each_part_from_config():
         assert part in body
     for name in ("Claude", "Opus", "Sonnet", "Haiku"):
         assert name not in body
-    assert "nomic-embed-text-v1.5" in body
-    assert body.endswith("The camera is off.")
+    assert "I read files myself." in body
 
 
 def test_the_body_names_the_mac_areas_switched_on():
@@ -34,11 +33,11 @@ def test_the_body_names_the_mac_areas_switched_on():
     body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
     assert (
         "I reach your calendar and reminders, your mail, Apple Music, and Spotify through my "
-        "own tools and my background tasks."
+        "own tools."
     ) in body
-    assert "My background tasks browse in your own Safari and Chrome." in body
-    assert "My background tasks read your Apple Books library" in body
-    assert body.endswith("A send or a delete waits for your yes to my read-back.")
+    assert "I browse in your own Safari and Chrome." in body
+    assert "I read your Apple Books library" in body
+    assert body.endswith("A send waits for your yes to my read-back.")
 
 
 def test_the_body_names_the_screen_when_it_is_on():

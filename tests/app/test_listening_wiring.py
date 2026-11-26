@@ -14,7 +14,6 @@ from jarvis.app import core_builder, mind_builder, voice_builder
 from jarvis.app.jarvis_app import JarvisApp
 from jarvis.brain import Brain
 from jarvis.bus import EventBus
-from jarvis.character.turn_signal_detector import TurnSignalDetector
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Event, ListeningChanged, TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
@@ -102,7 +101,6 @@ class FakeDevice:
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     rig = SimpleNamespace(gateway=FakeClaudeGateway(), buses=[], brains=[])
-    rig.gateway.denied = {"personality", "probe", "sleep_light"}
 
     class RecordingBus(EventBus):
         def __init__(self, loop: asyncio.AbstractEventLoop):
@@ -135,14 +133,10 @@ def recording_devices(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
         rig.speech_inputs.append(device)
         return device
 
-    async def idle(self):
-        await asyncio.Event().wait()
-
     monkeypatch.setattr(voice_builder, "SpeechInput", speech_input)
     monkeypatch.setattr(
         voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
     )
-    monkeypatch.setattr(TurnSignalDetector, "run", idle)
     return stopped
 
 
@@ -166,7 +160,7 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "voice", False).run())
+        run = asyncio.create_task(JarvisApp(config, "voice").run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         await until(lambda: "mute" in rig.brains[0].tools.names, app=run)
         tools = rig.brains[0].tools
@@ -195,7 +189,7 @@ async def test_text_mode_builds_no_gate_and_no_mute_tool(
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "text", False).run())
+        run = asyncio.create_task(JarvisApp(config, "text").run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         assert "mute" not in rig.brains[0].tools.names
         pipe.send_text("\x04")

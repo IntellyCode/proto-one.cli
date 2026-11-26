@@ -1,4 +1,4 @@
-"""The screen tools of the tasks the owner starts."""
+"""The screen tools of System 1."""
 
 import time
 from collections.abc import Awaitable, Callable
@@ -116,7 +116,7 @@ COPY_TEXT = (
 
 
 class ScreenTools:
-    """The screen tools of the tasks the owner starts.
+    """The screen tools of System 1.
 
     `look_at_screen` shows his front window or its display with the app's name and the window's
     title and logs each look with its reason and time, `type_text` pastes at his caret, and
@@ -125,7 +125,7 @@ class ScreenTools:
     `absence` returns an empty string; any other answer is the clause that names the cause, and
     the refusal states it. `tools()` builds fresh tool objects on each call. `quick_tools()`
     builds System 1's `type_text`, which pastes into the app in front through
-    `TextTyper.put_front`, and its `copy_text`, both gated by System 1's own owner check.
+    `TextTyper.put_front`, and its `copy_text`.
     `view()` returns the
     front window with a note for the screen task's next message.
     """

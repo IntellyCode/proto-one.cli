@@ -3,9 +3,8 @@ from zoneinfo import ZoneInfo
 
 from jarvis.contracts import ConversationRecord
 from jarvis.memory.conversation_store import ConversationStore
-from jarvis.memory.heartbeat_log import HeartbeatLog
 from jarvis.memory.turn_log import TurnLog
-from jarvis.people.owner_name import OwnerName
+from jarvis.personality.owner_name import OwnerName
 
 BANDS = (
     (5, "night"),
@@ -31,13 +30,11 @@ class TimeSense:
         self,
         turns: TurnLog,
         conversations: ConversationStore,
-        heartbeats: HeartbeatLog,
         timezone: str | None,
         owner: OwnerName,
     ) -> None:
         self._turns = turns
         self._conversations = conversations
-        self._heartbeats = heartbeats
         self._zone = None if timezone is None else ZoneInfo(timezone)
         self._owner = owner
 
@@ -45,8 +42,8 @@ class TimeSense:
         """Returns the time block of a prompt at `now`.
 
         The block names the local date, time and time-of-day band; how long `conversation` has
-        run; the time since the owner's last message; when the previous conversation ended; and
-        the uningested heartbeat findings since then. Lines without data are left out.
+        run; the time since the owner's last message; and when the previous conversation ended.
+        Lines without data are left out.
         """
         local = self.local(now)
         band = self.band(now).replace("_", " ")
@@ -57,16 +54,8 @@ class TimeSense:
         if last is not None:
             lines.append(f"Last message from {self._owner.label}: {self.ago(last.t_end, now)}.")
         previous = await self._conversations.previous()
-        since, label = 0.0, "so far"
         if previous is not None:
-            since, label = previous.ended_ts, "since then"
             lines.append(f"Previous conversation ended {self.moment(previous.ended_ts, now)}.")
-        findings = [record for record in await self._heartbeats.uningested() if record.ts >= since]
-        if findings:
-            lines.append(
-                f"Heartbeat findings {label}: {len(findings)}, the latest "
-                f"{self.moment(findings[-1].ts, now)}."
-            )
         return "\n".join(lines)
 
     def local(self, ts: float) -> datetime:

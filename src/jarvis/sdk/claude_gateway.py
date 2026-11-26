@@ -13,9 +13,9 @@ from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.usage_config import UsageConfig
 from jarvis.contracts.literals import Effort, Role
 from jarvis.memory.kv_store import KvStore
-from jarvis.people.owner_name import OwnerName
+from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk.budget_ledger import BudgetLedger
-from jarvis.sdk.client_factory import MIND_ROLE, REFLECT_ROLE, ClientFactory
+from jarvis.sdk.client_factory import MIND_ROLE, ClientFactory
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_session import SdkSession
@@ -23,7 +23,7 @@ from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
 PROBE_PROMPT = "Reply with the single word: ready."
-LOGGED_ROLES: tuple[Role, ...] = (MIND_ROLE, REFLECT_ROLE)
+LOGGED_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 
 
 class ClaudeGateway:

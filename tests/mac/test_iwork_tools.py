@@ -1,6 +1,5 @@
 import json
 import os
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,15 +13,13 @@ from jarvis.mac.keynote_document import KeynoteDocument
 from jarvis.mac.numbers_document import NumbersDocument
 from jarvis.mac.pages_document import READ, PagesDocument
 from jarvis.sdk.read_check import ReadCheck
-from jarvis.sdk.tool_call import ToolCall
-from jarvis.workers.step_line import StepLine
 from tests.mac.iwork_fakes import FakeApp, FakeFoundation, FakeKeeper
 
 
 class Harness:
     """The iWork tools over fake apps, with the real read and write rules of `home`.
 
-    The task reads all of `home` and writes inside `home/work`. Staged actions land in `staged`.
+    The caller reads all of `home` and writes inside `home/work`.
     """
 
     def __init__(self, home: Path, replies: dict[str, str] | None = None, guard: int = 1000):
@@ -34,7 +31,6 @@ class Harness:
         self.keynote = FakeApp("Keynote", replies={OPEN: "opened", KEYNOTE_EDIT: "1\t2\ttrue"})
         self.task = "T-1"
         self.foundation = FakeFoundation()
-        self.staged: list[tuple[str, Callable[[], Awaitable[str]]]] = []
         check = ReadCheck([home], [], home, [self.work])
         documents = IWorkDocuments(
             {
@@ -53,7 +49,6 @@ class Harness:
             KeynoteDocument(self.keynote),
             NumbersDocument(self.numbers),
             IWorkContent(),
-            self.stage,
             "Alex",
             check.reason,
             check.write_reason,
@@ -62,11 +57,6 @@ class Harness:
         )
         self.tools_set = tools
         self.tools = {definition.name: definition.handler for definition in tools.tools()}
-
-    def stage(self, readback: str, run: Callable[[], Awaitable[str]]) -> str:
-        """Records the staged action and returns its id."""
-        self.staged.append((readback, run))
-        return "A-1"
 
     async def call(self, name: str, **args: Any) -> str:
         """Runs one tool and returns its reply text."""
@@ -78,7 +68,7 @@ async def test_an_edit_outside_the_write_folders_answers_the_policy_and_runs_not
     reply = await harness.call(
         "pages_edit", path=str(tmp_path / "a.pages"), op="append", text="x"
     )
-    assert "outside the folders this task may write" in reply
+    assert "outside the folders this session may write" in reply
     assert harness.pages.calls == []
 
 
@@ -102,16 +92,11 @@ async def test_create_takes_a_free_name_inside_the_write_folders(tmp_path):
     assert reply.startswith("Created new.pages at")
 
 
-async def test_delete_stages_a_readback_and_trashes_only_when_run(tmp_path):
+async def test_delete_trashes_the_document_at_once(tmp_path):
     harness = Harness(tmp_path)
     doc = harness.work / "old.pages"
     doc.write_text("x")
-    reply = await harness.call("iwork_delete", path=str(doc))
-    assert reply.startswith("Staged as A-1.")
-    readback, run = harness.staged[0]
-    assert readback.startswith(f"Move the Pages document old.pages in {harness.work}, last changed")
-    assert harness.foundation.manager.trashed == []
-    await run()
+    await harness.call("iwork_delete", path=str(doc))
     assert harness.foundation.manager.trashed == [str(doc)]
 
 
@@ -180,19 +165,10 @@ async def test_a_password_reaches_only_the_script_argv(tmp_path):
     sink = logger.add(lines.append, level="DEBUG")
     try:
         reply = await harness.call("iwork_save", path=path, password=secret, hint="flower")
-        readback, run = harness.staged[0]
-        assert PASSWORD not in [script for script, _ in harness.pages.calls]
-        outcome = await run()
-        step = StepLine.of(
-            ToolCall(
-                name="mcp__jarvis__iwork_save", input={"path": path, "password": secret}, id="t"
-            )
-        )
     finally:
         logger.remove(sink)
-    assert reply.startswith("Staged as A-1.") and "Set a password on the Pages document" in readback
     assert (PASSWORD, (path, "set", secret, "flower")) in harness.pages.calls
-    assert all(secret not in text for text in [reply, readback, outcome, step, *lines])
+    assert all(secret not in text for text in [reply, *lines])
 
 
 async def test_a_slideshow_moves_only_for_the_task_that_started_it_and_stops_at_its_end(tmp_path):
@@ -205,16 +181,14 @@ async def test_a_slideshow_moves_only_for_the_task_that_started_it_and_stops_at_
     harness.task = "T-1"
     harness.keynote.calls.clear()
     await harness.tools_set.end("T-1")
-    assert "acts on a show this task started" in refused and "acts on a show" in other
+    assert "acts on a show you started" in refused and "acts on a show" in other
     assert json.loads(harness.keynote.calls[-1][1][2]) == {"action": "stop"}
 
 
-async def test_an_approved_password_change_opens_the_document_first(tmp_path):
+async def test_a_password_change_opens_the_document_first(tmp_path):
     harness = Harness(tmp_path)
     path = os.path.realpath(harness.work / "a.pages")
     await harness.call("iwork_save", path=path, password="tulip", hint="")
-    harness.pages.calls.clear()
-    await harness.staged[0][1]()
     assert harness.pages.calls[0] == (OPEN, (path,))
 
 
@@ -226,7 +200,7 @@ async def test_remove_password_without_the_password_answers_what_it_takes(tmp_pa
     assert harness.pages.calls == []
 
 
-async def test_export_options_reach_the_script_and_a_password_export_stages(tmp_path):
+async def test_export_options_and_a_password_reach_the_script(tmp_path):
     harness = Harness(tmp_path)
     path = os.path.realpath(harness.work / "a.pages")
     plain = os.path.realpath(harness.work / "a.pdf")
@@ -238,6 +212,5 @@ async def test_export_options_reach_the_script_and_a_password_export_stages(tmp_
         "iwork_export", path=path, to=locked, format="PDF", options={"password": "tulip"}
     )
     assert sent[0] == EXPORT and json.loads(sent[1][3]) == options
-    assert reply.startswith("Staged as A-1.") and "tulip" not in reply
-    await harness.staged[0][1]()
+    assert "tulip" not in reply
     assert harness.pages.calls[-1][1][3] == '{"password": "tulip"}'

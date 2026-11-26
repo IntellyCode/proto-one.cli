@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.config.automation_config import AutomationConfig
-from jarvis.contracts import TaskRequest, WorkerTaskRecord
 from jarvis.mac import books_library
 from jarvis.mac.chrome_opener import ChromeOpener
 from jarvis.mac.mac import Mac
@@ -26,7 +25,6 @@ def automation(**changes) -> AutomationConfig:
         "calendar": False,
         "eventkit_timeout_s": 10.0,
         "mail": False,
-        "mail_model": "haiku",
         "mail_timeout_s": 480.0,
         "mail_guard": 40000,
         "mail_search_days": 90,
@@ -42,12 +40,9 @@ def automation(**changes) -> AutomationConfig:
         "iwork_guard": 40000,
         "iwork_timeout_s": 120.0,
         "screen": False,
-        "screen_presence_s": 600.0,
         "osa_timeout_s": 15.0,
         "library_timeout_s": 60.0,
         "poll_s": 0.25,
-        "approval_s": 600.0,
-        "confirm": "general",
     }
     return AutomationConfig(**{**values, **changes})
 
@@ -67,10 +62,6 @@ def stage(readback: str, run: Callable[[], Awaitable[str]]) -> str:
     return "A-1"
 
 
-async def owner() -> bool:
-    return True
-
-
 async def readable(path: str) -> str | None:
     """Returns None for a readable path."""
     return None
@@ -78,14 +69,6 @@ async def readable(path: str) -> str | None:
 
 async def present() -> str:
     return ""
-
-
-async def submit(request: TaskRequest) -> WorkerTaskRecord:
-    raise AssertionError("no area is switched on")
-
-
-def origin() -> tuple[str | None, str | None]:
-    return None, None
 
 
 class FakeStore:
@@ -118,46 +101,43 @@ def make_mac(
 async def test_everything_off_builds_no_adapter_and_no_opener():
     mac = make_mac(automation())
     assert mac.chrome is None
-    assert mac.tools.mind_tools(owner, submit, origin) == []
-    assert mac.tools.worker_tools() == []
+    assert mac.tools.tools() == []
 
 
 async def test_calendar_on_builds_the_reminders_and_calendar_tools(monkeypatch):
     monkeypatch.setattr("jarvis.mac.event_store.EventStore", FakeStore)
     mac = make_mac(automation(calendar=True))
-    names = {definition.name for definition in mac.tools.worker_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert {"reminders_open", "calendar_events"} <= names
 
 
 async def test_mail_on_builds_the_reader_and_its_tools():
     mac = make_mac(automation(mail=True))
-    names = {definition.name for definition in mac.tools.worker_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert "mail_send" in names
 
 
 async def test_players_on_build_their_tools():
     mac = make_mac(automation(music=True, spotify=True))
-    names = {definition.name for definition in mac.tools.worker_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert {"music_control", "spotify_control"} <= names
 
 
 async def test_safari_on_builds_the_safari_tools():
     mac = make_mac(automation(safari=True))
-    names = {definition.name for definition in mac.tools.worker_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert {"safari_tabs", "safari_click", "safari_bookmarks"} <= names
-    assert mac.tools.mind_tools(owner, submit, origin) == []
 
 
 async def test_books_on_builds_the_books_tools():
     mac = make_mac(automation(books=True))
-    names = {definition.name for definition in mac.tools.worker_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert names == {"books_search", "books_contents", "books_read", "books_highlights"}
-    assert mac.tools.mind_tools(owner, submit, origin) == []
 
 
 async def test_iwork_on_builds_the_iwork_tools():
     mac = make_mac(automation(iwork=True))
-    names = {definition.name for definition in mac.tools.worker_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert names == {
         "iwork_documents",
         "iwork_read",
@@ -170,7 +150,6 @@ async def test_iwork_on_builds_the_iwork_tools():
         "keynote_edit",
         "numbers_edit",
     }
-    assert mac.tools.mind_tools(owner, submit, origin) == []
 
 
 async def test_a_worker_reads_a_book_within_its_read_rules_and_meets_their_refusal_outside(
@@ -198,7 +177,7 @@ async def test_a_worker_reads_a_book_within_its_read_rules_and_meets_their_refus
     for name, root in (("open", tmp_path), ("closed", tmp_path / "work")):
         rules = ReadCheck([root], [], tmp_path)
         mac = make_mac(automation(books=True), readable=rules.reason)
-        tools = {item.name: item.handler for item in mac.tools.worker_tools()}
+        tools = {item.name: item.handler for item in mac.tools.tools()}
         result = await tools["books_read"]({"asset_id": "IN", "chapter": 0})
         reply[name] = result["content"][0]["text"]
     assert reply["open"].startswith("«Inside», chapter 0:\n\nx")
@@ -261,17 +240,14 @@ async def test_screen_on_builds_the_screen_tools(monkeypatch):
     board = FakeBoard()
     install_screen_modules(monkeypatch, board)
     mac = make_mac(automation(screen=True))
-    names = {definition.name for definition in mac.tools.screen_tools()}
+    names = {definition.name for definition in mac.tools.tools()}
     assert names == {"look_at_screen", "type_text", "copy_text"}
-    assert not {"look_at_screen", "type_text", "copy_text"} & {
-        definition.name for definition in mac.tools.worker_tools()
-    }
     assert board.texts == []
 
 
 async def test_whatsapp_adds_its_six_tools_when_on_and_none_when_off():
     on = make_mac(automation(whatsapp=True))
-    names = {definition.name for definition in on.tools.worker_tools()}
+    names = {definition.name for definition in on.tools.tools()}
     assert {name for name in names if name.startswith("whatsapp_")} == {
         "whatsapp_chats",
         "whatsapp_open",
@@ -280,4 +256,4 @@ async def test_whatsapp_adds_its_six_tools_when_on_and_none_when_off():
         "whatsapp_send_file",
         "whatsapp_call",
     }
-    assert make_mac(automation()).tools.worker_tools() == []
+    assert make_mac(automation()).tools.tools() == []

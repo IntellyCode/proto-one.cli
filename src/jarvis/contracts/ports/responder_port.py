@@ -54,27 +54,6 @@ class ResponderPort(Protocol):
         """Streams the reply to `injection` in `conversation_id`, which carries no speech."""
         ...
 
-    async def steer(self, injection: Injection) -> bool:
-        """Interrupts the running reply and sends `injection` as its next query.
-
-        Returns whether a running reply took it; the reply streams on the running iterator.
-        """
-        ...
-
-    def heard(self, text: str) -> None:
-        """Sets the `[Said aloud]` text of the query the latest steer cut to `text`.
-
-        `text` holds the words the room heard.
-        """
-        ...
-
-    def heard_last(self, text: str) -> None:
-        """Sets the `[Said aloud]` text of the latest finished query to the words that played.
-
-        Removes the line when `text` has no words.
-        """
-        ...
-
     async def interrupt(self, played: str | None = None) -> None:
         """Interrupts the running reply and drains its stream.
 
@@ -105,11 +84,6 @@ class ResponderPort(Protocol):
     @property
     def voice(self) -> ClauseSpeakerPort:
         """The voice that speaks the answer sentences."""
-        ...
-
-    @property
-    def last_injected_ids(self) -> list[str]:
-        """The memory, trait and thought ids injected into the latest query."""
         ...
 
     @property

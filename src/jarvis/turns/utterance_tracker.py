@@ -1,10 +1,10 @@
 import asyncio
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
 from jarvis.audio.transcription import Transcription
-from jarvis.brain.reply import Reply
 from jarvis.bus import EventBus
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
@@ -21,6 +21,9 @@ from jarvis.turns.final_slice import aligned_end, final_since, normalised, time_
 from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
+
+if TYPE_CHECKING:
+    from jarvis.brain.reply import Reply
 
 
 class UtteranceTracker:
@@ -234,7 +237,6 @@ class UtteranceTracker:
         if aligned_end(self._split, self._sent) >= len(self._sent):
             return self._act_turn
         turn_id = new_id("T")
-        self._runs.expect(turn_id)
         since = time_at(final, aligned_end(self._split, normalised(final)))
         act = asyncio.create_task(self._commits.act(turn_id, final, since))
         self._acts.add(act)

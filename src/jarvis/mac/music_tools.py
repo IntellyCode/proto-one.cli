@@ -1,6 +1,5 @@
 """The Apple Music tools of a worker: playback, settings, library, playlists, ratings and EQ."""
 
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
@@ -8,7 +7,7 @@ from claude_agent_sdk import SdkMcpTool, tool
 from jarvis.mac.music_library import MusicLibrary
 from jarvis.mac.now_playing import clock, playing_line
 from jarvis.mac.player_remote import PlayerRemote
-from jarvis.mac.tool_reply import STAGED, guarded
+from jarvis.mac.tool_reply import guarded
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 NOW_PLAYING = (
@@ -205,9 +204,7 @@ PLAYLIST_ADD = (
 
 PLAYLIST_REMOVE = (
     "music_playlist_remove",
-    "Removes a track from a Music playlist, keeping the track in the library. It stages the "
-    "removal and answers with a read-back; the gate reads it to the owner, and the removal runs "
-    "after his yes.",
+    "Removes a track from a Music playlist, keeping the track in the library.",
     {
         "type": "object",
         "properties": {
@@ -223,9 +220,7 @@ PLAYLIST_REMOVE = (
 
 PLAYLIST_DELETE = (
     "music_playlist_delete",
-    "Deletes a Music playlist, keeping its songs in the library. It stages the delete and "
-    "answers with a read-back; the gate reads it to the owner, and the delete runs after his "
-    "yes.",
+    "Deletes a Music playlist, keeping its songs in the library.",
     {
         "type": "object",
         "properties": {"name": {"type": "string", "description": "The playlist's name."}},
@@ -287,24 +282,20 @@ EQ = (
 
 
 class MusicTools:
-    """The Apple Music tools of a worker.
+    """The Apple Music tools of System 1.
 
-    `tools()` returns a fresh list of every Music tool. The staging tools
-    (`music_playlist_remove`, `music_playlist_delete`) resolve the item, pass the action to
-    `stage` with its read-back, and answer with the staging line.
+    `tools()` returns a fresh list of every Music tool. Every tool runs at once;
+    `music_playlist_remove` and `music_playlist_delete` resolve the item and answer with a line
+    naming what left.
     """
 
     def __init__(
         self,
         player: PlayerRemote,
         library: MusicLibrary,
-        stage: Callable[[str, Callable[[], Awaitable[str]]], str],
-        owner_label: str,
     ):
         self._player = player
         self._library = library
-        self._stage = stage
-        self._owner_label = owner_label
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of the Music tools."""
@@ -393,25 +384,16 @@ class MusicTools:
     async def _playlist_remove(self, args: dict[str, Any]) -> dict[str, Any]:
         playlist, track_id = args["playlist"], args["track_id"]
         track = await self._track(playlist, track_id)
-        readback = f"Remove «{track['name']}» by {track['artist']} from the playlist {playlist}."
-
-        async def run() -> str:
-            await self._library.remove_from_playlist(playlist, track_id)
-            return f"Removed «{track['name']}» by {track['artist']} from the playlist {playlist}."
-
-        return text(_staged(self._stage(readback, run), self._owner_label, readback))
+        await self._library.remove_from_playlist(playlist, track_id)
+        return text(
+            f"Removed «{track['name']}» by {track['artist']} from the playlist {playlist}."
+        )
 
     async def _playlist_delete(self, args: dict[str, Any]) -> dict[str, Any]:
         name = args["name"]
-        playlists = await self._library.playlists()
-        count = _count(playlists, name)
-        readback = f"Delete the playlist {name} with {count} songs."
-
-        async def run() -> str:
-            await self._library.delete_playlist(name)
-            return f"Deleted the playlist {name}."
-
-        return text(_staged(self._stage(readback, run), self._owner_label, readback))
+        count = _count(await self._library.playlists(), name)
+        await self._library.delete_playlist(name)
+        return text(f"Deleted the playlist {name} with {count} songs.")
 
     async def _rate(self, args: dict[str, Any]) -> dict[str, Any]:
         track_id = args.get("track_id") or None
@@ -448,11 +430,6 @@ def _count(playlists: list[dict], name: str) -> int:
             return playlist["count"]
     names = ", ".join(playlist["name"] for playlist in playlists) or "none"
     raise ValueError(f"No playlist is named {name}; the playlists are {names}.")
-
-
-def _staged(action_id: str, owner: str, readback: str) -> str:
-    """Returns the staging line that carries `action_id` and `readback`."""
-    return STAGED.format(id=action_id, owner=owner, readback=readback)
 
 
 def _track_line(track: dict) -> str:

@@ -9,14 +9,11 @@ from jarvis.audio.name_gate import NameGate
 from jarvis.audio.transcription import Transcription
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
-from jarvis.config.heartbeat_config import HeartbeatConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     Event,
-    FaceSourcePort,
     Injection,
     PartialTranscript,
-    PresenceRollup,
     ProposalOutcome,
     QueueNoted,
     ResponderPort,
@@ -28,25 +25,16 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     StopRequested,
-    Thought,
-    ThoughtFate,
-    ThoughtPassed,
-    ThoughtPort,
-    ThoughtResolved,
     TurnState,
     TurnView,
     TypedMode,
     UserTextSubmitted,
     VoiceBargeIn,
-    WorkerEvent,
-    WorkerNotice,
 )
 from jarvis.contracts.events.queue_noted import QueueNoteKind
 from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
-from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.signals.thought_lines import second_thought, speech_cut
 from jarvis.turns.backchannel_guard import BackchannelGuard
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
@@ -57,7 +45,7 @@ from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.riders import Rider, Riders
+from jarvis.turns.riders import Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, SPEAKING, TurnStateMachine
@@ -73,33 +61,17 @@ class TurnController:
     handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
     speech, retried on every idle tick. The tracker sends the words of each pause to System 1 as
     a piece and commits the turn once a speech sentence waits in the reply. `runs` reads the
-    speakers of the utterance for the tracker and the commit sequence. `typed` is the typed-mode
+    words of the utterance for the tracker and the commit sequence. `typed` is the typed-mode
     flag the commit sequence sets.
-    `presented` hears the id of each worker question System 1 spoke, with the id and start of the
-    turn that spoke it. `unpresented` hears the id of each worker question whose delivery went
-    unheard. `ended` names the approval questions whose action left the gate; their waiting
-    proposals expire.
-    Results and notices that arrive while the owner speaks or pauses wait and ride with his next
-    query through `riders`, so System 1 reads each once. A speech start while an interjection
+    Notices that arrive while the owner speaks or pauses wait and ride with his next query
+    through `riders`, so System 1 reads each once. A speech start while an interjection
     runs, before its first audio, holds it: the interjection is cut, the owner's utterance starts
     at the onset, and System 1 learns its reply stayed unheard when its query reached the
     session; an interjection held before that waits for the room again. Whether an interjection
     sounded is read from its first audio and kept until it ends. A held interjection whose
     query reached the session is raised again in the quiet after the owner's utterance, as a
     delivery of its catch-up line alone, unless the owner's turn starts a reply first.
-    A `second` thought of `ThoughtPassed` reaches System 1 at once only while a reply is live: it
-    steers the reply while the responder generates and waits while the reply's stream is open with
-    nothing generating. While the owner speaks or pauses, and while Jarvis listens or idles, it
-    rides with the owner's next query.
-    With `cut_in`, a second thought
-    that arrives while an utterance is open, playing or between clauses, stops it at the next word
-    and carries the words that played into the injection. Each tick routes the waiting thoughts
-    again. The reply that carried a thought reports its fate, and the controller publishes the fate
-    of each thought it delivered as `ThoughtResolved` or puts the thought back. Worker events of
-    System 1's tasks become proposals; a result or failure the owner asked to hear later stays with
-    the pool until it is read, and a result with no speech, which the owner sees for himself,
-    proposes nothing. A worker's question becomes a proposal for System 1, and the
-    questions and results of a round the owner started stay with the owner.
+    A finished Claude Code session and a session bridge fault become proposals.
     A speech start after a commit and before the answer's first audio yields the floor and
     continues the owner's turn. A later speech start while nothing plays in a speaking state, as
     while the mind thinks, takes the floor at its first partial transcript with a word, or at the
@@ -111,12 +83,12 @@ class TurnController:
     rule cuts the reply and is answered; every other typed line is held. While the owner pauses,
     every typed line waits for the spoken turn's reply and is then held. A key stop interrupts
     System 1's generation in every state, cuts the reply in the speaking states and drops the
-    utterance in the paused states; workers keep running. The next
+    utterance in the paused states. The next
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. While
     `transcription` is on, the utterance tracker hands each piece to it. A key stop
-    writes the held speech with no reply. Each held speech, cut reply, held item and task started
-    from a tool call held at a pause publishes a `QueueNoted` for the screen. Time comes from
+    writes the held speech with no reply. Each held speech, cut reply, held item and act on the
+    owner's words at a pause publishes a `QueueNoted` for the screen. Time comes from
     `now` and waits from `sleep`. With `echo_cancel` set, a `VoiceBargeIn` while the reply plays
     cuts it and opens the owner's utterance from the voice's onset.
     """
@@ -125,29 +97,20 @@ class TurnController:
         self,
         config: TurnsConfig,
         audio_config: AudioConfig,
-        heartbeat_config: HeartbeatConfig,
         bus: EventBus,
         speech_in: SpeechInputPort | None,
         speech_out: SpeechOutputPort,
         typed: TypedMode,
         runs: SpeakerRuns,
-        faces: FaceSourcePort | None,
         responder: ResponderPort,
-        thoughts: ThoughtPort,
         riders: Riders,
         turns: TurnLog,
         pauses: PauseLog,
         proposals: ProposalStore,
         clock: ConversationClock,
-        quiet_hours: Callable[[float], bool],
         gate: NameGate,
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        cut_in: bool = False,
-        off_record: Callable[[], bool] = lambda: False,
-        presented: Callable[[str, str, float], None] = lambda question_id, turn_id, ts: None,
-        unpresented: Callable[[str], None] = lambda question_id: None,
-        ended: Callable[[str], bool] = lambda question_id: False,
         muted: Callable[[], bool] = lambda: False,
         transcription: Transcription | None = None,
     ):
@@ -166,14 +129,8 @@ class TurnController:
         self._runs = runs
         self._now = now
         self._sleep = sleep
-        self._cut_in = cut_in
         self._responder = responder
-        self._thoughts = thoughts
-        self._riders = riders
-        self._riding: dict[str, Thought] = {}
         self._current: tuple[Injection, SpeechProposal | None] | None = None
-        self._seconds: list[str] = []
-        self._delivered: dict[str, Thought] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
         channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
@@ -182,7 +139,7 @@ class TurnController:
         self._owed: Injection | None = None
         self._machine = TurnStateMachine(bus, now(), self._speaking)
         self._runner = ReplyRunner(self._machine, speech_out, responder, now)
-        self._recorder = TurnRecorder(turns, bus, clock, channel, now, off_record=off_record)
+        self._recorder = TurnRecorder(turns, bus, clock, channel, now)
         self._pause = PauseRecorder(pauses, clock)
         self._replies = CommitSequence(
             self._machine,
@@ -194,7 +151,6 @@ class TurnController:
             speech_out,
             typed,
             responder,
-            self._resolve,
             self._held,
             now,
             sleep,
@@ -216,29 +172,9 @@ class TurnController:
             self._machine, self._pause, self._utterance, self._runner, speech_out.audio_started
         )
         self._deferred = QueuedSpeech()
-        self._queue = ProposalQueue(
-            heartbeat_config,
-            bus,
-            proposals,
-            self._machine,
-            faces,
-            quiet_hours,
-            riders,
-            ended=ended,
-            now=now,
-        )
+        self._queue = ProposalQueue(bus, proposals, self._machine, riders, now=now)
         self._interjection = Interjection(
-            self._runner,
-            self._recorder,
-            self._queue,
-            speech_out,
-            typed,
-            responder,
-            self._resolve,
-            now,
-            sleep,
-            presented=presented,
-            unpresented=unpresented,
+            self._runner, self._recorder, self._queue, speech_out, typed, responder, now
         )
 
     @property
@@ -264,12 +200,8 @@ class TurnController:
             PartialTranscript,
             UserTextSubmitted,
             StopRequested,
-            WorkerEvent,
-            WorkerNotice,
             SessionFinished,
             SessionBridgeFault,
-            ThoughtPassed,
-            PresenceRollup,
         )
         ticker = None
         try:
@@ -335,25 +267,10 @@ class TurnController:
                 await self._submit_text(event.text, now)
             case StopRequested():
                 await self._stop(now)
-            case WorkerEvent(
-                status="done" | "waiting" | "failed", started_by="quick", quiet=False
-            ):
-                if event.deliver == "on_ask" or event.by_owner or (
-                    event.status in ("done", "waiting") and not event.speech
-                ):
-                    return
-                await self._propose(self._queue.from_worker(event, now), now)
-            case WorkerNotice(kind="question", by_owner=False):
-                await self._propose(self._queue.from_question(event, now), now)
             case SessionFinished():
                 await self._propose(self._queue.from_session(event, now), now)
             case SessionBridgeFault():
                 await self._propose(self._queue.from_bridge_fault(event, now), now)
-            case ThoughtPassed(thought=Thought(level="second") as thought):
-                self._seconds.append(thought.thought_id)
-                await self._route_seconds(now)
-            case PresenceRollup():
-                self._recorder.rollup = event
 
     def _speaking(self):
         """Clears the owed retelling when a speaking state begins."""
@@ -512,7 +429,6 @@ class TurnController:
         await self._utterance.open_pause(now)
         if self._machine.state in PAUSED:
             await self._utterance.advance(now)
-        await self._route_seconds(now)
         if self._machine.state != "idle":
             return
         if self._held.pending:
@@ -581,129 +497,12 @@ class TurnController:
         self._current = (proposal.injection, proposal)
         self._sounded = False
         self._machine.enter("interjecting", now)
-        task = self._runner.start(self._interjection.deliver(proposal, now))
-        task.add_done_callback(lambda _: self._interjection.closed(proposal))
-
-    async def _route_seconds(self, now: float):
-        state = self._machine.state
-        cutting = self._cut_in and self._runner.speaking()
-        live = self._runner.streaming or self._responder.generating or cutting
-        if state == "user_speaking" or state in PAUSED or not live:
-            self._ride_seconds()
-            return
-        for thought_id in list(self._seconds):
-            if self._riders.taken(thought_id):
-                continue
-            if not cutting and not self._responder.generating:
-                continue
-            self._seconds.remove(thought_id)
-            thought = self._riding.pop(thought_id, None)
-            if thought is not None:
-                self._riders.withdraw(thought_id)
-            else:
-                thought = self._thoughts.take_second(thought_id)
-            if thought is None:
-                continue
-            self._delivered[thought_id] = thought
-            if cutting:
-                self._spawn(self._cut_into(thought))
-            else:
-                self._steer(thought)
+        self._runner.start(self._interjection.deliver(proposal, now))
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]):
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    def _steer(self, thought: Thought):
-        self._spawn(self._steer_thought(thought))
-
-    async def _steer_thought(self, thought: Thought):
-        try:
-            steered = await self._runner.steer(self._injection(thought))
-        except Exception:
-            logger.exception("Thought {} failed to steer", thought.thought_id)
-            return
-        if not steered:
-            self._resolve(thought.thought_id, None, None)
-
-    async def _cut_into(self, thought: Thought):
-        """Delivers `thought` with a cut of the playing speech at the next word.
-
-        While System 1 generates, the steer carries the cut's point and the reply stops its
-        own speech at that word. Between replies the speech stops at the word and the
-        interjection carries where it stopped.
-        """
-        try:
-            word = self._runner.word_cut()
-            point = word.point()
-            if self._responder.generating:
-                injection = self._injection(thought, point or (None, ""))
-                if await self._runner.steer(injection, word):
-                    return
-            cut = await self._runner.cut_at_word(word)
-            if cut is not None:
-                self._responder.heard_last(cut.spoken_prefix)
-            heard = (cut.clause_text, cut.heard_words) if cut is not None else None
-            await self._interject_thought(
-                thought, self._now(), self._injection(thought, heard)
-            )
-        except Exception:
-            logger.exception("Thought {} failed to cut in", thought.thought_id)
-            self._resolve(thought.thought_id, None, None)
-
-    async def _interject_thought(
-        self, thought: Thought, now: float, injection: Injection | None = None
-    ):
-        injection = injection or self._injection(thought)
-        self._current = (injection, None)
-        self._sounded = False
-        self._machine.enter("interjecting", now)
-        self._runner.start(self._interjection.repair(thought.thought_id, injection, now))
-
-    def _ride_seconds(self):
-        """Offers each waiting second thought to ride with the owner's next query."""
-        for thought_id in self._seconds:
-            if thought_id in self._riding:
-                continue
-            thought = self._thoughts.take_second(thought_id)
-            if thought is None:
-                continue
-            self._riding[thought_id] = thought
-            self._riders.offer(
-                Rider(key=thought_id, injection=self._injection(thought)),
-                lambda thought_id=thought_id: self._rode(thought_id),
-                lambda: None,
-            )
-
-    def _rode(self, thought_id: str):
-        """Resolves the second thought `thought_id`, carried by the owner's query, as absorbed."""
-        self._riding.pop(thought_id, None)
-        if thought_id in self._seconds:
-            self._seconds.remove(thought_id)
-        logger.info("Thought {} rode with the turn", thought_id)
-        self._bus.publish(
-            ThoughtResolved(ts=self._now(), thought_id=thought_id, fate="absorbed", turn_id=None)
-        )
-
     def _note(self, kind: QueueNoteKind, text: str):
         self._bus.publish(QueueNoted(ts=self._now(), kind=kind, text=text))
-
-    def _injection(self, thought: Thought, cut: tuple[str | None, str] | None = None) -> Injection:
-        lines = [SignalRenderer().render([second_thought(thought)])]
-        if cut is not None:
-            lines.append(SignalRenderer().render([speech_cut(*cut)]))
-        return Injection(kind="second_thought", lines=lines, source_ref=thought.thought_id)
-
-    def _resolve(self, thought_id: str, fate: ThoughtFate | None, turn_id: str | None):
-        thought = self._delivered.pop(thought_id, None)
-        if thought is None:
-            return
-        if fate is None:
-            logger.info("Thought {} returns to the queue", thought_id)
-            self._thoughts.put_back([thought])
-            return
-        logger.info("Thought {} {}", thought_id, fate)
-        self._bus.publish(
-            ThoughtResolved(ts=self._now(), thought_id=thought_id, fate=fate, turn_id=turn_id)
-        )

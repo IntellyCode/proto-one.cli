@@ -32,6 +32,6 @@ def test_no_prompt_file_or_the_core_sheet_holds_the_literal_assistant_name():
 
 
 def test_a_rendered_prompt_holds_the_configured_name(tmp_path):
-    rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Ada").text("worker")
+    rendered = PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Ada").text("responder")
     assert "You are Ada" in rendered
     assert "{name}" not in rendered

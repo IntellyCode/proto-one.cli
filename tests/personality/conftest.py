@@ -5,8 +5,7 @@ import pytest
 from jarvis.config import JarvisConfig
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
-from jarvis.memory.heartbeat_log import HeartbeatLog
-from jarvis.memory.memory_repository import MemoryRepository
+from jarvis.memory.person_store import PersonStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.time_sense import TimeSense
 from tests.db_template import preopened
@@ -42,17 +41,13 @@ def conversations(database: Database) -> ConversationStore:
 
 
 @pytest.fixture
-def heartbeats(database: Database) -> HeartbeatLog:
-    return HeartbeatLog(database)
+async def persons(database: Database) -> PersonStore:
+    store = PersonStore(database)
+    await store.seed_owner()
+    await store.rename("owner", "Alex")
+    return store
 
 
 @pytest.fixture
-def repository(database: Database, config: JarvisConfig) -> MemoryRepository:
-    return MemoryRepository(database, FakeEmbedder(), config.memory)
-
-
-@pytest.fixture
-def time_sense(
-    turns: TurnLog, conversations: ConversationStore, heartbeats: HeartbeatLog
-) -> TimeSense:
-    return TimeSense(turns, conversations, heartbeats, "Europe/Berlin", owner())
+def time_sense(turns: TurnLog, conversations: ConversationStore) -> TimeSense:
+    return TimeSense(turns, conversations, "Europe/Berlin", owner())

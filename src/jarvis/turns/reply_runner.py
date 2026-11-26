@@ -1,13 +1,12 @@
 import asyncio
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 from loguru import logger
 
-from jarvis.contracts import Injection, PlaybackCut, ResponderPort, SpeechOutputPort
+from jarvis.contracts import ResponderPort, SpeechOutputPort
 from jarvis.turns.spoken_reply import SpokenReply
 from jarvis.turns.turn_state_machine import TurnStateMachine
-from jarvis.turns.word_cut import WordCut
 
 
 class ReplyRunner:
@@ -18,13 +17,8 @@ class ReplyRunner:
     current reply and stops playback, then interrupts the responder; `yield_floor` drops the
     current reply and stops playback, then hands the floor to the owner while the responder's
     generation runs on. A step that raises is logged at WARNING. The current reply attaches its
-    `SpokenReply`; `steer` hands an injection to the
-    responder while it generates, cuts that reply's speech over to the steered answer and returns
-    whether the responder took it. `streaming` reads whether the current reply's stream is open.
-    `speaking` reads whether an utterance is open. `word_cut` makes a `WordCut` on the speech
-    output; `steer` with a word cut stops the reply's speech at its boundary, and `cut_at_word`
-    stops speech at a word cut's boundary and returns the cut. Time comes from `now` and waits
-    from `sleep`.
+    `SpokenReply`; `streaming` reads whether the current reply's stream is open. Time comes from
+    `now`.
     """
 
     def __init__(
@@ -33,13 +27,11 @@ class ReplyRunner:
         speech_out: SpeechOutputPort,
         responder: ResponderPort,
         now: Callable[[], float],
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         self._machine = machine
         self._speech_out = speech_out
         self._responder = responder
         self._now = now
-        self._sleep = sleep
         self._task: asyncio.Task[None] | None = None
         self._reply: SpokenReply | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -65,17 +57,9 @@ class ReplyRunner:
         return self._task is task
 
     def attach(self, task: asyncio.Task[None] | None, reply: SpokenReply):
-        """Makes `reply` the steerable reply when `task` is the current one."""
+        """Makes `reply` the current reply's speech when `task` is the current one."""
         if self._task is task:
             self._reply = reply
-
-    async def steer(self, injection: Injection, word: WordCut | None = None) -> bool:
-        """Steers the generating reply with `injection`; returns whether the responder took it."""
-        if self._reply is None or not self._responder.generating:
-            return False
-        return await self._reply.steer(
-            self._responder.steer(injection), injection.source_ref, word
-        )
 
     def finish(self, task: asyncio.Task[None] | None):
         """Ends `task`'s reply and enters `idle` when it is the current one."""
@@ -83,28 +67,6 @@ class ReplyRunner:
             self._task = None
             self._reply = None
             self._machine.enter("idle", self._now())
-
-    def speaking(self) -> bool:
-        """Returns whether an utterance is open in the speech output."""
-        return self._speech_out.speaking()
-
-    def word_cut(self) -> WordCut:
-        """Returns a word cut on the speech output."""
-        return WordCut(self._speech_out, self._sleep)
-
-    async def cut_at_word(self, word: WordCut) -> PlaybackCut | None:
-        """Stops speech at the boundary `word` fixed and returns the cut.
-
-        An open utterance stops whether a clause plays, waits between clauses or synthesises;
-        with every utterance closed the answer is None. The attached reply records the stop as
-        its own cut.
-        """
-        if not self._speech_out.speaking():
-            return None
-        if self._reply is not None:
-            self._reply.own_stop()
-        await word.wait()
-        return self._speech_out.stop()
 
     async def cut(self):
         """Drops the current reply and silences it."""

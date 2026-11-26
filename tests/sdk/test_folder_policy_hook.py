@@ -259,7 +259,7 @@ async def test_a_write_outside_the_write_roots_is_denied(tmp_path):
     target = root / "a.md"
     assert await decide(hook, "Edit", root, file_path=str(target)) == "deny"
     assert await reason(hook, "Edit", root, file_path=str(target)) == (
-        f"{target} is outside the folders this task may write"
+        f"{target} is outside the folders this session may write"
     )
 
 

@@ -1,21 +1,9 @@
 import math
 
-from jarvis.contracts import (
-    Correction,
-    Event,
-    HeartbeatTicked,
-    MaintenanceFinished,
-    SpeakerCorrected,
-    SpeakerLabel,
-    SpeakerLabelled,
-    TurnRecord,
-    TurnRecorded,
-    WorkerEvent,
-)
+from jarvis.contracts import Correction, Event, TurnRecord, TurnRecorded
 
 PARTIAL_PREFIX = "  ... "
 USER_LABEL = "You"
-UNKNOWN_LABEL = "Unknown"
 ASSISTANT_LABEL = "Jarvis"
 ROWS = 3
 SENTENCE_MARKS = ".?!"
@@ -24,67 +12,29 @@ SENTENCE_MARKS = ".?!"
 class TranscriptPrinter:
     """Formats bus events, spoken text and the live partial as terminal lines.
 
-    A `SpeakerLabelled` event adds a labelled span to its utterance, replacing the span of the
-    same segment id; a voice turn prints under the display name of the label whose span overlaps
-    the turn most. A turn that no label overlaps, and a turn without a person or labels, prints
-    under `Unknown`; a turn with a person and no labels prints under the display its person last
-    showed, else `Unknown`. `live_label` names the speaker of an utterance still being heard by
-    its latest label, else `Unknown`. Jarvis's turns print under `Jarvis`, each corrected span in
-    the `corrected` class. A `SpeakerCorrected` event sets the name its turns print under from
-    then on. Typed turns print under `You`, as typed, and Jarvis's as written by the text speech
-    output. A worker task that ends a round prints its detail and every source in full; a quiet
-    event prints its head line alone. `revealed` returns the words of Jarvis's reply spoken so
-    far. `live_segments` drops the sentence mark that ends the live partial. `partial_segments`
-    cuts the live partial to one line of the terminal width and `partial_rows` wraps it over the
-    latest rows.
+    The owner's turns, spoken and typed, print under `You`, a spoken one with each corrected span in
+    the `corrected` class, and so does the utterance still being heard (`live_label`). Jarvis's
+    turns print under `Jarvis`, as written by the text speech output. `revealed` returns the words
+    of Jarvis's reply spoken so far. `live_segments` drops the sentence mark that ends the live
+    partial. `partial_segments` cuts the live partial to one line of the terminal width and
+    `partial_rows` wraps it over the latest rows.
     """
-
-    def __init__(self):
-        self._labels: dict[str, list[SpeakerLabel]] = {}
-        self._corrected: dict[str, str] = {}
-        self._shown: dict[str, str] = {}
 
     def format(self, event: Event) -> str | None:
         """Returns the lines of `event`, or None for an event that prints nothing."""
         match event:
-            case SpeakerCorrected(turn_ids=turn_ids, display=display):
-                self._corrected.update(dict.fromkeys(turn_ids, display))
-            case SpeakerLabelled(utterance_id=utterance_id, label=label):
-                held = self._labels.setdefault(utterance_id, [])
-                held[:] = [old for old in held if old.segment_id != label.segment_id] + [label]
-                if label.person_id is not None:
-                    self._shown[label.person_id] = label.display
             case TurnRecorded(record=record) if record.channel == "voice":
                 text = _plain(self.segments(record.text, record.corrections))
                 return f"{self.speaker(record)}: {text}"
-            case WorkerEvent():
-                return _worker(event)
-            case HeartbeatTicked(record=record):
-                return f"[heartbeat] {record.outcome} {record.page}: {record.summary or ''}"
-            case MaintenanceFinished():
-                return f"[{event.role}] {event.summary}"
         return None
 
     def speaker(self, record: TurnRecord) -> str:
         """Returns the label of the speaker of `record`."""
-        if record.speaker != "user":
-            return ASSISTANT_LABEL
-        if record.channel != "voice":
-            return USER_LABEL
-        if record.turn_id in self._corrected:
-            return self._corrected[record.turn_id]
-        labels = self._labels.get(record.utterance_id or "")
-        if labels:
-            best = max(labels, key=lambda label: _overlap(label, record))
-            return best.display if _overlap(best, record) > 0 else UNKNOWN_LABEL
-        if record.person_id is None:
-            return UNKNOWN_LABEL
-        return self._shown.get(record.person_id, UNKNOWN_LABEL)
+        return USER_LABEL if record.speaker == "user" else ASSISTANT_LABEL
 
     def live_label(self, utterance_id: str | None) -> str:
-        """Returns the display of the latest label of `utterance_id`, else `Unknown`."""
-        labels = self._labels.get(utterance_id or "")
-        return labels[-1].display if labels else UNKNOWN_LABEL
+        """Returns the label of the utterance still being heard, `You`."""
+        return USER_LABEL
 
     def spoken(self, text: str) -> str:
         """Returns the line of one clause of Jarvis's speech."""
@@ -165,10 +115,6 @@ class TranscriptPrinter:
         return [("", PARTIAL_PREFIX), *segments]
 
 
-def _overlap(label: SpeakerLabel, record: TurnRecord) -> float:
-    return min(label.end_ts, record.t_end) - max(label.start_ts, record.t_start)
-
-
 def _words(segments: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
     words: list[list[tuple[str, str]]] = []
     previous = " "
@@ -215,14 +161,3 @@ def _tail(segments: list[tuple[str, str]], length: int) -> list[tuple[str, str]]
         length -= len(piece)
     return kept[::-1]
 
-
-def _worker(event: WorkerEvent) -> str:
-    lines = [f"[task] {event.core} {event.summary}"]
-    if event.quiet:
-        return lines[0]
-    if event.status == "failed":
-        lines.append(f"  error: {event.error}")
-    if event.status in ("done", "waiting"):
-        lines.append(event.detail or "")
-        lines.extend(f"  source: {source}" for source in event.sources)
-    return "\n".join(lines)

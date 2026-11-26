@@ -3,9 +3,7 @@ from pathlib import Path
 
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_store import ReloadStore
-from jarvis.contracts import HandoverState, PeopleState, Person, TaskRequest, TrackState
-
-GUEST = Person(person_id="PN-G", name=None, guest_number=2, created_ts=1.0, last_spoken_ts=None)
+from jarvis.contracts import HandoverState
 
 
 def state(saved_ts: float = 100.0) -> ReloadState:
@@ -15,29 +13,7 @@ def state(saved_ts: float = 100.0) -> ReloadState:
         started_ts=10.0,
         last_ts=90.0,
         mind=HandoverState(summary="earlier", lines=["[Person] hi"], pending=["catch up"]),
-        reflection=HandoverState(summary=None, lines=["[Said aloud] hello"], pending=[]),
         muted=True,
-        people=PeopleState(
-            tracks=[TrackState(vector=[0.6, 0.8], seconds=3.5)],
-            current=0,
-            guests={0: GUEST},
-            present=[GUEST],
-        ),
-        tasks=[
-            TaskRequest(
-                task_id="K-1",
-                conversation_id="C-1",
-                origin_turn_id="T-1",
-                question="What is ambiguity aversion?",
-                effort="low",
-                created_ts=50.0,
-                started_by="quick",
-            )
-        ],
-        cores={"K-1": 1},
-        companions={
-            "K-2": HandoverState(summary="the slide so far", lines=["[You] moved it"], pending=[])
-        },
         typed=True,
     )
 

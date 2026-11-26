@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
@@ -14,20 +14,17 @@ class SelfTools:
     `reload` asks the `ReloadTrigger` for a restart, which reaches the Ctrl-R path: the trigger's
     `wait` hands the request to `ReloadWatch`, and `clear` readies the next one. The request
     carries the turn System 1 is answering, from `turn`. `shut_down` asks
-    the `ShutdownTrigger` to close Jarvis when the owner's own turn asks for it; the lifecycle
-    closes once the turn is idle.
+    the `ShutdownTrigger` to close Jarvis; the lifecycle closes once the turn is idle.
     """
 
     def __init__(
         self,
         trigger: ReloadTrigger,
         shutdown: ShutdownTrigger,
-        owner: Callable[[], Awaitable[bool]],
         turn: Callable[[], str | None],
     ) -> None:
         self._trigger = trigger
         self._shutdown = shutdown
-        self._owner = owner
         self._turn = turn
 
     @property
@@ -55,9 +52,5 @@ class SelfTools:
         return text("Reloading once the room is quiet.")
 
     async def _shut_down(self, args: dict[str, Any]) -> dict[str, Any]:
-        if not await self._owner():
-            return text(
-                "Closing follows the owner's own request; this one came from another voice."
-            )
         self._shutdown.request()
         return text("Closing once this reply has been spoken.")

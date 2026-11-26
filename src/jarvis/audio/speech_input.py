@@ -54,12 +54,12 @@ class SpeechInput:
     and searches it for the owner's name, corrected by the `names` matcher; the bus sees
     `VadFrame`s alone until a hit reopens one utterance and publishes `NameHeard`.
     While `set_transcribing(True)` holds, every block takes the ordinary path below whatever the
-    gate, with no utterance held for the foreground gate; `name_admitted(hit)` asks the
-    foreground gate about the sentence of a name hit.
+    gate; `name_admitted(hit)` asks the foreground gate about the sentence of a name hit.
     `set_echo_listening(active)` marks playback guarded by echo cancellation: activating drops an
     open utterance, and while it holds the cleaned blocks take the ordinary path below. A speech
-    start during that playback that the foreground gate admits publishes `VoiceBargeIn` once,
-    then its held events at once, when the VAD has marked `barge_in_ms` of speech within the
+    start during that playback waits on the foreground gate: its `SpeechStarted` and its latest
+    partial are held, and a candidate the gate admits publishes `VoiceBargeIn` once, then its
+    held events at once, when the VAD has marked `barge_in_ms` of speech within the
     last `BARGE_WINDOW_S` seconds (voiced time adds up across the short gaps the canceller
     carves into a voice); the utterance keeps all its audio from the candidate's first speech
     start, and a candidate with no speech for `BARGE_WINDOW_S` is dropped. Every other block is
@@ -82,15 +82,10 @@ class SpeechInput:
     `SpeechInputPort`.
 
     Every block that passes the half-duplex gate while nothing plays and no admitted utterance
-    is open feeds the `ForegroundGate`'s noise floor. With `foreground_gate` on, an utterance
-    opened by a speech start waits on the gate: its `SpeechStarted` and its latest partial are
-    held until the first segment's stop edge or `foreground_decide_ms` of speech, whichever
-    comes first, when the gate judges the segment's audio. A foreground segment publishes the
-    held events, then the segment's stop and `SpeechSegment` when it has ended, and the
-    utterance continues as above. A background segment abandons the utterance before the bus
-    hears of it. A name hit reopens an utterance when the gate admits the hit's sentence; the
-    first speech start after a hit that arrived mid-speech begins its segment at the end of the
-    segment the hit published.
+    is open feeds the `ForegroundGate`'s noise floor; a candidate the gate refuses is abandoned
+    before the bus hears of it. A name hit reopens an utterance when the gate admits the hit's
+    sentence; the first speech start after a hit that arrived mid-speech begins its segment at
+    the end of the segment the hit published.
     """
 
     def __init__(
@@ -107,7 +102,6 @@ class SpeechInput:
     ):
         self._config = config
         self._foreground = ForegroundGate(config)
-        self._decide_s = config.foreground_decide_ms / 1000
         self._barge_s = config.barge_in_ms / 1000
         self._barging = False
         self._bursts: list[list[float | None]] = []
@@ -188,10 +182,7 @@ class SpeechInput:
         self._silences.clear()
 
     def set_transcribing(self, on: bool):
-        """Takes every utterance on the ordinary path while `on` holds, the gate's state aside.
-
-        Transcription admits every voice, so the foreground gate holds no utterance back.
-        """
+        """Takes every utterance on the ordinary path while `on` holds, the gate's state aside."""
         self._transcribing = on
 
     def name_admitted(self, hit: NameHit) -> bool:
@@ -338,8 +329,8 @@ class SpeechInput:
             self._silences.clear()
             self._transcriber.begin(self._buffer.utterance_id, self._buffer.start_ts)
             self._transcriber.feed(self._buffer.audio())
-            self._pending = self._config.foreground_gate and not self._transcribing
             self._barging = self._echo_listening
+            self._pending = self._barging
             self._bursts = [[edge_ts_now, None]]
             if self._barging:
                 self._stats.candidates += 1
@@ -368,11 +359,8 @@ class SpeechInput:
                     samples=self._buffer.between(self._segment_start_ts, edge_ts),
                 ),
             ]
-            if self._pending:
-                self._decide(edge_ts, ended)
-            else:
-                for event in ended:
-                    self._bus.publish(event)
+            for event in ended:
+                self._bus.publish(event)
         elif self._barging:
             end_ts = ts + len(block) / SAMPLE_RATE
             onset = self._barge_onset(end_ts)
@@ -382,10 +370,6 @@ class SpeechInput:
             elif not self._hysteresis.speaking and end_ts - self._last_voiced_ts() > BARGE_WINDOW_S:
                 self._stats.abandoned += 1
                 self.abandon()
-        elif self._pending:
-            end_ts = ts + len(block) / SAMPLE_RATE
-            if end_ts - self._segment_start_ts >= self._decide_s:
-                self._decide(end_ts, [])
 
     def _track_burst(self, edge: str):
         """Records a speech start or stop edge of a barge-in candidate."""
@@ -415,7 +399,7 @@ class SpeechInput:
         """Publishes `VoiceBargeIn` when the gate admits the speech heard over playback."""
         self._barging = False
         samples = self._buffer.between(self._segment_start_ts, end_ts)
-        if self._config.foreground_gate and not self._foreground.admits(samples, "speech"):
+        if not self._foreground.admits(samples, "speech"):
             self.abandon()
             return
         utterance_id = self._buffer.utterance_id
@@ -424,14 +408,6 @@ class SpeechInput:
         )
         if self._pending:
             self._admit([])
-
-    def _decide(self, end_ts: float, ended: list[SpeechStopped | SpeechSegment]):
-        """Publishes the held utterance when the gate admits its segment, else abandons it."""
-        samples = self._buffer.between(self._segment_start_ts, end_ts)
-        if not self._foreground.admits(samples, "speech"):
-            self.abandon()
-            return
-        self._admit(ended)
 
     def _admit(self, ended: list[SpeechStopped | SpeechSegment]):
         """Publishes the held utterance's events and its latest partial."""

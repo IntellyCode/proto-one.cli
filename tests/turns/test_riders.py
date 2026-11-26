@@ -1,7 +1,7 @@
 from jarvis.contracts import Injection
 from jarvis.turns.riders import Rider, Riders
 
-TASK = Injection(kind="task", lines=["[Task]: finished"], source_ref="K-1")
+TASK = Injection(kind="session", lines=["[Session build]: finished"], source_ref="S-1")
 
 
 def test_a_rider_is_taken_once_put_back_on_failure_absorbed_once_and_withdrawn():

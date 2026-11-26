@@ -42,7 +42,6 @@ SignalTag = Literal[
     "Status",
 ]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
-FindingSource = Literal["heartbeat", "thought"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
 SystemName = str
 PermissionMode = Literal["safe", "auto"]
@@ -61,57 +60,13 @@ EndOfTurnMode = Literal[
 BridgeSource = Literal["clip_bank", "none"]
 ListenReason = Literal["idle", "said_for_else", "owner", "name", "transcribe", "resume"]
 TranscriptionSource = Literal["key", "tool", "unmute"]
-Gaze = Literal["agent", "screen", "away"]
-Activity = Literal[
-    "absent",
-    "sitting",
-    "typing",
-    "reading",
-    "on_phone",
-    "leaning_back",
-    "gesturing",
-    "walking_away",
-    "standing",
-]
 Effort = Literal["low", "medium", "high"]
 SelfEffort = Literal["medium", "high"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
-Role = Literal[
-    "responder",
-    "worker",
-    "escalation",
-    "sleep_agent",
-    "sleep_light",
-    "lessons",
-    "heartbeat",
-    "verifier",
-    "personality",
-    "probe",
-    "reflect",
-]
-ThoughtLevel = Literal["second", "background"]
-ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
-ThoughtOutcome = Literal["welcomed", "taken_up", "waved_off", "rejected", "unclear"]
-ThoughtTarget = Literal["content", "relevance", "timing", "wording", "fidelity", "unclear"]
-InjectionKind = Literal[
-    "task",
-    "second_thought",
-    "heartbeat",
-    "intention",
-    "question",
-    "owner_words",
-    "status",
-    "session",
-]
-TaskStatus = Literal["queued", "running", "waiting", "done", "failed", "cancelled"]
-TERMINAL_STATUSES: frozenset[TaskStatus] = frozenset({"done", "failed", "cancelled"})
-WorkerModel = Literal["haiku", "sonnet", "opus"]
-TaskDelivery = Literal["now", "on_ask"]
-TaskMessageSender = Literal["owner", "quick"]
+Role = Literal["responder", "summary", "probe"]
+InjectionKind = Literal["intention", "status", "session"]
 IntentionStatus = Literal["open", "done", "dropped"]
-WorkerNoticeKind = Literal["quiet", "question", "owner_message"]
-WorkerStreamKind = Literal["prompt", "text", "call", "result", "question", "agent"]
-ProposalSource = Literal["worker", "heartbeat", "intention", "question", "status", "session"]
+ProposalSource = Literal["intention", "status", "session"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
 Lane = Literal["bridge", "answer"]
 MemoryKind = Literal[
@@ -127,32 +82,7 @@ MemoryKind = Literal[
     "gist",
     "note",
 ]
-MemoryAuthor = Literal["sleep_agent", "lessons", "responder", "owner"]
 Visibility = Literal["private", "shared"]
-TraitFamily = Literal[
-    "character",
-    "voice",
-    "taste_ideas",
-    "taste_writing",
-    "humour_finds_funny",
-    "humour_lands",
-    "habit",
-    "relationship",
-    "interest",
-]
-Feeling = Literal[
-    "interest",
-    "fascination",
-    "amusement",
-    "satisfaction",
-    "admiration",
-    "warmth",
-    "boredom",
-    "frustration",
-    "confusion",
-    "embarrassment",
-    "unease",
-]
 HumourType = Literal[
     "understatement",
     "irony_of_convention",
@@ -162,6 +92,5 @@ HumourType = Literal[
     "self_deprecation",
     "deadpan_number",
 ]
-Stage = Literal["observation", "candidate", "principle"]
 LexiconState = Literal["known", "active", "retired"]
 AliasState = Literal["candidate", "active", "blocked", "retired"]
