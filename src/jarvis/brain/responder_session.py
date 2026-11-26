@@ -1,4 +1,3 @@
-import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -12,11 +11,9 @@ from jarvis.brain.turn_context import TurnContext
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import AnswerUnit
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
-from jarvis.sdk.task_ended import TaskEnded
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
@@ -27,17 +24,16 @@ class ResponderSession:
 
     With `read_files` on, the session holds `Read`, `Glob` and `Grep` over its folder, and the
     folder-policy hook bounds them. Under `claude.permissions: auto` the session holds the Claude
-    Code default tools beside them (the factory excludes `Agent` and the background-task tools);
-    `plugins` give the session the owner's skills, and the config's `mcp_servers` are the external
-    MCP servers served beside `jarvis`. `on_aside` hears each `TaskEnded` and
-    each `InjectedReply` of the session's stream as the session reads them. With `write_roots`,
-    the session writes in those folders under `claude.permissions: auto`. With `tool_search` on,
-    the schemas of the `jarvis` tools load on demand through `ToolSearch`. `chrome` opens the
-    session with the Claude in Chrome integration. The session runs as role `responder` at the
-    configured effort and thinking mode, with the CLI's auto-compaction off. Each query's
-    `UserPromptSubmit` hook returns the context set by the latest `stream()` call. `stream()`
-    yields the answer as complete sentences; the start of a tool call releases the sentence
-    written before it. The first text logs its time since the query started, and each tool
+    Code default tools beside them (the factory excludes `Agent` and the background-task tools, and
+    the agent tools of `jarvis` hold long work); `plugins` give the session the owner's skills,
+    and the config's `mcp_servers` are the external MCP servers served beside `jarvis`. With
+    `write_roots`, the session writes in those folders under `claude.permissions: auto`. With
+    `tool_search` on, the schemas of the `jarvis` tools load on demand through `ToolSearch`.
+    `chrome` opens the session with the Claude in Chrome integration. The session runs as role
+    `responder` at the configured effort and thinking mode, with the CLI's auto-compaction off.
+    Each query's `UserPromptSubmit` hook returns the context set by the latest `stream()` call.
+    `stream()` yields the answer as complete sentences; the start of a tool call releases the
+    sentence written before it. The first text logs its time since the query started, and each tool
     outcome its time since the tool call started. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
     outcome. `on_text` hears the first text of each assistant step, at the start of a query and
@@ -52,7 +48,7 @@ class ResponderSession:
     `point` is the latest transcript point of the session, a session id and a message uuid, and
     `fork(point)` opens a second session with the same settings whose history is this one's up
     to `point`, under a new session id; a fork's `point` is the point it resumed at until it reads
-    a message of its own. `background` reads whether the session's CLI process runs a task.
+    a message of its own.
     """
 
     def __init__(
@@ -68,7 +64,6 @@ class ResponderSession:
         on_tool: Callable[[str], None],
         on_tool_done: Callable[[], None],
         on_text: Callable[[], None],
-        on_aside: Callable[[TaskEnded | InjectedReply], None],
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
@@ -84,9 +79,7 @@ class ResponderSession:
         self._on_tool = on_tool
         self._on_tool_done = on_tool_done
         self._on_text = on_text
-        self._on_aside = on_aside
         self._plugins = plugins
-        self._aside: asyncio.Task[None] | None = None
         self._chrome = chrome
         self._write_roots = write_roots or []
         self._tools_running = 0
@@ -130,7 +123,6 @@ class ResponderSession:
             plugins=self._plugins,
             rewind=rewind,
         )
-        self._aside = asyncio.create_task(self._read_aside())
 
     async def fork(self, point: tuple[str, str]) -> "ResponderSession":
         """Opens and returns a session with this one's settings and its history up to `point`."""
@@ -146,7 +138,6 @@ class ResponderSession:
             self._on_tool,
             self._on_tool_done,
             self._on_text,
-            self._on_aside,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,
@@ -158,11 +149,6 @@ class ResponderSession:
     def point(self) -> tuple[str, str] | None:
         """Returns the session id and uuid of the latest transcript point."""
         return self._session.point or self._rewind
-
-    @property
-    def background(self) -> bool:
-        """Returns whether the session's CLI process runs a task."""
-        return bool(self._session.tasks)
 
     @property
     def tool_running(self) -> bool:
@@ -230,15 +216,8 @@ class ResponderSession:
         await self._session.interrupt()
 
     async def close(self):
-        """Stops reading the stream aside and disconnects the session."""
-        if self._aside is not None:
-            self._aside.cancel()
+        """Disconnects the session."""
         await self._session.close()
-
-    async def _read_aside(self):
-        async for item in self._session.aside():
-            if isinstance(item, TaskEnded | InjectedReply):
-                self._on_aside(item)
 
     async def _context(self) -> str:
         return self._pending

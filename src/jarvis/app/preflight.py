@@ -9,7 +9,7 @@ from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 
-RUN_DIRS = ("responder", "policy", "summary", "probe", "prompts")
+RUN_DIRS = ("responder", "policy", "summary", "probe", "prompts", "agents")
 
 
 class Preflight:
@@ -119,7 +119,8 @@ class Preflight:
         """Returns every location Jarvis writes or runs a Claude session in, keyed by name.
 
         The locations are the data directory with the database file and its WAL journal, the
-        backups, personality, show and artifacts directories, the traits file, the
+        backups, personality, show, artifacts and agents directories, the traits file, the agents
+        file, the
         log directory with the log, native log and
         panel log files, the panel directory that holds the content-rule store, the `run`
         directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
@@ -139,6 +140,8 @@ class Preflight:
             "backups directory": data_dir / "backups",
             "personality directory": data_dir / "personality",
             "traits file": data_dir / "personality" / "traits.md",
+            "agents directory": data_dir / "agents",
+            "agents file": data_dir / "agents" / "agents.json",
             "show directory": data_dir / "show",
             "artifacts directory": data_dir / "artifacts",
             "log directory": data_dir / "logs",

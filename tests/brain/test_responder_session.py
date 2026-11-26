@@ -49,7 +49,6 @@ async def opened(
         on_tool=lambda name: None,
         on_tool_done=lambda: None,
         on_text=on_text,
-        on_aside=lambda item: None,
         plugins=[],
     )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))

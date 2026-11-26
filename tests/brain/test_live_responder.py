@@ -14,8 +14,6 @@ from jarvis.contracts import (
     AnswerUnit,
     Heard,
     HeardRun,
-    Injection,
-    SubagentFinished,
     TurnRecord,
 )
 from jarvis.memory import MemoryStore
@@ -160,38 +158,6 @@ async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path:
     await memory.close()
     assert ran
     assert "42" in answer or "FORTY" in answer.upper()
-
-
-@pytest.mark.sdk
-async def test_a_background_subagent_ends_and_the_session_reports_it(tmp_path: Path):
-    brain, memory, bus = await live_brain(tmp_path, "sonnet")
-    box = tmp_path / "box"
-    box.mkdir()
-    for name in ("a", "b", "c"):
-        (box / f"{name}.txt").write_text(name)
-    finished = aiter(bus.subscribe(SubagentFinished))
-    responder = brain.responder
-    typed = turn(
-        "T-1",
-        "C-1",
-        time.time(),
-        f"In the background, have a subagent count the .txt files in {box} and report the count.",
-        speaker="user",
-    )
-    started = "".join([unit.text async for unit in responder.mind(typed)])
-    event = await asyncio.wait_for(anext(finished), 180)
-    injection = Injection(kind="status", lines=["[Status]: done"], source_ref=event.source_ref)
-    told = (
-        "".join([unit.text async for unit in responder.inject(injection, "C-1")])
-        if event.reply_waits
-        else ""
-    )
-    print(f"started: {started!r}; finished: {event!r}; told: {told!r}")
-    await brain.close()
-    await memory.close()
-    assert event.status == "completed"
-    assert "3" in event.summary or "three" in event.summary.lower()
-    assert not event.reply_waits or told.strip()
 
 
 async def until_tool(responder):

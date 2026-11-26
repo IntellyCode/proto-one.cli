@@ -14,8 +14,8 @@ An instruction is carried out the moment its words are complete, while you go on
 thought for him, and a correction ("make it five o'clock") or a cancellation ("never mind that")
 reaches the work he started. Words meant for someone else pass by with no answer.
 
-A big job, such as reading several documents or searching the web, goes to a Claude Code
-subagent, which reports back to Jarvis when it is done.
+A big job, such as reading several documents or searching the web, goes to an agent,
+which reports back to Jarvis when it is done.
 
 ## When he listens
 

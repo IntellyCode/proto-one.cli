@@ -1,5 +1,6 @@
 import asyncio
 
+from jarvis.agents import Agents
 from jarvis.app.app_parts import AppParts
 from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.self_tools import SelfTools
@@ -14,6 +15,7 @@ from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.record_tools import RecordTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
+from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.sessions import Sessions
 from jarvis.turns.riders import Riders
 
@@ -21,11 +23,12 @@ from jarvis.turns.riders import Riders
 class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
-    It sets the intentions, the reload trigger, the shutdown trigger, the `Sessions` bridge when
-    `sessions.enabled`, the voice-mode `Listening` gate and transcription, the riders, and the
-    brain, whose tools are the Mac tools, the send gate, the screen and transcription tools,
-    `mute`, `reload` and `shut_down`, `off_record`, `lexicon_correct`, the intention tools and the
-    Claude Code session tools, and whose plugins are the owner's skills root
+    It sets `Agents` over the brain's write roots, the intentions, the reload trigger, the
+    shutdown trigger, the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
+    gate and transcription, the riders, and the brain, whose tools are the Mac tools, the send
+    gate, the screen and transcription tools, `mute`, `reload` and `shut_down`, `off_record`,
+    `lexicon_correct`, the intention tools, the agent tools of `Agents` and the Claude Code
+    session tools, and whose plugins are the owner's skills root
     `skills.owner_plugin_dir`; then it restores the brain from the saved state. It reads the
     parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
     controller and the speech parts at call time.
@@ -105,6 +108,25 @@ class MindBuilder:
                 )
         parts.riders = Riders()
         writes = [config.paths.wiki_dir] if config.claude.permissions == "auto" else []
+        parts.agents = Agents(
+            config.agents,
+            config.paths,
+            parts.gateway,
+            parts.bus,
+            parts.owner,
+            parts.prompts,
+            parts.skills,
+            MemoryFolder(
+                config.paths.data_dir / "memory",
+                config.memory_file.skills_dir,
+                config.memory_file.max_chars,
+            ).memory,
+            parts.policy,
+            parts.mac.tools.tools,
+            lambda: parts.brain.responder.origin[0],
+            list(writes),
+        )
+        parts.agents.load()
         parts.brain = Brain(
             config,
             parts.gateway,
@@ -123,6 +145,7 @@ class MindBuilder:
                 *LexiconTools(parts.lexicon).tools,
                 *OwnerTools(parts.owner).tools,
                 *parts.intentions.tools(),
+                *parts.agents.tools,
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],
             chrome=None if parts.mac.chrome is None else parts.mac.chrome.ready,

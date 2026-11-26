@@ -10,7 +10,8 @@ class AgentRecord(BaseModel):
     `agent_id` is a 32-character hex id; its first 8 characters and its `name` also name the
     agent. `session_id` is the Claude Code session the agent resumes from, None until the session
     reports it. `report` is the final text of the agent's latest finished query, `questions` every
-    question it asked, and `error` the reason of a `failed` status.
+    question it asked, and `error` the reason of a `failed` status. An `idle` agent finished its
+    query and closed its process; `session_id` resumes it.
     """
 
     agent_id: str
@@ -35,4 +36,4 @@ class AgentRecord(BaseModel):
     @property
     def live(self) -> bool:
         """Whether the agent's Claude Code process runs."""
-        return self.status in ("starting", "running", "idle")
+        return self.status in ("starting", "running")

@@ -12,6 +12,7 @@ from jarvis.brain.responder import LISTENING, PRIME, Responder
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
+    AgentChanged,
     AnswerUnit,
     ConversationEnded,
     ExchangeRecorded,
@@ -993,6 +994,22 @@ async def test_an_onset_over_an_unheard_reply_opens_a_fork_rewound_before_it(
     assert gateway.opens[1]["job_id"] == gateway.opens[0]["job_id"]
 
 
+async def test_a_running_agent_leaves_the_rewind_open_and_shows_in_mind_activity(
+    responder, gateway, bus
+):
+    events = aiter(bus.subscribe(MindActivity))
+    started = await unheard(
+        responder, gateway, [[TextDelta(text="Fine. "), Hold()]], [reply("Next.")]
+    )
+    bus.publish(AgentChanged(ts=time.time(), agent_id="a" * 32, status="running", running_count=2))
+    while (await asyncio.wait_for(anext(events), 1.0)).agents != 2:
+        pass
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    assert started.anchor == ("s-1", "u-0")
+    assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
+
+
 async def test_a_superseding_piece_goes_to_the_fork_with_the_reply_gone(
     responder, gateway, bus
 ):
@@ -1018,6 +1035,38 @@ async def test_a_superseding_piece_goes_to_the_fork_with_the_reply_gone(
         f"{ALEX}you",
         f"{SAID}Fine, and you?",
     ]
+
+
+AGENT_REPORT = Injection(
+    kind="agent", lines=["[Agent tea]: finished: Three PDFs."], source_ref="agent@a:1"
+)
+
+
+async def test_an_agent_report_reaches_the_session_after_a_fork_switch(responder, gateway, bus):
+    await unheard(
+        responder,
+        gateway,
+        [[TextDelta(text="Fine. "), Hold()]],
+        [reply("Fine, and you?"), reply("<|nothing|>")],
+    )
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    assert await collect_mind(responder.inject(AGENT_REPORT, "C-1")) == []
+    assert gateway.sessions[1].prompts[-1].endswith("[Agent tea]: finished: Three PDFs.")
+
+
+async def test_an_agent_report_reaches_the_session_opened_by_a_rotation(responder, gateway, bus):
+    gateway.script("responder")
+    gateway.script("responder", reply("<|nothing|>"))
+    await responder.start()
+    bus.publish(
+        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
+    )
+    await until(lambda: len(gateway.opens) == 2)
+    assert await collect_mind(responder.inject(AGENT_REPORT, "C-2")) == []
+    assert gateway.sessions[1].prompts == ["[Agent tea]: finished: Three PDFs."]
 
 
 async def test_a_fork_with_no_piece_is_discarded_when_the_reply_plays(responder, gateway, bus):

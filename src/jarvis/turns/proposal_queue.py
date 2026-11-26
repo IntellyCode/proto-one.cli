@@ -1,3 +1,4 @@
+import hashlib
 import time
 from collections.abc import Callable
 from typing import Literal
@@ -6,6 +7,8 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import (
+    AgentAsked,
+    AgentFinished,
     Injection,
     ProposalOutcome,
     ProposalResolved,
@@ -13,7 +16,6 @@ from jarvis.contracts import (
     SessionFinished,
     SignalLine,
     SpeechProposal,
-    SubagentFinished,
 )
 from jarvis.ids import new_id
 from jarvis.memory.proposal_store import ProposalStore
@@ -24,6 +26,9 @@ from jarvis.turns.riders import Rider, Riders
 from jarvis.turns.turn_state_machine import TurnStateMachine
 
 EXPIRY_S = 1800.0
+AGENT_EXPIRY_S = 86_400.0
+AGENT_REF = "agent@"
+QUESTION_REF = "agent-question@"
 
 
 class ProposalQueue:
@@ -116,27 +121,32 @@ class ProposalQueue:
             f"{event.session_id}@{event.ts}", SignalRenderer().render([line]), now
         )
 
-    def from_subagent(self, event: SubagentFinished, now: float) -> SpeechProposal:
-        """Returns the proposal for a finished background subagent, expiring in 30 min.
+    def from_agent_finished(self, event: AgentFinished, now: float) -> SpeechProposal:
+        """Returns the proposal for a finished query of an agent, expiring in a day.
 
-        The injection is one `[Status]` line naming the subagent's report, under the event's
-        `source_ref`, which `Responder.inject` answers with the reply System 1 wrote by itself.
+        The injection is one `[Agent <name>]` line carrying `finished: <report>`; the source ref
+        names the agent and the report.
         """
-        text = f"A background subagent finished ({event.status}): {event.summary}"
-        line = SignalLine(tag="Status", label=None, text=text)
-        return SpeechProposal(
-            proposal_id=new_id("Q"),
-            source="status",
-            source_ref=event.source_ref,
-            priority=2,
-            injection=Injection(
-                kind="status",
-                lines=[SignalRenderer().render([line])],
-                source_ref=event.source_ref,
-            ),
-            evidence_ids=[],
-            created_ts=now,
-            expires_ts=now + EXPIRY_S,
+        digest = hashlib.sha1(event.report.encode()).hexdigest()[:8]
+        return self._agent_proposal(
+            f"{AGENT_REF}{event.agent_id}:{digest}", event.name, f"finished: {event.report}", now
+        )
+
+    def from_agent_asked(self, event: AgentAsked, now: float) -> SpeechProposal:
+        """Returns the proposal for a question an agent put through `escalate`, expiring in a day.
+
+        The injection is one `[Agent <name>]` line carrying `asks <question>` with the question's
+        id, its blocking flag and the default the agent continues on; the source ref names the
+        agent and the question.
+        """
+        question = event.question
+        text = (
+            f"asks ({'blocking' if question.blocking else 'continues on its default meanwhile'}, "
+            f"question id {question.question_id}, default: {question.default}): "
+            f"{question.question}"
+        )
+        return self._agent_proposal(
+            f"{QUESTION_REF}{event.agent_id}:{question.question_id}", event.name, text, now
         )
 
     def from_bridge_fault(self, event: SessionBridgeFault, now: float) -> SpeechProposal:
@@ -160,6 +170,19 @@ class ProposalQueue:
             evidence_ids=[],
             created_ts=now,
             expires_ts=now + EXPIRY_S,
+        )
+
+    def _agent_proposal(self, ref: str, name: str, text: str, now: float) -> SpeechProposal:
+        line = SignalRenderer().render([SignalLine(tag="Agent", label=name, text=text)])
+        return SpeechProposal(
+            proposal_id=new_id("Q"),
+            source="agent",
+            source_ref=ref,
+            priority=2,
+            injection=Injection(kind="agent", lines=[line], source_ref=ref),
+            evidence_ids=[],
+            created_ts=now,
+            expires_ts=now + AGENT_EXPIRY_S,
         )
 
     def _wait(self, proposal: SpeechProposal):

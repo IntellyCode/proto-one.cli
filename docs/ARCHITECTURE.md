@@ -24,7 +24,7 @@ through the Claude Agent SDK under the owner's subscription login, is the only l
   per conversation holds the history, decides whether the speech is meant for Jarvis, acts
   through its tools, and writes every sentence the room hears. The model is Sonnet and the effort
   `medium` in the shipped config; `claude.roles.responder` and `responder.effort` set both. Quick
-  tasks it does itself; longer ones go to Claude Code subagents through its `Agent` tool.
+  tasks it does itself; longer ones go to Jarvis's own agents through its `agent_*` tools.
 - **Sonnet** (`claude.roles.summary`) writes the rolling summary at the 500,000-token handover.
 
 The local, sub-second layer follows every turn: Silero VAD, Smart Turn, the end-of-turn policy, a
@@ -1368,20 +1368,17 @@ supersedes its waiting sentences; the key interrupts the generation. Every other
 its context through `ContextAssembler.for_turn`. `MindActivity` reports each change of "a
 generation runs" or "a tool call runs".
 
-System 1 holds `Agent` and runs Claude Code subagents in the background, with the owner's plugin
-(`skills.owner_plugin_dir`) for their skills and the external servers of `responder.mcp_servers`
-beside `jarvis`; only the responder session runs background tasks. `SdkSession.aside()` reads the
-stream between queries and sets aside each task notification as `TaskEnded` and each turn the CLI
-runs by itself (a `ResultMessage` whose origin is other than `human`) as `InjectedReply`; inside
-an `ask()`, everything before the echo of the asked prompt goes aside too, so each `ask()` reads
-its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays no sound (System 1's prompt
-chooses silence, a spoken result or the `chime` tool); when the
-subagent ended between queries, System 1's own reply to it waits for the floor as a `status`
-proposal, and `Responder.inject` speaks it as written.
-
-Measured on 2026-11-26 (`research/notes/r12_listening.md`): a subagent
-that ends while the session is idle starts a CLI turn whose result carries origin
-`task-notification`, and one that ends inside a running turn reports inside it.
+System 1 holds the nine `agent_*` tools of `Agents` (D-505, D-506) and no `Agent` tool; long work
+goes to Jarvis's own agents, which live in Jarvis's process. The responder session holds the
+owner's plugin (`skills.owner_plugin_dir`) for its skills and the external servers of
+`responder.mcp_servers` beside `jarvis`. `AgentFinished` and `AgentAsked` become `agent`
+proposals in the proposal queue, expire after a day and reach System 1 through `inject()` as
+`[Agent <name>]` lines; an `[Agent]` line during owner speech waits in the queue or rides with his
+next query. At start the app publishes the stored reports and open questions of agents active in
+the last seven days, and the delivery ledger refuses the ones System 1 already received. The
+rewind's conditions are those of the reply; running agents never block it. `MindActivity.agents`
+carries the running agent count. System 1's prompt chooses silence, a spoken result, the `chime`
+tool or an answer through `agent_answer`.
 
 #### 3.8.4 Connection trouble and the spoken reply
 

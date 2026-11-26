@@ -40,6 +40,7 @@ async def test_a_started_agent_runs_reports_and_idles(rig: Rig):
     assert [(e.name, e.report) for e in finished] == [("tea", "The report.")]
     changes = [(e.status, e.running_count) for e in found if isinstance(e, AgentChanged)]
     assert changes == [("starting", 1), ("running", 1), ("idle", 0)]
+    assert rig.gateway.sessions[0].closed and record.ended_ts is not None
 
 
 async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(rig: Rig):
@@ -52,6 +53,18 @@ async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(
     assert {"mail_send", "safari_click", "whatsapp_send"} <= set(opened["fenced_tools"])
     assert opened["resume"] is None
     assert opened["cwd"] == rig.paths.wiki_dir
+
+
+async def test_an_agent_writes_only_where_the_write_roots_are_given(rig: Rig):
+    rig.gateway.script(query("ok"))
+    first = await rig.agents.start("Read only")
+    await until(lambda: first.status == "idle")
+    rig.write_roots.append(rig.paths.wiki_dir)
+    rig.gateway.script(query("ok"))
+    second = await rig.agents.start("Writer")
+    await until(lambda: second.status == "idle")
+    assert [o["writes"] for o in rig.gateway.opens] == [False, True]
+    assert rig.gateway.opens[1]["write_roots"] == [rig.paths.wiki_dir]
 
 
 async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig):
@@ -82,16 +95,19 @@ async def test_a_message_during_a_running_query_queues_and_the_agent_stays_runni
     assert [(e.sender, e.text) for e in messages] == [("owner", "also check Y")]
 
 
-async def test_a_message_from_jarvis_carries_its_sender(rig: Rig):
-    rig.gateway.script(query("one"), query("two"))
+async def test_a_message_to_an_idle_agent_reopens_its_session_with_the_sender(rig: Rig):
+    rig.gateway.script(query("one"))
+    rig.gateway.script(query("two"))
     record = await rig.agents.start("Task")
     await until(lambda: record.status == "idle")
     await rig.agents.message(record.agent_id, "hurry", sender="jarvis")
-    assert rig.gateway.sessions[0].prompts[1] == "[Jarvis] hurry"
-    await until(lambda: record.report == "two")
+    assert rig.gateway.opens[1]["resume"] == SESSION_ID
+    assert rig.gateway.sessions[1].prompts == ["[Jarvis] hurry"]
+    await until(lambda: record.report == "two" and record.status == "idle")
+    assert rig.gateway.sessions[1].closed
 
 
-async def test_an_interrupt_cuts_the_query_and_the_agent_idles_without_a_report(rig: Rig):
+async def test_an_interrupt_cuts_the_query_and_the_agent_idles_closed_without_a_report(rig: Rig):
     found = events(rig, AgentFinished)
     rig.gateway.script([AssistantText(text="working"), HOLD])
     record = await rig.agents.start("Task")
@@ -100,14 +116,14 @@ async def test_an_interrupt_cuts_the_query_and_the_agent_idles_without_a_report(
     await rig.agents.interrupt(record.agent_id)
     await until(lambda: record.status == "idle")
     assert record.report is None and not found
-    assert not rig.gateway.sessions[0].closed
+    assert rig.gateway.sessions[0].closed
 
 
 async def test_stop_closes_the_process_and_resume_reopens_the_session_id(rig: Rig):
-    rig.gateway.script(query("one"))
+    rig.gateway.script([AssistantText(text="working"), HOLD])
     rig.gateway.script(query("two"))
     record = await rig.agents.start("Task")
-    await until(lambda: record.status == "idle")
+    record.session_id = SESSION_ID
     await rig.agents.stop(record.agent_id)
     assert record.status == "stopped" and rig.gateway.sessions[0].closed
     assert record.ended_ts is not None
@@ -115,13 +131,11 @@ async def test_stop_closes_the_process_and_resume_reopens_the_session_id(rig: Ri
     assert rig.gateway.opens[1]["resume"] == SESSION_ID
     assert rig.gateway.sessions[1].prompts == ["[Alex] continue"]
     await until(lambda: record.status == "idle" and record.report == "two")
-    assert record.ended_ts is None
 
 
 async def test_a_message_to_a_stopped_agent_is_refused(rig: Rig):
-    rig.gateway.script(query("one"))
+    rig.gateway.script([HOLD])
     record = await rig.agents.start("Task")
-    await until(lambda: record.status == "idle")
     await rig.agents.stop(record.agent_id)
     with pytest.raises(ValueError, match="resume it"):
         await rig.agents.message(record.agent_id, "hello")
@@ -269,11 +283,33 @@ async def test_records_survive_a_reload_with_reports_and_questions(rig: Rig):
     await rig.agents.close()
     rig.make()
     [loaded] = rig.agents.snapshot()
-    assert loaded.name == "tea" and loaded.status == "stopped"
+    assert loaded.name == "tea" and loaded.status == "idle"
     assert loaded.report == "The report."
     assert [q.question for q in loaded.questions if q.answer is None] == ["Which?"]
     assert loaded.session_id == SESSION_ID
     assert loaded.ended_ts is not None
+
+
+async def test_unsettled_returns_the_stored_report_and_open_questions_of_recent_agents(rig: Rig):
+    rig.gateway.script(query("The report."))
+    record = await rig.agents.start("Task", name="tea")
+    await until(lambda: record.status == "idle")
+    await rig.agents.ask(record.agent_id, "Which?", False, "a")
+    await rig.agents.close()
+    rig.make()
+    events = rig.agents.unsettled(0.0)
+    assert [type(e).__name__ for e in events] == ["AgentFinished", "AgentAsked"]
+    assert events[0].report == "The report." and events[1].question.question == "Which?"
+    assert rig.agents.unsettled(record.ended_ts + 1) == []
+
+
+async def test_a_live_agent_comes_back_stopped_after_a_reload(rig: Rig):
+    rig.gateway.script([AssistantText(text="working"), HOLD])
+    await rig.agents.start("Task", name="tea")
+    await rig.agents.close()
+    rig.make()
+    [loaded] = rig.agents.snapshot()
+    assert loaded.status == "stopped" and loaded.ended_ts is not None
 
 
 async def test_close_stops_every_process_and_resolves_waiting_questions(rig: Rig):

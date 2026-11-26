@@ -8,7 +8,7 @@ class SignalRenderer:
 
     A `Person` line renders as `[Person: <label>]: text`, a `Guest` line as
     `[Guest <label>]: text`, an `Approval` line as `[Approval <action id>]: text`, a `Session`
-    line as `[Session <name>]: text`, a
+    line as `[Session <name>]: text`, an `Agent` line as `[Agent <name>]: text`, a
     `SecondThought` line as `[Second thought]: text`, a `BackgroundThought` line as
     `[Background thought]: text`, and every other line as `[<tag>]: text`.
     """
@@ -27,4 +27,6 @@ def _head(line: SignalLine) -> str:
         return f"Approval {line.label}"
     if line.tag == "Session":
         return f"Session {line.label}"
+    if line.tag == "Agent":
+        return f"Agent {line.label}"
     return HEADS.get(line.tag, line.tag)

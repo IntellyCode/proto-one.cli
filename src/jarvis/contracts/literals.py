@@ -39,6 +39,7 @@ SignalTag = Literal[
     "Briefing ready",
     "Approval",
     "Session",
+    "Agent",
     "Status",
 ]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
@@ -66,9 +67,9 @@ ModelAlias = Literal["haiku", "sonnet", "opus"]
 Role = Literal["responder", "summary", "memory", "probe", "agent"]
 AgentStatus = Literal["starting", "running", "idle", "stopped", "failed"]
 AgentSender = Literal["owner", "jarvis"]
-InjectionKind = Literal["intention", "status", "session"]
+InjectionKind = Literal["intention", "status", "session", "agent"]
 IntentionStatus = Literal["open", "done", "dropped"]
-ProposalSource = Literal["intention", "status", "session"]
+ProposalSource = Literal["intention", "status", "session", "agent"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
 Lane = Literal["bridge", "answer"]
 MemoryKind = Literal[

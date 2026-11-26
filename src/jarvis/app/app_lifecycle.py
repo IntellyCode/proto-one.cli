@@ -17,6 +17,7 @@ from jarvis.speech.speech_output import SYSTEMS
 
 RELOAD_CODE = 3
 RELOADED_EXPIRY_S = 1800.0
+UNSETTLED_WINDOW_S = 7 * 86_400.0
 RELOADED = "The reload succeeded. Continue where you stopped."
 
 
@@ -239,5 +240,14 @@ class AppLifecycle:
     async def _start_mind(self):
         parts = self._parts
         parts.shutdown.register("conversation", self._end_conversation)
-        parts.shutdown.register("mind", parts.brain.close)
-        return await parts.brain.start()
+        parts.shutdown.register("mind", self._close_mind)
+        phase = await parts.brain.start()
+        for event in parts.agents.unsettled(time.time() - UNSETTLED_WINDOW_S):
+            parts.bus.publish(event)
+        return phase
+
+    async def _close_mind(self):
+        try:
+            await self._parts.agents.close()
+        finally:
+            await self._parts.brain.close()
