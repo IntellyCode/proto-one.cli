@@ -45,5 +45,18 @@ def _front_matter(skill_file: Path) -> dict:
     parts = skill_file.read_text().split("---", 2)
     if len(parts) < 3 or parts[0].strip():
         return {}
-    meta = yaml.safe_load(parts[1])
+    try:
+        meta = yaml.safe_load(parts[1])
+    except yaml.YAMLError:
+        meta = _plain_fields(parts[1])
     return meta if isinstance(meta, dict) else {}
+
+
+def _plain_fields(block: str) -> dict:
+    """Reads `key: value` lines, the value being the rest of the line after the first colon."""
+    fields: dict[str, str] = {}
+    for line in block.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip() and not line.startswith((" ", "\t")):
+            fields[key.strip()] = value.strip().strip("\"'")
+    return fields

@@ -30,3 +30,13 @@ def test_listing_names_each_skill_with_its_description(tmp_path: Path):
 def test_listing_is_none_without_skills(tmp_path: Path):
     assert Skills(None).listing() is None
     assert Skills(tmp_path).listing() is None
+
+
+def test_a_description_holding_a_colon_still_lists(tmp_path: Path):
+    (tmp_path / "skills" / "orchestrator").mkdir(parents=True)
+    (tmp_path / "skills" / "orchestrator" / "SKILL.md").write_text(
+        "---\nname: orchestrator\ndescription: Use when he names the orchestrator: plan.\n---\n"
+    )
+    assert Skills(tmp_path).listing() == (
+        f"{SKILLS_HEADING}\n\n- plugins:orchestrator: Use when he names the orchestrator: plan."
+    )
