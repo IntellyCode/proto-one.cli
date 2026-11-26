@@ -50,8 +50,17 @@ def immediate_stdout_flush(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def claude_config_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
-    """Points Claude Code's config directory, and so every session transcript path, at a tmp dir."""
+def claude_config_dir(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Points Claude Code's config directory, and so every session transcript path, at a tmp dir.
+
+    A test marked `sdk` keeps the real config directory, which holds the login its CLI needs;
+    its sessions run in a tmp cwd, so their transcripts sit in a project folder of their own.
+    """
     root = tmp_path_factory.mktemp("claude_config")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
+    if request.node.get_closest_marker("sdk") is None:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
     return root
