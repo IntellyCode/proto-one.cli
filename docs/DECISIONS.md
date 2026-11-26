@@ -6948,7 +6948,8 @@ marks. The line UI keeps its `You` label.
 
 **Status:** accepted, 2026-11-26.
 
-**Decision:** the die holds the performance cores, GPU, system cache, enclave, audio ADC and DAC
+**Decision:** the Brain view is the first view and the screen opens on it (`VIEWS = ["brain",
+"transcript"]`). The die holds the performance cores, GPU, system cache, enclave, audio ADC and DAC
 and power manager. The image processor and clock PLL blocks, their captions and the system-to-block
 entries of the cut reflection, heartbeat, vision, maintenance and worker systems are gone.
 

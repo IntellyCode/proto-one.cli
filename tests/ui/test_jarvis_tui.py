@@ -109,7 +109,7 @@ async def test_keys_reach_every_view_and_back():
         for _ in VIEWS:
             await pilot.press("right")
             seen.append(current(app))
-        assert seen == VIEWS
+        assert seen == [*VIEWS[1:], "brain"]
         await pilot.press("left")
         assert current(app) == "transcript"
         await pilot.press("ctrl+b", "h", "left")
@@ -324,9 +324,9 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         assert app.transcript.printed[1] == '▸ note({"text": "milk"})'
 
 
-async def test_the_brain_view_shows_the_parts_that_remain():
+async def test_the_brain_view_comes_first_and_shows_the_parts_that_remain():
     async with running() as (_, app, pilot, _):
-        assert current(app) == "brain"
+        assert VIEWS == ["brain", "transcript"] and current(app) == "brain"
         assert set(app.plate.geometry().anchor) == {
             "responder", "hands", "memory", "self", "ear", "voice", "sleep",
         }
