@@ -47,7 +47,8 @@ class KeyTap:
     a daemon thread's run loop, calling `on_event(kind)` with each event's `event_kind`; the key
     itself stays in the tap. The tap needs Input Monitoring for the app that runs Jarvis, and
     `start` returns whether the tap exists. A tap the system disables for a timeout or for user
-    input is enabled again.
+    input is enabled again. `request_access` shows the system's Input Monitoring prompt once and
+    returns whether it did; `start` on a running tap returns True.
     """
 
     def __init__(self) -> None:
@@ -67,6 +68,10 @@ class KeyTap:
         graphics.CGEventGetIntegerValueField.restype = ctypes.c_int64
         graphics.CGEventGetFlags.argtypes = [ctypes.c_void_p]
         graphics.CGEventGetFlags.restype = ctypes.c_uint64
+        graphics.CGPreflightListenEventAccess.argtypes = []
+        graphics.CGPreflightListenEventAccess.restype = ctypes.c_bool
+        graphics.CGRequestListenEventAccess.argtypes = []
+        graphics.CGRequestListenEventAccess.restype = ctypes.c_bool
         foundation = ctypes.CDLL(CORE_FOUNDATION)
         foundation.CFMachPortCreateRunLoopSource.argtypes = [
             ctypes.c_void_p,
@@ -92,6 +97,8 @@ class KeyTap:
 
     def start(self, on_event: Callable[[str], None]) -> bool:
         """Creates the tap and runs it on a daemon thread; returns whether the tap exists."""
+        if self._tap:
+            return True
         graphics = self._graphics
 
         def handle(_proxy: int, event_type: int, event: int, _info: int) -> int:
@@ -115,6 +122,13 @@ class KeyTap:
         if not self._tap:
             return False
         threading.Thread(target=self._run, name="key_tap", daemon=True).start()
+        return True
+
+    def request_access(self) -> bool:
+        """Asks the system for Input Monitoring when it is missing; returns whether it asked."""
+        if self._graphics.CGPreflightListenEventAccess():
+            return False
+        self._graphics.CGRequestListenEventAccess()
         return True
 
     def _run(self) -> None:

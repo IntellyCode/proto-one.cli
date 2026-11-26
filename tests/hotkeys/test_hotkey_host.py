@@ -1,7 +1,7 @@
 import subprocess
 import sys
 
-from jarvis.hotkeys.hotkey_host import register_all, status_name
+from jarvis.hotkeys.hotkey_host import answer, register_all, status_name
 
 IMPORT = (
     "import resource, sys, jarvis.hotkeys.hotkey_host\n"
@@ -43,3 +43,46 @@ def test_register_all_names_each_key_with_its_status():
 
 def test_an_unknown_status_prints_as_a_number():
     assert status_name(-50) == "-50"
+
+
+class FakeTap:
+    """Stands in for KeyTap: asks or not, and starts or not."""
+
+    def __init__(self, prompts: bool, starts: bool):
+        self.prompts = prompts
+        self.starts = starts
+
+    def request_access(self) -> bool:
+        """Returns whether the prompt appeared."""
+        return self.prompts
+
+    def start(self, on_event) -> bool:
+        """Returns whether the tap exists."""
+        return self.starts
+
+
+class FakeChannel:
+    """Records the events a helper reports."""
+
+    def __init__(self):
+        self.events: list[dict] = []
+
+    def event(self, **payload) -> None:
+        """Records the event."""
+        self.events.append(payload)
+
+
+def test_a_tap_request_reports_the_prompt_and_the_tap():
+    channel = FakeChannel()
+    answer({"tap": "request"}, FakeTap(True, False), channel)
+    answer({"tap": "request"}, FakeTap(False, True), channel)
+    assert channel.events == [
+        {"access": {"tap": "off", "prompted": True}},
+        {"access": {"tap": "on", "prompted": False}},
+    ]
+
+
+def test_another_command_is_ignored():
+    channel = FakeChannel()
+    answer({"other": 1}, FakeTap(True, True), channel)
+    assert channel.events == []

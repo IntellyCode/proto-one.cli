@@ -163,7 +163,8 @@ name with a comma ("Jarvis, fix that sentence") and transcription ends, he liste
 words go to him. The on sound plays when it starts, and the off sound when the key ends it.
 
 Asks for: `automation.screen: true`, Accessibility for typing, and Input Monitoring for joining
-sentences only where you have left his text alone.
+sentences only where you have left his text alone. The Input Monitoring prompt appears the first
+time transcription turns on; after you allow it, the next time transcription turns on joining works.
 
 ## Chrome
 

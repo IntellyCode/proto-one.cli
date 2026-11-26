@@ -7013,7 +7013,7 @@ paste. The
 hot-key helper runs `KeyTap`, a listen-only Quartz event tap for key downs and mouse downs under
 Input Monitoring, written in `ctypes`, and reports `typed`, `paste` (Command-V) and `focus`
 (a click); every event `TextTyper` posts carries `OWN_EVENT` as its source user data, and the tap
-skips those. A tap that cannot start reports `off`, and `GlobalKeys` logs one WARNING.
+skips those. A tap that cannot start reports `off`. Each time transcription turns on with the tap `off`, `GlobalKeys` sends the helper `{"tap": "request"}`; the helper requests Input Monitoring (`CGRequestListenEventAccess`), which shows the system prompt the first time, tries the tap again and reports `access`; `GlobalKeys` logs one INFO when the prompt was requested and one WARNING per run while the tap stays off.
 
 **Why:** every word heard reaches the field once and in order, and Jarvis edits only text it
 pasted and the owner has left alone.

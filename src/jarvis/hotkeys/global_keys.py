@@ -11,6 +11,7 @@ from jarvis.contracts.events.field_focused import FieldFocused
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.owner_typed import OwnerTyped
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.transcription_changed import TranscriptionChanged
 from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
 from jarvis.helpers import Helper
 from jarvis.helpers.helper_error import HelperError
@@ -19,7 +20,8 @@ from jarvis.hotkeys.key_combo import KeyCombo
 TAP_ACCESS = (
     "Input Monitoring is off for the terminal app that runs the assistant, so transcription "
     "reads the owner's typing through the caret alone; the owner turns it on in System "
-    "Settings, Privacy & Security, Input Monitoring."
+    "Settings, Privacy & Security, Input Monitoring, and it takes effect when transcription "
+    "next turns on."
 )
 
 
@@ -32,7 +34,11 @@ class GlobalKeys:
     `TranscriptionToggleRequested`. The helper's key tap reports `{"tap": kind}`: `typed`
     publishes `OwnerTyped`, `paste` publishes `OwnerTyped` with `paste` set, and `focus`
     publishes `FieldFocused`. A key whose registration status differs from `noErr` logs a
-    WARNING naming the key and the status, and a tap reported `off` logs one WARNING. `start`
+    WARNING naming the key and the status. Each time transcription turns on (`TranscriptionChanged`
+    with `on`) while the tap is off, `GlobalKeys` sends the helper `{"tap": "request"}`; the
+    helper requests Input Monitoring, which shows the system prompt once, and tries the tap
+    again. The helper answers `{"access": {"tap", "prompted"}}`: `prompted` logs one INFO, and a
+    tap still `off` logs one WARNING per helper run. `start`
     launches the helper in the background and returns at once; when the helper fails to start,
     one ERROR is logged, `on_failed(text)` is called and Jarvis runs on without keys. The helper
     restarts when it dies, within the toolkit's budget, and `on_failed` is called when the
@@ -55,6 +61,9 @@ class GlobalKeys:
         self._helper_factory = helper_factory
         self._helper: Helper | None = None
         self._starting: asyncio.Task[None] | None = None
+        self._watching: asyncio.Task[None] | None = None
+        self._tap_on = True
+        self._warned = False
 
     async def start(self) -> None:
         """Launches the helper in the background and returns."""
@@ -72,12 +81,14 @@ class GlobalKeys:
             on_event=self._event,
         )
         self._starting = asyncio.create_task(self._launch(self._helper), name="global_keys")
+        self._watching = asyncio.create_task(self._watch(), name="global_keys_transcription")
 
     async def close(self) -> None:
         """Waits for the start to finish and ends the helper; later calls return."""
         helper, self._helper = self._helper, None
         if helper is None:
             return
+        self._watching.cancel()
         await self._starting
         await asyncio.to_thread(helper.close)
 
@@ -88,14 +99,23 @@ class GlobalKeys:
             logger.error("Global keys failed to start: {}", error)
             self._on_failed(str(error))
 
+    async def _watch(self) -> None:
+        subscription = self._bus.subscribe(TranscriptionChanged)
+        try:
+            async for event in subscription:
+                if event.on and not self._tap_on and self._helper is not None:
+                    self._helper.send({"tap": "request"})
+        finally:
+            subscription.close()
+
     def _ready(self, payload: dict[str, Any]) -> None:
         if payload["handler"] != "noErr":
             logger.warning("Global keys handler status {}", payload["handler"])
         for name, status in payload["keys"].items():
             if status != "noErr":
                 logger.warning("Global key {} registered with status {}", name, status)
-        if payload["tap"] != "on":
-            logger.warning("The key tap is off: {}", TAP_ACCESS)
+        self._tap_on = payload["tap"] == "on"
+        self._warned = False
 
     def _event(self, payload: dict[str, Any]) -> None:
         match payload:
@@ -109,5 +129,12 @@ class GlobalKeys:
                 self._bus.publish_threadsafe(OwnerTyped(ts=time.time(), paste=kind == "paste"))
             case {"tap": "focus"}:
                 self._bus.publish_threadsafe(FieldFocused(ts=time.time()))
+            case {"access": {"tap": tap, "prompted": prompted}}:
+                self._tap_on = tap == "on"
+                if prompted:
+                    logger.info("Input Monitoring requested: the system prompt is showing")
+                if not self._tap_on and not self._warned:
+                    self._warned = True
+                    logger.warning("The key tap is off: {}", TAP_ACCESS)
             case other:
                 logger.warning("Global keys reported an unknown event {!r}", other)

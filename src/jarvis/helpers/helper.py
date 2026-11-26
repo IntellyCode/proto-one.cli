@@ -30,7 +30,8 @@ class Helper:
     before the first `on_event` and `on_wake` of each run, and all three run on the reader thread
     except the first `on_ready`, which runs in `start`'s caller. `wake` set by `on_wake` gives
     the child a wake pipe. The helper's stderr is appended to `log_path`. `failed` reports a
-    stopped helper. `close` returns with no child process and no reader thread left.
+    stopped helper. `send` hands a command to the helper's `wait_closed`. `close` returns with no
+    child process and no reader thread left.
     """
 
     def __init__(
@@ -69,6 +70,13 @@ class Helper:
         """Starts the helper and returns once it reports ready."""
         with self._lock:
             self._run = self._launch()
+
+    def send(self, command: dict[str, Any]) -> None:
+        """Writes `command` as one JSON line to the running helper; a stopped helper drops it."""
+        with self._lock:
+            run = self._run
+        if run is not None:
+            run.send(command)
 
     def close(self) -> None:
         """Ends the helper; later calls return."""

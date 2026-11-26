@@ -49,6 +49,7 @@ def serve() -> None:
     `{"event": {"key": name}}`, and each event the key tap reports writes
     `{"event": {"tap": kind}}`; the ready line carries the handler's status, each key's status
     by name and `tap`, `on` or `off`; a registration failure also goes to stderr as one line.
+    The command `{"tap": "request"}` runs `answer`.
     """
     channel = HelperChannel()
     keys = channel.read_spec()["keys"]
@@ -59,18 +60,32 @@ def serve() -> None:
     for line in lines:
         if not line.endswith("noErr"):
             print(f"Hot key registration failed: {line}", file=sys.stderr, flush=True)
-    tapped = KeyTap().start(lambda kind: channel.event(tap=kind))
+    tap = KeyTap()
+    tapped = tap.start(lambda kind: channel.event(tap=kind))
     channel.ready(
         handler=status_name(handler),
         keys=dict(line.split(" ", 1) for line in lines),
         tap="on" if tapped else "off",
     )
-    threading.Thread(target=_leave, args=(channel,), daemon=True).start()
+    threading.Thread(target=_leave, args=(channel, tap), daemon=True).start()
     hot_keys.run()
 
 
-def _leave(channel: HelperChannel) -> None:
-    channel.wait_closed()
+def answer(command: dict[str, str], tap: KeyTap, channel: HelperChannel) -> None:
+    """Answers `{"tap": "request"}`: requests Input Monitoring, tries the tap and reports it.
+
+    The report is `{"event": {"access": {"tap": "on"|"off", "prompted": bool}}}`, where `prompted`
+    says the system prompt appeared for this request.
+    """
+    if command != {"tap": "request"}:
+        return
+    prompted = tap.request_access()
+    tapped = tap.start(lambda kind: channel.event(tap=kind))
+    channel.event(access={"tap": "on" if tapped else "off", "prompted": prompted})
+
+
+def _leave(channel: HelperChannel, tap: KeyTap) -> None:
+    channel.wait_closed(lambda command: answer(command, tap, channel))
     os._exit(0)
 
 

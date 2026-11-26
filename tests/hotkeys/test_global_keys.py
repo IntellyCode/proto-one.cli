@@ -10,6 +10,7 @@ from jarvis.contracts.events.field_focused import FieldFocused
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.owner_typed import OwnerTyped
 from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.transcription_changed import TranscriptionChanged
 from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
 from jarvis.helpers import Helper
 from jarvis.hotkeys import GlobalKeys
@@ -89,12 +90,71 @@ async def test_the_key_tap_events_publish_owner_typing_pasting_and_clicks(tmp_pa
     ]
 
 
-async def test_a_tap_reported_off_logs_one_warning(tmp_path, warnings):
-    factory = stand_in(tmp_path, ["events"], ready={**READY, "tap": "off"})
-    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), factory)
+class FakeHelper:
+    """Stands in for Helper: reports ready with the tap off and records what is sent."""
+
+    def __init__(self, name, module, spec, log_path, on_ready, on_failed, on_event):
+        self.on_ready = on_ready
+        self.on_event = on_event
+        self.sent: list[dict] = []
+
+    def start(self) -> None:
+        """Reports ready with the tap off."""
+        self.on_ready({**READY, "tap": "off"})
+
+    def send(self, command: dict) -> None:
+        """Records the command."""
+        self.sent.append(command)
+
+    def close(self) -> None:
+        """Ends the helper."""
+
+
+@pytest.fixture
+def infos():
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    yield lines
+    logger.remove(sink)
+
+
+async def test_a_tap_off_at_ready_is_silent_until_transcription_turns_on(tmp_path, warnings):
+    global_keys = keys(tmp_path, EventBus(asyncio.get_running_loop()), FakeHelper)
     await global_keys.start()
     await global_keys.close()
+    assert warnings == [] and global_keys._tap_on is False
+
+
+async def test_transcription_turning_on_with_the_tap_off_requests_input_monitoring(
+    tmp_path, warnings, infos
+):
+    bus = EventBus(asyncio.get_running_loop())
+    global_keys = keys(tmp_path, bus, FakeHelper)
+    await global_keys.start()
+    helper = global_keys._helper
+    await asyncio.sleep(0.05)
+    bus.publish(TranscriptionChanged(ts=0.0, on=False, source="key"))
+    bus.publish(TranscriptionChanged(ts=0.0, on=True, source="key"))
+    await asyncio.sleep(0.05)
+    helper.on_event({"access": {"tap": "off", "prompted": True}})
+    helper.on_event({"access": {"tap": "off", "prompted": False}})
+    await global_keys.close()
+    assert helper.sent == [{"tap": "request"}]
+    assert sum(line.startswith("Input Monitoring requested") for line in infos) == 1
     assert len(warnings) == 1 and warnings[0].startswith("The key tap is off")
+
+
+async def test_a_granted_tap_stops_the_requests(tmp_path, warnings):
+    bus = EventBus(asyncio.get_running_loop())
+    global_keys = keys(tmp_path, bus, FakeHelper)
+    await global_keys.start()
+    helper = global_keys._helper
+    await asyncio.sleep(0.05)
+    helper.on_event({"access": {"tap": "on", "prompted": False}})
+    bus.publish(TranscriptionChanged(ts=0.0, on=True, source="key"))
+    await asyncio.sleep(0.05)
+    await global_keys.close()
+    assert helper.sent == [] and warnings == []
 
 
 async def test_a_failing_start_calls_on_failed_and_the_app_runs_on(tmp_path):
