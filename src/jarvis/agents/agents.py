@@ -30,6 +30,7 @@ from jarvis.contracts import (
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import Skills
 
@@ -85,6 +86,7 @@ class Agents:
             paths.wiki_dir,
         )
         self._history = AgentHistory(owner, paths.wiki_dir)
+        self._files = SessionFiles(paths.wiki_dir)
         self._agents: dict[str, Agent] = {}
         self._announced: dict[str, AgentStatus] = {}
         self._waiting: dict[tuple[str, str], asyncio.Future[str]] = {}
@@ -221,8 +223,11 @@ class Agents:
         await self._get(agent_id).resume(text, sender)
 
     async def delete(self, agent_id: str) -> None:
-        """Stops agent `agent_id` and drops its record and entries."""
-        await self._get(agent_id).stop()
+        """Stops agent `agent_id`, drops its record and entries and deletes its transcript."""
+        agent = self._get(agent_id)
+        await agent.stop()
+        if agent.record.session_id is not None:
+            self._files.delete(agent.record.session_id)
         del self._agents[agent_id]
         del self._announced[agent_id]
         self._save()

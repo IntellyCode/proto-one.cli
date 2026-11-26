@@ -47,3 +47,11 @@ def immediate_stdout_flush(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         StdoutProxy, "__init__", partialmethod(StdoutProxy.__init__, sleep_between_writes=0.0)
     )
+
+
+@pytest.fixture(autouse=True)
+def claude_config_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """Points Claude Code's config directory, and so every session transcript path, at a tmp dir."""
+    root = tmp_path_factory.mktemp("claude_config")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
+    return root

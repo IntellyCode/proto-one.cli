@@ -226,16 +226,19 @@ class AppLifecycle:
 
     async def _end_conversation(self):
         parts = self._parts
-        if self._reloading:
-            self._save_reload_state(await self._requester_heard())
-            return
-        if parts.clock.conversation_id is not None:
-            try:
-                await parts.clock.end()
-                self._saved = True
-            except Exception:
-                logger.exception("Conversation end failed")
-            self._failed = self._failed or not self._saved
+        try:
+            if self._reloading:
+                self._save_reload_state(await self._requester_heard())
+                return
+            if parts.clock.conversation_id is not None:
+                try:
+                    await parts.clock.end()
+                    self._saved = True
+                except Exception:
+                    logger.exception("Conversation end failed")
+                self._failed = self._failed or not self._saved
+        finally:
+            parts.brain.responder.delete_transcripts()
 
     async def _start_mind(self):
         parts = self._parts

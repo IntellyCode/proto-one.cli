@@ -192,3 +192,20 @@ async def test_append_sends_text_into_the_running_query_with_no_extra_context(
     assert await gateway.opens[0]["prompt_context"]() == ""
     await session.interrupt()
     assert [unit async for unit in stream] == []
+
+
+async def test_discard_closes_the_session_and_deletes_its_transcript(
+    gateway: FakeClaudeGateway, tools: JarvisTools, config: JarvisConfig, tmp_path
+):
+    from claude_agent_sdk._internal.sessions import _canonicalize_path, _get_project_dir
+
+    gateway.script("responder", [])
+    session = await opened(gateway, tools, config, tmp_path)
+    assert gateway.opens[0]["session_id"] == session.session_id
+    folder = _get_project_dir(_canonicalize_path(str(tmp_path)))
+    folder.mkdir(parents=True)
+    path = folder / f"{session.session_id}.jsonl"
+    path.write_text("{}\n")
+    await session.discard()
+    assert gateway.sessions[0].closed
+    assert not path.exists()

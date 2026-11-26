@@ -1,4 +1,5 @@
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
+from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
@@ -48,7 +50,9 @@ class ResponderSession:
     `point` is the latest transcript point of the session, a session id and a message uuid, and
     `fork(point)` opens a second session with the same settings whose history is this one's up
     to `point`, under a new session id; a fork's `point` is the point it resumed at until it reads
-    a message of its own.
+    a message of its own. `session_id` is the id the session's transcript carries, assigned at
+    construction. `close()` ends the process and leaves the transcript; `discard()` closes the
+    session and deletes its transcript, and `delete_transcript()` deletes it alone.
     """
 
     def __init__(
@@ -67,7 +71,10 @@ class ResponderSession:
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
+        files: SessionFiles | None = None,
     ):
+        self._files = files or SessionFiles(cwd)
+        self.session_id = str(uuid.uuid4())
         self._gateway = gateway
         self._tools = tools
         self._config = config
@@ -122,6 +129,7 @@ class ResponderSession:
             mcp_servers=self._config.mcp_servers,
             plugins=self._plugins,
             rewind=rewind,
+            session_id=self.session_id,
         )
 
     async def fork(self, point: tuple[str, str]) -> "ResponderSession":
@@ -141,6 +149,7 @@ class ResponderSession:
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,
+            files=self._files,
         )
         await session.open(self._prompt, point)
         return session
@@ -218,6 +227,17 @@ class ResponderSession:
     async def close(self):
         """Disconnects the session."""
         await self._session.close()
+
+    async def discard(self):
+        """Disconnects the session and deletes its transcript."""
+        try:
+            await self.close()
+        finally:
+            self.delete_transcript()
+
+    def delete_transcript(self):
+        """Deletes the session's transcript."""
+        self._files.delete(self.session_id)
 
     async def _context(self) -> str:
         return self._pending

@@ -1324,3 +1324,53 @@ async def test_a_released_reply_leaves_the_pieces_of_the_next_utterance_to_a_new
     ) == ["Fine."]
     second = await responder.listen(heard_run("Four."), "U-2", 20.0)
     assert second is not started
+
+
+def transcript(config, session_id: str):
+    """Writes a session transcript into the project folder of the responder's cwd."""
+    from claude_agent_sdk._internal.sessions import _canonicalize_path, _get_project_dir
+
+    folder = _get_project_dir(_canonicalize_path(str(config.paths.data_dir / "run" / "responder")))
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{session_id}.jsonl"
+    path.write_text("{}\n")
+    return path
+
+
+async def test_start_deletes_the_transcripts_left_in_the_project_folder(
+    responder, gateway, config
+):
+    left = transcript(config, "33333333-3333-4333-8333-333333333333")
+    gateway.script("responder")
+    await responder.start()
+    assert not left.exists()
+
+
+async def test_conversation_end_deletes_the_session_it_rotates_away_from(
+    responder, gateway, bus, config
+):
+    gateway.script("responder")
+    gateway.script("responder")
+    await responder.start()
+    live = transcript(config, gateway.opens[0]["session_id"])
+    bus.publish(
+        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
+    )
+    async with asyncio.timeout(2.0):
+        while len(gateway.opens) < 2:
+            await asyncio.sleep(0.01)
+    assert gateway.opens[0]["session_id"] != gateway.opens[1]["session_id"]
+    assert not live.exists()
+
+
+async def test_close_keeps_the_live_transcript_until_delete_transcripts(
+    responder, gateway, config
+):
+    gateway.script("responder")
+    await responder.start()
+    live = transcript(config, gateway.opens[0]["session_id"])
+    await responder.close()
+    assert gateway.sessions[0].closed
+    assert live.exists()
+    responder.delete_transcripts()
+    assert not live.exists()

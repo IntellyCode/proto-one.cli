@@ -7420,3 +7420,23 @@ sessions through the session tools. Stored records with the earlier fields load.
 
 **Why:** collaboration keeps the owner in control of changes; a future Jarvis CLI carries workers
 with tunable effort. Two agents at a time hold the process memory (about 210 MiB each) small.
+
+## D-508 System 1 keeps one session transcript on disk
+
+**Status:** accepted, 2026-11-26. Amends D-492.
+
+**Decision:** each `ResponderSession` takes a UUID at construction and opens its CLI process with
+`--session-id` (a fork under `--fork-session` carries its own), so its transcript is
+`<config dir>/projects/<sanitized cwd>/<session id>.jsonl`. `SessionFiles` (`sdk/session_files.py`)
+deletes a session's file and sibling folder by id inside the project folder of System 1's own
+cwd, and logs one INFO line per deletion. `ResponderSession.discard()` closes the session and
+deletes its transcript. The transcript goes when a fork switch retires the old session, when a
+fork is discarded, when the 500k handover replaces a session (after the summary pass) or a failed
+attempt closes its candidate, when a conversation end rotates the session, and after a usage-limit
+drop. `Responder.start` clears every transcript in the project folder before the first session
+opens. `Responder.close` closes the live session and keeps its transcript; the app deletes it
+through `delete_transcripts()` after the conversation end has run the handover summary and the
+memory pass. `Agents.delete` deletes the deleted agent's transcript by its session id in the
+agents' project folder; a stopped or idle agent keeps its transcript for `resume`. The turn log
+and memory hold what lasts; the summary pass, the memory pass and the start catch-up read turn
+lines and open fresh sessions, and nothing else reads System 1's transcripts.

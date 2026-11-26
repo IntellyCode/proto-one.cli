@@ -51,6 +51,7 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
+from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.signals.signal_renderer import SignalRenderer
@@ -250,6 +251,9 @@ class Responder:
         self._lock = asyncio.Lock()
         self._opening = asyncio.Lock()
         self._fork = SessionFork()
+        self._files = SessionFiles(cwd)
+        self._closing = False
+        self._ended: list[ResponderSession] = []
         self._floor: Subscription | None = None
         self._floor_task: asyncio.Task[None] | None = None
         self._origin: tuple[str | None, str | None] = (None, None)
@@ -264,7 +268,7 @@ class Responder:
             carry_verbatim=config.carry_verbatim,
             summarise=self._summarise,
             open_session=self._connect,
-            close=lambda session: session.close(),
+            close=self._end,
             prime=self._prime,
             install=self._install,
             lock=self._lock,
@@ -335,6 +339,7 @@ class Responder:
             after connection trouble.
         """
         self._cwd.mkdir(parents=True, exist_ok=True)
+        self._files.clear()
         phase: SystemPhase = "ready"
         try:
             await self._open()
@@ -357,8 +362,10 @@ class Responder:
     async def close(self):
         """Stops rotating and handing over, then closes the session.
 
-        Each step runs for the parts that started.
+        Each step runs for the parts that started. The live session closes and its transcript
+        stays until `delete_transcripts()`.
         """
+        self._closing = True
         if self._sender is not None:
             self._sender.cancel()
         for appending in list(self._appending):
@@ -382,6 +389,12 @@ class Responder:
         finally:
             await self._fork.close()
             await self._handover.close()
+
+    def delete_transcripts(self):
+        """Deletes the transcripts of the sessions `close()` ended."""
+        ended, self._ended = self._ended, []
+        for session in ended:
+            session.delete_transcript()
 
     def snapshot(self) -> HandoverState:
         """Returns the summary, the lines and the catch-up lines of the open conversation."""
@@ -1252,7 +1265,7 @@ class Responder:
         if self._handover.session is session:
             self._handover.detach()
         try:
-            await session.close()
+            await session.discard()
         except Exception:
             logger.exception("Responder session close after a usage limit failed")
 
@@ -1276,7 +1289,7 @@ class Responder:
                 self._queued, self._queued_sentences = [], 0
                 try:
                     if session is not None:
-                        await session.close()
+                        await session.discard()
                     await self._open()
                 except UsagePausedError:
                     logger.info("Responder session stays closed after rotation: usage paused")
@@ -1285,6 +1298,13 @@ class Responder:
                         logger.warning("Responder rotation failed: {}", error)
                     else:
                         logger.exception("Responder session rotation failed")
+
+    async def _end(self, session: ResponderSession):
+        if self._closing:
+            await session.close()
+            self._ended.append(session)
+        else:
+            await session.discard()
 
     async def _open(self):
         async with self._opening:
@@ -1315,6 +1335,7 @@ class Responder:
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,
+            files=self._files,
         )
         await session.open(prompt)
         return session, job_id, prompt

@@ -5,13 +5,13 @@ from jarvis.brain.session_fork import SessionFork
 
 
 class StubSession:
-    """`ResponderSession` stand-in that records its close."""
+    """`ResponderSession` stand-in that records its discard."""
 
     def __init__(self):
         self.closed = False
 
-    async def close(self):
-        """Marks the session closed."""
+    async def discard(self):
+        """Marks the session closed and its transcript deleted."""
         self.closed = True
 
 

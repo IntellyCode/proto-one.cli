@@ -111,6 +111,7 @@ class ClientFactory:
         mcp_servers: Mapping[str, dict[str, Any]] | None = None,
         rewind: tuple[str, str] | None = None,
         resume: str | None = None,
+        session_id: str | None = None,
         fenced_tools: Sequence[str] = (),
     ) -> ClaudeAgentOptions:
         """Returns the options of one client.
@@ -148,6 +149,7 @@ class ClientFactory:
             rewind: The session id and the message uuid the session resumes up to, under a new
                 session id (`resume`, `resume_session_at`, `fork_session=True`).
             resume: The id of a persisted session the client continues under that id.
+            session_id: The UUID the session (a rewind's fork included) takes as its own id.
             fenced_tools: The tool names a `PreToolUse` hook denies.
 
         Returns:
@@ -243,9 +245,11 @@ class ClientFactory:
                 }
 
             hooks["UserPromptSubmit"] = [HookMatcher(hooks=[submit_context])]
-        extra_args: dict[str, None] = (
+        extra_args: dict[str, str | None] = (
             {} if role in PERSISTENT_ROLES else {"no-session-persistence": None}
         )
+        if session_id is not None:
+            extra_args["session-id"] = session_id
         if replay:
             extra_args["replay-user-messages"] = None
         if chrome is not None:

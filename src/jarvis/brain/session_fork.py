@@ -16,9 +16,10 @@ class SessionFork:
     returns the fork's session when it is open and belongs to `reply`, and hands the session over
     to the caller; a fork of another reply, one still opening and one that failed are discarded,
     and `take` returns None.
-    `discard(reason)` closes the fork in the background. `retire(session)` closes a session in
-    the background, and `close()` waits for every background close. Each fork logs at INFO when
-    it opens, with its time to ready, when it is used, and when it is discarded, with its age.
+    `discard(reason)` closes the fork in the background and deletes its transcript.
+    `retire(session)` closes a session in the background and deletes its transcript, and
+    `close()` waits for every background close. Each fork logs at INFO when it opens, with its
+    time to ready, when it is used, and when it is discarded, with its age.
     """
 
     def __init__(self):
@@ -99,6 +100,6 @@ class SessionFork:
 
     async def _close(self, session: ResponderSession):
         try:
-            await session.close()
+            await session.discard()
         except Exception:
             logger.exception("Closing a responder session failed")

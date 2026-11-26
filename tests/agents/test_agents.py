@@ -178,6 +178,23 @@ async def test_delete_stops_the_agent_and_drops_it(rig: Rig):
     assert rig.agents.snapshot() == []
 
 
+async def test_delete_removes_the_agents_session_transcript_and_stop_keeps_it(rig: Rig):
+    from claude_agent_sdk._internal.sessions import _canonicalize_path, _get_project_dir
+
+    folder = _get_project_dir(_canonicalize_path(str(rig.paths.wiki_dir)))
+    folder.mkdir(parents=True)
+    path = folder / f"{SESSION_ID}.jsonl"
+    path.write_text("{}\n")
+    rig.gateway.script(query("ok"), [HOLD])
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    assert record.session_id == SESSION_ID
+    await rig.agents.stop(record.agent_id)
+    assert path.exists()
+    await rig.agents.delete(record.agent_id)
+    assert not path.exists()
+
+
 async def test_a_stream_that_ends_fails_the_agent(rig: Rig):
     rig.gateway.script([HOLD])
     record = await rig.agents.start("Task")

@@ -292,6 +292,13 @@ def test_a_rewind_opens_the_responder_as_a_fork_resumed_up_to_the_message():
     assert options.fork_session is True
 
 
+def test_a_session_id_names_the_session_through_the_cli_flag():
+    sid = "11111111-1111-4111-8111-111111111111"
+    assert responder(session_id=sid).extra_args["session-id"] == sid
+    assert responder(rewind=("s-1", "u-7"), session_id=sid).extra_args["session-id"] == sid
+    assert "session-id" not in responder().extra_args
+
+
 def agent(permissions: str = "safe", **kwargs):
     claude = CONFIG.claude.model_copy(update={"permissions": permissions})
     return ClientFactory(claude).options(
