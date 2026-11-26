@@ -749,6 +749,7 @@ class Responder:
                     self._prompt,
                     self._fact is None,
                 )
+                context = self._hearing.annotate(context, generation.utterance_id)
                 generation.riders = self._take_riders()
                 if generation.abandoned:
                     self._put_back_riders(generation.riders)
@@ -813,7 +814,7 @@ class Responder:
         generation.riders = []
 
     async def _cut(self, generation: Reply):
-        """Denies its held tool call, interrupts the generation's query and waits for its run."""
+        """Interrupts the generation's query and waits for its run."""
         generation.cut = True
         task = generation.task
         if task is not None and not task.done():
@@ -828,7 +829,10 @@ class Responder:
             await asyncio.gather(task, return_exceptions=True)
 
     def _supersede(self, generation: Reply):
-        """Drops the sentences waiting in `generation` and settles it."""
+        """Drops the sentences waiting in `generation`, logs their text and settles it."""
+        unheard = generation.waiting_text()
+        if unheard:
+            logger.info("Listening reply superseded unheard: {}", unheard[:200])
         if generation.supersede():
             self._due = True
         generation.settled = True

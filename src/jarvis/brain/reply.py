@@ -91,6 +91,14 @@ class Reply:
             for item in list(self.queue._queue)  # type: ignore[attr-defined]
         )
 
+    def waiting_text(self) -> str:
+        """Returns the speech sentences waiting in `queue`, joined in order."""
+        return "".join(
+            item.text
+            for item in list(self.queue._queue)  # type: ignore[attr-defined]
+            if isinstance(item, AnswerUnit) and NOTHING not in item.text
+        )
+
     def mark_ready(self, outcome: ReplyOutcome):
         """Sets `ready` with `outcome` while `ready` is clear."""
         if not self.ready.is_set():

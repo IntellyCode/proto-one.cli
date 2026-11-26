@@ -15,10 +15,12 @@ from jarvis.contracts import (
     AnswerUnit,
     ConversationEnded,
     ExchangeRecorded,
+    FinalTranscript,
     Heard,
     HeardRun,
     Injection,
     MindActivity,
+    Word,
 )
 from jarvis.sdk import rolling_handover
 from jarvis.sdk.run_result import RunResult
@@ -489,6 +491,41 @@ async def test_a_piece_opens_a_listening_reply_and_the_commit_releases_it(respon
     assert responder.origin == ("C-1", "T-1")
     assert responder._handover.lines == [f"{ALEX}How are", f"{SAID}Fine, thanks."]
     assert LISTENING not in gateway.sessions[0].prompts[0]
+
+
+async def test_a_listening_reply_carries_the_hearing_line(responder, gateway):
+    gateway.script("responder", reply("Fine."))
+    await responder.start()
+    responder._hearing._final = FinalTranscript(
+        ts=1.0,
+        utterance_id="U-1",
+        text="How are",
+        raw_text="How are",
+        words=[Word(text="How", start_ts=0.0, end_ts=0.5, confidence=0.1)],
+        tokens=[],
+        corrections=[],
+        t_start=0.0,
+        t_end=1.0,
+        mean_confidence=0.1,
+    )
+    started = await listen(responder)
+    await until(lambda: started.finished)
+    assert "[Hearing]" in "\n".join(started.exchange.context)
+    assert '"How"' in "\n".join(started.exchange.context)
+
+
+async def test_a_superseded_listening_reply_logs_its_unheard_text(responder, gateway):
+    gateway.script("responder", reply("Quiet words."), reply("Next."))
+    await responder.start()
+    first = await listen(responder)
+    await until(lambda: first.finished)
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="INFO")
+    try:
+        await listen(responder, "so", 12.0)
+    finally:
+        logger.remove(sink)
+    assert any("superseded unheard: Quiet words." in line for line in lines)
 
 
 async def test_single_question_one_query(responder, gateway):
