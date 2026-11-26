@@ -168,7 +168,7 @@ async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transc
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
         bus.publish(partial("U-1", "so what did Knight"))
         await settle(pilot)
-        assert live.display and str(live.render()) == "Denis       so what did Knight"
+        assert live.display and str(live.render()) == "You         so what did Knight"
         assert not live.parent.display
         clauses.append("Knight calls it uncertainty.")
         bus.publish(TurnStateChanged(ts=TS, old="user_paused", new="answer_speaking"))
@@ -315,7 +315,7 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         await settle(pilot)
         app.write("Noted.")
         await settle(pilot)
-        assert app.transcript.printed == ["Denis: hi", '▸ note({"text": "milk"})', "Jarvis: Noted."]
+        assert app.transcript.printed == ["You: hi", '▸ note({"text": "milk"})', "Jarvis: Noted."]
         await pilot.press("ctrl+o")
         await settle(pilot)
         assert app.transcript.printed[1:3] == ['▾ note({"text": "milk"})', "saved"]

@@ -7273,3 +7273,19 @@ records what the owner said to Jarvis and about himself.
 **Why:** the full Jarvis (tag `full-jarvis-2026-11-26`) held both tools; the stored columns and
 the lexicon matcher remained after the lean cut. One `off_record` flag serves both kinds of
 withheld turn, so every reader of kept turns honours both.
+
+## D-503 The transcript draws the owner as You and the owner's name comes from the owner
+
+**Status:** accepted, 2026-11-26.
+
+**Decision:** the owner's turns draw under `You` in the transcript view and the live text; no
+person's name sits in UI code. A blank line precedes each turn whose speaker differs from the
+previous entry and the first tool block after a turn; the blocks of one turn stay together.
+System 1 holds the tool `owner_name(name)` (`OwnerTools`, `brain/owner_tools.py`, served through
+`Brain`'s `extra` hook by `MindBuilder`), which records the name through `OwnerName.learn`;
+`responder.md` tells System 1 to call it when the owner gives his name or what to call him. The
+reply states that the name holds from the next session, since prompts read the label when a
+session opens.
+
+**Why:** `OwnerName.label` is the one source of the owner's name for prompts and records, and the
+transcript names the owner by role.

@@ -269,11 +269,14 @@ that Jarvis answers with nothing, meant for someone else, stays out of memory as
 - Add names to `config/lexicon.yaml`, one `term` each, with the misheard forms under `aliases`;
   the lexicon corrects what he hears and recognises his own name.
 
+Telling Jarvis his name ("I'm Tavros", "call me Tavros") records it for the owner; every prompt
+carries it from the next session, after a reload or a handover.
+
 ## The screen and its keys
 
 The screen opens on the Brain (Ctrl-B), the first view, to the left of the Transcript (Ctrl-T). The
-Transcript shows the whole conversation under the labels Denis and Jarvis, one line per speaker
-until a pause of five seconds or another speaker, with the words being heard and spoken at the
+Transcript shows the whole conversation under the labels You and Jarvis, one line per speaker
+until a pause of five seconds or another speaker, with a blank line before each change of speaker and before the tool blocks that follow a turn, with the words being heard and spoken at the
 bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
 the tool's name and its arguments; a click opens a block to show its result and collapses it
 again, and Ctrl-O opens every block, or collapses every block when all are open; the scroll

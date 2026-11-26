@@ -26,7 +26,8 @@ async def test_a_long_turn_wraps_under_its_words():
     assert len(rows) > 3
     assert rows[0].startswith("Alex")
     assert all(len(row) <= 60 for row in rows)
-    assert all(row.startswith(" " * LABEL_WIDTH) for row in rows[1 : len(rows) - 1])
+    assert all(row.startswith(" " * LABEL_WIDTH) for row in rows[1 : len(rows) - 2])
+    assert rows[-2] == ""
     assert rows[-1].startswith("Angela")
     assert view.printed[0].startswith("Alex: word")
 
@@ -161,17 +162,17 @@ async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
         view = app.query_one(TranscriptView)
-        view.add_turn("Denis", "draft a mail")
+        view.add_turn("You", "draft a mail")
         view.add_tool("mail_draft", '{"to": "a@b.c"}', "draft saved")
         view.add_turn("Jarvis", "done")
         await pilot.pause()
         assert view.printed == [
-            "Denis: draft a mail", '▸ mail_draft({"to": "a@b.c"})', "Jarvis: done",
+            "You: draft a mail", '▸ mail_draft({"to": "a@b.c"})', "Jarvis: done",
         ]
         view.toggle_tool()
         await pilot.pause()
         assert view.printed == [
-            "Denis: draft a mail", '▾ mail_draft({"to": "a@b.c"})', "draft saved", "Jarvis: done",
+            "You: draft a mail", '▾ mail_draft({"to": "a@b.c"})', "draft saved", "Jarvis: done",
         ]
         view.toggle_tool()
         await pilot.pause()
@@ -237,3 +238,27 @@ async def test_ctrl_o_opens_every_block_and_again_collapses_them_without_scrolli
         await pilot.pause()
         await pilot.pause()
         assert view.printed.count("result") == 0 and view.scroll_y == 3
+
+
+async def test_a_blank_line_separates_speakers_and_the_first_tool_block_after_a_turn():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_turn("You", "draft a mail")
+        view.add_turn("You", "to Ben")
+        view.add_tool("mail_draft", "{}", "saved")
+        view.add_tool("mail_send", "{}", "staged")
+        view.add_turn("Jarvis", "done")
+        view.add_turn("Jarvis", "really")
+        await pilot.pause()
+        rows = [" ".join(line.text.split()) for line in view.lines]
+    assert rows == [
+        "You draft a mail",
+        "You to Ben",
+        "",
+        "▸ mail_draft({})",
+        "▸ mail_send({})",
+        "",
+        "Jarvis done",
+        "Jarvis really",
+    ]
