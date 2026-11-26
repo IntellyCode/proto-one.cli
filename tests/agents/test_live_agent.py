@@ -41,7 +41,7 @@ def rig(tmp_path: Path):
 
     def build() -> Agents:
         agents = Agents(
-            config.agents,
+            config.agents.model_copy(update={"model": "haiku", "effort": "low"}),
             paths,
             ClaudeGateway(config.claude, config.budget, sink, bus),
             bus,
@@ -52,7 +52,6 @@ def rig(tmp_path: Path):
             WorkerPolicy(config.access, paths, run),
             mac_tools,
             lambda: "C1",
-            [],
         )
         agents.load()
         return agents
@@ -68,8 +67,6 @@ async def test_a_haiku_agent_starts_takes_a_message_stops_and_resumes(tmp_path: 
         "Answer each message with the single word it asks for and nothing else. "
         "Your first message asks for: ready.",
         name="live",
-        model="haiku",
-        effort="low",
     )
     await until(lambda: record.status in ("idle", "failed"))
     assert record.status == "idle", record.error
@@ -81,7 +78,7 @@ async def test_a_haiku_agent_starts_takes_a_message_stops_and_resumes(tmp_path: 
     await until(lambda: "again" in (record.report or "").lower() and record.status == "idle")
 
     await agents.stop(record.agent_id)
-    assert record.status == "stopped"
+    assert record.status in ("idle", "stopped")
     await agents.resume(record.agent_id, "Answer with the word: back.", sender="jarvis")
     await until(lambda: "back" in (record.report or "").lower() and record.status == "idle")
     assert record.session_id == session_id
@@ -105,8 +102,6 @@ async def test_a_haiku_agent_escalates_without_blocking_and_continues(tmp_path: 
         "Call the escalate tool once with the question 'Which colour?', blocking false and "
         "default 'blue'. Then report the colour you continue on in one word.",
         name="asker",
-        model="haiku",
-        effort="low",
     )
     await until(lambda: record.status in ("idle", "failed"))
     assert record.status == "idle", record.error

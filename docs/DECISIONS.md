@@ -7401,3 +7401,22 @@ agent writes in Jarvis's root under `claude.permissions: auto` and reads only un
 
 **Why:** an agent's report and questions live in Jarvis's process and on disk, so a rewind, a
 handover, a reload or a restart leaves them waiting for System 1.
+
+## D-507 Agents are research helpers
+
+**Status:** accepted, 2026-11-26. Amends D-505 and D-506.
+
+**Decision:** an agent finds, reads, runs and reports; `agent.md` states that its work leaves
+every file as it found it. Every agent runs on `agents.model` (Sonnet) at `agents.effort`
+(medium); `agent_start` takes `task` and `name`. `agents.max_running` is 2. The session's
+built-in tools are Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill and ToolSearch; `Write`,
+`Edit`, `NotebookEdit`, `Agent`, `Task` and the background-task tools are disallowed, so an agent
+starts no subagents and `AgentView` draws no nested entries (`AgentEntry.parent` is gone). The
+`jarvis` server holds the tools in `JARVIS_TOOLS` (`agent_opener.py`: Safari browsing and
+reading, Mail, Calendar, Reminders, Books and WhatsApp chat lookups) and `escalate`; the
+`SEND_TOOLS` fence stays. `Agents` receives no write roots under any `claude.permissions`
+setting. System 1 does small changes itself and sends larger builds to the owner's Claude Code
+sessions through the session tools. Stored records with the earlier fields load.
+
+**Why:** collaboration keeps the owner in control of changes; a future Jarvis CLI carries workers
+with tunable effort. Two agents at a time hold the process memory (about 210 MiB each) small.

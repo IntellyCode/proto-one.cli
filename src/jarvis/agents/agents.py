@@ -3,7 +3,6 @@ import re
 import secrets
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
@@ -27,8 +26,6 @@ from jarvis.contracts import (
     AgentRecord,
     AgentSender,
     AgentStatus,
-    Effort,
-    ModelAlias,
 )
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -70,7 +67,6 @@ class Agents:
         policy: WorkerPolicy,
         mac_tools: Callable[[], list[SdkMcpTool[Any]]],
         conversation: Callable[[], str | None],
-        write_roots: list[Path],
         clock: Callable[[], float] = time.time,
     ):
         self._config = config
@@ -87,7 +83,6 @@ class Agents:
             mac_tools,
             self.ask,
             paths.wiki_dir,
-            write_roots,
         )
         self._history = AgentHistory(owner, paths.wiki_dir)
         self._agents: dict[str, Agent] = {}
@@ -181,35 +176,24 @@ class Agents:
             raise ValueError(f"{ref!r} names {len(matches)} agents")
         return matches[0]
 
-    async def start(
-        self,
-        task: str,
-        name: str | None = None,
-        model: ModelAlias | None = None,
-        effort: Effort | None = None,
-    ) -> AgentRecord:
-        """Starts an agent on `task` and returns its record.
+    async def start(self, task: str, name: str | None = None) -> AgentRecord:
+        """Starts an agent on `task` on the configured model and effort and returns its record.
 
         Raises:
-            ValueError: `max_running` agents already run, the name is taken, or Haiku is asked
-                for high effort.
+            ValueError: `max_running` agents already run or the name is taken.
         """
         running = self._running()
         if running >= self._config.max_running:
             raise ValueError(
                 f"{running} of {self._config.max_running} agents run; wait or stop one"
             )
-        model = model or self._config.default_model
-        effort = effort or self._config.default_effort
-        if model == "haiku" and effort == "high":
-            raise ValueError("Haiku runs at low or medium effort")
         name = self._name(task, name)
         record = AgentRecord(
             agent_id=secrets.token_hex(16),
             name=name,
             task=task,
-            model=model,
-            effort=effort,
+            model=self._config.model,
+            effort=self._config.effort,
             status="starting",
             started_ts=self._clock(),
             conversation_id=self._conversation(),

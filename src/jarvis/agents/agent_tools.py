@@ -10,13 +10,6 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 if TYPE_CHECKING:
     from jarvis.agents.agents import Agents
 
-EFFORT_GUIDANCE = (
-    "model picks what the agent knows and judges with; effort picks how long it deliberates. "
-    "Medium fits nearly every task. Low suits a task that needs a strong model's knowledge with "
-    "little deliberation: a lookup or a direct edit given to Opus. High suits a task whose first "
-    "answer is often wrong: an unknown cause to diagnose, a proof, a design bound by many "
-    "constraints; it pairs with Opus or Sonnet. Haiku runs at low or medium."
-)
 _AGENT = {
     "type": "string",
     "description": "The agent's name, its id, or the first 8 characters of its id.",
@@ -29,8 +22,6 @@ _START_SCHEMA = {
             "description": "The brief: the goal, the files involved, and what the agent returns.",
         },
         "name": {"type": "string", "description": "A short name; empty derives one from the task."},
-        "model": {"type": "string", "enum": ["haiku", "sonnet", "opus"]},
-        "effort": {"type": "string", "enum": ["low", "medium", "high"]},
     },
     "required": ["task"],
 }
@@ -78,8 +69,8 @@ class AgentTools:
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "agent_start",
-                "Starts an agent: a Claude Code session that works on one task while the "
-                f"conversation goes on. {EFFORT_GUIDANCE}",
+                "Starts an agent: a research helper, a Claude Code session that finds, reads, "
+                "runs and reports on one task while the conversation goes on.",
                 _START_SCHEMA,
             )(self._start),
             tool(
@@ -120,9 +111,7 @@ class AgentTools:
 
     async def _start(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
-            record = await self._agents.start(
-                args["task"], args.get("name"), args.get("model"), args.get("effort")
-            )
+            record = await self._agents.start(args["task"], args.get("name"))
             if record.status == "failed":
                 return f"Agent {record.name} failed to start: {record.error}"
             return f"Agent {record.name} ({record.short_id}) runs on {record.model}."

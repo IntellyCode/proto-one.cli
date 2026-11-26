@@ -40,8 +40,9 @@ Asks for: `paths.wiki_dir`, the root folder. Changing files also needs `claude.p
 
 ## Longer work
 
-A larger piece of work, such as reading several documents, research on the web or writing code,
-goes to an agent that Jarvis starts and that reports back to him when it is done.
+A larger piece of research, such as reading several documents or searching the web, goes to an
+agent that Jarvis starts and that reports back to him when it is done. Code and other builds go
+to a Claude Code session of yours.
 
 - "Read the three reports in my Work folder and tell me where they disagree."
 
@@ -217,9 +218,9 @@ Asks for: `skills.owner_plugin_dir` set to that folder, such as `/Users/your-nam
 
 ## Long work in the background
 
-Quick things Jarvis does at once. Longer work, a search across many files, a CAD change, a
-calculation, he hands to an agent, a Claude Code session of his own that runs in the background
-while you talk. He says it is running. A finished task is silent and he keeps the result until
+Quick things Jarvis does at once. Longer research, a search across many files, a calculation, he
+hands to an agent, a Claude Code research helper of his own that runs in the background while you
+talk. Small changes Jarvis makes himself; a larger build goes to a Claude Code session of yours. He says it is running. A finished task is silent and he keeps the result until
 you ask. When an agent asks a question, Jarvis answers it himself when the conversation or his
 memory holds the answer; a question only you can answer reaches you as a chime, or as "do you
 have a moment?" once the floor is free, and waits until you ask when you prefer that. Say "tell me
@@ -235,9 +236,12 @@ complete; when you ask him to wait, he takes no actions until you say to go ahea
 
 ## Agents
 
-An agent is a Claude Code session Jarvis opens for one task and holds himself. It works with
-Claude Code's own tools, his Mac tools without any that send, and your skills, and it knows your
-facts and standing preferences. Jarvis starts, reads, messages, interrupts, stops, resumes and
+An agent is a Claude Code research helper Jarvis opens for one task and holds himself. It finds,
+reads, runs and reports, and its work leaves every file as it found it. It works on Sonnet at
+medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill and
+ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
+chats, and your skills, and it knows your facts and standing preferences. At most two agents run
+at once (`agents.max_running`). Jarvis starts, reads, messages, interrupts, stops, resumes and
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
 the assumption in its report. For a question that needs what Jarvis or you hold it calls
 `escalate`: a question that blocks nothing carries a default the agent continues on, and a
@@ -311,7 +315,7 @@ block and Enter opens it. While agents exist, a strip of one row per agent sits 
 rows show and more scroll. Esc moves focus from the Transcript to the strip, where Up and Down or
 a click select a row, Enter or a click opens the agent, and Delete followed by a second Delete
 deletes it. An open agent replaces the Transcript with its live conversation under the labels of
-the agent's name, You and Jarvis, with its subagents' entries indented. The prompt then writes to
+the agent's name, You and Jarvis. The prompt then writes to
 the agent; Ctrl-X interrupts it, Ctrl-K stops it, Ctrl-E resumes it with the prompt's text
 (`Continue.` for an empty prompt) and Esc returns to the Transcript. The status bar reads
 `working 2` while two agents run. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose

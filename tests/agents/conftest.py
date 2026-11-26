@@ -29,7 +29,7 @@ async def noop(args: dict) -> dict:
 
 def mac_tools() -> list[SdkMcpTool]:
     schema = {"type": "object", "properties": {}}
-    names = ("calendar_events", "mail_send", "safari_click")
+    names = ("calendar_events", "mail_send", "safari_click", "type_text", "mail_read")
     return [tool(name, name, schema)(noop) for name in names]
 
 
@@ -48,7 +48,6 @@ class Rig:
         self.bus = EventBus(loop)
         self.gateway = FakeAgentGateway()
         self.conversation = "C1"
-        self.write_roots: list[Path] = []
         self.config = AgentsConfig(**config)
         self.skills = Skills(None)
         self.make()
@@ -68,7 +67,6 @@ class Rig:
             WorkerPolicy(AccessConfig(deny_read=["~/.ssh/**"]), self.paths, run),
             mac_tools,
             lambda: self.conversation,
-            self.write_roots,
         )
         self.agents.load()
 

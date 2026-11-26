@@ -308,19 +308,21 @@ def agent(permissions: str = "safe", **kwargs):
 
 
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
-def test_an_agent_opens_in_auto_mode_with_the_default_tools_and_persists(permissions):
-    options = agent(permissions)
+def test_an_agent_opens_in_auto_mode_with_its_own_tools_and_persists(permissions):
+    options = agent(permissions, tools=["Read", "Bash"])
     assert options.model == "opus"
     assert options.permission_mode == "auto"
-    assert options.tools == DEFAULT_TOOLS
-    assert not set(SUBAGENT_TOOLS) & set(options.disallowed_tools)
+    assert options.tools == ["Read", "Bash"]
+    assert set(SUBAGENT_TOOLS) <= set(options.disallowed_tools)
+    assert "Bash" not in options.disallowed_tools
+    assert {"Write", "Edit", "NotebookEdit"} <= set(options.disallowed_tools)
     assert "no-session-persistence" not in options.extra_args
     assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
     assert "API_TIMEOUT_MS" not in options.env
 
 
 def test_an_agent_holds_the_write_tools_only_with_writes(tmp_path):
-    assert set(MUTATING) <= set(agent().disallowed_tools)
+    assert {"Write", "Edit", "NotebookEdit"} <= set(agent().disallowed_tools)
     writing = agent(write_roots=[tmp_path], writes=True)
     assert not set(MUTATING) & set(writing.disallowed_tools)
 

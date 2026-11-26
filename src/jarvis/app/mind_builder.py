@@ -124,7 +124,6 @@ class MindBuilder:
             parts.policy,
             parts.mac.tools.tools,
             lambda: parts.brain.responder.origin[0],
-            list(writes),
         )
         parts.agents.load()
         parts.brain = Brain(

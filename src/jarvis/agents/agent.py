@@ -185,11 +185,8 @@ class Agent:
             self._changed(self.record)
         match item:
             case AssistantText():
-                if item.agent is None:
-                    self._last_text = item.text
-                self._add(
-                    AgentEntry(ts=self._clock(), kind="text", text=item.text, parent=item.agent)
-                )
+                self._last_text = item.text
+                self._add(AgentEntry(ts=self._clock(), kind="text", text=item.text))
             case ToolCall():
                 self._calls[item.id] = item.name
                 self._add(
@@ -199,7 +196,6 @@ class Agent:
                         tool=item.name,
                         arguments=item.input,
                         call_id=item.id,
-                        parent=item.agent,
                     )
                 )
             case ToolOutcome():
@@ -211,7 +207,6 @@ class Agent:
                         tool=self._calls.get(item.tool_use_id),
                         call_id=item.tool_use_id,
                         is_error=item.is_error,
-                        parent=item.agent,
                     )
                 )
             case RunResult():

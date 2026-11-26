@@ -1,7 +1,10 @@
 import asyncio
+import json
 
 import pytest
 
+from jarvis.agents.agent_opener import SESSION_TOOLS
+from jarvis.config.agents_config import AgentsConfig
 from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput
 from jarvis.sdk.assistant_text import AssistantText
 from tests.agents.conftest import Rig
@@ -45,26 +48,50 @@ async def test_a_started_agent_runs_reports_and_idles(rig: Rig):
 
 async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(rig: Rig):
     rig.gateway.script(query("ok"))
-    record = await rig.agents.start("Research tea", model="opus", effort="high")
+    record = await rig.agents.start("Research tea")
     await until(lambda: record.status == "idle")
     [opened] = rig.gateway.opens
-    assert (opened["role"], opened["effort"], opened["model"]) == ("agent", "high", "opus")
-    assert opened["mcp_tools"] == ["calendar_events", "escalate"]
+    assert (opened["role"], opened["effort"], opened["model"]) == ("agent", "medium", "sonnet")
+    assert opened["mcp_tools"] == ["calendar_events", "mail_read", "escalate"]
+    assert opened["tools"] == SESSION_TOOLS
     assert {"mail_send", "safari_click", "whatsapp_send"} <= set(opened["fenced_tools"])
     assert opened["resume"] is None
     assert opened["cwd"] == rig.paths.wiki_dir
 
 
-async def test_an_agent_writes_only_where_the_write_roots_are_given(rig: Rig):
+async def test_an_agent_session_holds_no_write_roots(rig: Rig):
     rig.gateway.script(query("ok"))
-    first = await rig.agents.start("Read only")
-    await until(lambda: first.status == "idle")
-    rig.write_roots.append(rig.paths.wiki_dir)
-    rig.gateway.script(query("ok"))
-    second = await rig.agents.start("Writer")
-    await until(lambda: second.status == "idle")
-    assert [o["writes"] for o in rig.gateway.opens] == [False, True]
-    assert rig.gateway.opens[1]["write_roots"] == [rig.paths.wiki_dir]
+    record = await rig.agents.start("Read only")
+    await until(lambda: record.status == "idle")
+    [opened] = rig.gateway.opens
+    assert "write_roots" not in opened and "writes" not in opened
+
+
+async def test_a_stored_record_with_extra_fields_loads(rig: Rig):
+    store = rig.paths.data_dir / "agents" / "agents.json"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(
+        json.dumps(
+            [
+                {
+                    "agent_id": "a" * 32,
+                    "name": "old",
+                    "task": "T",
+                    "model": "opus",
+                    "effort": "high",
+                    "status": "idle",
+                    "started_ts": 1.0,
+                    "retired_field": 3,
+                }
+            ]
+        )
+    )
+    rig.make()
+    assert rig.agents.record("a" * 32).name == "old"
+
+
+def test_agents_run_two_at_once_by_default():
+    assert AgentsConfig().max_running == 2
 
 
 async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig):
@@ -187,12 +214,8 @@ async def test_the_cap_counts_starting_and_running_agents(tmp_path):
     await small.agents.start("Two")
 
 
-async def test_haiku_at_high_effort_is_refused(rig: Rig):
-    with pytest.raises(ValueError, match="Haiku"):
-        await rig.agents.start("Task", model="haiku", effort="high")
-
-
-async def test_names_are_unique_and_derived_from_the_task(rig: Rig):
+async def test_names_are_unique_and_derived_from_the_task(tmp_path):
+    rig = Rig(tmp_path, max_running=3)
     rig.gateway.script([HOLD])
     rig.gateway.script([HOLD])
     first = await rig.agents.start("Research the tea market")

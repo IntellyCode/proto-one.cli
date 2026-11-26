@@ -194,9 +194,9 @@ EXPECTED = {
     },
     "skills": {"owner_plugin_dir": None},
     "agents": {
-        "max_running": 4,
-        "default_model": "sonnet",
-        "default_effort": "medium",
+        "max_running": 2,
+        "model": "sonnet",
+        "effort": "medium",
         "tool_search": True,
         "read_count": 5,
         "read_max": 30,

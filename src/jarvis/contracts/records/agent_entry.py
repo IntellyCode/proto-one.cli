@@ -10,8 +10,7 @@ class AgentEntry(BaseModel):
 
     `kind` is `text` (an assistant text), `tool_call` (`tool` with its `arguments`), `tool_result`
     (the `text` of the call `call_id` made by `tool`; `is_error` marks a failed call) or `message`
-    (a user message sent by `sender`). `parent` is the id of the launching call when a sub-agent
-    of the agent produced the entry, and None for the agent's own thread.
+    (a user message sent by `sender`).
     """
 
     ts: float
@@ -22,4 +21,3 @@ class AgentEntry(BaseModel):
     call_id: str = ""
     is_error: bool = False
     sender: AgentSender | None = None
-    parent: str | None = None

@@ -6,10 +6,9 @@ from rich.text import Text
 from jarvis.contracts import AgentEntry, AgentRecord
 from jarvis.ui.agent_strip import DOTS
 from jarvis.ui.palette import INK_DIM, WARM
-from jarvis.ui.transcript_view import JARVIS, LABEL_WIDTH, TranscriptView
+from jarvis.ui.transcript_view import JARVIS, TranscriptView
 
 OWNER = "You"
-NESTED = "↳ "
 RUNNING = "(running)"
 ARGUMENT_LIMIT = 200
 
@@ -20,9 +19,8 @@ class AgentView(TranscriptView):
     `show` clears the pane and draws the agent's entries; `add_entry` appends one more. The
     labels are the agent's name for its texts, `You` for the owner's messages and `Jarvis` for
     the messages of System 1. A tool call is a collapsed block of the transcript's kind that
-    shows `(running)` until its result arrives and then the result. The entries of the agent's
-    own sub-agents draw indented under `↳`: their texts as dim lines and their tool calls as
-    blocks. An entry already drawn from the list `show` received is skipped when its
+    shows `(running)` until its result arrives and then the result.
+    An entry already drawn from the list `show` received is skipped when its
     `AgentOutput` arrives afterwards.
     """
 
@@ -53,18 +51,14 @@ class AgentView(TranscriptView):
         self._draw(entry)
 
     def _draw(self, entry: AgentEntry) -> None:
-        nested = entry.parent is not None
         match entry.kind:
-            case "text" if nested:
-                self.add(Text(" " * (LABEL_WIDTH + 2) + NESTED + entry.text, style=INK_DIM))
             case "text":
                 self.add_turn(self.agent_name, entry.text)
             case "message":
                 label = OWNER if entry.sender == "owner" else JARVIS
                 self.add_turn(label, entry.text)
             case "tool_call":
-                prefix = NESTED if nested else ""
-                self.add_tool(f"{prefix}{entry.tool}", _arguments(entry), RUNNING)
+                self.add_tool(entry.tool or "", _arguments(entry), RUNNING)
                 self._calls[entry.call_id] = self._next_tool - 1
             case "tool_result":
                 self._finish(entry)

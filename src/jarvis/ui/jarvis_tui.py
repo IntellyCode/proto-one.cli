@@ -529,7 +529,7 @@ class JarvisTui(App[None]):
                 case AgentOutput(agent_id=agent_id, entry=entry):
                     if agent_id == self._open:
                         self.agent_view.add_entry(entry)
-                    if entry.kind == "message" and entry.parent is None:
+                    if entry.kind == "message":
                         name = self._agents.record(agent_id).name
                         sender = "You" if entry.sender == "owner" else "Jarvis"
                         self.transcript.add(f"{sender} → {name}: {entry.text}", dim=True)

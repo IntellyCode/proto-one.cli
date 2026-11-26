@@ -166,9 +166,9 @@ responder:
 | `sessions.idle_grace_s` | `2.0` | seconds he waits for a session to go idle after its turn ends before he reports a reply with work still running |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
 | `sessions.approval_s` | `600` | seconds a message he sends to a session on his own initiative waits for your yes |
-| `agents.max_running` | `4` | the most agents that start or run at once; each runs a Claude Code process of about 210 MB |
-| `agents.default_model` | `sonnet` | the model of an agent started without one |
-| `agents.default_effort` | `medium` | the effort of an agent started without one |
+| `agents.max_running` | `2` | the most agents that start or run at once; each runs a Claude Code process of about 210 MB |
+| `agents.model` | `sonnet` | the model of every agent |
+| `agents.effort` | `medium` | the effort of every agent |
 | `agents.tool_search` | `true` | an agent's Jarvis tools load on demand |
 | `agents.read_count` | `5` | the entries Jarvis reads from an agent by default |
 | `agents.read_max` | `30` | the most entries he reads from an agent at once |

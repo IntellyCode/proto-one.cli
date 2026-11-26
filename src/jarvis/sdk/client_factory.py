@@ -36,9 +36,9 @@ class ClientFactory:
     session, resumed up to one message of it; `resume` reopens a persisted session under its own
     id.
 
-    The `agent` role always opens at `permission_mode="auto"` with the default tool preset; its
-    `disallowed_tools` hold the four mutating built-ins unless `writes` is set, and the
-    sub-agent tools stay available to it.
+    The `agent` role always opens at `permission_mode="auto"` with `tools` as its built-ins; its
+    `disallowed_tools` hold `Write`, `Edit` and `NotebookEdit` unless `writes` is set, and the
+    sub-agent and background-task tools (`SUBAGENT_TOOLS`); `Bash` stays available to it.
 
     With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
     `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
@@ -185,6 +185,7 @@ class ClientFactory:
         if plugins:
             tools = [*tools, "Skill"]
         writing = auto and writes
+        closed = [name for name in DISALLOWED_TOOLS if role != AGENT_ROLE or name != "Bash"]
         session_tools = [*tools, *(DISALLOWED_TOOLS if writing else [])]
         mcp_names = [f"mcp__jarvis__{name}" for name in mcp_tools]
         allowed_tools = (
@@ -203,8 +204,8 @@ class ClientFactory:
         if not auto:
             allowed_tools += [f"mcp__{name}" for name in external]
         disallowed_tools = [
-            *([] if writing else DISALLOWED_TOOLS),
-            *(SUBAGENT_TOOLS if auto and role == MIND_ROLE else []),
+            *([] if writing else closed),
+            *(SUBAGENT_TOOLS if auto else []),
         ]
         hooks: dict[Any, list[HookMatcher]] = {}
         if read_roots is not None:
@@ -254,7 +255,7 @@ class ClientFactory:
             effort=effort,
             system_prompt={"type": "file", "path": str(system_prompt)},
             cwd=cwd,
-            tools=DEFAULT_TOOLS if auto else session_tools,
+            tools=DEFAULT_TOOLS if auto and role != AGENT_ROLE else session_tools,
             allowed_tools=allowed_tools,
             disallowed_tools=disallowed_tools,
             mcp_servers={**({"jarvis": mcp} if mcp is not None else {}), **external},

@@ -196,7 +196,7 @@ async def open_alpha(app: JarvisTui, pilot: Pilot) -> None:
     await settle(pilot)
 
 
-async def test_the_view_shows_labels_tools_and_nested_entries():
+async def test_the_view_shows_labels_and_tools():
     agents = FakeAgents([record("alpha")])
     agents.entry_list = [
         entry("message", text="go", sender="owner"),
@@ -204,8 +204,6 @@ async def test_the_view_shows_labels_tools_and_nested_entries():
         entry("message", text="note", sender="jarvis"),
         entry("tool_call", tool="Bash", arguments={"command": "ls"}, call_id="c1"),
         entry("tool_result", tool="Bash", text="file.txt", call_id="c1"),
-        entry("tool_call", tool="Read", arguments={}, call_id="c2", parent="c0"),
-        entry("text", text="inside", parent="c0"),
     ]
     async with running(agents) as (bus, app, pilot, _):
         await open_alpha(app, pilot)
@@ -213,7 +211,6 @@ async def test_the_view_shows_labels_tools_and_nested_entries():
         printed = "\n".join(app.agent_view.printed)
         assert "You: go" in printed and "alpha: working on it" in printed
         assert "Jarvis: note" in printed and "▸ Bash(" in printed
-        assert "↳ Read" in printed and "↳ inside" in printed
         bus.publish(
             AgentOutput(
                 ts=TS, agent_id=agents.records[0].agent_id, entry=entry("text", text="later")

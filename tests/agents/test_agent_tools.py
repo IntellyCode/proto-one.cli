@@ -28,16 +28,15 @@ async def test_the_nine_tools_are_served(rig: Rig):
     }
 
 
-async def test_agent_start_describes_the_effort_guidance(rig: Rig):
-    description = tools(rig)["agent_start"].description
-    assert "Haiku runs at low or medium." in description
-    assert "Medium fits nearly every task." in description
+async def test_agent_start_takes_a_task_and_a_name_only(rig: Rig):
+    properties = tools(rig)["agent_start"].input_schema["properties"]
+    assert set(properties) == {"task", "name"}
 
 
 async def test_start_list_read_message_stop_resume_delete(rig: Rig):
     rig.gateway.script([HOLD, *query("one")], query("two"))
-    reply = await call(rig, "agent_start", task="Research tea", name="tea", model="opus")
-    assert reply.startswith("Agent tea (") and "runs on opus" in reply
+    reply = await call(rig, "agent_start", task="Research tea", name="tea")
+    assert reply.startswith("Agent tea (") and "runs on sonnet" in reply
     assert "tea" in await call(rig, "agent_list")
     assert await call(rig, "agent_message", agent="tea", text="hurry") == "Sent."
     rig.gateway.sessions[0].release()
@@ -72,9 +71,6 @@ async def test_read_shows_open_questions_and_answer_closes_them(rig: Rig):
 
 async def test_a_refusal_answers_as_the_tool_reply(rig: Rig):
     assert await call(rig, "agent_stop", agent="ghost") == "'ghost' names 0 agents"
-    assert "Haiku runs at low or medium" in await call(
-        rig, "agent_start", task="T", model="haiku", effort="high"
-    )
 
 
 async def test_a_failed_start_names_the_reason(rig: Rig):
