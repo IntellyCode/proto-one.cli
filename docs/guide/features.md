@@ -201,12 +201,13 @@ Asks for: `skills.owner_plugin_dir` set to your plugin folder.
 
 ## The screen and its keys
 
-The screen opens on the Transcript (Ctrl-T), the whole conversation under the labels Denis and
-Jarvis, one line per speaker until a pause of five seconds or another speaker, with the words being
-heard and spoken at the bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
+The screen opens on the Brain (Ctrl-B), the first view, to the left of the Transcript (Ctrl-T). The
+Transcript shows the whole conversation under the labels Denis and Jarvis, one line per speaker
+until a pause of five seconds or another speaker, with the words being heard and spoken at the
+bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
 the tool's name and its arguments; Ctrl-O opens the latest block to show the result and collapses
 it again, and with the Transcript focused (Esc) Tab and Shift-Tab choose another block and Enter
-opens it. The prompt `❯` sits at the bottom. Ctrl-B opens the Brain, a drawing of a chip whose
+opens it. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
 blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
 as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →
 keys move between views while the input line is empty, Esc moves between the input line and the

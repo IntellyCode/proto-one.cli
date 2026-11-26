@@ -60,7 +60,7 @@ from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.ui_sources import UiSources
 
-VIEWS = ["transcript", "brain"]
+VIEWS = ["brain", "transcript"]
 OWNER = "Denis"
 FUNCTION_VIEWS = {"voice": "transcript", "ear": "transcript"}
 EVENTS = (
@@ -101,7 +101,7 @@ FADE_S = 1.0
 
 
 class JarvisTui(App[None]):
-    """The main screen: the transcript view, the brain view with the die, and the input prompt.
+    """The main screen: the brain view with the die, the transcript view, and the input prompt.
 
     The header carries the name, the view tabs and the date and time; under it the `StatusBar`
     shows the state and the muted indicator on every view. Clicking the voice or ear block opens
@@ -109,9 +109,9 @@ class JarvisTui(App[None]):
     speech-to-text transcribes them and Jarvis's words as it speaks, wrapped over at most three
     rows, the newest at the bottom, with the transcript scrolling up as the rows grow. No other
     view shows spoken or transcribed text.
-    The transcript view opens first. Turns draw under `Denis` and `Jarvis`; each tool call of
-    System 1 draws as a one-line block that Ctrl-O, Enter in the view or Tab to another block
-    opens and collapses.
+    The brain view opens first, to the left of the transcript view. Turns draw under `Denis` and
+    `Jarvis`; each tool call of System 1 draws as a one-line block that Ctrl-O, Enter in the view
+    or Tab to another block opens and collapses.
     Words the lexicon corrected draw in bold brass, in the live text and in a voice user turn.
     The screen starts empty. Each system that reports makes its block appear, first as its name
     in grey and then with its enclosure; once the mind and the microphone report, the header and the
@@ -230,15 +230,15 @@ class JarvisTui(App[None]):
             yield Tabs(*[Tab(view.capitalize(), id=f"tab-{view}") for view in VIEWS])
             yield Static("", id="clock")
         yield self.bar
-        with ContentSwitcher(initial="transcript"):
-            with Vertical(id="transcript"):
-                yield self.transcript
-                yield self.live
+        with ContentSwitcher(initial="brain"):
             with Vertical(id="brain"):
                 with Horizontal(id="die"):
                     yield DieCaptions("left", self.plate)
                     yield self.plate
                     yield DieCaptions("right", self.plate)
+            with Vertical(id="transcript"):
+                yield self.transcript
+                yield self.live
         with Horizontal(id="prompt"):
             yield Static("❯", id="caret")
             yield MessageBox(PLACEHOLDER, loading(self.state.systems), "input")
@@ -316,7 +316,7 @@ class JarvisTui(App[None]):
     def action_step(self, delta: int) -> None:
         """Moves `delta` views along the tabs while the input line is focused and empty."""
         field = self.query_one(MessageBox)
-        current = self.query_one(ContentSwitcher).current or "transcript"
+        current = self.query_one(ContentSwitcher).current or "brain"
         if self.focused is not field or field.value:
             raise SkipAction()
         index = VIEWS.index(current)
