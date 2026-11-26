@@ -13,7 +13,18 @@ from jarvis.sdk.tool_fence import ToolFence
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 DEFAULT_TOOLS: ToolsPreset = {"type": "preset", "preset": "claude_code"}
-SUBAGENT_TOOLS = ["Agent", "TaskOutput", "TaskStop", "KillShell", "BashOutput"]
+CLI_TASK_TOOLS = [
+    "Agent",
+    "TaskOutput",
+    "TaskStop",
+    "KillShell",
+    "BashOutput",
+    "Monitor",
+    "ScheduleWakeup",
+    "CronCreate",
+    "CronDelete",
+    "CronList",
+]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
@@ -38,12 +49,13 @@ class ClientFactory:
 
     The `agent` role always opens at `permission_mode="auto"` with `tools` as its built-ins; its
     `disallowed_tools` hold `Write`, `Edit` and `NotebookEdit` unless `writes` is set, and the
-    sub-agent and background-task tools (`SUBAGENT_TOOLS`); `Bash` stays available to it.
+    sub-agent, background-task, monitor, wakeup and cron tools (`CLI_TASK_TOOLS`); `Bash` stays
+    available to it.
 
     With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
     `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
     built-in tools. `disallowed_tools` holds the sub-agent and background-task tools
-    (`SUBAGENT_TOOLS`); a read-only auto session (`writes=False`) adds the four mutating
+    (`CLI_TASK_TOOLS`); a read-only auto session (`writes=False`) adds the four mutating
     built-ins. In auto mode `allowed_tools` holds the `Read`, `Glob`, `Grep`, `ToolSearch` and
     `Skill` entries of `tools` plus the MCP names, so every other call reaches the permission
     classifier. Every other session opens at `permission_mode="dontAsk"` with `tools` as its
@@ -64,10 +76,10 @@ class ClientFactory:
     result once the timeouts elapse. Every other role runs with the CLI's defaults for these
     three variables.
 
-    Every session forwards its sub-agents' text as messages. Every role other than `responder`
-    sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so a sub-agent launched through the `Agent` tool
-    runs to its report inside the launching call; the `responder` session runs background tasks,
-    and the CLI reports each one's end with a task notification.
+    Every session forwards its sub-agents' text as messages and sets
+    `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so the CLI runs no background task, monitor,
+    scheduled wakeup or cron job; a sub-agent launched through the `Agent` tool runs to its report
+    inside the launching call.
 
     `mcp_servers` are served beside `jarvis` under their own names,
     and in `safe` mode each server rule `mcp__<name>` is allowed.
@@ -167,9 +179,8 @@ class ClientFactory:
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
             "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
             "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
         }
-        if role != MIND_ROLE:
-            env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
         if role not in PERSISTENT_ROLES:
             env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
         if role in LIVE_ROLES:
@@ -207,7 +218,7 @@ class ClientFactory:
             allowed_tools += [f"mcp__{name}" for name in external]
         disallowed_tools = [
             *([] if writing else closed),
-            *(SUBAGENT_TOOLS if auto else []),
+            *(CLI_TASK_TOOLS if auto else []),
         ]
         hooks: dict[Any, list[HookMatcher]] = {}
         if read_roots is not None:

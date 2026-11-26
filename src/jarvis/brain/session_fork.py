@@ -17,9 +17,10 @@ class SessionFork:
     to the caller; a fork of another reply, one still opening and one that failed are discarded,
     and `take` returns None.
     `discard(reason)` closes the fork in the background and deletes its transcript.
-    `retire(session)` closes a session in the background and deletes its transcript, and
-    `close()` waits for every background close. Each fork logs at INFO when it opens, with its
-    time to ready, when it is used, and when it is discarded, with its age.
+    `retire(session)` closes a session in the background and deletes its transcript, or leaves
+    the transcript with `keep_transcript`; `close()` waits for every background close. Each fork
+    logs at INFO when it opens, with its time to ready, when it is used, and when it is
+    discarded, with its age.
     """
 
     def __init__(self):
@@ -68,9 +69,9 @@ class SessionFork:
         )
         self._spawn(self._drop(opening))
 
-    def retire(self, session: ResponderSession):
-        """Closes `session` in the background."""
-        self._spawn(self._close(session))
+    def retire(self, session: ResponderSession, keep_transcript: bool = False):
+        """Closes `session` in the background; its transcript goes unless `keep_transcript`."""
+        self._spawn(self._close(session, keep_transcript))
 
     async def close(self):
         """Discards the fork and waits for every background close."""
@@ -98,8 +99,8 @@ class SessionFork:
         if not opening.cancelled() and opening.exception() is None:
             await self._close(opening.result())
 
-    async def _close(self, session: ResponderSession):
+    async def _close(self, session: ResponderSession, keep_transcript: bool = False):
         try:
-            await session.discard()
+            await (session.close() if keep_transcript else session.discard())
         except Exception:
             logger.exception("Closing a responder session failed")

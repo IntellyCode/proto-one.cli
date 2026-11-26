@@ -13,6 +13,7 @@ from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     AgentAsked,
     AgentFinished,
+    AgentStopped,
     Event,
     Injection,
     PartialTranscript,
@@ -206,6 +207,7 @@ class TurnController:
             SessionBridgeFault,
             AgentFinished,
             AgentAsked,
+            AgentStopped,
         )
         ticker = None
         try:
@@ -279,6 +281,8 @@ class TurnController:
                 await self._propose(self._queue.from_agent_finished(event, now), now)
             case AgentAsked():
                 await self._propose(self._queue.from_agent_asked(event, now), now)
+            case AgentStopped():
+                await self._propose(self._queue.from_agent_stopped(event, now), now)
 
     def _speaking(self):
         """Clears the owed retelling when a speaking state begins."""

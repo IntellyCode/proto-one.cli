@@ -67,6 +67,7 @@ class Rig:
             WorkerPolicy(AccessConfig(deny_read=["~/.ssh/**"]), self.paths, run),
             mac_tools,
             lambda: self.conversation,
+            "Jarvis",
         )
         self.agents.load()
 

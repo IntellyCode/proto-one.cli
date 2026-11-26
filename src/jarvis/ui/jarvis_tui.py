@@ -487,7 +487,8 @@ class JarvisTui(App[None]):
         match event:
             case AgentChanged(status="starting", agent_id=agent_id):
                 record = self._agents.record(agent_id)
-                return f"Agent {record.name} starts: {' '.join(record.task.split())}"
+                verb = "resumes" if record.session_id else "starts"
+                return f"Agent {record.name} {verb}: {' '.join(record.task.split())}"
             case AgentFinished(name=name):
                 return f"Agent {name} finished"
             case AgentAsked(name=name, question=question):

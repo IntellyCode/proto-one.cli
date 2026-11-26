@@ -91,7 +91,15 @@ def test_a_tap_request_reports_the_prompt_and_the_tap():
         {"access": {"tap": "off", "prompted": True, "granted": False}},
         {"access": {"tap": "on", "prompted": False, "granted": True}},
     ]
-    assert (missing.restarts, granted.restarts) == (1, 1)
+    assert (missing.restarts, granted.restarts) == (0, 1)
+
+
+def test_a_request_after_the_grant_recreates_the_tap_without_a_prompt():
+    channel = FakeChannel()
+    tap = FakeTap(False, True)
+    answer({"tap": "request"}, tap, channel)
+    assert tap.restarts == 1
+    assert channel.events == [{"access": {"tap": "on", "prompted": False, "granted": True}}]
 
 
 def test_another_command_is_ignored():

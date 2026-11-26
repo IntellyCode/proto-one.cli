@@ -240,7 +240,7 @@ async def test_the_ready_line_logs_the_tap_and_the_grant_once(tmp_path, infos):
     assert infos.count("Key tap: off, Input Monitoring missing") == 1
 
 
-async def test_a_missing_grant_requests_once_at_the_first_transcription_start(tmp_path):
+async def test_a_missing_grant_requests_at_each_transcription_start(tmp_path):
     bus = EventBus(asyncio.get_running_loop())
     global_keys = keys(tmp_path, bus, FakeHelper)
     await global_keys.start()
@@ -250,7 +250,7 @@ async def test_a_missing_grant_requests_once_at_the_first_transcription_start(tm
         bus.publish(TranscriptionChanged(ts=0.0, on=on, source="key"))
     await asyncio.sleep(0.05)
     await global_keys.close()
-    assert helper.sent == [{"tap": "request"}]
+    assert helper.sent == [{"tap": "request"}, {"tap": "request"}]
 
 
 async def test_a_tap_event_logs_at_info_while_transcription_is_on(tmp_path):

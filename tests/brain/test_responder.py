@@ -1037,6 +1037,56 @@ async def test_a_superseding_piece_goes_to_the_fork_with_the_reply_gone(
     ]
 
 
+async def test_a_second_rewind_after_a_switch_finds_the_retired_transcript(
+    responder, gateway, bus, config
+):
+    started = await unheard(
+        responder,
+        gateway,
+        [[TextDelta(text="Fine. "), Hold()]],
+        [[TextDelta(text="Fine, and you? "), Hold()]],
+    )
+    gateway.script("responder", reply("Next."))
+    retired = transcript(config, gateway.opens[0]["session_id"])
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: started.closed and gateway.sessions[0].closed)
+    assert retired.exists()
+    await until(lambda: again.anchor is not None)
+    assert again.anchor == ("s-1", "u-0")
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 3)
+    assert gateway.opens[2]["rewind"] == ("s-1", "u-0")
+    assert retired.exists()
+    live = responder._handover.session
+    gateway.sessions[1].point = (live.session_id, "u-1")
+    responder.delete_transcripts()
+    assert not retired.exists()
+
+
+async def test_the_retired_transcript_goes_once_the_new_session_owns_its_point(
+    responder, gateway, bus, config
+):
+    await unheard(
+        responder,
+        gateway,
+        [[TextDelta(text="Fine. "), Hold()]],
+        [reply("Fine, and you?"), reply("Sure.")],
+    )
+    retired = transcript(config, gateway.opens[0]["session_id"])
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    assert retired.exists()
+    fork = gateway.sessions[1]
+    fork.point = (gateway.opens[1]["session_id"], "u-1")
+    await listen(responder, "Next", 30.0)
+    await until(lambda: len(fork.prompts) == 2)
+    assert not retired.exists()
+
+
 AGENT_REPORT = Injection(
     kind="agent", lines=["[Agent tea]: finished: Three PDFs."], source_ref="agent@a:1"
 )
@@ -1180,6 +1230,21 @@ async def test_the_count_carries_across_utterances_until_a_reply_plays(responder
     third = await responder.listen(heard_run("Five."), "U-2", 21.0)
     assert third is not first
     await until(lambda: len(gateway.sessions[0].prompts) == 2)
+
+
+async def test_a_piece_queued_when_a_reply_plays_is_sent_before_the_count_resets(
+    responder, gateway, bus
+):
+    gateway.script("responder", reply("<|nothing|>"), reply("Next."))
+    await responder.start()
+    first = await listen(responder, THREE)
+    await until(lambda: first.finished)
+    queued = await responder.listen(heard_run("Four."), "U-2", 20.0)
+    assert queued is first and len(responder._queued) == 1
+    played(bus)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert gateway.sessions[0].prompts[1].endswith(f"{ALEX}Four.")
+    assert responder._sentences == 0 and not responder._queued
 
 
 async def test_a_cue_without_an_utterance_leaves_the_count(responder, gateway, bus):

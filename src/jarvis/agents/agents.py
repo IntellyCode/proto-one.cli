@@ -26,6 +26,7 @@ from jarvis.contracts import (
     AgentRecord,
     AgentSender,
     AgentStatus,
+    AgentStopped,
 )
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -41,18 +42,19 @@ class Agents:
     """Jarvis's agents: the component that starts, holds, persists and reaches them.
 
     `load()` reads `data/agents/agents.json`; the agents of the stored records that were live come
-    back `stopped` and resume from their session ids. `snapshot()` lists the records of the
-    current conversation and of every live agent. `start()` opens an agent on a task, refused
+    back `stopped` and resume from their session ids. `snapshot()` lists the records of every
+    agent not deleted, newest first. `start()` opens an agent on a task, refused
     while `max_running` agents start or run. Every status change publishes `AgentChanged` and
     writes the store. A finished query publishes `AgentFinished` and an `escalate` call
     `AgentAsked`. A blocking question holds a future that `answer()` resolves; `stop()` and
     `delete()` resolve it with "The task was stopped". An answer to a question nobody waits
     on reaches the agent as a message, and reopens a stopped agent. `entries()` returns an
     agent's conversation, rebuilt from its session transcript while the agent has none in memory.
-    `unsettled()` returns the events of the stored reports and open questions, which the app
-    publishes at start so System 1 receives what a restart interrupted. `tools` are the System 1
-    tools of `AgentTools`. An agent is named by its id, the first 8
-    characters of its id or its name. `close()` writes the store and ends every process.
+    `unsettled()` returns the events of the stored reports, the open questions and the agents
+    `load()` stopped mid-work, which the app publishes at start so System 1 receives what a
+    restart interrupted; a reload stops every working agent and `resume()` continues it. `tools`
+    are the System 1 tools of `AgentTools`. An agent is named by its id, the first 8 characters of
+    its id or its name. `close()` writes the store and ends every process.
     """
 
     def __init__(
@@ -68,6 +70,7 @@ class Agents:
         policy: WorkerPolicy,
         mac_tools: Callable[[], list[SdkMcpTool[Any]]],
         conversation: Callable[[], str | None],
+        assistant: str,
         clock: Callable[[], float] = time.time,
     ):
         self._config = config
@@ -85,10 +88,11 @@ class Agents:
             self.ask,
             paths.wiki_dir,
         )
-        self._history = AgentHistory(owner, paths.wiki_dir)
+        self._history = AgentHistory(owner, assistant, paths.wiki_dir)
         self._files = SessionFiles(paths.wiki_dir)
         self._agents: dict[str, Agent] = {}
         self._announced: dict[str, AgentStatus] = {}
+        self._interrupted: list[AgentStopped] = []
         self._waiting: dict[tuple[str, str], asyncio.Future[str]] = {}
         self.tools = AgentTools(self, config).tools
 
@@ -98,6 +102,15 @@ class Agents:
             if record.live:
                 record.status = "stopped"
                 record.ended_ts = record.ended_ts or self._clock()
+                self._interrupted.append(
+                    AgentStopped(
+                        ts=self._clock(),
+                        agent_id=record.agent_id,
+                        name=record.name,
+                        task=record.task,
+                        stopped_ts=record.ended_ts,
+                    )
+                )
             self._agents[record.agent_id] = self._agent(record, loaded=False)
             self._announced[record.agent_id] = record.status
         self._save()
@@ -111,21 +124,21 @@ class Agents:
         await asyncio.gather(*(agent.close() for agent in self._agents.values()))
 
     def snapshot(self) -> list[AgentRecord]:
-        """Returns the records of the current conversation and of every live agent."""
-        conversation = self._conversation()
-        return [
-            agent.record
-            for agent in self._agents.values()
-            if agent.record.live or agent.record.conversation_id == conversation
-        ]
+        """Returns the records of every agent not deleted, newest first."""
+        return sorted(
+            (agent.record for agent in self._agents.values()),
+            key=lambda record: record.started_ts,
+            reverse=True,
+        )
 
-    def unsettled(self, since: float) -> list[AgentFinished | AgentAsked]:
+    def unsettled(self, since: float) -> list[AgentFinished | AgentAsked | AgentStopped]:
         """Returns the report and every open question of the agents active since `since`.
 
-        The events are the ones the agents published when the report and the questions arose;
-        the proposal queue's delivery ledger tells which of them System 1 already received.
+        The stop of each agent `load()` stopped mid-work comes with them. The events are the ones
+        the agents published when the report and the questions arose; the proposal queue's delivery
+        ledger tells which of them System 1 already received.
         """
-        events: list[AgentFinished | AgentAsked] = []
+        events: list[AgentFinished | AgentAsked | AgentStopped] = list(self._interrupted)
         for agent in self._agents.values():
             record = agent.record
             if (record.ended_ts or record.started_ts) < since:

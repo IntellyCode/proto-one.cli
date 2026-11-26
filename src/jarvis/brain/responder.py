@@ -100,23 +100,23 @@ class Responder:
     without error, and return when it fails first, so each line enters the session once; a piece
     appended to a running generation carries speech only.
 
-    `listen()` takes the words heard since the previous pause as one piece and returns a future
-    that resolves with the `Reply` that carries it. The responder counts the complete sentences
+    `listen()` takes the words heard since the previous pause as one piece and returns a future that
+    resolves with the `Reply` that carries it. The responder counts the complete sentences
     (`count_sentences`) of the owner's speech while he holds the floor; a piece's unfinished
-    sentence counts with the piece that completes it. The count belongs to the floor: it starts
-    at zero and returns to zero when the audio of a reply of Jarvis starts playing
-    (`PlaybackChanged`) and when the conversation ends, whichever utterance the pieces belong
-    to. While fewer than `turns.interrupt_sentences` sentences have been sent, each piece is
-    sent at once: it interrupts a generation that still writes and opens a new query, or opens a
-    new query when none runs. From then on pieces queue while a listening reply exists, and
-    resolve with that reply; the reply carries the utterance of the latest piece it holds. The
-    queue leaves at the running reply's next boundary. A tool call in flight, now or when one
-    starts, takes the queued pieces into the running query through `ResponderSession.append`,
-    where they join its turn. The start of the reply's text, now or when it starts, cuts the
-    reply and sends the queue as one new piece. The queue also goes at `turns.queue_sentences`
-    queued sentences and at the commit. Each reply to pieces is `listening`: its answer
-    sentences wait in its queue, its `ready` and `outcome` describe its latest piece, and the
-    units waiting when a piece is sent are superseded.
+    sentence counts with the piece that completes it. The count belongs to the floor: it starts at
+    zero and returns to zero when the audio of a reply of Jarvis starts playing (`PlaybackChanged`),
+    after the queued pieces are sent, and when the conversation ends, whichever utterance the pieces
+    belong to. While fewer than `turns.interrupt_sentences` sentences have been sent, each piece is
+    sent at once: it interrupts a generation that still writes and opens a new query, or opens a new
+    query when none runs. From then on pieces queue while a listening reply exists, and resolve with
+    that reply; the reply carries the utterance of the latest piece it holds. The queue leaves at
+    the running reply's next boundary. A tool call in flight, now or when one starts, takes the
+    queued pieces into the running query through `ResponderSession.append`, where they join its
+    turn. The start of the reply's text, now or when it starts, cuts the reply and sends the queue
+    as one new piece. The queue also goes at `turns.queue_sentences` queued sentences and at the
+    commit. Each reply to pieces is `listening`: its answer sentences wait in its queue, its `ready`
+    and `outcome` describe its latest piece, and the units waiting when a piece is sent are
+    superseded.
 
     A tool call of a `listening` reply runs the moment System 1 makes it, while the owner keeps
     speaking or after; the first one marks the reply ready with outcome `tool`. `mind()` releases
@@ -135,7 +135,9 @@ class Responder:
     query repeats the superseded query's text ahead of the piece's speech, with no `[Listening]`
     line for that reply. A fork that is still opening at the piece is discarded and the piece
     takes the `[Listening]` path; a fork is also discarded when its reply is released, when
-    another query clears it, and at rotation.
+    another query clears it, and at rotation. The retired session's transcript stays until a
+    query starts on a session whose `point` names its own id, so a second rewind finds its anchor
+    in the transcript the first rewind resumed from.
 
     `inject()` sends signal lines that carry no speech: a finished Claude Code session, an
     agent's report or question, a status line or an intention. `streamed(injection)` reads
@@ -254,6 +256,7 @@ class Responder:
         self._files = SessionFiles(cwd)
         self._closing = False
         self._ended: list[ResponderSession] = []
+        self._kept: list[ResponderSession] = []
         self._floor: Subscription | None = None
         self._floor_task: asyncio.Task[None] | None = None
         self._origin: tuple[str | None, str | None] = (None, None)
@@ -394,6 +397,12 @@ class Responder:
         """Deletes the transcripts of the sessions `close()` ended."""
         ended, self._ended = self._ended, []
         for session in ended:
+            session.delete_transcript()
+        self._clear_kept()
+
+    def _clear_kept(self):
+        kept, self._kept = self._kept, []
+        for session in kept:
             session.delete_transcript()
 
     def snapshot(self) -> HandoverState:
@@ -804,7 +813,8 @@ class Responder:
             self._due = False
             if self._prompt is not None:
                 self._prompt.said.difference_update(generation.said_ids)
-        self._fork.retire(old)
+        self._kept.append(old)
+        self._fork.retire(old, keep_transcript=True)
         return True
 
     async def _watch_floor(self, subscription: Subscription):
@@ -832,11 +842,13 @@ class Responder:
             self._fork.open(generation, partial(session.fork, anchor))
 
     def _hand_over_floor(self):
-        """Resets the sentence count and the queue: Jarvis holds the floor."""
-        if self._sentences or self._queued:
+        """Sends the queued pieces, then resets the sentence count: Jarvis holds the floor."""
+        if self._queued:
+            logger.info("Jarvis's reply plays: {} queued sentences go in", self._queued_sentences)
+            self._flush()
+        if self._sentences:
             logger.info("Sentence count resets: Jarvis's reply plays")
         self._sentences = 0
-        self._queued, self._queued_sentences = [], 0
 
     def _start_generation(self, heard: Heard, batch: list[Piece], prefix: str = "") -> Reply:
         """Starts a listening reply on the words `heard`, after `prefix`, and returns it."""
@@ -1149,6 +1161,8 @@ class Responder:
     ) -> AsyncIterator[AnswerUnit]:
         text = self._framed(text)
         reply.sent, reply.anchor = text, session.point
+        if session.owns_point:
+            self._clear_kept()
         chunks: list[str] = []
         reply.cut = False
         before = session.result
@@ -1268,6 +1282,7 @@ class Responder:
             await session.discard()
         except Exception:
             logger.exception("Responder session close after a usage limit failed")
+        self._clear_kept()
 
     async def _rotate(self, subscription: Subscription):
         async for event in subscription:
@@ -1290,6 +1305,7 @@ class Responder:
                 try:
                     if session is not None:
                         await session.discard()
+                    self._clear_kept()
                     await self._open()
                 except UsagePausedError:
                     logger.info("Responder session stays closed after rotation: usage paused")

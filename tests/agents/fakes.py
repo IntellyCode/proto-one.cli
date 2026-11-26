@@ -3,6 +3,7 @@ from typing import Any
 
 from jarvis.contracts.literals import Effort, Role
 from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.tool_call import ToolCall
@@ -38,16 +39,20 @@ def tool_query(name: str, text: str) -> list[SdkMessage | str]:
 
 
 HOLD = "hold"
+FOLD = "fold"
 
 
 class FakeAgentSession:
     """A session that serves one scripted query per `send`, in the order sent.
 
-    A script is a list of messages; `HOLD` keeps the query running until `abort()` or `release()`.
+    Each query opens with a `PromptEcho` of its prompt, as the Claude Code process echoes a
+    prompt it takes up. A script is a list of messages; `HOLD` keeps the query running until
+    `abort()` or `release()`. A script that is the string `FOLD` stands for a prompt the process
+    folds into the running turn: its echo arrives at once and the turn's result answers both.
     `abort()` ends the held query with an aborted result, as the Claude Code process does.
     """
 
-    def __init__(self, scripts: list[list[SdkMessage | str]]):
+    def __init__(self, scripts: list[list[SdkMessage | str] | str]):
         self._scripts = list(scripts)
         self._sent: asyncio.Queue[str] = asyncio.Queue()
         self._stream: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
@@ -62,6 +67,10 @@ class FakeAgentSession:
     async def send(self, prompt: str) -> None:
         """Queues `prompt` for the next script."""
         self.prompts.append(prompt)
+        if self._scripts and self._scripts[0] == FOLD:
+            self._scripts.pop(0)
+            self._stream.put_nowait(PromptEcho(text=prompt))
+            return
         self._sent.put_nowait(prompt)
 
     async def receive(self):
@@ -89,8 +98,9 @@ class FakeAgentSession:
 
     async def _serve(self) -> None:
         while True:
-            await self._sent.get()
+            prompt = await self._sent.get()
             script = self._scripts.pop(0)
+            await self._stream.put(PromptEcho(text=prompt))
             for message in script:
                 if message == HOLD:
                     await self._released.wait()
@@ -126,7 +136,7 @@ class FakeAgentGateway:
         self.opens: list[dict[str, Any]] = []
         self.sessions: list[FakeAgentSession] = []
 
-    def script(self, *queries: list[SdkMessage | str]) -> None:
+    def script(self, *queries: list[SdkMessage | str] | str) -> None:
         """Queues one session that serves `queries` in order."""
         self._queue.append(FakeAgentSession(list(queries)))
 

@@ -7,8 +7,8 @@ from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.client_factory import (
     CHROME_TOOLS,
+    CLI_TASK_TOOLS,
     DEFAULT_TOOLS,
-    SUBAGENT_TOOLS,
     ClientFactory,
 )
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
@@ -89,12 +89,8 @@ def test_options_match_the_sdk_topology():
         assert options.cwd == kwargs["cwd"], role
         assert options.max_budget_usd == kwargs.get("max_budget_usd"), role
         assert options.include_partial_messages == kwargs.get("partial", False), role
-        background = (
-            {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "CLAUDE_CODE_SKIP_PROMPT_HISTORY"}
-            if role == "responder"
-            else set()
-        )
-        assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == (BASE_ENV - background) | (
+        persistent = {"CLAUDE_CODE_SKIP_PROMPT_HISTORY"} if role == "responder" else set()
+        assert set(options.env) - {"DISABLE_AUTO_COMPACT"} == (BASE_ENV - persistent) | (
             set(REQUEST_ENV) if role == "responder" else set()
         ), role
         assert options.forward_subagent_text, role
@@ -128,7 +124,7 @@ def test_permissions_open_auto_mode_for_the_responder_alone(permissions):
 def test_an_auto_responder_allows_the_read_tools_and_the_jarvis_tools_alone():
     options = responder("auto", tools=[*READ_TOOLS, "WebSearch"])
     assert options.allowed_tools == [*READ_TOOLS] + [f"mcp__jarvis__{n}" for n in RESPONDER_MCP]
-    assert options.disallowed_tools == [*MUTATING, *SUBAGENT_TOOLS]
+    assert options.disallowed_tools == [*MUTATING, *CLI_TASK_TOOLS]
 
 
 def test_an_auto_responder_opens_with_the_default_tool_preset():
@@ -148,7 +144,7 @@ def test_the_other_roles_keep_their_tool_lists_under_auto():
 def test_a_writing_auto_responder_holds_the_write_tools_over_its_write_roots(tmp_path):
     options = responder("auto", writes=True, write_roots=[tmp_path])
     assert options.tools == DEFAULT_TOOLS
-    assert options.disallowed_tools == SUBAGENT_TOOLS
+    assert options.disallowed_tools == CLI_TASK_TOOLS
     assert options.add_dirs == [tmp_path]
 
 
@@ -314,13 +310,20 @@ def agent(permissions: str = "safe", **kwargs):
     )
 
 
+def test_the_cli_task_tools_cover_background_work():
+    assert {"Monitor", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList"} <= set(
+        CLI_TASK_TOOLS
+    )
+    assert {"BashOutput", "KillShell", "TaskOutput", "TaskStop"} <= set(CLI_TASK_TOOLS)
+
+
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
 def test_an_agent_opens_in_auto_mode_with_its_own_tools_and_persists(permissions):
     options = agent(permissions, tools=["Read", "Bash"])
     assert options.model == "opus"
     assert options.permission_mode == "auto"
     assert options.tools == ["Read", "Bash"]
-    assert set(SUBAGENT_TOOLS) <= set(options.disallowed_tools)
+    assert set(CLI_TASK_TOOLS) <= set(options.disallowed_tools)
     assert "Bash" not in options.disallowed_tools
     assert {"Write", "Edit", "NotebookEdit"} <= set(options.disallowed_tools)
     assert "no-session-persistence" not in options.extra_args
@@ -351,4 +354,4 @@ def test_fenced_tools_carry_a_pre_tool_use_hook_over_every_server():
 
 def test_the_responder_keeps_the_sub_agent_tools_closed_under_auto():
     options = responder("auto")
-    assert set(SUBAGENT_TOOLS) <= set(options.disallowed_tools)
+    assert set(CLI_TASK_TOOLS) <= set(options.disallowed_tools)

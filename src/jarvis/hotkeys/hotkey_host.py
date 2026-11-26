@@ -74,18 +74,21 @@ def serve() -> None:
 
 
 def answer(command: dict[str, str], tap: KeyTap, channel: HelperChannel) -> None:
-    """Answers `{"tap": "request"}`: requests Input Monitoring, recreates the tap and reports it.
+    """Answers `{"tap": "request"}`: requests Input Monitoring, rechecks it and reports it.
 
-    The report is `{"event": {"access": {"tap": "on"|"off", "prompted": bool, "granted": bool}}}`,
-    where `prompted` says the system prompt appeared for this request and `granted` says whether
+    The request shows the system prompt when macOS allows it. With Input Monitoring granted, the
+    tap is recreated. The report is
+    `{"event": {"access": {"tap": "on"|"off", "prompted": bool, "granted": bool}}}`, where
+    `prompted` says the system prompt appeared for this request and `granted` says whether
     Input Monitoring is granted after it.
     """
     if command != {"tap": "request"}:
         return
     prompted = tap.request_access()
-    tapped = tap.restart(lambda kind: channel.event(tap=kind))
+    granted = tap.granted()
+    tapped = granted and tap.restart(lambda kind: channel.event(tap=kind))
     channel.event(
-        access={"tap": "on" if tapped else "off", "prompted": prompted, "granted": tap.granted()}
+        access={"tap": "on" if tapped else "off", "prompted": prompted, "granted": granted}
     )
 
 

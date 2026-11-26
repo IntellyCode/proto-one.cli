@@ -5,10 +5,10 @@ import pytest
 
 from jarvis.agents.agent_opener import SESSION_TOOLS
 from jarvis.config.agents_config import AgentsConfig
-from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput
+from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput, AgentStopped
 from jarvis.sdk.assistant_text import AssistantText
 from tests.agents.conftest import Rig
-from tests.agents.fakes import HOLD, SESSION_ID, query, tool_query
+from tests.agents.fakes import FOLD, HOLD, SESSION_ID, FakeAgentGateway, query, tool_query
 
 
 async def settle(count: int = 5):
@@ -120,6 +120,45 @@ async def test_a_message_during_a_running_query_queues_and_the_agent_stays_runni
     entries = await rig.agents.entries(record.agent_id)
     messages = [e for e in entries if e.kind == "message"]
     assert [(e.sender, e.text) for e in messages] == [("owner", "also check Y")]
+
+
+async def test_a_message_the_process_folds_into_the_running_turn_leaves_the_agent_idle(rig: Rig):
+    rig.gateway.script([HOLD, *query("both")], FOLD)
+    record = await rig.agents.start("Task")
+    await settle()
+    await rig.agents.message(record.agent_id, "also check Y")
+    session = rig.gateway.sessions[0]
+    assert session.prompts[1] == "[Alex] also check Y"
+    session.release()
+    await until(lambda: record.status == "idle")
+    assert record.report == "both" and session.closed
+
+
+async def test_a_message_to_a_starting_agent_waits_for_the_open_and_goes_in(rig: Rig):
+    opening = asyncio.Event()
+    real_open = FakeAgentGateway.open
+
+    async def slow_open(self, *args, **kwargs):
+        await opening.wait()
+        return await real_open(self, *args, **kwargs)
+
+    rig.gateway.script([HOLD, *query("one")], query("two"))
+    rig.gateway.open = slow_open.__get__(rig.gateway)
+    starting = asyncio.create_task(rig.agents.start("Task"))
+    await settle()
+    [record] = rig.agents.snapshot()
+    assert record.status == "starting"
+    sending = asyncio.create_task(rig.agents.message(record.agent_id, "also Y"))
+    await settle()
+    assert not sending.done()
+    opening.set()
+    await starting
+    await sending
+    session = rig.gateway.sessions[0]
+    assert session.prompts == ["Begin the task in your brief.", "[Alex] also Y"]
+    session.release()
+    await until(lambda: record.status == "idle")
+    assert record.report == "two"
 
 
 async def test_a_message_to_an_idle_agent_reopens_its_session_with_the_sender(rig: Rig):
@@ -352,6 +391,23 @@ async def test_a_live_agent_comes_back_stopped_after_a_reload(rig: Rig):
     assert loaded.status == "stopped" and loaded.ended_ts is not None
 
 
+async def test_unsettled_names_each_agent_the_load_stopped_mid_work(rig: Rig):
+    rig.gateway.script([HOLD])
+    rig.gateway.script(query("done"))
+    working = await rig.agents.start("Task", name="tea")
+    finished = await rig.agents.start("Other", name="coffee")
+    await until(lambda: finished.status == "idle")
+    await rig.agents.close()
+    rig.make()
+    stopped = [e for e in rig.agents.unsettled(0.0) if isinstance(e, AgentStopped)]
+    assert [(e.agent_id, e.name, e.task) for e in stopped] == [
+        (working.agent_id, "tea", "Task")
+    ]
+    assert stopped[0].stopped_ts == rig.agents.record(working.agent_id).ended_ts
+    rig.make()
+    assert not [e for e in rig.agents.unsettled(0.0) if isinstance(e, AgentStopped)]
+
+
 async def test_close_stops_every_process_and_resolves_waiting_questions(rig: Rig):
     rig.gateway.script([HOLD])
     record = await rig.agents.start("Task")
@@ -362,17 +418,18 @@ async def test_close_stops_every_process_and_resolves_waiting_questions(rig: Rig
     assert await waiting == "The task was stopped"
 
 
-async def test_snapshot_lists_the_conversation_and_every_live_agent(rig: Rig):
+async def test_snapshot_lists_every_agent_not_deleted_newest_first(rig: Rig):
     rig.gateway.script([HOLD])
     live = await rig.agents.start("Live")
     rig.gateway.script(query("one"))
     old = await rig.agents.start("Old")
     await until(lambda: old.status == "idle")
     await rig.agents.stop(old.agent_id)
+    live.started_ts, old.started_ts = 1.0, 2.0
     rig.conversation = "C2"
+    assert [r.name for r in rig.agents.snapshot()] == [old.name, live.name]
+    await rig.agents.delete(old.agent_id)
     assert [r.name for r in rig.agents.snapshot()] == [live.name]
-    rig.conversation = "C1"
-    assert {r.name for r in rig.agents.snapshot()} == {live.name, old.name}
 
 
 async def test_output_events_carry_each_entry(rig: Rig):

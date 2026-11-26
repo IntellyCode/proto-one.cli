@@ -22,11 +22,9 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
-from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
-from jarvis.sdk.task_ended import TaskEnded
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
@@ -512,80 +510,8 @@ def echo(text: str) -> UserMessage:
     return UserMessage(content=text)
 
 
-def ended(task_id: str = "t-1") -> TaskNotificationMessage:
-    return TaskNotificationMessage(
-        subtype="task_notification",
-        data={},
-        task_id=task_id,
-        status="completed",
-        output_file="",
-        summary="Three PDFs.",
-        uuid="u",
-        session_id="s-1",
-    )
-
-
-FOUND = AssistantMessage(content=[TextBlock(text="It found three PDFs.")], model="claude-haiku-5-5")
-INJECTED = replace(RESULT, origin={"kind": "task-notification"}, result="It found three PDFs.")
-
-
 async def collect(stream) -> list:
     return [message async for message in stream]
-
-
-async def collected(stream, count: int) -> list:
-    return [await asyncio.wait_for(anext(stream), 2.0) for _ in range(count)]
-
-
-async def test_between_queries_a_task_end_and_its_injected_turn_go_aside():
-    sink = FakeRunSink()
-    client = StubClient(True, [ended(), FOUND, INJECTED])
-    sdk_session = session(client, sink)
-    aside = sdk_session.aside()
-    assert await collected(aside, 2) == [
-        TaskEnded(task_id="t-1", status="completed", summary="Three PDFs.", during_query=False),
-        InjectedReply(text="It found three PDFs.", origin="task-notification"),
-    ]
-    assert len(sink.runs) == 1
-    asking = asyncio.create_task(collect(sdk_session.ask("go")))
-    while not client.prompts:
-        await asyncio.sleep(0)
-    client.queue.put_nowait(delta("Hi."))
-    client.queue.put_nowait(RESULT)
-    messages = await asyncio.wait_for(asking, 2.0)
-    assert [type(m) for m in messages] == [TextDelta, RunResult]
-    await aside.aclose()
-
-
-async def test_an_ask_reads_its_own_answer_after_the_rest_of_an_injected_turn():
-    client = replaying(
-        StubClient(True, [delta("It found "), FOUND, INJECTED, echo("go"), delta("Hi."), RESULT])
-    )
-    sdk_session = session(client)
-    aside = sdk_session.aside()
-    messages = [m async for m in sdk_session.ask("go")]
-    assert [type(m) for m in messages] == [PromptEcho, TextDelta, RunResult]
-    assert messages[1] == TextDelta(text="Hi.")
-    assert await collected(aside, 1) == [
-        InjectedReply(text="It found three PDFs.", origin="task-notification")
-    ]
-    await aside.aclose()
-
-
-async def test_a_task_that_ends_inside_a_query_goes_aside_as_carried_by_it():
-    client = replaying(StubClient(True, [echo("go"), delta("One "), ended(), delta("two"), RESULT]))
-    sdk_session = session(client)
-    aside = sdk_session.aside()
-    messages = [m async for m in sdk_session.ask("go")]
-    assert messages == [
-        PromptEcho(text="go"),
-        TextDelta(text="One "),
-        TextDelta(text="two"),
-        RUN_RESULT,
-    ]
-    [task] = await collected(aside, 1)
-    assert task.during_query
-    await aside.aclose()
 
 
 async def test_a_subagent_stream_yields_no_text_delta_of_the_main_thread():

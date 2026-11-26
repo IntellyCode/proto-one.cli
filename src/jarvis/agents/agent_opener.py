@@ -28,7 +28,6 @@ JARVIS_TOOLS = frozenset(
         "safari_tabs",
         "safari_close_tab",
         "safari_bookmarks",
-        "safari_js",
         "mail_search",
         "mail_read",
         "mail_check",
@@ -54,8 +53,9 @@ class AgentOpener:
     prompt of `AgentPrompt`, the tools `SESSION_TOOLS`, `ToolSearch` and `Skill` (the owner's
     skills), and the `jarvis` server: the tools of `mac_tools()` named in `JARVIS_TOOLS`, and
     `escalate`. The folder-policy hook bounds the file tools to `cwd` and the policy's deny
-    list, and a `PreToolUse` hook denies the names in `SEND_TOOLS`. With `resume`, the session
-    continues the persisted session of the record. The log line of each open names the
+    list, and a `PreToolUse` hook denies the names in `SEND_TOOLS`. The session opens with
+    replay, so the CLI echoes each prompt it takes up. With `resume`, the session continues the
+    persisted session of the record. The log line of each open names the
     resident size of the process the open added.
     """
 
@@ -108,6 +108,7 @@ class AgentOpener:
             settings=self._policy.write(f"agent-{record.short_id}"),
             plugins=self._skills.plugins(),
             fenced_tools=sorted(SEND_TOOLS),
+            replay=True,
             resume=record.session_id if resume else None,
         )
         added = {

@@ -246,8 +246,11 @@ deletes agents. An agent decides how to do its task when a wrong choice is cheap
 the assumption in its report. For a question that needs what Jarvis or you hold it calls
 `escalate`: a question that blocks nothing carries a default the agent continues on, and a
 blocking question waits for the answer. Agents and their reports and open questions are kept in
-`data/agents/agents.json` and return after a restart as stopped agents that resume from their
-sessions.
+`data/agents/agents.json`. The agent strip and `agent_list` show every agent not deleted, newest
+first. A reload or restart stops the agents that were working; they return as stopped agents that
+resume from their sessions, and Jarvis hears at start which ones stopped mid-work. A message typed
+to a working agent joins its running turn, and a message typed while an agent starts goes in once
+it has opened.
 
 ## Memory
 

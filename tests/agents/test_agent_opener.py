@@ -20,5 +20,9 @@ def test_every_agent_tool_exists_in_the_mac_tool_set():
     assert JARVIS_TOOLS <= defined
 
 
+def test_the_agents_cannot_run_page_scripts():
+    assert "safari_js" not in JARVIS_TOOLS
+
+
 def test_no_agent_tool_sends():
     assert not JARVIS_TOOLS & SEND_TOOLS

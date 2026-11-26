@@ -14,7 +14,7 @@ class SessionFiles:
     `<session id>/` when the session wrote one. `delete(session_id)` removes that session's
     file and folder and logs one INFO line per removal; `clear()` removes every session
     transcript of the project folder. Only names that are UUIDs inside the project folder are
-    removed, and a project folder that does not exist holds nothing to remove.
+    removed, and both calls act on the project folder when it exists.
     """
 
     def __init__(self, cwd: Path):

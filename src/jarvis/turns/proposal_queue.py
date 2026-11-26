@@ -9,6 +9,7 @@ from jarvis.bus import EventBus
 from jarvis.contracts import (
     AgentAsked,
     AgentFinished,
+    AgentStopped,
     Injection,
     ProposalOutcome,
     ProposalResolved,
@@ -29,6 +30,7 @@ EXPIRY_S = 1800.0
 AGENT_EXPIRY_S = 86_400.0
 AGENT_REF = "agent@"
 QUESTION_REF = "agent-question@"
+STOPPED_REF = "agent-stopped@"
 
 
 class ProposalQueue:
@@ -147,6 +149,21 @@ class ProposalQueue:
         )
         return self._agent_proposal(
             f"{QUESTION_REF}{event.agent_id}:{question.question_id}", event.name, text, now
+        )
+
+    def from_agent_stopped(self, event: AgentStopped, now: float) -> SpeechProposal:
+        """Returns the proposal for an agent a restart stopped mid-work, expiring in a day.
+
+        The injection is one `[Agent <name>]` line carrying `stopped by the restart while working
+        on <task>; resume it with agent_resume or tell the owner`; the source ref names the agent
+        and the time it was stopped.
+        """
+        text = (
+            f"stopped by the restart while working on {event.task[:200]!r}; "
+            "resume it with agent_resume or tell the owner"
+        )
+        return self._agent_proposal(
+            f"{STOPPED_REF}{event.agent_id}:{event.stopped_ts:.0f}", event.name, text, now
         )
 
     def from_bridge_fault(self, event: SessionBridgeFault, now: float) -> SpeechProposal:

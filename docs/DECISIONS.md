@@ -7440,3 +7440,34 @@ memory pass. `Agents.delete` deletes the deleted agent's transcript by its sessi
 agents' project folder; a stopped or idle agent keeps its transcript for `resume`. The turn log
 and memory hold what lasts; the summary pass, the memory pass and the start catch-up read turn
 lines and open fresh sessions, and nothing else reads System 1's transcripts.
+
+## D-509 Round 13 verification fixes
+
+**Status:** accepted, 2026-11-26. Amends D-501, D-502, D-504, D-505, D-506, D-507 and D-508.
+
+**Decision:**
+- An agent session opens with replay. `Agent` owes the prompts it sent while a turn runs until
+  their echoes arrive (the `SdkSession.append` rule, `holds`); a turn's result with nothing owed
+  ends the turn, the process closes and the status is `idle`. A message sent while the agent
+  starts waits for the open and then goes in. (D-505)
+- `Agents.snapshot()` and `agent_list` return every agent not deleted, newest first. (D-505)
+- `safari_js` leaves `JARVIS_TOOLS`. (D-507)
+- `config/prompts/responder.md` states that a reload stops working agents, which resume with
+  `agent_resume`, and that handovers leave them running. `Agents.load()` records each agent it
+  sets from live to `stopped`; `unsettled()` returns an `AgentStopped` event for each, which
+  `ProposalQueue.from_agent_stopped` turns into an `[Agent <name>]` line under the source ref
+  `agent-stopped@<id>:<stopped_ts>`; the delivery ledger refuses a repeat. (D-505)
+- The transcript line of a relaunch reads "resumes" and of a first start "starts". The sender tag
+  of `AgentHistory` reads the configured assistant name. (D-505)
+- A retired System 1 session's transcript stays until a query starts on a session whose `point`
+  names its own session id (`ResponderSession.owns_point`); a second rewind after a fork switch
+  finds its anchor. (D-508)
+- Every session sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`; `CLI_TASK_TOOLS` (`Agent`,
+  `TaskOutput`, `TaskStop`, `KillShell`, `BashOutput`, `Monitor`, `ScheduleWakeup`,
+  `CronCreate`, `CronDelete`, `CronList`) lists the tools disallowed where the session runs in
+  auto mode. `SdkSession.aside()`, `TaskEnded` and `InjectedReply` leave. (D-504, D-506)
+- `Responder._hand_over_floor` sends the queued pieces before the sentence count resets.
+  (D-501)
+- Each transcription start while Input Monitoring is missing sends the helper
+  `{"tap": "request"}`; the helper rechecks the grant and recreates the tap once it exists. The
+  system prompt shows once under macOS's rules. (D-502)

@@ -189,6 +189,19 @@ async def test_the_transcript_names_agent_start_finish_question_and_messages():
         assert "You → alpha: hi" in printed and "Jarvis → alpha: yo" in printed
 
 
+async def test_a_relaunched_agent_reads_resumes_and_a_first_start_reads_starts():
+    agents = FakeAgents([record("alpha", session_id="s-1"), record("beta")])
+    async with running(agents) as (bus, app, pilot, _):
+        for agent in agents.records:
+            bus.publish(
+                AgentChanged(ts=TS, agent_id=agent.agent_id, status="starting", running_count=1)
+            )
+        await settle(pilot)
+        printed = "\n".join(app.transcript.printed)
+        assert "Agent alpha resumes: task of alpha" in printed
+        assert "Agent beta starts: task of beta" in printed
+
+
 async def open_alpha(app: JarvisTui, pilot: Pilot) -> None:
     app.strip.focus()
     await pilot.press("enter")

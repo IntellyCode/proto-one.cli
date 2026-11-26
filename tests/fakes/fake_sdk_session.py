@@ -71,9 +71,9 @@ class FakeSdkSession:
     takes it up; a scripted `PromptEcho` of the same prompt stands in for it. An `interrupt()`
     ends the running query before its next message. A `CallTool` entry yields its call and outcome
     at once. A script that ends in `Hold` streams empty deltas until the session is interrupted. A
-    `Fail` script entry ends the feed and raises its error from `receive()`. `put_aside(item)`
-    hands `item` to the reader of `aside()`. Each `RunResult` an `ask()` yields sets `point` to
-    its session id and the query's number; `tasks` holds the ids of the tasks a test sets running.
+    `Fail` script entry ends the feed and raises its error from `receive()`. Each `RunResult` an
+    `ask()` yields sets `point` to its session id and the query's number; `tasks` holds the ids of
+    the tasks a test sets running.
     """
 
     def __init__(
@@ -81,7 +81,6 @@ class FakeSdkSession:
         asks: list[list[SdkMessage | Hold | Fail | RunTool | CallTool]],
     ):
         self._asks = deque(asks)
-        self._aside: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
         self._scripts: asyncio.Queue = asyncio.Queue()
         self._stream: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
         self._feeder: asyncio.Task | None = None
@@ -128,15 +127,6 @@ class FakeSdkSession:
         """Records `prompt` as appended to the running `ask()`."""
         self.appended.append(prompt)
 
-    async def aside(self) -> AsyncIterator[SdkMessage]:
-        """Yields the items handed to `put_aside` until the session closes."""
-        while (item := await self._aside.get()) is not None:
-            yield item
-
-    def put_aside(self, item: SdkMessage) -> None:
-        """Hands `item` to the reader of `aside()`."""
-        self._aside.put_nowait(item)
-
     async def text(self, prompt: str) -> tuple[str, RunResult]:
         """Returns the joined text of the next script and its `RunResult`."""
         parts: list[str] = []
@@ -180,7 +170,6 @@ class FakeSdkSession:
         """Marks the session closed."""
         self.closed = True
         self._stream.put_nowait(None)
-        self._aside.put_nowait(None)
 
     async def _feed(self) -> None:
         while True:

@@ -37,11 +37,12 @@ class GlobalKeys:
     (`Key tap: typed|paste|focus`) and at DEBUG otherwise. A key whose registration status
     differs from `noErr` logs a WARNING naming the key and the status. The ready line carries
     `tap` and `access`, and one INFO per helper start reads `Key tap: on, Input Monitoring
-    granted` (or `off`, `missing`). The first time transcription turns on (`TranscriptionChanged`
-    with `on`) while Input Monitoring is missing, `GlobalKeys` sends the helper
-    `{"tap": "request"}`; the helper requests Input Monitoring, which shows the system prompt
-    once, and recreates the tap. The helper answers `{"access": {"tap", "prompted", "granted"}}`:
-    `prompted` logs one INFO, and a tap still `off` logs one WARNING per helper run. `start`
+    granted` (or `off`, `missing`). Each time transcription turns on (`TranscriptionChanged` with
+    `on`) while Input Monitoring is missing, `GlobalKeys` sends the helper `{"tap": "request"}`;
+    the helper requests Input Monitoring, which shows the system prompt once under macOS's
+    rules, and recreates the tap once the grant exists. The helper answers
+    `{"access": {"tap", "prompted", "granted"}}`: `prompted` logs one INFO, and a tap still
+    `off` logs one WARNING per helper run. `start`
     launches the helper in the background and returns at once; when the helper fails to start,
     one ERROR is logged, `on_failed(text)` is called and Jarvis runs on without keys. The helper
     restarts when it dies, within the toolkit's budget, and `on_failed` is called when the
@@ -67,7 +68,6 @@ class GlobalKeys:
         self._watching: asyncio.Task[None] | None = None
         self._tap_on = True
         self._granted = True
-        self._requested = False
         self._transcribing = False
         self._warned = False
 
@@ -110,8 +110,7 @@ class GlobalKeys:
         try:
             async for event in subscription:
                 self._transcribing = event.on
-                if event.on and not self._granted and not self._requested and self._helper:
-                    self._requested = True
+                if event.on and not self._granted and self._helper:
                     self._helper.send({"tap": "request"})
         finally:
             subscription.close()
@@ -124,7 +123,6 @@ class GlobalKeys:
                 logger.warning("Global key {} registered with status {}", name, status)
         self._tap_on = payload["tap"] == "on"
         self._granted = payload["access"] == "granted"
-        self._requested = False
         self._warned = False
         logger.info(
             "Key tap: {}, Input Monitoring {}", "on" if self._tap_on else "off", payload["access"]

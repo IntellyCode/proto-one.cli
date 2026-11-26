@@ -9,10 +9,16 @@ class StubSession:
 
     def __init__(self):
         self.closed = False
+        self.kept = False
 
     async def discard(self):
         """Marks the session closed and its transcript deleted."""
         self.closed = True
+
+    async def close(self):
+        """Marks the session closed and its transcript kept."""
+        self.closed = True
+        self.kept = True
 
 
 def reply() -> Reply:
@@ -68,6 +74,13 @@ async def test_a_fork_that_fails_to_open_is_never_taken():
     await asyncio.sleep(0)
     assert fork.take(first) is None
     await fork.close()
+
+
+async def test_retire_with_keep_transcript_closes_and_leaves_the_transcript():
+    fork, session = SessionFork(), StubSession()
+    fork.retire(session, keep_transcript=True)  # type: ignore[arg-type]
+    await fork.close()
+    assert session.closed and session.kept
 
 
 async def test_retire_closes_a_session_in_the_background():

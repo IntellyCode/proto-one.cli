@@ -8,21 +8,21 @@ from jarvis.contracts import AgentEntry, AgentSender
 from jarvis.personality.owner_name import OwnerName
 
 BEGIN = "Begin the task in your brief."
-JARVIS = "Jarvis"
 
 
 class AgentHistory:
     """The messages an agent receives and the entries rebuilt from its session transcript.
 
     `tagged` puts the sender's label in front of a message, `[<owner>] <text>` or
-    `[Jarvis] <text>`. `entries` reads the main thread of a persisted session from its jsonl
-    file under `cwd` and returns its text, tool calls, tool results and messages as entries; a
-    message's sender is read from its tag, and the opening message that starts the task is
-    left out.
+    `[<assistant>] <text>`, with the assistant's configured name. `entries` reads the main
+    thread of a persisted session from its jsonl file under `cwd` and returns its text, tool
+    calls, tool results and messages as entries; a message's sender is read from its tag, and the
+    opening message that starts the task is left out.
     """
 
-    def __init__(self, owner: OwnerName, cwd: Path):
+    def __init__(self, owner: OwnerName, assistant: str, cwd: Path):
         self._owner = owner
+        self._assistant = assistant
         self._cwd = cwd
 
     def tagged(self, sender: AgentSender, text: str) -> str:
@@ -82,7 +82,7 @@ class AgentHistory:
         return None, text
 
     def _label(self, sender: AgentSender) -> str:
-        return JARVIS if sender == "jarvis" else self._owner.label
+        return self._assistant if sender == "jarvis" else self._owner.label
 
 
 def _result_text(content: Any) -> str:

@@ -10,6 +10,7 @@ from jarvis.contracts import (
     AgentAsked,
     AgentFinished,
     AgentQuestion,
+    AgentStopped,
     ConversationEnded,
     Event,
     FinalTranscript,
@@ -486,6 +487,16 @@ async def test_an_agent_question_is_injected_when_the_room_is_idle(make):
     rig.publish(AgentAsked(ts=0.0, agent_id="a" * 32, name="tea", question=question))
     await rig.time.advance(1.5)
     assert rig.responder.injected[-1].kind == "agent"
+
+
+async def test_an_agent_stopped_by_a_restart_is_injected_when_the_room_is_idle(make):
+    rig = await make()
+    await rig.time.advance(1.0)
+    rig.publish(
+        AgentStopped(ts=0.0, agent_id="a" * 32, name="tea", task="Read mails", stopped_ts=5.0)
+    )
+    await rig.time.advance(1.5)
+    assert "stopped by the restart" in rig.responder.injected[-1].lines[0]
 
 
 async def test_a_session_report_rides_once_with_the_owner_s_turn(make):

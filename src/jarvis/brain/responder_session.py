@@ -50,7 +50,8 @@ class ResponderSession:
     `point` is the latest transcript point of the session, a session id and a message uuid, and
     `fork(point)` opens a second session with the same settings whose history is this one's up
     to `point`, under a new session id; a fork's `point` is the point it resumed at until it reads
-    a message of its own. `session_id` is the id the session's transcript carries, assigned at
+    a message of its own, and `owns_point` reads whether `point` names the session's own id.
+    `session_id` is the id the session's transcript carries, assigned at
     construction. `close()` ends the process and leaves the transcript; `discard()` closes the
     session and deletes its transcript, and `delete_transcript()` deletes it alone.
     """
@@ -158,6 +159,12 @@ class ResponderSession:
     def point(self) -> tuple[str, str] | None:
         """Returns the session id and uuid of the latest transcript point."""
         return self._session.point or self._rewind
+
+    @property
+    def owns_point(self) -> bool:
+        """Returns whether `point` names this session's own transcript."""
+        point = self._session.point
+        return point is not None and point[0] == self.session_id
 
     @property
     def tool_running(self) -> bool:

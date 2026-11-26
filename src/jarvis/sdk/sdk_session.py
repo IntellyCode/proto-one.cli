@@ -31,12 +31,10 @@ from jarvis.contracts.literals import Role
 from jarvis.contracts.records.sdk_run_record import SdkRunRecord
 from jarvis.ids import new_id
 from jarvis.sdk.assistant_text import AssistantText
-from jarvis.sdk.injected_reply import InjectedReply
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_message import SdkMessage
-from jarvis.sdk.task_ended import TaskEnded
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
@@ -88,14 +86,6 @@ class SdkSession:
     record and in its `RunResult`, is the rise of that total since the previous run. With
     `log_chars` set, each tool result goes to the debug log with its tool's name, its first
     `log_chars` characters.
-
-    Turns the CLI runs on its own, such as the turn after a background task ends, go aside:
-    `aside()` reads the stream while no `ask()` or `interrupt()` reads it and yields a `TaskEnded`
-    for each task notification and an `InjectedReply` with the main-thread text of each turn whose
-    `ResultMessage` carries an origin other than `human`. Inside an `ask()` those notifications and
-    results go aside too, and on a session opened with replay so does every assistant, stream and
-    user message read before the echo of the asked prompt: the rest of a turn the CLI ran before
-    it took the prompt up. Each result is metered.
 
     `append(prompt)` puts a prompt on the live client during an `ask()` of a session opened with
     replay. The CLI takes it up inside the running turn after a tool result, or as a turn of its
@@ -149,15 +139,7 @@ class SdkSession:
         self._in_flight = False
         self._paused = False
         self._cut = False
-        self._asked = ""
         self._owed: list[str] = []
-        self._echoed = True
-        self._readers = 0
-        self._quiet = asyncio.Event()
-        self._quiet.set()
-        self._busy = asyncio.Event()
-        self._aside: asyncio.Queue[SdkMessage | None] = asyncio.Queue()
-        self._foreign_text: list[str] = []
         self._replay = "replay-user-messages" in client.options.extra_args
         self._started_ts = 0.0
         self._total_usd = 0.0
@@ -174,7 +156,6 @@ class SdkSession:
         as `ToolStarted` ahead of the `ToolCall` that carries its input. The stream ends with the
         `RunResult`, or ends early when `interrupt()` drains the query.
         """
-        self._reading(1)
         try:
             await self.interrupt()
             self._query += 1
@@ -182,9 +163,7 @@ class SdkSession:
             self._started_ts = time.time()
             self._in_flight = True
             self._cut = False
-            self._asked = prompt
             self._owed = []
-            self._echoed = not self._replay
             failed = False
             await self._client.query(prompt)
             while (message := await self._receive(query)) is not None:
@@ -197,8 +176,6 @@ class SdkSession:
         except CONNECTION_ERRORS as error:
             self._in_flight = False
             raise ConnectionTroubleError(str(error)) from error
-        finally:
-            self._reading(-1)
         if self._ended:
             raise ConnectionTroubleError("The Claude message stream ended")
         if self._paused and self._gate is not None:
@@ -220,19 +197,6 @@ class SdkSession:
         except BaseException:
             self._owed.remove(prompt)
             raise
-
-    async def aside(self) -> AsyncIterator[SdkMessage]:
-        """Yields the `TaskEnded` and `InjectedReply` items of the stream until it ends.
-
-        One consumer reads it for the session's lifetime; it reads the stream while no `ask()`
-        or `interrupt()` reads it.
-        """
-        watcher = asyncio.create_task(self._watch())
-        try:
-            while (item := await self._aside.get()) is not None:
-                yield item
-        finally:
-            watcher.cancel()
 
     async def send(self, prompt: str | list[dict[str, Any]]) -> None:
         """Sends `prompt` on the live client and leaves every query in flight running.
@@ -284,15 +248,11 @@ class SdkSession:
         """Interrupts the running query and drains it up to its `ResultMessage`."""
         if not self._in_flight:
             return
-        self._reading(1)
-        try:
-            query = self._query
-            self._cut = True
-            await self._client.interrupt()
-            while await self._receive(query) is not None:
-                pass
-        finally:
-            self._reading(-1)
+        query = self._query
+        self._cut = True
+        await self._client.interrupt()
+        while await self._receive(query) is not None:
+            pass
 
     async def close(self) -> None:
         """Disconnects the client and ends its CLI process."""
@@ -315,14 +275,10 @@ class SdkSession:
                 if message is None:
                     self._in_flight = False
                     self._ended = True
-                    self._aside.put_nowait(None)
                     return None
                 if self._settles(message):
                     if self._cut:
                         await self._client.interrupt()
-                    continue
-                if self._goes_aside(message):
-                    await self._foreign(message)
                     continue
                 if isinstance(message, ResultMessage):
                     self._in_flight = bool(self._owed)
@@ -334,86 +290,11 @@ class SdkSession:
         echo = _echo_text(message)
         if echo is None or not self._owed:
             return False
-        left = [prompt for prompt in self._owed if not _holds(echo, prompt)]
+        left = [prompt for prompt in self._owed if not holds(echo, prompt)]
         if len(left) == len(self._owed):
             return False
         self._owed = left
         return True
-
-    def _goes_aside(self, message: Message) -> bool:
-        """Returns whether `message`, read inside an `ask()`, belongs to a turn of the CLI's own."""
-        if isinstance(message, TaskNotificationMessage):
-            return True
-        if isinstance(message, ResultMessage):
-            return _origin(message) is not None
-        if self._echoed:
-            return False
-        if (echo := _echo_text(message)) is not None and _holds(echo, self._asked):
-            self._echoed = True
-            return False
-        return isinstance(message, (AssistantMessage, StreamEvent, UserMessage))
-
-    async def _foreign(self, message: Message):
-        """Sets aside `message` of a turn the CLI runs on its own."""
-        match message:
-            case TaskNotificationMessage():
-                self._aside.put_nowait(
-                    TaskEnded(
-                        task_id=message.task_id,
-                        status=message.status,
-                        summary=message.summary,
-                        during_query=self._in_flight and self._echoed,
-                    )
-                )
-            case AssistantMessage(content=blocks, parent_tool_use_id=None):
-                self._foreign_text += [b.text for b in blocks if isinstance(b, TextBlock)]
-            case ResultMessage():
-                await self._meter(message)
-                origin = _origin(message)
-                text, self._foreign_text = "".join(self._foreign_text), []
-                if origin is not None:
-                    self._aside.put_nowait(InjectedReply(text=text, origin=origin))
-
-    async def _watch(self):
-        """Reads the stream while no `ask()` or `interrupt()` reads it; sets every message aside."""
-        while not self._ended:
-            await self._quiet.wait()
-            async with self._lock:
-                if self._readers:
-                    continue
-                if self._pending is None:
-                    self._pending = asyncio.ensure_future(anext(self._messages, None))
-                busy = asyncio.ensure_future(self._busy.wait())
-                try:
-                    await asyncio.wait(
-                        {self._pending, busy}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                finally:
-                    busy.cancel()
-                if self._readers or not self._pending.done():
-                    continue
-                pending, self._pending = self._pending, None
-                try:
-                    message = pending.result()
-                except Exception as error:
-                    logger.warning("{} stream read between queries failed: {}", self._role, error)
-                    continue
-                self._observe(message)
-                if message is None:
-                    self._ended = True
-                    self._aside.put_nowait(None)
-                    return
-                await self._foreign(message)
-
-    def _reading(self, step: int):
-        """Counts the running `ask()` and `interrupt()` calls; the watcher reads while none runs."""
-        self._readers += step
-        if self._readers:
-            self._quiet.clear()
-            self._busy.set()
-        else:
-            self._busy.clear()
-            self._quiet.set()
 
     async def _receive_any(self) -> Message | None:
         async with self._lock:
@@ -600,15 +481,7 @@ def _limit_payload(data: dict[str, Any] | None) -> str | None:
     return None
 
 
-def _origin(message: ResultMessage) -> str | None:
-    """Returns the origin kind of a turn the CLI ran on its own, or None for the host's turn."""
-    origin = message.origin
-    if origin is None or origin.get("kind") == "human":
-        return None
-    return origin.get("kind")
-
-
-def _holds(echo: str, prompt: str) -> bool:
+def holds(echo: str, prompt: str) -> bool:
     """Returns whether the echoed text holds `prompt`, whitespace folded."""
     return " ".join(prompt.split()) in " ".join(echo.split())
 

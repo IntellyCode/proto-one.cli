@@ -2,6 +2,7 @@ from jarvis.contracts import (
     AgentAsked,
     AgentFinished,
     AgentQuestion,
+    AgentStopped,
     ProposalResolved,
     SessionBridgeFault,
     SessionFinished,
@@ -130,6 +131,21 @@ def test_an_agent_question_proposes_one_agent_line_with_id_flag_and_default():
     assert proposal.injection.lines == [
         "[Agent tea]: asks (blocking, question id 3f9a1c, default: 2025): Which year?"
     ]
+
+
+async def test_an_agent_stopped_by_a_restart_proposes_one_line_and_a_delivered_one_is_refused():
+    proposals, _, bus, _ = queue()
+    event = AgentStopped(ts=0.0, agent_id="a" * 32, name="tea", task="Read mails", stopped_ts=5.0)
+    made = proposals.from_agent_stopped(event, NOW)
+    assert made.source_ref == f"agent-stopped@{'a' * 32}:5"
+    assert made.injection.lines == [
+        "[Agent tea]: stopped by the restart while working on 'Read mails'; "
+        "resume it with agent_resume or tell the owner"
+    ]
+    await proposals.propose(made, NOW)
+    proposals.delivered(made, NOW + 1)
+    await proposals.propose(proposals.from_agent_stopped(event, NOW + 2), NOW + 2)
+    assert outcomes(bus)[-1] == "refused"
 
 
 def test_a_bridge_fault_proposes_one_status_line():

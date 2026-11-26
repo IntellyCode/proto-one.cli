@@ -104,7 +104,7 @@ async def test_history_rebuilds_entries_with_senders(monkeypatch, tmp_path):
         "jarvis.agents.agent_history.get_session_messages",
         lambda session_id, directory: seen.append((session_id, directory)) or messages,
     )
-    entries = await AgentHistory(owner(), tmp_path).entries("s-1", 5.0)
+    entries = await AgentHistory(owner(), "Jarvis", tmp_path).entries("s-1", 5.0)
     assert seen == [("s-1", str(tmp_path))]
     assert [(e.kind, e.tool, e.sender) for e in entries] == [
         ("text", None, None),
@@ -127,3 +127,9 @@ async def test_process_rss_lists_a_child_process():
     finally:
         child.kill()
         await child.wait()
+
+
+def test_the_sender_tag_reads_the_assistants_configured_name(tmp_path):
+    history = AgentHistory(owner(), "Friday", tmp_path)
+    assert history.tagged("jarvis", "hi") == "[Friday] hi"
+    assert history.tagged("owner", "hi") == "[Alex] hi"

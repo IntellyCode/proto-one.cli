@@ -17,9 +17,10 @@ from jarvis.contracts import (
     AgentStatus,
 )
 from jarvis.sdk.assistant_text import AssistantText
+from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
-from jarvis.sdk.sdk_session import SdkSession
+from jarvis.sdk.sdk_session import SdkSession, holds
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
 
@@ -38,10 +39,14 @@ class Agent:
     and sends its message, and sends the message to a running agent. `close()` ends the process
     and leaves the status as it is.
 
-    A query's result ends the query: its final text becomes `record.report` and one
-    `AgentFinished` is published, unless `interrupt()` cut the query. Once the agent owes no
-    further result its process closes and the status is `idle`: the agent holds its persisted
-    session and `resume()` reopens it. The agent is `running` while it owes a result. A stream
+    The session opens with replay, so the CLI echoes each prompt it takes up. A message sent
+    while a turn runs is owed until its echo arrives: the CLI folds it into the running turn or
+    runs it as a turn of its own, and either way the turn's result completes it. A message sent
+    while the agent starts waits for the open and then goes in. A turn's result ends the turn: its
+    final text becomes `record.report` and one `AgentFinished` is published, unless `interrupt()`
+    cut the turn. Once the agent owes no echo its process closes and the status is `idle`: the
+    agent holds its persisted session and `resume()` reopens it. The agent is `running` while a
+    turn runs or an echo is owed. A stream
     that raises or ends while the agent is live sets status `failed` with the reason in
     `record.error`.
     """
@@ -66,7 +71,10 @@ class Agent:
         self._clock = clock
         self._session: SdkSession | None = None
         self._reader: asyncio.Task[None] | None = None
-        self._owed = 0
+        self._turn = False
+        self._owed: list[str] = []
+        self._opened = asyncio.Event()
+        self._opened.set()
         self._cut = False
         self._closing = False
         self._last_text = ""
@@ -80,8 +88,10 @@ class Agent:
         """Sends `text` from `sender` to the live agent.
 
         Raises:
-            ValueError: The agent is stopped, failed or still starting.
+            ValueError: The agent is stopped or failed.
         """
+        if self.record.status == "starting":
+            await self._opened.wait()
         if self.record.status == "idle":
             await self.resume(text, sender)
             return
@@ -99,7 +109,7 @@ class Agent:
         """
         if self._session is None or not self.record.live:
             raise ValueError(f"Agent {self.record.name} is {self.record.status}.")
-        if self._owed:
+        if self._turn:
             self._cut = True
             await self._session.abort()
 
@@ -140,7 +150,14 @@ class Agent:
         self, prompt: str, resume: bool, sender: AgentSender | None = None, raw: str = ""
     ) -> None:
         self._closing = False
+        self._opened.clear()
         self._set("starting")
+        try:
+            await self._open(prompt, resume, sender, raw)
+        finally:
+            self._opened.set()
+
+    async def _open(self, prompt: str, resume: bool, sender: AgentSender | None, raw: str) -> None:
         try:
             self._session = await self._opener.open(self.record, resume)
         except Exception as error:
@@ -157,7 +174,9 @@ class Agent:
         assert self._session is not None
         if sender is not None:
             self._add(AgentEntry(ts=self._clock(), kind="message", text=raw, sender=sender))
-        self._owed += 1
+        if self._turn:
+            self._owed.append(prompt)
+        self._turn = True
         self._set("running")
         try:
             await self._session.send(prompt)
@@ -209,11 +228,12 @@ class Agent:
                         is_error=item.is_error,
                     )
                 )
+            case PromptEcho():
+                self._owed = [prompt for prompt in self._owed if not holds(item.text, prompt)]
             case RunResult():
                 await self._ended(item)
 
     async def _ended(self, result: RunResult) -> None:
-        self._owed = max(0, self._owed - 1)
         cut, self._cut = self._cut, False
         text, self._last_text = self._last_text, ""
         if not cut:
@@ -254,12 +274,13 @@ class Agent:
         session, self._session = self._session, None
         reader, self._reader = self._reader, None
         if session is not None:
-            if abort and self._owed:
+            if abort and self._turn:
                 with contextlib.suppress(Exception):
                     await session.abort()
             with contextlib.suppress(Exception):
                 await session.close()
-        self._owed = 0
+        self._turn = False
+        self._owed = []
         self._cut = False
         if reader is not None and reader is not asyncio.current_task():
             reader.cancel()
