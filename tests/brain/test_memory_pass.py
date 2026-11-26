@@ -108,7 +108,7 @@ async def test_the_next_run_reads_the_files_and_the_new_turns_alone(learner, gat
     assert await memory.kv.get(LAST_TS) == "1006.0"
 
 
-async def test_a_memory_file_over_the_cap_goes_back_once_to_be_shortened(learner, gateway, folder):
+async def test_a_memory_file_over_the_cap_goes_back_to_be_shortened(learner, gateway, folder):
     long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
     gateway.script("memory", [TextDelta(text=long), RESULT])
     gateway.script(
@@ -122,6 +122,20 @@ async def test_a_memory_file_over_the_cap_goes_back_once_to_be_shortened(learner
         and "Rewrite it within 6000 characters, aiming for 4000, and 15 lines under Recent"
         in shorten
     )
+
+
+async def test_a_shortened_file_still_over_the_cap_goes_back_a_second_time(
+    learner, gateway, folder
+):
+    long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
+    gateway.script("memory", [TextDelta(text=long), RESULT])
+    gateway.script("memory", [TextDelta(text=long), RESULT])
+    gateway.script(
+        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file('- a line\n')}"), RESULT]
+    )
+    await learner.run()
+    assert folder.memory() == memory_file("- a line\n")
+    assert len(gateway.sessions) == 3
 
 
 async def test_a_recent_section_over_its_line_cap_goes_back_to_be_shortened(

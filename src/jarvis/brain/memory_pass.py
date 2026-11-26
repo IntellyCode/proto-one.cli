@@ -18,6 +18,7 @@ ROLE = "memory"
 JOB = "memory-pass"
 LAST_TS = "memory_pass.last_ts"
 NOTHING_NEW = "NOTHING NEW"
+SHORTEN_TRIES = 2
 TEMPLATE = "skill-template"
 FILE = re.compile(
     r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE
@@ -41,7 +42,8 @@ class MemoryPass:
     the pass does not own carries `instructed: <the owner's words>` on its path line, and counts
     as instructed when those words name the skill and stand in a user turn of the run, letter
     case aside. A memory file over
-    `max_chars` goes back once to be shortened. `MemoryFolder.write` stores the reply, and a
+    `max_chars` goes back to be shortened, up to `SHORTEN_TRIES` times, each time the latest
+    shortened file. `MemoryFolder.write` stores the reply, and a
     stored reply moves `memory_pass.last_ts` to the last turn it read; a failed run logs and
     leaves its turns for the next.
 
@@ -135,8 +137,10 @@ class MemoryPass:
             return
         self._folder.record_owner_edits()
         files, quotes, summaries = await self._ask(self._message(turns))
-        memory = files.get(MEMORY, "")
-        if (excess := self._folder.excess(memory)) is not None:
+        for _ in range(SHORTEN_TRIES):
+            memory = files.get(MEMORY, "")
+            if (excess := self._folder.excess(memory)) is None:
+                break
             files.update((await self._ask(shorten(memory, excess, self._folder.max_chars)))[0])
         said = [turn.text.lower() for turn in turns if turn.speaker == "user"]
         instructed = {
