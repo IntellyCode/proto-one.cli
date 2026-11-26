@@ -7,12 +7,20 @@ from typing import Any
 from loguru import logger
 
 from jarvis.bus.event_bus import EventBus
+from jarvis.contracts.events.field_focused import FieldFocused
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
+from jarvis.contracts.events.owner_typed import OwnerTyped
 from jarvis.contracts.events.stop_requested import StopRequested
 from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
 from jarvis.helpers import Helper
 from jarvis.helpers.helper_error import HelperError
 from jarvis.hotkeys.key_combo import KeyCombo
+
+TAP_ACCESS = (
+    "Input Monitoring is off for the terminal app that runs the assistant, so transcription "
+    "reads the owner's typing through the caret alone; the owner turns it on in System "
+    "Settings, Privacy & Security, Input Monitoring."
+)
 
 
 class GlobalKeys:
@@ -21,13 +29,15 @@ class GlobalKeys:
     `keys` maps each key's name to its combination. The helper registers them through Carbon and
     reports `{"key": name}` per press: `interrupt` publishes `StopRequested` with source `hotkey`,
     `mute` publishes `MuteToggleRequested` and `transcribe` publishes
-    `TranscriptionToggleRequested`. A key whose registration status differs from `noErr` logs a
-    WARNING naming the key and the status. `start` launches the helper in the
-    background and returns at once; when the helper fails to start, one ERROR is logged,
-    `on_failed(text)` is called and Jarvis runs on without keys. The helper restarts when it
-    dies, within the toolkit's budget, and `on_failed` is called when the budget ends. `close`
-    waits for the start to finish, then ends the helper; later calls return. The helper's stderr
-    goes to `log_path`.
+    `TranscriptionToggleRequested`. The helper's key tap reports `{"tap": kind}`: `typed`
+    publishes `OwnerTyped`, `paste` publishes `OwnerTyped` with `paste` set, and `focus`
+    publishes `FieldFocused`. A key whose registration status differs from `noErr` logs a
+    WARNING naming the key and the status, and a tap reported `off` logs one WARNING. `start`
+    launches the helper in the background and returns at once; when the helper fails to start,
+    one ERROR is logged, `on_failed(text)` is called and Jarvis runs on without keys. The helper
+    restarts when it dies, within the toolkit's budget, and `on_failed` is called when the
+    budget ends. `close` waits for the start to finish, then ends the helper; later calls
+    return. The helper's stderr goes to `log_path`.
     """
 
     def __init__(
@@ -84,14 +94,20 @@ class GlobalKeys:
         for name, status in payload["keys"].items():
             if status != "noErr":
                 logger.warning("Global key {} registered with status {}", name, status)
+        if payload["tap"] != "on":
+            logger.warning("The key tap is off: {}", TAP_ACCESS)
 
     def _event(self, payload: dict[str, Any]) -> None:
-        match payload.get("key"):
-            case "interrupt":
+        match payload:
+            case {"key": "interrupt"}:
                 self._bus.publish_threadsafe(StopRequested(ts=time.time(), source="hotkey"))
-            case "mute":
+            case {"key": "mute"}:
                 self._bus.publish_threadsafe(MuteToggleRequested(ts=time.time()))
-            case "transcribe":
+            case {"key": "transcribe"}:
                 self._bus.publish_threadsafe(TranscriptionToggleRequested(ts=time.time()))
+            case {"tap": "typed" | "paste" as kind}:
+                self._bus.publish_threadsafe(OwnerTyped(ts=time.time(), paste=kind == "paste"))
+            case {"tap": "focus"}:
+                self._bus.publish_threadsafe(FieldFocused(ts=time.time()))
             case other:
-                logger.warning("Global keys reported an unknown key {!r}", other)
+                logger.warning("Global keys reported an unknown event {!r}", other)
