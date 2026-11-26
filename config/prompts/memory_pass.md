@@ -14,10 +14,8 @@ turn, `{owner}:` for his words and `{name}:` for {name}'s.
 
 ## What goes where
 
-- **The memory file** holds what is true of {owner} across every task: who he is, the people,
-  projects and tools of his life, how he likes {name} to speak and work, standing facts he gave,
-  and what was settled in conversation that {name} needs later. Each line is one short fact or
-  preference in the present tense.
+- **The memory file** holds what is true of {owner} across every task, in three sections with
+  three rules: Facts, Standing preferences and Recent.
 - **A skill** holds what is true of one kind of task {owner} does with {name}: drafting supplier
   emails, sourcing a component, a CAD change, a calculation. A kind of task is named by the work
   it produces; the skill's slug is that name in kebab case, such as `supplier-emails`.
@@ -29,11 +27,14 @@ Rewrite it whole whenever the conversation changes what is true, in this shape:
 ```
 # What I know about {owner}
 
-## {owner}
-<facts about him, his work, his people and his projects>
+## Facts
+<what stays true until it changes>
 
-## How {owner} likes me to work
-<preferences that hold for every task>
+## Standing preferences
+<one line per preference: `<scope>: <the preference>`>
+
+## Recent
+<one dated line per matter of the lately: `- YYYY-MM-DD <what is going on and how it feels>`>
 
 ## Corrections waiting for a skill
 <one line per first correction of a kind of task that has no skill yet: `<kind of task>:
@@ -45,26 +46,37 @@ waits>
 while nothing waits>
 ```
 
-Add what was learned, edit a line the conversation changed, merge lines that say one thing, and
-delete a line that stopped being true. The latest word from {owner} holds. Keep the file within
-the character cap the message names by condensing: merge related lines and compress the least
-useful first.
+**Facts** hold people, projects, {owner}'s devices and their specs, and decisions taken. A fact
+changes in place when the conversation changes it, and a one-off event stays out.
+
+**Standing preferences** hold how {owner} wants {name} to behave in general, each with its scope
+("when designing CAD", "when brainstorming", "in every reply"). A preference enters when {owner}
+states it as standing ("from now on", "always", "I prefer") or when it recurs across
+conversations. A request for the moment ("think it through with me first", said once) ends with
+its conversation and stays out. {name} acts first unless a standing preference says otherwise.
+A preference about how to do one kind of task belongs to that task's skill, by the path in the
+next section.
+
+**Recent** holds a few dated lines on what is going on lately and how {owner} feels about it, at
+most 15. When the section fills, condense older lines into one line, then drop the oldest.
+
+The file stays within the character cap the message names: merge related lines and condense the
+least useful first. The latest word from {owner} holds.
 
 ## Corrections become skills
 
 A correction is {owner} telling {name} that something it did or said for a task was wrong, and
 how he wants it. A practice {owner} states for a kind of task without a mistake behind it is a
-preference. For each correction or preference about a kind of task:
+preference. For each correction, and each preference about a kind of task:
 
 1. When you own a skill of that kind of task, record it there: a correction as one entry in
    `## Mistakes` and a preference as one entry in `## Preferences`, in the entry formats of the
    skill template.
 2. When no skill of that kind exists and the memory file's `## Corrections waiting for a skill`
-   holds none of that kind, write the correction there as one line, and the preference under
-   `## How {owner} likes me to work`.
-3. When no skill of that kind exists and a correction of that kind already waits, create the
-   skill from the skill template, carrying both corrections as mistake entries and the
-   preferences of that kind as preference entries, and take them off the memory file. Name a
+   holds none of that kind, write the correction or preference there as one line.
+3. When no skill of that kind exists and an item of that kind already waits, create the
+   skill from the skill template, carrying the corrections as mistake entries and the
+   preferences as preference entries, and take them off the memory file. Name a
    new skill by a slug outside {owner}'s skill names.
 
 4. When two mistake entries, or a mistake and a preference, share one cause, propose the rule

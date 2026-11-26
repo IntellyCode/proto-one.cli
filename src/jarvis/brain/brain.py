@@ -10,6 +10,7 @@ from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.memory_pass import MemoryPass
+from jarvis.brain.memory_seed import MemorySeed
 from jarvis.brain.responder import Responder
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
@@ -79,16 +80,28 @@ class Brain:
         )
         self.voice = Voice(ReplyReader())
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
+        folder = MemoryFolder(
+            config.paths.data_dir / "memory",
+            config.memory_file.skills_dir,
+            config.memory_file.max_chars,
+        )
+        self.memory_seed = MemorySeed(
+            gateway,
+            prompts,
+            memory.turns,
+            memory.kv,
+            folder,
+            config.memory_file,
+            owner,
+            config.listen.name,
+            config.paths.data_dir / "jarvis.db",
+        )
         self.memory_pass = MemoryPass(
             gateway,
             prompts,
             memory.turns,
             memory.kv,
-            MemoryFolder(
-                config.paths.data_dir / "memory",
-                config.memory_file.skills_dir,
-                config.memory_file.max_chars,
-            ),
+            folder,
             config.memory_file,
             owner,
             config.listen.name,
@@ -115,15 +128,18 @@ class Brain:
             write_roots=write_roots,
             learn=self.memory_pass.start,
         )
+        self._seed = config.memory_file.enabled
         self._listening: asyncio.Task[None] | None = None
 
     async def start(self) -> SystemPhase:
-        """Starts hearing notes, catches the memory file up and opens the responder session.
+        """Starts hearing notes, seeds an absent memory file, catches it up and opens System 1.
 
         Returns:
             The responder's phase, as `Responder.start`.
         """
         self._listening = asyncio.create_task(self.hearing.run())
+        if self._seed:
+            await self.memory_seed.run()
         await self.memory_pass.catch_up()
         return await self.responder.start()
 

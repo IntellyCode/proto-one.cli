@@ -9,7 +9,7 @@ from jarvis.sdk.text_delta import TextDelta
 from tests.brain.conftest import REPO_CONFIG
 from tests.fakes.fake_sdk_session import Hold
 from tests.fakes.owner import owner
-from tests.memory.samples import turn
+from tests.memory.samples import memory_file, turn
 
 RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.01, stop_reason="end_turn", is_error=False, result=""
@@ -21,10 +21,7 @@ SKILL = (
     "to named people. *Preferred:* open with the contact's first name. *Why:* stated by Alex. "
     "*Status:* entry."
 )
-REPLY = (
-    "=== MEMORY.md\n# What I know about Alex\n\n- Alex sources parts from Mouser.\n"
-    f"=== skills/supplier-emails/SKILL.md\n{SKILL}\n"
-)
+REPLY = f"=== MEMORY.md\n{memory_file()}=== skills/supplier-emails/SKILL.md\n{SKILL}\n"
 
 
 OWNERS = "---\nname: writing-style\ndescription: Alex's voice.\n---\n\n# Writing style\n"
@@ -70,7 +67,7 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
 ):
     gateway.script("memory", [TextDelta(text=REPLY), RESULT])
     await learner.run()
-    assert folder.memory() == "# What I know about Alex\n\n- Alex sources parts from Mouser.\n"
+    assert folder.memory() == memory_file()
     assert folder.skill("supplier-emails") == SKILL + "\n"
     assert folder.owned() == ["supplier-emails"]
     assert await memory.kv.get(LAST_TS) == "1004.0"
@@ -112,21 +109,47 @@ async def test_the_next_run_reads_the_files_and_the_new_turns_alone(learner, gat
 
 
 async def test_a_memory_file_over_the_cap_goes_back_once_to_be_shortened(learner, gateway, folder):
-    long = "=== MEMORY.md\n" + "- a line\n" * 1_000
+    long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
     gateway.script("memory", [TextDelta(text=long), RESULT])
-    gateway.script("memory", [TextDelta(text="=== MEMORY.md\n- a line\n"), RESULT])
-    await learner.run()
-    assert folder.memory() == "- a line\n"
-    shorten = gateway.sessions[1].prompts[0]
-    assert shorten.startswith(
-        "# Shorten\nThe memory file below holds 9000 characters. Rewrite it within 6000 characters"
+    gateway.script(
+        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file('- a line\n')}"), RESULT]
     )
+    await learner.run()
+    assert folder.memory() == memory_file("- a line\n")
+    shorten = gateway.sessions[1].prompts[0]
+    assert (
+        shorten.startswith("# Shorten\nThe memory file below holds 9")
+        and "Rewrite it within 6000 characters, aiming for 4000, and 15 lines under Recent"
+        in shorten
+    )
+
+
+async def test_a_recent_section_over_its_line_cap_goes_back_to_be_shortened(
+    learner, gateway, folder
+):
+    dated = "".join(f"- 2026-11-{day:02d} a day\n" for day in range(1, 17))
+    gateway.script(
+        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file(recent=dated)}"), RESULT]
+    )
+    gateway.script(
+        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file(recent=dated[20:])}"), RESULT]
+    )
+    await learner.run()
+    assert len(folder.memory().split("## Recent")[1].split("## Corr")[0].split()) < 16 * 4
+    assert "holds 16 lines under Recent, over 15" in gateway.sessions[1].prompts[0]
+
+
+async def test_a_reply_without_the_three_sections_writes_nothing(learner, gateway, folder, memory):
+    gateway.script("memory", [TextDelta(text="=== MEMORY.md\n- Alex drinks tea.\n"), RESULT])
+    await learner.run()
+    assert folder.memory() == ""
+    assert await memory.kv.get(LAST_TS) is None
 
 
 async def test_a_reply_still_over_the_cap_writes_nothing_and_keeps_the_turns(
     learner, gateway, folder, memory
 ):
-    long = "=== MEMORY.md\n" + "- a line\n" * 1_000
+    long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
     gateway.script("memory", [TextDelta(text=long), RESULT])
     gateway.script("memory", [TextDelta(text=long), RESULT])
     await learner.run()
@@ -173,12 +196,13 @@ async def test_the_pass_refuses_an_owners_skill_edit_without_his_instruction(
     learner, gateway, folder
 ):
     edit = (
-        f"=== MEMORY.md\n- Alex writes plainly.\n=== skills/writing-style/SKILL.md\n{OWNERS}new\n"
+        f"=== MEMORY.md\n{memory_file('- Alex writes plainly.\n')}"
+        f"=== skills/writing-style/SKILL.md\n{OWNERS}new\n"
     )
     gateway.script("memory", [TextDelta(text=edit), RESULT])
     await learner.run()
     assert folder.skill("writing-style") == OWNERS
-    assert folder.memory() == "- Alex writes plainly.\n"
+    assert folder.memory() == memory_file("- Alex writes plainly.\n")
 
 
 async def test_a_quote_absent_from_the_turns_leaves_the_owners_skill_as_it_is(
@@ -241,9 +265,10 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
 
 
 async def test_a_second_correction_creates_the_skill_with_the_waiting_one(learner, gateway, folder):
-    waiting = (
-        "# What I know about Alex\n\n## Corrections waiting for a skill\n"
-        "supplier emails: a Digikey quote; opened with Dear Sir; Alex asked for first names\n"
+    waiting = memory_file().replace(
+        "## Corrections waiting for a skill\nnone",
+        "## Corrections waiting for a skill\n"
+        "supplier emails: a Digikey quote; opened with Dear Sir; Alex asked for first names",
     )
     folder.write({"MEMORY.md": waiting}, set())
     gateway.script("memory", [TextDelta(text=REPLY), RESULT])

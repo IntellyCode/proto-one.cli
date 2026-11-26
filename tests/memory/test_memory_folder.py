@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.memory.memory_folder import MemoryFolder
+from tests.memory.samples import memory_file
 
 SKILL = (
     "---\nname: supplier-emails\ndescription: Drafts supplier emails.\n---\n\n# Supplier emails\n"
@@ -13,7 +14,7 @@ OWNERS = "---\nname: writing-style\ndescription: The owner's voice.\n---\n\n# Wr
 
 @pytest.fixture
 def folder(tmp_path: Path) -> MemoryFolder:
-    return MemoryFolder(tmp_path / "memory", tmp_path / "skills", 100)
+    return MemoryFolder(tmp_path / "memory", tmp_path / "skills", 1000)
 
 
 def test_an_absent_folder_reads_as_an_empty_memory_and_no_skills(folder: MemoryFolder):
@@ -26,10 +27,10 @@ def test_write_stores_the_memory_file_and_a_new_skill_it_then_owns(
     folder: MemoryFolder, tmp_path: Path
 ):
     refused = folder.write(
-        {"MEMORY.md": "- Alex drinks tea.\n", "skills/supplier-emails/SKILL.md": SKILL}, set()
+        {"MEMORY.md": memory_file(), "skills/supplier-emails/SKILL.md": SKILL}, set()
     )
     assert refused == []
-    assert folder.memory() == "- Alex drinks tea.\n"
+    assert folder.memory() == memory_file()
     assert (tmp_path / "skills" / "supplier-emails" / "SKILL.md").read_text() == SKILL
     assert json.loads((tmp_path / "memory" / "skills.json").read_text()) == ["supplier-emails"]
     assert folder.write({"skills/supplier-emails/SKILL.md": SKILL + "more\n"}, set()) == []
@@ -42,10 +43,13 @@ def test_write_refuses_an_owners_skill_without_his_instruction(
 ):
     (tmp_path / "skills" / "writing-style").mkdir(parents=True)
     (tmp_path / "skills" / "writing-style" / "SKILL.md").write_text(OWNERS)
-    changed = {"MEMORY.md": "- kept\n", "skills/writing-style/SKILL.md": OWNERS + "new\n"}
+    changed = {
+        "MEMORY.md": memory_file("- kept\n"),
+        "skills/writing-style/SKILL.md": OWNERS + "new\n",
+    }
     assert folder.write(changed, set()) == ["skills/writing-style/SKILL.md"]
     assert folder.skill("writing-style") == OWNERS
-    assert folder.memory() == "- kept\n"
+    assert folder.memory() == memory_file("- kept\n")
     assert folder.write(changed, {"writing-style"}) == []
     assert folder.skill("writing-style") == OWNERS + "new\n"
     assert folder.owned() == []
@@ -54,7 +58,16 @@ def test_write_refuses_an_owners_skill_without_his_instruction(
 @pytest.mark.parametrize(
     ("files", "match"),
     [
-        ({"MEMORY.md": "x" * 101}, "101 characters, over 100"),
+        ({"MEMORY.md": memory_file("x" * 1000)}, "characters, over 1000"),
+        (
+            {"MEMORY.md": memory_file(recent="- 2026-11-26 a day\n" * 16)},
+            "16 lines under Recent, over 15",
+        ),
+        ({"MEMORY.md": "- Alex drinks tea.\n"}, "lacks the sections"),
+        (
+            {"MEMORY.md": memory_file().replace("## Recent\n", "")},
+            "lacks the sections",
+        ),
         ({"notes.md": "x"}, "outside the memory folder"),
         ({"skills/Supplier/SKILL.md": SKILL}, "outside the memory folder"),
         ({"skills/cad-changes/SKILL.md": SKILL}, "name: cad-changes"),
@@ -64,5 +77,5 @@ def test_write_refuses_a_file_outside_its_contract_and_writes_nothing(
     folder: MemoryFolder, files: dict[str, str], match: str
 ):
     with pytest.raises(ValueError, match=match):
-        folder.write({"MEMORY.md": "- kept\n", **files}, set())
+        folder.write({"MEMORY.md": memory_file("- kept\n"), **files}, set())
     assert folder.memory() == ""

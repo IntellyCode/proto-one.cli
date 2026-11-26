@@ -224,7 +224,13 @@ complete; when you ask him to wait, he takes no actions until you say to go ahea
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
 of every session and after each handover. His memory pass, a Sonnet session beside him, reads
 the conversation at each quit and each handover, adds what he learned, edits and merges what
-changed, and keeps the file within its size cap.
+changed, and keeps the file within its size cap. The file has three sections: Facts (what stays
+true until it changes), Standing preferences (each with its scope, recorded when you say "from
+now on", "always" or "I prefer", or when it recurs), and Recent (at most 15 dated lines on what
+is going on lately, older ones condensed then dropped). A request for the moment ends with its
+conversation, and Jarvis acts first unless a standing preference says otherwise. The first start
+without the file writes it from his old memories; `uv run jarvis memory-seed` does the same on
+demand.
 
 The same pass turns your corrections into skills, one per kind of task, in your skill template,
 in `~/.claude/skills/`, where every Claude Code session finds them. The first correction of a

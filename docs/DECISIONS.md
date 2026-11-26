@@ -7030,8 +7030,24 @@ at start, where it catches up turns a cut-short pass left and System 1's session
 to `memory_file.start_timeout_s` before it opens, the rest running on in the background. Each run reads the kept turns after
 the stored `memory_pass.last_ts`, the latest `memory_file.max_turns`, and rewrites the file
 whole: it adds, edits, merges and deletes lines, within `memory_file.max_chars`; a reply over the
-cap goes back once to be shortened. A stored reply moves the mark; a failed run leaves its turns
+cap goes back once to be shortened. The file has three sections with three rules. Facts hold what
+stays true until it changes (people, projects, the owner's devices and their specs, decisions
+taken); the pass edits a fact when it changes and records no one-off event. Standing preferences
+hold each preference with its scope ("when designing CAD"); a preference enters when the owner
+states it as standing ("from now on", "always", "I prefer") or when it recurs across
+conversations, and a preference about one kind of task goes to that task's skill by the D-499
+path. Recent holds at most 15 dated lines (`RECENT_LINES`) on what is going on lately and how it
+feels; older lines are condensed, then dropped. `## Corrections waiting for a skill` and
+`## Proposed rules` follow. `MemoryFolder.write` refuses a file without these sections in this
+order or with a Recent section over its cap. Jarvis acts first unless a standing preference says
+otherwise. A stored reply moves the mark; a failed run leaves its turns
 for the next.
+
+Seed: `MemorySeed` writes the first file in one Sonnet query from the active facts, preferences,
+lessons, stances and notes, the persons and the gist titles of the old database (opened
+read-only) and the latest `memory_file.max_turns` turns, condensed to the three sections. It runs
+at the first start when `MEMORY.md` is absent, and as `uv run jarvis memory-seed`, which exits 1
+when the file exists.
 
 **Why:** System 1 reads the file at session start and after the handover, so a pass at those
 moments keeps every session current with one model call per conversation.

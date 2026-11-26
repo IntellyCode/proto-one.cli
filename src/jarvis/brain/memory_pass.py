@@ -7,7 +7,7 @@ from loguru import logger
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.contracts import TurnRecord
 from jarvis.memory.kv_store import KvStore
-from jarvis.memory.memory_folder import MEMORY, SKILL, MemoryFolder
+from jarvis.memory.memory_folder import MEMORY, RECENT_LINES, SKILL, MemoryFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -132,8 +132,8 @@ class MemoryPass:
             return
         files, quotes = await self._ask(self._message(turns))
         memory = files.get(MEMORY, "")
-        if len(memory) > self._folder.max_chars:
-            files.update((await self._ask(self._shorten(memory)))[0])
+        if (excess := self._folder.excess(memory)) is not None:
+            files.update((await self._ask(shorten(memory, excess, self._folder.max_chars)))[0])
         said = [turn.text.lower() for turn in turns if turn.speaker == "user"]
         instructed = {
             slug
@@ -162,7 +162,7 @@ class MemoryPass:
         )
         if result.is_error:
             raise ValueError(f"Memory pass reply is an error: {text[:200]!r}")
-        return _files(text)
+        return reply_files(text)
 
     def _message(self, turns: list[TurnRecord]) -> str:
         folder = self._folder
@@ -181,22 +181,26 @@ class MemoryPass:
                 "# The owner's skills named in the conversation\n"
                 + (_blocks(folder, named) or "none"),
                 "# The conversation since the last pass\n"
-                + "\n".join(self._line(turn) for turn in turns),
+                + "\n".join(turn_line(turn, self._owner, self._name) for turn in turns),
             ]
         )
 
-    def _shorten(self, memory: str) -> str:
-        return (
-            f"# Shorten\nThe memory file below holds {len(memory)} characters. Rewrite it within "
-            f"{self._folder.max_chars} characters and reply with its `=== {MEMORY}` block "
-            f"alone.\n\n=== {MEMORY}\n{memory}"
-        )
 
-    def _line(self, turn: TurnRecord) -> str:
-        if turn.speaker == "user":
-            return f"{self._owner.label}: {turn.text}"
-        words = " ".join(part for part in (turn.bridge_text, turn.text) if part)
-        return f"{self._name}: {words}"
+def shorten(memory: str, excess: str, max_chars: int) -> str:
+    """Returns the message that sends `memory`, which `excess` describes, back to be shortened."""
+    return (
+        f"# Shorten\nThe memory file below {excess}. Rewrite it within {max_chars} characters, "
+        f"aiming for {max_chars * 2 // 3}, and {RECENT_LINES} lines under Recent, and reply "
+        f"with its `=== {MEMORY}` block alone.\n\n=== {MEMORY}\n{memory}"
+    )
+
+
+def turn_line(turn: TurnRecord, owner: OwnerName, name: str) -> str:
+    """Returns the speaker line of `turn`, led by the owner's label or the assistant's name."""
+    if turn.speaker == "user":
+        return f"{owner.label}: {turn.text}"
+    words = " ".join(part for part in (turn.bridge_text, turn.text) if part)
+    return f"{name}: {words}"
 
 
 def _names(text: str, slug: str) -> bool:
@@ -208,7 +212,7 @@ def _blocks(folder: MemoryFolder, slugs: list[str]) -> str:
     return "\n".join(f"=== skills/{slug}/SKILL.md\n{folder.skill(slug)}" for slug in slugs)
 
 
-def _files(reply: str) -> tuple[dict[str, str], dict[str, str]]:
+def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str]]:
     """Returns the files of a pass reply by path, and the instruction quoted for each path.
 
     Raises:

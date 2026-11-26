@@ -119,3 +119,13 @@ def turn(
     )
 
 
+def memory_file(
+    facts: str = "- Alex sources parts from Mouser.\n",
+    preferences: str = "none\n",
+    recent: str = "none\n",
+) -> str:
+    """Returns a memory file with the three sections and the corrections heading."""
+    return (
+        f"# What I know about Alex\n\n## Facts\n{facts}\n## Standing preferences\n{preferences}\n"
+        f"## Recent\n{recent}\n## Corrections waiting for a skill\nnone\n"
+    )

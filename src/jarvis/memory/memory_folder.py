@@ -8,16 +8,26 @@ from loguru import logger
 MEMORY = "MEMORY.md"
 OWNED = "skills.json"
 SKILL = re.compile(r"^skills/([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md$")
+FACTS = "## Facts"
+PREFERENCES = "## Standing preferences"
+RECENT = "## Recent"
+CORRECTIONS = "## Corrections waiting for a skill"
+PROPOSED = "## Proposed rules"
+HEADINGS = (FACTS, PREFERENCES, RECENT, CORRECTIONS)
+RECENT_LINES = 15
 
 
 class MemoryFolder:
     """The owner's memory file and the skills the memory pass keeps.
 
-    `root` holds `MEMORY.md`, at most `max_chars` characters, and `skills.json`, the slugs of the
-    skills the pass created. `skills_dir` is the shared Claude Code skills folder: skill `<slug>`
-    is `<skills_dir>/<slug>/SKILL.md`, addressed as `skills/<slug>/SKILL.md`, with a kebab-case
-    slug and front matter that opens with `name: <slug>`. `write` creates new skills, edits the
-    skills the pass owns, and edits any other existing skill only when its slug is instructed.
+    `root` holds `MEMORY.md`, at most `max_chars` characters, with the sections `## Facts`,
+    `## Standing preferences`, `## Recent` (at most `RECENT_LINES` lines),
+    `## Corrections waiting for a skill` and an optional `## Proposed rules`, in that order, and
+    `skills.json`, the slugs of the skills the pass created. `skills_dir` is the shared Claude
+    Code skills folder: skill `<slug>` is `<skills_dir>/<slug>/SKILL.md`, addressed as
+    `skills/<slug>/SKILL.md`, with a kebab-case slug and front matter that opens with
+    `name: <slug>`. `write` creates new skills, edits the skills the pass owns, and edits any
+    other existing skill only when its slug is instructed.
     Every write replaces its file atomically.
     """
 
@@ -29,6 +39,10 @@ class MemoryFolder:
     def memory(self) -> str:
         """Returns the text of `MEMORY.md`, empty while the file is absent."""
         return _text(self.root / MEMORY)
+
+    def excess(self, text: str) -> str | None:
+        """Returns how `text` exceeds the memory file's caps, or None when it is within them."""
+        return _excess(text, self.max_chars)
 
     def owned(self) -> list[str]:
         """Returns the slugs of the skills the pass created, in creation order."""
@@ -58,7 +72,8 @@ class MemoryFolder:
 
         Raises:
             ValueError: A path is neither `MEMORY.md` nor a skill path, `MEMORY.md` exceeds
-                `max_chars`, or a skill's front matter misses its name; nothing is written.
+                `max_chars` or `RECENT_LINES`, or lacks its sections in order, or a skill's front
+                matter misses its name; nothing is written.
         """
         for name, text in files.items():
             _check(name, text, self.max_chars)
@@ -86,14 +101,27 @@ def _text(path: Path) -> str:
 
 def _check(name: str, text: str, max_chars: int):
     if name == MEMORY:
-        if len(text) > max_chars:
-            raise ValueError(f"{MEMORY} holds {len(text)} characters, over {max_chars}")
+        headings = [line for line in text.splitlines() if line.startswith("## ")]
+        if [heading for heading in headings if heading != PROPOSED] != list(HEADINGS):
+            raise ValueError(f"{MEMORY} lacks the sections {', '.join(HEADINGS)} in that order")
+        if (excess := _excess(text, max_chars)) is not None:
+            raise ValueError(f"{MEMORY} {excess}")
         return
     skill = SKILL.match(name)
     if skill is None:
         raise ValueError(f"{name!r} is outside the memory folder's files")
     if not text.startswith(f"---\nname: {skill[1]}\n"):
         raise ValueError(f"{name} opens without the front matter line 'name: {skill[1]}'")
+
+
+def _excess(text: str, max_chars: int) -> str | None:
+    if len(text) > max_chars:
+        return f"holds {len(text)} characters, over {max_chars}"
+    recent = text.partition(f"\n{RECENT}\n")[2].partition("\n## ")[0]
+    lines = [line for line in recent.splitlines() if line.strip()]
+    if len(lines) > RECENT_LINES:
+        return f"holds {len(lines)} lines under Recent, over {RECENT_LINES}"
+    return None
 
 
 def _replace(path: Path, text: str):
