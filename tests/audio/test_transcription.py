@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from loguru import logger
 
 from jarvis.audio.transcription import Transcription
 from jarvis.bus import EventBus
@@ -106,7 +107,7 @@ class FakeTyper:
 
     def __init__(self):
         self.field: TextField | None = TextField(
-            app="TextEdit", bundle_id="com.apple.TextEdit", pid=501, element="note"
+            app="TextEdit", bundle_id="com.apple.TextEdit", pid=501, element="note", replaces=True
         )
         self.pasted: list[str] = []
         self.copied: list[str] = []
@@ -232,13 +233,49 @@ async def test_pieces_with_no_editable_field_append_to_the_collection(setup):
     assert setup.copied == ["First thought. ", "First thought. Second one. "]
 
 
-async def test_speech_after_the_quiet_period_starts_a_fresh_collection(setup):
+async def test_speech_after_the_quiet_period_starts_a_fresh_collection_for_a_collecting_piece(
+    setup,
+):
     setup.mode.enable("key")
     setup.accept = False
     setup.mode.take(piece("Old", "note.", at=0.0))
     setup.mode.take(piece("New", "note.", at=40.0))
     await settle()
     assert setup.copied == ["Old note. ", "New note. "]
+
+
+async def test_a_collection_survives_any_gap_into_a_field(setup):
+    setup.mode.enable("key")
+    setup.accept = False
+    setup.mode.take(piece("Old", "note.", at=0.0))
+    await settle()
+    setup.accept = True
+    setup.mode.take(piece("New", "note.", at=90.0))
+    await settle()
+    assert setup.pasted == ["Old note. New note. "]
+
+
+async def test_only_a_collecting_piece_after_the_quiet_period_drops_the_collection(setup):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    setup.mode.enable("key")
+    setup.accept = False
+    setup.mode.take(piece("Old", "note.", at=0.0))
+    setup.mode.take(piece("New", "note.", at=90.0))
+    await settle()
+    logger.remove(sink)
+    assert setup.copied == ["Old note. ", "New note. "]
+    assert "Transcription drops a collection of 10 characters, 90 s old" in lines
+
+
+async def test_a_field_that_does_not_replace_text_takes_the_piece_after_the_last(setup):
+    setup.mode.enable("key")
+    setup.typer.field = setup.field.model_copy(update={"replaces": False})
+    setup.mode.take(piece("First", "sentence.", at=0.0))
+    setup.mode.take(piece("and", "then.", at=1.0))
+    await settle()
+    assert setup.pasted == ["First sentence. ", "and then. "]
+    assert setup.typer.replaced == []
 
 
 async def test_the_name_ends_the_mode_and_its_piece_goes_to_jarvis(setup):

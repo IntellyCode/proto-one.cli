@@ -13,7 +13,6 @@ from jarvis.mac.text_field import TextField
 from jarvis.mac.text_insert import TextInsert
 
 V_KEY = 9
-DELETE_KEY = 51
 AX_TIMEOUT_S = 0.5
 CHUNK_UNITS = 20
 TYPED_UNITS = 2000
@@ -72,10 +71,11 @@ class TextTyper:
     in.
 
     Transcription reads the field with `focus`, puts each piece in with `insert` and rewrites
-    the latest piece with `replace`. `focus` holds a piece back only where Accessibility clearly
-    reports something other than text in focus: a focused element with a role of
-    `NON_TEXT_ROLES`, or a Finder view. An editable answer, a web area, a group, no focused
-    element, a timeout of `AX_TIMEOUT_S` and every other answer put the piece in. The
+    the latest piece with `replace`, which sets `AXSelectedText` and puts nothing in where that is
+    unsettable; `TextField.replaces` carries that setting. `focus` holds a piece back only where
+    Accessibility clearly reports something other than text in focus: a focused element with a
+    role of `NON_TEXT_ROLES`, or a Finder view. An editable answer, a web area, a group, no
+    focused element, a timeout of `AX_TIMEOUT_S` and every other answer put the piece in. The
     Accessibility queries run off the event loop.
     """
 
@@ -115,6 +115,7 @@ class TextTyper:
             bundle_id=str(front.bundleIdentifier() or ""),
             pid=front.processIdentifier(),
             element=None,
+            replaces=False,
         )
         return await asyncio.to_thread(self._focused, field)
 
@@ -131,9 +132,8 @@ class TextTyper:
         """Puts `text` in place of the text of `last` while the caret sits right after it.
 
         The field of `last` still holds the focus, with the caret and no selection at the end of
-        its text. A field whose selected text Accessibility sets takes `text` there; every other
-        field gets one backspace per character of `last` and then `text` the way `insert` puts
-        it in. Returns the new insert, or None with the field left as it was.
+        its text. The field's selected text takes `text` there through Accessibility. Returns the
+        new insert, or None with the field left as it was, where the selected text is unsettable.
         """
         return await self._gated(lambda cancelled: self._replace(last, text, cancelled))
 
@@ -150,7 +150,9 @@ class TextTyper:
             role = str(role)
             if role in NON_TEXT_ROLES or (field.bundle_id == FINDER and role == "AXScrollArea"):
                 return None
-        return field.model_copy(update={"element": focused})
+        error, settable = ax.AXUIElementIsAttributeSettable(focused, "AXSelectedText", None)
+        replaces = not error and bool(settable)
+        return field.model_copy(update={"element": focused, "replaces": replaces})
 
     async def _insert(
         self, field: TextField, text: str, cancelled: threading.Event
@@ -170,17 +172,10 @@ class TextTyper:
             return None
         if not await asyncio.to_thread(self._caret_after, last) or cancelled.is_set():
             return None
-        replaced = TextInsert(field=field, start=last.start, text=text)
-        if await asyncio.to_thread(self._set_selected, last, text):
-            logger.info("Typing into {}: replaced {} characters", field.app, len(last.text))
-            return replaced
-        to_pid = typed_browser(field.bundle_id) and typing_chunks(text) is not None
-        for _ in last.text:
-            for down in (True, False):
-                event = self._quartz.CGEventCreateKeyboardEvent(None, DELETE_KEY, down)
-                self._post(event, field.pid if to_pid else None)
-        pasted, _ = await self._paste(text, field.app, field.pid, field.bundle_id, cancelled)
-        return replaced if pasted else None
+        if not await asyncio.to_thread(self._set_selected, last, text):
+            return None
+        logger.info("Typing into {}: replaced {} characters", field.app, len(last.text))
+        return TextInsert(field=field, start=last.start, text=text)
 
     def _caret_to_end(self, element: Any) -> tuple[bool, int | None]:
         selection = self._selection(element)

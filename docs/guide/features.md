@@ -150,10 +150,12 @@ Jarvis mutes himself, the status bar reads `transcribing`, and everything the mi
 typed at your cursor in the app in front, one piece at each pause, each followed by a space. When
 something other than text clearly holds the focus, such as a button, a list or a Finder window, the
 pieces collect on the clipboard instead, for you to paste later; after `listen.transcribe_collect_s`
-quiet seconds (30) the next words start a fresh collection, and the collection goes in ahead of the
-next piece once a field holds the focus again. A piece goes in after any text you selected. When the
-transcriber ends a sentence at a pause and your next words continue it, Jarvis joins the two in place,
-as long as the cursor still sits right after his text and you have typed and clicked nothing since.
+quiet seconds (30) the next collecting words start a fresh collection, and the collection goes in
+ahead of the next piece that lands in a field, whatever its age. A piece goes in after any text you selected. When the
+transcriber ends a sentence at a pause and your next words continue it, Jarvis joins the two in place
+in fields that take a text set through Accessibility (TextEdit, Notes, most editors), as long as
+the cursor still sits right after his text and you have typed and clicked nothing since; Terminal
+takes each piece as it comes.
 Each field is its own session: clicking into another field starts a new one. Press Control+Command+Z
 again to end it: what you collected goes in at the cursor when a field holds the focus, and he stays
 muted. Say his
@@ -162,7 +164,9 @@ words go to him. The on sound plays when it starts, and the off sound when the k
 
 Asks for: `automation.screen: true`, Accessibility for typing, and Input Monitoring for joining
 sentences only where you have left his text alone. The Input Monitoring prompt appears the first
-time transcription turns on; after you allow it, the next time transcription turns on joining works.
+time transcription turns on and the tap restarts once you allow it; the log line `Key tap: on, Input
+Monitoring granted` confirms it, and `Key tap: typed` follows each key you press during
+transcription.
 
 ## Chrome
 

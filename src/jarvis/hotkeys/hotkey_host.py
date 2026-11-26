@@ -48,7 +48,8 @@ def serve() -> None:
     The spec holds `keys`, a list of `{name, modifiers, code}`. Each press writes
     `{"event": {"key": name}}`, and each event the key tap reports writes
     `{"event": {"tap": kind}}`; the ready line carries the handler's status, each key's status
-    by name and `tap`, `on` or `off`; a registration failure also goes to stderr as one line.
+    by name, `tap`, `on` or `off`, and `access`, `granted` or `missing` for Input Monitoring; a
+    registration failure also goes to stderr as one line.
     The command `{"tap": "request"}` runs `answer`.
     """
     channel = HelperChannel()
@@ -66,22 +67,26 @@ def serve() -> None:
         handler=status_name(handler),
         keys=dict(line.split(" ", 1) for line in lines),
         tap="on" if tapped else "off",
+        access="granted" if tap.granted() else "missing",
     )
     threading.Thread(target=_leave, args=(channel, tap), daemon=True).start()
     hot_keys.run()
 
 
 def answer(command: dict[str, str], tap: KeyTap, channel: HelperChannel) -> None:
-    """Answers `{"tap": "request"}`: requests Input Monitoring, tries the tap and reports it.
+    """Answers `{"tap": "request"}`: requests Input Monitoring, recreates the tap and reports it.
 
-    The report is `{"event": {"access": {"tap": "on"|"off", "prompted": bool}}}`, where `prompted`
-    says the system prompt appeared for this request.
+    The report is `{"event": {"access": {"tap": "on"|"off", "prompted": bool, "granted": bool}}}`,
+    where `prompted` says the system prompt appeared for this request and `granted` says whether
+    Input Monitoring is granted after it.
     """
     if command != {"tap": "request"}:
         return
     prompted = tap.request_access()
-    tapped = tap.start(lambda kind: channel.event(tap=kind))
-    channel.event(access={"tap": "on" if tapped else "off", "prompted": prompted})
+    tapped = tap.restart(lambda kind: channel.event(tap=kind))
+    channel.event(
+        access={"tap": "on" if tapped else "off", "prompted": prompted, "granted": tap.granted()}
+    )
 
 
 def _leave(channel: HelperChannel, tap: KeyTap) -> None:

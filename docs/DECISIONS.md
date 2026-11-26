@@ -7009,12 +7009,11 @@ ending in one full stop continues a sentence the transcriber split at a pause: `
 puts the last piece, its full stop dropped, joined with the new piece, in place of the last
 piece, while that field holds the focus with the caret and no selection right after it and no
 `OwnerTyped` or `FieldFocused` came since. The replace sets `AXSelectedText` over the piece's
-range where the field takes it; a field that refuses gets one backspace per character and a
-paste. The
+range where the field takes it (amended by D-502). The
 hot-key helper runs `KeyTap`, a listen-only Quartz event tap for key downs and mouse downs under
 Input Monitoring, written in `ctypes`, and reports `typed`, `paste` (Command-V) and `focus`
 (a click); every event `TextTyper` posts carries `OWN_EVENT` as its source user data, and the tap
-skips those. A tap that cannot start reports `off`. Each time transcription turns on with the tap `off`, `GlobalKeys` sends the helper `{"tap": "request"}`; the helper requests Input Monitoring (`CGRequestListenEventAccess`), which shows the system prompt the first time, tries the tap again and reports `access`; `GlobalKeys` logs one INFO when the prompt was requested and one WARNING per run while the tap stays off.
+skips those. A tap that cannot start reports `off`. Input Monitoring access and the request path follow D-502.
 
 **Why:** every word heard reaches the field once and in order, and Jarvis edits only text it
 pasted and the owner has left alone.
@@ -7273,6 +7272,27 @@ records what the owner said to Jarvis and about himself.
 **Why:** the full Jarvis (tag `full-jarvis-2026-11-26`) held both tools; the stored columns and
 the lexicon matcher remained after the lean cut. One `off_record` flag serves both kinds of
 withheld turn, so every reader of kept turns honours both.
+
+## D-502 The collection always arrives; joins run only where text is replaced in place
+
+**Status:** accepted, 2026-11-26. Amends D-490.
+
+**Decision:** a piece that lands in a field brings the whole waiting collection in ahead of it,
+whatever the collection's age. `listen.transcribe_collect_s` starts a fresh collection only for a
+piece that itself collects (no field), and every discarded collection logs at INFO with its
+length and age. `TextTyper.replace` sets `AXSelectedText` and returns None where it is unsettable;
+`TextField.replaces`, read in `TextTyper.focus` from the settability of `AXSelectedText`, gates
+the join in `Transcription`, so Terminal and other fields that refuse the set take each piece in
+order with no join. The backspace path and `DELETE_KEY` leave. The hot-key helper's ready line
+carries `access` (`CGPreflightListenEventAccess`) beside `tap`; `GlobalKeys` logs
+`Key tap: on|off, Input Monitoring granted|missing` once per helper start, sends
+`{"tap": "request"}` at the first transcription start while access is missing, and the helper
+recreates its tap after the request (`KeyTap.restart`) and reports `{tap, prompted, granted}`.
+Each tap event logs `Key tap: typed|paste|focus` at INFO while transcription is on and at DEBUG
+otherwise.
+
+**Why:** every word dictated reaches a field in order, and edits touch only text that a field
+accepts as an in-place set.
 
 ## D-503 The transcript draws the owner as You and the owner's name comes from the owner
 

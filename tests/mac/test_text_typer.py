@@ -395,23 +395,26 @@ async def test_a_replace_sets_the_selected_text_where_the_field_takes_it():
     assert clipboard.texts == ["One. "]
 
 
-async def test_a_replace_backspaces_the_last_piece_where_the_field_refuses_the_set():
+async def test_a_replace_puts_nothing_in_where_the_selected_text_is_unsettable():
     ax = FakeAx(selection=(0, 0), settable=False)
     typer, clipboard, quartz = build(ax=ax)
     last = await transcribe(typer, "One. ")
     ax.selection = (5, 0)
     quartz.posted.clear()
 
-    joined = await typer.replace(last, "One and two. ")
-
-    assert joined is not None
-    keys = [(event["key"], event["down"], event["mark"]) for _, _, event in quartz.posted]
-    assert keys[:10] == [(51, down, OWN_EVENT) for _ in range(5) for down in (True, False)]
-    assert keys[10:] == [(9, True, OWN_EVENT), (9, False, OWN_EVENT)]
-    assert clipboard.texts == ["One. ", "One and two. "]
+    assert await typer.replace(last, "One and two. ") is None
+    assert (ax.text, quartz.posted, clipboard.texts) == ([], [], ["One. "])
 
 
-async def test_a_failed_text_set_returns_the_caret_and_backspaces():
+async def test_a_field_reports_whether_its_selected_text_is_settable():
+    for settable in (True, False):
+        typer, _, _ = build(ax=FakeAx(settable=settable))
+
+        field = await typer.focus()
+        assert field is not None and field.replaces is settable
+
+
+async def test_a_failed_text_set_returns_the_caret_and_puts_nothing_in():
     ax = FakeAx(selection=(0, 0))
     typer, _, quartz = build(ax=ax)
     last = await transcribe(typer, "One. ")
@@ -419,8 +422,8 @@ async def test_a_failed_text_set_returns_the_caret_and_backspaces():
     ax.refuse.add("AXSelectedText")
     quartz.posted.clear()
 
-    assert await typer.replace(last, "One and two. ") is not None
-    assert sum(event["key"] == 51 for _, _, event in quartz.posted) == 10
+    assert await typer.replace(last, "One and two. ") is None
+    assert (ax.text, quartz.posted, ax.selection) == ([], [], (5, 0))
 
 
 async def test_a_moved_caret_or_another_field_leaves_the_last_piece():
