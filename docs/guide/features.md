@@ -303,7 +303,15 @@ bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
 the tool's name and its arguments; a click opens a block to show its result and collapses it
 again, and Ctrl-O opens every block, or collapses every block when all are open; the scroll
 position stays where it is. With the Transcript focused (Esc) Tab and Shift-Tab choose another
-block and Enter opens it. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
+block and Enter opens it. While agents exist, a strip of one row per agent sits above the prompt: a status dot
+(brass running, steel idle, dim stopped, red failed), the name, the task and the running time; five
+rows show and more scroll. Esc moves focus from the Transcript to the strip, where Up and Down or
+a click select a row, Enter or a click opens the agent, and Delete followed by a second Delete
+deletes it. An open agent replaces the Transcript with its live conversation under the labels of
+the agent's name, You and Jarvis, with its subagents' entries indented. The prompt then writes to
+the agent; Ctrl-X interrupts it, Ctrl-K stops it, Ctrl-E resumes it with the prompt's text
+(`Continue.` for an empty prompt) and Esc returns to the Transcript. The status bar reads
+`working 2` while two agents run. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
 blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
 as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →
 keys move between views while the input line is empty, Esc moves between the input line and the

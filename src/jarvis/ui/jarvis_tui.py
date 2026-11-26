@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import TextIO
 
+from loguru import logger
 from rich.console import COLOR_SYSTEMS
 from rich.text import Text
 from textual.actions import SkipAction
@@ -18,6 +19,10 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
+    AgentAsked,
+    AgentChanged,
+    AgentFinished,
+    AgentOutput,
     ClauseStarted,
     ConversationEnded,
     ConversationStarted,
@@ -44,6 +49,8 @@ from jarvis.contracts import (
 )
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
+from jarvis.ui.agent_strip import AgentStrip
+from jarvis.ui.agent_view import AgentView, header
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_captions import DieCaptions
@@ -85,13 +92,19 @@ EVENTS = (
     SpeechStopped,
     SystemStatusChanged,
     MuteToggleRequested,
+    AgentChanged,
+    AgentOutput,
+    AgentFinished,
+    AgentAsked,
 )
+CONTINUE = "Continue."
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
     "esc view ↔ input · ←/→ views · ctrl+t/b tabs · ctrl+o fold tools · ctrl+r reload"
     " · ctrl+d quit"
 )
+AGENT_KEYS = "esc back · ctrl+x interrupt · ctrl+k stop · ctrl+e resume · ctrl+o fold tools"
 MUTE_KEY = " · esc m mute"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
 TRANSCRIPT_MARGIN = 8
@@ -160,7 +173,9 @@ class JarvisTui(App[None]):
     #brain {{ padding: 0 {MARGIN}; }}
     #die {{ height: 1fr; }}
     #transcript {{ padding: 1 {TRANSCRIPT_MARGIN}; }}
-    #log {{ height: 1fr; }}
+    #log, #agent {{ height: 1fr; }}
+    #agent-head {{ height: 1; margin-bottom: 1; display: none; }}
+    #agent {{ display: none; }}
     #prompt {{ height: auto; padding: 0 {MARGIN}; background: {BG}; }}
     #caret {{ width: 2; color: {BRASS}; }}
     MessageBox {{ border: none; height: auto; min-height: 1; max-height: 3; padding: 0;
@@ -177,6 +192,9 @@ class JarvisTui(App[None]):
         Binding("ctrl+c", "quit", show=False, priority=True),
         Binding("ctrl+r", "reload", show=False, priority=True),
         Binding("ctrl+o", "toggle_all_tools", show=False, priority=True),
+        Binding("ctrl+x", "agent('interrupt')", show=False, priority=True),
+        Binding("ctrl+k", "agent('stop')", show=False, priority=True),
+        Binding("ctrl+e", "agent('resume')", show=False, priority=True),
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
@@ -206,6 +224,10 @@ class JarvisTui(App[None]):
         self.plate = DiePlate(self.state, config.fps, id="plate")
         self.transcript = TranscriptView(id="log")
         self.live = LiveText(id="live")
+        self.agent_view = AgentView(id="agent")
+        self.strip = AgentStrip(id="strip")
+        self._agents = sources.agents
+        self._open: str | None = None
         self.bar = StatusBar(self.state, id="status")
         self._fps = config.fps
         self._bus = bus
@@ -238,11 +260,14 @@ class JarvisTui(App[None]):
                     yield DieCaptions("right", self.plate)
             with Vertical(id="transcript"):
                 yield self.transcript
+                yield Static("", id="agent-head")
+                yield self.agent_view
                 yield self.live
+                yield self.strip
         with Horizontal(id="prompt"):
             yield Static("❯", id="caret")
             yield MessageBox(PLACEHOLDER, loading(self.state.systems), "input")
-        yield Static(KEYS if self._mute is None else KEYS + MUTE_KEY, id="keys")
+        yield Static(self._keys(), id="keys")
 
     def on_mount(self) -> None:
         """Focuses the input line, subscribes to the bus and starts the poll and the timer."""
@@ -269,8 +294,8 @@ class JarvisTui(App[None]):
         self.quit_requested.set()
 
     def action_toggle_all_tools(self) -> None:
-        """Opens every tool block of the transcript, or collapses them all when all are open."""
-        self.transcript.toggle_all_tools()
+        """Opens every tool block of the open pane, or collapses them all when all are open."""
+        (self.agent_view if self._open else self.transcript).toggle_all_tools()
 
     async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""
@@ -341,10 +366,16 @@ class JarvisTui(App[None]):
         input line takes focus.
         """
         field = self.query_one(MessageBox)
+        if self._open:
+            self._close_agent()
+            return
+        current = self.query_one(ContentSwitcher).current
+        if self.focused is self.transcript and self.strip.rows and current == "transcript":
+            self.strip.focus()
+            return
         if self.focused is not field:
             field.focus()
             return
-        current = self.query_one(ContentSwitcher).current
         target = {"brain": "#plate", "transcript": "#log"}.get(current, f"#{current}")
         self.query_one(target).focus()
 
@@ -374,7 +405,15 @@ class JarvisTui(App[None]):
             captions.redraw()
 
     def on_message_box_submitted(self, event: MessageBox.Submitted) -> None:
-        """Publishes a typed line, or a stop for an empty one, and records it as typed."""
+        """Publishes a typed line, or a stop for an empty one, and records it as typed.
+
+        With an agent open, a non-empty line goes to the agent as the owner's message.
+        """
+        if self._open:
+            event.box.clear()
+            if event.value.strip():
+                self._act(self._agents.message(self._open, event.value.strip(), "owner"))
+            return
         self.transcript.add_turn(OWNER, event.value)
         event.box.clear()
         text = event.value.strip()
@@ -382,6 +421,78 @@ class JarvisTui(App[None]):
             self._bus.publish(UserTextSubmitted(ts=time.time(), text=text))
         else:
             self._bus.publish(StopRequested(ts=time.time(), source="key"))
+
+    def action_agent(self, operation: str) -> None:
+        """Interrupts, stops or resumes the open agent; resume sends the input line's text."""
+        if not self._open:
+            raise SkipAction()
+        agent_id = self._open
+        if operation == "resume":
+            box = self.query_one(MessageBox)
+            text = box.value.strip() or CONTINUE
+            box.clear()
+            self._act(self._agents.resume(agent_id, text, "owner"))
+        else:
+            self._act(getattr(self._agents, operation)(agent_id))
+
+    def on_agent_strip_opened(self, event: AgentStrip.Opened) -> None:
+        """Opens the agent of the chosen row in place of the transcript."""
+        self.run_worker(
+            self._open_agent(event.agent_id), name="agent-open", group="agent-open", exclusive=True
+        )
+
+    def on_agent_strip_deleted(self, event: AgentStrip.Deleted) -> None:
+        """Deletes the confirmed agent and closes its view when it is open."""
+        if self._open == event.agent_id:
+            self._close_agent()
+        self._act(self._agents.delete(event.agent_id))
+
+    def _act(self, operation: Awaitable[None]) -> None:
+        async def run() -> None:
+            try:
+                await operation
+            except Exception as error:
+                logger.warning("Agent operation failed: {}", error)
+                line = Text(f"Agent: {error}", style=INK_DIM)
+                (self.agent_view if self._open else self.transcript).add(line)
+
+        self.run_worker(run(), name="agent-act")
+
+    async def _open_agent(self, agent_id: str) -> None:
+        record = self._agents.record(agent_id)
+        entries = await self._agents.entries(agent_id)
+        self.agent_view.show(record, entries)
+        self._open = agent_id
+        self._show_agent_pane(True)
+        self.query_one(MessageBox).focus()
+        self._redraw()
+
+    def _close_agent(self) -> None:
+        self._open = None
+        self._show_agent_pane(False)
+        self.query_one(MessageBox).focus()
+        self._redraw()
+
+    def _show_agent_pane(self, opened: bool) -> None:
+        self.transcript.display = not opened
+        self.live.display = not opened
+        self.agent_view.display = opened
+        self.query_one("#agent-head").display = opened
+        self.query_one("#keys", Static).update(AGENT_KEYS if opened else self._keys())
+
+    def _keys(self) -> str:
+        return KEYS if self._mute is None else KEYS + MUTE_KEY
+
+    def _agent_line(self, event: AgentChanged | AgentFinished | AgentAsked) -> str | None:
+        match event:
+            case AgentChanged(status="starting", agent_id=agent_id):
+                record = self._agents.record(agent_id)
+                return f"Agent {record.name} starts: {' '.join(record.task.split())}"
+            case AgentFinished(name=name):
+                return f"Agent {name} finished"
+            case AgentAsked(name=name, question=question):
+                return f"Agent {name} asks: {question.question}"
+        return None
 
     async def _follow(self) -> None:
         async for event in self._subscription:
@@ -415,6 +526,17 @@ class JarvisTui(App[None]):
                         self.transcript.add_tool(*call)
                 case QueueNoted():
                     pass
+                case AgentOutput(agent_id=agent_id, entry=entry):
+                    if agent_id == self._open:
+                        self.agent_view.add_entry(entry)
+                    if entry.kind == "message" and entry.parent is None:
+                        name = self._agents.record(agent_id).name
+                        sender = "You" if entry.sender == "owner" else "Jarvis"
+                        self.transcript.add(f"{sender} → {name}: {entry.text}", dim=True)
+                case AgentChanged() | AgentFinished() | AgentAsked():
+                    line = self._agent_line(event)
+                    if line is not None:
+                        self.transcript.add(line, dim=True)
                 case MuteToggleRequested():
                     if self._mute is not None:
                         await self.action_toggle_mute()
@@ -437,6 +559,7 @@ class JarvisTui(App[None]):
 
     def _tick(self) -> None:
         self._show_status()
+        self._show_agents()
         if self.state.reply:
             self._show_live()
 
@@ -458,8 +581,19 @@ class JarvisTui(App[None]):
             if open_:
                 field.focus()
 
+    def _show_agents(self) -> None:
+        if self._agents is None:
+            return
+        records = self._agents.snapshot()
+        self.strip.show(records, time.time())
+        if self._open:
+            current = next((r for r in records if r.agent_id == self._open), None)
+            if current is not None:
+                self.query_one("#agent-head", Static).update(header(current))
+
     def _redraw(self) -> None:
         self._show_status()
+        self._show_agents()
         self._gate()
         self._show_live()
         for captions in self.query(DieCaptions):

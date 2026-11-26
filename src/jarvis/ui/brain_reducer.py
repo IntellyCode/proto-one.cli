@@ -2,6 +2,7 @@ import math
 import re
 
 from jarvis.contracts import (
+    AgentChanged,
     ClauseStarted,
     ConversationEnded,
     ConversationStarted,
@@ -47,9 +48,10 @@ class BrainReducer:
     its pulse: a user turn the responder, a tool call the hands and a delivered proposal the voice.
     A `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
     `MindActivity` sets `generating` and `tool_running`, a `PlaybackChanged` sets `playing`,
-    `SpeechStarted` and `SpeechStopped` set `speech_active` and a `SystemStatusChanged` replaces the
-    system's status. A `TurnProvisional` stores the utterance in `provisional` and hides its
-    partials, a `TurnWithdrawn` moves the end time of its last word to `shown_until` and its
+    an `AgentChanged` sets `agents`, `SpeechStarted` and `SpeechStopped` set `speech_active` and a
+    `SystemStatusChanged` replaces the system's status. A `TurnProvisional` stores the utterance in
+    `provisional` and hides its partials, a `TurnWithdrawn` moves the end time of its last word to
+    `shown_until` and its
     partials show the words that start at or after that time, the next `TurnProvisional` of the
     utterance clears the time, and a voice user `TurnRecorded` removes every provisional utterance
     and shown time with the partials it closes, as a `ConversationEnded` does. A voice user
@@ -102,6 +104,8 @@ class BrainReducer:
                 state.tool_running = event.tool
                 if event.tool:
                     state.pulses["hands"] = now
+            case AgentChanged():
+                state.agents = event.running_count
             case QueueNoted():
                 state.notes.append((now, event.kind, event.text))
                 del state.notes[:-NOTE_LIMIT]

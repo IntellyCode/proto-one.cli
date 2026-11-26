@@ -19,7 +19,8 @@ class StatusBar(Static):
     the owner speaks or pauses, `speaking` while audio plays, `typing` while a reply is written,
     `closing` during shutdown, `transcribing` while transcription mode is on and `quiet` otherwise,
     a muted microphone included. Slot 2 reads `thinking` while System 1 generates and no audio
-    plays. Slot 3 reads `working` while a tool runs. Three empty slots read `idle` unless the
+    plays. Slot 3 reads `working` while a tool runs or an agent runs, with the number of
+    running agents after it when above one (`working 2`). Three empty slots read `idle` unless the
     microphone is muted, and slots 1 and 2 stay empty while the mind or the microphone loads. The
     right side carries the muted indicator, drawn in the faint engraving and the dim bold name of
     the muted audio ADC, which reads `TRANSCRIBING` while transcription mode is on, the `TROUBLE`
@@ -41,7 +42,8 @@ class StatusBar(Static):
     def show(self, now: float) -> None:
         """Redraws the bar for the monotonic time `now`."""
         state = self._state
-        working = state.tool_running
+        working = state.tool_running or state.agents > 0
+        counted = state.agents > 1
         words = ("", "", "working" if working else "")
         if not loading(state.systems):
             words = slots(
@@ -55,7 +57,8 @@ class StatusBar(Static):
                 working=working,
                 transcribing=state.transcribing,
             )
-        self.word = SEPARATOR.join(word for word in words if word)
+        labels = {"working": f"working {state.agents}" if counted else "working"}
+        self.word = SEPARATOR.join(labels.get(word, word) for word in words if word)
         text = Text()
         for word in filter(None, words):
             glyph, style = WORD_LOOK[word]
@@ -63,7 +66,7 @@ class StatusBar(Static):
                 glyph = SPINNER[int(now * 10) % len(SPINNER)]
             if text:
                 text.append(SEPARATOR, style=INK_DIM)
-            text.append(f"{glyph} {word}", style=f"bold {style}")
+            text.append(f"{glyph} {labels.get(word, word)}", style=f"bold {style}")
         right = Text()
         if state.user_muted or state.transcribing:
             right.append(MUTED_MARK, style=INK_FAINT)
