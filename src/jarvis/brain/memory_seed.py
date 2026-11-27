@@ -4,10 +4,10 @@ from pathlib import Path
 
 from loguru import logger
 
-from jarvis.brain.memory_pass import JOB, LAST_TS, ROLE, reply_files, shorten, turn_line
+from jarvis.brain.memory_pass import JOB, LAST_TS, ROLE, reply_files, turn_line
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.memory.kv_store import KvStore
-from jarvis.memory.memory_folder import MEMORY, MemoryFolder
+from jarvis.memory.memory_folder import MEMORY, RECENT_LINES, MemoryFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -111,6 +111,15 @@ class MemorySeed:
         if set(files) != {MEMORY}:
             raise ValueError(f"Memory seed reply holds {sorted(files)}, not {MEMORY}")
         return files
+
+
+def shorten(memory: str, excess: str, max_chars: int) -> str:
+    """Returns the message that sends `memory`, which `excess` describes, back to be shortened."""
+    return (
+        f"# Shorten\nThe memory file below {excess}. Rewrite it within {max_chars} characters, "
+        f"aiming for {max_chars * 2 // 3}, and {RECENT_LINES} lines under Recent, and reply "
+        f"with its `=== {MEMORY}` block alone.\n\n=== {MEMORY}\n{memory}"
+    )
 
 
 def _old_memories(database: Path) -> list[str]:

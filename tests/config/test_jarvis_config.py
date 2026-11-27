@@ -45,7 +45,7 @@ EXPECTED = {
         "roles": {
             "responder": "sonnet",
             "summary": "sonnet",
-            "memory": "sonnet",
+            "memory": "haiku",
             "probe": "haiku",
             "agent": "sonnet",
         },
@@ -173,9 +173,8 @@ EXPECTED = {
     "memory_file": {
         "enabled": True,
         "skills_dir": (Path.home() / ".claude" / "skills").resolve(),
-        "start_timeout_s": 30,
-        "shutdown_timeout_s": 180,
-        "max_chars": 6000,
+        "shutdown_timeout_s": 300,
+        "max_chars": 160000,
         "max_turns": 400,
         "budget_usd": 1.0,
     },
@@ -277,7 +276,7 @@ def test_override_changes_one_nested_value(tmp_path):
     assert config.claude.roles == {
         "responder": "sonnet",
         "summary": "haiku",
-        "memory": "sonnet",
+        "memory": "haiku",
         "probe": "haiku",
         "agent": "sonnet",
     }

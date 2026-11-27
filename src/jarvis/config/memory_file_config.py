@@ -10,14 +10,14 @@ class MemoryFileConfig(BaseModel):
     prompt holds it whole. `skills_dir` is the Claude Code skills folder every Claude Code session
     shares; the pass creates skills there and records the ones it created in
     `<data_dir>/memory/skills.json`. With `enabled`, the memory pass runs on the `memory` role at
-    shutdown, at each handover and at start, over the latest `max_turns` turns since its last run;
-    start waits `start_timeout_s` seconds for it and shutdown `shutdown_timeout_s` seconds.
-    `max_chars` caps the memory file and `budget_usd` one pass session in USD.
+    shutdown, at each handover and at a normal start, over the latest `max_turns` turns since its
+    last run; start runs it in the background and shutdown waits `shutdown_timeout_s` seconds, a
+    guard against a hung connection. `max_chars` is the guard on the memory file's size: a pass
+    result over it is refused. `budget_usd` caps one pass session in USD.
     """
 
     enabled: bool
     skills_dir: HomePath
-    start_timeout_s: PositiveFloat
     shutdown_timeout_s: PositiveFloat
     max_chars: PositiveInt
     max_turns: PositiveInt

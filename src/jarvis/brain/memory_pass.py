@@ -1,13 +1,15 @@
 import asyncio
 import datetime
 import re
+from pathlib import Path
 
 from loguru import logger
 
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.contracts import TurnRecord
 from jarvis.memory.kv_store import KvStore
-from jarvis.memory.memory_folder import MEMORY, RECENT_LINES, SKILL, MemoryFolder
+from jarvis.memory.memory_edits import MemoryEdits
+from jarvis.memory.memory_folder import MEMORY, SKILL, MemoryFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -18,34 +20,36 @@ ROLE = "memory"
 JOB = "memory-pass"
 LAST_TS = "memory_pass.last_ts"
 NOTHING_NEW = "NOTHING NEW"
-SHORTEN_TRIES = 2
 TEMPLATE = "skill-template"
+THINKING = "landau-thinking"
+SYSTEM_SKILLS = (THINKING, TEMPLATE)
 FILE = re.compile(
     r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE
 )
 
 
 class MemoryPass:
-    """Keeps the memory folder current from the turns since the pass last ran, one Sonnet query.
+    """Keeps the memory folder current from the turns since the pass last ran, one Haiku query.
 
-    `catch_up` runs the pass at start and waits for it up to `start_timeout_s` seconds; `start`
-    runs it in the background at each handover; `close` waits for the running passes and runs a
-    last one, within `shutdown_timeout_s` seconds. Runs take turns one
-    at a time. Each run is one query in a fresh session on `memory_pass.md` with no
-    tools, effort medium and a cap of `budget_usd`, in `<run_dir>/memory/`. Its message holds
-    today's date, the memory file, the skill template, the skills the pass owns, the names of the
-    owner's other skills with the whole text of each one a user turn names, and the latest
-    `max_turns` kept turns after the stored `memory_pass.last_ts`, one speaker line each.
+    `start` runs the pass in the background, at each handover and at a normal start; `close`
+    waits for the running passes and runs a last one, within `shutdown_timeout_s` seconds, a
+    guard against a hung connection. Runs take turns one at a time. Each run is one query in a
+    fresh session with no tools, effort medium and a cap of `budget_usd`, in
+    `<run_dir>/memory/`. Its system prompt holds the whole text of the owner's `landau-thinking`
+    and `skill-template` skills ahead of `memory_pass.md`. Its message holds today's date, the
+    memory file, the skills the pass owns, the names of the owner's other skills with the whole
+    text of each one a user turn names, and the latest `max_turns` kept turns after the stored
+    `memory_pass.last_ts`, one speaker line each.
 
-    The reply is `NOTHING NEW` or one `=== <path>` block per rewritten file; a skill's path line
-    carries `summary: <one line>`, the message of the skill's git commit. An edit to a skill
-    the pass does not own carries `instructed: <the owner's words>` on its path line, and counts
-    as instructed when those words name the skill and stand in a user turn of the run, letter
-    case aside. A memory file over
-    `max_chars` goes back to be shortened, up to `SHORTEN_TRIES` times, each time the latest
-    shortened file. `MemoryFolder.write` stores the reply, and a
-    stored reply moves `memory_pass.last_ts` to the last turn it read; a failed run logs and
-    leaves its turns for the next.
+    The reply is `NOTHING NEW` or one `=== <path>` block per changed file. A block of
+    `MemoryEdits` operations edits `MEMORY.md` or an existing skill, and a block of plain text is
+    the whole file, as a new skill is. A skill's path line carries `summary: <one line>`, the
+    message of the skill's git commit. An edit to a skill the pass does not own carries
+    `instructed: <the owner's words>` on its path line, and counts as instructed when those words
+    name the skill and stand in a user turn of the run, letter case aside. A memory file over
+    `max_chars` is refused with a warning and its turns wait for the next run.
+    `MemoryFolder.write` stores the result, and a stored result moves `memory_pass.last_ts` to
+    the last turn it read; a failed run logs and leaves its turns for the next.
 
     Args:
         gateway: The Claude gateway.
@@ -79,18 +83,6 @@ class MemoryPass:
         self._name = name
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
-
-    async def catch_up(self):
-        """Starts a run and waits up to `start_timeout_s` for it; a longer run goes on behind."""
-        task = self.start()
-        if task is None:
-            return
-        done, _ = await asyncio.wait({task}, timeout=self._config.start_timeout_s)
-        if not done:
-            logger.warning(
-                "Memory pass catch-up runs past {} s; it continues in the background",
-                self._config.start_timeout_s,
-            )
 
     def start(self) -> asyncio.Task[None] | None:
         """Starts one run in the background when the pass is enabled, and returns its task."""
@@ -137,11 +129,10 @@ class MemoryPass:
             return
         self._folder.record_owner_edits()
         files, quotes, summaries = await self._ask(self._message(turns))
-        for _ in range(SHORTEN_TRIES):
-            memory = files.get(MEMORY, "")
-            if (excess := self._folder.excess(memory)) is None:
-                break
-            files.update((await self._ask(shorten(memory, excess, self._folder.max_chars)))[0])
+        files = self._applied(files)
+        if (excess := self._folder.excess(files.get(MEMORY, ""))) is not None:
+            logger.warning("Memory pass result refused: the memory file {}; its turns wait", excess)
+            return
         said = [turn.text.lower() for turn in turns if turn.speaker == "user"]
         instructed = {
             slug
@@ -157,13 +148,46 @@ class MemoryPass:
             "Memory pass read {} turns and wrote {}", len(turns), ", ".join(written) or "nothing"
         )
 
+    def _applied(self, files: dict[str, str]) -> dict[str, str]:
+        """Returns `files` with each block of edits applied to its file's current text.
+
+        A file whose edits leave its text as it is drops out.
+        """
+        applied = {}
+        for path, text in files.items():
+            if not MemoryEdits.holds(text):
+                applied[path] = text
+                continue
+            skill = SKILL.match(path)
+            current = self._folder.memory() if path == MEMORY else skill and self._folder.skill(
+                skill[1]
+            )
+            if not current:
+                logger.info("Memory edits skipped for {}: the file is absent", path)
+                continue
+            if (edited := MemoryEdits.apply(current, text, path)) != current:
+                applied[path] = edited
+        return applied
+
+    def _system_prompt(self) -> Path:
+        path = self._prompts.file("memory_pass")
+        skills = [
+            f"# The owner's skill {slug}\n\n{text}"
+            for slug in SYSTEM_SKILLS
+            if (text := self._folder.skill(slug).strip())
+        ]
+        composed = path.parents[1] / ROLE / "system_prompt.md"
+        composed.parent.mkdir(parents=True, exist_ok=True)
+        composed.write_text("\n\n".join([*skills, path.read_text()]))
+        return composed
+
     async def _ask(self, message: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
-        system_prompt = self._prompts.file("memory_pass")
+        system_prompt = self._system_prompt()
         text, result = await self._gateway.ask_once(
             ROLE,
             message,
             system_prompt,
-            system_prompt.parents[1] / ROLE,
+            system_prompt.parent,
             self._config.budget_usd,
             effort="medium",
             job_id=JOB,
@@ -176,14 +200,15 @@ class MemoryPass:
         folder = self._folder
         owned = [slug for slug in folder.owned() if folder.skill(slug)]
         said = " ".join(turn.text for turn in turns if turn.speaker == "user").lower()
-        others = [slug for slug in folder.slugs() if slug not in owned and slug != TEMPLATE]
+        others = [
+            slug for slug in folder.slugs() if slug not in owned and slug not in SYSTEM_SKILLS
+        ]
         named = [slug for slug in others if _names(said, slug)]
         return "\n\n".join(
             [
                 f"Today is {datetime.date.today().isoformat()}.",
                 f"# The memory file ({folder.max_chars} characters at most)\n"
                 + (folder.memory() or "empty"),
-                "# The skill template\n" + (folder.skill(TEMPLATE) or "absent"),
                 "# Your skills\n" + (_blocks(folder, owned) or "none"),
                 "# The owner's skills\n" + (", ".join(others) or "none"),
                 "# The owner's skills named in the conversation\n"
@@ -192,15 +217,6 @@ class MemoryPass:
                 + "\n".join(turn_line(turn, self._owner, self._name) for turn in turns),
             ]
         )
-
-
-def shorten(memory: str, excess: str, max_chars: int) -> str:
-    """Returns the message that sends `memory`, which `excess` describes, back to be shortened."""
-    return (
-        f"# Shorten\nThe memory file below {excess}. Rewrite it within {max_chars} characters, "
-        f"aiming for {max_chars * 2 // 3}, and {RECENT_LINES} lines under Recent, and reply "
-        f"with its `=== {MEMORY}` block alone.\n\n=== {MEMORY}\n{memory}"
-    )
 
 
 def turn_line(turn: TurnRecord, owner: OwnerName, name: str) -> str:

@@ -262,6 +262,9 @@ class Responder:
         self._origin: tuple[str | None, str | None] = (None, None)
         self._answering: str | None = None
         self._prompt: SessionPrompt | None = None
+        self._resume_point: tuple[str, str] | None = None
+        self._closed_point: tuple[str, str] | None = None
+        self._inherited: str | None = None
         self._subscription: Subscription | None = None
         self._rotation: asyncio.Task[None] | None = None
         self._catch_up: list[str] = []
@@ -334,6 +337,10 @@ class Responder:
     async def start(self) -> SystemPhase:
         """Opens the session of the first conversation and starts rotating on conversation end.
 
+        A restored state that holds a transcript point resumes that transcript under a new
+        session id and keeps it until the conversation ends; every other transcript of the
+        working folder goes.
+
         A session refused while usage is spent, or one that meets connection trouble, leaves
         the responder closed; the next turn asks again.
 
@@ -342,7 +349,9 @@ class Responder:
             after connection trouble.
         """
         self._cwd.mkdir(parents=True, exist_ok=True)
-        self._files.clear()
+        resume = self._resume_point
+        self._files.clear(keep=None if resume is None else resume[0])
+        self._inherited = None if resume is None else resume[0]
         phase: SystemPhase = "ready"
         try:
             await self._open()
@@ -366,7 +375,7 @@ class Responder:
         """Stops rotating and handing over, then closes the session.
 
         Each step runs for the parts that started. The live session closes and its transcript
-        stays until `delete_transcripts()`.
+        stays until `delete_transcripts()`; `snapshot()` keeps the closed session's point.
         """
         self._closing = True
         if self._sender is not None:
@@ -376,6 +385,8 @@ class Responder:
         generation = self._generation
         if generation is not None and generation.task is not None:
             await self._cut(generation)
+        session = self._handover.session
+        self._closed_point = None if session is None else session.point
         try:
             if self._floor is not None:
                 self._floor.close()
@@ -401,16 +412,21 @@ class Responder:
         self._clear_kept()
 
     def _clear_kept(self):
+        if self._inherited is not None:
+            self._files.delete(self._inherited)
+            self._inherited = None
         kept, self._kept = self._kept, []
         for session in kept:
             session.delete_transcript()
 
     def snapshot(self) -> HandoverState:
-        """Returns the summary, the lines and the catch-up lines of the open conversation."""
+        """Returns the summary, the lines, the catch-up lines and the transcript point."""
+        session = self._handover.session
         return HandoverState(
             summary=self._handover.summary,
             lines=list(self._handover.lines),
             pending=list(self._catch_up),
+            point=self._closed_point if session is None else session.point,
         )
 
     def restore(self, state: HandoverState, conversation_id: str):
@@ -418,6 +434,7 @@ class Responder:
         self._handover.restore(state.summary, state.lines)
         self._catch_up = list(state.pending)
         self._origin = (conversation_id, None)
+        self._resume_point = state.point
 
     def resume_turn(self, turn_id: str):
         """Sets the answered turn of the open conversation to `turn_id`."""
@@ -1334,6 +1351,7 @@ class Responder:
     async def _connect(
         self, summary: str | None, carried: list[str]
     ) -> tuple[ResponderSession, str, SessionPrompt]:
+        rewind, self._resume_point = self._resume_point, None
         job_id = new_id("responder")
         prompt = await self._context.session_prompt(job_id, summary, carried)
         session = ResponderSession(
@@ -1353,7 +1371,7 @@ class Responder:
             write_roots=self._write_roots,
             files=self._files,
         )
-        await session.open(prompt)
+        await session.open(prompt, rewind)
         return session, job_id, prompt
 
 

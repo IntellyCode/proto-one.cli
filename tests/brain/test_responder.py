@@ -17,6 +17,7 @@ from jarvis.contracts import (
     ConversationEnded,
     ExchangeRecorded,
     FinalTranscript,
+    HandoverState,
     Heard,
     HeardRun,
     Injection,
@@ -1439,3 +1440,21 @@ async def test_close_keeps_the_live_transcript_until_delete_transcripts(
     assert live.exists()
     responder.delete_transcripts()
     assert not live.exists()
+
+
+async def test_a_restored_point_resumes_its_transcript_and_the_snapshot_keeps_the_point(
+    responder, gateway, config
+):
+    old = "11111111-1111-4111-8111-111111111111"
+    other = "22222222-2222-4222-8222-222222222222"
+    kept, gone = transcript(config, old), transcript(config, other)
+    responder.restore(HandoverState(summary=None, lines=[], pending=[], point=(old, "u-3")), "C-1")
+    gateway.script("responder")
+    await responder.start()
+    assert gateway.opens[0]["rewind"] == (old, "u-3")
+    assert kept.exists() and not gone.exists()
+    assert responder.snapshot().point == (old, "u-3")
+    await responder.close()
+    assert responder.snapshot().point == (old, "u-3")
+    responder.delete_transcripts()
+    assert not kept.exists()
