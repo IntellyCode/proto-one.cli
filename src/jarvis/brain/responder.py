@@ -1373,6 +1373,7 @@ class Responder:
             self._tool_started,
             self._tool_done,
             self._text_started,
+            self.record_action,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,

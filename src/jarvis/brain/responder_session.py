@@ -2,6 +2,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
@@ -17,8 +18,11 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
+
+JARVIS_PREFIX = "mcp__jarvis__"
 
 
 class ResponderSession:
@@ -38,9 +42,11 @@ class ResponderSession:
     sentence written before it. The first text logs its time since the query started, and each tool
     outcome its time since the tool call started. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
-    outcome. `on_text` hears the first text of each assistant step, at the start of a query and
-    after each tool outcome, before the sentence that text forms leaves `stream()`. The session
-    opens with replay, and `tool_running` reads whether a tool call of the
+    outcome. `on_action` receives the name, input and result of each built-in tool call System 1
+    makes (the `jarvis` tools report through `JarvisTools`).
+    `on_text` hears the first text of each assistant step, at the start of a query and after each
+    tool outcome, before the sentence that text forms leaves `stream()`. The session opens with
+    replay, and `tool_running` reads whether a tool call of the
     current query sits between its start and its outcome. `interrupt()` interrupts the running
     query and drains it to its result; the cut query's stream yields no further sentence and
     ends early. `append(text)` sends `text` into the running query, where it joins the turn at
@@ -69,6 +75,7 @@ class ResponderSession:
         on_tool: Callable[[str], None],
         on_tool_done: Callable[[], None],
         on_text: Callable[[], None],
+        on_action: Callable[[str, dict[str, Any], str], None],
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
@@ -87,6 +94,8 @@ class ResponderSession:
         self._on_tool = on_tool
         self._on_tool_done = on_tool_done
         self._on_text = on_text
+        self._on_action = on_action
+        self._calls: dict[str, ToolCall] = {}
         self._plugins = plugins
         self._chrome = chrome
         self._write_roots = write_roots or []
@@ -147,6 +156,7 @@ class ResponderSession:
             self._on_tool,
             self._on_tool_done,
             self._on_text,
+            self._on_action,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,
@@ -176,6 +186,7 @@ class ResponderSession:
         self._pending = context.text
         self._cut = False
         self._tools_running = 0
+        self._calls.clear()
         answer = Sentences()
         started_ts = asked_ts = time.monotonic()
         first = True
@@ -201,7 +212,14 @@ class ResponderSession:
                     self._tools_running += 1
                     self._on_tool(message.name)
                     started_ts = time.monotonic()
+                case ToolCall() if not (
+                    message.name.startswith(JARVIS_PREFIX) or message.agent is not None
+                ):
+                    self._calls[message.id] = message
                 case ToolOutcome():
+                    call = self._calls.pop(message.tool_use_id, None)
+                    if call is not None:
+                        self._on_action(call.name, call.input, message.text)
                     logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
                     self._tools_running = max(0, self._tools_running - 1)
                     stepping = True

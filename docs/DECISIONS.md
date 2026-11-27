@@ -7599,3 +7599,14 @@ result into a skill in another; Sonnet with three prompt lines gave the same cle
 
 **Why:** a core number names an agent in the way the Brain already draws it, and the keep time
 bounds the cards on screen while a finished agent stays resumable from Recent.
+
+## D-515 Every System 1 tool call records its action
+
+**Status:** accepted, 2026-11-27. Amends D-514.
+
+**Decision:** `ResponderSession` pairs each built-in tool call in the stream (WebSearch, WebFetch,
+Bash, Read, Glob, Grep, Skill, ToolSearch, Write, Edit, NotebookEdit; the calls of System 1
+itself, `agent` None) with its `ToolOutcome` by `tool_use_id` and passes name, input and result to
+`Responder.record_action`. The `mcp__jarvis__` tools keep recording through the `JarvisTools`
+callback, so their results read as before. `record_action` flattens and bounds every result alike.
+

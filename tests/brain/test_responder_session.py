@@ -36,6 +36,7 @@ async def opened(
     tmp_path,
     read_files: bool = True,
     on_text=lambda: None,
+    on_action=lambda name, args, result: None,
 ):
     session = ResponderSession(
         gateway,
@@ -49,6 +50,7 @@ async def opened(
         on_tool=lambda name: None,
         on_tool_done=lambda: None,
         on_text=on_text,
+        on_action=on_action,
         plugins=[],
     )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
@@ -209,3 +211,41 @@ async def test_discard_closes_the_session_and_deletes_its_transcript(
     await session.discard()
     assert gateway.sessions[0].closed
     assert not path.exists()
+
+
+async def test_a_built_in_tool_call_reports_its_action_with_its_result(
+    gateway, tools, config, tmp_path
+):
+    actions = []
+    gateway.script(
+        "responder",
+        [
+            ToolStarted(name="WebSearch"),
+            ToolCall(name="WebSearch", input={"query": "tum"}, id="t-1"),
+            ToolOutcome(tool_use_id="t-1", text="first hit", is_error=False),
+            RESULT,
+        ],
+    )
+    session = await opened(
+        gateway, tools, config, tmp_path, on_action=lambda *action: actions.append(action)
+    )
+    [_ async for _ in session.stream("search", TurnContext(text="ctx", injected_ids=[]))]
+    assert actions == [("WebSearch", {"query": "tum"}, "first hit")]
+
+
+async def test_a_jarvis_tool_call_leaves_its_action_to_the_tools(gateway, tools, config, tmp_path):
+    actions = []
+    gateway.script(
+        "responder",
+        [
+            ToolStarted(name="mcp__jarvis__calendar_events"),
+            ToolCall(name="mcp__jarvis__calendar_events", input={}, id="t-1"),
+            ToolOutcome(tool_use_id="t-1", text="quiet", is_error=False),
+            RESULT,
+        ],
+    )
+    session = await opened(
+        gateway, tools, config, tmp_path, on_action=lambda *action: actions.append(action)
+    )
+    [_ async for _ in session.stream("calendar", TurnContext(text="ctx", injected_ids=[]))]
+    assert actions == []

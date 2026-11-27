@@ -29,9 +29,10 @@ class CallTool:
     It yields `ToolStarted`, then the call and its outcome.
     """
 
-    def __init__(self, name: str, input: dict | None = None):
+    def __init__(self, name: str, input: dict | None = None, result: str = "done"):
         self.name = name
         self.input = input or {}
+        self.result = result
 
 
 class Fail:
@@ -106,8 +107,8 @@ class FakeSdkSession:
                 continue
             if isinstance(message, CallTool):
                 yield ToolStarted(name=message.name)
-                yield ToolCall(name=message.name, input=message.input)
-                yield ToolOutcome(tool_use_id="t", text="done", is_error=False)
+                yield ToolCall(name=message.name, input=message.input, id="t")
+                yield ToolOutcome(tool_use_id="t", text=message.result, is_error=False)
                 continue
             if isinstance(message, Hold):
                 while not self._interrupted.is_set():
