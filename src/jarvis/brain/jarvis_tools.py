@@ -33,11 +33,7 @@ class JarvisTools:
             self.tools.append(
                 tool(
                     "mute",
-                    "Stops you listening at the end of this reply. Call it, with no text, when the "
-                    "speech in front of you belongs elsewhere: dictation to "
-                    "another program, a call, people talking among themselves, a text read aloud. "
-                    "Call it after a few words when someone asks you to stop listening. Your name "
-                    "followed by a comma brings you back.",
+                    "Stops you listening at the end of this reply.",
                     EMPTY_SCHEMA,
                 )(self._mute)
             )

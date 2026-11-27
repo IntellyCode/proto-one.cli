@@ -205,7 +205,9 @@ class ContextAssembler:
         if summary is not None or carried:
             text += "\n" + _conversation(summary, carried)
         path.write_text(text)
-        return SessionPrompt(path=path, opened_ts=time.time())
+        return SessionPrompt(
+            path=path, opened_ts=time.time(), summary=summary, carried=list(carried)
+        )
 
     def constitution(self) -> str:
         """Returns the whole essay of `core.md`."""

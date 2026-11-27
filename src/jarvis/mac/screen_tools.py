@@ -22,16 +22,13 @@ AUTOMATION = (
 LOOK_AT_SCREEN = (
     "look_at_screen",
     "Shows {owner}'s screen as it is now: his front window, or with scope screen the whole "
-    "display that window is on, with the front app's name and the window's title. Each message "
-    "you receive carries his screen as it was when he finished speaking, and that view is "
-    "usually all you need; look only when it is insufficient for your objective, such as after "
-    "you pasted or changed something and need to confirm it, or when the screen has changed.",
+    "display that window is on, with the front app's name and the window's title.",
     {
         "type": "object",
         "properties": {
             "reason": {
                 "type": "string",
-                "description": "Why the view you hold is insufficient, in a few words.",
+                "description": "What you look for, in a few words.",
             },
             "scope": {
                 "type": "string",
@@ -100,7 +97,7 @@ PASTE_HERE = (
 COPY_TEXT = (
     "copy_text",
     "Puts text on {owner}'s clipboard, replacing what it held, for him to paste where he "
-    "likes. Use it when he asks you to copy something, with the text you already have.",
+    "likes.",
     {
         "type": "object",
         "properties": {

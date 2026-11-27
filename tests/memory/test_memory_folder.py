@@ -59,10 +59,6 @@ def test_write_refuses_an_owners_skill_without_his_instruction(
     ("files", "match"),
     [
         ({"MEMORY.md": memory_file("x" * 1000)}, "characters, over 1000"),
-        (
-            {"MEMORY.md": memory_file(recent="- 2026-11-26 a day\n" * 16)},
-            "16 lines under Recent, over 15",
-        ),
         ({"MEMORY.md": "- Alex drinks tea.\n"}, "lacks the sections"),
         (
             {"MEMORY.md": memory_file().replace("## Recent\n", "")},
@@ -79,3 +75,12 @@ def test_write_refuses_a_file_outside_its_contract_and_writes_nothing(
     with pytest.raises(ValueError, match=match):
         folder.write({"MEMORY.md": memory_file("- kept\n"), **files}, set())
     assert folder.memory() == ""
+
+
+def test_an_older_memory_file_reads_its_corrections_heading_as_mistakes(folder: MemoryFolder):
+    folder.root.mkdir(parents=True, exist_ok=True)
+    (folder.root / "MEMORY.md").write_text(
+        "## Facts\n- a\n## Corrections waiting for a skill\n- b\n"
+    )
+
+    assert folder.memory() == "## Facts\n- a\n## Mistakes\n- b\n"

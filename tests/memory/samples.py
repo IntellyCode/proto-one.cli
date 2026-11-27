@@ -127,5 +127,5 @@ def memory_file(
     """Returns a memory file with the three sections and the corrections heading."""
     return (
         f"# What I know about Alex\n\n## Facts\n{facts}\n## Standing preferences\n{preferences}\n"
-        f"## Recent\n{recent}\n## Corrections waiting for a skill\nnone\n"
+        f"## Recent\n{recent}\n## Mistakes\nnone\n"
     )

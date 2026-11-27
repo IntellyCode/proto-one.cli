@@ -155,13 +155,9 @@ class ProposalQueue:
         """Returns the proposal for an agent a restart stopped mid-work, expiring in a day.
 
         The injection is one `[Agent <name>]` line carrying `stopped by the restart while working
-        on <task>; resume it with agent_resume or tell the owner`; the source ref names the agent
-        and the time it was stopped.
+        on <task>`; the source ref names the agent and the time it was stopped.
         """
-        text = (
-            f"stopped by the restart while working on {event.task[:200]!r}; "
-            "resume it with agent_resume or tell the owner"
-        )
+        text = f"stopped by the restart while working on {event.task[:200]!r}"
         return self._agent_proposal(
             f"{STOPPED_REF}{event.agent_id}:{event.stopped_ts:.0f}", event.name, text, now
         )

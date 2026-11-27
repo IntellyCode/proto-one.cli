@@ -7524,3 +7524,40 @@ run, and edits keep each run's output short.
   Reminders, Mail, WhatsApp, Pages, Keynote, Numbers, Books, Music and Notes activate with their
   front window. The tool is read-only, joins the Mac tools whenever a driven app is on and serves
   the in-process server and the stdio server alike. `JARVIS_TOOLS` is unchanged.
+
+## D-512 The prompt tree, the resume seed and the free Recent section
+
+**Status:** accepted, 2026-11-27. Amends D-510.
+
+**Decision:**
+- Every text a model reads states each piece of information once, in the file whose
+  responsibility it is. Shared files sit high in a tree and role prompts pull them in with
+  `{include: <name>}`: `jarvis.md` (who Jarvis and the owner are, and Jarvis's parts: System 1,
+  the agents, the memory pass) for every role; `paradigm.md` (the line grammar and the signal
+  tags, `PARADIGM.md` renamed) for System 1 and the handover summary; `decision_making.md` for
+  System 1 and the agents; `memory_shape.md` (the memory file's sections and their rules) for
+  the memory pass and the memory seed. The paradigm header and its common and mind parts leave
+  `PromptLibrary`; the mind part lives in `responder.md`.
+- A prompt speaks to its reader's own task, in its own terms. A tool description says what the
+  tool does and, for the Mac tools served to other sessions through `mac_mcp`, when it is called;
+  `responder.md` names a tool where the conversation shapes its use (silence, speech, the
+  read-back of a send) and keeps one line naming the domains its tools cover, so tool search
+  finds the deferred `jarvis` tools. The send tools keep "only after the owner has explicitly
+  asked" in their descriptions; `responder.md` keeps the read-back conversation. Data lines carry
+  facts: the `[Agent]` line of an agent stopped by a restart names the task alone.
+- The memory pass's system prompt holds `memory_pass.md` followed by the owner's
+  `landau-thinking` and `skill-template` skills. Its prompt states where each finding goes (the
+  memory file's sections, the lexicon, the skills, the owner's own skills), that new lines go to
+  the end of their section, that lines sharing one principle merge, and that the file stays
+  concise; the message names no character figure. `memory_shape.md` carries Recent's fifteen
+  lines. `MemoryFolder` checks the character guard and the section order alone, so a long Recent
+  section is written.
+- `SessionPrompt` keeps the summary and the carried lines its prompt holds, `HandoverState`
+  carries them as `seed_summary` and `seed_lines`, and a session resumed at a reload opens with
+  that seed, so the resumed transcript and its prompt hold each line once.
+- The memory file's corrections section is `## Mistakes`: corrections outside every skill, which
+  merge into a standing preference when they share a cause. `MemoryFolder.memory` reads the
+  heading `## Corrections waiting for a skill` of an older file as `## Mistakes`.
+
+**Why:** one place per fact keeps the prompts consistent as they change, and every pass that
+writes a valid file moves on to the next turns.

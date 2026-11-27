@@ -6,11 +6,10 @@ from claude_agent_sdk import SdkMcpTool, tool
 from jarvis.sdk.tool_reply import text
 
 DESCRIPTION = (
-    "Puts a question to Jarvis, who holds the conversation, the owner's preferences and how "
-    "this task fits his other work, and who reaches the owner for what only he can settle. Call "
-    "it for an answer that needs what Jarvis or the owner holds, and before every act that "
-    "cannot be undone or leaves the machine. blocking=false returns at once and the task "
-    "continues on the reversible default; blocking=true waits for the answer."
+    "Puts a question to the session that gave you the work, which holds the conversation, the "
+    "owner's preferences and how this task fits his other work, and which reaches the owner for "
+    "what only he can settle. blocking=false returns at once and the task continues on the "
+    "reversible default; blocking=true waits for the answer."
 )
 SCHEMA = {
     "type": "object",

@@ -183,8 +183,7 @@ REMINDERS_COMPLETED = (
 REMINDER_ADD = (
     "reminder_add",
     "Adds a reminder to the Reminders app, which syncs to the owner's phone and Mac and alerts "
-    "him there. `hold_intention` holds a thing you will say aloud yourself at a clock time "
-    "while you run. `due` is an ISO local date-time, for example "
+    "him there. `due` is an ISO local date-time, for example "
     "'2026-11-15T17:00', which alerts him at that moment; `due_date` is an ISO date, for "
     "example '2026-11-15', for a day without a time; give one of them. `remind_at` sets one "
     "or more alerts apart from the due time, for example a reminder due on Friday that alerts "

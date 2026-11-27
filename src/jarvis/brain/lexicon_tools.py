@@ -38,8 +38,8 @@ class LexiconTools:
         return [
             tool(
                 "lexicon_correct",
-                "Records the name or term the owner meant where you heard other words, as in "
-                'heard "nation" and meant "Knightian", so you hear it right from now on.',
+                "Records the name or term the owner meant where you heard other words, so you "
+                "hear it right from now on.",
                 LEXICON_CORRECT_SCHEMA,
             )(self._correct)
         ]

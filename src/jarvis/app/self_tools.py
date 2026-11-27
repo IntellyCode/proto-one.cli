@@ -37,21 +37,17 @@ class SelfTools:
             tool(
                 "reload",
                 "Restarts you with your newest code once the room is quiet, and you carry on "
-                "with the conversation. Call it when the owner asks for it, for example after a "
-                "task that changed your own files finishes.",
+                "with the conversation.",
                 EMPTY_SCHEMA,
             )(self._reload),
             tool(
                 "shut_down",
-                "Closes you the way Ctrl+D does, once your current reply has been spoken. "
-                "Call it when the owner asks you to shut down, close or quit, after a goodbye of "
-                "a few words.",
+                "Closes you the way Ctrl+D does, once your current reply has been spoken.",
                 EMPTY_SCHEMA,
             )(self._shut_down),
             tool(
                 "chime",
-                "Plays the short on sound. Call it, with no text, when a background task you "
-                "started for him finishes and he asked only to be pinged.",
+                "Plays the short on sound.",
                 EMPTY_SCHEMA,
             )(self._ring),
         ]

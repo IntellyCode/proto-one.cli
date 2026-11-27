@@ -13,23 +13,22 @@ SKILL = re.compile(r"^skills/([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md$")
 FACTS = "## Facts"
 PREFERENCES = "## Standing preferences"
 RECENT = "## Recent"
-CORRECTIONS = "## Corrections waiting for a skill"
+MISTAKES = "## Mistakes"
+LEGACY_MISTAKES = "## Corrections waiting for a skill"
 PROPOSED = "## Proposed rules"
-HEADINGS = (FACTS, PREFERENCES, RECENT, CORRECTIONS)
-RECENT_LINES = 15
+HEADINGS = (FACTS, PREFERENCES, RECENT, MISTAKES)
 
 
 class MemoryFolder:
     """The owner's memory file and the skills the memory pass keeps.
 
     `root` holds `MEMORY.md`, at most `max_chars` characters, with the sections `## Facts`,
-    `## Standing preferences`, `## Recent` (at most `RECENT_LINES` lines),
-    `## Corrections waiting for a skill` and an optional `## Proposed rules`, in that order, and
-    `skills.json`, the slugs of the skills the pass created. `skills_dir` is the shared Claude
-    Code skills folder: skill `<slug>` is `<skills_dir>/<slug>/SKILL.md`, addressed as
-    `skills/<slug>/SKILL.md`, with a kebab-case slug and front matter that opens with
-    `name: <slug>`. `write` creates new skills, edits the skills the pass owns, and edits any
-    other existing skill only when its slug is instructed.
+    `## Standing preferences`, `## Recent`, `## Mistakes` and an optional
+    `## Proposed rules`, in that order, and `skills.json`, the slugs of the skills the pass
+    created. `skills_dir` is the shared Claude Code skills folder: skill `<slug>` is
+    `<skills_dir>/<slug>/SKILL.md`, addressed as `skills/<slug>/SKILL.md`, with a kebab-case
+    slug and front matter that opens with `name: <slug>`. `write` creates new skills, edits the
+    skills the pass owns, and edits any other existing skill only when its slug is instructed.
     Every write replaces its file atomically, and each skill write joins the skills folder's git
     history through `SkillsHistory`.
     """
@@ -41,8 +40,11 @@ class MemoryFolder:
         self._history = SkillsHistory(skills_dir)
 
     def memory(self) -> str:
-        """Returns the text of `MEMORY.md`, empty while the file is absent."""
-        return _text(self.root / MEMORY)
+        """Returns the text of `MEMORY.md`, empty while the file is absent.
+
+        The heading `## Corrections waiting for a skill` of an older file reads as `## Mistakes`.
+        """
+        return _text(self.root / MEMORY).replace(f"\n{LEGACY_MISTAKES}\n", f"\n{MISTAKES}\n")
 
     def excess(self, text: str) -> str | None:
         """Returns how `text` exceeds the memory file's caps, or None when it is within them."""
@@ -84,8 +86,8 @@ class MemoryFolder:
 
         Raises:
             ValueError: A path is neither `MEMORY.md` nor a skill path, `MEMORY.md` exceeds
-                `max_chars` or `RECENT_LINES`, or lacks its sections in order, or a skill's front
-                matter misses its name; nothing is written.
+                `max_chars` or lacks its sections in order, or a skill's front matter misses
+                its name; nothing is written.
         """
         for name, text in files.items():
             _check(name, text, self.max_chars)
@@ -132,10 +134,6 @@ def _check(name: str, text: str, max_chars: int):
 def _excess(text: str, max_chars: int) -> str | None:
     if len(text) > max_chars:
         return f"holds {len(text)} characters, over {max_chars}"
-    recent = text.partition(f"\n{RECENT}\n")[2].partition("\n## ")[0]
-    lines = [line for line in recent.splitlines() if line.strip()]
-    if len(lines) > RECENT_LINES:
-        return f"holds {len(lines)} lines under Recent, over {RECENT_LINES}"
     return None
 
 

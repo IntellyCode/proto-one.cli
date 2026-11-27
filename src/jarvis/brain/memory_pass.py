@@ -35,8 +35,8 @@ class MemoryPass:
     waits for the running passes and runs a last one, within `shutdown_timeout_s` seconds, a
     guard against a hung connection. Runs take turns one at a time. Each run is one query in a
     fresh session with no tools, effort medium and a cap of `budget_usd`, in
-    `<run_dir>/memory/`. Its system prompt holds the whole text of the owner's `landau-thinking`
-    and `skill-template` skills ahead of `memory_pass.md`. Its message holds today's date, the
+    `<run_dir>/memory/`. Its system prompt holds `memory_pass.md` followed by the whole text of
+    the owner's `landau-thinking` and `skill-template` skills. Its message holds today's date, the
     memory file, the skills the pass owns, the names of the owner's other skills with the whole
     text of each one a user turn names, and the latest `max_turns` kept turns after the stored
     `memory_pass.last_ts`, one speaker line each.
@@ -178,7 +178,7 @@ class MemoryPass:
         ]
         composed = path.parents[1] / ROLE / "system_prompt.md"
         composed.parent.mkdir(parents=True, exist_ok=True)
-        composed.write_text("\n\n".join([*skills, path.read_text()]))
+        composed.write_text("\n\n".join([path.read_text().strip(), *skills]) + "\n")
         return composed
 
     async def _ask(self, message: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
@@ -207,8 +207,7 @@ class MemoryPass:
         return "\n\n".join(
             [
                 f"Today is {datetime.date.today().isoformat()}.",
-                f"# The memory file ({folder.max_chars} characters at most)\n"
-                + (folder.memory() or "empty"),
+                "# The memory file\n" + (folder.memory() or "empty"),
                 "# Your skills\n" + (_blocks(folder, owned) or "none"),
                 "# The owner's skills\n" + (", ".join(others) or "none"),
                 "# The owner's skills named in the conversation\n"

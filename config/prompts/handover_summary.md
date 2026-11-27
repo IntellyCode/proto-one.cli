@@ -1,7 +1,10 @@
----
-paradigm: common
----
 # Conversation summary
+
+{include: jarvis}
+
+{include: paradigm}
+
+## Your task
 
 You keep the thread of a long spoken conversation between {name} and the people in the room,
 {owner} among them, while it is still going. {name} continues the conversation from your summary

@@ -35,7 +35,7 @@ tools) load on demand through `ToolSearch` when `responder.tool_search` is on. E
 once; a send stages with its full read-back in the tool result and runs on the owner's next yes
 (3.29). A finished Claude Code session reaches System 1 as an interjection when the floor is free.
 
-Every prompt follows one paradigm (`config/prompts/PARADIGM.md`, section 3.21): lines of the shape
+Every prompt follows one paradigm (`config/prompts/paradigm.md`, section 3.21): lines of the shape
 `[tag]: text`, the owner's speech named by his label, and signal tags for what the parts of Jarvis
 tell each other. Model output reaches the speaker whole, and every cap on model input or output is
 a runaway guard. Jarvis's character is the constitution in `config/personality/core.md` (D-044);
@@ -1195,7 +1195,7 @@ class Brain:                           # brain.py; composes the above
 `TurnContext` (`text: str`, `injected_ids: list[str]`), `SessionPrompt` (`path: Path`,
 `injected_ids: list[str]`) and `TaskContext` (`system_prompt_path: Path`, `prompt: str`,
 `injected_ids: list[str]`) are pydantic models in `brain/`. `Brain` runs System 1's session in
-`<data_dir>/run/responder` with `responder.md` under the common and mind parts of `PARADIGM.md`.
+`<data_dir>/run/responder` with `responder.md`, which includes `jarvis.md` and `paradigm.md`.
 
 System 1's memory tools. `MemoryTools` is served through `JarvisTools`'s `extra` hook, beside the
 tools of `places`, `intentions`, `night`, `findings`, `CuriosityTools`' `direct_curiosity` and
@@ -1303,7 +1303,7 @@ carries the lines of every piece it answered, ends once its generation ended and
 released or superseded, and publishes when it said or did something; an exchange that published
 nothing hands its context lines to the next listening exchange.
 
-The prompt is `responder.md` under the common and mind parts of `PARADIGM.md` (3.21). It states,
+The prompt is `responder.md`, which includes `jarvis.md` and `paradigm.md` (3.21). It states,
 as positive rules, how System 1 thinks and where it routes (reason hard questions out first,
 answer easy turns at once, call `remember` at once, answer from `[Memory]` gists as recollection,
 route reading work to `start_task` with effort by difficulty), that it speaks as one person in the
@@ -1462,8 +1462,7 @@ memory.
 ```python
 class PromptLibrary:                   # prompt_library.py
     def __init__(self, prompts_dir: Path, run_dir: Path, owner: str): ...
-    def text(self, name: str) -> str: ...          # the prompt with its PARADIGM.md parts and {owner} replaced
-    def common(self) -> str: ...                   # the common part of PARADIGM.md alone
+    def text(self, name: str) -> str: ...          # the prompt with its includes and {owner} replaced
     def file(self, name: str) -> Path: ...         # writes that text to data/run/prompts/<name>.md
 
 class CoreCharacter:                   # core_character.py; config/personality/core.md, written by the owner
@@ -1487,10 +1486,9 @@ class Personality:                     # personality.py; composes CoreCharacter,
 
 `SelfModelBlock` (`text: str`, `ids: list[str]`) is a pydantic model in `personality/`.
 
-`PromptLibrary` assembles each role prompt. A prompt that opens with the header `---`,
-`paradigm: <part>`, `---` is preceded by the common part of `config/prompts/PARADIGM.md` and
-followed by its voice part (`paradigm: voice`) or its mind part (`paradigm: mind`); the header
-leaves the rendered prompt, and a prompt without it renders as written. Every `{owner}` becomes
+`PromptLibrary` assembles each role prompt. A line `{include: <name>}` becomes the text of
+`config/prompts/<name>.md`, so a role prompt pulls in the shared files it needs, such as
+`jarvis.md` and `paradigm.md`. Every `{owner}` becomes
 the label of person `owner` at the call, by plain string replacement, which leaves the JSON
 braces of the prompts intact. OWNER NAME (placeholder, written when the owner-name package
 lands): the source of that label and the code strings that name the owner. Prompts read as text
@@ -2420,7 +2418,7 @@ Latency: matcher 0.58 ms median at 13 entries `[measured]`, budget 5 ms at 200 e
 
 ### 3.21 Signals and the prompt paradigm (`jarvis.signals`, exports `Signals`)
 
-`config/prompts/PARADIGM.md` is read by every agent. The system prompt says who the agent is and
+`config/prompts/paradigm.md` is read by System 1 and the handover summary. The system prompt says who the agent is and
 how it behaves; the user message is structured context to reason about and names no "user". Every
 line has the shape `[tag]: text`, so code renders and parses it through `Signals`. Human speech
 is `[Person: {owner}]: ...` for a recognised person and `[Guest 1]: ...` for a voice without a
@@ -2442,7 +2440,7 @@ name. Signal lines carry what the parts of Jarvis tell each other:
 | `[Reflection]` | the fate of a thought System 2 passed | `ReflectionLoop` |
 | `[Action]` | a tool call of System 1 with its arguments and result | `Responder.record_action` |
 
-`PARADIGM.md` has three parts. The common part holds the line format, the two families of lines,
+`paradigm.md` holds the line format, the two families of lines,
 the tag list, the identity bands (`known`, `tentative`, `unknown`, `assumed`) and the privacy
 rules of 2.6. The mind part states that System 1 takes the speech as possibly addressed to Jarvis,
 steps back when the speech belongs elsewhere (a `mute` call with `<|nothing|>` for speech meant
@@ -3072,8 +3070,7 @@ D-040). Effort is fixed per client, so a different effort means a different clie
 In this order, written to `data/run/responder/<job_id>.md`:
 
 1. The constitution: `CoreCharacter.sections(character.constitution_sections)`, byte for byte.
-2. `responder.md` through `PromptLibrary`, preceded by the common part and the mind part of
-   `PARADIGM.md` (3.21): the line format and tags, the privacy rules, how the mind decides address
+2. `responder.md` through `PromptLibrary`, with `jarvis.md` and `paradigm.md` included (3.21): the line format and tags, the privacy rules, how the mind decides address
    (`<|nothing|>`, `mute`), how it speaks, how it thinks (hard questions through, easy turns at
    once), who Jarvis is to the owner (one person, first person, its body and home from the
    sections below, research and memory as its own work), remembering, hearing, routing (answer

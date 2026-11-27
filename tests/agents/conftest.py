@@ -19,7 +19,7 @@ from tests.fakes.owner import owner
 PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
 MEMORY = (
     "# What I know\n\n## Facts\n- Likes tea.\n\n## Standing preferences\n- Short answers.\n\n"
-    "## Recent\n- Yesterday.\n\n## Corrections waiting for a skill\n- none\n"
+    "## Recent\n- Yesterday.\n\n## Mistakes\n- none\n"
 )
 
 

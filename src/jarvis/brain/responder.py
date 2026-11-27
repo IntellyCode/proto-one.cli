@@ -263,6 +263,7 @@ class Responder:
         self._answering: str | None = None
         self._prompt: SessionPrompt | None = None
         self._resume_point: tuple[str, str] | None = None
+        self._resume_seed: tuple[str | None, list[str]] = (None, [])
         self._closed_point: tuple[str, str] | None = None
         self._inherited: str | None = None
         self._subscription: Subscription | None = None
@@ -338,8 +339,8 @@ class Responder:
         """Opens the session of the first conversation and starts rotating on conversation end.
 
         A restored state that holds a transcript point resumes that transcript under a new
-        session id and keeps it until the conversation ends; every other transcript of the
-        working folder goes.
+        session id, with the summary and carried lines its session opened with, and keeps it
+        until the conversation ends; every other transcript of the working folder goes.
 
         A session refused while usage is spent, or one that meets connection trouble, leaves
         the responder closed; the next turn asks again.
@@ -420,13 +421,16 @@ class Responder:
             session.delete_transcript()
 
     def snapshot(self) -> HandoverState:
-        """Returns the summary, the lines, the catch-up lines and the transcript point."""
+        """Returns the summary, the lines, the catch-up lines, the transcript point and its seed."""
         session = self._handover.session
+        prompt = self._prompt
         return HandoverState(
             summary=self._handover.summary,
             lines=list(self._handover.lines),
             pending=list(self._catch_up),
             point=self._closed_point if session is None else session.point,
+            seed_summary=None if prompt is None else prompt.summary,
+            seed_lines=[] if prompt is None else list(prompt.carried),
         )
 
     def restore(self, state: HandoverState, conversation_id: str):
@@ -435,6 +439,7 @@ class Responder:
         self._catch_up = list(state.pending)
         self._origin = (conversation_id, None)
         self._resume_point = state.point
+        self._resume_seed = (state.seed_summary, list(state.seed_lines))
 
     def resume_turn(self, turn_id: str):
         """Sets the answered turn of the open conversation to `turn_id`."""
@@ -1352,6 +1357,8 @@ class Responder:
         self, summary: str | None, carried: list[str]
     ) -> tuple[ResponderSession, str, SessionPrompt]:
         rewind, self._resume_point = self._resume_point, None
+        if rewind is not None:
+            summary, carried = self._resume_seed
         job_id = new_id("responder")
         prompt = await self._context.session_prompt(job_id, summary, carried)
         session = ResponderSession(

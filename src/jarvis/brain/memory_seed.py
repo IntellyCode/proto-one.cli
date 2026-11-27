@@ -7,7 +7,7 @@ from loguru import logger
 from jarvis.brain.memory_pass import JOB, LAST_TS, ROLE, reply_files, turn_line
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.memory.kv_store import KvStore
-from jarvis.memory.memory_folder import MEMORY, RECENT_LINES, MemoryFolder
+from jarvis.memory.memory_folder import MEMORY, MemoryFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -21,10 +21,10 @@ class MemorySeed:
     """Writes the first `MEMORY.md` from Jarvis's old memories, in one Sonnet query.
 
     The query runs on `memory_seed.md` in a fresh session of the `memory` role with no tools,
-    effort medium and a cap of `budget_usd`. Its message holds today's date, the character cap,
-    the persons, the active facts, preferences, lessons, stances and notes and the titles of the
-    active gists of the old database `database`, opened read-only, and the latest `max_turns` kept
-    turns, one speaker line each. The reply is the whole memory file, which `MemoryFolder.write`
+    effort medium and a cap of `budget_usd`. Its message holds today's date, the persons, the
+    active facts, preferences, lessons, stances and notes and the titles of the active gists of
+    the old database `database`, opened read-only, and the latest `max_turns` kept turns, one
+    speaker line each. The reply is the whole memory file, which `MemoryFolder.write`
     stores; the stored reply moves `memory_pass.last_ts` to the last turn it read.
 
     Args:
@@ -80,7 +80,6 @@ class MemorySeed:
         message = "\n\n".join(
             [
                 f"Today is {datetime.date.today().isoformat()}.",
-                f"The character cap is {self._folder.max_chars}.",
                 *_old_memories(self._database),
                 "# The latest turns\n"
                 + "\n".join(turn_line(turn, self._owner, self._name) for turn in turns),
@@ -116,9 +115,8 @@ class MemorySeed:
 def shorten(memory: str, excess: str, max_chars: int) -> str:
     """Returns the message that sends `memory`, which `excess` describes, back to be shortened."""
     return (
-        f"# Shorten\nThe memory file below {excess}. Rewrite it within {max_chars} characters, "
-        f"aiming for {max_chars * 2 // 3}, and {RECENT_LINES} lines under Recent, and reply "
-        f"with its `=== {MEMORY}` block alone.\n\n=== {MEMORY}\n{memory}"
+        f"# Shorten\nThe memory file below {excess}. Rewrite it within {max_chars} characters "
+        f"and reply with its `=== {MEMORY}` block alone.\n\n=== {MEMORY}\n{memory}"
     )
 
 

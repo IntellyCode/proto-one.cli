@@ -1458,3 +1458,31 @@ async def test_a_restored_point_resumes_its_transcript_and_the_snapshot_keeps_th
     assert responder.snapshot().point == (old, "u-3")
     responder.delete_transcripts()
     assert not kept.exists()
+
+
+async def test_a_resumed_session_carries_the_seed_its_session_opened_with(
+    responder, gateway, config
+):
+    old = "11111111-1111-4111-8111-111111111111"
+    transcript(config, old)
+    state = HandoverState(
+        summary="Later summary.",
+        lines=["[Person: Alex]: seed line.", "[Person: Alex]: in the transcript."],
+        pending=[],
+        point=(old, "u-3"),
+        seed_summary="Alex asked about tea.",
+        seed_lines=["[Person: Alex]: seed line."],
+    )
+    responder.restore(state, "C-1")
+    gateway.script("responder")
+    await responder.start()
+    conversation = gateway.opens[0]["system_prompt"].read_text().split(
+        "## This conversation so far\n", 1
+    )[1]
+    assert "Alex asked about tea." in conversation and "Later summary." not in conversation
+    assert "seed line." in conversation and "in the transcript." not in conversation
+    snapshot = responder.snapshot()
+    assert (snapshot.seed_summary, snapshot.seed_lines) == (
+        "Alex asked about tea.",
+        ["[Person: Alex]: seed line."],
+    )

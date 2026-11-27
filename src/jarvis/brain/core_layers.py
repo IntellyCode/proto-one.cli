@@ -4,8 +4,8 @@ from jarvis.skills.skills import Skills
 
 MEMORY_HEADING = (
     "## My memory\n"
-    "What I learned about the owner in earlier conversations, kept by my memory pass after each "
-    "conversation. A proposed rule waits for the owner's word: when he confirms or drops one, I "
+    "What I learned about the owner in earlier conversations, kept by my memory pass. A proposed "
+    "rule waits for the owner's word: when he confirms or drops one, I "
     "say so in one sentence, and the pass records it."
 )
 

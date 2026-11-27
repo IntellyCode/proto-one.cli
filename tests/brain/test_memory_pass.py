@@ -86,10 +86,10 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert options["max_budget_usd"] == settings.budget_usd
     assert options["cwd"] == config.paths.data_dir / "run" / "memory"
     [message] = gateway.sessions[0].prompts
-    assert "# The memory file (6000 characters at most)\nempty" in message
+    assert "# The memory file\nempty" in message
     assert "# The skill template" not in message
     system = (config.paths.data_dir / "run" / "memory" / "system_prompt.md").read_text()
-    assert system.index(THINKING) < system.index(TEMPLATE) < system.index("# Memory pass")
+    assert system.index("# Memory pass") < system.index(THINKING) < system.index(TEMPLATE)
     assert "# The owner's skill landau-thinking" in system
     assert "# Your skills\nnone" in message
     assert "# The owner's skills\nwriting-style\n" in message
@@ -117,7 +117,7 @@ async def test_the_next_run_reads_the_files_and_the_new_turns_alone(learner, gat
     assert await memory.kv.get(LAST_TS) == "1006.0"
 
 
-async def test_a_recent_section_over_its_line_cap_is_refused_and_its_turns_wait(
+async def test_a_recent_section_of_any_length_is_written_and_its_turns_are_read(
     learner, gateway, folder, memory
 ):
     dated = "".join(f"- 2026-11-{day:02d} a day\n" for day in range(1, 17))
@@ -125,9 +125,8 @@ async def test_a_recent_section_over_its_line_cap_is_refused_and_its_turns_wait(
         "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file(recent=dated)}"), RESULT]
     )
     await learner.run()
-    assert folder.memory() == ""
-    assert await memory.kv.get(LAST_TS) is None
-    assert len(gateway.sessions) == 1
+    assert folder.memory() == memory_file(recent=dated)
+    assert await memory.kv.get(LAST_TS) is not None
 
 
 async def test_a_reply_without_the_three_sections_writes_nothing(learner, gateway, folder, memory):
@@ -266,8 +265,8 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
 
 async def test_a_second_correction_creates_the_skill_with_the_waiting_one(learner, gateway, folder):
     waiting = memory_file().replace(
-        "## Corrections waiting for a skill\nnone",
-        "## Corrections waiting for a skill\n"
+        "## Mistakes\nnone",
+        "## Mistakes\n"
         "supplier emails: a Digikey quote; opened with Dear Sir; Alex asked for first names",
     )
     folder.write({"MEMORY.md": waiting}, set())
@@ -311,7 +310,7 @@ async def test_edits_change_the_memory_file_and_an_owned_skill_in_place(
     text = folder.memory()
     assert "- Alex sources parts from Digikey." in text and "Mouser" not in text
     assert "## Standing preferences\nemails: sign with Alex only\n\n## Recent\n" in text
-    assert "- 2026-11-27 drafting supplier emails\n\n## Corrections" in text
+    assert "- 2026-11-27 drafting supplier emails\n\n## Mistakes" in text
     assert folder.skill("supplier-emails").endswith("**Sign-off** — *Status:* entry.\n")
     assert await memory.kv.get(LAST_TS) == "1009.0"
 

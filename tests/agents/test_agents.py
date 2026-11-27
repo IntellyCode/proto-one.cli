@@ -104,7 +104,7 @@ async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig)
     assert "{include" not in prompt
     assert "## Facts\n- Likes tea." in prompt
     assert "## Standing preferences\n- Short answers." in prompt
-    assert "Yesterday" not in prompt and "Corrections waiting" not in prompt
+    assert "Yesterday" not in prompt and "## Mistakes" not in prompt
     assert prompt.rstrip().endswith("## Your brief\n\nResearch tea")
 
 

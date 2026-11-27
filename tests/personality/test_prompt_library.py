@@ -7,14 +7,12 @@ from tests.fakes.owner import owner
 
 PROMPT = 'Tell {owner} the result. Reply as {"speak": true, "text": "..."}; {owner} decides.\n'
 PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
-PARADIGM = "# The paradigm\n\n## Common\n\nLines.\n\n## Mind\n\nNothing.\n"
 
 
 def _library(tmp_path: Path) -> PromptLibrary:
     prompts = tmp_path / "prompts"
     prompts.mkdir()
     (prompts / "heartbeat_wiki.md").write_text(PROMPT)
-    (prompts / "PARADIGM.md").write_text(PARADIGM)
     return PromptLibrary(prompts, tmp_path / "run", owner(), "Jarvis")
 
 
@@ -49,20 +47,6 @@ def test_file_writes_the_rendered_prompt_under_run_prompts(tmp_path):
     assert path == tmp_path / "run" / "prompts" / "heartbeat_wiki.md"
     assert path.is_absolute()
     assert path.read_text() == library.text("heartbeat_wiki")
-
-
-@pytest.mark.parametrize(
-    ("part", "expected"),
-    [
-        ("common", "Lines.\n\nSpeak to Alex.\n"),
-        ("mind", "Lines.\n\nNothing.\n\nSpeak to Alex.\n"),
-    ],
-)
-def test_a_paradigm_header_assembles_its_parts_before_the_role_prompt(tmp_path, part, expected):
-    library = _library(tmp_path)
-    role = f"---\nparadigm: {part}\n---\nSpeak to {{owner}}.\n"
-    (tmp_path / "prompts" / "role.md").write_text(role)
-    assert library.text("role") == expected
 
 
 def test_every_prompt_file_loads(tmp_path):
