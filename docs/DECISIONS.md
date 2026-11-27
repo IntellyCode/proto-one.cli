@@ -7279,7 +7279,7 @@ withheld turn, so every reader of kept turns honours both.
 **Status:** accepted, 2026-11-26. Amends D-480 and D-491.
 
 **Decision:** The responder counts the owner's sentences with `count_sentences`
-(`brain/sentence_count.py`): runs of `.`, `?` or `!` before whitespace or the end, where a dot
+(`audio/sentence_count.py`): runs of `.`, `?` or `!` before whitespace or the end, where a dot
 closing a known abbreviation (e.g., i.e., etc., vs., cf., Mr., Mrs., Ms., Dr., Prof., St.,
 approx., incl., and No. before a number, with or without the inner dots and spaces of "e. g.")
 counts zero. The count and the queue return to zero when a reply's audio starts playing
@@ -7303,7 +7303,7 @@ the number position ends its sentence, since "no." is also a complete answer.
 
 ## D-502 The collection always arrives; joins run only where text is replaced in place
 
-**Status:** accepted, 2026-11-26. Amends D-490.
+**Status:** accepted, 2026-11-26. Amends D-490. Amended by D-519 (the join).
 
 **Decision:** a piece that lands in a field brings the whole waiting collection in ahead of it,
 whatever the collection's age. `listen.transcribe_collect_s` starts a fresh collection only for a
@@ -7676,3 +7676,30 @@ slug, and `name` keeps addressing stable.
 - UI tests wait on events and conditions (`until`, `relayout`, `wait_for_animation`).
 
 **Why:** Terminal.app ignores OSC 52, so Textual's own copy never reaches the clipboard.
+
+
+## D-519 Transcription defers the full stop; no Accessibility text writes
+
+**Status:** accepted, 2026-11-27. Amends D-490, D-502.
+
+**Decision:**
+- Parakeet ends each piece at a pause with a full stop. `Transcription` writes a piece that ends
+  in exactly one full stop (`ends_in_stop`: "?", "!", "...", known abbreviations and decimals stay
+  as written) without it and holds the stop. The next piece writes it: after a single space where
+  that piece starts with a lowercase letter, in front of a space everywhere else. Where the mode
+  ends (the key, the owner's name, any disable) a held stop goes in at the cursor, or at the end
+  of the collection where one waits. A collection follows the same rule inside its text. A piece
+  that stays as written goes in with one trailing space.
+- `Transcription._joined`, `TextTyper.replace`, the `AXSelectedText` writes, `TextField.replaces`,
+  the session per field and the `OwnerTyped` / `FieldFocused` bookkeeping in `Transcription` are
+  removed; the selection collapse to the end before an insert stays.
+- Queued pieces that System 1 receives as one batch join through `batch_heard`: a piece ending in
+  one full stop followed by a piece starting with a lowercase letter drops the stop. Pieces
+  already sent stay as they are.
+- The key tap leaves: `KeyTap`, its request path, the Input Monitoring access request and log
+  lines, `OwnerTyped`, `FieldFocused` and the `OWN_EVENT` mark on posted events are removed; the
+  Carbon global hot keys stay and no Input Monitoring grant is needed.
+- `sentence_count.py` lives in `audio/` and serves `Transcription` and the responder.
+
+**Why:** the field receives each word once, in order, and a sentence the transcriber split at a
+pause reads as one sentence in every app, with Accessibility used for reading and the caret only.

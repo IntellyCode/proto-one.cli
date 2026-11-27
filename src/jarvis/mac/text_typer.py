@@ -6,7 +6,6 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis.hotkeys.key_tap import OWN_EVENT
 from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.front_app import FrontApp
 from jarvis.mac.text_field import TextField
@@ -65,18 +64,14 @@ class TextTyper:
     the front both before and after the clipboard write. A Chromium browser (`TYPED_BROWSERS`, its
     channels and web apps included) gets a text with no line break or control character of at
     most `TYPED_UNITS` UTF-16 units typed instead: keyboard events carrying the text in chunks of
-    whole characters of at most `CHUNK_UNITS` units, posted to the browser's own process. Every
-    event it posts carries `OWN_EVENT` as its source user data, so the key tap knows it. One
-    typing, replace or copy runs at a time, and a call cancelled before its paste puts nothing
-    in.
+    whole characters of at most `CHUNK_UNITS` units, posted to the browser's own process. One
+    typing or copy runs at a time, and a call cancelled before its paste puts nothing in.
 
-    Transcription reads the field with `focus`, puts each piece in with `insert` and rewrites
-    the latest piece with `replace`, which sets `AXSelectedText` and puts nothing in where that is
-    unsettable; `TextField.replaces` carries that setting. `focus` holds a piece back only where
-    Accessibility clearly reports something other than text in focus: a focused element with a
-    role of `NON_TEXT_ROLES`, or a Finder view. An editable answer, a web area, a group, no
-    focused element, a timeout of `AX_TIMEOUT_S` and every other answer put the piece in. The
-    Accessibility queries run off the event loop.
+    Transcription reads the field with `focus` and puts each piece in with `insert`. `focus`
+    holds a piece back only where Accessibility clearly reports something other than text in
+    focus: a focused element with a role of `NON_TEXT_ROLES`, or a Finder view. An editable
+    answer, a web area, a group, no focused element, a timeout of `AX_TIMEOUT_S` and every other
+    answer put the piece in. The Accessibility queries run off the event loop.
     """
 
     def __init__(self, ax: Any, apps: Any, quartz: Any, clipboard: Clipboard):
@@ -115,7 +110,6 @@ class TextTyper:
             bundle_id=str(front.bundleIdentifier() or ""),
             pid=front.processIdentifier(),
             element=None,
-            replaces=False,
         )
         return await asyncio.to_thread(self._focused, field)
 
@@ -127,15 +121,6 @@ class TextTyper:
         has left the front or the selection stays.
         """
         return await self._gated(lambda cancelled: self._insert(field, text, cancelled))
-
-    async def replace(self, last: TextInsert, text: str) -> TextInsert | None:
-        """Puts `text` in place of the text of `last` while the caret sits right after it.
-
-        The field of `last` still holds the focus, with the caret and no selection at the end of
-        its text. The field's selected text takes `text` there through Accessibility. Returns the
-        new insert, or None with the field left as it was, where the selected text is unsettable.
-        """
-        return await self._gated(lambda cancelled: self._replace(last, text, cancelled))
 
     def _focused(self, field: TextField) -> TextField | None:
         ax = self._ax
@@ -150,9 +135,7 @@ class TextTyper:
             role = str(role)
             if role in NON_TEXT_ROLES or (field.bundle_id == FINDER and role == "AXScrollArea"):
                 return None
-        error, settable = ax.AXUIElementIsAttributeSettable(focused, "AXSelectedText", None)
-        replaces = not error and bool(settable)
-        return field.model_copy(update={"element": focused, "replaces": replaces})
+        return field.model_copy(update={"element": focused})
 
     async def _insert(
         self, field: TextField, text: str, cancelled: threading.Event
@@ -163,20 +146,6 @@ class TextTyper:
         pasted, _ = await self._paste(text, field.app, field.pid, field.bundle_id, cancelled)
         return TextInsert(field=field, start=start, text=text) if pasted else None
 
-    async def _replace(
-        self, last: TextInsert, text: str, cancelled: threading.Event
-    ) -> TextInsert | None:
-        field = last.field
-        front = self._front.current()
-        if last.start is None or front is None or front.processIdentifier() != field.pid:
-            return None
-        if not await asyncio.to_thread(self._caret_after, last) or cancelled.is_set():
-            return None
-        if not await asyncio.to_thread(self._set_selected, last, text):
-            return None
-        logger.info("Typing into {}: replaced {} characters", field.app, len(last.text))
-        return TextInsert(field=field, start=last.start, text=text)
-
     def _caret_to_end(self, element: Any) -> tuple[bool, int | None]:
         selection = self._selection(element)
         if selection is None:
@@ -186,25 +155,6 @@ class TextTyper:
             return True, location
         moved = not self._set_range(element, location + length, 0)
         return moved, location + length
-
-    def _caret_after(self, last: TextInsert) -> bool:
-        now = self._focused(last.field)
-        if now != last.field:
-            return False
-        return self._selection(now.element) == (last.start + _units(last.text), 0)
-
-    def _set_selected(self, last: TextInsert, text: str) -> bool:
-        ax = self._ax
-        element = last.field.element
-        error, settable = ax.AXUIElementIsAttributeSettable(element, "AXSelectedText", None)
-        if error or not settable:
-            return False
-        if self._set_range(element, last.start, _units(last.text)):
-            return False
-        if ax.AXUIElementSetAttributeValue(element, "AXSelectedText", text):
-            self._set_range(element, last.start + _units(last.text), 0)
-            return False
-        return True
 
     def _selection(self, element: Any) -> tuple[int, int] | None:
         ax = self._ax
@@ -241,9 +191,7 @@ class TextTyper:
         if not self._ax.AXIsProcessTrusted():
             return False, self._answer(name, AX_ACCESS)
         pid = front.processIdentifier()
-        return await self._gated(
-            lambda cancelled: self._paste(text, name, pid, bundle, cancelled)
-        )
+        return await self._gated(lambda cancelled: self._paste(text, name, pid, bundle, cancelled))
 
     async def copy(self, text: str):
         """Puts `text` on the clipboard in its turn at the gate."""
@@ -312,7 +260,6 @@ class TextTyper:
 
     def _post(self, event: Any, pid: int | None):
         quartz = self._quartz
-        quartz.CGEventSetIntegerValueField(event, quartz.kCGEventSourceUserData, OWN_EVENT)
         if pid is None:
             quartz.CGEventPost(quartz.kCGSessionEventTap, event)
         else:

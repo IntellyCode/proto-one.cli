@@ -4,7 +4,6 @@ import asyncio
 import pytest
 from loguru import logger
 
-from jarvis.hotkeys.key_tap import OWN_EVENT
 from jarvis.mac import text_typer
 from jarvis.mac.text_insert import TextInsert
 from jarvis.mac.text_typer import AX_ACCESS, TextTyper, typing_chunks
@@ -21,8 +20,7 @@ class FakeAx:
     """The ApplicationServices stand-in: the grant, the focused element, its role and selection.
 
     `selection` is the focused element's selected range, None where it reports none;
-    `settable` says whether its selected text takes a set, and `refuse` names the attributes
-    whose set fails. `text` holds the selected text each set puts in.
+    `refuse` names the attributes whose set fails.
     """
 
     kAXValueCFRangeType = 4
@@ -33,16 +31,13 @@ class FakeAx:
         role: str | None = "AXTextArea",
         error: int = 0,
         selection: tuple[int, int] | None = (0, 0),
-        settable: bool = True,
     ):
         self._trusted = trusted
         self._role = role
         self._error = error
         self.focused = "focused"
         self.selection = selection
-        self.settable = settable
         self.refuse: set[str] = set()
-        self.text: list[str] = []
         self.timeouts: list[float] = []
 
     def AXIsProcessTrusted(self) -> bool:
@@ -80,19 +75,11 @@ class FakeAx:
         """Returns the range as a pair."""
         return location, length
 
-    def AXUIElementIsAttributeSettable(self, element, attribute: str, out) -> tuple[int, bool]:
-        """Returns whether the selected text takes a set."""
-        return 0, self.settable
-
     def AXUIElementSetAttributeValue(self, element, attribute: str, value) -> int:
-        """Sets the selection, or puts text in place of it; a refused attribute fails."""
+        """Sets the selection; a refused attribute fails."""
         if attribute in self.refuse:
             return -25200
-        if attribute == "AXSelectedTextRange":
-            self.selection = value
-        else:
-            self.text.append(value)
-            self.selection = (self.selection[0] + len(value), 0)
+        self.selection = value
         return 0
 
 
@@ -137,7 +124,6 @@ class FakeQuartz:
 
     kCGEventFlagMaskCommand = 1 << 20
     kCGSessionEventTap = 1
-    kCGEventSourceUserData = 42
 
     def __init__(self, *pids: int):
         self._pids = list(pids)
@@ -145,12 +131,7 @@ class FakeQuartz:
 
     def CGEventCreateKeyboardEvent(self, source, key: int, down: bool) -> dict:
         """Returns a recorded keyboard event."""
-        return {"key": key, "down": down, "flags": None, "text": None, "mark": None}
-
-    def CGEventSetIntegerValueField(self, event: dict, field: int, value: int):
-        """Sets the event's source user data."""
-        assert field == self.kCGEventSourceUserData
-        event["mark"] = value
+        return {"key": key, "down": down, "flags": None, "text": None}
 
     def CGEventSetFlags(self, event: dict, flags: int):
         """Sets the event's flags."""
@@ -172,8 +153,8 @@ class FakeQuartz:
         """Returns whether the posts are exactly Command-V down and up."""
         flags = self.kCGEventFlagMaskCommand
         return self.posted == [
-            ("tap", 1, {"key": 9, "down": True, "flags": flags, "text": None, "mark": OWN_EVENT}),
-            ("tap", 1, {"key": 9, "down": False, "flags": flags, "text": None, "mark": OWN_EVENT}),
+            ("tap", 1, {"key": 9, "down": True, "flags": flags, "text": None}),
+            ("tap", 1, {"key": 9, "down": False, "flags": flags, "text": None}),
         ]
 
     def CGWindowListCopyWindowInfo(self, options: int, window: int) -> list[dict]:
@@ -378,63 +359,3 @@ async def test_a_selection_that_stays_takes_nothing():
 
     assert await transcribe(typer, "after it ") is None
     assert (clipboard.texts, quartz.posted) == ([], [])
-
-
-async def test_a_replace_sets_the_selected_text_where_the_field_takes_it():
-    ax = FakeAx(selection=(3, 0))
-    typer, clipboard, quartz = build(ax=ax)
-    last = await transcribe(typer, "One. ")
-    ax.selection = (8, 0)
-    quartz.posted.clear()
-
-    joined = await typer.replace(last, "One and two. ")
-
-    assert joined is not None and (joined.start, joined.text) == (3, "One and two. ")
-    assert ax.text == ["One and two. "]
-    assert quartz.posted == []
-    assert clipboard.texts == ["One. "]
-
-
-async def test_a_replace_puts_nothing_in_where_the_selected_text_is_unsettable():
-    ax = FakeAx(selection=(0, 0), settable=False)
-    typer, clipboard, quartz = build(ax=ax)
-    last = await transcribe(typer, "One. ")
-    ax.selection = (5, 0)
-    quartz.posted.clear()
-
-    assert await typer.replace(last, "One and two. ") is None
-    assert (ax.text, quartz.posted, clipboard.texts) == ([], [], ["One. "])
-
-
-async def test_a_field_reports_whether_its_selected_text_is_settable():
-    for settable in (True, False):
-        typer, _, _ = build(ax=FakeAx(settable=settable))
-
-        field = await typer.focus()
-        assert field is not None and field.replaces is settable
-
-
-async def test_a_failed_text_set_returns_the_caret_and_puts_nothing_in():
-    ax = FakeAx(selection=(0, 0))
-    typer, _, quartz = build(ax=ax)
-    last = await transcribe(typer, "One. ")
-    ax.selection = (5, 0)
-    ax.refuse.add("AXSelectedText")
-    quartz.posted.clear()
-
-    assert await typer.replace(last, "One and two. ") is None
-    assert (ax.text, quartz.posted, ax.selection) == ([], [], (5, 0))
-
-
-async def test_a_moved_caret_or_another_field_leaves_the_last_piece():
-    for move in ("caret", "selection", "field"):
-        ax = FakeAx(selection=(0, 0))
-        typer, clipboard, quartz = build(ax=ax)
-        last = await transcribe(typer, "One. ")
-        ax.selection = {"caret": (7, 0), "selection": (2, 3), "field": (5, 0)}[move]
-        if move == "field":
-            ax.focused = "subject"
-        quartz.posted.clear()
-
-        assert await typer.replace(last, "One and two. ") is None
-        assert (ax.text, quartz.posted, clipboard.texts) == ([], [], ["One. "])

@@ -137,7 +137,6 @@ on in System Settings, Privacy & Security, then quit Terminal and open it again.
 | Automation | Automation | Mail, Music, Spotify, Safari, Reminders, Pages, Keynote and Numbers |
 | Calendars, Reminders | Calendars, Reminders | reading and adding events and reminders |
 | Accessibility | Accessibility | typing where your cursor is, WhatsApp, and writing in Mail |
-| Input Monitoring | Input Monitoring | seeing that you typed or clicked during transcription; the prompt appears the first time transcription turns on |
 | Screen Recording | Screen & System Audio Recording | looking at your screen |
 | Full Disk Access | Full Disk Access | reading your Safari bookmarks |
 

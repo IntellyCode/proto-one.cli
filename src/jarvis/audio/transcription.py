@@ -7,12 +7,11 @@ from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.audio.name_gate import NameGate
+from jarvis.audio.sentence_count import ends_in_stop
 from jarvis.bus import EventBus
 from jarvis.contracts import (
-    FieldFocused,
     FinalTranscript,
     ListeningChanged,
-    OwnerTyped,
     TranscriptionChanged,
     TranscriptionToggleRequested,
 )
@@ -20,8 +19,6 @@ from jarvis.contracts.literals import TranscriptionSource
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 
 if TYPE_CHECKING:
-    from jarvis.mac.text_field import TextField
-    from jarvis.mac.text_insert import TextInsert
     from jarvis.mac.text_typer import TextTyper
 
 TRANSCRIBE = (
@@ -43,32 +40,31 @@ class Transcription:
     the name's word, where his turn for System 1 starts; every other piece goes in with one
     trailing space, one piece after the other, and `take` returns None.
 
-    Each piece goes into the field `typer.focus()` reports. A session is one field: a field
-    other than the session's starts a new session, and the same field continues it. The piece
-    goes in through `typer.insert`, after any selection, with the collection in front of it,
-    and the collection clears. A piece that starts with a lowercase letter after a session piece
-    ending in one full stop continues a sentence the transcriber split at the pause: Jarvis puts
-    the latest piece, its full stop dropped, joined with the new piece, in place of the latest
-    piece through `typer.replace`, while the caret sits right after that piece and no
-    `OwnerTyped` or `FieldFocused` came since it went in. A piece with no field, where something
-    other than text clearly holds the focus, joins the collection, which `typer.copy` puts on
-    the clipboard whole. A piece that lands in a field brings the whole collection in ahead of
-    it, whatever its age; a piece with words that collects and starts more than `collect_s`
-    seconds after the previous piece with words ended starts a fresh collection and logs the
-    discarded one at INFO, and a piece with no words leaves the collection and its timer as they
-    are. The join runs where `TextField.replaces` says the field takes a text set in place.
+    Each piece goes into the field `typer.focus()` reports, through `typer.insert`, after any
+    selection, with the collection in front of it, and the collection clears. A piece that ends
+    in exactly one full stop (`ends_in_stop`; "?", "!", "..." and abbreviations stay as written)
+    goes in without it, and the full stop is held: the next piece writes it, after a single space
+    where that piece starts with a lowercase letter (the transcriber split one sentence at a
+    pause) and in front of a space everywhere else. A piece that stays as written goes in with
+    one trailing space. The held full stop is written once, by the next piece or where the mode
+    ends: it goes in at the cursor, or at the end of the collection. A piece with no field,
+    where something other than text clearly holds the focus, joins the collection, which
+    `typer.copy` puts on the clipboard whole. A piece that lands in a field brings the whole
+    collection in ahead of it, whatever its age; a piece with words that collects and starts
+    more than `collect_s` seconds after the previous piece with words ended starts a fresh
+    collection and logs the discarded one at INFO, and a piece with no words leaves the
+    collection and its timer as they are.
 
     `enable(source)` starts the mode: the owner's key, and the tool while the gate is closed
     already, close the gate through `mute_for_transcription` and start at once; the tool on an
     open gate closes it through `request_mute` at the end of the current reply, and the mode
     starts as the gate closes. `disable(source)` ends it and returns the speech input to the
     muted path; `flush` then pastes the open utterance's words no piece carried and drops it,
-    and an end by the key then puts the collection in at the cursor and clears it, keeping it on
-    the clipboard where the focus is clearly no text. The gate stays closed. Each start and end
-    publishes `TranscriptionChanged`. `run()` toggles the mode at each
-    `TranscriptionToggleRequested`, ends it with source `unmute` at every opening of the gate
-    and notes each `OwnerTyped` and `FieldFocused`. `tools()` returns System 1's `transcribe`,
-    which starts the mode.
+    the held full stop goes in, and an end by the key then puts the collection in at the cursor
+    and clears it, keeping it on the clipboard where the focus is clearly no text. The gate
+    stays closed. Each start and end publishes `TranscriptionChanged`. `run()` toggles the mode
+    at each `TranscriptionToggleRequested` and ends it with source `unmute` at every opening of
+    the gate. `tools()` returns System 1's `transcribe`, which starts the mode.
     """
 
     def __init__(
@@ -97,9 +93,7 @@ class Transcription:
         self._collection_since = 0.0
         self._last_end_ts: float | None = None
         self._pasting: asyncio.Future[None] | None = None
-        self._field: TextField | None = None
-        self._last: TextInsert | None = None
-        self._touched = False
+        self._held = False
 
     @property
     def on(self) -> bool:
@@ -142,6 +136,7 @@ class Transcription:
                 0,
             )
             self._queue(" ".join(word.text for word in words.words[:index]), words)
+            self._pasting = asyncio.ensure_future(self._close_after(self._pasting, False))
             self._on = False
             self._speech_in().set_transcribing(False)
             self._publish("unmute")
@@ -156,13 +151,13 @@ class Transcription:
         fresh = self._last_end_ts is None or words.t_start - self._last_end_ts > self._collect_s
         self._last_end_ts = words.t_end
         self._pasting = asyncio.ensure_future(
-            self._paste_after(self._pasting, f"{said.strip()} ", fresh, words.t_start)
+            self._paste_after(self._pasting, said.strip(), fresh, words.t_start)
         )
 
     async def run(self):
         """Toggles the mode at the owner's key, follows the gate and notes the owner's input."""
         subscription = self._bus.subscribe(
-            TranscriptionToggleRequested, ListeningChanged, OwnerTyped, FieldFocused
+            TranscriptionToggleRequested, ListeningChanged
         )
         try:
             async for event in subscription:
@@ -176,8 +171,6 @@ class Transcription:
                         self._start("tool")
                     case ListeningChanged(muted=False):
                         self.disable("unmute")
-                    case OwnerTyped() | FieldFocused():
-                        self._touched = True
         finally:
             subscription.close()
 
@@ -196,18 +189,22 @@ class Transcription:
 
     async def _end(self, insert: bool):
         await self._flush()
-        if insert:
-            self._pasting = asyncio.ensure_future(self._insert_after(self._pasting))
+        self._pasting = asyncio.ensure_future(self._close_after(self._pasting, insert))
 
-    async def _insert_after(self, previous: asyncio.Future[None] | None):
+    async def _close_after(self, previous: asyncio.Future[None] | None, insert: bool):
         if previous is not None:
             await asyncio.gather(previous, return_exceptions=True)
-        if not self._collection:
-            return
+        held, self._held = self._held, False
         try:
-            await self._put("")
+            if held and self._collection:
+                self._collection += "."
+                await self._typer.copy(self._collection)
+            elif held:
+                await self._put(".")
+            if insert and self._collection:
+                await self._put("")
         except Exception as error:
-            logger.warning("Transcription collection insert failed: {}", error)
+            logger.warning("Transcription close failed: {}", error)
 
     def _start(self, source: TranscriptionSource):
         self._starting = False
@@ -216,12 +213,14 @@ class Transcription:
         self._publish(source)
 
     async def _paste_after(
-        self, previous: asyncio.Future[None] | None, typed: str, fresh: bool, start: float
+        self, previous: asyncio.Future[None] | None, said: str, fresh: bool, start: float
     ):
         if previous is not None:
             await asyncio.gather(previous, return_exceptions=True)
         try:
+            typed, held = self._spoken(said)
             if await self._put(typed):
+                self._held = held
                 return
             if fresh and self._collection:
                 logger.info(
@@ -229,36 +228,34 @@ class Transcription:
                     len(self._collection),
                     start - self._collection_since,
                 )
-                self._collection = ""
+                self._collection, self._held = "", False
+                typed, held = self._spoken(said)
             if not self._collection:
                 self._collection_since = start
             self._collection += typed
+            self._held = held
             await self._typer.copy(self._collection)
         except Exception as error:
             logger.warning("Transcription paste failed: {}", error)
             return
         logger.info("Transcription collects {} characters", len(self._collection))
 
+    def _spoken(self, said: str) -> tuple[str, bool]:
+        """Returns the text `said` writes, the held full stop in front, and whether it holds one."""
+        prefix = ""
+        if self._held:
+            prefix = " " if said[:1].islower() else ". "
+        if ends_in_stop(said):
+            return prefix + said[:-1], True
+        return f"{prefix}{said} ", False
+
     async def _put(self, typed: str) -> bool:
         field = await self._typer.focus()
         if field is None:
             return False
-        if field != self._field:
-            self._field, self._last = field, None
-            logger.info("Transcription starts a session in {}", field.app)
-        joined = self._joined(typed) if field.replaces else None
-        self._touched = False
-        if joined is not None:
-            edit = await self._typer.replace(self._last, joined)
-            if edit is not None:
-                self._last = edit
-                logger.info("Transcription joins {} characters to its last piece", len(typed))
-                return True
-        text = self._collection + typed
-        insert = await self._typer.insert(field, text)
+        insert = await self._typer.insert(field, self._collection + typed)
         if insert is None:
             return False
-        self._last = insert
         logger.info(
             "Transcription pasted {} characters after {} collected",
             len(typed),
@@ -266,15 +263,6 @@ class Transcription:
         )
         self._collection = ""
         return True
-
-    def _joined(self, typed: str) -> str | None:
-        last = self._last
-        if last is None or self._collection or self._touched or not typed[:1].islower():
-            return None
-        said = last.text.rstrip()
-        if not said.endswith(".") or said.endswith(".."):
-            return None
-        return f"{said[:-1]} {typed}"
 
     def _publish(self, source: TranscriptionSource):
         logger.info("Transcription {} by {}", "on" if self._on else "off", source)

@@ -177,11 +177,8 @@ returns with no child process and no reader thread left.
 Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.hotkeys.hotkey_host", spec)` for the
 `interrupt`, `mute` and `transcribe` keys. The spec lists each key's name, Carbon modifiers and virtual key code. The host is `ctypes` and Carbon only
 (about 23 MB resident, 80 modules): it registers each key through `RegisterEventHotKey`, reports
-`ready(handler=..., keys={name: status}, tap=on|off)`, writes `event(key=name)` per press and runs
-`RunApplicationEventLoop` until stdin ends. Beside the keys, `KeyTap` runs a listen-only Quartz event tap
-on its own thread (Input Monitoring) and writes `event(tap=kind)` for the owner's key downs (`typed`,
-`paste` for Command-V) and mouse downs (`focus`); `GlobalKeys` publishes them as `OwnerTyped` and
-`FieldFocused` for transcription.
+`ready(handler=..., keys={name: status})`, writes `event(key=name)` per press and runs
+`RunApplicationEventLoop` until stdin ends.
 
 Audio. `DuplexAudio` runs `Helper("audio", "jarvis.audio.audio_helper", spec)` with a wake pipe and
 three `SampleRing`s that belong to the main process: the spec names the rings, the devices, the
@@ -1321,7 +1318,7 @@ the words said since the previous piece, found by aligning the words of the new 
 the words already sent (a re-transcribed word that moved in time is sent once); a pause with no
 new word sends nothing, and words of the latest transcript no piece carried go out as a last piece
 before the commit. The responder counts the complete sentences of the owner's speech
-(`brain/sentence_count.py` `count_sentences`: runs of `.`, `?` or `!` before whitespace; a dot that
+(`audio/sentence_count.py` `count_sentences`: runs of `.`, `?` or `!` before whitespace; a dot that
 closes a known abbreviation counts zero; a pause inside a sentence counts its words with the
 sentence it completes). The count belongs to the floor (D-501): it starts at zero, returns to zero
 when the audio of a reply of Jarvis starts playing (`PlaybackChanged` with an utterance id, read

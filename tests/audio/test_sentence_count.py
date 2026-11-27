@@ -1,6 +1,6 @@
 import pytest
 
-from jarvis.brain.sentence_count import count_sentences
+from jarvis.audio.sentence_count import count_sentences, ends_in_stop
 
 
 @pytest.mark.parametrize(
@@ -24,3 +24,21 @@ from jarvis.brain.sentence_count import count_sentences
 )
 def test_count_sentences(text, count):
     assert count_sentences(text) == count
+
+
+@pytest.mark.parametrize(
+    ("text", "ends"),
+    [
+        ("main branch.", True),
+        ("main branch. ", True),
+        ("Really?", False),
+        ("Wait!", False),
+        ("and then...", False),
+        ("see e.g.", False),
+        ("Ask Dr.", False),
+        ("it costs 3.5", False),
+        ("no full stop", False),
+    ],
+)
+def test_a_text_ends_in_one_sentence_closing_full_stop(text, ends):
+    assert ends_in_stop(text) is ends

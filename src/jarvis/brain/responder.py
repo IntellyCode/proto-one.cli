@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from jarvis.audio.sentence_count import count_sentences
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.exchange import Exchange
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.piece import Piece
+from jarvis.brain.piece import Piece, batch_heard
 from jarvis.brain.reply import YIELDED, Reply, words
 from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.said_line import SaidLine
-from jarvis.brain.sentence_count import count_sentences
 from jarvis.brain.session_fork import SessionFork
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
@@ -550,7 +550,7 @@ class Responder:
 
     async def _appended(self, session: ResponderSession, generation: Reply, batch: list[Piece]):
         """Sends `batch` into the running query and adds its speech to the reply's lines."""
-        heard = Heard(runs=[run for piece in batch for run in piece.heard.runs])
+        heard = batch_heard(batch)
         turn = TurnRecord.model_construct(channel="voice", text=words(heard))
         speech = self._context.speech(turn, heard)
         text = "\n".join(speech)
@@ -775,7 +775,7 @@ class Responder:
         to the fork, rewound to the point before that reply, and repeats the reply's own query.
         """
         started_ts = time.monotonic()
-        heard = Heard(runs=[run for piece in batch for run in piece.heard.runs])
+        heard = batch_heard(batch)
         generation = self._generation
         fork = self._fork_for(generation)
         cut = (

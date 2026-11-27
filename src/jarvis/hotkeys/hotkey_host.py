@@ -4,7 +4,6 @@ import threading
 
 from jarvis.helpers.helper_channel import HelperChannel
 from jarvis.hotkeys.carbon_hotkeys import CarbonHotKeys
-from jarvis.hotkeys.key_tap import KeyTap
 
 STATUS_NAMES = {0: "noErr", -9878: "eventHotKeyExistsErr", -9879: "eventHotKeyInvalidErr"}
 
@@ -43,14 +42,11 @@ def check(arguments: list[str]) -> int:
 
 
 def serve() -> None:
-    """Registers the spec's keys, starts the key tap, reports ready and runs until stdin ends.
+    """Registers the spec's keys, reports ready and runs until stdin ends.
 
     The spec holds `keys`, a list of `{name, modifiers, code}`. Each press writes
-    `{"event": {"key": name}}`, and each event the key tap reports writes
-    `{"event": {"tap": kind}}`; the ready line carries the handler's status, each key's status
-    by name, `tap`, `on` or `off`, and `access`, `granted` or `missing` for Input Monitoring; a
-    registration failure also goes to stderr as one line.
-    The command `{"tap": "request"}` runs `answer`.
+    `{"event": {"key": name}}`; the ready line carries the handler's status and each key's
+    status by name; a registration failure also goes to stderr as one line.
     """
     channel = HelperChannel()
     keys = channel.read_spec()["keys"]
@@ -61,39 +57,13 @@ def serve() -> None:
     for line in lines:
         if not line.endswith("noErr"):
             print(f"Hot key registration failed: {line}", file=sys.stderr, flush=True)
-    tap = KeyTap()
-    tapped = tap.start(lambda kind: channel.event(tap=kind))
-    channel.ready(
-        handler=status_name(handler),
-        keys=dict(line.split(" ", 1) for line in lines),
-        tap="on" if tapped else "off",
-        access="granted" if tap.granted() else "missing",
-    )
-    threading.Thread(target=_leave, args=(channel, tap), daemon=True).start()
+    channel.ready(handler=status_name(handler), keys=dict(line.split(" ", 1) for line in lines))
+    threading.Thread(target=_leave, args=(channel,), daemon=True).start()
     hot_keys.run()
 
 
-def answer(command: dict[str, str], tap: KeyTap, channel: HelperChannel) -> None:
-    """Answers `{"tap": "request"}`: requests Input Monitoring, rechecks it and reports it.
-
-    The request shows the system prompt when macOS allows it. With Input Monitoring granted, the
-    tap is recreated. The report is
-    `{"event": {"access": {"tap": "on"|"off", "prompted": bool, "granted": bool}}}`, where
-    `prompted` says the system prompt appeared for this request and `granted` says whether
-    Input Monitoring is granted after it.
-    """
-    if command != {"tap": "request"}:
-        return
-    prompted = tap.request_access()
-    granted = tap.granted()
-    tapped = granted and tap.restart(lambda kind: channel.event(tap=kind))
-    channel.event(
-        access={"tap": "on" if tapped else "off", "prompted": prompted, "granted": granted}
-    )
-
-
-def _leave(channel: HelperChannel, tap: KeyTap) -> None:
-    channel.wait_closed(lambda command: answer(command, tap, channel))
+def _leave(channel: HelperChannel) -> None:
+    channel.wait_closed()
     os._exit(0)
 
 

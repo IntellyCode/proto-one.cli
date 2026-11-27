@@ -8,13 +8,11 @@ from jarvis.contracts.events.conversation_ended import ConversationEnded
 from jarvis.contracts.events.conversation_started import ConversationStarted
 from jarvis.contracts.events.event import Event
 from jarvis.contracts.events.exchange_recorded import ExchangeRecorded
-from jarvis.contracts.events.field_focused import FieldFocused
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.mind_activity import MindActivity
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.name_heard import NameHeard
-from jarvis.contracts.events.owner_typed import OwnerTyped
 from jarvis.contracts.events.partial_transcript import PartialTranscript
 from jarvis.contracts.events.playback_changed import PlaybackChanged
 from jarvis.contracts.events.proposal_resolved import ProposalResolved
@@ -50,13 +48,11 @@ __all__ = [
     "ConversationStarted",
     "Event",
     "ExchangeRecorded",
-    "FieldFocused",
     "FinalTranscript",
     "ListeningChanged",
     "MindActivity",
     "MuteToggleRequested",
     "NameHeard",
-    "OwnerTyped",
     "PartialTranscript",
     "PlaybackChanged",
     "ProposalResolved",

@@ -6,11 +6,9 @@ from loguru import logger
 from jarvis.audio.transcription import Transcription
 from jarvis.bus import EventBus
 from jarvis.contracts import (
-    FieldFocused,
     FinalTranscript,
     ListeningChanged,
     NameHit,
-    OwnerTyped,
     Token,
     TranscriptionChanged,
     TranscriptionToggleRequested,
@@ -103,16 +101,14 @@ def piece(*words: str, at: float = 0.0) -> FinalTranscript:
 
 
 class FakeTyper:
-    """`TextTyper` over one field at a time: records what goes in and what each replace puts."""
+    """`TextTyper` over one field at a time: records what goes in and what is copied."""
 
     def __init__(self):
         self.field: TextField | None = TextField(
-            app="TextEdit", bundle_id="com.apple.TextEdit", pid=501, element="note", replaces=True
+            app="TextEdit", bundle_id="com.apple.TextEdit", pid=501, element="note"
         )
         self.pasted: list[str] = []
         self.copied: list[str] = []
-        self.replaced: list[tuple[str, str]] = []
-        self.caret_after = True
 
     async def focus(self) -> TextField | None:
         """Returns the field in focus, None where the focus is clearly no text."""
@@ -123,13 +119,6 @@ class FakeTyper:
         """Records the text and returns where it went."""
         self.pasted.append(text)
         return TextInsert(field=field, start=0, text=text)
-
-    async def replace(self, last: TextInsert, text: str) -> TextInsert | None:
-        """Records the replace while the caret sits after `last`."""
-        if not self.caret_after:
-            return None
-        self.replaced.append((last.text, text))
-        return TextInsert(field=last.field, start=last.start, text=text)
 
     async def copy(self, text: str):
         """Records the clipboard's collection."""
@@ -213,14 +202,14 @@ async def test_each_piece_pastes_in_order_with_one_trailing_space(setup):
     assert setup.mode.take(piece("First", "sentence.")) is None
     assert setup.mode.take(piece("Second", "one,", "uh")) is None
     await settle()
-    assert setup.pasted == ["First sentence. ", "Second one, uh "]
+    assert setup.pasted == ["First sentence", ". Second one, uh "]
 
 
 async def test_an_editable_field_gets_the_paste(setup):
     setup.mode.enable("key")
     setup.mode.take(piece("In", "the", "field."))
     await settle()
-    assert setup.pasted == ["In the field. "]
+    assert setup.pasted == ["In the field"]
     assert setup.copied == []
 
 
@@ -230,7 +219,7 @@ async def test_pieces_with_no_editable_field_append_to_the_collection(setup):
     setup.mode.take(piece("First", "thought.", at=0.0))
     setup.mode.take(piece("Second", "one.", at=10.0))
     await settle()
-    assert setup.copied == ["First thought. ", "First thought. Second one. "]
+    assert setup.copied == ["First thought", "First thought. Second one"]
 
 
 async def test_speech_after_the_quiet_period_starts_a_fresh_collection_for_a_collecting_piece(
@@ -241,7 +230,7 @@ async def test_speech_after_the_quiet_period_starts_a_fresh_collection_for_a_col
     setup.mode.take(piece("Old", "note.", at=0.0))
     setup.mode.take(piece("New", "note.", at=40.0))
     await settle()
-    assert setup.copied == ["Old note. ", "New note. "]
+    assert setup.copied == ["Old note", "New note"]
 
 
 async def test_a_collection_survives_any_gap_into_a_field(setup):
@@ -252,7 +241,7 @@ async def test_a_collection_survives_any_gap_into_a_field(setup):
     setup.accept = True
     setup.mode.take(piece("New", "note.", at=90.0))
     await settle()
-    assert setup.pasted == ["Old note. New note. "]
+    assert setup.pasted == ["Old note. New note"]
 
 
 async def test_only_a_collecting_piece_after_the_quiet_period_drops_the_collection(setup):
@@ -264,18 +253,8 @@ async def test_only_a_collecting_piece_after_the_quiet_period_drops_the_collecti
     setup.mode.take(piece("New", "note.", at=90.0))
     await settle()
     logger.remove(sink)
-    assert setup.copied == ["Old note. ", "New note. "]
-    assert "Transcription drops a collection of 10 characters, 90 s old" in lines
-
-
-async def test_a_field_that_does_not_replace_text_takes_the_piece_after_the_last(setup):
-    setup.mode.enable("key")
-    setup.typer.field = setup.field.model_copy(update={"replaces": False})
-    setup.mode.take(piece("First", "sentence.", at=0.0))
-    setup.mode.take(piece("and", "then.", at=1.0))
-    await settle()
-    assert setup.pasted == ["First sentence. ", "and then. "]
-    assert setup.typer.replaced == []
+    assert setup.copied == ["Old note", "New note"]
+    assert "Transcription drops a collection of 8 characters, 90 s old" in lines
 
 
 async def test_the_name_ends_the_mode_and_its_piece_goes_to_jarvis(setup):
@@ -293,7 +272,7 @@ async def test_a_name_the_foreground_gate_refuses_is_pasted(setup):
     setup.speech_in.admits = False
     assert setup.mode.take(piece("Jarvis,", "the", "film.")) is None
     await settle()
-    assert setup.pasted == ["Jarvis, the film. "]
+    assert setup.pasted == ["Jarvis, the film"]
     assert setup.mode.on
 
 
@@ -325,14 +304,14 @@ async def test_noise_with_no_words_leaves_the_collection_and_its_timer(setup):
     assert setup.mode.take(piece(at=60.0)) is None
     setup.mode.take(piece("Fresh", "start.", at=65.0))
     await settle()
-    assert setup.copied == ["Kept note. ", "Kept note. Still kept. ", "Fresh start. "]
+    assert setup.copied == ["Kept note", "Kept note. Still kept", "Fresh start"]
 
 
 async def test_the_words_before_the_name_paste_and_his_turn_starts_at_it(setup):
     setup.mode.enable("key")
     assert setup.mode.take(piece("Best", "regards.", "Jarvis,", "send", "it.")) == 2
     await settle()
-    assert setup.pasted == ["Best regards. "]
+    assert setup.pasted == ["Best regards", "."]
     assert not setup.mode.on
 
 
@@ -353,12 +332,11 @@ async def test_the_key_puts_the_collection_in_once_where_a_field_takes_it(setup)
     setup.accept = True
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted[-1] == "Kept for later. "
-    assert setup.pasted.count("Kept for later. ") == 1
+    assert setup.pasted == ["Kept for later."]
     setup.mode.enable("key")
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted.count("Kept for later. ") == 1
+    assert setup.pasted == ["Kept for later."]
 
 
 async def test_a_field_taking_the_focus_again_gets_the_collection_before_the_next_piece(setup):
@@ -370,10 +348,10 @@ async def test_a_field_taking_the_focus_again_gets_the_collection_before_the_nex
     setup.mode.take(piece("Next", "piece.", at=10.0))
     setup.mode.take(piece("After", "that.", at=20.0))
     await settle()
-    assert setup.pasted == ["Kept for later. Next piece. ", "After that. "]
+    assert setup.pasted == ["Kept for later. Next piece", ". After that"]
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted[-1] == "After that. "
+    assert setup.pasted[-1] == "."
 
 
 async def test_the_key_leaves_the_collection_on_the_clipboard_where_no_field_takes_it(setup):
@@ -383,64 +361,66 @@ async def test_the_key_leaves_the_collection_on_the_clipboard_where_no_field_tak
     await settle()
     setup.mode.disable("key")
     await settle()
-    assert setup.copied == ["Kept for later. "]
+    assert setup.copied == ["Kept for later", "Kept for later."]
     assert setup.pasted == []
 
 
-async def test_a_lowercase_piece_after_a_full_stop_joins_the_last_piece_in_place(setup):
+async def test_a_lowercase_piece_continues_the_sentence_and_the_stop_key_writes_the_stop(setup):
     setup.mode.enable("key")
-    setup.mode.take(piece("I", "finished", "the", "sentence.", at=0.0))
+    setup.mode.take(piece("main", "branch.", at=0.0))
+    setup.mode.take(piece("and", "not", "on", "lean.", at=2.0))
     await settle()
-    setup.typer.field = setup.field.model_copy()
-    setup.mode.take(piece("and", "then", "we", "went.", at=10.0))
-    setup.mode.take(piece("and", "more.", at=20.0))
+    assert "".join(setup.pasted) == "main branch and not on lean"
+    setup.mode.disable("key")
     await settle()
-    assert setup.pasted == ["I finished the sentence. "]
-    assert setup.typer.replaced == [
-        ("I finished the sentence. ", "I finished the sentence and then we went. "),
-        (
-            "I finished the sentence and then we went. ",
-            "I finished the sentence and then we went and more. ",
-        ),
-    ]
+    assert "".join(setup.pasted) == "main branch and not on lean."
 
 
-async def test_the_owners_typing_or_click_since_the_last_piece_keeps_it_as_it_is(setup):
-    events = (OwnerTyped(ts=0.0, paste=False), OwnerTyped(ts=0.0, paste=True), FieldFocused(ts=0.0))
+async def test_any_other_next_piece_writes_the_held_stop_and_a_space(setup):
     setup.mode.enable("key")
-    for event in events:
-        setup.mode.take(piece("First", "sentence.", at=0.0))
-        await settle()
-        setup.bus.publish(event)
-        await settle()
-        setup.mode.take(piece("and", "then.", at=1.0))
-        await settle()
-        assert setup.pasted[-2:] == ["First sentence. ", "and then. "]
-    assert setup.typer.replaced == []
+    setup.mode.take(piece("main", "branch.", at=0.0))
+    setup.mode.take(piece("Next", "idea.", at=2.0))
+    await settle()
+    assert "".join(setup.pasted) == "main branch. Next idea"
 
 
-async def test_a_moved_caret_or_a_capital_start_pastes_the_piece_after_the_last(setup):
+async def test_a_stop_key_after_one_piece_writes_its_stop(setup):
     setup.mode.enable("key")
-    setup.typer.caret_after = False
-    setup.mode.take(piece("First", "sentence.", at=0.0))
-    setup.mode.take(piece("and", "then.", at=1.0))
+    setup.mode.take(piece("main", "branch.", at=0.0))
+    setup.mode.disable("key")
     await settle()
-    setup.typer.caret_after = True
-    setup.mode.take(piece("Second", "sentence.", at=2.0))
-    await settle()
-    assert setup.pasted == ["First sentence. ", "and then. ", "Second sentence. "]
-    assert setup.typer.replaced == []
+    assert setup.pasted == ["main branch", "."]
 
 
-async def test_a_new_field_starts_a_new_session_and_the_old_piece_stays(setup):
+async def test_question_marks_ellipses_and_abbreviations_stay_as_written(setup):
     setup.mode.enable("key")
-    setup.mode.take(piece("First", "sentence.", at=0.0))
+    setup.mode.take(piece("Really?", at=0.0))
+    setup.mode.take(piece("see", "e.g.", at=2.0))
+    setup.mode.take(piece("wait...", at=4.0))
+    setup.mode.take(piece("ok.", at=6.0))
     await settle()
-    setup.typer.field = setup.field.model_copy(update={"element": "subject"})
-    setup.mode.take(piece("and", "then.", at=1.0))
+    assert setup.pasted == ["Really? ", "see e.g. ", "wait... ", "ok"]
+    setup.mode.disable("key")
     await settle()
-    setup.typer.field = setup.field
-    setup.mode.take(piece("and", "back.", at=2.0))
+    assert setup.pasted[-1] == "."
+
+
+async def test_a_collection_follows_the_same_rule_inside_its_text(setup):
+    setup.mode.enable("key")
+    setup.accept = False
+    setup.mode.take(piece("main", "branch.", at=0.0))
+    setup.mode.take(piece("and", "not", "on", "lean.", at=2.0))
     await settle()
-    assert setup.pasted == ["First sentence. ", "and then. ", "and back. "]
-    assert setup.typer.replaced == []
+    assert setup.copied == ["main branch", "main branch and not on lean"]
+    setup.accept = True
+    setup.mode.disable("key")
+    await settle()
+    assert setup.pasted == ["main branch and not on lean."]
+
+
+async def test_the_name_ending_the_mode_writes_the_held_stop(setup):
+    setup.mode.enable("key")
+    setup.mode.take(piece("main", "branch.", at=0.0))
+    setup.mode.take(piece("Jarvis,", "go.", at=2.0))
+    await settle()
+    assert setup.pasted == ["main branch", "."]

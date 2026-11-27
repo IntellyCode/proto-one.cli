@@ -162,26 +162,23 @@ for typing, and Automation of System Events.
 - Press Control+Command+Z, or say "Jarvis, transcribe what I say from now on."
 
 Jarvis mutes himself, the status bar reads `transcribing`, and everything the microphone hears is
-typed at your cursor in the app in front, one piece at each pause, each followed by a space. When
+typed at your cursor in the app in front, one piece at each pause. When
 something other than text clearly holds the focus, such as a button, a list or a Finder window, the
 pieces collect on the clipboard instead, for you to paste later; after `listen.transcribe_collect_s`
 quiet seconds (30) the next collecting words start a fresh collection, and the collection goes in
-ahead of the next piece that lands in a field, whatever its age. A piece goes in after any text you selected. When the
-transcriber ends a sentence at a pause and your next words continue it, Jarvis joins the two in place
-in fields that take a text set through Accessibility (TextEdit, Notes, most editors), as long as
-the cursor still sits right after his text and you have typed and clicked nothing since; Terminal
-takes each piece as it comes.
-Each field is its own session: clicking into another field starts a new one. Press Control+Command+Z
+ahead of the next piece that lands in a field, whatever its age. A piece goes in after any text you selected. The transcriber ends each piece at a pause with a full
+stop, and Jarvis holds that full stop back: the next piece writes it, after a single space when it
+starts with a lowercase letter (your sentence went on) and in front of a space otherwise, and the
+end of transcription writes the last one at the cursor. A question mark, an exclamation mark, an
+ellipsis and an abbreviation such as "e.g." go in as spoken, followed by a space. Collected pieces
+follow the same rule inside their text. Pieces that wait for System 1 together join the same way.
+Press Control+Command+Z
 again to end it: what you collected goes in at the cursor when a field holds the focus, and he stays
 muted. Say his
 name with a comma ("Jarvis, fix that sentence") and transcription ends, he listens again, and those
 words go to him. The on sound plays when it starts, and the off sound when the key ends it.
 
-Asks for: `automation.screen: true`, Accessibility for typing, and Input Monitoring for joining
-sentences only where you have left his text alone. The Input Monitoring prompt appears the first
-time transcription turns on and the tap restarts once you allow it; the log line `Key tap: on, Input
-Monitoring granted` confirms it, and `Key tap: typed` follows each key you press during
-transcription.
+Asks for: `automation.screen: true` and Accessibility for typing.
 
 ## Chrome
 

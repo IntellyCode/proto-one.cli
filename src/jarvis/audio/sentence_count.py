@@ -23,3 +23,17 @@ def count_sentences(text: str) -> int:
         for end in SENTENCE_END.finditer(text)
         if end.group().strip(".") or not any(a <= end.start() < b for a, b in spans)
     )
+
+
+def ends_in_stop(text: str) -> bool:
+    """Returns whether `text` ends in exactly one full stop that closes a sentence.
+
+    A run of dots, "?" or "!" at the end, and a dot that closes a known abbreviation (see
+    `count_sentences`), give False.
+    """
+    said = text.rstrip()
+    return (
+        said.endswith(".")
+        and not said.endswith("..")
+        and not any(match.end() == len(said) for match in ABBREVIATION.finditer(said))
+    )
