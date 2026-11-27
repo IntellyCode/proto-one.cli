@@ -168,7 +168,7 @@ quiet seconds (30) the next collecting words start a fresh collection, and the c
 ahead of the next piece that lands in a field, whatever its age. A piece goes in after any text you selected. The transcriber ends each piece at a pause with a full
 stop, and Jarvis holds that full stop back: the next piece writes it, after a single space when it
 starts with a lowercase letter (your sentence went on) and in front of a space otherwise, and the
-end of transcription writes the last one at the cursor. A question mark, an exclamation mark, an
+end of transcription drops the last one, typing nothing at the cursor. A question mark, an exclamation mark, an
 ellipsis and an abbreviation such as "e.g." go in as spoken, followed by a space. Collected pieces
 follow the same rule inside their text. Pieces that wait for System 1 together join the same way.
 Press Control+Command+Z

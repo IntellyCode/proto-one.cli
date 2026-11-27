@@ -8,7 +8,6 @@ from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
 
 if TYPE_CHECKING:
-    from jarvis.brain.piece import Piece
     from jarvis.turns.riders import Rider
 
 ReplyState = Literal["listening", "live"]
@@ -50,8 +49,7 @@ class Reply:
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
     `[Said aloud]` lines its turn context carried, and `acted` marks a tool call of the reply.
     `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
-    its own lines, on a session rewound past that reply, and `batch` the pieces its query
-    carries.
+    its own lines, on a session rewound past that reply.
     """
 
     def __init__(
@@ -88,7 +86,6 @@ class Reply:
         self.said_ids: list[str] = []
         self.acted = False
         self.prefix = ""
-        self.batch: list[Piece] = []
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
 

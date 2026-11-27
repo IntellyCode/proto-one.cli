@@ -7687,8 +7687,8 @@ slug, and `name` keeps addressing stable.
   in exactly one full stop (`ends_in_stop`: "?", "!", "...", known abbreviations and decimals stay
   as written) without it and holds the stop. The next piece writes it: after a single space where
   that piece starts with a lowercase letter, in front of a space everywhere else. Where the mode
-  ends (the key, the owner's name, any disable) a held stop goes in at the cursor, or at the end
-  of the collection where one waits. A collection follows the same rule inside its text. A piece
+  ends (the key, the owner's name, any disable) a held stop is dropped and nothing is typed at the
+  cursor. A collection follows the same rule inside its text. A piece
   that stays as written goes in with one trailing space.
 - `Transcription._joined`, `TextTyper.replace`, the `AXSelectedText` writes, `TextField.replaces`,
   the session per field and the `OwnerTyped` / `FieldFocused` bookkeeping in `Transcription` are
@@ -7732,23 +7732,12 @@ pause reads as one sentence in every app, with Accessibility used for reading an
 without the owner's own skills folder; the bundled copies carry the memory pass's two skills, and
 the backup keeps the earlier data recoverable.
 
-## D-521 A split utterance rewinds as one message; a resumed session skips the warm-up
+## D-521 A resumed session skips the warm-up
 
-**Status:** accepted, 2026-11-27. Amends D-492 and D-510.
+**Status:** accepted, 2026-11-27.
 
 **Decision:**
-- A listening reply is rewindable at a piece of its own utterance when it ran no tool, released
-  no unit, and either still writes, holds unspoken speech, or ended in `<|nothing|>`. At the
-  piece, `_deliver` takes the fork the onset opened; when no fork is open or opening for that
-  reply, it opens one rewound to the reply's anchor (`SessionFork.take_when_ready`) and takes it.
-  The piece goes out as the superseded query's text plus the new speech, on the rewound session:
-  System 1 reads one message. A fork still opening at the piece leaves the `[Listening]` frame.
-  The onset opens a fork under the earlier rule (reply writing or holding speech).
-- A listening reply whose query never reached the session (`sent` empty) keeps its pieces in
-  `Reply.batch`; the next piece cancels it and the pieces go out together as one batch on the live
-  session.
-- A reply that ran a tool and a released reply keep the
-  `[Listening]` path.
 - `responder.warm_at_start` sends the warm-up query when the first session is fresh; a session
   resumed from a restored point (D-510, D-512) is warm and receives none, so the warm-up never
   enters System 1's history after a reload.
+- The rewind of a listening reply keeps the D-492 rules.

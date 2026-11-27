@@ -311,7 +311,7 @@ async def test_the_words_before_the_name_paste_and_his_turn_starts_at_it(setup):
     setup.mode.enable("key")
     assert setup.mode.take(piece("Best", "regards.", "Jarvis,", "send", "it.")) == 2
     await settle()
-    assert setup.pasted == ["Best regards", "."]
+    assert setup.pasted == ["Best regards"]
     assert not setup.mode.on
 
 
@@ -332,11 +332,11 @@ async def test_the_key_puts_the_collection_in_once_where_a_field_takes_it(setup)
     setup.accept = True
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted == ["Kept for later."]
+    assert setup.pasted == ["Kept for later"]
     setup.mode.enable("key")
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted == ["Kept for later."]
+    assert setup.pasted == ["Kept for later"]
 
 
 async def test_a_field_taking_the_focus_again_gets_the_collection_before_the_next_piece(setup):
@@ -351,7 +351,7 @@ async def test_a_field_taking_the_focus_again_gets_the_collection_before_the_nex
     assert setup.pasted == ["Kept for later. Next piece", ". After that"]
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted[-1] == "."
+    assert setup.pasted == ["Kept for later. Next piece", ". After that"]
 
 
 async def test_the_key_leaves_the_collection_on_the_clipboard_where_no_field_takes_it(setup):
@@ -361,11 +361,11 @@ async def test_the_key_leaves_the_collection_on_the_clipboard_where_no_field_tak
     await settle()
     setup.mode.disable("key")
     await settle()
-    assert setup.copied == ["Kept for later", "Kept for later."]
+    assert setup.copied == ["Kept for later"]
     assert setup.pasted == []
 
 
-async def test_a_lowercase_piece_continues_the_sentence_and_the_stop_key_writes_the_stop(setup):
+async def test_a_lowercase_piece_continues_the_sentence_and_the_stop_key_drops_the_stop(setup):
     setup.mode.enable("key")
     setup.mode.take(piece("main", "branch.", at=0.0))
     setup.mode.take(piece("and", "not", "on", "lean.", at=2.0))
@@ -373,7 +373,7 @@ async def test_a_lowercase_piece_continues_the_sentence_and_the_stop_key_writes_
     assert "".join(setup.pasted) == "main branch and not on lean"
     setup.mode.disable("key")
     await settle()
-    assert "".join(setup.pasted) == "main branch and not on lean."
+    assert "".join(setup.pasted) == "main branch and not on lean"
 
 
 async def test_any_other_next_piece_writes_the_held_stop_and_a_space(setup):
@@ -384,12 +384,12 @@ async def test_any_other_next_piece_writes_the_held_stop_and_a_space(setup):
     assert "".join(setup.pasted) == "main branch. Next idea"
 
 
-async def test_a_stop_key_after_one_piece_writes_its_stop(setup):
+async def test_a_stop_key_after_one_piece_drops_its_stop(setup):
     setup.mode.enable("key")
     setup.mode.take(piece("main", "branch.", at=0.0))
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted == ["main branch", "."]
+    assert setup.pasted == ["main branch"]
 
 
 async def test_question_marks_ellipses_and_abbreviations_stay_as_written(setup):
@@ -402,7 +402,7 @@ async def test_question_marks_ellipses_and_abbreviations_stay_as_written(setup):
     assert setup.pasted == ["Really? ", "see e.g. ", "wait... ", "ok"]
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted[-1] == "."
+    assert setup.pasted == ["Really? ", "see e.g. ", "wait... ", "ok"]
 
 
 async def test_a_collection_follows_the_same_rule_inside_its_text(setup):
@@ -415,12 +415,12 @@ async def test_a_collection_follows_the_same_rule_inside_its_text(setup):
     setup.accept = True
     setup.mode.disable("key")
     await settle()
-    assert setup.pasted == ["main branch and not on lean."]
+    assert setup.pasted == ["main branch and not on lean"]
 
 
-async def test_the_name_ending_the_mode_writes_the_held_stop(setup):
+async def test_the_name_ending_the_mode_drops_the_held_stop(setup):
     setup.mode.enable("key")
     setup.mode.take(piece("main", "branch.", at=0.0))
     setup.mode.take(piece("Jarvis,", "go.", at=2.0))
     await settle()
-    assert setup.pasted == ["main branch", "."]
+    assert setup.pasted == ["main branch"]

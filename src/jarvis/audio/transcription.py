@@ -46,8 +46,8 @@ class Transcription:
     goes in without it, and the full stop is held: the next piece writes it, after a single space
     where that piece starts with a lowercase letter (the transcriber split one sentence at a
     pause) and in front of a space everywhere else. A piece that stays as written goes in with
-    one trailing space. The held full stop is written once, by the next piece or where the mode
-    ends: it goes in at the cursor, or at the end of the collection. A piece with no field,
+    one trailing space. The held full stop is written once, by the next piece; the end of the mode
+    drops it and types nothing at the cursor. A piece with no field,
     where something other than text clearly holds the focus, joins the collection, which
     `typer.copy` puts on the clipboard whole. A piece that lands in a field brings the whole
     collection in ahead of it, whatever its age; a piece with words that collects and starts
@@ -60,7 +60,7 @@ class Transcription:
     open gate closes it through `request_mute` at the end of the current reply, and the mode
     starts as the gate closes. `disable(source)` ends it and returns the speech input to the
     muted path; `flush` then pastes the open utterance's words no piece carried and drops it,
-    the held full stop goes in, and an end by the key then puts the collection in at the cursor
+    the held full stop is dropped, and an end by the key then puts the collection in at the cursor
     and clears it, keeping it on the clipboard where the focus is clearly no text. The gate
     stays closed. Each start and end publishes `TranscriptionChanged`. `run()` toggles the mode
     at each `TranscriptionToggleRequested` and ends it with source `unmute` at every opening of
@@ -194,13 +194,8 @@ class Transcription:
     async def _close_after(self, previous: asyncio.Future[None] | None, insert: bool):
         if previous is not None:
             await asyncio.gather(previous, return_exceptions=True)
-        held, self._held = self._held, False
+        self._held = False
         try:
-            if held and self._collection:
-                self._collection += "."
-                await self._typer.copy(self._collection)
-            elif held:
-                await self._put(".")
             if insert and self._collection:
                 await self._put("")
         except Exception as error:
