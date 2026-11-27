@@ -56,6 +56,17 @@ class SessionFork:
         )
         return opening.result()
 
+    def opening(self, reply: Reply) -> bool:
+        """Returns whether a fork of `reply` is open or opening."""
+        return self._opening is not None and self._reply is reply
+
+    async def take_when_ready(self, reply: Reply) -> ResponderSession | None:
+        """Waits for the fork of `reply` to open and returns `take(reply)`."""
+        opening = self._opening
+        if opening is not None and self._reply is reply:
+            await asyncio.gather(opening, return_exceptions=True)
+        return self.take(reply)
+
     def discard(self, reason: str):
         """Closes the fork, if one exists, in the background."""
         opening = self._opening

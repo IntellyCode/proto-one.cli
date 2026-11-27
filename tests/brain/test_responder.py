@@ -1171,6 +1171,87 @@ async def test_an_onset_after_a_tool_call_opens_no_fork(responder, gateway, bus)
     assert len(gateway.sessions) == 1
 
 
+async def test_a_piece_after_a_reply_that_ended_in_nothing_rewinds_and_goes_as_one_message(
+    responder, gateway
+):
+    gateway.script("responder", reply("<|nothing|>"))
+    gateway.script("responder", reply("Next."))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder, "can you")
+    await until(lambda: started.finished)
+    again = await responder.listen(heard_run("continue that sentence?", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    live, fork = gateway.sessions
+    assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
+    assert fork.prompts == [f"{asked('can you')}\n{ALEX}continue that sentence?"]
+    assert live.prompts == [asked("can you")]
+    assert responder._handover.session._session is fork
+
+
+async def test_an_onset_before_the_query_streams_still_sends_one_message(responder, gateway, bus):
+    gateway.script("responder", reply("<|nothing|>"))
+    gateway.script("responder", reply("Next."))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder, "can you")
+    onset(bus)
+    await until(lambda: started.finished)
+    again = await responder.listen(heard_run("continue that sentence?", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    prompts = [prompt for session in gateway.sessions for prompt in session.prompts]
+    assert prompts[-1] == f"{asked('can you')}\n{ALEX}continue that sentence?"
+    assert len(gateway.sessions[-1].prompts) == 1
+
+
+async def test_pieces_of_a_reply_without_a_query_go_out_together(responder, gateway):
+    gateway.script("responder", reply("Next."))
+    await responder.start()
+    async with responder._lock:
+        started = await listen(responder, "can you")
+        await asyncio.sleep(0.02)
+        again = await responder.listen(heard_run("continue that sentence?", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    assert started.abandoned
+    assert gateway.sessions[0].prompts == [f"{asked('can you')}\n{ALEX}continue that sentence?"]
+    assert len(gateway.sessions) == 1
+
+
+async def test_a_piece_after_a_tool_call_keeps_the_listening_frame(responder, gateway):
+    gateway.script(
+        "responder",
+        [TextDelta(text="On it. "), CallTool("note"), TextDelta(text="Done. "), Hold()],
+        reply("Next."),
+    )
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder)
+    await until(lambda: started.acted and started.speech_waiting)
+    await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert gateway.sessions[0].prompts[1].startswith(LISTENING)
+    assert len(gateway.sessions) == 1
+
+
+async def test_a_resumed_session_skips_the_warm_up(gateway, context, config, bus):
+    old = "11111111-1111-4111-8111-111111111111"
+    transcript(config, old)
+    responder = make_responder(gateway, context, config, bus, warm=True)
+    responder.restore(HandoverState(summary=None, lines=[], pending=[], point=(old, "u-3")), "C-1")
+    gateway.script("responder", PRIMED)
+    await responder.start()
+    assert gateway.sessions[0].prompts == []
+    await responder.close()
+
+
+async def test_a_fresh_session_warms_at_start(gateway, context, config, bus):
+    responder = make_responder(gateway, context, config, bus, warm=True)
+    gateway.script("responder", PRIMED)
+    await responder.start()
+    assert gateway.sessions[0].prompts == ["Reply with the single word: ready."]
+    await responder.close()
+
+
 async def test_played_words_keep_the_said_aloud_fact_path(responder, gateway, bus):
     gateway.script(
         "responder",

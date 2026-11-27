@@ -14,8 +14,9 @@ class ResponderConfig(BaseModel):
     without a fresh summary. `context_window` is the context window of the responder's model.
     The four satisfy `carry_verbatim < handover_at < force_at < context_window`.
     `summary_budget_usd` caps one handover summary session in USD. `warm_at_start` sends one
-    minimal query when the first session opens, so the system prompt is cached before the first
-    turn. `read_files` gives System 1 the `Read`, `Glob` and `Grep` tools over its folder.
+    minimal query when a fresh first session opens, so the system prompt is cached before the
+    first turn; a resumed session is warm and receives none.
+    `read_files` gives System 1 the `Read`, `Glob` and `Grep` tools over its folder.
     `tool_search` defers the schemas of System 1's tools behind `ToolSearch`, so each tool's
     schema loads when System 1 first reaches for it. `mcp_servers` are external MCP server
     entries System 1 holds beside its own tools, by name, such as the Fusion 360 add-in's

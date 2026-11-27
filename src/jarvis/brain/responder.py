@@ -356,7 +356,7 @@ class Responder:
         phase: SystemPhase = "ready"
         try:
             await self._open()
-            if self._config.warm_at_start:
+            if self._config.warm_at_start and resume is None:
                 await self._warm()
         except UsagePausedError:
             logger.info("Responder session stays closed: usage paused")
@@ -777,7 +777,10 @@ class Responder:
         started_ts = time.monotonic()
         heard = batch_heard(batch)
         generation = self._generation
-        fork = self._fork_for(generation)
+        utterance_id = batch[-1].utterance_id
+        listening = generation is not None and generation.state == "listening"
+        opening = listening and self._fork.opening(generation)
+        fork = self._fork_for(generation, utterance_id)
         cut = (
             generation is not None
             and generation.state == "listening"
@@ -788,6 +791,14 @@ class Responder:
             logger.info("Piece interrupts the generation that still writes")
             assert generation is not None
             await self._cut(generation)
+        if generation is not None and listening and not generation.sent:
+            logger.info("Pieces of the reply that never reached the session go out together")
+            batch = [*generation.batch, *batch]
+            heard = batch_heard(batch)
+            self._supersede(generation, framed=False)
+            return self._start_generation(heard, batch)
+        if fork is None and not opening and generation is not None:
+            fork = await self._fork_now(generation, utterance_id)
         if fork is not None and generation is not None:
             fork = fork if await self._switch(fork, generation) else None
         if cut and fork is None:
@@ -802,8 +813,22 @@ class Responder:
         )
         return self._start_generation(heard, batch, generation.sent)
 
-    def _rewinds(self, generation: Reply) -> bool:
-        """Returns whether a fork can take `generation` out of the conversation."""
+    async def _fork_now(self, generation: Reply, utterance_id: str) -> ResponderSession | None:
+        """Opens a fork rewound before `generation` and returns it once open, or None."""
+        session = self._handover.session
+        anchor = generation.anchor
+        if session is None or anchor is None or not self._rewinds(generation, utterance_id):
+            return None
+        logger.info("Piece opens a session fork rewound to {}", anchor[1])
+        self._fork.open(generation, partial(session.fork, anchor))
+        return await self._fork.take_when_ready(generation)
+
+    def _rewinds(self, generation: Reply, utterance_id: str | None = None) -> bool:
+        """Returns whether a fork can take `generation` out of the conversation.
+
+        A reply that ended in nothing is rewindable for a piece of its own utterance,
+        `utterance_id`.
+        """
         session = self._handover.session
         return (
             generation.state == "listening"
@@ -811,15 +836,21 @@ class Responder:
             and generation.anchor is not None
             and not generation.acted
             and not generation.released
-            and (not generation.finished or generation.speech_waiting)
+            and (
+                not generation.finished
+                or generation.speech_waiting
+                or (utterance_id == generation.utterance_id and generation.outcome == "nothing")
+            )
             and session is not None
         )
 
-    def _fork_for(self, generation: Reply | None) -> ResponderSession | None:
+    def _fork_for(
+        self, generation: Reply | None, utterance_id: str | None = None
+    ) -> ResponderSession | None:
         """Returns the open fork of the listening reply a piece supersedes, or None."""
         if generation is None or generation.state != "listening":
             return None
-        if not self._rewinds(generation):
+        if not self._rewinds(generation, utterance_id):
             self._fork.discard("the reply is past rewinding")
             return None
         return self._fork.take(generation)
@@ -887,6 +918,7 @@ class Responder:
             generation.exchange.bind(conversation_id, last.utterance_id)
         generation.exchange.context, self._carry = self._carry, []
         generation.prefix = prefix
+        generation.batch = batch
         generation.task = asyncio.create_task(self._listen_run(generation, heard))
         self._generation = generation
         logger.info("Listening reply started, covers audio to {:.2f}", last.audio_end_ts)

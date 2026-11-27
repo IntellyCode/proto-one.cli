@@ -7731,3 +7731,24 @@ pause reads as one sentence in every app, with Accessibility used for reading an
 **Why:** a clone of `lean` has to work for a new user and for an owner of a `main` data folder
 without the owner's own skills folder; the bundled copies carry the memory pass's two skills, and
 the backup keeps the earlier data recoverable.
+
+## D-521 A split utterance rewinds as one message; a resumed session skips the warm-up
+
+**Status:** accepted, 2026-11-27. Amends D-492 and D-510.
+
+**Decision:**
+- A listening reply is rewindable at a piece of its own utterance when it ran no tool, released
+  no unit, and either still writes, holds unspoken speech, or ended in `<|nothing|>`. At the
+  piece, `_deliver` takes the fork the onset opened; when no fork is open or opening for that
+  reply, it opens one rewound to the reply's anchor (`SessionFork.take_when_ready`) and takes it.
+  The piece goes out as the superseded query's text plus the new speech, on the rewound session:
+  System 1 reads one message. A fork still opening at the piece leaves the `[Listening]` frame.
+  The onset opens a fork under the earlier rule (reply writing or holding speech).
+- A listening reply whose query never reached the session (`sent` empty) keeps its pieces in
+  `Reply.batch`; the next piece cancels it and the pieces go out together as one batch on the live
+  session.
+- A reply that ran a tool and a released reply keep the
+  `[Listening]` path.
+- `responder.warm_at_start` sends the warm-up query when the first session is fresh; a session
+  resumed from a restored point (D-510, D-512) is warm and receives none, so the warm-up never
+  enters System 1's history after a reload.
