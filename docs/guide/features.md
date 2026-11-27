@@ -249,13 +249,17 @@ reads, runs and reports, and its work leaves every file as it found it. It works
 medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill and
 ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
 chats, and your skills, and it knows your facts and standing preferences. Up to sixteen agents run
-at once (`agents.max_running`), each lighting one core of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops, resumes and
+at once (`agents.max_running`), each holding one core (Core 1, Core 2, ...) and lighting its tile of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops, resumes and
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
 the assumption in its report. For a question that needs what Jarvis or you hold it calls
 `escalate`: a question that blocks nothing carries a default the agent continues on, and a
 blocking question waits for the answer. Agents and their reports and open questions are kept in
-`data/agents/agents.json`. The agent strip and `agent_list` show every agent not deleted, newest
-first. A reload or restart stops the agents that were working; they return as stopped agents that
+`data/agents/agents.json`. An agent holds its core while it runs and for ten minutes after it finishes
+(`agents.keep_s`), then moves to Recent on the Tasks page and frees the core; with every core held,
+a new agent takes the core of the finished agent idle longest. A recent agent resumes on the lowest
+free core, by you on the Tasks page or by Jarvis through `agent_resume`. Every agent tool takes
+`Core 3`, the agent's name or its id, and `agent_list` shows the agents with a core as
+`Core N · name · status` and the recent ones as `recent · name · finished <time> ago`. A reload or restart stops the agents that were working; they return as stopped agents that
 resume from their sessions, and Jarvis hears at start which ones stopped mid-work. A message typed
 to a working agent joins its running turn, and a message typed while an agent starts goes in once
 it has opened.
@@ -325,14 +329,20 @@ bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
 the tool's name and its arguments; a click opens a block to show its result and collapses it
 again, and Ctrl-O opens every block, or collapses every block when all are open; the scroll
 position stays where it is. With the Transcript focused (Esc) Tab and Shift-Tab choose another
-block and Enter opens it. While agents exist, a strip of one row per agent sits above the prompt: a status dot
-(brass running, steel idle, dim stopped, red failed), the name, the task and the running time; five
-rows show and more scroll. Esc moves focus from the Transcript to the strip, where Up and Down or
-a click select a row, Enter or a click opens the agent, and Delete followed by a second Delete
-deletes it. An open agent replaces the Transcript with its live conversation under the labels of
-the agent's name, You and Jarvis. The prompt then writes to
-the agent; Ctrl-X interrupts it, Ctrl-K stops it, Ctrl-E resumes it with the prompt's text
-(`Continue.` for an empty prompt) and Esc returns to the Transcript. The status bar reads
+block and Enter opens it. The Tasks page (Ctrl-G, the third tab) shows the agents as cards, two columns from a
+hundred cells wide and one below that. A card holds a status dot (brass running, steel idle, dim
+stopped, red failed), `Core N`, the short name, the status and the time, the first sentence of the
+task and what the agent does now: its latest words or its current tool call, and its question while
+it asks one. The agents that finished more than ten minutes ago sit in a Recent list under the
+cards, newest first. Esc moves focus between the prompt and the cards; the arrow keys select a
+card or a recent row, Enter opens the agent, `i` interrupts it, `s` stops it, `r` resumes it
+(`Continue.`) and Delete or Backspace deletes it after a second press; the buttons under the cards
+do the same on a click. An open agent fills the page with its live conversation under the labels
+Core N, You and Jarvis, with the buttons in the header row. The prompt then writes to the agent;
+Ctrl-X interrupts it, Ctrl-K stops it, Ctrl-E resumes it with the prompt's text (`Continue.` for an
+empty prompt) and Esc returns to the cards. The Tasks tab turns brass while an agent runs. In the
+Transcript an agent shows as its `agent_start` block, headed with its core, which turns to
+`Core N finished`, `asks`, `stopped` or `failed` as the agent proceeds. The status bar reads
 `working 2` while two agents run. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
 blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
 as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →

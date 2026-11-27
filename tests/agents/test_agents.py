@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -455,3 +456,111 @@ async def test_a_question_open_across_a_reload_is_answered_by_resuming_the_agent
     await rig.agents.answer(loaded.agent_id, loaded.questions[0].question_id, "b")
     assert rig.gateway.opens[1]["resume"] == SESSION_ID
     await until(lambda: loaded.report == "two")
+
+
+async def test_cores_take_the_lowest_free_number_and_delete_frees_it(rig: Rig):
+    found = events(rig, AgentChanged)
+    rig.gateway.script([HOLD], [HOLD], [HOLD], [HOLD])
+    one = await rig.agents.start("One", name="one")
+    two = await rig.agents.start("Two", name="two")
+    three = await rig.agents.start("Three", name="three")
+    assert [one.core, two.core, three.core] == [1, 2, 3]
+    await rig.agents.delete(two.agent_id)
+    four = await rig.agents.start("Four", name="four")
+    assert four.core == 2 and one.core == 1 and three.core == 3
+    assert {(e.agent_id, e.core) for e in found} >= {(two.agent_id, 2), (four.agent_id, 2)}
+    assert four.label == "Core 2"
+
+
+async def test_an_agent_is_named_by_its_core(rig: Rig):
+    rig.gateway.script([HOLD], [HOLD])
+    one = await rig.agents.start("One", name="one")
+    two = await rig.agents.start("Two", name="two")
+    assert rig.agents.resolve("Core 2") == two.agent_id
+    assert rig.agents.resolve("core 1") == one.agent_id
+    assert rig.agents.resolve("2") == two.agent_id
+    with pytest.raises(ValueError, match="names 0 agents"):
+        rig.agents.resolve("Core 9")
+
+
+async def test_cores_persist_across_a_reload_and_stored_records_without_one_are_recent(rig: Rig):
+    rig.gateway.script([HOLD])
+    rig.gateway.script(query("done"))
+    held = await rig.agents.start("Held", name="held")
+    done = await rig.agents.start("Done", name="done")
+    await until(lambda: done.status == "idle")
+    await rig.agents.close()
+    store = rig.paths.data_dir / "agents" / "agents.json"
+    stored = json.loads(store.read_text())
+    stored.append(
+        {
+            "agent_id": "c" * 32,
+            "name": "old",
+            "task": "T",
+            "model": "opus",
+            "effort": "medium",
+            "status": "idle",
+            "started_ts": 1.0,
+        }
+    )
+    store.write_text(json.dumps(stored))
+    rig.make()
+    cores = {r.name: r.core for r in rig.agents.snapshot()}
+    assert cores == {"held": held.core, "done": done.core, "old": None}
+    assert rig.agents.record("c" * 32).label == "old"
+
+
+async def test_a_finished_agent_keeps_its_core_for_keep_s_then_moves_to_recent(rig: Rig):
+    found = events(rig, AgentChanged)
+    rig.gateway.script(query("done"))
+    record = await rig.agents.start("Done", name="done")
+    await until(lambda: record.status == "idle")
+    assert record.core == 1 and rig.agents.snapshot()[0].core == 1
+    record.ended_ts -= rig.config.keep_s - 5
+    assert rig.agents.snapshot()[0].core == 1
+    record.ended_ts -= 10
+    assert rig.agents.snapshot()[0].core is None
+    assert [(e.status, e.core) for e in found][-1] == ("idle", None)
+    rig.gateway.script([HOLD])
+    other = await rig.agents.start("Other", name="other")
+    assert other.core == 1
+
+
+async def test_a_start_with_every_core_held_takes_the_core_of_the_longest_idle_agent(tmp_path):
+    rig = Rig(tmp_path, max_running=2)
+    rig.gateway.script(query("a"))
+    rig.gateway.script(query("b"))
+    rig.gateway.script([HOLD])
+    first = await rig.agents.start("First", name="first")
+    second = await rig.agents.start("Second", name="second")
+    await until(lambda: first.status == "idle" and second.status == "idle")
+    first.ended_ts, second.ended_ts = 100.0 + time.time(), 50.0 + time.time()
+    third = await rig.agents.start("Third", name="third")
+    assert (first.core, second.core, third.core) == (1, None, 2)
+
+
+async def test_every_core_running_refuses_the_start_and_the_resume_of_a_recent_agent(tmp_path):
+    rig = Rig(tmp_path, max_running=1)
+    rig.gateway.script(query("a"))
+    rig.gateway.script([HOLD])
+    first = await rig.agents.start("First", name="first")
+    await until(lambda: first.status == "idle")
+    first.core = None
+    second = await rig.agents.start("Second", name="second")
+    assert second.core == 1
+    with pytest.raises(ValueError, match="1 of 1 agents run"):
+        await rig.agents.resume(first.agent_id, "go")
+
+
+async def test_a_recent_agent_takes_the_lowest_free_core_when_resumed(rig: Rig):
+    rig.gateway.script(query("one"))
+    rig.gateway.script([HOLD])
+    rig.gateway.script(query("again"))
+    one = await rig.agents.start("One", name="one")
+    await until(lambda: one.status == "idle")
+    two = await rig.agents.start("Two", name="two")
+    one.core = None
+    assert (two.core, one.label) == (2, "one")
+    await rig.agents.resume(one.agent_id, "again")
+    assert one.core == 1 and one.label == "Core 1"
+    await until(lambda: one.report == "again")

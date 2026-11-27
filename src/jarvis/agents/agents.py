@@ -53,8 +53,14 @@ class Agents:
     `unsettled()` returns the events of the stored reports, the open questions and the agents
     `load()` stopped mid-work, which the app publishes at start so System 1 receives what a
     restart interrupted; a reload stops every working agent and `resume()` continues it. `tools`
-    are the System 1 tools of `AgentTools`. An agent is named by its id, the first 8 characters of
-    its id or its name. `close()` writes the store and ends every process.
+    are the System 1 tools of `AgentTools`. An agent is named by its core (`Core 3` or `3`), its
+    id, the first 8 characters of its id or its name. An agent holds the lowest free core from its
+    start; it keeps the core while it runs and for `keep_s` seconds after it finishes, when it
+    becomes recent and the core is free (`snapshot` and every start and resume apply the expiry).
+    With every core held, a start moves the finished agent idle longest to recent and takes its
+    core; a recent agent takes the lowest free core when `resume`, `message` or `answer` reopens
+    it, and `load()` gives a core to each agent it stops mid-work. `close()` writes the store and
+    ends every process.
     """
 
     def __init__(
@@ -91,7 +97,7 @@ class Agents:
         self._history = AgentHistory(owner, assistant, paths.wiki_dir)
         self._files = SessionFiles(paths.wiki_dir)
         self._agents: dict[str, Agent] = {}
-        self._announced: dict[str, AgentStatus] = {}
+        self._announced: dict[str, tuple[AgentStatus, int | None]] = {}
         self._interrupted: list[AgentStopped] = []
         self._waiting: dict[tuple[str, str], asyncio.Future[str]] = {}
         self.tools = AgentTools(self, config).tools
@@ -99,6 +105,7 @@ class Agents:
     def load(self) -> None:
         """Reads the stored records; every live agent comes back `stopped`."""
         for record in self._store.load():
+            was_live = record.live
             if record.live:
                 record.status = "stopped"
                 record.ended_ts = record.ended_ts or self._clock()
@@ -112,7 +119,10 @@ class Agents:
                     )
                 )
             self._agents[record.agent_id] = self._agent(record, loaded=False)
-            self._announced[record.agent_id] = record.status
+            self._announced[record.agent_id] = (record.status, record.core)
+            if was_live and record.core is None:
+                self._take_core(record)
+        self._expire()
         self._save()
 
     async def close(self) -> None:
@@ -124,7 +134,8 @@ class Agents:
         await asyncio.gather(*(agent.close() for agent in self._agents.values()))
 
     def snapshot(self) -> list[AgentRecord]:
-        """Returns the records of every agent not deleted, newest first."""
+        """Returns the records of every agent not deleted, newest first, after the expiry."""
+        self._expire()
         return sorted(
             (agent.record for agent in self._agents.values()),
             key=lambda record: record.started_ts,
@@ -161,6 +172,10 @@ class Agents:
             ]
         return events
 
+    def now(self) -> float:
+        """Returns the agents' clock time."""
+        return self._clock()
+
     def record(self, agent_id: str) -> AgentRecord:
         """Returns the record of agent `agent_id`."""
         return self._get(agent_id).record
@@ -182,6 +197,11 @@ class Agents:
             agent.record.agent_id
             for agent in self._agents.values()
             if ref.lower() in (agent.record.agent_id, agent.record.name.lower())
+        ] or [
+            agent.record.agent_id
+            for agent in self._agents.values()
+            if (core := re.fullmatch(r"(?:core\s*)?(\d+)", ref, re.IGNORECASE))
+            and agent.record.core == int(core.group(1))
         ] or [
             agent.record.agent_id
             for agent in self._agents.values()
@@ -213,6 +233,8 @@ class Agents:
             started_ts=self._clock(),
             conversation_id=self._conversation(),
         )
+        self._expire()
+        self._take_core(record)
         agent = self._agent(record, loaded=True)
         self._agents[record.agent_id] = agent
         logger.info("Agent {} starts on {}", name, task[:120])
@@ -221,7 +243,10 @@ class Agents:
 
     async def message(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
         """Sends `text` from `sender` to agent `agent_id`; an idle agent resumes with it."""
-        await self._get(agent_id).message(text, sender)
+        agent = self._get(agent_id)
+        if agent.record.status == "idle":
+            self._activate(agent.record)
+        await agent.message(text, sender)
 
     async def interrupt(self, agent_id: str) -> None:
         """Cuts the query agent `agent_id` runs; the agent stays alive."""
@@ -233,7 +258,9 @@ class Agents:
 
     async def resume(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
         """Sends `text` to agent `agent_id`, reopening a stopped or failed agent first."""
-        await self._get(agent_id).resume(text, sender)
+        agent = self._get(agent_id)
+        self._activate(agent.record)
+        await agent.resume(text, sender)
 
     async def delete(self, agent_id: str) -> None:
         """Stops agent `agent_id`, drops its record and entries and deletes its transcript."""
@@ -267,6 +294,7 @@ class Agents:
         if waiter is not None and not waiter.done():
             waiter.set_result(f"Answer: {answer}")
         else:
+            self._activate(agent.record)
             await agent.resume(f"Answer to your question {question.question!r}: {answer}", "jarvis")
 
     async def ask(self, agent_id: str, question: str, blocking: bool, default: str) -> str:
@@ -308,6 +336,48 @@ class Agents:
             raise ValueError(f"No agent {agent_id!r}")
         return self._agents[agent_id]
 
+    def _activate(self, record: AgentRecord) -> None:
+        self._expire()
+        if record.core is None:
+            self._take_core(record)
+
+    def _take_core(self, record: AgentRecord) -> None:
+        """Gives `record` the lowest free core.
+
+        With every core held, the finished agent idle longest moves to recent and `record` takes
+        its core.
+
+        Raises:
+            ValueError: Every core belongs to a running agent.
+        """
+        held = {a.record.core for a in self._agents.values() if a.record.core is not None}
+        free = next((n for n in range(1, self._config.max_running + 1) if n not in held), None)
+        if free is None:
+            finished = [
+                a.record for a in self._agents.values() if a.record.core and not a.record.live
+            ]
+            if not finished:
+                limit = self._config.max_running
+                raise ValueError(f"{limit} of {limit} agents run; wait or stop one")
+            oldest = min(finished, key=lambda r: r.ended_ts or 0.0)
+            free, oldest.core = oldest.core, None
+            self._changed(oldest)
+        record.core = free
+
+    def _expire(self) -> None:
+        """Moves every agent finished `keep_s` seconds ago to recent, freeing its core."""
+        now = self._clock()
+        for agent in list(self._agents.values()):
+            record = agent.record
+            if (
+                record.core is not None
+                and not record.live
+                and record.ended_ts is not None
+                and now - record.ended_ts >= self._config.keep_s
+            ):
+                record.core = None
+                self._changed(record)
+
     def _running(self) -> int:
         return sum(
             agent.record.status in ("starting", "running") for agent in self._agents.values()
@@ -326,12 +396,13 @@ class Agents:
 
     def _changed(self, record: AgentRecord) -> None:
         self._save()
-        if self._announced.get(record.agent_id) != record.status:
-            self._announced[record.agent_id] = record.status
+        if self._announced.get(record.agent_id) != (record.status, record.core):
+            self._announced[record.agent_id] = (record.status, record.core)
             self._bus.publish(
                 AgentChanged(
                     ts=self._clock(),
                     agent_id=record.agent_id,
+                    core=record.core,
                     status=record.status,
                     running_count=self._running(),
                 )

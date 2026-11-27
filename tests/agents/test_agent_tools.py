@@ -36,8 +36,9 @@ async def test_agent_start_takes_a_task_and_a_name_only(rig: Rig):
 async def test_start_list_read_message_stop_resume_delete(rig: Rig):
     rig.gateway.script([HOLD, *query("one")], query("two"))
     reply = await call(rig, "agent_start", task="Research tea", name="tea")
-    assert reply.startswith("Agent tea (") and "runs on sonnet" in reply
-    assert "tea" in await call(rig, "agent_list")
+    record_id = rig.agents.snapshot()[0].agent_id
+    assert reply == f"Core 1 (id {record_id}) runs: tea"
+    assert "Core 1 · tea · " in await call(rig, "agent_list")
     assert await call(rig, "agent_message", agent="tea", text="hurry") == "Sent."
     rig.gateway.sessions[0].release()
     record = rig.agents.snapshot()[0]
@@ -76,3 +77,22 @@ async def test_a_refusal_answers_as_the_tool_reply(rig: Rig):
 async def test_a_failed_start_names_the_reason(rig: Rig):
     reply = await call(rig, "agent_start", task="Task")
     assert "failed to start" in reply and "did not open" in reply
+
+
+async def test_list_shows_cores_and_recent_agents_and_every_tool_takes_a_core(rig: Rig):
+    rig.gateway.script(query("one"))
+    rig.gateway.script([HOLD])
+    old = rig.agents.snapshot()
+    await call(rig, "agent_start", task="Old task", name="old")
+    record = rig.agents.snapshot()[0]
+    await until(lambda: record.status == "idle")
+    await call(rig, "agent_start", task="New task", name="new")
+    assert not old
+    listed = (await call(rig, "agent_list")).split("\n")
+    assert listed[0].startswith("Core 2 · new · ") or listed[1].startswith("Core 2 · new · ")
+    assert "Core 1 · old · idle · Old task" in "\n".join(listed)
+    assert await call(rig, "agent_message", agent="Core 2", text="hi") == "Sent."
+    record.ended_ts -= 10_000
+    listed = await call(rig, "agent_list")
+    assert "recent · old · finished 2h" in listed and "Core 1" not in listed
+    assert "Report: one" in await call(rig, "agent_read", agent="old")

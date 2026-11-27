@@ -1,4 +1,6 @@
 import asyncio
+import json
+import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -49,8 +51,9 @@ from jarvis.contracts import (
 )
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
-from jarvis.ui.agent_strip import AgentStrip
-from jarvis.ui.agent_view import AgentView, header
+from jarvis.ui.action_bar import ActionBar
+from jarvis.ui.agent_summary import AgentSummaries
+from jarvis.ui.agent_view import header
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_captions import DieCaptions
@@ -62,12 +65,14 @@ from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_bar import MARGIN, StatusBar
 from jarvis.ui.status_line import PENDING, loading
 from jarvis.ui.system_layouts import SystemLayouts
+from jarvis.ui.task_cards import TaskCards
+from jarvis.ui.tasks_pane import TasksPane
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.ui_sources import UiSources
 
-VIEWS = ["brain", "transcript"]
+VIEWS = ["brain", "transcript", "tasks"]
 OWNER = "You"
 FUNCTION_VIEWS = {"voice": "transcript", "ear": "transcript"}
 EVENTS = (
@@ -101,11 +106,11 @@ CONTINUE = "Continue."
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
-    "esc view ↔ input · ←/→ views · ctrl+t/b tabs · ctrl+o fold tools · ctrl+r reload"
+    "esc view ↔ input · ←/→ views · ctrl+t/b/g tabs · ctrl+o fold tools · ctrl+r reload"
     " · ctrl+d quit"
 )
-AGENT_KEYS = "esc back · ctrl+x interrupt · ctrl+k stop · ctrl+e resume · ctrl+o fold tools"
 MUTE_KEY = " · esc m mute"
+DELETE_ASK = "Delete {}? Press Delete again to confirm · any other action cancels"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
 TRANSCRIPT_MARGIN = 8
 SCROLLBAR = 1
@@ -167,6 +172,7 @@ class JarvisTui(App[None]):
     Tabs {{ width: 1fr; height: 1; background: {BG}; }}
     Tabs Tab {{ color: {INK_DIM}; padding: 0 2; height: 1; }}
     Tabs Tab.-active {{ color: {WARM}; text-style: bold; }}
+    Tabs Tab.-working, Tabs Tab.-working.-active {{ color: {BRASS}; }}
     Tabs Underline {{ display: none; }}
     #clock {{ width: 20; color: {INK_DIM}; text-align: right; }}
     ContentSwitcher {{ height: 1fr; }}
@@ -174,8 +180,6 @@ class JarvisTui(App[None]):
     #die {{ height: 1fr; }}
     #transcript {{ padding: 1 {TRANSCRIPT_MARGIN}; }}
     #log, #agent {{ height: 1fr; }}
-    #agent-head {{ height: 1; margin-bottom: 1; display: none; }}
-    #agent {{ display: none; }}
     #prompt {{ height: auto; padding: 0 {MARGIN}; background: {BG}; }}
     #caret {{ width: 2; color: {BRASS}; }}
     MessageBox {{ border: none; height: auto; min-height: 1; max-height: 3; padding: 0;
@@ -187,6 +191,7 @@ class JarvisTui(App[None]):
     """
     BINDINGS = [
         Binding("ctrl+t", "view('transcript')", show=False, priority=True),
+        Binding("ctrl+g", "view('tasks')", show=False, priority=True),
         Binding("ctrl+b", "view('brain')", show=False, priority=True),
         Binding("ctrl+d", "quit", show=False, priority=True),
         Binding("ctrl+c", "quit", show=False, priority=True),
@@ -224,10 +229,14 @@ class JarvisTui(App[None]):
         self.plate = DiePlate(self.state, config.fps, id="plate")
         self.transcript = TranscriptView(id="log")
         self.live = LiveText(id="live")
-        self.agent_view = AgentView(id="agent")
-        self.strip = AgentStrip(id="strip")
+        self.tasks = TasksPane(id="tasks")
+        self.agent_view = self.tasks.agent_view
+        self._summaries = AgentSummaries()
+        self._blocks: dict[str, int] = {}
+        self._outcomes: dict[str, str] = {}
         self._agents = sources.agents
         self._open: str | None = None
+        self._confirm: str | None = None
         self.bar = StatusBar(self.state, id="status")
         self._fps = config.fps
         self._bus = bus
@@ -260,10 +269,8 @@ class JarvisTui(App[None]):
                     yield DieCaptions("right", self.plate)
             with Vertical(id="transcript"):
                 yield self.transcript
-                yield Static("", id="agent-head")
-                yield self.agent_view
                 yield self.live
-                yield self.strip
+            yield self.tasks
         with Horizontal(id="prompt"):
             yield Static("❯", id="caret")
             yield MessageBox(PLACEHOLDER, loading(self.state.systems), "input")
@@ -294,8 +301,8 @@ class JarvisTui(App[None]):
         self.quit_requested.set()
 
     def action_toggle_all_tools(self) -> None:
-        """Opens every tool block of the open pane, or collapses them all when all are open."""
-        (self.agent_view if self._open else self.transcript).toggle_all_tools()
+        """Opens every tool block of the shown pane, or collapses them all when all are open."""
+        (self.agent_view if self._agent_shown() else self.transcript).toggle_all_tools()
 
     async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""
@@ -331,6 +338,12 @@ class JarvisTui(App[None]):
         """Opens the view `name`."""
         self.query_one(ContentSwitcher).current = name
         self.query_one(Tabs).active = f"tab-{name}"
+        self._confirm = None
+        field = self.query_one(MessageBox)
+        if name == "tasks" and not self._open:
+            self.tasks.table.focus()
+        elif self.focused is self.tasks.table:
+            field.focus()
         self.plate.wake()
         self._redraw()
 
@@ -366,17 +379,14 @@ class JarvisTui(App[None]):
         input line takes focus.
         """
         field = self.query_one(MessageBox)
-        if self._open:
+        if self._agent_shown():
             self._close_agent()
             return
         current = self.query_one(ContentSwitcher).current
-        if self.focused is self.transcript and self.strip.rows and current == "transcript":
-            self.strip.focus()
-            return
         if self.focused is not field:
             field.focus()
             return
-        target = {"brain": "#plate", "transcript": "#log"}.get(current, f"#{current}")
+        target = {"brain": "#plate", "transcript": "#log", "tasks": "#task-table"}[current]
         self.query_one(target).focus()
 
     def on_tabs_tab_activated(self, event: Tabs.TabActivated) -> None:
@@ -394,7 +404,8 @@ class JarvisTui(App[None]):
         """Sends a printable key pressed outside the input line to the input line."""
         field = self.query_one(MessageBox)
         typing = event.is_printable and event.character and not field.disabled
-        if typing and self.focused is not field:
+        table_key = self.focused is self.tasks.table and event.key in TaskCards.KEYS
+        if typing and not table_key and self.focused is not field:
             field.focus()
             field.insert(event.character)
             event.stop()
@@ -409,7 +420,7 @@ class JarvisTui(App[None]):
 
         With an agent open, a non-empty line goes to the agent as the owner's message.
         """
-        if self._open:
+        if self._agent_shown():
             event.box.clear()
             if event.value.strip():
                 self._act(self._agents.message(self._open, event.value.strip(), "owner"))
@@ -424,28 +435,57 @@ class JarvisTui(App[None]):
 
     def action_agent(self, operation: str) -> None:
         """Interrupts, stops or resumes the open agent; resume sends the input line's text."""
-        if not self._open:
+        if not self._agent_shown():
             raise SkipAction()
-        agent_id = self._open
-        if operation == "resume":
+        self._operate(operation, self._open)
+
+    def on_task_cards_operated(self, event: TaskCards.Operated) -> None:
+        """Runs the operation the table asked for on its agent."""
+        self._operate(event.operation, event.agent_id)
+
+    def on_task_cards_selected(self, event: TaskCards.Selected) -> None:
+        """Cancels a pending deletion when the selection moves."""
+        self._confirm = None
+        self._show_hint()
+
+    def on_action_bar_pressed(self, event: ActionBar.Pressed) -> None:
+        """Runs the operation of a pressed button on the open agent or the selected row."""
+        agent_id = self._open if self._agent_shown() else self.tasks.table.selected_id
+        if agent_id is not None:
+            self._operate(event.operation, agent_id)
+
+    def _operate(self, operation: str, agent_id: str) -> None:
+        """Runs `operation` on agent `agent_id`; a deletion waits for its second request."""
+        if operation == "delete":
+            if self._confirm != agent_id:
+                self._confirm = agent_id
+                self._show_hint()
+                return
+            if self._open == agent_id:
+                self._close_agent()
+            self._act(self._agents.delete(agent_id))
+        elif operation == "open":
+            self.run_worker(
+                self._open_agent(agent_id), name="agent-open", group="agent-open", exclusive=True
+            )
+        elif operation == "resume":
             box = self.query_one(MessageBox)
-            text = box.value.strip() or CONTINUE
-            box.clear()
+            text = CONTINUE
+            if self._agent_shown():
+                text = box.value.strip() or CONTINUE
+                box.clear()
             self._act(self._agents.resume(agent_id, text, "owner"))
         else:
             self._act(getattr(self._agents, operation)(agent_id))
+        self._confirm = None
+        self._show_hint()
 
-    def on_agent_strip_opened(self, event: AgentStrip.Opened) -> None:
-        """Opens the agent of the chosen row in place of the transcript."""
-        self.run_worker(
-            self._open_agent(event.agent_id), name="agent-open", group="agent-open", exclusive=True
-        )
+    def _show_hint(self) -> None:
+        label = None if self._confirm is None else self._agents.record(self._confirm).label
+        self.tasks.hint(None if label is None else DELETE_ASK.format(label))
 
-    def on_agent_strip_deleted(self, event: AgentStrip.Deleted) -> None:
-        """Deletes the confirmed agent and closes its view when it is open."""
-        if self._open == event.agent_id:
-            self._close_agent()
-        self._act(self._agents.delete(event.agent_id))
+    def _agent_shown(self) -> bool:
+        return self._open is not None and self.query_one(ContentSwitcher).current == "tasks"
 
     def _act(self, operation: Awaitable[None]) -> None:
         async def run() -> None:
@@ -454,45 +494,76 @@ class JarvisTui(App[None]):
             except Exception as error:
                 logger.warning("Agent operation failed: {}", error)
                 line = Text(f"Agent: {error}", style=INK_DIM)
-                (self.agent_view if self._open else self.transcript).add(line)
+                (self.agent_view if self._agent_shown() else self.transcript).add(line)
 
         self.run_worker(run(), name="agent-act")
 
     async def _open_agent(self, agent_id: str) -> None:
         record = self._agents.record(agent_id)
         entries = await self._agents.entries(agent_id)
-        self.agent_view.show(record, entries)
+        self.agent_view.show(record.label, entries)
         self._open = agent_id
-        self._show_agent_pane(True)
+        self._confirm = None
+        self.tasks.show_agent(True)
         self.query_one(MessageBox).focus()
         self._redraw()
 
     def _close_agent(self) -> None:
         self._open = None
-        self._show_agent_pane(False)
-        self.query_one(MessageBox).focus()
+        self._confirm = None
+        self.tasks.show_agent(False)
+        self.tasks.table.focus()
+        self._show_hint()
         self._redraw()
-
-    def _show_agent_pane(self, opened: bool) -> None:
-        self.transcript.display = not opened
-        self.live.display = not opened
-        self.agent_view.display = opened
-        self.query_one("#agent-head").display = opened
-        self.query_one("#keys", Static).update(AGENT_KEYS if opened else self._keys())
 
     def _keys(self) -> str:
         return KEYS if self._mute is None else KEYS + MUTE_KEY
 
-    def _agent_line(self, event: AgentChanged | AgentFinished | AgentAsked) -> str | None:
+    def _tool_block(self, name: str, args: str, result: str) -> None:
+        """Draws a tool call; an agent tool names its core in the header."""
+        agent_id, core = self._agent_of(name, args, result)
+        if core is None:
+            self.transcript.add_tool(name, args, result)
+            return
+        if name != "agent_start" or not agent_id:
+            self.transcript.add_tool(f"{name} · Core {core}", args, result)
+            return
+        number = self.transcript.add_tool(
+            f"{name} · Core {core}", args, self._outcomes.get(agent_id, result)
+        )
+        self._blocks[agent_id] = number
+
+    def _agent_of(self, name: str, args: str, result: str) -> tuple[str | None, int | None]:
+        if not name.startswith("agent_") or self._agents is None:
+            return None, None
+        if name == "agent_start":
+            started = re.match(r"Core (\d+) \(id (\w+)\)", result)
+            return (started.group(2), int(started.group(1))) if started else (None, None)
+        try:
+            ref = str(json.loads(args)["agent"])
+        except (ValueError, KeyError, TypeError):
+            return None, None
+        try:
+            record = self._agents.record(self._agents.resolve(ref))
+            return record.agent_id, record.core
+        except ValueError:
+            named = re.fullmatch(r"(?:core\s*)?(\d+)", ref.strip(), re.IGNORECASE)
+            return None, int(named.group(1)) if named else None
+
+    def _outcome(self, event: AgentChanged | AgentFinished | AgentAsked) -> str | None:
+        try:
+            label = self._agents.record(event.agent_id).label
+        except ValueError:
+            return None
         match event:
-            case AgentChanged(status="starting", agent_id=agent_id):
-                record = self._agents.record(agent_id)
-                verb = "resumes" if record.session_id else "starts"
-                return f"Agent {record.name} {verb}: {' '.join(record.task.split())}"
-            case AgentFinished(name=name):
-                return f"Agent {name} finished"
-            case AgentAsked(name=name, question=question):
-                return f"Agent {name} asks: {question.question}"
+            case AgentChanged(status="starting"):
+                return f"{label} runs"
+            case AgentChanged(status="stopped" | "failed" as status):
+                return f"{label} {status}"
+            case AgentFinished():
+                return f"{label} finished"
+            case AgentAsked():
+                return f"{label} asks"
         return None
 
     async def _follow(self) -> None:
@@ -524,20 +595,15 @@ class JarvisTui(App[None]):
                     self.transcript.add_provisional(utterance_id, label, text)
                 case ExchangeRecorded():
                     for call in self._printer.tool_calls(event):
-                        self.transcript.add_tool(*call)
+                        self._tool_block(*call)
                 case QueueNoted():
                     pass
                 case AgentOutput(agent_id=agent_id, entry=entry):
+                    self._summaries.note(agent_id, entry)
                     if agent_id == self._open:
                         self.agent_view.add_entry(entry)
-                    if entry.kind == "message":
-                        name = self._agents.record(agent_id).name
-                        sender = "You" if entry.sender == "owner" else "Jarvis"
-                        self.transcript.add(f"{sender} → {name}: {entry.text}", dim=True)
                 case AgentChanged() | AgentFinished() | AgentAsked():
-                    line = self._agent_line(event)
-                    if line is not None:
-                        self.transcript.add(line, dim=True)
+                    self._note_outcome(event)
                 case MuteToggleRequested():
                     if self._mute is not None:
                         await self.action_toggle_mute()
@@ -548,6 +614,15 @@ class JarvisTui(App[None]):
                     if line is not None:
                         self.transcript.add(line)
             self._redraw()
+
+    def _note_outcome(self, event: AgentChanged | AgentFinished | AgentAsked) -> None:
+        """Shows the outcome of an agent in its start block, now or when the block appears."""
+        outcome = self._outcome(event)
+        if outcome is None:
+            return
+        self._outcomes[event.agent_id] = outcome
+        if event.agent_id in self._blocks:
+            self.transcript.set_tool_result(self._blocks[event.agent_id], outcome)
 
     def _poll(self) -> None:
         self.state.connection_trouble = self._sources.connection_trouble()
@@ -576,21 +651,34 @@ class JarvisTui(App[None]):
         booting = loading(self.state.systems)
         open_ = not self.state.closing and not booting
         self.screen.set_class(booting, "booting")
-        field.placeholder = PLACEHOLDER if open_ else ""
+        target = PLACEHOLDER
+        if self._agent_shown():
+            try:
+                target = f"type to {self._agents.record(self._open).label}"
+            except ValueError:
+                pass
+        field.placeholder = target if open_ else ""
         if field.disabled == open_:
             field.disabled = not open_
             if open_:
                 field.focus()
 
     def _show_agents(self) -> None:
+        working = bool(self.state.running_agents)
+        self.query("#tab-tasks").set_class(working, "-working")
         if self._agents is None:
             return
         records = self._agents.snapshot()
-        self.strip.show(records, time.time())
+        self.tasks.table.show(records, self._summaries, time.time())
+        if self._confirm and self._confirm not in {record.agent_id for record in records}:
+            self._confirm = None
+            self._show_hint()
         if self._open:
             current = next((r for r in records if r.agent_id == self._open), None)
-            if current is not None:
-                self.query_one("#agent-head", Static).update(header(current))
+            if current is None:
+                self._close_agent()
+            else:
+                self.tasks.head(header(current, current.label))
 
     def _redraw(self) -> None:
         self._show_status()

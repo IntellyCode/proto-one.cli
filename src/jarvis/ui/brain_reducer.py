@@ -107,6 +107,10 @@ class BrainReducer:
                     state.pulses["hands"] = now
             case AgentChanged():
                 state.agents = event.running_count
+                if event.core is None:
+                    state.cores.pop(event.agent_id, None)
+                else:
+                    state.cores[event.agent_id] = event.core
                 running = event.status in ("starting", "running")
                 if running and event.agent_id not in state.running_agents:
                     state.running_agents.append(event.agent_id)

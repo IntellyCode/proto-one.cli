@@ -192,7 +192,10 @@ def test_running_agents_keep_their_start_order_until_they_leave():
         ("a", "idle", 1),
         ("c", "running", 2),
     ):
-        REDUCER.apply(
-            state, AgentChanged(ts=TS, agent_id=agent_id, status=status, running_count=count), 5.0
+        core = ord(agent_id) - ord("a") + 1
+        event = AgentChanged(
+            ts=TS, agent_id=agent_id, core=core, status=status, running_count=count
         )
+        REDUCER.apply(state, event, 5.0)
     assert state.running_agents == ["b", "c"] and state.agents == 2
+    assert state.lit_cores == [2, 3]

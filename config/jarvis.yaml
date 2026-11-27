@@ -245,7 +245,8 @@ sessions:
 
 agents:
   # Jarvis's own agents: Claude Code research helpers Jarvis opens for long tasks (D-505, D-507).
-  max_running: 16  # most agents starting or running at once; a guard against runaway parallelism
+  max_running: 16  # most agents starting or running at once, and the number of cores
+  keep_s: 600  # seconds a finished agent keeps its card and core before it moves to Recent
   model: sonnet  # the model of every agent
   effort: medium  # the effort of every agent
   tool_search: true  # the agent's jarvis tool schemas load on demand through ToolSearch

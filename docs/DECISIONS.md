@@ -7570,3 +7570,32 @@ writes a valid file moves on to the next turns.
 
 **Why:** on the same input, Haiku invented a correction in one of three passes and pasted a task
 result into a skill in another; Sonnet with three prompt lines gave the same clean result twice.
+
+## D-514 Agents hold cores; the Tasks page shows them as cards
+
+**Status:** accepted, 2026-11-27. Amends D-505 and D-507.
+
+**Decision:**
+- The screen has a third view, Tasks (`VIEWS = ["brain", "transcript", "tasks"]`, Ctrl-G). The
+  agent strip leaves the Transcript. Tasks draws the agents with a core as cards (two columns from
+  100 cells, one below) and the recent agents as rows under them; an opened agent fills the page.
+  Cards read their live line from `AgentOutput` (`AgentSummaries`), without a model call.
+- `agents.max_running` (16) is the number of cores. `Agents` gives an agent the lowest free core
+  at its start (`AgentRecord.core`, persisted); the agent keeps it while it runs and for
+  `agents.keep_s` seconds (600) after it finishes, then it is recent (`core` None) and the core
+  is free. With every core held, a start moves the finished agent idle longest to recent and
+  takes its core; with every core running, the start is refused. `resume`, `message` to an idle
+  agent and `answer` give a recent agent the lowest free core. The expiry runs inside `snapshot`
+  and at every start and resume.
+- `AgentChanged` carries `core`. Every UI-facing name of an agent is `Core N` (cards, agent view,
+  tool blocks, brain captions); a recent agent shows its name. The Brain's GPU lights the tile of
+  each running agent's core number.
+- The Transcript keeps no agent lines. An agent shows as its `agent_start` block, headed with its
+  core, whose result changes to `Core N finished`, `asks`, `stopped` or `failed`; other agent tool
+  blocks name the core in their header.
+- Every agent tool takes `Core N`, `N`, the name or the id. `agent_start` returns
+  `Core N (id <id>) runs: <name>`; `agent_list` shows `Core N · name · status · task` for
+  agents with a core and `recent · name · finished <time> ago` for recent ones.
+
+**Why:** a core number names an agent in the way the Brain already draws it, and the keep time
+bounds the cards on screen while a finished agent stays resumable from Recent.

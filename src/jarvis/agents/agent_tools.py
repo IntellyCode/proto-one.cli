@@ -12,7 +12,8 @@ if TYPE_CHECKING:
 
 _AGENT = {
     "type": "string",
-    "description": "The agent's name, its id, or the first 8 characters of its id.",
+    "description": "The agent's core (`Core 3` or `3`), its name, its id, or the first 8 "
+    "characters of its id.",
 }
 _START_SCHEMA = {
     "type": "object",
@@ -70,12 +71,14 @@ class AgentTools:
             tool(
                 "agent_start",
                 "Starts an agent: a research helper, a Claude Code session that finds, reads, "
-                "runs and reports on one task while the conversation goes on.",
+                "runs and reports on one task while the conversation goes on. Returns the "
+                "agent's core, id and name.",
                 _START_SCHEMA,
             )(self._start),
             tool(
                 "agent_list",
-                "Lists the agents with status, task and open questions.",
+                "Lists the agents with a core as `Core N · name · status · task` and the recent "
+                "ones as `recent · name · finished <time> ago`.",
                 EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._list),
@@ -103,7 +106,8 @@ class AgentTools:
             tool("agent_stop", "Closes an agent's process.", _AGENT_SCHEMA)(self._stop),
             tool(
                 "agent_resume",
-                "Reopens a stopped, failed or idle agent from its session and sends it a message.",
+                "Reopens a stopped, failed, idle or recent agent from its session, on a core, "
+                "and sends it a message.",
                 _MESSAGE_SCHEMA,
             )(self._resume),
             tool("agent_delete", "Stops an agent and drops it.", _AGENT_SCHEMA)(self._delete),
@@ -113,8 +117,8 @@ class AgentTools:
         async def run() -> str:
             record = await self._agents.start(args["task"], args.get("name"))
             if record.status == "failed":
-                return f"Agent {record.name} failed to start: {record.error}"
-            return f"Agent {record.name} ({record.short_id}) runs on {record.model}."
+                return f"{record.label} failed to start: {record.error}"
+            return f"{record.label} (id {record.agent_id}) runs: {record.name}"
 
         return await _answer(run)
 
@@ -122,7 +126,7 @@ class AgentTools:
         records = self._agents.snapshot()
         if not records:
             return text("No agents.")
-        return text("\n".join(_line(record) for record in records))
+        return text("\n".join(_line(record, self._agents.now()) for record in records))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
@@ -130,7 +134,7 @@ class AgentTools:
             count = min(args.get("count") or self._config.read_count, self._config.read_max)
             record = self._agents.record(agent_id)
             entries = (await self._agents.entries(agent_id))[-count:]
-            lines = [_line(record)]
+            lines = [_line(record, self._agents.now())]
             if record.report:
                 lines.append(f"Report: {record.report}")
             lines += [
@@ -193,11 +197,21 @@ async def _answer(run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
         return text(str(error))
 
 
-def _line(record: AgentRecord) -> str:
+def _line(record: AgentRecord, now: float) -> str:
+    if record.core is None:
+        return f"recent · {record.name} · finished {_ago(now - (record.ended_ts or now))} ago"
     open_questions = sum(question.answer is None for question in record.questions)
     questions = f"; {open_questions} open question(s)" if open_questions else ""
-    head = f"{record.name} ({record.short_id}) {record.status} on {record.model}"
-    return f"{head}: {record.task[:80]}{questions}"
+    return f"{record.label} · {record.name} · {record.status} · {record.task[:80]}{questions}"
+
+
+def _ago(seconds: float) -> str:
+    seconds = max(int(seconds), 0)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
 
 
 def _entry(entry: AgentEntry, chars: int) -> str:

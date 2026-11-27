@@ -58,15 +58,23 @@ class TranscriptView(FollowingLog):
         self._selected: int | None = None
         self._next_tool = 0
 
-    def add_tool(self, name: str, args: str, result: str) -> None:
+    def add_tool(self, name: str, args: str, result: str) -> int:
         """Appends the collapsed block of the tool call `name` with its `args` and `result`.
 
-        The new block becomes the selected one.
+        The new block becomes the selected one; the call returns its number.
         """
         self._selected = self._next_tool
         self._next_tool += 1
         self._entries.append(("tool", self._selected, name, args, result, False))
         self._show_tool(self._entries[-1])
+        return self._selected
+
+    def set_tool_result(self, number: int, result: str) -> None:
+        """Replaces the result of block `number` and redraws the pane."""
+        for index, held in enumerate(self._entries):
+            if held[:2] == ("tool", number):
+                self._entries[index] = (*held[:4], result, held[5])
+        self._replay(lambda label, _: label)
 
     def toggle_tool(self) -> None:
         """Opens the selected block when it is collapsed and collapses it when it is open."""

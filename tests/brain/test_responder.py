@@ -1002,7 +1002,11 @@ async def test_a_running_agent_leaves_the_rewind_open_and_shows_in_mind_activity
     started = await unheard(
         responder, gateway, [[TextDelta(text="Fine. "), Hold()]], [reply("Next.")]
     )
-    bus.publish(AgentChanged(ts=time.time(), agent_id="a" * 32, status="running", running_count=2))
+    bus.publish(
+        AgentChanged(
+            ts=time.time(), agent_id="a" * 32, core=1, status="running", running_count=2
+        )
+    )
     while (await asyncio.wait_for(anext(events), 1.0)).agents != 2:
         pass
     onset(bus)

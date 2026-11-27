@@ -14,7 +14,7 @@ class UiSources(BaseModel):
     replies, `connection_trouble` whether the mind lost its connection on the latest turn,
     `playing` whether audio reaches the device, and `systems` the latest status of every
     registered system, which seeds a terminal that attaches after startup began. `agents` is the
-    `Agents` component the agent strip and the agent view read and act through, None when the
+    `Agents` component the Tasks page and the agent view read and act through, None when the
     instance holds no agents.
     """
 

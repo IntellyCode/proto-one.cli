@@ -11,11 +11,14 @@ class AgentRecord(BaseModel):
     agent. `session_id` is the Claude Code session the agent resumes from, None until the session
     reports it. `report` is the final text of the agent's latest finished query, `questions` every
     question it asked, and `error` the reason of a `failed` status. An `idle` agent finished its
-    query and closed its process; `session_id` resumes it.
+    query and closed its process; `session_id` resumes it. `core` is the core the agent holds, held
+    while the agent runs and until `agents.keep_s` seconds after it finishes; an agent without a
+    core is recent. `label` reads `Core N` for an agent with a core and the name for a recent one.
     """
 
     agent_id: str
     name: str
+    core: int | None = None
     task: str
     model: str
     effort: Effort
@@ -27,6 +30,11 @@ class AgentRecord(BaseModel):
     report: str | None = None
     questions: list[AgentQuestion] = []
     error: str | None = None
+
+    @property
+    def label(self) -> str:
+        """The agent's display name: `Core N`, or its name while it is recent."""
+        return self.name if self.core is None else f"Core {self.core}"
 
     @property
     def short_id(self) -> str:
