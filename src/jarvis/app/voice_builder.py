@@ -60,7 +60,11 @@ class VoiceBuilder:
         output_stream = self._output_stream
         if self._voice and input_stream is None and output_stream is None:
             audio = config.audio
-            dump = EchoDump(paths.data_dir / "echo_dumps") if audio.echo_dump else None
+            dump = (
+                EchoDump(paths.data_dir / "echo_dumps", audio.echo_dump_keep)
+                if audio.echo_dump
+                else None
+            )
 
             def audio_failed(text: str) -> None:
                 parts.startup.fail("microphone", text)

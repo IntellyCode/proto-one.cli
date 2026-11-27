@@ -63,6 +63,7 @@ EXPECTED = {
         "mute_tail_ms": 300,
         "echo_cancel": True,
         "echo_dump": False,
+        "echo_dump_keep": 100,
         "noise_suppression": False,
         "stream_latency": None,
         "floor_window_s": 10.0,

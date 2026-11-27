@@ -47,6 +47,8 @@ audio:
   echo_cancel: true
   # Each playback span saves its microphone, reference and cleaned audio under data/echo_dumps.
   echo_dump: false
+  # Echo dump folders kept: diagnostic recordings, about 1 MB per span.
+  echo_dump_keep: 100
   # The canceller's noise suppression, applied to the cleaned microphone.
   noise_suppression: false
   # The duplex stream's output latency: low, high or seconds; null keeps PortAudio's default.

@@ -11,12 +11,11 @@ class EchoSpan:
     `add` takes one block of microphone samples, the reference read for it and the cleaned
     samples, all of one length. `summary` returns the span's log line with its length in
     seconds, the microphone and cleaned levels in dBFS (mean power), their difference as the
-    decibels removed, and the dropouts the caller counted. With `keep_audio` on, `blocks`
-    lists the added blocks as (microphone, reference, cleaned) triples of copies.
+    decibels removed, and the dropouts the caller counted. `blocks` lists the added blocks as
+    (microphone, reference, cleaned) triples of copies.
     """
 
-    def __init__(self, keep_audio: bool) -> None:
-        self._keep_audio = keep_audio
+    def __init__(self) -> None:
         self._samples = 0
         self._near = 0.0
         self._cleaned = 0.0
@@ -27,8 +26,7 @@ class EchoSpan:
         self._samples += len(near)
         self._near += float(np.sum(np.square(near, dtype=np.float64)))
         self._cleaned += float(np.sum(np.square(cleaned, dtype=np.float64)))
-        if self._keep_audio:
-            self.blocks.append((near.copy(), far.copy(), cleaned.copy()))
+        self.blocks.append((near.copy(), far.copy(), cleaned.copy()))
 
     def summary(self, dropouts: int) -> str:
         """Returns the span's log line."""

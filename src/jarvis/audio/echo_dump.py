@@ -10,7 +10,6 @@ from loguru import logger
 
 from jarvis.audio.echo_canceller import RATE
 
-KEPT_FOLDERS = 20
 Blocks = list[tuple[np.ndarray, np.ndarray, np.ndarray]]
 
 
@@ -20,12 +19,13 @@ class EchoDump:
     `write` queues a span's list of (microphone, reference, cleaned) blocks and returns at once; a
     daemon thread joins the blocks and writes them as `near.wav`, `reference.wav` and
     `cleaned.wav`, 16 kHz mono
-    float, into the folder `<root>/<YYYYMMDD-HHMMSS>`, and keeps the newest `KEPT_FOLDERS`
+    float, into the folder `<root>/<YYYYMMDD-HHMMSS>`, and keeps the newest `keep`
     folders of `root`.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, keep: int) -> None:
         self._root = root
+        self._keep = keep
         self._queue: queue.SimpleQueue[tuple[str, Blocks]] = queue.SimpleQueue()
         threading.Thread(target=self._drain, name="echo-dump", daemon=True).start()
 
@@ -51,6 +51,6 @@ class EchoDump:
         folder.mkdir(parents=True)
         for name, samples in zip(("near", "reference", "cleaned"), signals, strict=True):
             soundfile.write(folder / f"{name}.wav", samples, RATE, subtype="FLOAT")
-        for old in sorted(path for path in self._root.iterdir() if path.is_dir())[:-KEPT_FOLDERS]:
+        for old in sorted(path for path in self._root.iterdir() if path.is_dir())[: -self._keep]:
             shutil.rmtree(old)
         logger.info("Echo dump written to {}", folder)

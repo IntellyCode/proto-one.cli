@@ -99,7 +99,8 @@ to `ask` when a session should check with you first.
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
 | `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume. `false` runs the same audio helper with the canceller off: the microphone reaches Jarvis as heard, through the high-pass filter, and he stops listening while he speaks |
-| `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest 20 kept |
+| `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest `audio.echo_dump_keep` kept |
+| `audio.echo_dump_keep` | `100` | the echo dump folders kept: diagnostic recordings, about 1 MB per span |
 | `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on for the cleaned microphone |
 | `audio.stream_latency` | `null` | the latency of the speaker-and-microphone stream in the audio helper: `low`, `high` or seconds; `null` keeps PortAudio's default; a larger value gives the audio callback more time between blocks; each playback span logs a WARNING `audio timing` line when the callback ran late, the output clock stepped, the speaker played a gap or a garbage collection paused |
 | `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate stops him once the speech heard within the last 1.5 seconds adds up to this many milliseconds, so a voice broken into short bursts counts as one; a lower value reacts to shorter sounds, such as a cough |
