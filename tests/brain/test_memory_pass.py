@@ -28,6 +28,8 @@ REPLY = f"=== MEMORY.md\n{memory_file()}=== skills/supplier-emails/SKILL.md\n{SK
 OWNERS = "---\nname: writing-style\ndescription: Alex's voice.\n---\n\n# Writing style\n"
 THINKING = "---\nname: landau-thinking\ndescription: The method.\n---\n\n# Landau thinking\n"
 TEMPLATE = "---\nname: skill-template\ndescription: The template.\n---\n\n# Skill template\n"
+OWNER_THINKING = "---\nname: landau-thinking\ndescription: Mine.\n---\n\n# Owner's method\n"
+OWNER_TEMPLATE = "---\nname: skill-template\ndescription: Mine.\n---\n\n# Owner's template\n"
 
 
 @pytest.fixture
@@ -42,8 +44,8 @@ def folder(config, settings) -> MemoryFolder:
     folder = MemoryFolder(config.paths.data_dir / "memory", settings.skills_dir, 6000)
     for slug, text in (
         ("writing-style", OWNERS),
-        ("skill-template", TEMPLATE),
-        ("landau-thinking", THINKING),
+        ("skill-template", OWNER_TEMPLATE),
+        ("landau-thinking", OWNER_THINKING),
     ):
         (settings.skills_dir / slug).mkdir(parents=True)
         (settings.skills_dir / slug / "SKILL.md").write_text(text)
@@ -51,7 +53,16 @@ def folder(config, settings) -> MemoryFolder:
 
 
 @pytest.fixture
-async def learner(config, memory, gateway, prompts, folder, settings) -> MemoryPass:
+def plugin(tmp_path):
+    root = tmp_path / "plugin"
+    for slug, text in (("skill-template", TEMPLATE), ("landau-thinking", THINKING)):
+        (root / "skills" / slug).mkdir(parents=True)
+        (root / "skills" / slug / "SKILL.md").write_text(text)
+    return root
+
+
+@pytest.fixture
+async def learner(config, memory, gateway, prompts, folder, settings, plugin) -> MemoryPass:
     shutil.copy(REPO_CONFIG / "prompts" / "memory_pass.md", config.paths.config_dir / "prompts")
     await memory.conversations.open("C-1", 1_000.0)
     await memory.turns.append(
@@ -64,7 +75,7 @@ async def learner(config, memory, gateway, prompts, folder, settings) -> MemoryP
         turn("T-3", "C-1", 1_004.0, "No, open with Ben's first name.", speaker="user")
     )
     return MemoryPass(
-        gateway, prompts, memory.turns, memory.kv, folder, settings, owner(), "Jarvis"
+        gateway, prompts, memory.turns, memory.kv, folder, settings, owner(), "Jarvis", plugin
     )
 
 
@@ -90,7 +101,8 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert "# The skill template" not in message
     system = (config.paths.data_dir / "run" / "memory" / "system_prompt.md").read_text()
     assert system.index("# Memory pass") < system.index(THINKING) < system.index(TEMPLATE)
-    assert "# The owner's skill landau-thinking" in system
+    assert "# The skill landau-thinking" in system
+    assert "Owner's method" not in system and "Owner's template" not in system
     assert "# Your skills\nnone" in message
     assert "# The owner's skills\nwriting-style\n" in message
     assert "# The owner's skills named in the conversation\nnone" in message
@@ -137,11 +149,11 @@ async def test_a_reply_without_the_three_sections_writes_nothing(learner, gatewa
 
 
 async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_wait(
-    config, memory, gateway, prompts, settings, learner
+    config, memory, gateway, prompts, settings, learner, plugin
 ):
     guarded = MemoryFolder(config.paths.data_dir / "memory", settings.skills_dir, 500)
     guard = MemoryPass(
-        gateway, prompts, memory.turns, memory.kv, guarded, settings, owner(), "Jarvis"
+        gateway, prompts, memory.turns, memory.kv, guarded, settings, owner(), "Jarvis", plugin
     )
     messages = []
     sink = logger.add(lambda message: messages.append(message.record), level="WARNING")
@@ -183,9 +195,11 @@ async def test_start_runs_in_the_background_and_close_waits_then_runs_again(
     assert len(gateway.opens) == 1
 
 
-async def test_a_switched_off_pass_runs_never(memory, gateway, prompts, folder, settings):
+async def test_a_switched_off_pass_runs_never(memory, gateway, prompts, folder, settings, plugin):
     off = settings.model_copy(update={"enabled": False})
-    learner = MemoryPass(gateway, prompts, memory.turns, memory.kv, folder, off, owner(), "Jarvis")
+    learner = MemoryPass(
+        gateway, prompts, memory.turns, memory.kv, folder, off, owner(), "Jarvis", plugin
+    )
     learner.start()
     await learner.close()
     assert gateway.opens == []
@@ -249,10 +263,12 @@ async def test_the_pass_edits_a_skill_it_owns(learner, gateway, folder, memory):
 
 
 async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
-    memory, gateway, prompts, folder, settings, learner
+    memory, gateway, prompts, folder, settings, learner, plugin
 ):
     short = settings.model_copy(update={"shutdown_timeout_s": 0.1})
-    cut = MemoryPass(gateway, prompts, memory.turns, memory.kv, folder, short, owner(), "Jarvis")
+    cut = MemoryPass(
+        gateway, prompts, memory.turns, memory.kv, folder, short, owner(), "Jarvis", plugin
+    )
     gateway.script("memory", [Hold()])
     await cut.close()
     assert gateway.sessions[0].closed

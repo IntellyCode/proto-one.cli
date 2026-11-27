@@ -275,7 +275,7 @@ def test_an_owner_root_whose_skills_link_to_the_claude_skills_loads_that_root_al
     root = tmp_path / "owner_plugin"
     root.mkdir()
     (root / "skills").symlink_to(claude_skills)
-    options = responder(plugins=Skills(root).plugins())
+    options = responder(plugins=Skills(tmp_path / "bundled", root).plugins())
     assert options.plugins == [{"type": "local", "path": str(root)}]
     assert [path.name for path in root.iterdir()] == ["skills"]
     assert (root / "skills" / "draft-email").resolve() == (claude_skills / "draft-email").resolve()

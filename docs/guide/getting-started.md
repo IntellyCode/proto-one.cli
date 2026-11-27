@@ -13,22 +13,47 @@ Open Terminal and run:
 git clone https://github.com/IntellyCode/jarvis jarvis
 cd jarvis
 uv sync
-uv run jarvis fetch-models
 uv run jarvis init
+uv run jarvis fetch-models
+uv run jarvis
 ```
 
-`init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
-Code sessions that a message from Jarvis carries your instructions; `--claude-md PATH` names
-another file. It then writes Jarvis's character, `config/personality/core.md`, from the preset
-`config/presets/jarvis.md` (`--preset FILE` names another).
-Edits to his character go into the preset file, followed by `uv run jarvis init`, which
-rewrites `core.md` from the preset; running it again with an unchanged preset rewrites the same
-files and changes nothing else. Jarvis starts once `core.md`
-exists; until then he asks you to run `init`.
+`init` runs these steps and prints one line for each:
 
-`fetch-models` downloads the default models for hearing, speaking and the turn log's search. It takes a while. The optional models download by name; see
-[Settings](settings.md#optional-models). If it
-stops halfway, run it again; it keeps what it already has.
+1. It adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
+   Code sessions that a message from Jarvis carries your instructions; `--claude-md PATH` names
+   another file.
+2. It creates the folders Jarvis keeps: `data/`, `data/backups/`, `data/memory/` and the
+   learned-skills folder `~/.claude/skills` (`memory_file.skills_dir`).
+3. With a database from an earlier Jarvis in `data/`, it copies the database and the memory files
+   to `data/backups/pre-lean-<YYYYMMDD-HHMMSS>/`, once, and reports the owner's name stored in the
+   database; Jarvis keeps that name.
+4. It writes Jarvis's character, `config/personality/core.md`, from the preset
+   `config/presets/jarvis.md` (`--preset FILE` names another). Edits to his character go into
+   the preset file, followed by `uv run jarvis init`.
+5. With a database from an earlier Jarvis and no `data/memory/MEMORY.md`, it writes that file from
+   the old memories through one Claude call. An existing `MEMORY.md` stays as it is.
+6. It lists the missing models, checks the bundled skills in `plugin/` and lists the macOS
+   permissions the terminal still lacks, then names the next command.
+
+A second run changes nothing and ends with "Nothing changed.". Jarvis starts without `init` as
+well; while a folder, backup or memory step is pending he prints one line naming `jarvis init` and
+starts. A missing `core.md` stops the start with the same pointer.
+
+### Upgrading from `main`
+
+Switch the clone to `lean`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
+and `uv run jarvis`. Your `data/` folder stays in place: step 3 backs it up, step 5 builds
+`MEMORY.md` from the old memories, and your name and conversations stay in the database. Skills
+Jarvis learns go to `~/.claude/skills`; the two skills the memory pass reads, `landau-thinking`
+and `skill-template`, come with Jarvis in `plugin/`.
+
+`fetch-models` downloads the default models for hearing, speaking and the turn log's search into
+`models/` (the Pocket TTS voice model lands in the Hugging Face cache, `~/.cache/huggingface`). It
+takes a while. `uv run jarvis fetch-models --list` prints what is present and what would
+download, and downloads nothing. The optional models download by name; see
+[Settings](settings.md#optional-models). If it stops halfway, run it again; it keeps what it
+already has.
 
 Jarvis uses your Claude subscription login. If your Terminal has the variable
 `ANTHROPIC_API_KEY` set, Jarvis tells you so and closes. Remove it with `unset ANTHROPIC_API_KEY`

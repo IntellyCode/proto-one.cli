@@ -22,23 +22,32 @@ Open Terminal and run these lines one by one:
 git clone https://github.com/IntellyCode/jarvis jarvis
 cd jarvis
 uv sync
-uv run jarvis fetch-models
 uv run jarvis init
-```
-
-`fetch-models` downloads the default voice, hearing and memory models.
-`init` adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
-Code sessions that a message from Jarvis carries your instructions. It also writes his character,
-`config/personality/core.md`, from the preset `config/presets/jarvis.md`; edits to his character go into the preset file,
-followed by `uv run jarvis init`, and running it again with an unchanged preset rewrites the same
-files.
-Optional models download by name, see [Settings](docs/guide/settings.md#optional-models). Jarvis
-reads your `~/Documents` folder by default; to change it, see
-[Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files). Start him:
-
-```
+uv run jarvis fetch-models
 uv run jarvis
 ```
+
+`init` prepares everything Jarvis keeps: it creates the `data/` folders and the learned-skills
+folder `~/.claude/skills`, adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md` (which
+tells your Claude Code sessions that a message from Jarvis carries your instructions), writes his
+character, `config/personality/core.md`, from the preset `config/presets/jarvis.md`, and checks the
+models, the bundled skills in `plugin/` and the macOS permissions. It prints one line per step and
+ends with the next command. A second run changes nothing and says so. Edits to his character go
+into the preset file, followed by `uv run jarvis init`.
+`fetch-models` downloads the default voice, hearing and memory models; `uv run jarvis fetch-models
+--list` shows what is present and what would download. Optional models download by name, see
+[Settings](docs/guide/settings.md#optional-models). Jarvis reads your `~/Documents` folder by
+default; to change it, see
+[Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files).
+
+### Upgrading from `main`
+
+In the clone, switch to `lean`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis
+fetch-models` and `uv run jarvis`. With a database from the earlier Jarvis in `data/`, `init`
+copies the database and the memory files to `data/backups/pre-lean-<date>-<time>/` first, keeps the
+name stored in the database, and writes `data/memory/MEMORY.md` from the old memories when that
+file is missing. An existing `MEMORY.md` stays as it is. Jarvis starts without `init` too and
+prints one line naming `jarvis init` while a step is pending.
 
 Every command runs from the `jarvis` folder. Say hello: every voice he hears is the owner's,
 yours. Press Ctrl-D, or say "Jarvis, shut down", to close him.

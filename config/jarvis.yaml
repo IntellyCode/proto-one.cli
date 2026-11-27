@@ -203,7 +203,7 @@ memory:
 memory_file:
   # data/memory/MEMORY.md, read whole into every System 1 session prompt. The pass runs at
   # shutdown, at each handover and at a normal start over the turns since its last run, and writes the
-  # skills it learns into the shared Claude Code skills folder.
+  # skills it learns into skills_dir (created when missing).
   enabled: true
   skills_dir: ~/.claude/skills
   # Seconds shutdown waits for the last pass: a guard against a hung connection (a full pass
@@ -228,7 +228,9 @@ lexicon:
   same_first_sound: true
 
 skills:
-  owner_plugin_dir: null  # the owner's plugin root (holding `skills`); null names none
+  # The plugin bundled with Jarvis (plugin/: landau-thinking, skill-template) always loads;
+  # owner_plugin_dir adds the owner's own plugin root (holding `skills`); null names none.
+  owner_plugin_dir: null
 
 sessions:
   # The bridge to the owner's own Claude Code sessions; local.yaml can switch it off.

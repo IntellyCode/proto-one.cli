@@ -1,14 +1,17 @@
-from huggingface_hub import snapshot_download
+from pathlib import Path
+
+from huggingface_hub import constants, snapshot_download
 from loguru import logger
 
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
-from jarvis.memory.embedder import Embedder
+from jarvis.memory.embedder import EMBED_MODEL, EMBED_SNAPSHOT, Embedder
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 
 DEFAULT_MODELS = ["parakeet", "embedder", "pocket-tts"]
 MODEL_NAMES = [*DEFAULT_MODELS, "qwen"]
 PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
+POCKET_REPO = "kyutai/pocket-tts-without-voice-cloning"
 PARAKEET_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
 QWEN = {
     "small": (
@@ -31,11 +34,45 @@ class ModelFetcher:
     size `tts.qwen_size` names into the Hugging Face cache under `models_dir`, at the path
     `tts.qwen_model` names. `DEFAULT_MODELS` is the set the default config uses; `qwen` is
     optional and downloads by name. Files already present are kept. Hugging Face downloads take
-    the pinned revisions.
+    the pinned revisions. `required` names the models the config needs: `DEFAULT_MODELS`, plus
+    `qwen` while `tts.engine` is `qwen`. `present` and `listing` read the folders the downloads
+    fill and download nothing; the Pocket TTS weights live in the Hugging Face hub cache.
     """
 
     def __init__(self, config: JarvisConfig) -> None:
         self._config = config
+
+    def required(self) -> list[str]:
+        """Returns the model names the configuration needs."""
+        qwen = ["qwen"] if self._config.tts.engine == "qwen" else []
+        return [*DEFAULT_MODELS, *qwen]
+
+    def present(self, name: str) -> bool:
+        """Returns whether the folder that the download of `name` fills exists."""
+        return self._target(name)[0].exists()
+
+    def listing(self, names: list[str]) -> list[str]:
+        """Returns one line per name: its state, its folder and its source repository."""
+        lines = []
+        for name in names:
+            path, repo = self._target(name)
+            state = "present" if path.exists() else "missing"
+            lines.append(f"{name}: {state}, {path}, from {repo}")
+        return lines
+
+    def _target(self, name: str) -> tuple[Path, str]:
+        models_dir = self._config.paths.models_dir
+        match name:
+            case "parakeet":
+                return models_dir / PARAKEET_DIR, PARAKEET_REPO
+            case "embedder":
+                return models_dir / EMBED_SNAPSHOT, EMBED_MODEL
+            case "pocket-tts":
+                repo_folder = "models--" + POCKET_REPO.replace("/", "--")
+                return Path(constants.HF_HUB_CACHE) / repo_folder, POCKET_REPO
+            case "qwen":
+                return self._config.tts.qwen_model, QWEN[self._config.tts.qwen_size][0]
+        raise ValueError(f"Unknown model name {name!r}")
 
     def fetch(self, names: list[str]) -> None:
         """Downloads the weights of each name in `names`, a subset of `MODEL_NAMES`.

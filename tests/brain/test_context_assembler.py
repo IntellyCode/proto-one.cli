@@ -1,6 +1,9 @@
 import re
 import time
 
+import pytest
+
+from jarvis.brain import context_assembler
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.config import JarvisConfig
@@ -13,6 +16,11 @@ from tests.fakes.owner import owner
 from tests.memory.samples import turn
 
 SAID = "[Said aloud]: "
+
+
+@pytest.fixture(autouse=True)
+def no_bundled_skills(monkeypatch, tmp_path):
+    monkeypatch.setattr(context_assembler, "BUNDLED_PLUGIN", tmp_path / "no-bundled-plugin")
 
 
 def assembler(
@@ -264,7 +272,7 @@ async def test_the_session_prompt_names_the_owner_skills_after_the_memory(config
     owned = config.skills.model_copy(update={"owner_plugin_dir": tmp_path / "plugin"})
     config = config.model_copy(update={"skills": owned})
     text = (await assembler(config, memory).session_prompt("r-1", None, [])).path.read_text()
-    assert text.rstrip().endswith("- plugins:writing: Drafts prose.")
+    assert text.rstrip().endswith("- plugin:writing: Drafts prose.")
     assert text.index("## Where I live") < text.index("## Your skills")
 
 

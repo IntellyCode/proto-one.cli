@@ -7703,3 +7703,31 @@ slug, and `name` keeps addressing stable.
 
 **Why:** the field receives each word once, in order, and a sentence the transcriber split at a
 pause reads as one sentence in every app, with Accessibility used for reading and the caret only.
+
+## D-520 A bundled plugin and one `jarvis init` for new installs and upgrades
+
+**Status:** accepted, 2026-11-27. Extends `skills.owner_plugin_dir`.
+
+**Decision:**
+- `plugin/` in the repository root is a local Claude Code plugin named `jarvis`
+  (`.claude-plugin/plugin.json`) with copies of `landau-thinking` and `skill-template`. Every
+  session that gets plugins (System 1, agents) loads it, then the owner's optional
+  `skills.owner_plugin_dir`. The "Your skills" listing names each skill `<plugin>:<skill>`, the
+  plugin name being the manifest's `name` or the folder name.
+- The memory pass reads `landau-thinking` and `skill-template` from the bundled plugin and writes
+  learned skills to `memory_file.skills_dir` (default `~/.claude/skills`), created when missing.
+- `jarvis init` is the first-install and upgrade path and a second run changes nothing: folders
+  (`data/`, `backups/`, `memory/`, the skills folder), a once-only backup of the earlier database
+  (sqlite backup API) and memory files to `data/backups/pre-lean-<stamp>/`, the stored owner's name
+  kept, `core.md`, `MEMORY.md` seeded from the old database while it is absent, then checks of the
+  models, the bundled plugin and the macOS permissions readable without a prompt (Accessibility,
+  Screen Recording, Input Monitoring, Calendars, Reminders).
+- A normal start whose folders, backup or seed step is pending prints one line naming
+  `jarvis init`, then starts.
+- `fetch-models` without names downloads `ModelFetcher.required()` (the defaults, plus `qwen` while
+  `tts.engine` is `qwen`); `--list` prints each model's state, folder and repository and downloads
+  nothing. The Pocket TTS weights fill the Hugging Face hub cache; the other models fill `models/`.
+
+**Why:** a clone of `lean` has to work for a new user and for an owner of a `main` data folder
+without the owner's own skills folder; the bundled copies carry the memory pass's two skills, and
+the backup keeps the earlier data recoverable.

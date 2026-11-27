@@ -19,7 +19,7 @@ from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.skills.skills import Skills
+from jarvis.skills.skills import BUNDLED_PLUGIN, Skills
 
 UNKNOWN_OWNER = "The owner's name is unknown."
 WOKEN_BY_NAME = "Your name just woke you."
@@ -59,7 +59,7 @@ class ContextAssembler:
                 config.memory_file.skills_dir,
                 config.memory_file.max_chars,
             ),
-            Skills(config.skills.owner_plugin_dir),
+            Skills(BUNDLED_PLUGIN, config.skills.owner_plugin_dir),
         )
         self._said: tuple[str, dict[str, SignalLine]] = ("", {})
 
