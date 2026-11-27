@@ -169,7 +169,7 @@ def test_init_reports_an_unwritable_file_in_one_line_and_exits_1(tmp_path, capsy
     path.write_text("# mine\n")
     path.chmod(0o400)
 
-    assert main(["init", "--claude-md", str(path)]) == 1
+    assert main(["init", "--claude-md", str(path), "--claude-md-section"]) == 1
 
     err = capsys.readouterr().err
     assert str(path) in err
@@ -181,7 +181,7 @@ def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_pa
         def __init__(self, config, claude_md, preset, plugin, permissions, seed):
             self.step = "the character core core.md"
 
-        def claude_md(self) -> str:
+        def claude_md(self, consent) -> str:
             return "ok"
 
         async def run(self) -> list[str]:
@@ -204,7 +204,7 @@ def test_init_takes_its_own_data_dir(monkeypatch, tmp_path):
             seen.append(config.paths.data_dir)
             self.step = "the folders"
 
-        def claude_md(self) -> str:
+        def claude_md(self, consent) -> str:
             return "ok"
 
         async def run(self) -> list[str]:
@@ -218,3 +218,38 @@ def test_init_takes_its_own_data_dir(monkeypatch, tmp_path):
     assert main(["init", "--data-dir", str(scratch), "--claude-md", md]) == 0
     assert main(["--data-dir", str(tmp_path / "top"), "init", "--claude-md", md]) == 0
     assert seen == [scratch.resolve(), (tmp_path / "top").resolve()]
+
+
+def init_with(monkeypatch, tmp_path, argv, tty, answer=None):
+    seen = []
+
+    class Recording:
+        def __init__(self, config, claude_md, preset, plugin, permissions, seed):
+            self.step = "the folders"
+
+        def claude_md(self, consent) -> str:
+            seen.append(None if consent is None else consent("Q?"))
+            return "ok"
+
+        async def run(self) -> list[str]:
+            return []
+
+    monkeypatch.setattr(cli, "Initializer", Recording)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: tty)
+    monkeypatch.setattr("builtins.input", lambda prompt: answer)
+    assert main(["init", "--claude-md", str(tmp_path / "C.md"), *argv]) == 0
+    return seen
+
+
+def test_init_asks_on_a_terminal_and_adds_the_section_on_a_yes(monkeypatch, tmp_path):
+    assert init_with(monkeypatch, tmp_path, [], True, "y") == [True]
+    assert init_with(monkeypatch, tmp_path, [], True, "") == [False]
+    assert init_with(monkeypatch, tmp_path, [], True, "no") == [False]
+
+
+def test_init_without_a_terminal_cannot_ask_and_the_flag_adds_without_asking(
+    monkeypatch, tmp_path
+):
+    assert init_with(monkeypatch, tmp_path, [], False) == [None]
+    assert init_with(monkeypatch, tmp_path, ["--claude-md-section"], False) == [True]
+    assert init_with(monkeypatch, tmp_path, ["--claude-md-section"], True, "n") == [True]

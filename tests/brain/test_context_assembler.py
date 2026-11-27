@@ -266,11 +266,9 @@ async def test_the_session_prompt_holds_the_memory_file_whole_after_the_home(con
 
 
 async def test_the_session_prompt_names_the_owner_skills_after_the_memory(config, memory, tmp_path):
-    skill = tmp_path / "plugin" / "skills" / "writing"
+    skill = config.owner_skills_dir / "writing"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: writing\ndescription: Drafts prose.\n---\n")
-    owned = config.skills.model_copy(update={"owner_plugin_dir": tmp_path / "plugin"})
-    config = config.model_copy(update={"skills": owned})
     text = (await assembler(config, memory).session_prompt("r-1", None, [])).path.read_text()
     assert text.rstrip().endswith("- plugin:writing: Drafts prose.")
     assert text.index("## Where I live") < text.index("## Your skills")

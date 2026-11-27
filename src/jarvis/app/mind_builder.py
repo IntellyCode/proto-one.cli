@@ -29,7 +29,7 @@ class MindBuilder:
     gate, the screen and transcription tools, `mute`, `reload` and `shut_down`, `off_record`,
     `lexicon_correct`, the intention tools, the agent tools of `Agents` and the Claude Code
     session tools, and whose plugins are the owner's skills root
-    `skills.owner_plugin_dir`; then it restores the brain from the saved state. It reads the
+    `owner_plugin_dir`; then it restores the brain from the saved state. It reads the
     parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
     controller and the speech parts at call time.
     """
@@ -118,7 +118,7 @@ class MindBuilder:
             parts.skills,
             MemoryFolder(
                 config.paths.data_dir / "memory",
-                config.memory_file.skills_dir,
+                config.owner_skills_dir,
                 config.memory_file.max_chars,
             ).memory,
             parts.policy,

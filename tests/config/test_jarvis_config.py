@@ -172,7 +172,6 @@ EXPECTED = {
     "memory": {"embed_model": "nomic-ai/nomic-embed-text-v1.5"},
     "memory_file": {
         "enabled": True,
-        "skills_dir": (Path.home() / ".claude" / "skills").resolve(),
         "shutdown_timeout_s": 300,
         "max_chars": 160000,
         "max_turns": 400,
@@ -365,6 +364,16 @@ def test_the_tts_block_names_the_voices_folder_and_the_jarvis_voice():
     tts = JarvisConfig.load(DEFAULTS).tts
     assert tts.voices_dir == (PROJECT / "config" / "voices").resolve()
     assert tts.qwen_voice == "jarvis"
+
+
+def test_the_owner_plugin_dir_defaults_under_the_data_dir_and_moves_with_it():
+    config = JarvisConfig.load(DEFAULTS, None)
+    assert config.skills.owner_plugin_dir is None
+    assert config.owner_plugin_dir == config.paths.data_dir / "plugin"
+    assert config.owner_skills_dir == config.paths.data_dir / "plugin" / "skills"
+    paths = config.paths.model_copy(update={"data_dir": PROJECT / "elsewhere"})
+    moved = config.model_copy(update={"paths": paths})
+    assert moved.owner_skills_dir == PROJECT / "elsewhere" / "plugin" / "skills"
 
 
 def test_the_qwen_model_follows_the_size_setting():

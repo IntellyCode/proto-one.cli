@@ -14,7 +14,10 @@ BUNDLED_SKILLS = ("landau-thinking", "skill-template")
 class Initializer:
     """The steps of `jarvis init`, the first-install and the upgrade path; a second run is a no-op.
 
-    `claude_md` adds the Jarvis section to the owner's `claude_md` file when it is missing.
+    `claude_md` reports the Jarvis section of the owner's `claude_md` file: a file that holds it is
+    reported as it is; otherwise `consent` receives the question "May I add a short section to
+    <path> so your Claude Code sessions know Jarvis can message them?" and returns whether to add
+    it, and a `consent` of None skips the section and names the flag `--claude-md-section`.
     `run` performs the remaining steps in order and returns one line per step: it creates the
     missing folders of `DataFolder`; backs up the database and memory files of an earlier Jarvis
     into `data/backups/pre-lean-<stamp>/` once; reports the owner's name stored in that database;
@@ -46,12 +49,23 @@ class Initializer:
         self._changed = False
         self.step = "the Jarvis section of CLAUDE.md"
 
-    def claude_md(self) -> str:
-        """Adds the Jarvis section to `claude_md` when missing and returns what it did."""
-        if ClaudeMdSection().ensure(self._claude_md):
+    def claude_md(self, consent: Callable[[str], bool] | None) -> str:
+        """Adds the Jarvis section when it is missing and `consent` agrees; reports the outcome."""
+        section = ClaudeMdSection()
+        if section.present(self._claude_md):
+            return f"{self._claude_md} already holds the Jarvis section"
+        question = (
+            f"May I add a short section to {self._claude_md} so your Claude Code sessions "
+            "know Jarvis can message them?"
+        )
+        if consent is not None and consent(question):
+            section.ensure(self._claude_md)
             self._changed = True
             return f"Added the Jarvis section to {self._claude_md}"
-        return f"{self._claude_md} already holds the Jarvis section"
+        return (
+            f"Skipped the Jarvis section of {self._claude_md}; "
+            "`uv run jarvis init --claude-md-section` adds it"
+        )
 
     async def run(self) -> list[str]:
         """Runs every step after the CLAUDE.md step and returns what each did."""
@@ -73,7 +87,7 @@ class Initializer:
         self.step = "the folders"
         created = self._data.create()
         if not created:
-            return "Folders present: data, backups, memory and the learned skills"
+            return "Folders present: data, backups, memory and the owner's plugin"
         self._changed = True
         return "Created " + ", ".join(str(folder) for folder in created)
 

@@ -15,10 +15,14 @@ _HEADING = re.compile(r"^#+\s*messages from jarvis", re.IGNORECASE | re.MULTILIN
 class ClaudeMdSection:
     """The `## Messages from Jarvis` section of a Claude Code `CLAUDE.md`.
 
-    `ensure` appends `SECTION` to the file when no line of it is a heading that starts with
-    `Messages from Jarvis` (any level, any case, any text after it). A missing file is created
-    with mode 0o600 together with its parent folder.
+    `present` reports whether a line of the file is a heading that starts with
+    `Messages from Jarvis` (any level, any case, any text after it). `ensure` appends `SECTION`
+    when none is. A missing file is created with mode 0o600 together with its parent folder.
     """
+
+    def present(self, path: Path) -> bool:
+        """Returns whether `path` holds the section."""
+        return path.exists() and _HEADING.search(path.read_text(encoding="utf-8")) is not None
 
     def ensure(self, path: Path) -> bool:
         """Adds the section to `path` when it is missing.

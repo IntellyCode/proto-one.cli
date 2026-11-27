@@ -23,12 +23,16 @@ uv run jarvis
 
 `init` runs these steps and prints one line for each:
 
-1. It adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
-   Code sessions that a message from Jarvis carries your instructions. The section is added
-   once and never rewritten. `--claude-md PATH` names another file; a scratch file keeps the
-   section out of `~/.claude`.
-2. It creates the folders Jarvis keeps: `data/`, `data/backups/`, `data/memory/` and the
-   learned-skills folder `~/.claude/skills` (`memory_file.skills_dir`).
+1. It asks `May I add a short section to ~/.claude/CLAUDE.md so your Claude Code sessions know
+   Jarvis can message them? [y/N]`. The "Messages from Jarvis" section tells your Claude Code
+   sessions that a message from Jarvis carries your instructions. Yes adds it once and never
+   rewrites it; no or an empty answer skips it and says so. A run without a terminal skips it
+   and prints the flag `--claude-md-section`, which adds the section without asking. A file that
+   holds the section is reported without a question. `--claude-md PATH` names another file; a
+   scratch file keeps the section out of `~/.claude`.
+2. It creates the folders Jarvis keeps: `data/`, `data/backups/`, `data/memory/` and your skills
+   plugin `data/plugin/` with `skills/` and a manifest named `owner`
+   (`skills.owner_plugin_dir`, which `--data-dir` moves along with the data folder).
 3. With a database from an earlier Jarvis in `data/`, it copies the database and the memory files
    to `data/backups/pre-lean-<YYYYMMDD-HHMMSS>/`, once, and reports the owner's name stored in the
    database; Jarvis keeps that name.
@@ -56,8 +60,10 @@ learns in the conversation.
 Switch the clone to `lean`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
 and `uv run jarvis`. Your `data/` folder stays in place: step 3 backs it up, step 5 builds
 `MEMORY.md` from the old memories, and your name and conversations stay in the database. Skills
-Jarvis learns go to `~/.claude/skills`; the two skills the memory pass reads, `landau-thinking`
-and `skill-template`, come with Jarvis in `plugin/`.
+Jarvis learns go to `data/plugin/skills/`; the two skills the memory pass reads,
+`landau-thinking` and `skill-template`, come with Jarvis in the built-in `plugin/`. To keep
+using your own skills folder, set `skills.owner_plugin_dir` to its plugin root (a folder holding
+`skills/`).
 
 `fetch-models` downloads the default models, named `parakeet` (hearing), `embedder` (the turn
 log's search) and `pocket-tts` (speaking); the optional `qwen` voice downloads by name, see

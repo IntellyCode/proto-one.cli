@@ -1,4 +1,5 @@
 import datetime
+import json
 import shutil
 import sqlite3
 from pathlib import Path
@@ -9,15 +10,18 @@ from jarvis.memory.memory_folder import MEMORY
 DATABASE = "jarvis.db"
 BACKUP_PREFIX = "pre-lean-"
 OWNER_PERSON = "owner"
+OWNER_PLUGIN_NAME = "owner"
 
 
 class DataFolder:
     """The folders, the earlier database and the memory file that `jarvis init` looks after.
 
-    `folders` lists the data folder, `backups/` and `memory/` inside it, and the learned-skills
-    folder `memory_file.skills_dir`. An earlier Jarvis left a database `jarvis.db` in the data
-    folder. `backup` copies that database through the sqlite backup API and the `memory/` folder
-    into `backups/pre-lean-<YYYYMMDD-HHMMSS>/`, once: `backup_pending` holds while a database
+    `folders` lists the data folder, `backups/` and `memory/` inside it, and the `skills` folder of
+    the owner's plugin root (default `data/plugin`). `create` also writes the manifest
+    `.claude-plugin/plugin.json` named `owner` into a default plugin root that lacks one; a plugin
+    root the owner set keeps its own files. An earlier Jarvis left a database `jarvis.db` in the
+    data folder. `backup` copies that database through the sqlite backup API and the `memory/`
+    folder into `backups/pre-lean-<YYYYMMDD-HHMMSS>/`, once: `backup_pending` holds while a database
     exists and no `pre-lean-*` folder does. The memory file `memory/MEMORY.md` is
     absent while the file is missing or empty; `seed_pending` holds for an earlier database and an
     absent memory file. `pending` names every step `jarvis init` still has to do.
@@ -25,20 +29,34 @@ class DataFolder:
 
     def __init__(self, config: JarvisConfig) -> None:
         self._data_dir = config.paths.data_dir
-        self._skills_dir = config.memory_file.skills_dir
+        self._plugin = config.owner_plugin_dir
+        self._default_plugin = config.skills.owner_plugin_dir is None
         self._database = self._data_dir / DATABASE
         self._backups = self._data_dir / "backups"
 
     def folders(self) -> list[Path]:
         """Returns the folders Jarvis needs before it writes."""
-        return [self._data_dir, self._backups, self._data_dir / "memory", self._skills_dir]
+        return [self._data_dir, self._backups, self._data_dir / "memory", self._plugin / "skills"]
 
     def create(self) -> list[Path]:
-        """Creates the missing folders and returns the ones it created."""
+        """Creates the missing folders and manifest and returns the paths it created."""
         created = [folder for folder in self.folders() if not folder.is_dir()]
         for folder in created:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self._manifest_pending():
+            manifest = self._manifest()
+            manifest.parent.mkdir(mode=0o700, exist_ok=True)
+            manifest.write_text(
+                json.dumps({"name": OWNER_PLUGIN_NAME, "description": "The owner's skills"}) + "\n"
+            )
+            created.append(manifest)
         return created
+
+    def _manifest(self) -> Path:
+        return self._plugin / ".claude-plugin" / "plugin.json"
+
+    def _manifest_pending(self) -> bool:
+        return self._default_plugin and not self._manifest().is_file()
 
     def has_database(self) -> bool:
         """Returns whether an earlier Jarvis left its database in the data folder."""
@@ -91,7 +109,8 @@ class DataFolder:
     def pending(self) -> list[str]:
         """Returns the names of the init steps that still have something to do."""
         steps = {
-            "folders": any(not folder.is_dir() for folder in self.folders()),
+            "folders": any(not folder.is_dir() for folder in self.folders())
+            or self._manifest_pending(),
             "backup": self.backup_pending(),
             "memory seed": self.seed_pending(),
         }

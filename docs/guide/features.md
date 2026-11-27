@@ -211,19 +211,22 @@ Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resyn
 Jarvis and the agents he starts load skills from two plugin folders, each a folder that holds a
 `skills` folder:
 
-- The bundled `plugin/` in the repository always loads: `landau-thinking` and `skill-template`.
-- `skills.owner_plugin_dir` adds your own plugin folder.
+- The built-in `plugin/` in the repository holds Jarvis's own skills, `landau-thinking` and
+  `skill-template`. The memory pass never writes there.
+- Your plugin folder, `skills.owner_plugin_dir`, defaults to `data/plugin` (`jarvis init` creates
+  it with `skills/` and a manifest named `owner`; `--data-dir` moves it).
 
-`memory_file.skills_dir` (default `~/.claude/skills`) is the folder where the memory pass writes
-the skills it learns. Jarvis's sessions see those skills when that folder is inside your plugin
-folder. To share `~/.claude/skills` and nothing else from `~/.claude`, make a folder that holds
-one link, `skills`, to it:
+To use skills you already have, set `skills.owner_plugin_dir` in `config/local.yaml` to the plugin
+root of your skills folder, a folder that holds `skills/`. To share `~/.claude/skills` and
+nothing else from `~/.claude`, make a folder that holds one link, `skills`, to it:
 
 ```
 mkdir -p ~/JarvisPlugin && ln -s ~/.claude/skills ~/JarvisPlugin/skills
 ```
 
-Then set `skills.owner_plugin_dir` to that folder, such as `/Users/your-name/JarvisPlugin`. At each
+Then set `skills.owner_plugin_dir` to `/Users/your-name/JarvisPlugin`. The memory pass creates and
+edits skills in this folder: it changes only skills Jarvis created, your own skills change on
+your explicit instruction, and a git repository around the folder keeps the history. At each
 session open the log holds one line, `Skills loaded: ...`, with the plugin roots and the skills.
 
 - "Use my orchestrator skill for this."
@@ -290,14 +293,14 @@ conversation, and Jarvis acts first unless a standing preference says otherwise.
 without the file writes it from his old memories; `uv run jarvis memory-seed` does the same on
 demand.
 
-The same pass forms a skill, in your skill template in `memory_file.skills_dir`
+The same pass forms a skill, in your skill template in your plugin folder's `skills/` folder
 (see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/memory_pass.md`
 holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
 entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
 drop it.
-When `memory_file.skills_dir` is a git repository, each pass first commits your uncommitted edits as
+When `skills.owner_plugin_dir` sits inside a git repository you already have, each pass first commits your uncommitted edits as
 `Owner edits`, then commits every skill it writes as its own commit by `Jarvis <jarvis@localhost>`
-with a one-line summary; the history shows who changed what.
+with a one-line summary; the history shows who changed what. Jarvis creates no repository.
 
 - "No, address Ben by his first name and sign with just Denis."
 - "Confirm the proposed rule for supplier emails."

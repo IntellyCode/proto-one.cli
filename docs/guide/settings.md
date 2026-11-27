@@ -137,7 +137,6 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `memory_file.enabled` | `true` | the memory pass runs at each quit, at each handover, and at a normal start in the background; a reload runs none |
-| `memory_file.skills_dir` | `~/.claude/skills` | the folder the pass writes the skills it learns into; Jarvis's sessions see them when it is inside the owner plugin folder, see [Skills](features.md#skills); `jarvis init` creates it and the pass creates it when missing; a git repository there keeps the history of the owner's edits and the pass's writes |
 | `memory_file.shutdown_timeout_s` | `300` | seconds the quit waits for the last pass, a guard against a hung connection |
 | `memory_file.max_chars` | `160000` | the size guard of `data/memory/MEMORY.md` (about 40k tokens); a pass result over it is refused |
 | `memory_file.max_turns` | `400` | the most recent turns one pass reads |
@@ -175,7 +174,7 @@ responder:
 | `agents.read_count` | `5` | the entries Jarvis reads from an agent by default |
 | `agents.read_max` | `30` | the most entries he reads from an agent at once |
 | `agents.read_chars` | `2000` | the characters of one agent entry he reads |
-| `skills.owner_plugin_dir` | `null` | the full path of your own Claude Code plugin folder, which holds a `skills` folder; see [Skills](features.md#skills) |
+| `skills.owner_plugin_dir` | `null` | the plugin folder that holds your skills in its `skills` folder, every session loads it and the memory pass writes the skills it learns into it; `null` selects `data/plugin` (created by `jarvis init`), a full path points at your own plugin root; a git repository around it keeps the history of the pass's writes; see [Skills](features.md#skills) |
 | `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
 | `logging.tool_result_chars` | `2000` | the characters of each tool result that the `DEBUG` log keeps |
 

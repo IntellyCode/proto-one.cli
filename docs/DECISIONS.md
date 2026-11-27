@@ -7741,3 +7741,29 @@ the backup keeps the earlier data recoverable.
   resumed from a restored point (D-510, D-512) is warm and receives none, so the warm-up never
   enters System 1's history after a reload.
 - The rewind of a listening reply keeps the D-492 rules.
+
+## D-522 One skills folder, the owner's plugin; init asks before touching CLAUDE.md
+
+**Status:** accepted, 2026-11-27. Amends D-499 and D-520.
+
+**Decision:**
+- `memory_file.skills_dir` is removed. The memory pass writes learned skills, its `skills.json`
+  ownership manifest and its git history into `<skills.owner_plugin_dir>/skills/`, the folder every
+  session loads. `skills.owner_plugin_dir` defaults to `<paths.data_dir>/plugin`, so `--data-dir`
+  moves it; an owner who points it at his own plugin root (a folder holding `skills/`) shares his
+  skills with Jarvis. The committed `plugin/` stays Jarvis's built-in skills and the pass never
+  writes there.
+- `jarvis init` creates `data/plugin/skills/` and `.claude-plugin/plugin.json` named `owner` for the
+  default location; a plugin root the owner set keeps its own files.
+- Skills history turns on where the skills folder lies inside a git repository the owner already
+  has (root at the skills folder, the plugin folder or above, and not ignored by it); every git
+  command is limited to the paths under the skills folder. Jarvis creates no repository; without
+  one, skills are written plainly and the log says history is off.
+- `jarvis init` asks `May I add a short section to <path> so your Claude Code sessions know Jarvis
+  can message them? [y/N]`. Yes adds the section once; no or an empty answer skips it. Without a
+  terminal the step skips and prints `--claude-md-section`, the flag that adds the section without
+  asking. A file that holds the section is reported without a question.
+
+**Why:** one folder serves the owner's skills, the pass's writes and the sessions' loading, and
+init changes a file outside the repository only with the owner's yes.
+

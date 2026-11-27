@@ -39,7 +39,7 @@ def database(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def folder(config) -> MemoryFolder:
-    return MemoryFolder(config.paths.data_dir / "memory", config.memory_file.skills_dir, 6000)
+    return MemoryFolder(config.paths.data_dir / "memory", config.owner_skills_dir, 6000)
 
 
 @pytest.fixture

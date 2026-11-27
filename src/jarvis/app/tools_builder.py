@@ -14,7 +14,7 @@ class ToolsBuilder:
     on Jarvis's root and deny list, with Jarvis's root as its write folder
     under `claude.permissions: auto` and none under `safe`, and names `jarvis` as the caller of
     every tool call. `Skills` holds the bundled plugin and the owner's
-    plugin root `skills.owner_plugin_dir`.
+    plugin root (`owner_plugin_dir`).
     """
 
     def __init__(self, config: JarvisConfig):
@@ -49,4 +49,4 @@ class ToolsBuilder:
             writable=check.write_reason,
             task=lambda: CALLER,
         )
-        parts.skills = Skills(BUNDLED_PLUGIN, config.skills.owner_plugin_dir)
+        parts.skills = Skills(BUNDLED_PLUGIN, config.owner_plugin_dir)

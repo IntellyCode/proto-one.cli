@@ -33,22 +33,21 @@ OWNER_TEMPLATE = "---\nname: skill-template\ndescription: Mine.\n---\n\n# Owner'
 
 
 @pytest.fixture
-def settings(config, tmp_path):
-    return config.memory_file.model_copy(
-        update={"enabled": True, "skills_dir": tmp_path / "skills"}
-    )
+def settings(config):
+    return config.memory_file.model_copy(update={"enabled": True})
 
 
 @pytest.fixture
-def folder(config, settings) -> MemoryFolder:
-    folder = MemoryFolder(config.paths.data_dir / "memory", settings.skills_dir, 6000)
+def folder(config, tmp_path) -> MemoryFolder:
+    skills = config.owner_skills_dir
+    folder = MemoryFolder(config.paths.data_dir / "memory", skills, 6000)
     for slug, text in (
         ("writing-style", OWNERS),
         ("skill-template", OWNER_TEMPLATE),
         ("landau-thinking", OWNER_THINKING),
     ):
-        (settings.skills_dir / slug).mkdir(parents=True)
-        (settings.skills_dir / slug / "SKILL.md").write_text(text)
+        (skills / slug).mkdir(parents=True)
+        (skills / slug / "SKILL.md").write_text(text)
     return folder
 
 
@@ -86,6 +85,8 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     await learner.run()
     assert folder.memory() == memory_file()
     assert folder.skill("supplier-emails") == SKILL + "\n"
+    written = config.owner_plugin_dir / "skills" / "supplier-emails" / "SKILL.md"
+    assert written.read_text() == SKILL + "\n"
     assert folder.owned() == ["supplier-emails"]
     assert await memory.kv.get(LAST_TS) == "1004.0"
     [options] = gateway.opens
@@ -151,7 +152,7 @@ async def test_a_reply_without_the_three_sections_writes_nothing(learner, gatewa
 async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_wait(
     config, memory, gateway, prompts, settings, learner, plugin
 ):
-    guarded = MemoryFolder(config.paths.data_dir / "memory", settings.skills_dir, 500)
+    guarded = MemoryFolder(config.paths.data_dir / "memory", config.owner_skills_dir, 500)
     guard = MemoryPass(
         gateway, prompts, memory.turns, memory.kv, guarded, settings, owner(), "Jarvis", plugin
     )

@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
@@ -40,8 +41,11 @@ def main(argv: list[str] | None = None) -> int:
     each model's state and folder and downloads nothing,
     `jarvis memory-seed` writes `data/memory/MEMORY.md` from the old memories in the database
     when the file is absent, and exits 1 when it exists or the seed fails, and
-    `jarvis init [--claude-md PATH] [--preset FILE] [--data-dir PATH]` adds the Jarvis section to
-    `PATH` (default `~/.claude/CLAUDE.md`) once, then runs the `Initializer` steps with the
+    `jarvis init [--claude-md PATH] [--claude-md-section] [--preset FILE] [--data-dir PATH]` offers
+    to add the Jarvis section to `PATH` (default `~/.claude/CLAUDE.md`): it asks `[y/N]` on a
+    terminal, adds it without asking under `--claude-md-section`, and a run without a terminal
+    skips it and names the flag; a file that holds the section is reported without a question.
+    Then it runs the `Initializer` steps with the
     preset `FILE`
     (default `config/presets/jarvis.md`), the first-install and upgrade path that a second run
     leaves unchanged; a CLAUDE.md it cannot read or write gets one line
@@ -74,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             lambda: _seed_for_init(config),
         )
         try:
-            print(initializer.claude_md())
+            print(initializer.claude_md(_consent(args.claude_md_section)))
         except (OSError, UnicodeError) as exc:
             reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
             print(f"jarvis: cannot read or write {path}: {reason}", file=sys.stderr)
@@ -121,6 +125,21 @@ def main(argv: list[str] | None = None) -> int:
     return code
 
 
+def _consent(flag: bool) -> Callable[[str], bool] | None:
+    if flag:
+        return lambda question: True
+    if not sys.stdin.isatty():
+        return None
+    return _ask
+
+
+def _ask(question: str) -> bool:
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
 async def _seed_for_init(config: JarvisConfig) -> bool:
     _log_to(config)
     return await _write_seed(config)
@@ -158,7 +177,7 @@ async def _write_seed(config: JarvisConfig) -> bool:
             tool_log_chars=config.logging.tool_result_chars,
         )
         folder = MemoryFolder(
-            paths.data_dir / "memory", config.memory_file.skills_dir, config.memory_file.max_chars
+            paths.data_dir / "memory", config.owner_skills_dir, config.memory_file.max_chars
         )
         seed = MemorySeed(
             gateway,
@@ -204,6 +223,11 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("~/.claude/CLAUDE.md"),
         help="the CLAUDE.md that receives the Jarvis section",
+    )
+    init.add_argument(
+        "--claude-md-section",
+        action="store_true",
+        help="add the Jarvis section to the CLAUDE.md without asking",
     )
     init.add_argument(
         "--data-dir",

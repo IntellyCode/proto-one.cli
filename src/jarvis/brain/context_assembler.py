@@ -56,10 +56,10 @@ class ContextAssembler:
             personality,
             MemoryFolder(
                 config.paths.data_dir / "memory",
-                config.memory_file.skills_dir,
+                config.owner_skills_dir,
                 config.memory_file.max_chars,
             ),
-            Skills(BUNDLED_PLUGIN, config.skills.owner_plugin_dir),
+            Skills(BUNDLED_PLUGIN, config.owner_plugin_dir),
         )
         self._said: tuple[str, dict[str, SignalLine]] = ("", {})
 

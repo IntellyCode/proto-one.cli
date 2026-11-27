@@ -27,13 +27,22 @@ uv run jarvis fetch-models
 uv run jarvis
 ```
 
-`init` prepares everything Jarvis keeps: it creates the `data/` folders and the learned-skills
-folder `~/.claude/skills`, adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md` (which
-tells your Claude Code sessions that a message from Jarvis carries your instructions), writes his
+`init` prepares everything Jarvis keeps: it creates the `data/` folders and your skills plugin
+`data/plugin/` (`skills.owner_plugin_dir`), asks `May I add a short section to ~/.claude/CLAUDE.md
+so your Claude Code sessions know Jarvis can message them? [y/N]` (the section tells them that a
+message from Jarvis carries your instructions; a run without a terminal skips it and prints the
+flag `--claude-md-section` that adds it without asking), writes his
 character, `config/personality/core.md`, from the preset `config/presets/jarvis.md`, and checks the
 models, the bundled skills in `plugin/` and the macOS permissions of the switched-on features. It prints one line per step and
 ends with the next command. A second run changes nothing and says so. Edits to his character go
 into the preset file, followed by `uv run jarvis init`.
+
+Skills load from two plugin folders. The built-in `plugin/` in the repository holds Jarvis's own
+skills. Your plugin folder, `data/plugin/` by default, holds your skills in its `skills/` folder.
+To use skills you already have, set `skills.owner_plugin_dir` in `config/local.yaml` to the plugin
+root of your skills folder, a folder that holds `skills/`. The memory pass creates and edits
+skills in that folder: it changes only skills Jarvis created, your own skills change on your
+explicit instruction, and a git repository around the folder keeps the history of every change.
 `fetch-models` downloads the default voice, hearing and memory models; `uv run jarvis fetch-models
 --list` shows what is present and what would download. Optional models download by name, see
 [Settings](docs/guide/settings.md#optional-models). Jarvis reads your `~/Documents` folder by

@@ -78,3 +78,36 @@ def test_a_reply_path_line_carries_a_summary_and_a_quote():
     _, quotes, summaries = reply_files(reply)
     assert quotes == {"skills/a-b/SKILL.md": "change a b"}
     assert summaries == {"skills/a-b/SKILL.md": "a-b: new entry", "skills/c/SKILL.md": "c: update"}
+
+
+def test_a_repository_at_the_plugin_folder_keeps_the_history_of_the_skills_under_it(
+    tmp_path: Path,
+):
+    plugin = tmp_path / "plugin"
+    skills = plugin / "skills"
+    skills.mkdir(parents=True)
+    (plugin / "other.txt").write_text("a\n")
+    git(plugin, "init", "-q")
+    git(plugin, "config", "user.name", "Denis")
+    git(plugin, "config", "user.email", "denis@example.com")
+    git(plugin, "add", "-A")
+    git(plugin, "commit", "-qm", "Initial")
+    (plugin / "other.txt").write_text("b\n")
+    folder = MemoryFolder(tmp_path / "memory", skills, 1000)
+    folder.write(
+        {"MEMORY.md": memory_file(), "skills/cad-sketching/SKILL.md": SKILL},
+        set(),
+        {"skills/cad-sketching/SKILL.md": "cad-sketching: mistake entry"},
+    )
+    log = git(plugin, "log", "--format=%an|%s").splitlines()
+    assert log == ["Jarvis|cad-sketching: mistake entry", "Denis|Initial"]
+    assert git(plugin, "status", "--porcelain") == "M other.txt"
+
+
+def test_a_skills_folder_outside_a_repository_keeps_no_history(tmp_path: Path):
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    folder = MemoryFolder(tmp_path / "memory", skills, 1000)
+    folder.write({"MEMORY.md": memory_file(), "skills/cad-sketching/SKILL.md": SKILL}, set())
+    assert (skills / "cad-sketching" / "SKILL.md").read_text() == SKILL
+    assert not list(tmp_path.rglob(".git"))

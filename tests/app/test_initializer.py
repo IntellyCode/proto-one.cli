@@ -1,3 +1,4 @@
+import json
 import shutil
 import sqlite3
 from pathlib import Path
@@ -17,13 +18,6 @@ MEMORY = "# Memory\n"
 
 @pytest.fixture
 def rig(config: JarvisConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    config = config.model_copy(
-        update={
-            "memory_file": config.memory_file.model_copy(
-                update={"skills_dir": tmp_path / "learned-skills"}
-            )
-        }
-    )
     monkeypatch.setattr(model_fetcher.constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
     rig = SimpleNamespace(config=config, seeds=0, seed_result=True, granted=True)
 
@@ -71,13 +65,16 @@ def earlier_install(rig: SimpleNamespace, migrated_database: Path, owner: str | 
 
 
 async def run(initializer: Initializer) -> list[str]:
-    return [initializer.claude_md(), *await initializer.run()]
+    return [initializer.claude_md(lambda question: True), *await initializer.run()]
 
 
 async def test_a_fresh_install_creates_the_folders_and_names_the_next_steps(rig, tmp_path):
     lines = await run(rig.initializer())
-    folders = (rig.data, rig.data / "backups", rig.data / "memory", tmp_path / "learned-skills")
+    folders = (rig.data, rig.data / "backups", rig.data / "memory", rig.data / "plugin" / "skills")
     assert all(folder.is_dir() for folder in folders)
+    manifest = json.loads((rig.data / "plugin" / ".claude-plugin" / "plugin.json").read_text())
+    assert manifest["name"] == "owner"
+    assert not list(rig.data.rglob(".git"))
     assert not (rig.data / "jarvis.db").exists()
     assert (rig.config.paths.config_dir / "personality" / "core.md").is_file()
     assert rig.seeds == 0
@@ -164,3 +161,42 @@ async def test_the_permissions_line_lists_what_the_terminal_lacks(rig):
     line = next(line for line in lines if line.startswith("macOS permissions not yet granted"))
     assert "Accessibility" in line and "Screen Recording" not in line
     assert line.endswith("Automation asks at the first use of Mail")
+
+
+QUESTION = (
+    "May I add a short section to {} so your Claude Code sessions know Jarvis can message them?"
+)
+
+
+def test_a_yes_adds_the_section_after_the_question(rig, tmp_path):
+    asked = []
+    line = rig.initializer().claude_md(lambda question: asked.append(question) or True)
+    path = tmp_path / "CLAUDE.md"
+    assert asked == [QUESTION.format(path)]
+    assert line == f"Added the Jarvis section to {path}"
+    assert "## Messages from Jarvis" in path.read_text()
+
+
+def test_a_no_leaves_the_file_alone_and_says_so(rig, tmp_path):
+    line = rig.initializer().claude_md(lambda question: False)
+    assert not (tmp_path / "CLAUDE.md").exists()
+    assert line == (
+        f"Skipped the Jarvis section of {tmp_path / 'CLAUDE.md'}; "
+        "`uv run jarvis init --claude-md-section` adds it"
+    )
+
+
+def test_a_run_without_a_terminal_skips_the_section_and_names_the_flag(rig, tmp_path):
+    line = rig.initializer().claude_md(None)
+    assert not (tmp_path / "CLAUDE.md").exists()
+    assert "--claude-md-section" in line
+
+
+def test_a_present_section_is_reported_without_a_question(rig, tmp_path):
+    rig.initializer().claude_md(lambda question: True)
+
+    def refuse(question: str) -> bool:
+        raise AssertionError(question)
+
+    line = rig.initializer().claude_md(refuse)
+    assert line == f"{tmp_path / 'CLAUDE.md'} already holds the Jarvis section"

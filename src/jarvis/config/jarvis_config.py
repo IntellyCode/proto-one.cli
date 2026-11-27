@@ -62,6 +62,16 @@ class JarvisConfig(BaseModel):
             )
         return self
 
+    @property
+    def owner_plugin_dir(self) -> Path:
+        """The owner's plugin root: `skills.owner_plugin_dir`, else `<data_dir>/plugin`."""
+        return self.skills.owner_plugin_dir or self.paths.data_dir / "plugin"
+
+    @property
+    def owner_skills_dir(self) -> Path:
+        """The `skills` folder of the owner's plugin, where the memory pass writes skills."""
+        return self.owner_plugin_dir / "skills"
+
     @classmethod
     def load(cls, path: Path, override: Path | None = None) -> Self:
         """Loads the configuration from a YAML defaults file and an optional override file.

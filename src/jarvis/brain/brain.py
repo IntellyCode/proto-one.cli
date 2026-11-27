@@ -83,7 +83,7 @@ class Brain:
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
         folder = MemoryFolder(
             config.paths.data_dir / "memory",
-            config.memory_file.skills_dir,
+            config.owner_skills_dir,
             config.memory_file.max_chars,
         )
         self.memory_seed = MemorySeed(
