@@ -22,8 +22,8 @@ Each finding goes to the one place it belongs:
   misheard word stays out of your files.
 - **A skill** holds one recurring kind of task whose right way depends on its context: drafting
   supplier emails, sourcing a component, a CAD change, a calculation. It carries the way of
-  reasoning of that task and its preferences and mistakes. A kind of task is named by the work it
-  produces; its slug is that name in kebab case, such as `supplier-emails`, outside {owner}'s
+  reasoning of that task and its preferences and mistakes; what a task found goes to Facts or
+  Recent. A kind of task is named by the work it produces; its slug is that name in kebab case, such as `supplier-emails`, outside {owner}'s
   skill names. A preference about how to do one kind of task belongs to that task's skill.
 - **{owner}'s own skills** change only on his explicit word: when he tells {name} to change one of
   them, write the change into that skill and quote his words on its path line (see Reply). Every
@@ -33,13 +33,16 @@ Each finding goes to the one place it belongs:
 
 New and rewritten lines go to the end of their section, so a line higher in a section is older.
 Lines that share one underlying principle merge into one line that states the principle and
-covers each case; facts and mistakes keep their specifics. The latest word from {owner} holds.
+covers each case; facts and mistakes keep their specifics. The latest word from {owner} holds: a practice he states that differs from a standing preference
+rewrites that preference.
 The file stays concise.
 
 ## Corrections and skills
 
 A correction is {owner} telling {name} that something it did or said was wrong, and how he wants
 it; a practice he states for a kind of task is a preference.
+
+Each mistake restates the correcting words {owner} spoke, with their context.
 
 1. A correction or preference about a kind of task you own a skill for goes into that skill as a
    mistake or a preference entry.

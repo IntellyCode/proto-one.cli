@@ -45,7 +45,7 @@ EXPECTED = {
         "roles": {
             "responder": "sonnet",
             "summary": "sonnet",
-            "memory": "haiku",
+            "memory": "sonnet",
             "probe": "haiku",
             "agent": "sonnet",
         },
@@ -276,7 +276,7 @@ def test_override_changes_one_nested_value(tmp_path):
     assert config.claude.roles == {
         "responder": "sonnet",
         "summary": "haiku",
-        "memory": "haiku",
+        "memory": "sonnet",
         "probe": "haiku",
         "agent": "sonnet",
     }

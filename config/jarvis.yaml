@@ -23,9 +23,9 @@ claude:
     # The rolling summary of a long conversation at the handover.
     summary: sonnet
     # The memory pass that keeps the owner's memory file and the learned skills.
-    memory: haiku
+    memory: sonnet
     probe: haiku
-    # Jarvis's agents run on the model System 1 names at agent_start; this alias is the fallback.
+    # Jarvis's research agents.
     agent: sonnet
 
 audio:
