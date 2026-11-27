@@ -392,6 +392,14 @@ class TranscriptView(FollowingLog):
             self._rows_stale = False
             self._replay(lambda label, _: label)
 
+    def column(self) -> tuple[int, int]:
+        """Returns the left offset and the width of the column the turns draw in.
+
+        The column is at most `MEASURE` cells wide and centred in the pane.
+        """
+        width = self._render_width() or MEASURE
+        return max(width - MEASURE, 0) // 2, min(width, MEASURE)
+
     def _render_width(self) -> int | None:
         """Returns the pane's content width, the last one seen while the pane is hidden."""
         self._width = self.scrollable_content_region.width or self._width

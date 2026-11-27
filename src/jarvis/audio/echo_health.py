@@ -7,11 +7,11 @@ from loguru import logger
 from jarvis.audio.echo_canceller import RATE
 
 Blocks = list[tuple[np.ndarray, np.ndarray, np.ndarray]]
-TAPS = 256
+TAPS = 1024
 PRE_TAPS = 32
-MAX_LAG_S = 0.5
+MAX_LAG_S = 0.3
 MIN_REFERENCE_DBFS = -60.0
-MIN_ECHO_OVER_OTHER_DB = 10.0
+MIN_ECHO_OVER_OTHER_DB = 0.0
 RIDGE = 1e-3
 FLOOR = 1e-12
 
@@ -21,12 +21,13 @@ class EchoHealth:
 
     `report` queues a span's list of (microphone, reference, cleaned) blocks and returns at once;
     a daemon thread logs one INFO line per span, `line`. `line` finds the reference-to-microphone
-    lag by cross-correlation, fits a `TAPS`-tap FIR by least squares from the lag-aligned
+    lag by cross-correlation, fits a `TAPS`-tap (64 ms) FIR by least squares from the lag-aligned
     reference to the microphone and to the cleaned signal, and reports the energy of the
     microphone's reference-explained part over that of the cleaned signal's, in decibels, with
     the lag in milliseconds and the energy of the microphone's reference-explained part over the
     rest of the microphone signal. The estimate reads unknown when the reference stands below
-    `MIN_REFERENCE_DBFS` or the echo stands less than `MIN_ECHO_OVER_OTHER_DB` over the rest.
+    `MIN_REFERENCE_DBFS` or the echo stands below the rest of the microphone signal
+    (`MIN_ECHO_OVER_OTHER_DB`, 0 dB).
     """
 
     def __init__(self) -> None:

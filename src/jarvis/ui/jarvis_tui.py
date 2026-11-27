@@ -72,7 +72,8 @@ from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
-from jarvis.ui.transcript_view import LABEL_WIDTH, MEASURE, TranscriptView
+from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
+from jarvis.ui.turn_block import GAP
 from jarvis.ui.ui_sources import UiSources
 
 VIEWS = ["brain", "transcript", "tasks"]
@@ -120,7 +121,6 @@ MARGINED = (
     ("#top", 0), ("#status", 0), ("#brain", 0), ("#transcript", 1), ("#prompt", 0),
     ("#keys", 0), ("#tasks", 1),
 )
-SCROLLBAR = 1
 SLIDE_S = 0.15
 FADE_S = 1.0
 COPIED_S = 1.0
@@ -754,7 +754,8 @@ class JarvisTui(App[None]):
 
     def _show_live(self) -> None:
         state = self.state
-        width = min(self.size.width - 2 * self._margin - SCROLLBAR, MEASURE) - LABEL_WIDTH - 2
+        left, column = self.transcript.column()
+        width = column - LABEL_WIDTH - GAP
         if state.reply:
             label, color, ink = ASSISTANT_LABEL, STEEL, STEEL
             segments = [("", self._printer.revealed(state.reply, time.monotonic()))]
@@ -772,5 +773,5 @@ class JarvisTui(App[None]):
                 segments.extend(self._printer.live_segments(text, corrections))
         rows = self._printer.partial_rows(segments, width, ROWS) if segments else []
         follow = self.transcript.following
-        if self.live.show(label, color, ink, rows) and follow:
+        if self.live.show(label, color, ink, rows, left) and follow:
             self.call_after_refresh(self.transcript.scroll_end, duration=SLIDE_S)

@@ -301,6 +301,26 @@ async def test_the_transcript_rewraps_to_the_new_width_on_resize():
         assert len(widths) < 8
 
 
+async def test_the_live_line_starts_at_the_same_columns_as_a_recorded_turn():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        await pilot.resize_terminal(220, 42)
+        await relayout(pilot)
+        app.transcript.add_turn("You", "recorded words")
+        bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
+        bus.publish(partial("U-1", "live words"))
+        await settle(pilot)
+        await relayout(pilot)
+        row = next(line.text for line in app.transcript.lines if "You" in line.text)
+        live = app.query_one("#live", Static)
+        left = live.styles.padding.left
+        text = str(live.render())
+        assert left > 0
+        assert live.region.x - app.transcript.region.x + left == row.index("You")
+        assert live.region.x - app.transcript.region.x + left + text.index("live") - text.index(
+            "You"
+        ) == row.index("recorded")
+
+
 async def test_the_transcript_follows_turns_that_arrive_between_partials():
     words = "so what did Knight write about the grant " * 4
     async with running() as (bus, app, pilot, _):

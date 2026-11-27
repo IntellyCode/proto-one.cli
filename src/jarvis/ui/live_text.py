@@ -14,7 +14,8 @@ class LiveText(Static):
 
     The speaker label stands in the transcript's label column on the first row, the words sit
     beside it in italics and each correction draws in bold brass. `show` takes the wrapped rows,
-    newest last, and returns whether the number of rows changed. The widget has no height while
+    newest last, and the left offset of the transcript's column, and returns whether the number
+    of rows changed. The widget has no height while
     it shows no words.
     """
 
@@ -27,9 +28,10 @@ class LiveText(Static):
         self._rows = 0
 
     def show(
-        self, label: str, color: str, ink: str, rows: list[list[tuple[str, str]]]
+        self, label: str, color: str, ink: str, rows: list[list[tuple[str, str]]], left: int = 0
     ) -> bool:
-        """Shows `rows` of styled fragments under `label`; no rows hides the widget."""
+        """Shows `rows` of styled fragments under `label`, `left` cells in; no rows hides it."""
+        self.styles.padding = (0, 0, 0, left)
         changed = len(rows) != self._rows
         self._rows = len(rows)
         self.display = bool(rows)
