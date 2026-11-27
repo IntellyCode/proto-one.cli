@@ -325,6 +325,8 @@ carries it from the next session, after a reload or a handover.
 
 ## The screen and its keys
 
+Every hint line names the fold key as `ctrl+o fold/unfold`. The Transcript and the agent view hold a text column of up to 160 cells. Text selected with the mouse in any view is copied to the macOS clipboard and the status bar shows a dim `copied` for a second; in the Transcript and the agent view the copy holds the content of the selected rows, lines that wrapped on screen joined into one line with single spaces, real line and paragraph breaks kept, and the labels and times left out.
+
 The screen opens on the Brain (Ctrl-B), the first view, to the left of the Transcript (Ctrl-T). The
 Transcript shows the whole conversation under the labels You and Jarvis, one line per speaker
 until a pause of five seconds or another speaker, with a blank line before each change of speaker and before the tool blocks that follow a turn, with the words being heard and spoken at the
@@ -347,9 +349,9 @@ Esc moves focus between the prompt and the page; Up and Down select within a col
 the items, Left and Right move to the card at the same height in the neighbouring column, Ctrl-X interrupts the
 selection, Ctrl-K stops it and Delete or Backspace deletes it after a second press. One dim hint line names the keys.
 An open agent fills the page: a header line (a `← Back` button, then Core N, title, status, model, time), a `Now` block
-with its current activity, a `Brief` block with its task (Ctrl-O unfolds it and the tool blocks), the live conversation
+with its current activity, a `Brief` block with its task (a click on it unfolds and folds the Brief alone; Ctrl-O unfolds and folds it with the tool blocks), the live conversation
 under the labels Core N, You and Jarvis, the agent's text as markdown with its LaTeX formulas as Unicode, and the input
-line `type to Core N`. A turn of the agent that opens with tool calls shows its first tool line on the label's row. The
+line `type to Core N`. An interruption of a turn draws as the dim line `✕ interrupted` without a label. A turn of the agent that opens with tool calls shows its first tool line on the label's row. The
 prompt writes to the agent; Ctrl-X interrupts it, Ctrl-K stops it and Esc or the `← Back` button returns to the page.
 Every agent has a title, a few words in your terms that Jarvis writes when he starts it (`agent_start` takes `task`,
 `title` and `name`); cards, Recent items, the agent view's header, the Transcript and `agent_list` show it, and an agent

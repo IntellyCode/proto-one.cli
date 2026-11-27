@@ -14,6 +14,7 @@ from jarvis.ui.transcript_view import JARVIS, TranscriptView
 OWNER = "You"
 RUNNING = "(running)"
 ARGUMENT_LIMIT = 200
+INTERRUPTED = "✕ interrupted"
 
 
 class AgentView(TranscriptView):
@@ -21,8 +22,10 @@ class AgentView(TranscriptView):
 
     `show` clears the pane and draws the agent's entries; `add_entry` appends one more. The
     labels are the agent's core label (`Core N`) for its texts, `You` for the owner's messages
-    and `Jarvis` for the messages of System 1. The agent's text draws as markdown with its LaTeX
-    formulas as Unicode (`MarkdownWords`); the owner's and Jarvis's lines are plain text. A tool
+    and `Jarvis` for the messages of System 1; an interruption draws as the dim line
+    `✕ interrupted` in the content column of a turn with an empty label. The agent's text draws
+    as markdown with its LaTeX formulas as Unicode (`MarkdownWords`); the owner's and Jarvis's
+    lines are plain text. A tool
     call is a collapsed block of the transcript's kind that shows `(running)` until its result
     arrives and then the result; a block that opens the agent's turn carries the agent's label in
     the label column of its first row. An entry already drawn from the list `show` received is
@@ -77,6 +80,9 @@ class AgentView(TranscriptView):
                 )
             case "tool_result":
                 self._finish(entry)
+            case "interrupted":
+                self._speaker = None
+                self.add_turn("", Text(INTERRUPTED, style=INK_DIM), stamp="")
 
     def _finish(self, entry: AgentEntry) -> None:
         number = self._calls.pop(entry.call_id, None)

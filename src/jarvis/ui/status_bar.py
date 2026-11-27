@@ -48,6 +48,11 @@ class StatusBar(Static):
         self._state = state
         self.word = "idle"
         self._shown: tuple[str, tuple[tuple[int, int, str], ...]] | None = None
+        self._notice = ("", 0.0)
+
+    def notify(self, word: str, until: float) -> None:
+        """Shows the dim `word` at the right of the bar until the monotonic time `until`."""
+        self._notice = (word, until)
 
     def show(self, now: float) -> None:
         """Redraws the bar for the monotonic time `now`."""
@@ -94,6 +99,8 @@ class StatusBar(Static):
         for system in state.systems.values():
             if system.status == "failed":
                 right.append("   " * bool(right) + str(system.detail), style=f"bold {WARM}")
+        if now < self._notice[1]:
+            right.append("   " * bool(right) + self._notice[0], style=INK_DIM)
         text.append(" " * max(2, self.content_size.width - len(text) - len(right)))
         text.append_text(right)
         spans = tuple((span.start, span.end, str(span.style)) for span in text.spans)

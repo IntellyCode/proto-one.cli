@@ -7658,3 +7658,21 @@ an agent without leaving the table.
 **Why:** the owner approved the redesign renders; a title in the owner's terms reads faster than a
 slug, and `name` keeps addressing stable.
 
+
+## D-518 Selection copies to the clipboard; interruptions draw as a line
+
+**Status:** accepted, 2026-11-27. Amends D-517.
+
+**Decision:**
+- A mouse selection in any view is copied to the macOS clipboard through `Clipboard` at
+  `TextSelected` (`SelectionCopier`) and the status bar shows `copied` for a second. In the
+  Transcript and the agent view the copy holds the logical text of the selected rows (`RowTexts`):
+  wrapped lines join with single spaces, real breaks stay, labels, times and margins are left out.
+- `AgentHistory` turns Claude Code's `[Request interrupted by user…]` messages into entries of kind
+  `interrupted`; the agent view draws them as the dim line `✕ interrupted` without a speaker.
+- Every hint line reads `ctrl+o fold/unfold`; a click on the Brief block folds it alone.
+- The text column of the Transcript and the agent view holds up to 160 cells; the tab underline
+  moves in 0.15 s (`SnapTabs`).
+- UI tests wait on events and conditions (`until`, `relayout`, `wait_for_animation`).
+
+**Why:** Terminal.app ignores OSC 52, so Textual's own copy never reaches the clipboard.

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from jarvis.agents import Agents
 from jarvis.contracts import SystemStatus, TurnView
+from jarvis.mac.clipboard import Clipboard
 
 
 class UiSources(BaseModel):
@@ -15,7 +16,8 @@ class UiSources(BaseModel):
     `playing` whether audio reaches the device, and `systems` the latest status of every
     registered system, which seeds a terminal that attaches after startup began. `agents` is the
     `Agents` component the Tasks page and the agent view read and act through, None when the
-    instance holds no agents.
+    instance holds no agents. `clipboard` receives the text the owner selects with the mouse, None
+    when selections stay uncopied.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -26,3 +28,4 @@ class UiSources(BaseModel):
     playing: Callable[[], bool]
     systems: Callable[[], dict[str, SystemStatus]]
     agents: Annotated[Agents | None, SkipValidation] = None
+    clipboard: Annotated[Clipboard | None, SkipValidation] = None

@@ -222,4 +222,6 @@ def _entry(entry: AgentEntry, chars: int) -> str:
             body = f"{entry.tool} returned{' an error' if entry.is_error else ''}: {entry.text}"
         case "message":
             body = f"message from {entry.sender}: {entry.text}"
+        case "interrupted":
+            body = "interrupted by the owner"
     return body[:chars]

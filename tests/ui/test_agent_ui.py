@@ -102,7 +102,10 @@ def entry(kind: str, **fields) -> AgentEntry:
 
 @asynccontextmanager
 async def running(
-    agents: FakeAgents | None, view: str = "tasks", size: tuple[int, int] = SIZE
+    agents: FakeAgents | None,
+    view: str = "tasks",
+    size: tuple[int, int] = SIZE,
+    clipboard: object | None = None,
 ) -> AsyncIterator[tuple[EventBus, JarvisTui, Pilot, list]]:
     bus = EventBus(asyncio.get_running_loop())
     published = bus.subscribe(UserTextSubmitted)
@@ -113,6 +116,7 @@ async def running(
         playing=lambda: False,
         systems=lambda: {},
         agents=agents,
+        clipboard=clipboard,
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor")
     async with app.run_test(size=size) as pilot:
@@ -437,12 +441,13 @@ async def test_delete_asks_once_then_removes_the_agent():
 async def test_the_hint_lines_name_the_keys_in_the_picker_and_the_agent_view():
     async with running(alpha_beta()) as (_, app, pilot, _):
         hint = str(app.tasks.query_one("#table-hint").render())
-        for word in ("select", "double-click", "expands", "delete", "ctrl+x", "ctrl+k"):
+        words = ("select", "double-click", "ctrl+o fold/unfold", "delete", "ctrl+x", "ctrl+k")
+        for word in words:
             assert word in hint
         assert "resume" not in hint
         await open_selected(app, pilot)
         hint = str(app.tasks.query_one("#agent-hint").render())
-        for word in ("esc back", "ctrl+x", "ctrl+o"):
+        for word in ("esc back", "ctrl+x", "ctrl+o fold/unfold"):
             assert word in hint
         assert "resume" not in hint and "ctrl+e" not in hint
 
@@ -647,3 +652,40 @@ async def test_the_back_button_returns_to_the_table_and_the_placeholder():
         assert app.tasks.query_one("#table-page").display
         assert not app.tasks.query_one("#agent-page").display
         assert app.query_one(MessageBox).placeholder.startswith("type to Jarvis")
+
+
+async def test_an_interruption_marker_draws_as_a_dim_system_line_without_a_label():
+    agents = alpha_beta()
+    agents.entry_list = [
+        entry("text", text="Looking."),
+        entry("interrupted"),
+        entry("text", text="Back."),
+    ]
+    async with running(agents) as (_, app, pilot, _):
+        await open_selected(app, pilot)
+        rows = [line.text.strip() for line in app.agent_view.lines if line.text.strip()]
+    assert rows[1] == "✕ interrupted"
+    assert rows[0].startswith("Core") and rows[2].startswith("Core")
+
+
+async def test_a_click_on_the_brief_folds_it_alone_and_ctrl_o_folds_everything():
+    agents = alpha_beta()
+    agents.records[0].task = "brief words " * 60
+    agents.entry_list = [entry("tool_call", tool="Read", call_id="c1"),
+                         entry("tool_result", tool="Read", call_id="c1", text="result text")]
+    async with running(agents, size=(200, 60)) as (_, app, pilot, _):
+        await open_selected(app, pilot)
+        await relayout(pilot)
+        brief = app.tasks.query_one("#agent-brief")
+        folded = brief.region.height
+        await pilot.click("#agent-brief")
+        await relayout(pilot)
+        assert brief.region.height > folded
+        assert not any("result text" in text for text in app.agent_view.printed)
+        await pilot.click("#agent-brief")
+        await relayout(pilot)
+        assert brief.region.height == folded
+        await pilot.press("ctrl+o")
+        await relayout(pilot)
+        assert brief.region.height > folded
+        assert any("result text" in text for text in app.agent_view.printed)

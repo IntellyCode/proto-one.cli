@@ -3,21 +3,25 @@ from datetime import datetime
 from typing import Any
 
 from rich.padding import Padding
+from rich.segment import Segment
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 from textual.binding import Binding
 from textual.events import Click
+from textual.strip import Strip
 
 from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.row_texts import RowTexts
 from jarvis.ui.terminal_text import clean
 from jarvis.ui.tool_frame import look
 from jarvis.ui.turn_block import GAP, STAMP_WIDTH, TurnBlock
 
 LABEL_WIDTH = 10
 TOOL_INDENT = 4
-MEASURE = 140
+MEASURE = 160
 OWNER = "You"
 JARVIS = "Jarvis"
 JOIN_GAP_S = 5.0
@@ -54,6 +58,7 @@ class TranscriptView(FollowingLog):
         scrollbar-background: {BG}; scrollbar-color: {INK_FAINT};
         scrollbar-color-hover: {INK_DIM}; scrollbar-color-active: {BRASS};
     }}
+    TranscriptView:focus {{ background-tint: {BG} 0%; }}
     """
 
     BINDINGS = [
@@ -70,6 +75,40 @@ class TranscriptView(FollowingLog):
         self._entries: list[tuple[Any, ...]] = []
         self._selected: int | None = None
         self._next_tool = 0
+        self._rows = RowTexts()
+        self._rows_stale = False
+        self._shaded: tuple[int, int] | None = None
+
+    def clear(self) -> "TranscriptView":
+        """Clears the lines and the texts behind them."""
+        self._rows.clear()
+        super().clear()
+        return self
+
+    def shade_rows(self, rows: tuple[int, int] | None) -> None:
+        """Shades the content cells of rows `rows` (first, last), or clears the shading for None."""
+        if rows != self._shaded:
+            self._shaded = rows
+            self.refresh()
+
+    def render_line(self, y: int) -> Strip:
+        """Returns line `y` of the view, its content cells shaded inside the highlighted rows."""
+        strip = super().render_line(y)
+        row = y + int(self.scroll_offset.y)
+        span = self._rows.span(row)
+        if self._shaded is None or span is None:
+            return strip
+        if not self._shaded[0] <= row <= self._shaded[1]:
+            return strip
+        left, right = span
+        cuts = [left, min(right, strip.cell_length)]
+        before, inside, after = [*strip.divide(cuts), Strip([])][:3]
+        band = Segment.apply_style(list(inside), post_style=Style(bgcolor=INK_FAINT))
+        return Strip.join([before, Strip(band, inside.cell_length), after])
+
+    def copy_text(self, first: int, last: int) -> str:
+        """Returns the words of rows `first` to `last` with wrapped lines joined."""
+        return self._rows.text(self.lines, self.app.console, first, last)
 
     def add_tool(
         self, name: str, args: str, result: str, label: str = "", stamp: str | None = None
@@ -153,21 +192,40 @@ class TranscriptView(FollowingLog):
         head.append(f"{mark} ", style=color)
         head.append(title, style=INK_DIM)
         self.printed.append(f"{glyph} {name}({args})")
-        self._write_measured(self._tool_row(head, label=label, stamp=stamp))
+        self._write_measured(
+            self._tool_row(head, label=label, stamp=stamp), head, LABEL_WIDTH + GAP,
+            STAMP_WIDTH + 1 if stamp else 0,
+        )
         if expanded:
             shown = result or "(no result)"
             self.printed.append(shown)
             body = Text(shown, style=INK_DIM)
-            self._write_measured(self._tool_row(body, TOOL_INDENT))
+            self._write_measured(
+                self._tool_row(body, TOOL_INDENT), body, LABEL_WIDTH + GAP + TOOL_INDENT
+            )
 
-    def _write_measured(self, renderable: Any) -> None:
-        """Writes `renderable` in a column of at most `MEASURE` cells, centred in the pane."""
+    def _write_measured(
+        self, renderable: Any, words: Any, offset: int = 0, reserved: int = 0
+    ) -> None:
+        """Writes `renderable` in a column of at most `MEASURE` cells, centred in the pane.
+
+        The `words` of the block start `offset` cells into the column and stop `reserved` cells
+        before its end; `copy_text` returns them.
+        """
         width = self._render_width()
+        left = 0
         if width:
             left = max(width - MEASURE, 0) // 2
             right = max(width - MEASURE, 0) - left
             renderable = Padding(renderable, (0, right, 0, left))
+        first = len(self.lines)
         self.write(renderable, width=width, expand=True)
+        self._rows_stale |= not self._size_known
+        if self._size_known:
+            self._rows.add(
+                first, len(self.lines) - first, words, left + offset,
+                left + min(MEASURE, width or MEASURE) - reserved,
+            )
 
     def _tool_row(
         self, text: Text, indent: int = 0, label: str = "", stamp: str = ""
@@ -198,7 +256,7 @@ class TranscriptView(FollowingLog):
             clean(line), style=INK_DIM if dim else _style(line)
         )
         self.printed.append(text.plain)
-        self._write_measured(text)
+        self._write_measured(text, text)
 
     def relabel(self, turn_ids: list[str], display: str) -> None:
         """Shows `display` as the speaker of every entry holding a turn in `turn_ids`."""
@@ -312,7 +370,7 @@ class TranscriptView(FollowingLog):
             self.write(Text(""), width=self._render_width())
         self.printed.append(f"{label}: {text.plain}")
         block = TurnBlock(label, self._color(label), text, LABEL_WIDTH, stamp)
-        self._write_measured(block)
+        self._write_measured(block, text, LABEL_WIDTH + GAP, STAMP_WIDTH if stamp else 0)
 
     def _turn_precedes(self, label: str | None = None) -> bool:
         """Tells whether a blank line separates the latest entry from the one before it.
@@ -329,8 +387,9 @@ class TranscriptView(FollowingLog):
 
     def _rewrap(self) -> None:
         width = self.scrollable_content_region.width
-        if width and width != self._width:
+        if width and (width != self._width or self._rows_stale):
             self._width = width
+            self._rows_stale = False
             self._replay(lambda label, _: label)
 
     def _render_width(self) -> int | None:

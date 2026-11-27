@@ -40,6 +40,17 @@ async def settle(pilot: Pilot) -> None:
     await pilot._wait_for_screen()
 
 
+UNTIL_S = 5.0
+
+
+async def until(condition: Callable[[], bool]) -> None:
+    """Yields to the event loop until `condition` holds, for at most `UNTIL_S` seconds."""
+    deadline = time.monotonic() + UNTIL_S
+    while not condition():
+        assert time.monotonic() < deadline
+        await asyncio.sleep(0)
+
+
 LAYOUT_PASSES = 50
 
 
@@ -303,7 +314,7 @@ async def test_the_transcript_follows_turns_that_arrive_between_partials():
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
         for k in range(1, 9):
             bus.publish(partial("U-1", words[: 20 * k]))
-            await pilot.pause(0.03)
+            await until(lambda k=k: app.state.partials.get("U-1") == words[: 20 * k])
             transcript.add_turn("Jarvis", f"later {k}")
         await relayout(pilot)
         assert transcript.max_scroll_y - transcript.scroll_y <= 1

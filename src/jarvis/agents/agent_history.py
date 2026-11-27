@@ -8,6 +8,7 @@ from jarvis.contracts import AgentEntry, AgentSender
 from jarvis.personality.owner_name import OwnerName
 
 BEGIN = "Begin the task in your brief."
+INTERRUPT = "[Request interrupted by user"
 
 
 class AgentHistory:
@@ -16,8 +17,9 @@ class AgentHistory:
     `tagged` puts the sender's label in front of a message, `[<owner>] <text>` or
     `[<assistant>] <text>`, with the assistant's configured name. `entries` reads the main
     thread of a persisted session from its jsonl file in the working folder `AgentFolders` names
-    and returns its text, tool calls, tool results and messages as entries; a message's sender
-    is read from its tag, and the opening message that starts the task is left out.
+    and returns its text, tool calls, tool results, messages and interruption markers as
+    entries; a message's sender is read from its tag, and the opening message that starts the
+    task is left out.
     """
 
     def __init__(self, owner: OwnerName, assistant: str, folders: AgentFolders):
@@ -69,6 +71,8 @@ class AgentHistory:
                     call_id=block["tool_use_id"],
                     is_error=bool(block.get("is_error")),
                 )
+            case "user", "text" if block["text"].startswith(INTERRUPT):
+                return AgentEntry(ts=ts, kind="interrupted")
             case "user", "text" if block["text"] != BEGIN:
                 sender, text = self._split(block["text"])
                 return AgentEntry(ts=ts, kind="message", text=text, sender=sender)

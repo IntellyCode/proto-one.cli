@@ -5,6 +5,7 @@ from textual.widgets import Button, Static
 
 from jarvis.ui.agent_summary import plain_markdown, wrap_words
 from jarvis.ui.agent_view import AgentView
+from jarvis.ui.brief_block import BriefBlock
 from jarvis.ui.palette import BG, FAILED, INK_DIM, WARM
 from jarvis.ui.status_bar import MARGIN
 from jarvis.ui.task_picker import TaskPicker
@@ -13,10 +14,10 @@ from jarvis.ui.transcript_view import LABEL_WIDTH
 from jarvis.ui.turn_block import GAP, TurnBlock
 
 TABLE_HINT = (
-    "↑↓←→ select · enter or double-click opens · ctrl+o expands · del delete"
+    "↑↓←→ select · enter or double-click opens · ctrl+o fold/unfold · del delete"
     " · ctrl+x interrupt · ctrl+k stop"
 )
-AGENT_HINT = "esc back · enter sends · ctrl+o unfolds the brief and the tools · ctrl+x interrupt"
+AGENT_HINT = "esc back · enter sends · ctrl+o fold/unfold · ctrl+x interrupt"
 
 
 class TasksPane(Vertical):
@@ -33,7 +34,7 @@ class TasksPane(Vertical):
     TasksPane #table-page, TasksPane #agent-page {{ height: 1fr; }}
     TasksPane {{ align-horizontal: center; }}
     TasksPane #table-page {{ width: 1fr; }}
-    TasksPane #agent-page {{ display: none; width: 1fr; max-width: 142; }}
+    TasksPane #agent-page {{ display: none; width: 1fr; max-width: 162; }}
     TasksPane #agent-now {{ height: auto; }}
     TasksPane #agent-brief {{ height: auto; margin-bottom: 1; }}
     TasksPane #agent-top {{ height: 1; margin-bottom: 1; }}
@@ -60,7 +61,7 @@ class TasksPane(Vertical):
                 yield Button("← Back", id="agent-back", compact=True)
                 yield Static("", id="agent-head")
             yield Static("", id="agent-now")
-            yield Static("", id="agent-brief")
+            yield BriefBlock("", id="agent-brief")
             yield self.agent_view
             yield Static(AGENT_HINT, id="agent-hint", classes="hint")
 
@@ -86,7 +87,7 @@ class TasksPane(Vertical):
         plain = plain_markdown(text)
         width = max(self.content_size.width - LABEL_WIDTH - GAP, 20)
         shown = plain if unfolded else " ".join(wrap_words(plain, width, 1))
-        for brief in self.query("#agent-brief").results(Static):
+        for brief in self.query("#agent-brief").results(BriefBlock):
             brief.update(self._block("Brief", Text(shown, style=INK_DIM)))
 
     @staticmethod

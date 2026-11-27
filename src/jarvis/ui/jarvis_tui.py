@@ -14,7 +14,7 @@ from textual.actions import SkipAction
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.events import Key, Resize
+from textual.events import Key, Resize, TextSelected
 from textual.widgets import Button, ContentSwitcher, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
@@ -55,12 +55,15 @@ from jarvis.ui.agent_summary import AgentSummaries
 from jarvis.ui.agent_view import header
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
+from jarvis.ui.brief_block import BriefBlock
 from jarvis.ui.die_captions import DieCaptions
 from jarvis.ui.die_plate import DiePlate
 from jarvis.ui.layout_keys import KEY_M, LayoutKeys
 from jarvis.ui.live_text import ROWS, LiveText
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.selection_copier import SelectionCopier
+from jarvis.ui.snap_tabs import SnapTabs
 from jarvis.ui.status_bar import MARGIN, StatusBar, margin_for
 from jarvis.ui.status_line import PENDING, loading
 from jarvis.ui.status_marks import asking
@@ -105,7 +108,7 @@ EVENTS = (
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
-    "esc view ↔ input · ←/→ views · ctrl+t/b/g tabs · ctrl+o fold tools · ctrl+r reload"
+    "esc view ↔ input · ←/→ views · ctrl+t/b/g tabs · ctrl+o fold/unfold · ctrl+r reload"
     " · ctrl+d quit"
 )
 MUTE_KEY = " · esc m mute"
@@ -120,6 +123,7 @@ MARGINED = (
 SCROLLBAR = 1
 SLIDE_S = 0.15
 FADE_S = 1.0
+COPIED_S = 1.0
 
 
 class JarvisTui(App[None]):
@@ -243,6 +247,7 @@ class JarvisTui(App[None]):
         self._agents = sources.agents
         self._open: str | None = None
         self._brief_open = False
+        self._copier = None if sources.clipboard is None else SelectionCopier(sources.clipboard)
         self._confirm: str | None = None
         self.bar = StatusBar(self.state, id="status")
         self._fps = config.fps
@@ -266,7 +271,7 @@ class JarvisTui(App[None]):
         """Yields the header, the views, the input line and the key line."""
         with Horizontal(id="top"):
             yield Static("Jarvis", id="brand")
-            yield Tabs(*[Tab(view.capitalize(), id=f"tab-{view}") for view in VIEWS])
+            yield SnapTabs(*[Tab(view.capitalize(), id=f"tab-{view}") for view in VIEWS])
             yield Static("", id="clock")
         yield self.bar
         with ContentSwitcher(initial="brain"):
@@ -318,6 +323,22 @@ class JarvisTui(App[None]):
             self.tasks.table.toggle_expand()
         else:
             self.transcript.toggle_all_tools()
+
+    def on_brief_block_clicked(self, event: BriefBlock.Clicked) -> None:
+        """Unfolds or folds the Brief block alone."""
+        self._brief_open = not self._brief_open
+        self._show_brief()
+
+    def on_text_selected(self, event: TextSelected) -> None:
+        """Copies the mouse selection to the clipboard and notes `copied` in the status bar."""
+        if self._copier is not None and self._copier.copy(self.screen):
+            self.bar.notify("copied", time.monotonic() + COPIED_S)
+            state = self.screen._select_state
+            self.set_timer(COPIED_S, lambda: self._release(state))
+
+    def _release(self, state: object) -> None:
+        if self.screen_stack and self.screen._select_state is state:
+            self.screen.clear_selection()
 
     async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""
@@ -668,6 +689,8 @@ class JarvisTui(App[None]):
             return
         self._show_status()
         self._show_agents()
+        if self._copier is not None and self.screen_stack:
+            self._copier.shade(self.screen)
         if self.state.reply:
             self._show_live()
 

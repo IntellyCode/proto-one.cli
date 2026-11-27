@@ -87,10 +87,10 @@ async def test_the_pane_follows_turns_that_arrive_while_the_live_area_changes_he
         for k in range(6):
             live.update("\n".join(f"partial {j}" for j in range(1 + k % 3)))
             view.scroll_end(duration=0.15)
-            await pilot.pause(0.02)
+            await relayout(pilot)
             view.add_turn("Alex", f"during {k}")
-        await pilot.pause(0.4)
-        await pilot.pause(0.4)
+        await pilot.wait_for_animation()
+        await relayout(pilot)
         assert view.max_scroll_y - view.scroll_y <= 1
 
 

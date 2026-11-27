@@ -8,6 +8,7 @@ from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.name_gate import NameGate
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TypedMode
+from jarvis.mac.clipboard import Clipboard
 from jarvis.speech import SpeechOutput
 from jarvis.speech.cues import Cues
 from jarvis.speech.speech_router import SpeechRouter
@@ -121,6 +122,7 @@ class VoiceBuilder:
                 playing=lambda: parts.speech_out.is_playing(),
                 systems=lambda: {**parts.startup.systems, **parts.shutdown.systems},
                 agents=parts.agents,
+                clipboard=_clipboard(),
             ),
             paths.data_dir / "logs" / "native.log",
             mute if self._voice else None,
@@ -172,3 +174,9 @@ class VoiceBuilder:
             muted=lambda: parts.listening is not None and parts.listening.muted,
             transcription=parts.transcription,
         )
+
+
+def _clipboard() -> Clipboard:
+    import AppKit
+
+    return Clipboard(AppKit.NSPasteboard.generalPasteboard())

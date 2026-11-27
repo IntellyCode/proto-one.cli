@@ -98,6 +98,8 @@ async def test_history_rebuilds_entries_with_senders(monkeypatch, tmp_path):
         message("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "text"}]),
         message("user", "[Alex] also Y"),
         message("user", "[Jarvis] hurry"),
+        message("user", [{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
+        message("user", "[Request interrupted by user]"),
         message("assistant", [{"type": "text", "text": "Done."}]),
     ]
     seen = []
@@ -114,6 +116,8 @@ async def test_history_rebuilds_entries_with_senders(monkeypatch, tmp_path):
         ("tool_result", "Read", None),
         ("message", None, "owner"),
         ("message", None, "jarvis"),
+        ("interrupted", None, None),
+        ("interrupted", None, None),
         ("text", None, None),
     ]
     assert entries[2].text == "text" and entries[3].text == "also Y" and entries[0].ts == 5.0

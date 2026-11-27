@@ -32,7 +32,7 @@ async def resized(app, pilot, width: int, height: int = 40) -> list[str]:
     await relayout(pilot)
     deadline = time.monotonic() + AUDIT_WAIT_S
     while (bad := audit(app, width)) and time.monotonic() < deadline:
-        await pilot.pause(0.01)
+        await relayout(pilot)
     return bad
 
 

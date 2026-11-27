@@ -10,11 +10,12 @@ class AgentEntry(BaseModel):
 
     `kind` is `text` (an assistant text), `tool_call` (`tool` with its `arguments`), `tool_result`
     (the `text` of the call `call_id` made by `tool`; `is_error` marks a failed call) or `message`
-    (a user message sent by `sender`).
+    (a user message sent by `sender`) or `interrupted` (the marker Claude Code records when the
+    owner interrupts a turn).
     """
 
     ts: float
-    kind: Literal["text", "tool_call", "tool_result", "message"]
+    kind: Literal["text", "tool_call", "tool_result", "message", "interrupted"]
     text: str = ""
     tool: str | None = None
     arguments: dict[str, Any] | None = None
