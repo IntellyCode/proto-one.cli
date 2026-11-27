@@ -99,8 +99,8 @@ async def test_the_audio_slot_words():
         assert await read(bus, app, pilot, turn("user_speaking")) == "● listening"
         assert await read(bus, app, pilot, turn("user_paused", "user_speaking")) == "● listening"
         assert await read(bus, app, pilot, turn("idle", "user_paused")) == "○ idle"
-        assert await read(bus, app, pilot, play(True)) == "▶ speaking"
-        assert await read(bus, app, pilot, play(True, typed=True)) == "▶ typing"
+        assert await read(bus, app, pilot, play(True)) == "● speaking"
+        assert await read(bus, app, pilot, play(True, typed=True)) == "● typing"
         assert await read(bus, app, pilot, play(False)) == "○ idle"
         muted = ListeningChanged(ts=TS, muted=True, reason="owner")
         assert await read(bus, app, pilot, muted) == "○ quiet"
@@ -108,21 +108,21 @@ async def test_the_audio_slot_words():
 
 async def test_the_mind_slot_follows_generation_and_excludes_speaking():
     async with running() as (bus, app, pilot, _):
-        assert await read(bus, app, pilot, mind(True)) == "○ quiet · ⠋ thinking"
-        assert await read(bus, app, pilot, play(True)) == "▶ speaking"
-        assert await read(bus, app, pilot, play(False)) == "○ quiet · ⠋ thinking"
+        assert await read(bus, app, pilot, mind(True)) == "○ quiet · ● thinking"
+        assert await read(bus, app, pilot, play(True)) == "● speaking"
+        assert await read(bus, app, pilot, play(False)) == "○ quiet · ● thinking"
         assert await read(bus, app, pilot, mind(False)) == "○ idle"
 
 
 async def test_the_hands_slot_follows_tools_and_combines():
     async with running() as (bus, app, pilot, _):
-        assert await read(bus, app, pilot, mind(True, True)) == "○ quiet · ⠋ thinking · ◆ working"
-        assert await read(bus, app, pilot, mind(False, True)) == "○ quiet · ◆ working"
-        assert await read(bus, app, pilot, turn("user_speaking")) == "● listening · ◆ working"
-        both = "● listening · ⠋ thinking · ◆ working"
+        assert await read(bus, app, pilot, mind(True, True)) == "○ quiet · ● thinking · ● working"
+        assert await read(bus, app, pilot, mind(False, True)) == "○ quiet · ● working"
+        assert await read(bus, app, pilot, turn("user_speaking")) == "● listening · ● working"
+        both = "● listening · ● thinking · ● working"
         assert await read(bus, app, pilot, mind(True, True)) == both
         assert await read(bus, app, pilot, turn("idle", "user_speaking"), play(True)) == (
-            "▶ speaking · ◆ working"
+            "● speaking · ● working"
         )
         assert await read(bus, app, pilot, mind(False, False), play(False)) == "○ idle"
 
@@ -146,7 +146,7 @@ async def test_every_failed_system_shows_its_detail_in_the_systems_order():
 async def test_transcription_reads_transcribing_in_the_audio_slot_and_returns_after():
     async with running() as (bus, app, pilot, _):
         on = TranscriptionChanged(ts=TS, on=True, source="key")
-        assert await read(bus, app, pilot, on, turn("user_speaking")) == "▶ transcribing"
+        assert await read(bus, app, pilot, on, turn("user_speaking")) == "◐ transcribing"
         off = TranscriptionChanged(ts=TS, on=False, source="key")
         assert await read(bus, app, pilot, off) == "● listening"
 

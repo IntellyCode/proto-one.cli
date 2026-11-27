@@ -60,12 +60,12 @@ class DieCaptions(Widget):
         height, width = self.size.height, self.size.width
         grid = [[(" ", INK_DIM)] * width for _ in range(height)]
         gutter = width - 2 if self._side == "left" else 1
-        left = 1 if self._side == "left" else 4
+        left = 0 if self._side == "left" else 4
         room = width - 5
         place, cursor = {}, 0
         for function in functions:
             place[function] = max(geometry.anchor[function][1], cursor)
-            cursor = place[function] + 3
+            cursor = place[function] + 2 + content[function][2].count("\n") + 1
         over = cursor - 1 - height
         bold: set[int] = set()
         self._blocks = {}
@@ -83,10 +83,12 @@ class DieCaptions(Widget):
                  INK_FAINT if faint else color)
             if function == self._plate.selected:
                 bold.add(row)
-            if len(line) > room - 2:
-                line = line[: room - 3] + "…"
-            _put(grid, row + 1, left + 2, line, INK_FAINT if faint else INK_DIM)
-            self._blocks[row] = self._blocks[row + 1] = function
+            self._blocks[row] = function
+            for k, text in enumerate(line.split("\n"), start=1):
+                if len(text) > room - 2:
+                    text = text[: room - 3] + "…"
+                _put(grid, row + k, left + 2, text, INK_FAINT if faint else INK_DIM)
+                self._blocks[row + k] = function
         strips = []
         for r, cells in enumerate(grid):
             segments = [Segment(char, _style(color, r in bold)) for char, color in cells]
@@ -157,11 +159,17 @@ def _thinking(state: BrainState) -> bool:
 
 
 def _hands(state: BrainState) -> Caption:
-    cores = ", ".join(f"Core {n}" for n in state.lit_cores)
+    cores = "\n".join(state.lit_titles)
+    parts = []
+    if state.working_count:
+        parts.append(f"working {state.working_count}" if state.working_count > 1 else "working")
+    if state.asking:
+        parts.append(f"asks {len(state.asking)}")
+    word = " · ".join(parts)
     if state.tool_running:
-        return "working", BRASS, f"a tool runs · {cores}" if cores else "a tool runs"
+        return word, BRASS, f"a tool runs\n{cores}" if cores else "a tool runs"
     if cores:
-        return "working", BRASS, cores
+        return word, BRASS, cores
     return "idle", INK_DIM, "tools ready"
 
 

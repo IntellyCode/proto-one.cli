@@ -18,7 +18,7 @@ from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
 from jarvis.ui.die_part import PARTS, DiePart
 from jarvis.ui.die_stage import ENCLOSURE, LIT, Stages, stages, staging
-from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.palette import BG, BRASS, BRASS_HI, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_line import HOLDING_STATES as HOLDING
 
 LISTENING = "user_speaking"
@@ -92,6 +92,7 @@ class DiePlate(Widget, can_focus=True):
         self._static: dict[int, Strip] = {}
         self._leader_fn: dict[tuple[int, int], str] = {}
         self._look: Stages | None = None
+        self._active: frozenset[str] = frozenset()
         self._timer: Timer | None = None
 
     @property
@@ -183,8 +184,30 @@ class DiePlate(Widget, can_focus=True):
         self.refresh()
         self.wake()
 
+    def _active_functions(self) -> frozenset[str]:
+        state = self.state
+        active = set()
+        if state.tool_running or state.lit_cores:
+            active.add("hands")
+        if state.turn_state in THINKING:
+            active.add("responder")
+        if state.playing:
+            active.add("voice")
+        if not state.user_muted and (state.turn_state == LISTENING or state.speech_active):
+            active.add("ear")
+        if state.closing:
+            active.add("sleep")
+        return frozenset(active)
+
+    def _frame_style(self, function: str, level: int, dark: frozenset[str]) -> Style:
+        if function in dark or level < LIT or (function == "ear" and self.state.user_muted):
+            return STYLES[INK_FAINT]
+        if function == self.selected or function in self._active:
+            return STYLES[BRASS]
+        return STYLES[INK_DIM]
+
     def _label_style(self, function: str, level: int, dark: frozenset[str]) -> Style:
-        if function in dark:
+        if function in dark or (function == "ear" and self.state.user_muted):
             return LABEL_FAINT
         if level < LIT:
             return LABEL_MUTED
@@ -209,6 +232,22 @@ class DiePlate(Widget, can_focus=True):
                 segments.append(Segment(muted_label[col], LABEL_MUTED))
                 continue
             label = labels.get(col)
+            frame = geometry.frames.get((y, col))
+            if frame is not None and frame[1] < 0:
+                lit = min(levels.values()) >= LIT
+                shown = outline and not geometry.labels.get(y, {}).get(col)
+                style = STYLES[INK_DIM if lit else INK_FAINT]
+                segments.append(Segment(frame[0], style) if shown else Segment(" ", BLANK))
+                continue
+            if frame is not None and label is None:
+                function = PARTS[frame[1]].function
+                if levels[function] >= ENCLOSURE:
+                    char = frame[0]
+                    style = self._frame_style(function, levels[function], dark)
+                    segments.append(Segment(char, style))
+                else:
+                    segments.append(Segment(" ", BLANK))
+                continue
             if label is not None:
                 char, i = label
                 function = PARTS[i].function
@@ -247,8 +286,10 @@ class DiePlate(Widget, can_focus=True):
         now = time.monotonic()
         geometry = self.geometry()
         look = stages(self.state, {part.function for part in PARTS}, now)
-        if look != self._look:
+        active = self._active_functions()
+        if look != self._look or active != self._active:
             self._look = look
+            self._active = active
             self._static = {}
             self.refresh()
         old = self._overlay_rows
@@ -349,8 +390,8 @@ def _cores(part: DiePart, interior: Interior, lit: list[int], phase: int, put: P
     for sx, sy, x, y in interior:
         column = int((x - x0) / (x1 - x0) * columns)
         row = int((y - y0) / (y1 - y0) * rows)
-        if row * columns + column + 1 in lit and (sx + sy + phase) % 3 == 0:
-            put(sx, sy, STEEL)
+        if row * columns + column + 1 in lit and (sx + sy) % 3 != 2:
+            put(sx, sy, BRASS_HI if phase // 3 % 2 else BRASS)
 
 
 def _breath(interior: Interior, depth: float, put: Put) -> None:

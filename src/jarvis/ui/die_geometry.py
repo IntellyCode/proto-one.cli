@@ -1,10 +1,10 @@
 import math
 
 from jarvis.ui.die_part import FRAMES, HEIGHT, PARTS, WIDTH, DiePart
-from jarvis.ui.palette import BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.palette import BRASS, BRASS_HI, INK, INK_DIM, INK_FAINT, STEEL, WARM
 
 BITS = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
-PRIORITY = {STEEL: 0, WARM: 1, BRASS: 2, INK: 3, INK_DIM: 4, INK_FAINT: 5}
+PRIORITY = {STEEL: 0, WARM: 1, BRASS: 2, BRASS_HI: 2, INK: 3, INK_DIM: 4, INK_FAINT: 5}
 
 type Interior = list[tuple[int, int, float, float]]
 
@@ -13,13 +13,15 @@ class DieGeometry:
     """The system-on-chip floorplan rasterised into braille cells for one widget size.
 
     A cell holds eight sub-pixels, two wide and four tall. `bits` and `colors` hold the static
-    engraving of every cell: block borders, block textures, the seal-ring frames and the dotted
+    engraving of every cell: block textures, and the dotted
     leader of every primary block; a cell takes the most prominent colour of its sub-pixels.
     `interior[i]` lists the inner sub-pixels of `PARTS[i]` with their plate coordinates.
-    `cell_fn` maps each cell to the function whose blocks cover most of it. `labels[row]` maps
-    the columns of each block name on that row to its character and part index. `anchor` holds
-    the label cell of each function's primary block, `side` the margin of its caption and
-    `leaders` the cells its leader line crosses, ordered from the block outwards.
+    `cell_fn` maps each cell to the function whose blocks cover most of it. `frames` maps the
+    border cells of each block, and of the die (index -1), to the character of its rounded frame
+    and its part index, and `labels[row]` maps the columns of each block name on the frame's top
+    edge to its character and part index. `anchor` holds the centre cell of each function's
+    primary block, `side` the margin of its caption and `leaders` the cells its leader line
+    crosses, ordered from the block outwards.
     """
 
     def __init__(self, cols: int, rows: int) -> None:
@@ -33,6 +35,8 @@ class DieGeometry:
         self.interior: list[Interior] = [[] for _ in PARTS]
         self.labels: dict[int, dict[int, tuple[str, int]]] = {}
         self.anchor: dict[str, tuple[int, int]] = {}
+        self.frames: dict[tuple[int, int], tuple[str, int]] = {}
+        self._outline()
         self._part_at = self._cover()
         self.cell_fn = [[self._majority(col, row) for col in range(cols)] for row in range(rows)]
         self._place_labels()
@@ -79,15 +83,36 @@ class DieGeometry:
         for i, part in enumerate(PARTS):
             x0, y0, x1, y1 = part.rect
             c0, r0 = self._cell(x0, y0)
-            c1, r1 = self._cell(x1, y1)
-            text = part.label[: max(0, c1 - c0 - 2)]
-            row = (r0 + r1) // 2
-            start = (c0 + c1) // 2 - len(text) // 2
-            line = self.labels.setdefault(row, {})
-            for k, char in enumerate(text):
-                line[start + k] = (char, i)
+            c1 = int((x1 + self.ox) * self.scale - 0.01)
+            r1 = max(int((y1 + self.oy) * self.scale / 2 - 0.01), r0 + 1)
+            self._frame_cells(i, c0, r0, c1, r1)
+            text = part.label[: max(0, c1 - c0 - 3)]
+            line = self.labels.setdefault(r0, {})
+            for k, char in enumerate(f" {text} "):
+                line[c0 + 1 + k] = (char, i)
             if part.primary:
-                self.anchor[part.function] = ((c0 + c1) // 2, row)
+                self.anchor[part.function] = ((c0 + c1) // 2, (r0 + r1) // 2)
+
+    def _outline(self) -> None:
+        """Records the rounded frame of the die, part index -1, around the blocks."""
+        x0, y0, x1, y1 = FRAMES[0]
+        c0, r0 = self._cell(x0, y0)
+        c1 = int((x1 + self.ox) * self.scale - 0.01)
+        r1 = int((y1 + self.oy) * self.scale / 2 - 0.01)
+        self._frame_cells(-1, c0, r0, c1, r1)
+
+    def _frame_cells(self, i: int, c0: int, r0: int, c1: int, r1: int) -> None:
+        """Records the rounded frame of block `i` as one character per border cell."""
+        for col in range(c0, c1 + 1):
+            self.frames[(r0, col)] = ("─", i)
+            self.frames[(r1, col)] = ("─", i)
+        for row in range(r0, r1 + 1):
+            self.frames[(row, c0)] = ("│", i)
+            self.frames[(row, c1)] = ("│", i)
+        for (row, col), char in (
+            ((r0, c0), "╭"), ((r0, c1), "╮"), ((r1, c0), "╰"), ((r1, c1), "╯"),
+        ):
+            self.frames[(row, col)] = (char, i)
 
     def _leader_cells(self, function: str) -> list[int]:
         col, _ = self.anchor[function]
@@ -105,8 +130,7 @@ class DieGeometry:
                 if i is not None:
                     color = self._block(i, sx, sy)
                 else:
-                    x, y = self.plate_xy(sx, sy)
-                    color = self._frame(x, y)
+                    color = None
                     for function in leader_rows.get(sy // 4, []):
                         if color is None:
                             color = self._leader(function, sx, sy)
@@ -126,19 +150,10 @@ class DieGeometry:
         for nx, ny in neighbours:
             inside = 0 <= nx < self.cols * 2 and 0 <= ny < self.rows * 4
             if not inside or self._part_at[ny][nx] != i:
-                return INK
+                return None
         x, y = self.plate_xy(sx, sy)
         self.interior[i].append((sx, sy, x, y))
         return _texture(part, x, y, sx, sy)
-
-    def _frame(self, x: float, y: float) -> str | None:
-        width = 0.32 / max(0.6, self.scale)
-        for x0, y0, x1, y1 in FRAMES:
-            inside = x0 - width <= x <= x1 + width and y0 - width <= y <= y1 + width
-            edge = min(abs(x - x0), abs(x - x1), abs(y - y0), abs(y - y1)) < width
-            if inside and edge:
-                return INK_DIM
-        return None
 
     def _leader(self, function: str, sx: int, sy: int) -> str | None:
         if sy % 4 != 1 or sx % 3:

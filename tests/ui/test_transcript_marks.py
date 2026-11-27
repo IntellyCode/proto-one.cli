@@ -1,4 +1,5 @@
 import asyncio
+import re
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
@@ -64,6 +65,7 @@ async def test_the_transcript_marks_a_corrected_voice_user_turn():
         strips = list(app.transcript.lines)
     segments = [segment for strip in strips for segment in strip._segments]
     words = "".join(segment.text for segment in segments).split()
+    words = [w for w in words if not re.fullmatch(r"\d\d:\d\d", w)]
     assert words == ["You", "ask", "Jarvis", "now"]
     assert any(
         "Jarvis" in segment.text and BRASS in str(segment.style) for segment in segments

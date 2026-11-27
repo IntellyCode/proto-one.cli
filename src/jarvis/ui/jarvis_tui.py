@@ -14,7 +14,7 @@ from textual.actions import SkipAction
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.events import Key
+from textual.events import Key, Resize
 from textual.widgets import Button, ContentSwitcher, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
@@ -61,14 +61,15 @@ from jarvis.ui.layout_keys import KEY_M, LayoutKeys
 from jarvis.ui.live_text import ROWS, LiveText
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
-from jarvis.ui.status_bar import MARGIN, StatusBar
+from jarvis.ui.status_bar import MARGIN, StatusBar, margin_for
 from jarvis.ui.status_line import PENDING, loading
+from jarvis.ui.status_marks import asking, humanize
 from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
-from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
+from jarvis.ui.transcript_view import LABEL_WIDTH, MEASURE, TranscriptView
 from jarvis.ui.ui_sources import UiSources
 
 VIEWS = ["brain", "transcript", "tasks"]
@@ -111,7 +112,12 @@ KEYS = (
 MUTE_KEY = " · esc m mute"
 DELETE_ASK = "Delete {}? Press Delete again to confirm · any other action cancels"
 PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
-TRANSCRIPT_MARGIN = 8
+NOW_WIDTH = 100
+NARROW = 120
+MARGINED = (
+    ("#top", 0), ("#status", 0), ("#brain", 0), ("#transcript", 1), ("#prompt", 0),
+    ("#keys", 0), ("#tasks", 1),
+)
 SCROLLBAR = 1
 SLIDE_S = 0.15
 FADE_S = 1.0
@@ -166,18 +172,21 @@ class JarvisTui(App[None]):
     Screen.booting #top, Screen.booting #status, Screen.booting #prompt, Screen.booting #keys {{
         visibility: hidden;
     }}
-    #top {{ height: 1; margin-top: 1; background: {BG}; padding: 0 {MARGIN}; }}
+    #top {{ height: 2; margin-top: 1; background: {BG}; padding: 0 {MARGIN}; }}
+    #brand {{ height: 1; }}
+    #clock {{ height: 1; }}
     #brand {{ width: 14; color: {WARM}; text-style: bold; }}
-    Tabs {{ width: 1fr; height: 1; background: {BG}; }}
+    Tabs {{ width: 1fr; height: 2; background: {BG}; }}
     Tabs Tab {{ color: {INK_DIM}; padding: 0 2; height: 1; }}
     Tabs Tab.-active {{ color: {WARM}; text-style: bold; }}
     Tabs Tab.-working, Tabs Tab.-working.-active {{ color: {BRASS}; }}
-    Tabs Underline {{ display: none; }}
+    Tabs Underline {{ background: {BG}; color: {INK_FAINT}; }}
+    Tabs Underline > .underline--bar {{ color: {BRASS}; background: {BG}; }}
     #clock {{ width: 20; color: {INK_DIM}; text-align: right; }}
     ContentSwitcher {{ height: 1fr; }}
     #brain {{ padding: 0 {MARGIN}; }}
     #die {{ height: 1fr; }}
-    #transcript {{ padding: 1 {TRANSCRIPT_MARGIN}; }}
+    #transcript {{ padding: 1 {MARGIN}; }}
     #log, #agent {{ height: 1fr; }}
     #prompt {{ height: auto; padding: 0 {MARGIN}; background: {BG}; }}
     #caret {{ width: 2; color: {BRASS}; }}
@@ -185,7 +194,7 @@ class JarvisTui(App[None]):
         width: 1fr; background: {BG}; color: {INK}; }}
     MessageBox:focus {{ border: none; }}
     MessageBox .text-area--cursor-line {{ background: {BG}; }}
-    #keys {{ height: auto; max-height: 2; color: {INK_FAINT}; padding: 0 {MARGIN};
+    #keys {{ height: auto; max-height: 2; color: {INK_DIM}; padding: 0 {MARGIN};
         margin-bottom: 1; }}
     """
     BINDINGS = [
@@ -198,7 +207,6 @@ class JarvisTui(App[None]):
         Binding("ctrl+o", "toggle_all_tools", show=False, priority=True),
         Binding("ctrl+x", "agent('interrupt')", show=False, priority=True),
         Binding("ctrl+k", "agent('stop')", show=False, priority=True),
-        Binding("ctrl+e", "agent('resume')", show=False, priority=True),
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
@@ -235,6 +243,7 @@ class JarvisTui(App[None]):
         self._outcomes: dict[str, str] = {}
         self._agents = sources.agents
         self._open: str | None = None
+        self._brief_open = False
         self._confirm: str | None = None
         self.bar = StatusBar(self.state, id="status")
         self._fps = config.fps
@@ -246,6 +255,7 @@ class JarvisTui(App[None]):
         self._turn_labels: dict[str, str] = {}
         self._polled: tuple[bool, str | None] | None = None
         self._clock = ""
+        self._margin = MARGIN
 
     def _seed_systems(self) -> None:
         self.state.systems = dict(self._sources.systems())
@@ -301,7 +311,14 @@ class JarvisTui(App[None]):
 
     def action_toggle_all_tools(self) -> None:
         """Opens every tool block of the shown pane, or collapses them all when all are open."""
-        (self.agent_view if self._agent_shown() else self.transcript).toggle_all_tools()
+        if self._agent_shown():
+            self._brief_open = not self._brief_open
+            self._show_brief()
+            self.agent_view.toggle_all_tools()
+        elif self.query_one(ContentSwitcher).current == "tasks":
+            self.tasks.table.toggle_expand()
+        else:
+            self.transcript.toggle_all_tools()
 
     async def action_reload(self) -> None:
         """Sets `reload_requested`; the app's owner decides when the reload runs."""
@@ -482,6 +499,10 @@ class JarvisTui(App[None]):
         self._confirm = None
         self._show_hint()
 
+    def _show_brief(self) -> None:
+        if self._open:
+            self.tasks.brief(self._agents.record(self._open).task, self._brief_open)
+
     def _show_hint(self) -> None:
         label = None if self._confirm is None else self._agents.record(self._confirm).label
         self.tasks.hint(None if label is None else DELETE_ASK.format(label))
@@ -503,9 +524,14 @@ class JarvisTui(App[None]):
     async def _open_agent(self, agent_id: str) -> None:
         record = self._agents.record(agent_id)
         entries = await self._agents.entries(agent_id)
+        brief = entries[0] if entries else None
+        if brief and brief.kind == "message" and brief.text.strip() == record.task.strip():
+            entries = entries[1:]
         self.agent_view.show(record.label, entries)
         self._open = agent_id
         self._confirm = None
+        self._brief_open = False
+        self._show_brief()
         self.tasks.show_agent(True)
         self.query_one(MessageBox).focus()
         self._redraw()
@@ -518,8 +544,21 @@ class JarvisTui(App[None]):
         self._show_hint()
         self._redraw()
 
-    def _keys(self) -> str:
+    def _keys(self, width: int | None = None) -> str:
+        width = self.size.width if width is None else width
+        if width and width < NARROW:
+            return "? keys"
         return KEYS if self._mute is None else KEYS + MUTE_KEY
+
+    def on_resize(self, event: Resize) -> None:
+        """Sets the side margins for the new width and shows the key line that fits."""
+        self._margin = margin_for(event.size.width)
+        for selector, vertical in MARGINED:
+            for widget in self.query(selector):
+                widget.styles.padding = (vertical, self._margin)
+        for keys in self.query("#keys").results(Static):
+            keys.update(self._keys(event.size.width))
+            self._redraw()
 
     def _tool_block(self, name: str, args: str, result: str) -> None:
         """Draws a tool call; an agent tool names its core in the header."""
@@ -671,6 +710,8 @@ class JarvisTui(App[None]):
         if self._agents is None:
             return
         records = self._agents.snapshot()
+        self.state.titles = {r.agent_id: humanize(r.name) for r in records}
+        self.state.asking = [r.agent_id for r in records if r.live and asking(r)]
         self.tasks.table.show(records, self._summaries, time.time())
         if self._confirm and self._confirm not in {record.agent_id for record in records}:
             self._confirm = None
@@ -681,6 +722,7 @@ class JarvisTui(App[None]):
                 self._close_agent()
             else:
                 self.tasks.head(header(current, time.time()))
+                self.tasks.now(self._summaries.glance(current, NOW_WIDTH))
 
     def _redraw(self) -> None:
         self._show_status()
@@ -698,7 +740,7 @@ class JarvisTui(App[None]):
 
     def _show_live(self) -> None:
         state = self.state
-        width = self.size.width - 2 * TRANSCRIPT_MARGIN - SCROLLBAR - LABEL_WIDTH - 2
+        width = min(self.size.width - 2 * self._margin - SCROLLBAR, MEASURE) - LABEL_WIDTH - 2
         if state.reply:
             label, color, ink = ASSISTANT_LABEL, STEEL, STEEL
             segments = [("", self._printer.revealed(state.reply, time.monotonic()))]
