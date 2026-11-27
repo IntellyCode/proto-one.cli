@@ -4,8 +4,9 @@ from typing import Any
 from rich.text import Text
 
 from jarvis.contracts import AgentEntry, AgentRecord
+from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import INK_DIM, WARM
-from jarvis.ui.task_cards import DOTS
+from jarvis.ui.task_row import DOTS, clock
 from jarvis.ui.transcript_view import JARVIS, TranscriptView
 
 OWNER = "You"
@@ -18,10 +19,11 @@ class AgentView(TranscriptView):
 
     `show` clears the pane and draws the agent's entries; `add_entry` appends one more. The
     labels are the agent's core label (`Core N`) for its texts, `You` for the owner's messages
-    and `Jarvis` for the messages of System 1. A tool call is a collapsed block of the
-    transcript's kind that shows `(running)` until its result arrives and then the result.
-    An entry already drawn from the list `show` received is skipped when its
-    `AgentOutput` arrives afterwards.
+    and `Jarvis` for the messages of System 1. The agent's text draws as markdown with its LaTeX
+    formulas as Unicode (`MarkdownWords`); the owner's and Jarvis's lines are plain text. A tool
+    call is a collapsed block of the transcript's kind that shows `(running)` until its result
+    arrives and then the result. An entry already drawn from the list `show` received is
+    skipped when its `AgentOutput` arrives afterwards.
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -53,7 +55,7 @@ class AgentView(TranscriptView):
     def _draw(self, entry: AgentEntry) -> None:
         match entry.kind:
             case "text":
-                self.add_turn(self.agent_name, entry.text)
+                self.add_turn(self.agent_name, MarkdownWords(entry.text))
             case "message":
                 label = OWNER if entry.sender == "owner" else JARVIS
                 self.add_turn(label, entry.text)
@@ -76,11 +78,13 @@ def _arguments(entry: AgentEntry) -> str:
     return text[:ARGUMENT_LIMIT]
 
 
-def header(record: AgentRecord, label: str) -> Text:
-    """Returns the header line of the view of `record`: its core label, name, status and model."""
+def header(record: AgentRecord, now: float) -> Text:
+    """Returns the header line of the view of `record`: core label, name, status, model, time."""
     line = Text(no_wrap=True, overflow="ellipsis")
     line.append("● ", style=DOTS[record.status])
-    line.append(label, style=f"bold {WARM}")
-    detail = f"  {record.name} · {record.status} · {record.model} {record.effort}"
-    line.append(detail, style=INK_DIM)
+    line.append(record.label, style=f"bold {WARM}")
+    parts = [record.status, record.model, clock((record.ended_ts or now) - record.started_ts)]
+    if record.core is not None:
+        parts.insert(0, record.name)
+    line.append("".join(f" · {part}" for part in parts), style=INK_DIM)
     return line

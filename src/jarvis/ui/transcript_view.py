@@ -7,6 +7,7 @@ from textual.binding import Binding
 from textual.events import Click
 
 from jarvis.ui.following_log import FollowingLog
+from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 
 LABEL_WIDTH = 10
@@ -215,12 +216,12 @@ class TranscriptView(FollowingLog):
     def add_turn(
         self,
         label: str,
-        words: str | Text,
+        words: str | Text | MarkdownWords,
         turn_id: str | None = None,
         span: tuple[float, float] | None = None,
         utterance_id: str | None = None,
     ) -> None:
-        """Appends the turn of the speaker `label`; `words` may carry its own styles.
+        """Appends the turn of the speaker `label`; `words` may carry its own styles or be markdown.
 
         A `turn_id` keeps the turn findable by `relabel`. A `span` of start and end seconds lets
         the turn join the latest entry under the rule of the class. A turn of the utterance
@@ -255,7 +256,7 @@ class TranscriptView(FollowingLog):
         self._entries.append(("turn", label, words, ids, t_end))
         self._show_turn(label, words)
 
-    def _show_turn(self, label: str, words: str | Text) -> None:
+    def _show_turn(self, label: str, words: str | Text | MarkdownWords) -> None:
         text = _text(words)
         if self._turn_precedes(label):
             self.write(Text(""), width=self._render_width())
@@ -301,8 +302,8 @@ class TranscriptView(FollowingLog):
         return self._colors[label]
 
 
-def _text(words: str | Text) -> Text:
-    return words if isinstance(words, Text) else Text(words, style=INK)
+def _text(words: str | Text | MarkdownWords) -> Text | MarkdownWords:
+    return Text(words, style=INK) if isinstance(words, str) else words
 
 
 def _style(line: str) -> str:

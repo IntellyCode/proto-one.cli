@@ -51,7 +51,6 @@ from jarvis.contracts import (
 )
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
-from jarvis.ui.action_bar import ActionBar
 from jarvis.ui.agent_summary import AgentSummaries
 from jarvis.ui.agent_view import header
 from jarvis.ui.brain_reducer import BrainReducer
@@ -65,7 +64,7 @@ from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_bar import MARGIN, StatusBar
 from jarvis.ui.status_line import PENDING, loading
 from jarvis.ui.system_layouts import SystemLayouts
-from jarvis.ui.task_cards import TaskCards
+from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
@@ -404,7 +403,7 @@ class JarvisTui(App[None]):
         """Sends a printable key pressed outside the input line to the input line."""
         field = self.query_one(MessageBox)
         typing = event.is_printable and event.character and not field.disabled
-        table_key = self.focused is self.tasks.table and event.key in TaskCards.KEYS
+        table_key = self.focused is self.tasks.table and event.key in TaskPicker.KEYS
         if typing and not table_key and self.focused is not field:
             field.focus()
             field.insert(event.character)
@@ -434,25 +433,23 @@ class JarvisTui(App[None]):
             self._bus.publish(StopRequested(ts=time.time(), source="key"))
 
     def action_agent(self, operation: str) -> None:
-        """Interrupts, stops or resumes the open agent; resume sends the input line's text."""
-        if not self._agent_shown():
-            raise SkipAction()
-        self._operate(operation, self._open)
+        """Interrupts, stops or resumes the open agent or the selected row of the Tasks page.
 
-    def on_task_cards_operated(self, event: TaskCards.Operated) -> None:
+        Resume on the open agent sends the input line's text.
+        """
+        agent_id = self._open if self._agent_shown() else self.tasks.table.selected_id
+        if agent_id is None or (self.focused is not self.tasks.table and not self._agent_shown()):
+            raise SkipAction()
+        self._operate(operation, agent_id)
+
+    def on_task_picker_operated(self, event: TaskPicker.Operated) -> None:
         """Runs the operation the table asked for on its agent."""
         self._operate(event.operation, event.agent_id)
 
-    def on_task_cards_selected(self, event: TaskCards.Selected) -> None:
+    def on_task_picker_selected(self, event: TaskPicker.Selected) -> None:
         """Cancels a pending deletion when the selection moves."""
         self._confirm = None
         self._show_hint()
-
-    def on_action_bar_pressed(self, event: ActionBar.Pressed) -> None:
-        """Runs the operation of a pressed button on the open agent or the selected row."""
-        agent_id = self._open if self._agent_shown() else self.tasks.table.selected_id
-        if agent_id is not None:
-            self._operate(event.operation, agent_id)
 
     def _operate(self, operation: str, agent_id: str) -> None:
         """Runs `operation` on agent `agent_id`; a deletion waits for its second request."""
@@ -678,7 +675,7 @@ class JarvisTui(App[None]):
             if current is None:
                 self._close_agent()
             else:
-                self.tasks.head(header(current, current.label))
+                self.tasks.head(header(current, time.time()))
 
     def _redraw(self) -> None:
         self._show_status()

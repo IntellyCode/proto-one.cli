@@ -935,6 +935,7 @@ dependencies = [
     { name = "sqlite-vec" },
     { name = "textual" },
     { name = "torch" },
+    { name = "unicodeit" },
 ]
 
 [package.dev-dependencies]
@@ -988,6 +989,7 @@ requires-dist = [
     { name = "sqlite-vec", specifier = "==0.1.9" },
     { name = "textual", specifier = "==8.2.8" },
     { name = "torch", specifier = "==2.15.0" },
+    { name = "unicodeit", specifier = ">=0.7.5" },
 ]
 
 [package.metadata.requires-dev]
@@ -3953,6 +3955,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
 ]
+
+[[package]]
+name = "unicodeit"
+version = "0.7.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ca/59/87694efec0dd8d789776b54a4b928b85d3886ff43ece762b67faa4fbdde5/unicodeit-0.7.5.tar.gz", hash = "sha256:f100df7a1b8c64d7b5160859426b641cd9f30218173c5a3450842370e242a168", size = 40956, upload-time = "2023-03-12T09:23:51.151Z" }
 
 [[package]]
 name = "urllib3"

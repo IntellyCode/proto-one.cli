@@ -7578,7 +7578,7 @@ result into a skill in another; Sonnet with three prompt lines gave the same cle
 **Decision:**
 - The screen has a third view, Tasks (`VIEWS = ["brain", "transcript", "tasks"]`, Ctrl-G). The
   agent strip leaves the Transcript. Tasks draws the agents with a core as cards (two columns from
-  100 cells, one below) and the recent agents as rows under them; an opened agent fills the page.
+  100 cells, one below) and the recent agents as clickable picker rows under them; an opened agent fills the page.
   Cards read their live line from `AgentOutput` (`AgentSummaries`), without a model call.
 - `agents.max_running` (16) is the number of cores. `Agents` gives an agent the lowest free core
   at its start (`AgentRecord.core`, persisted); the agent keeps it while it runs and for
@@ -7596,6 +7596,8 @@ result into a skill in another; Sonnet with three prompt lines gave the same cle
 - Every agent tool takes `Core N`, `N`, the name or the id. `agent_start` returns
   `Core N (id <id>) runs: <name>`; `agent_list` shows `Core N · name · status · task` for
   agents with a core and `recent · name · finished <time> ago` for recent ones.
+
+- The Tasks page has no buttons: a click on a card or row opens the agent, keys act on the selection, one hint line names them. The agent view draws the agent's text as markdown with LaTeX formulas as Unicode (`unicodeit`, which gave `mc²`, `∑ᵢ₌₁ᴺ xᵢ`, `ℏ²`; `pylatexenc` left `^`/`_` markers; `\frac` and `\sqrt` are rewritten first).
 
 **Why:** a core number names an agent in the way the Brain already draws it, and the keep time
 bounds the cards on screen while a finished agent stays resumable from Recent.

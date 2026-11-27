@@ -1,4 +1,5 @@
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,7 +19,6 @@ from jarvis.contracts import (
     TurnView,
     UserTextSubmitted,
 )
-from jarvis.ui.action_bar import ActionBar
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_part import PARTS
@@ -26,7 +26,7 @@ from jarvis.ui.die_plate import _cores
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BRASS
-from jarvis.ui.task_cards import columns_for
+from jarvis.ui.task_picker import columns_for
 from jarvis.ui.ui_sources import UiSources
 from tests.contracts.samples import TS
 from tests.ui.test_jarvis_tui import CONFIG, SIZE, relayout, settle
@@ -125,12 +125,15 @@ async def running(
 
 
 def card_text(app: JarvisTui) -> list[str]:
-    return str(app.tasks.table.render()).split("\n")
+    return [str(card.render()) for card in app.tasks.table.query("TaskCard")]
 
 
-def press_button(app: JarvisTui, operation: str, bar: str = "table") -> None:
-    widget = app.tasks.table_bar if bar == "table" else app.tasks.agent_bar
-    widget.post_message(ActionBar.Pressed(operation))
+def row_text(app: JarvisTui) -> list[str]:
+    return [str(row.render()) for row in app.tasks.table.query("TaskRow")]
+
+
+def row_of(app: JarvisTui, agent_id: str):
+    return next(r for r in app.tasks.table.query("TaskCard, TaskRow") if r.agent_id == agent_id)
 
 
 async def open_selected(app: JarvisTui, pilot: Pilot) -> None:
@@ -149,80 +152,145 @@ def selected(app: JarvisTui) -> str | None:
 
 async def test_the_view_says_so_without_agents():
     async with running(None) as (_, app, _, _):
-        assert card_text(app) == ["No agents yet."]
+        assert card_text(app) == []
+        assert app.tasks.table.empty.display
     async with running(FakeAgents([])) as (_, app, _, _):
-        assert card_text(app) == ["No agents yet."]
+        assert app.tasks.table.empty.display
 
 
 def test_cards_use_two_columns_from_a_hundred_cells():
-    assert [columns_for(w) for w in (60, 99, 100, 140)] == [1, 1, 2, 2]
+    assert [columns_for(w) for w in (60, 99, 100, 180)] == [1, 1, 2, 2]
 
 
-async def test_the_cards_show_core_name_status_time_task_and_summary_in_two_columns():
+async def test_a_card_shows_header_goal_and_the_latest_activity_lines():
     agents = alpha_beta()
+    agents.records[0].task = "Read the alpha page and summarise every section in detail. " * 8
     agents.records[1].questions = [
         AgentQuestion(question_id="q", ts=0.0, question="which tea?", blocking=False, default="a")
     ]
-    async with running(agents) as (_, app, pilot, _):
+    alpha = agents.records[0].agent_id
+    async with running(agents) as (bus, app, pilot, _):
+        for entry_ in (
+            entry("text", text="One found. Two found."),
+            entry("tool_call", tool="safari_read_page", arguments={"url": "https://t.co"}),
+            entry("text", text="Three found."),
+            entry("text", text="Four found."),
+        ):
+            bus.publish(AgentOutput(ts=TS, agent_id=alpha, entry=entry_))
+        await settle(pilot)
+        await settle(pilot)
+        cards = card_text(app)
+        assert len(cards) == 2
+        beta, first = cards
+        assert beta.split("\n")[0].startswith("● Core 2  beta  idle")
+        assert "asks: which tea?" in beta
+        lines = first.split("\n")
+        assert re.search(r"● Core 1  alpha  running  1m0\ds", lines[0])
+        goal = [line for line in lines[1:4] if line.strip()]
+        assert len(goal) == 3 and goal[-1].endswith("…")
+        assert "One found" not in first and "Three found." in first and "Four found." in first
+        assert "safari read page https://t.co" in first
+
+
+async def test_a_card_click_opens_the_agent_and_hover_and_selection_light_the_border():
+    agents = alpha_beta()
+    alpha, beta = agents.records[0].agent_id, agents.records[1].agent_id
+    async with running(agents, size=(90, 60)) as (_, app, pilot, _):
+        card = row_of(app, alpha)
+        assert row_of(app, beta).has_class("-selected") and not card.has_class("-selected")
+        await pilot.hover(card)
+        await settle(pilot)
+        assert card.is_mouse_over
+        await pilot.click(card, offset=(10, 3))
+        await settle(pilot)
+        await settle(pilot)
+        assert card.has_class("-selected")
+        assert card.styles.border.top[1].hex.lower() == BRASS.lower()
+        assert app.tasks.query_one("#agent-page").display
+        assert app.query_one(MessageBox).placeholder == "type to Core 1"
+        await pilot.press("escape")
+        await settle(pilot)
+        assert app.tasks.query_one("#table-page").display
+
+
+async def test_the_pane_has_two_columns_of_cards_from_100_cells_and_one_below():
+    async with running(alpha_beta(), size=(130, 42)) as (_, app, pilot, _):
         await relayout(pilot)
-        rows = card_text(app)
-        assert app.tasks.table.columns == 2 and rows[0].count("╭") == 2
-        assert rows[1].split()[:6] == ["│", "●", "Core", "1", "alpha", "running"]
-        assert "Core 2  beta  idle" in rows[1]
-        assert "Read the alpha page." in rows[2] and "Then summarise" not in rows[2]
-        assert "asks: which tea?" in "\n".join(rows)
-
-
-async def test_a_narrow_pane_has_one_column_and_the_second_card_below_the_first():
+        first, second = app.tasks.table.query("TaskCard")
+        assert app.tasks.table.columns == 2 and first.region.y == second.region.y
+        assert first.region.x < second.region.x
     async with running(alpha_beta(), size=(90, 42)) as (_, app, pilot, _):
         await relayout(pilot)
-        rows = card_text(app)
-        assert app.tasks.table.columns == 1 and rows[0].count("╭") == 1
-        assert "Core 1" in rows[1] and "Core 2" in rows[7]
+        first, second = app.tasks.table.query("TaskCard")
+        assert app.tasks.table.columns == 1 and first.region.x == second.region.x
+        assert first.region.y < second.region.y
 
 
-async def test_arrows_select_across_columns_then_down_into_the_recent_rows():
-    agents = FakeAgents(
+async def test_left_and_right_move_between_cards_and_fold_recent_rows():
+    agents = five()
+    ids = {r.name: r.agent_id for r in agents.records}
+    async with running(agents, size=(130, 60)) as (_, app, pilot, _):
+        assert selected(app) == ids["gamma"]
+        await pilot.press("right")
+        assert selected(app) == ids["beta"]
+        await pilot.press("right")
+        assert selected(app) == ids["beta"]
+        await pilot.press("left")
+        assert selected(app) == ids["gamma"]
+        await pilot.press("down", "down")
+        assert selected(app) == ids["old"]
+        row = row_of(app, ids["old"])
+        await pilot.press("right")
+        assert row.expanded
+        await pilot.press("left")
+        assert not row.expanded
+
+
+def five() -> FakeAgents:
+    return FakeAgents(
         [
             record("alpha", 1),
             record("beta", 2),
-            record("gamma", 3),
+            record("gamma", 3, "idle"),
             record("old", None, "idle", ended_ts=time.time() - 30),
             record("older", None, "stopped", ended_ts=time.time() - 3600),
         ]
     )
+
+
+async def test_arrows_select_down_through_the_cards_into_recent_and_back():
+    agents = five()
     ids = {r.name: r.agent_id for r in agents.records}
-    async with running(agents) as (_, app, pilot, _):
-        assert selected(app) == ids["alpha"]
-        await pilot.press("right")
-        assert selected(app) == ids["beta"]
-        await pilot.press("right")
-        assert selected(app) == ids["beta"]
-        await pilot.press("left", "down")
-        await settle(pilot)
+    async with running(agents, size=(90, 60)) as (_, app, pilot, _):
+        order = app.tasks.table.row_ids
+        assert [agents.record(i).name for i in order] == [
+            "gamma", "beta", "alpha", "old", "older"
+        ]
         assert selected(app) == ids["gamma"]
-        await pilot.press("down")
+        await pilot.press("down", "down", "down")
         assert selected(app) == ids["old"]
         await pilot.press("down", "down")
         assert selected(app) == ids["older"]
         await pilot.press("up", "up")
-        assert selected(app) == ids["gamma"]
-        text = "\n".join(card_text(app))
-        assert "Recent · 2" in text and text.index("old ") < text.index("older")
-        assert "finished 30s ago" in text and "finished 1h00m ago" in text
+        assert selected(app) == ids["alpha"]
 
 
-async def test_a_recent_agent_opens_with_enter_and_resumes_with_r():
-    agents = FakeAgents([record("old", None, "idle", ended_ts=time.time() - 30)])
-    old = agents.records[0].agent_id
-    async with running(agents) as (_, app, pilot, _):
-        await pilot.press("r")
+async def test_a_recent_row_shows_name_result_and_finish_time_and_a_status_click_folds_it():
+    agents = five()
+    agents.records[3].report = "Found it. More detail follows."
+    old = agents.records[3].agent_id
+    async with running(agents, size=(100, 60)) as (_, app, pilot, _):
+        row = row_of(app, old)
+        text = str(row.render())
+        assert "● old" in text and "Found it." in text and "More detail" not in text
+        assert re.search(r"idle 30s ago ▸", text)
+        await pilot.click(row, offset=(row.size.width - 6, 0))
         await settle(pilot)
-        assert agents.calls == [("resume", old, "Continue.", "owner")]
-        await open_selected(app, pilot)
-        assert app.tasks.query_one("#agent-page").display
-        head = str(app.tasks.query_one("#agent-head").render())
-        assert head.startswith("● old")
+        assert row.expanded and "sonnet" in str(row.render()) and "▾" in str(row.render())
+        assert app.tasks.query_one("#table-page").display
+        await pilot.click(row, offset=(row.size.width - 6, 0))
+        await settle(pilot)
+        assert not row.expanded
 
 
 async def test_the_summary_follows_the_agents_output():
@@ -252,54 +320,34 @@ async def test_the_summary_follows_the_agents_output():
         assert "safari read page https://t.co" in "\n".join(card_text(app))
 
 
-async def test_keys_call_the_agents_methods_on_the_selected_card():
+async def test_keys_call_the_agents_methods_on_the_selected_row():
     agents = alpha_beta()
-    beta, alpha = (agents.records[1].agent_id, agents.records[0].agent_id)
-    async with running(agents) as (_, app, pilot, _):
-        await pilot.press("i", "s", "r")
-        await pilot.press("right")
-        await pilot.press("i")
+    alpha, beta = (agents.records[0].agent_id, agents.records[1].agent_id)
+    async with running(agents, size=(90, 60)) as (_, app, pilot, _):
+        assert selected(app) == beta
+        await pilot.press("ctrl+x", "ctrl+k", "r")
+        await pilot.press("down")
+        await pilot.press("ctrl+x")
         await settle(pilot)
         await settle(pilot)
         assert agents.calls == [
-            ("interrupt", alpha),
-            ("stop", alpha),
-            ("resume", alpha, "Continue.", "owner"),
             ("interrupt", beta),
-        ]
-
-
-async def test_buttons_call_the_agents_methods():
-    agents = alpha_beta()
-    alpha = agents.records[0].agent_id
-    async with running(agents) as (_, app, pilot, _):
-        for operation in ("interrupt", "stop", "resume"):
-            press_button(app, operation)
-        await settle(pilot)
-        await settle(pilot)
-        assert agents.calls == [
+            ("stop", beta),
+            ("resume", beta, "Continue.", "owner"),
             ("interrupt", alpha),
-            ("stop", alpha),
-            ("resume", alpha, "Continue.", "owner"),
         ]
-        bar = app.tasks.table_bar
-        x = next(i for i in range(60) if bar.operation_at(i) == "stop")
-        await pilot.click("#table-bar", offset=(x, 0))
-        await settle(pilot)
-        assert agents.calls[-1] == ("stop", alpha)
 
 
-async def test_delete_asks_once_then_removes_the_agent_by_key_and_by_button():
+async def test_delete_asks_once_then_removes_the_agent():
     agents = FakeAgents([record("alpha", 1), record("beta", 2), record("gamma", 3)])
-    alpha = agents.records[0].agent_id
     beta = agents.records[1].agent_id
-    async with running(agents) as (_, app, pilot, _):
+    async with running(agents, size=(90, 60)) as (_, app, pilot, _):
         await pilot.press("delete")
         await settle(pilot)
         assert agents.calls == []
         hint = str(app.tasks.query_one("#table-hint").render())
-        assert "Delete Core 1?" in hint
-        await pilot.press("right")
+        assert "Delete Core 3?" in hint
+        await pilot.press("down")
         await settle(pilot)
         assert "Delete Core" not in str(app.tasks.query_one("#table-hint").render())
         await pilot.press("backspace", "backspace")
@@ -307,20 +355,19 @@ async def test_delete_asks_once_then_removes_the_agent_by_key_and_by_button():
         await settle(pilot)
         assert agents.calls == [("delete", beta)]
         app._redraw()
+        await settle(pilot)
         assert [r.name for r in agents.records] == ["alpha", "gamma"]
-        press_button(app, "delete")
-        await settle(pilot)
-        assert agents.calls == [("delete", beta)]
-        press_button(app, "delete")
-        await settle(pilot)
-        await settle(pilot)
-        assert agents.calls[-1] == ("delete", alpha)
+        assert len(card_text(app)) == 2
 
 
-async def test_the_table_hint_names_the_keys():
-    async with running(alpha_beta()) as (_, app, _, _):
+async def test_the_hint_lines_name_the_keys_in_the_picker_and_the_agent_view():
+    async with running(alpha_beta()) as (_, app, pilot, _):
         hint = str(app.tasks.query_one("#table-hint").render())
-        for word in ("select", "open", "interrupt", "stop", "resume", "delete"):
+        for word in ("select", "open", "fold", "resume", "delete", "ctrl+x", "ctrl+k"):
+            assert word in hint
+        await open_selected(app, pilot)
+        hint = str(app.tasks.query_one("#agent-hint").render())
+        for word in ("esc back", "ctrl+x", "ctrl+k", "ctrl+e"):
             assert word in hint
 
 
@@ -338,21 +385,18 @@ async def test_the_view_shows_core_labels_and_tools_and_esc_returns_to_the_table
         assert app.tasks.query_one("#agent-page").display
         assert not app.tasks.query_one("#table-page").display
         printed = "\n".join(app.agent_view.printed)
-        assert "You: go" in printed and "Core 1: working on it" in printed
-        assert "beta" not in printed
+        assert "You: go" in printed and "Core 2: working on it" in printed
         assert "Jarvis: note" in printed and "▸ Bash(" in printed
         head = str(app.tasks.query_one("#agent-head").render())
-        assert head.startswith("● Core 1") and "alpha" in head
-        hint = str(app.tasks.query_one("#agent-hint").render())
-        assert "esc back" in hint and "ctrl+x interrupt" in hint
+        assert head.startswith("● Core 2 · beta · idle · sonnet")
         bus.publish(
             AgentOutput(
-                ts=TS, agent_id=agents.records[0].agent_id, entry=entry("text", text="later")
+                ts=TS, agent_id=agents.records[1].agent_id, entry=entry("text", text="later")
             )
         )
         for _ in range(3):
             await settle(pilot)
-        assert "Core 1: later" in "\n".join(app.agent_view.printed)
+        assert "Core 2: later" in "\n".join(app.agent_view.printed)
         await pilot.press("escape")
         await settle(pilot)
         assert app.tasks.query_one("#table-page").display
@@ -360,30 +404,22 @@ async def test_the_view_shows_core_labels_and_tools_and_esc_returns_to_the_table
         assert app.focused is app.tasks.table
 
 
-async def test_input_in_the_view_goes_to_the_agent_and_keys_and_buttons_act_on_it():
+async def test_input_in_the_view_goes_to_the_agent_and_keys_act_on_it():
     agents = alpha_beta()
-    alpha = agents.records[0].agent_id
+    beta = agents.records[1].agent_id
     async with running(agents) as (_, app, pilot, published):
         await open_selected(app, pilot)
         await pilot.press(*"also check Y", "enter")
         await pilot.press("ctrl+x")
         await pilot.press("ctrl+k")
         await pilot.press(*"go on", "ctrl+e")
-        press_button(app, "interrupt", "agent")
         await settle(pilot)
         assert agents.calls == [
-            ("message", alpha, "also check Y", "owner"),
-            ("interrupt", alpha),
-            ("stop", alpha),
-            ("resume", alpha, "go on", "owner"),
-            ("interrupt", alpha),
+            ("message", beta, "also check Y", "owner"),
+            ("interrupt", beta),
+            ("stop", beta),
+            ("resume", beta, "go on", "owner"),
         ]
-        press_button(app, "delete", "agent")
-        press_button(app, "delete", "agent")
-        await settle(pilot)
-        await settle(pilot)
-        assert agents.calls[-1] == ("delete", alpha)
-        assert app.tasks.query_one("#table-page").display
 
 
 async def test_the_tasks_tab_is_brass_while_an_agent_runs():
@@ -503,15 +539,26 @@ async def test_the_placeholder_names_the_open_agent_and_returns_on_esc():
         field = app.query_one(MessageBox)
         assert field.placeholder.startswith("type to Jarvis")
         await open_selected(app, pilot)
-        assert field.placeholder == "type to Core 1"
+        assert field.placeholder == "type to Core 2"
         await pilot.press("escape")
         await settle(pilot)
         assert field.placeholder.startswith("type to Jarvis")
 
 
-async def test_the_recent_list_follows_directly_under_the_cards():
-    agents = FakeAgents([record("alpha", 1), record("old", None, "idle", ended_ts=time.time() - 9)])
+async def test_the_agents_text_draws_as_markdown_and_the_owners_lines_stay_plain():
+    agents = alpha_beta()
+    agents.entry_list = [
+        entry("message", text="- keep *this* plain", sender="owner"),
+        entry(
+            "text",
+            text="Steps:\n\n- first item\n- second item\n\n```\nls -la\n```\nEnergy $E = mc^2$.",
+        ),
+    ]
     async with running(agents) as (_, app, pilot, _):
-        await relayout(pilot)
-        rows = card_text(app)
-        assert rows[5].startswith("╰") and rows[6] == "Recent · 1" and "old" in rows[7]
+        await open_selected(app, pilot)
+        lines = [line.text for line in app.agent_view.lines]
+        text = "\n".join(lines)
+        assert "- keep *this* plain" in text
+        assert "•" in text and "first item" in text and "- first item" not in text
+        assert "ls -la" in text and "```" not in text
+        assert "E = mc²" in text and "$" not in text

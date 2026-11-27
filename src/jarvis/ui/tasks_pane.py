@@ -1,56 +1,53 @@
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Vertical
 from textual.widgets import Static
 
-from jarvis.ui.action_bar import ActionBar
 from jarvis.ui.agent_view import AgentView
 from jarvis.ui.palette import BG, INK_DIM
 from jarvis.ui.status_bar import MARGIN
-from jarvis.ui.task_cards import FAILED, TaskCards
+from jarvis.ui.task_picker import TaskPicker
+from jarvis.ui.task_row import FAILED
 
-TABLE_HINT = "↑↓←→ select · enter open · i interrupt · s stop · r resume · del delete"
-AGENT_HINT = "esc back · ctrl+x interrupt · ctrl+k stop · ctrl+e resume · ctrl+o fold tools"
-AGENT_OPERATIONS = ("interrupt", "stop", "resume", "delete")
+TABLE_HINT = (
+    "↑↓ select · enter or click opens · ←→ fold · r resume · del delete"
+    " · ctrl+x interrupt · ctrl+k stop"
+)
+AGENT_HINT = (
+    "esc back · enter sends · ctrl+e resume · ctrl+x interrupt · ctrl+k stop"
+    " · ctrl+o fold tools"
+)
 
 
 class TasksPane(Vertical):
-    """The Tasks view: the `TaskCards` with its buttons and hint, or the open agent in its place.
+    """The Tasks view: the `TaskPicker` with a hint line, or the open agent in its place.
 
-    The table page holds the table, the `ActionBar` of the five operations and a one-line hint
-    naming the keys. The agent page holds a header row (the agent's line and the bar of
-    `AGENT_OPERATIONS`), the `AgentView` and a hint naming Esc and the keys. `show_agent` swaps
-    the pages and `hint` writes the line of the page that shows, a pending deletion drawing red.
+    The table page holds the picker and a one-line hint naming the keys. The agent page holds a
+    header line, the `AgentView` and a hint naming Esc and the keys. `show_agent` swaps the pages
+    and `hint` writes the line of the page that shows, a pending deletion drawing red.
     """
 
     DEFAULT_CSS = f"""
     TasksPane {{ height: 1fr; background: {BG}; padding: 1 {MARGIN}; }}
     TasksPane #table-page, TasksPane #agent-page {{ height: 1fr; }}
     TasksPane #agent-page {{ display: none; }}
-    TasksPane .bar-row {{ height: 1; margin: 1 0; }}
-    TasksPane #agent-head {{ width: 1fr; height: 1; }}
-    TasksPane .hint {{ height: 1; color: {INK_DIM}; }}
+    TasksPane #agent-head {{ height: 1; margin-bottom: 1; }}
+    TasksPane .hint {{ height: 1; color: {INK_DIM}; margin-top: 1; }}
     """
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.table = TaskCards(id="task-table")
-        self.table_bar = ActionBar(id="table-bar")
+        self.table = TaskPicker(id="task-table")
         self.agent_view = AgentView(id="agent")
-        self.agent_bar = ActionBar(AGENT_OPERATIONS, id="agent-bar")
         self.opened = False
 
     def compose(self) -> ComposeResult:
         """Yields the table page and the agent page."""
         with Vertical(id="table-page"):
             yield self.table
-            with Horizontal(classes="bar-row"):
-                yield self.table_bar
             yield Static(TABLE_HINT, id="table-hint", classes="hint")
         with Vertical(id="agent-page"):
-            with Horizontal(classes="bar-row"):
-                yield Static("", id="agent-head")
-                yield self.agent_bar
+            yield Static("", id="agent-head")
             yield self.agent_view
             yield Static(AGENT_HINT, id="agent-hint", classes="hint")
 
