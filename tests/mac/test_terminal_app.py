@@ -1,4 +1,6 @@
-from jarvis.mac.terminal_app import ENTER, OPEN, WINDOWS, TerminalApp
+import pytest
+
+from jarvis.mac.terminal_app import ENTER, OPEN, RAISE, WINDOWS, TerminalApp
 
 
 class FakeRunner:
@@ -30,3 +32,14 @@ async def test_windows_returns_one_line_per_window():
     runner = FakeRunner("412\tclaude\ttrue\n413\tzsh\tfalse")
     assert await TerminalApp(runner).windows() == ["412\tclaude\ttrue", "413\tzsh\tfalse"]
     assert runner.calls == [(WINDOWS, ())]
+
+
+async def test_raise_last_targets_the_window_last_opened_or_entered():
+    runner = FakeRunner("412")
+    app = TerminalApp(runner)
+    with pytest.raises(ValueError, match="nothing in Terminal"):
+        await app.raise_last()
+    await app.open("/tmp", "")
+    await app.enter(413, "yes")
+    await app.raise_last()
+    assert runner.calls[-1] == (RAISE, ("413",))

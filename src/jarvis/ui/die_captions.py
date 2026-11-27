@@ -157,8 +157,11 @@ def _thinking(state: BrainState) -> bool:
 
 
 def _hands(state: BrainState) -> Caption:
+    cores = ", ".join(f"Core {n}" for n in range(1, len(state.running_agents) + 1))
     if state.tool_running:
-        return "working", BRASS, "a tool runs"
+        return "working", BRASS, f"a tool runs · {cores}" if cores else "a tool runs"
+    if cores:
+        return "working", BRASS, cores
     return "idle", INK_DIM, "tools ready"
 
 

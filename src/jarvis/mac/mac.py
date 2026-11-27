@@ -30,6 +30,7 @@ class Mac:
     for any other; the iWork tools
     ask it for every document they create, change, save, export to or move to the Trash,
     `mail_read` for the folder it saves attachments into, and
+    With any driven app on, `show_app` brings the window Jarvis worked in for an app forward.
     `task` names the caller of the running tool call. `end(task_id)` stops the slideshow that
     caller left running.
     """
@@ -53,7 +54,8 @@ class Mac:
         keeper = FocusKeeper(runner)
         sets: list[Any] = []
         self._iwork = None
-        mail = player = typer = None
+        mail = player = typer = safari = terminal = None
+        bundles: dict[str, str] = {}
         if config.mail or config.screen:
             import AppKit
             import ApplicationServices
@@ -73,6 +75,7 @@ class Mac:
             return set() if mail is None else await mail.addresses()
 
         if config.calendar:
+            bundles |= {"Calendar": "com.apple.iCal", "Reminders": "com.apple.reminders"}
             from jarvis.mac.calendar_book import CalendarBook
             from jarvis.mac.calendar_tools import CalendarTools
             from jarvis.mac.event_store import EventStore
@@ -100,6 +103,7 @@ class Mac:
                 )
             )
         if config.mail:
+            bundles["Mail"] = "com.apple.mail"
             from jarvis.mac.mail_app import MailApp
             from jarvis.mac.mail_editor import MailEditor
             from jarvis.mac.mail_reader import MailReader
@@ -136,6 +140,7 @@ class Mac:
                 runner, launcher, keeper, config.poll_s, config.osa_timeout_s
             )
         if config.music:
+            bundles["Music"] = "com.apple.Music"
             from jarvis.mac.music_library import MusicLibrary
             from jarvis.mac.music_tools import MusicTools
 
@@ -158,6 +163,7 @@ class Mac:
 
             sets.append(SpotifyTools(player, SpotifyRemote(runner, launcher, keeper)))
         if config.whatsapp:
+            bundles["WhatsApp"] = "net.whatsapp.WhatsApp"
             import AppKit
             import ApplicationServices
             import Quartz
@@ -202,8 +208,10 @@ class Mac:
             from jarvis.mac.terminal_app import TerminalApp
             from jarvis.mac.terminal_tools import TerminalTools
 
-            sets.append(TerminalTools(TerminalApp(runner)))
+            terminal = TerminalApp(runner)
+            sets.append(TerminalTools(terminal))
         if config.books:
+            bundles["Books"] = "com.apple.iBooksX"
             import Foundation
             import Quartz
 
@@ -223,6 +231,11 @@ class Mac:
                 )
             )
         if config.iwork:
+            bundles |= {
+                "Pages": "com.apple.iWork.Pages",
+                "Keynote": "com.apple.iWork.Keynote",
+                "Numbers": "com.apple.iWork.Numbers",
+            }
             import Foundation
 
             from jarvis.mac.iwork_app import IWorkApp
@@ -285,6 +298,12 @@ class Mac:
                     owner_label,
                 )
             )
+        if bundles or safari is not None or terminal is not None:
+            from jarvis.mac.app_front import AppFront
+            from jarvis.mac.app_front_tools import AppFrontTools
+
+            bundles["Notes"] = "com.apple.Notes"
+            sets.append(AppFrontTools(AppFront(runner, launcher, bundles, safari, terminal)))
         self.typer = typer
         self.tools = MacTools(sets)
 

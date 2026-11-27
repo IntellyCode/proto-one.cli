@@ -13,6 +13,7 @@ from jarvis.mac.safari_app import (
     NAVIGATE,
     OPEN,
     PAGE,
+    RAISE,
     READING_LIST,
     SEARCH,
     SHOW,
@@ -157,3 +158,13 @@ async def test_the_reading_list_and_search_scripts_take_their_values_as_argv():
     assert tab.url == "https://g.com/?q=landau"
     assert runner.calls[0] == (READING_LIST, ("https://a.org", "A", ""))
     assert runner.calls[2] == (SEARCH, ("9", "1", "landau"))
+
+
+async def test_raise_own_raises_the_window_jarvis_made():
+    first = json.dumps({"window": 9, "tab": 1, "url": "https://a.org"})
+    app, runner, _ = safari([first, "ok"])
+    with pytest.raises(ValueError, match="no Safari window of its own"):
+        await app.raise_own()
+    await app.open("https://a.org")
+    await app.raise_own()
+    assert runner.calls[-1] == (RAISE, ("9",))

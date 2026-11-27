@@ -111,6 +111,14 @@ window stays yours. Every command runs.
 
 Asks for: `automation.terminal: true` and Automation of Terminal.
 
+## Showing a window
+
+- "Show me the Safari window." "Bring up the Terminal." "Show me the Pages document."
+
+Jarvis brings forward the window he worked in: his own Safari window, the Terminal window he last
+used, or the front window of Mail, WhatsApp, Pages, Keynote, Numbers, Books, Music, Calendar,
+Reminders or Notes. The app's content stays as it is.
+
 ## WhatsApp
 
 - "Read my last messages from Maria." "Which chats do I have?"
@@ -240,8 +248,8 @@ An agent is a Claude Code research helper Jarvis opens for one task and holds hi
 reads, runs and reports, and its work leaves every file as it found it. It works on Sonnet at
 medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill and
 ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
-chats, and your skills, and it knows your facts and standing preferences. At most two agents run
-at once (`agents.max_running`). Jarvis starts, reads, messages, interrupts, stops, resumes and
+chats, and your skills, and it knows your facts and standing preferences. Up to sixteen agents run
+at once (`agents.max_running`), each lighting one core of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops, resumes and
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
 the assumption in its report. For a question that needs what Jarvis or you hold it calls
 `escalate`: a question that blocks nothing carries a default the agent continues on, and a
