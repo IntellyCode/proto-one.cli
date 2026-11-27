@@ -117,19 +117,42 @@ failed*.
 
 ## Reply
 
-Reply with one block per file you rewrite, each opening with its path alone on a line:
+Reply with one block per changed file, each opening with its path alone on a line, in the
+operations below, or `NOTHING NEW` alone when the conversation teaches nothing new. The reply is
+the blocks alone, outside any code fence.
 
 ```
 === MEMORY.md
-<the whole memory file>
+--- replace
+<the exact old text>
++++
+<the new text>
+--- append ## Facts
+<the text added to the end of that section>
+--- delete
+<the exact text removed>
+--- section ## Recent
+## Recent
+<the whole new section, heading line first>
 === skills/<slug>/SKILL.md summary: <slug>: <the change in a few words>
-<the whole skill>
+--- append ## Mistakes
+<the new entry>
+```
+
+Each operation is opened by its marker line, `--- replace`, `--- append ## <Heading>`,
+`--- delete` or `--- section ## <Heading>`, and runs until the next marker or block. The old text
+of `replace` and the text of `delete` are copied exactly from the file in the message and occur
+there once. `append` and `section` name a heading that occurs once. An operation that fails its
+condition is skipped and the others apply.
+
+`MEMORY.md` and an existing skill change through operations. A new skill is the whole skill
+after its path line:
+
+```
+=== skills/<slug>/SKILL.md summary: <slug>: <the change in a few words>
+<the whole new skill>
 ```
 
 The summary is the one-line git commit message of that skill, such as
 `cad-sketching: mistake entry, track spacing`. A skill of {owner}'s that carries `instructed:`
 puts it after the summary: `=== skills/<slug>/SKILL.md summary: <summary> instructed: <his words>`.
-
-Each block holds the whole new text of its file. A file you leave unchanged stays out of the
-reply, and the reply is the blocks alone, outside any code fence. When the conversation teaches
-nothing new, reply with `NOTHING NEW` alone.

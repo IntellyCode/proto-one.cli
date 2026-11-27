@@ -129,10 +129,14 @@ class Brain:
             learn=self.memory_pass.start,
         )
         self._seed = config.memory_file.enabled
+        self._restored = False
         self._listening: asyncio.Task[None] | None = None
 
     async def start(self) -> SystemPhase:
-        """Starts hearing notes, seeds an absent memory file, catches it up and opens System 1.
+        """Starts hearing notes, seeds an absent memory file and opens System 1.
+
+        A start that restored no reload state also runs the memory pass's catch-up in the
+        background.
 
         Returns:
             The responder's phase, as `Responder.start`.
@@ -140,7 +144,8 @@ class Brain:
         self._listening = asyncio.create_task(self.hearing.run())
         if self._seed:
             await self.memory_seed.run()
-        await self.memory_pass.catch_up()
+        if not self._restored:
+            self.memory_pass.start()
         return await self.responder.start()
 
     def snapshot(self) -> HandoverState:
@@ -150,11 +155,13 @@ class Brain:
     def restore(self, state: HandoverState, conversation_id: str):
         """Sets the history of the responder and its conversation, before `start`."""
         self.responder.restore(state, conversation_id)
+        self._restored = True
 
-    async def close(self):
-        """Stops the hearing notes, closes the responder and runs the memory pass."""
+    async def close(self, reloading: bool):
+        """Stops the hearing notes, closes the responder and, unless `reloading`, runs the pass."""
         if self._listening is not None:
             self._listening.cancel()
             await asyncio.gather(self._listening, return_exceptions=True)
         await self.responder.close()
-        await self.memory_pass.close()
+        if not reloading:
+            await self.memory_pass.close()

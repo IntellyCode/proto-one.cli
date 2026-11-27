@@ -31,7 +31,7 @@ async def test_close_closes_the_responder_session(
     gateway.script("responder")
     brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
     assert await brain.start() == "ready"
-    await brain.close()
+    await brain.close(False)
     assert gateway.sessions[0].closed
     assert [options["role"] for options in gateway.opens] == ["responder"]
 
@@ -51,3 +51,39 @@ async def test_the_snapshot_is_the_responders_history(config, gateway, memory, b
     brain.restore(state, "C-1")
     assert brain.snapshot() == state
     assert brain.responder.origin == ("C-1", None)
+
+
+class PassLog:
+    """Records the memory pass calls of a brain."""
+
+    def __init__(self, brain: Brain):
+        self.calls: list[str] = []
+        brain.memory_pass.start = lambda: self.calls.append("start")
+        brain.memory_pass.close = self.close
+
+    async def close(self):
+        """Records the shutdown pass."""
+        self.calls.append("close")
+
+
+async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_runs_the_pass(
+    config, gateway, memory, bus, policy
+):
+    gateway.script("responder")
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    log = PassLog(brain)
+    await brain.start()
+    await brain.close(False)
+    assert log.calls == ["start", "close"]
+
+
+async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
+    config, gateway, memory, bus, policy
+):
+    gateway.script("responder")
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    log = PassLog(brain)
+    brain.restore(HandoverState(summary=None, lines=[], pending=[]), "C-1")
+    await brain.start()
+    await brain.close(True)
+    assert log.calls == []

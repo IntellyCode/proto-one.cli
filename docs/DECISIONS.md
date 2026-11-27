@@ -7020,7 +7020,8 @@ pasted and the owner has left alone.
 
 ## D-498 One memory file, read whole, kept by a memory pass
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. D-510 amends the model, the reply, the cap and the start and
+shutdown timing.
 
 **Decision:** `data/memory/MEMORY.md` holds everything Jarvis remembers about the owner, and
 `CoreLayers` places it whole under "## My memory" in every System 1 session prompt, after the
@@ -7471,6 +7472,40 @@ lines and open fresh sessions, and nothing else reads System 1's transcripts.
 - Each transcription start while Input Monitoring is missing sends the helper
   `{"tap": "request"}`; the helper rechecks the grant and recreates the tap once it exists. The
   system prompt shows once under macOS's rules. (D-502)
+
+## D-510 The memory pass edits, runs on Haiku and skips reloads
+
+**Status:** accepted, 2026-11-27. Amends D-498 and D-499.
+
+**Decision:**
+- A reload carries its state across the restart. `HandoverState.point` holds System 1's latest
+  transcript point, `Responder.snapshot()` keeps it after `close()`, and the restarted
+  responder opens its session with that point as the rewind, keeping the transcript until the
+  conversation ends and deleting every other transcript of its working folder
+  (`SessionFiles.clear(keep)`). `AppLifecycle._end_conversation` runs no `delete_transcripts()`
+  on a reload, `Brain.close(reloading)` runs no memory pass at a reload, and `Brain.start` runs
+  no catch-up after `Brain.restore`. A start without a restored state is a normal start: the
+  catch-up runs in the background and the start never waits for it. `memory_file.start_timeout_s`
+  leaves; `memory_file.shutdown_timeout_s` is 300, a guard against a hung connection (a full
+  pass over 100 turns takes about 104 s).
+- The `memory` role runs Haiku at medium effort. The pass's system prompt, written to
+  `<run_dir>/memory/system_prompt.md`, holds the whole text of the owner's `landau-thinking` and
+  `skill-template` skills, read from `memory_file.skills_dir`, ahead of `memory_pass.md`.
+- The reply holds one `=== <path>` block per changed file. A block of operations edits
+  `MEMORY.md` or an existing skill: `--- replace` (exact old text, a line `+++`, new text),
+  `--- append ## <Heading>`, `--- delete` and `--- section ## <Heading>`. A block of plain text
+  is a whole file, as a new skill is. `MemoryEdits` (`memory/memory_edits.py`) parses and
+  applies the operations to the current text; each applies exactly once or is skipped with an
+  INFO line naming it. A file the edits leave unchanged drops out of the write. Owner-skill
+  protection, `instructed:`, summaries and one git commit per skill stand.
+- `memory_file.max_chars` is a guard of 160000 characters (about 40k tokens). A result over the
+  guard, or a Recent section over `RECENT_LINES`, is refused with a WARNING and its turns wait
+  for the next run. The shorten requests and `SHORTEN_TRIES` leave the pass; `MemorySeed` keeps
+  its one shorten request.
+
+**Why:** a reload keeps the conversation going, so its turns and System 1's session continue
+into the next run; Haiku with the owner's method skills reads the whole memory at a low cost per
+run, and edits keep each run's output short.
 
 ## D-511 Agents as GPU cores, `show_app`
 

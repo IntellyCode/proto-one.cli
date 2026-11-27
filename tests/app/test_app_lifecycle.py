@@ -192,3 +192,65 @@ async def test_a_resume_seeds_the_runs_of_the_turn_that_asked_for_the_reload():
     parts = resuming_parts(resume)
     await AppLifecycle(JarvisConfig.model_construct(), False, parts)._resume()
     assert parts.runs.of("U-7") == HEARD
+
+
+class ClosingBrain:
+    """Records the transcript deletions and the close flag of a brain."""
+
+    def __init__(self):
+        self.deleted = 0
+        self.closed: list[bool] = []
+        self.responder = SimpleNamespace(delete_transcripts=self.delete)
+        self.agents = SimpleNamespace(close=self.close_agents)
+
+    def delete(self):
+        """Counts a deletion."""
+        self.deleted += 1
+
+    async def close_agents(self):
+        """Closes the agents."""
+
+    async def close(self, reloading: bool):
+        """Records the flag."""
+        self.closed.append(reloading)
+
+
+def closing_parts(brain: ClosingBrain, store: SavingStore) -> SimpleNamespace:
+    async def end():
+        """Ends the conversation."""
+
+    return SimpleNamespace(
+        brain=brain,
+        agents=brain.agents,
+        reload_store=store,
+        clock=SimpleNamespace(conversation_id=None, started_ts=1.0, last_ts=2.0, end=end),
+        listening=None,
+        typed=SimpleNamespace(on=False),
+        trigger=SimpleNamespace(requester_turn_id=None, by_mind=False),
+        memory=SimpleNamespace(turns=FakeTurns()),
+        runs=SpeakerRuns(owner()),
+    )
+
+
+async def test_a_reload_close_keeps_the_transcripts_and_tells_the_brain_it_reloads(
+    config: JarvisConfig,
+):
+    brain, store = ClosingBrain(), SavingStore()
+    brain.snapshot = lambda: HandoverState(summary=None, lines=[], pending=[])
+    lifecycle = AppLifecycle(config, False, closing_parts(brain, store))
+    lifecycle._reloading = True
+    await lifecycle._end_conversation()
+    await lifecycle._close_mind()
+    assert store.state is not None
+    assert (brain.deleted, brain.closed) == (0, [True])
+
+
+async def test_a_normal_close_deletes_the_transcripts_and_runs_the_memory_pass(
+    config: JarvisConfig,
+):
+    brain, store = ClosingBrain(), SavingStore()
+    lifecycle = AppLifecycle(config, False, closing_parts(brain, store))
+    await lifecycle._end_conversation()
+    await lifecycle._close_mind()
+    assert store.state is None
+    assert (brain.deleted, brain.closed) == (1, [False])

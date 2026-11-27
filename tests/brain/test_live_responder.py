@@ -63,7 +63,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     ]
     result = brain.responder.last_result
     mind_usd = await memory.runs.spent_today("responder")
-    await brain.close()
+    await brain.close(False)
     await memory.close()
     answer = "".join(chunk for _, chunk in timeline)
     sentences = len(re.findall(r"[.!?](?:\s|$)", answer.strip()))
@@ -154,7 +154,7 @@ async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path:
     units = [unit.text async for unit in responder.mind(voice_turn("Look up alpha."), 1.0)]
     answer = "".join(units)
     print(f"{model}: lookups before the commit {ran}; units {units!r}")
-    await brain.close()
+    await brain.close(False)
     await memory.close()
     assert ran
     assert "42" in answer or "FORTY" in answer.upper()
@@ -190,6 +190,6 @@ async def test_an_interrupted_generation_is_answered_as_unspoken_never_as_said(
         ]
     )
     print(f"{model}: {answer!r}")
-    await brain.close()
+    await brain.close(False)
     await memory.close()
     assert answer.strip().lower().startswith(("no", "not yet", "nothing", "not a word"))

@@ -263,9 +263,11 @@ it has opened.
 ## Memory
 
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
-of every session and after each handover. His memory pass, a Sonnet session beside him, reads
-the conversation at each quit and each handover, adds what he learned, edits and merges what
-changed, and keeps the file within its size cap. The file has three sections: Facts (what stays
+of every session and after each handover. His memory pass, a Haiku session beside him that
+holds your landau-thinking and skill-template skills, reads the conversation at each quit, each
+handover and each normal start, and replies with edits: it replaces, appends to a section,
+deletes or rewrites a section of the file. A reload runs no pass; its turns wait for the next
+quit, handover or start. The file has three sections: Facts (what stays
 true until it changes), Standing preferences (each with its scope, recorded when you say "from
 now on", "always" or "I prefer", or when it recurs), and Recent (at most 15 dated lines on what
 is going on lately, older ones condensed then dropped). A request for the moment ends with its

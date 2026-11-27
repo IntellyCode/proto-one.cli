@@ -1,6 +1,7 @@
 import shutil
 
 import pytest
+from loguru import logger
 
 from jarvis.brain.memory_pass import LAST_TS, MemoryPass
 from jarvis.memory.memory_folder import MemoryFolder
@@ -25,6 +26,7 @@ REPLY = f"=== MEMORY.md\n{memory_file()}=== skills/supplier-emails/SKILL.md\n{SK
 
 
 OWNERS = "---\nname: writing-style\ndescription: Alex's voice.\n---\n\n# Writing style\n"
+THINKING = "---\nname: landau-thinking\ndescription: The method.\n---\n\n# Landau thinking\n"
 TEMPLATE = "---\nname: skill-template\ndescription: The template.\n---\n\n# Skill template\n"
 
 
@@ -38,7 +40,11 @@ def settings(config, tmp_path):
 @pytest.fixture
 def folder(config, settings) -> MemoryFolder:
     folder = MemoryFolder(config.paths.data_dir / "memory", settings.skills_dir, 6000)
-    for slug, text in (("writing-style", OWNERS), ("skill-template", TEMPLATE)):
+    for slug, text in (
+        ("writing-style", OWNERS),
+        ("skill-template", TEMPLATE),
+        ("landau-thinking", THINKING),
+    ):
         (settings.skills_dir / slug).mkdir(parents=True)
         (settings.skills_dir / slug / "SKILL.md").write_text(text)
     return folder
@@ -81,7 +87,10 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert options["cwd"] == config.paths.data_dir / "run" / "memory"
     [message] = gateway.sessions[0].prompts
     assert "# The memory file (6000 characters at most)\nempty" in message
-    assert f"# The skill template\n{TEMPLATE}" in message
+    assert "# The skill template" not in message
+    system = (config.paths.data_dir / "run" / "memory" / "system_prompt.md").read_text()
+    assert system.index(THINKING) < system.index(TEMPLATE) < system.index("# Memory pass")
+    assert "# The owner's skill landau-thinking" in system
     assert "# Your skills\nnone" in message
     assert "# The owner's skills\nwriting-style\n" in message
     assert "# The owner's skills named in the conversation\nnone" in message
@@ -108,49 +117,17 @@ async def test_the_next_run_reads_the_files_and_the_new_turns_alone(learner, gat
     assert await memory.kv.get(LAST_TS) == "1006.0"
 
 
-async def test_a_memory_file_over_the_cap_goes_back_to_be_shortened(learner, gateway, folder):
-    long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
-    gateway.script("memory", [TextDelta(text=long), RESULT])
-    gateway.script(
-        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file('- a line\n')}"), RESULT]
-    )
-    await learner.run()
-    assert folder.memory() == memory_file("- a line\n")
-    shorten = gateway.sessions[1].prompts[0]
-    assert (
-        shorten.startswith("# Shorten\nThe memory file below holds 9")
-        and "Rewrite it within 6000 characters, aiming for 4000, and 15 lines under Recent"
-        in shorten
-    )
-
-
-async def test_a_shortened_file_still_over_the_cap_goes_back_a_second_time(
-    learner, gateway, folder
-):
-    long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
-    gateway.script("memory", [TextDelta(text=long), RESULT])
-    gateway.script("memory", [TextDelta(text=long), RESULT])
-    gateway.script(
-        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file('- a line\n')}"), RESULT]
-    )
-    await learner.run()
-    assert folder.memory() == memory_file("- a line\n")
-    assert len(gateway.sessions) == 3
-
-
-async def test_a_recent_section_over_its_line_cap_goes_back_to_be_shortened(
-    learner, gateway, folder
+async def test_a_recent_section_over_its_line_cap_is_refused_and_its_turns_wait(
+    learner, gateway, folder, memory
 ):
     dated = "".join(f"- 2026-11-{day:02d} a day\n" for day in range(1, 17))
     gateway.script(
         "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file(recent=dated)}"), RESULT]
     )
-    gateway.script(
-        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file(recent=dated[20:])}"), RESULT]
-    )
     await learner.run()
-    assert len(folder.memory().split("## Recent")[1].split("## Corr")[0].split()) < 16 * 4
-    assert "holds 16 lines under Recent, over 15" in gateway.sessions[1].prompts[0]
+    assert folder.memory() == ""
+    assert await memory.kv.get(LAST_TS) is None
+    assert len(gateway.sessions) == 1
 
 
 async def test_a_reply_without_the_three_sections_writes_nothing(learner, gateway, folder, memory):
@@ -160,15 +137,24 @@ async def test_a_reply_without_the_three_sections_writes_nothing(learner, gatewa
     assert await memory.kv.get(LAST_TS) is None
 
 
-async def test_a_reply_still_over_the_cap_writes_nothing_and_keeps_the_turns(
-    learner, gateway, folder, memory
+async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_wait(
+    config, memory, gateway, prompts, settings, learner
 ):
-    long = "=== MEMORY.md\n" + memory_file("- a line\n" * 1_000)
-    gateway.script("memory", [TextDelta(text=long), RESULT])
-    gateway.script("memory", [TextDelta(text=long), RESULT])
-    await learner.run()
-    assert folder.memory() == ""
+    guarded = MemoryFolder(config.paths.data_dir / "memory", settings.skills_dir, 500)
+    guard = MemoryPass(
+        gateway, prompts, memory.turns, memory.kv, guarded, settings, owner(), "Jarvis"
+    )
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record), level="WARNING")
+    gateway.script(
+        "memory", [TextDelta(text=f"=== MEMORY.md\n{memory_file('- a line\n' * 100)}"), RESULT]
+    )
+    await guard.run()
+    logger.remove(sink)
+    assert guarded.memory() == ""
     assert await memory.kv.get(LAST_TS) is None
+    assert len(gateway.sessions) == 1
+    assert any("refused" in record["message"] for record in messages)
 
 
 @pytest.mark.parametrize(
@@ -292,25 +278,6 @@ async def test_a_second_correction_creates_the_skill_with_the_waiting_one(learne
     assert folder.owned() == ["supplier-emails"]
 
 
-async def test_catch_up_waits_for_a_quick_run(learner, gateway, folder):
-    gateway.script("memory", [TextDelta(text=REPLY), RESULT])
-    await learner.catch_up()
-    assert folder.owned() == ["supplier-emails"]
-
-
-async def test_catch_up_returns_at_its_timeout_and_the_run_goes_on(
-    memory, gateway, prompts, folder, settings, learner
-):
-    short = settings.model_copy(update={"start_timeout_s": 0.05})
-    slow = MemoryPass(gateway, prompts, memory.turns, memory.kv, folder, short, owner(), "Jarvis")
-    gateway.script("memory", [Hold()])
-    await slow.catch_up()
-    [task] = list(slow._tasks)
-    assert not task.done()
-    await gateway.sessions[0].interrupt()
-    await task
-
-
 async def test_the_run_reads_kept_turns_alone(learner, gateway, memory):
     gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
     await memory.turns.append(
@@ -323,3 +290,67 @@ async def test_the_run_reads_kept_turns_alone(learner, gateway, memory):
     message = gateway.sessions[0].prompts[0]
     assert "secret" not in message and "Between us" not in message
     assert message.endswith("Alex: No, open with Ben's first name.")
+
+
+async def test_edits_change_the_memory_file_and_an_owned_skill_in_place(
+    learner, gateway, folder, memory
+):
+    gateway.script("memory", [TextDelta(text=REPLY), RESULT])
+    await learner.run()
+    await memory.turns.append(turn("T-9", "C-1", 1_009.0, "Sign with Alex only.", speaker="user"))
+    edits = (
+        "=== MEMORY.md\n"
+        "--- replace\n- Alex sources parts from Mouser.\n+++\n- Alex sources parts from Digikey.\n"
+        "--- append ## Standing preferences\nemails: sign with Alex only\n"
+        "--- section ## Recent\n## Recent\n- 2026-11-27 drafting supplier emails\n"
+        "=== skills/supplier-emails/SKILL.md summary: supplier-emails: sign-off\n"
+        "--- append ## Mistakes\n**Sign-off** — *Status:* entry.\n"
+    )
+    gateway.script("memory", [TextDelta(text=edits), RESULT])
+    await learner.run()
+    text = folder.memory()
+    assert "- Alex sources parts from Digikey." in text and "Mouser" not in text
+    assert "## Standing preferences\nemails: sign with Alex only\n\n## Recent\n" in text
+    assert "- 2026-11-27 drafting supplier emails\n\n## Corrections" in text
+    assert folder.skill("supplier-emails").endswith("**Sign-off** — *Status:* entry.\n")
+    assert await memory.kv.get(LAST_TS) == "1009.0"
+
+
+async def test_a_delete_removes_its_text_and_a_skipped_edit_logs_its_name(
+    learner, gateway, folder, memory
+):
+    gateway.script("memory", [TextDelta(text=REPLY), RESULT])
+    await learner.run()
+    await memory.turns.append(turn("T-9", "C-1", 1_009.0, "Forget Mouser.", speaker="user"))
+    edits = (
+        "=== MEMORY.md\n--- delete\n- Alex sources parts from Mouser.\n"
+        "--- replace\nabsent text\n+++\nnew\n"
+    )
+    gateway.script("memory", [TextDelta(text=edits), RESULT])
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="INFO")
+    await learner.run()
+    logger.remove(sink)
+    assert folder.memory() == memory_file(facts="")
+    assert any(
+        "skipped" in line and "replace" in line and "absent text" in line for line in messages
+    )
+
+
+async def test_edits_that_all_skip_write_nothing_and_move_the_mark(
+    learner, gateway, folder, memory
+):
+    gateway.script("memory", [TextDelta(text=REPLY), RESULT])
+    await learner.run()
+    await memory.turns.append(turn("T-9", "C-1", 1_009.0, "Thanks.", speaker="user"))
+    gateway.script("memory", [TextDelta(text="=== MEMORY.md\n--- delete\nabsent\n"), RESULT])
+    await learner.run()
+    assert folder.memory() == memory_file()
+    assert await memory.kv.get(LAST_TS) == "1009.0"
+
+
+async def test_the_owners_skill_edits_need_his_instruction(learner, gateway, folder):
+    edit = "=== skills/writing-style/SKILL.md\n--- append ## Writing style\nshort sentences\n"
+    gateway.script("memory", [TextDelta(text=edit), RESULT])
+    await learner.run()
+    assert folder.skill("writing-style") == OWNERS

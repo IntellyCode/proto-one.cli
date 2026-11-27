@@ -226,10 +226,10 @@ class AppLifecycle:
 
     async def _end_conversation(self):
         parts = self._parts
+        if self._reloading:
+            self._save_reload_state(await self._requester_heard())
+            return
         try:
-            if self._reloading:
-                self._save_reload_state(await self._requester_heard())
-                return
             if parts.clock.conversation_id is not None:
                 try:
                     await parts.clock.end()
@@ -253,4 +253,4 @@ class AppLifecycle:
         try:
             await self._parts.agents.close()
         finally:
-            await self._parts.brain.close()
+            await self._parts.brain.close(self._reloading)

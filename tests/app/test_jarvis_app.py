@@ -261,8 +261,8 @@ async def test_startup_failure_shuts_down_every_started_component(
     close_brain = Brain.close
     close_database = MemoryStore.close
 
-    async def record_brain(self):
-        await close_brain(self)
+    async def record_brain(self, reloading):
+        await close_brain(self, reloading)
         stopped.append("brain")
 
     async def record_database(self):
