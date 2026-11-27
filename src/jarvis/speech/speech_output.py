@@ -14,6 +14,7 @@ from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import Lane, PlaybackCut, SpokenClause, SpokenResult
 from jarvis.speech.audio_player import SAMPLE_RATE, AudioPlayer
 from jarvis.speech.clause_state import UNPLAYED, ClauseState
+from jarvis.speech.joined_text import joined_text
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 from jarvis.speech.qwen_tts_engine import QwenTtsEngine
 from jarvis.speech.utterance_cut import utterance_cut
@@ -67,6 +68,7 @@ class SpeechOutput:
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._texts: dict[str, list[str]] = {}
+        self._written: dict[str, list[str]] = {}
         self._clauses: dict[str, tuple[str, int]] = {}
         self._jobs: dict[str, list[Future[None]]] = {}
         self._cuts: dict[str, PlaybackCut] = {}
@@ -225,13 +227,15 @@ class SpeechOutput:
 
     def _open(self, utterance_id: str) -> None:
         self._texts[utterance_id] = []
+        self._written[utterance_id] = []
         self._jobs[utterance_id] = []
 
-    def _register(self, utterance_id: str, text: str) -> str:
+    def _register(self, utterance_id: str, text: str, written: str) -> str:
         texts = self._texts[utterance_id]
         clause_id = _clause_id(utterance_id, len(texts))
         self._clauses[clause_id] = (utterance_id, len(texts))
         texts.append(text)
+        self._written[utterance_id].append(written)
         self._player.label(clause_id, text)
         return clause_id
 
@@ -243,16 +247,16 @@ class SpeechOutput:
     ) -> None:
         async for clause in clauses:
             if not stop.is_set():
-                self._submit_clause(clause.lane, clause.text, utterance_id, stop)
+                self._submit_clause(clause, utterance_id, stop)
 
     def _submit_clause(
-        self, lane: Lane, text: str, utterance_id: str, stop: threading.Event
+        self, clause: SpokenClause, utterance_id: str, stop: threading.Event
     ) -> None:
-        text = text.strip()
+        text = clause.text.strip()
         if not text:
             return
-        clause_id = self._register(utterance_id, text)
-        job = self._executor.submit(self._synthesize, lane, clause_id, text, stop)
+        clause_id = self._register(utterance_id, text, clause.written or text)
+        job = self._executor.submit(self._synthesize, clause.lane, clause_id, text, stop)
         self._jobs[utterance_id].append(job)
 
     def _synthesize(self, lane: Lane, clause_id: str, text: str, stop: threading.Event) -> None:
@@ -296,11 +300,14 @@ class SpeechOutput:
         ids = [_clause_id(utterance_id, index) for index in range(len(texts))]
         cut = self._cuts.get(utterance_id)
         if not stop.is_set():
-            spoken = " ".join(texts)
+            spoken = joined_text(self._written[utterance_id])
         elif cut is not None:
             spoken = cut.spoken_prefix
         else:
-            spoken = " ".join(t for c, t in zip(ids, texts, strict=True) if c in self._finished)
+            written = self._written[utterance_id]
+            spoken = joined_text(
+                [w for c, w in zip(ids, written, strict=True) if c in self._finished]
+            )
         return SpokenResult(
             utterance_id=utterance_id,
             text_spoken=spoken,
@@ -312,6 +319,7 @@ class SpeechOutput:
 
     def _close(self, utterance_id: str) -> None:
         texts = self._texts.pop(utterance_id)
+        del self._written[utterance_id]
         del self._jobs[utterance_id]
         self._sounded.discard(utterance_id)
         self._cuts.pop(utterance_id, None)

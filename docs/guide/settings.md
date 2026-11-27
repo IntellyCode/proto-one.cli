@@ -128,7 +128,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
-| `claude.roles.memory` | `haiku` | the model of the memory pass |
+| `claude.roles.memory` | `sonnet` | the model of the memory pass |
 
 ## Memory
 

@@ -34,3 +34,9 @@ async def test_humour_tags_leave_the_text_and_collect_in_clause_order():
     )
     assert [clause.text for clause in clauses] == ["Dry as toast.", "Plain.", "Big one."]
     assert voice.last_humour_types == ["understatement", "absurd_juxtaposition"]
+
+
+async def test_a_clause_carries_the_unit_as_written_without_tags_and_markup():
+    clauses = await spoken(Voice(READER), "Hi **Morgan**,\n", "Dry as toast. ⟨h: understatement⟩")
+    assert [clause.written for clause in clauses] == ["Hi Morgan,\n", "Dry as toast. "]
+    assert [clause.text for clause in clauses] == ["Hi Morgan,.", "Dry as toast."]

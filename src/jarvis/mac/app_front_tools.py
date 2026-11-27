@@ -27,7 +27,8 @@ class AppFrontTools:
                 "show_app",
                 "Brings forward the window Jarvis worked in for an app: Safari raises Jarvis's own "
                 "Safari window, Terminal the window Jarvis last ran a command in, and every other "
-                "app comes to the front with its front window. The owner then sees it on screen. "
+                "app comes to the front with its front window; a closed app launches. The owner "
+                "then sees it on screen. "
                 f"Apps: {', '.join(names)}.",
                 {
                     "type": "object",

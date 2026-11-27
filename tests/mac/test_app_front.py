@@ -60,11 +60,10 @@ async def test_a_running_app_activates_by_bundle_id():
     assert runner.calls == [(ACTIVATE, ("com.apple.mail",))]
 
 
-async def test_a_closed_app_answers_an_error_and_activates_nothing():
+async def test_a_closed_app_launches_and_comes_forward_through_activate():
     app, runner, _, _ = front(set())
-    with pytest.raises(ValueError, match="Mail is closed"):
-        await app.show("Mail")
-    assert runner.calls == []
+    assert await app.show("Mail") == "Mail"
+    assert runner.calls == [(ACTIVATE, ("com.apple.mail",))]
 
 
 async def test_an_unknown_app_lists_the_served_names():

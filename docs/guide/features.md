@@ -263,23 +263,25 @@ it has opened.
 ## Memory
 
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
-of every session and after each handover. His memory pass, a Haiku session beside him that
+of every session and after each handover. His memory pass, a Sonnet session beside him that
 holds your landau-thinking and skill-template skills, reads the conversation at each quit, each
 handover and each normal start, and replies with edits: it replaces, appends to a section,
 deletes or rewrites a section of the file. A reload runs no pass; its turns wait for the next
-quit, handover or start. The file has three sections: Facts (what stays
-true until it changes), Standing preferences (each with its scope, recorded when you say "from
-now on", "always" or "I prefer", or when it recurs), and Recent (at most 15 dated lines on what
-is going on lately, older ones condensed then dropped). A request for the moment ends with its
+quit, handover or start. The file has five sections (`config/prompts/memory_shape.md` is the
+source): Facts (what stays true until it changes), Standing preferences (each with its scope,
+recorded when you say "from now on", "always" or "I prefer", or when it recurs), Recent (at most
+15 dated lines on what is going on lately; its oldest lines fold into Facts when they became
+standing, or merge with their neighbours), Mistakes (corrections outside every skill, each with
+its context), and Proposed rules (skill rules waiting for your confirmation). A request for the moment ends with its
 conversation, and Jarvis acts first unless a standing preference says otherwise. The first start
 without the file writes it from his old memories; `uv run jarvis memory-seed` does the same on
 demand.
 
-The same pass turns your corrections into skills, one per kind of task, in your skill template,
-in `~/.claude/skills/`, where every Claude Code session finds them. The first correction of a
-kind of task waits in the memory file; the second creates the skill with both as mistake
-entries, and each later one adds an entry; a pattern across entries becomes a rule marked *(proposed)* and listed in the
-memory file until you confirm or drop it.
+The same pass forms a skill, in your skill template in `~/.claude/skills/`, where every Claude
+Code session finds it, when a kind of task recurs across conversations (`config/prompts/memory_pass.md`
+holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
+entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
+drop it.
 When `~/.claude/skills` is a git repository, each pass first commits your uncommitted edits as
 `Owner edits`, then commits every skill it writes as its own commit by `Jarvis <jarvis@localhost>`
 with a one-line summary; the history shows who changed what.

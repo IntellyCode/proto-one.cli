@@ -11,9 +11,10 @@ class Voice:
     """The speaking path of a turn: System 1's answer sentences, spoken as written.
 
     `speak()` reads each `AnswerUnit` with `ReplyReader` and yields it as a `SpokenClause` on the
-    answer lane, one clause per sentence, in arrival order. A unit read as `<|nothing|>` stays
-    silent. The humour tags of the run are kept in `last_humour_types`, in clause order, and the
-    time from the start of `speak()` to the first clause is logged.
+    answer lane, one clause per sentence, in arrival order, each carrying the sentence as the
+    model wrote it. A unit read as `<|nothing|>` stays silent. The humour tags of the run are
+    kept in `last_humour_types`, in clause order, and the time from the start of `speak()` to
+    the first clause is logged.
     """
 
     def __init__(self, reader: ReplyReader, now: Callable[[], float] = time.monotonic):
@@ -50,7 +51,8 @@ class Voice:
                 self._humour += reply.humour
                 if first is None:
                     first = self._now() - started
-                yield SpokenClause(text=reply.text, lane="answer")
+                written = self._reader.strip(unit.text)
+                yield SpokenClause(text=reply.text, lane="answer", written=written)
         finally:
             logger.info(
                 "Voice turn: first_word {} silent {}",

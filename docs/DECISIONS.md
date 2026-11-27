@@ -7561,3 +7561,12 @@ run, and edits keep each run's output short.
 
 **Why:** one place per fact keeps the prompts consistent as they change, and every pass that
 writes a valid file moves on to the next turns.
+
+## D-513 The memory pass runs on Sonnet
+
+**Status:** accepted, 2026-11-27. Amends D-510.
+
+**Decision:** the `memory` role runs Sonnet at medium effort (`claude.roles.memory: sonnet`).
+
+**Why:** on the same input, Haiku invented a correction in one of three passes and pasted a task
+result into a skill in another; Sonnet with three prompt lines gave the same clean result twice.

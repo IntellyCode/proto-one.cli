@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from jarvis.brain.sentences import Sentences
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import PlaybackCut, SpeechOutputPort, SpokenClause
+from jarvis.signals.reply_reader import ReplyReader
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from tests.speech.fakes import RecordingBus
 from tests.turns.fakes import drain
@@ -68,6 +70,21 @@ async def test_say_shows_each_clause_and_writes_the_reply_once():
     assert not port.is_playing()
     assert bus.edges() == [True, False]
     assert {event.utterance_id for event in bus.events} == {"U-1"}
+
+
+async def test_a_multi_line_draft_is_written_as_the_model_wrote_it():
+    written: list[str] = []
+    port: SpeechOutputPort = TextSpeechOutput(written.append, TTS, RecordingBus())
+    draft = "Subject: Garden chairs\nHi Morgan,\nCan the chairs ship?\nBest,\nDenis"
+    sentences = Sentences()
+    queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
+    for unit in [*sentences.feed(draft), *sentences.flush()]:
+        text = ReplyReader().read(unit).text
+        queue.put_nowait(SpokenClause(text=text, lane="answer", written=unit))
+    queue.put_nowait(None)
+    result = await asyncio.wait_for(port.say(queued(queue), "U-1"), 1.0)
+    assert written == [draft]
+    assert result.text_spoken == draft
 
 
 async def test_stop_ends_writing_after_the_current_clause():

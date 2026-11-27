@@ -15,7 +15,7 @@ class AppFront:
     `bundles` maps each app's name to its bundle id. `show(app)` matches the name without regard
     to case: Safari raises Jarvis's own window and activates Safari, Terminal raises the window
     Jarvis last opened or entered a line in and activates Terminal, and every other app in
-    `bundles` activates with its front window. An app that is closed raises `ValueError`.
+    `bundles` activates with its front window. A closed app launches and comes forward.
     `names()` lists the apps `show` serves.
     """
 
@@ -53,7 +53,5 @@ class AppFront:
             await self._terminal.raise_last()
         else:
             bundle = self._bundles[name]
-            if not await self._launcher.running(bundle):
-                raise ValueError(f"{name} is closed; there is no window to show.")
             await self._runner.applescript(ACTIVATE, bundle)
         return name

@@ -13,6 +13,7 @@ from jarvis.contracts import (
     SpokenClause,
     SpokenResult,
 )
+from jarvis.speech.joined_text import joined_text
 
 
 class TextSpeechOutput:
@@ -59,7 +60,7 @@ class TextSpeechOutput:
         try:
             await asyncio.wait({feed, stopped}, return_when=asyncio.FIRST_COMPLETED)
             if written:
-                self._write(" ".join(written))
+                self._write(joined_text(written))
                 self._publish(False, utterance_id)
         finally:
             stopped.cancel()
@@ -67,7 +68,7 @@ class TextSpeechOutput:
         if not stop.is_set():
             feed.result()
         cut = self._cuts.pop(utterance_id, None)
-        return _result(utterance_id, " ".join(written), stop.is_set(), cut)
+        return _result(utterance_id, joined_text(written), stop.is_set(), cut)
 
     def stop(self) -> PlaybackCut | None:
         """Ends every reply in progress after its last written clause.
@@ -85,9 +86,9 @@ class TextSpeechOutput:
         cut = PlaybackCut(
             utterance_id=self._last,
             clause_index=len(written) - 1,
-            clause_text=written[-1],
+            clause_text=written[-1].strip(),
             fraction_played=1.0,
-            spoken_prefix=" ".join(written),
+            spoken_prefix=joined_text(written),
         )
         self._cuts[self._last] = cut
         return cut
@@ -107,7 +108,7 @@ class TextSpeechOutput:
     def current_clause_text(self) -> str | None:
         """Returns the last written clause of the reply in progress, or None between replies."""
         written = self._written.get(self._last) if self._last is not None else None
-        return written[-1] if written else None
+        return written[-1].strip() if written else None
 
     def current_clause_progress(self) -> tuple[str, float] | None:
         """Returns None: a written clause appears whole."""
@@ -122,23 +123,22 @@ class TextSpeechOutput:
     ) -> None:
         async for clause in clauses:
             if not stop.is_set() and (text := clause.text.strip()):
-                self._emit(utterance_id, written, [text])
+                self._emit(utterance_id, written, text, clause.written or text)
 
-    def _emit(self, utterance_id: str, written: list[str], clauses: list[str]) -> None:
-        for clause in clauses:
-            if not written:
-                self._publish(True, utterance_id)
-            self._bus.publish(
-                ClauseStarted(
-                    ts=time.time(),
-                    utterance_id=utterance_id,
-                    clause_id=f"{utterance_id}-{len(written)}",
-                    text=clause,
-                    seconds=None,
-                )
+    def _emit(self, utterance_id: str, written: list[str], text: str, raw: str) -> None:
+        if not written:
+            self._publish(True, utterance_id)
+        self._bus.publish(
+            ClauseStarted(
+                ts=time.time(),
+                utterance_id=utterance_id,
+                clause_id=f"{utterance_id}-{len(written)}",
+                text=text,
+                seconds=None,
             )
-            written.append(clause)
-            self._last = utterance_id
+        )
+        written.append(raw)
+        self._last = utterance_id
 
     def _publish(self, playing: bool, utterance_id: str):
         logger.info("Playback {} for utterance {}", "playing" if playing else "idle", utterance_id)

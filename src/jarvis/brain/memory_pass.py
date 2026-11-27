@@ -29,7 +29,7 @@ FILE = re.compile(
 
 
 class MemoryPass:
-    """Keeps the memory folder current from the turns since the pass last ran, one Haiku query.
+    """Keeps the memory folder current from the turns since the pass last ran, one Sonnet query.
 
     `start` runs the pass in the background, at each handover and at a normal start; `close`
     waits for the running passes and runs a last one, within `shutdown_timeout_s` seconds, a

@@ -181,6 +181,24 @@ def spoken(text: str, lane: Lane) -> SpokenClause:
     return SpokenClause(text=text, lane=lane)
 
 
+async def test_the_result_text_holds_the_clauses_as_the_model_wrote_them(speech):
+    output, engine, stream = await speech(False)
+    pumping = asyncio.create_task(pump(stream))
+    result = await asyncio.wait_for(
+        output.say(
+            clauses(
+                SpokenClause(text="Hi Morgan,.", lane="answer", written="Hi Morgan,\n"),
+                SpokenClause(text="Best.", lane="answer", written="Best,\nDenis"),
+            ),
+            "U-1",
+        ),
+        2.0,
+    )
+    pumping.cancel()
+    assert engine.texts == ["Hi Morgan,.", "Best."]
+    assert result.text_spoken == "Hi Morgan,\nBest,\nDenis"
+
+
 async def test_say_plays_each_clause_on_its_lane(speech):
     output, engine, stream = await speech(False)
     pumping = asyncio.create_task(pump(stream))

@@ -29,14 +29,23 @@ class ReplyReader:
     stop.
     """
 
+    def strip(self, reply: str) -> str:
+        """Returns `reply` without markdown, emphasis stars, humour tags and the nothing token."""
+        return HUMOUR_TAG.sub("", self._unmarked(reply.replace(NOTHING, "")))
+
+    @staticmethod
+    def _unmarked(reply: str) -> str:
+        text = MARKDOWN.sub(lambda match: match["link"] or "", reply)
+        return EMPHASIS.sub(lambda match: match["text"], text)
+
     def read(self, reply: str) -> Reply:
         """Returns `reply` as spoken text and its humour types."""
         if NOTHING in reply:
             return Reply(text="", humour=[], nothing=True)
-        text = MARKDOWN.sub(lambda match: match["link"] or "", reply)
-        text = EMPHASIS.sub(lambda match: match["text"], text)
-        humour = [kind for kind in HUMOUR_TAG.findall(text) if kind in HUMOUR_TYPES]
-        text = " ".join(HUMOUR_TAG.sub("", text).split())
+        text = self.strip(reply)
+        tags = HUMOUR_TAG.findall(self._unmarked(reply))
+        humour = [kind for kind in tags if kind in HUMOUR_TYPES]
+        text = " ".join(text.split())
         if len(text) > 1 and text[0] in OPENING_QUOTES and text[-1] in CLOSING_QUOTES:
             text = text[1:-1].strip()
         if text:
