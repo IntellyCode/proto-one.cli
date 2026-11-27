@@ -97,3 +97,24 @@ def test_snapshot_downloads_pass_the_pinned_revisions(
     monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
     ModelFetcher(config).fetch(["parakeet"])
     assert downloads == [(model_fetcher.PARAKEET_REPO, model_fetcher.PARAKEET_REVISION)]
+
+
+def test_present_and_listing_read_the_folders_the_downloads_fill(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    monkeypatch.setattr(model_fetcher.constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
+    fetcher = ModelFetcher(config)
+    models = config.paths.models_dir
+    assert fetcher.required() == model_fetcher.DEFAULT_MODELS
+    assert [fetcher.present(name) for name in MODEL_NAMES] == [False] * 4
+    (models / "parakeet-tdt-0.6b-v3").mkdir(parents=True)
+    assert fetcher.present("parakeet")
+    assert fetcher.listing(["parakeet", "qwen"]) == [
+        f"parakeet: present, {models / 'parakeet-tdt-0.6b-v3'}, from {model_fetcher.PARAKEET_REPO}",
+        f"qwen: missing, {config.tts.qwen_model}, from {model_fetcher.QWEN['small'][0]}",
+    ]
+
+
+def test_qwen_is_required_while_the_engine_is_qwen(config: JarvisConfig):
+    qwen = config.model_copy(update={"tts": config.tts.model_copy(update={"engine": "qwen"})})
+    assert ModelFetcher(qwen).required() == [*model_fetcher.DEFAULT_MODELS, "qwen"]

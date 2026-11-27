@@ -47,7 +47,7 @@ def rig(tmp_path: Path):
             bus,
             owner(),
             PromptLibrary(PROMPTS, run, owner(), "Jarvis"),
-            Skills(None),
+            Skills(Path('/absent'), None),
             lambda: MEMORY,
             WorkerPolicy(config.access, paths, run),
             mac_tools,

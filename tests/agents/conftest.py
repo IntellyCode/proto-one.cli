@@ -49,7 +49,7 @@ class Rig:
         self.gateway = FakeAgentGateway()
         self.conversation = "C1"
         self.config = AgentsConfig(**config)
-        self.skills = Skills(None)
+        self.skills = Skills(Path('/absent'), None)
         self.make()
 
     def make(self) -> None:

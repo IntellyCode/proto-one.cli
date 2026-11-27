@@ -38,6 +38,12 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         def __init__(self, config):
             pass
 
+        def required(self) -> list[str]:
+            return ["parakeet", "embedder", "pocket-tts"]
+
+        def listing(self, names: list[str]) -> list[str]:
+            return [f"{name}: present" for name in names]
+
         def fetch(self, names: list[str]):
             rig.fetched.append(names)
 
@@ -108,10 +114,24 @@ def test_preflight_errors_stop_the_run(rig, tmp_path: Path, capsys):
 def test_fetch_models_fetches_all_or_the_named_models(rig, tmp_path: Path):
     assert main(["--data-dir", str(tmp_path), "fetch-models"]) == 0
     assert main(["--data-dir", str(tmp_path), "fetch-models", "parakeet", "embedder"]) == 0
-    assert rig.fetched == [cli.DEFAULT_MODELS, ["parakeet", "embedder"]]
-    assert "qwen" not in cli.DEFAULT_MODELS
+    assert rig.fetched == [["parakeet", "embedder", "pocket-tts"], ["parakeet", "embedder"]]
     assert "qwen" in cli.MODEL_NAMES
     assert rig.apps == []
+
+
+def test_fetch_models_list_prints_each_model_and_downloads_nothing(rig, tmp_path, capsys):
+    assert main(["--data-dir", str(tmp_path), "fetch-models", "--list"]) == 0
+    assert capsys.readouterr().out == (
+        "parakeet: present\nembedder: present\npocket-tts: present\n"
+    )
+    assert rig.fetched == []
+    assert not (tmp_path / "logs").exists()
+
+
+def test_a_start_with_pending_init_steps_names_init_and_starts(rig, tmp_path, capsys):
+    assert main(["--data-dir", str(tmp_path)]) == 0
+    assert "init steps pending (folders); run `uv run jarvis init`" in capsys.readouterr().out
+    assert len(rig.apps) == 1
 
 
 def log_config(base_config, data_dir: Path, level: str = "INFO"):
@@ -158,7 +178,7 @@ def test_init_reports_an_unwritable_file_in_one_line_and_exits_1(tmp_path, capsy
 
 def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_path, capsys):
     class FailingInitializer:
-        def __init__(self, config, claude_md, preset):
+        def __init__(self, config, claude_md, preset, plugin, permissions, seed):
             self.step = "the character core core.md"
 
         def claude_md(self) -> str:

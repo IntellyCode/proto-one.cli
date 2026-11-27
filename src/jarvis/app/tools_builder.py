@@ -2,7 +2,7 @@ from jarvis.app.app_parts import AppParts
 from jarvis.config import JarvisConfig
 from jarvis.mac import Mac
 from jarvis.sdk.read_check import ReadCheck
-from jarvis.skills.skills import Skills
+from jarvis.skills.skills import BUNDLED_PLUGIN, Skills
 
 CALLER = "jarvis"
 
@@ -13,7 +13,8 @@ class ToolsBuilder:
     The Mac part's sends take a `confirm` code; it reads and writes by one `ReadCheck`
     on Jarvis's root and deny list, with Jarvis's root as its write folder
     under `claude.permissions: auto` and none under `safe`, and names `jarvis` as the caller of
-    every tool call. `Skills` holds the owner's plugin root `skills.owner_plugin_dir`.
+    every tool call. `Skills` holds the bundled plugin and the owner's
+    plugin root `skills.owner_plugin_dir`.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -48,4 +49,4 @@ class ToolsBuilder:
             writable=check.write_reason,
             task=lambda: CALLER,
         )
-        parts.skills = Skills(config.skills.owner_plugin_dir)
+        parts.skills = Skills(BUNDLED_PLUGIN, config.skills.owner_plugin_dir)

@@ -23,6 +23,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.reply_reader import ReplyReader
+from jarvis.skills.skills import BUNDLED_PLUGIN
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.voice import Voice
 
@@ -105,6 +106,7 @@ class Brain:
             config.memory_file,
             owner,
             config.listen.name,
+            BUNDLED_PLUGIN,
         )
         self.responder = Responder(
             gateway,

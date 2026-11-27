@@ -60,14 +60,14 @@ def test_the_prompt_lists_the_owners_skills(tmp_path):
     skill.write_text("---\nname: tea\ndescription: Brew tea.\n---\nBody\n")
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
-        Skills(root),
+        Skills(tmp_path / "absent", root),
         lambda: MEMORY,
         tmp_path / "agents",
     )
     path = prompt.file(record())
     assert path == tmp_path / "agents" / "aaaaaaaa.md"
     text = path.read_text()
-    assert "- plugins:tea: Brew tea." in text
+    assert "- plugin:tea: Brew tea." in text
     assert text.index("## Standing preferences") < text.index("## Your skills")
     assert text.index("## Your skills") < text.index("## Your brief")
 
@@ -75,7 +75,7 @@ def test_the_prompt_lists_the_owners_skills(tmp_path):
 def test_a_memory_without_sections_adds_none(tmp_path):
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
-        Skills(None),
+        Skills(tmp_path / "absent", None),
         lambda: "",
         tmp_path / "agents",
     )

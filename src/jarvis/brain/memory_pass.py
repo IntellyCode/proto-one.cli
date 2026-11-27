@@ -36,7 +36,7 @@ class MemoryPass:
     guard against a hung connection. Runs take turns one at a time. Each run is one query in a
     fresh session with no tools, effort medium and a cap of `budget_usd`, in
     `<run_dir>/memory/`. Its system prompt holds `memory_pass.md` followed by the whole text of
-    the owner's `landau-thinking` and `skill-template` skills. Its message holds today's date, the
+    the bundled `landau-thinking` and `skill-template` skills. Its message holds today's date, the
     memory file, the skills the pass owns, the names of the owner's other skills with the whole
     text of each one a user turn names, and the latest `max_turns` kept turns after the stored
     `memory_pass.last_ts`, one speaker line each.
@@ -60,6 +60,7 @@ class MemoryPass:
         config: The `memory_file` section.
         owner: The owner's name, the label of user turns.
         name: The assistant's name, the label of assistant turns.
+        plugin: The bundled plugin root that holds `landau-thinking` and `skill-template`.
     """
 
     def __init__(
@@ -72,6 +73,7 @@ class MemoryPass:
         config: MemoryFileConfig,
         owner: OwnerName,
         name: str,
+        plugin: Path,
     ):
         self._gateway = gateway
         self._prompts = prompts
@@ -81,6 +83,7 @@ class MemoryPass:
         self._config = config
         self._owner = owner
         self._name = name
+        self._plugin = plugin
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -172,9 +175,9 @@ class MemoryPass:
     def _system_prompt(self) -> Path:
         path = self._prompts.file("memory_pass")
         skills = [
-            f"# The owner's skill {slug}\n\n{text}"
+            f"# The skill {slug}\n\n{text}"
             for slug in SYSTEM_SKILLS
-            if (text := self._folder.skill(slug).strip())
+            if (text := _bundled(self._plugin, slug))
         ]
         composed = path.parents[1] / ROLE / "system_prompt.md"
         composed.parent.mkdir(parents=True, exist_ok=True)
@@ -224,6 +227,11 @@ def turn_line(turn: TurnRecord, owner: OwnerName, name: str) -> str:
         return f"{owner.label}: {turn.text}"
     words = " ".join(part for part in (turn.bridge_text, turn.text) if part)
     return f"{name}: {words}"
+
+
+def _bundled(plugin: Path, slug: str) -> str:
+    file = plugin / "skills" / slug / "SKILL.md"
+    return file.read_text().strip() if file.is_file() else ""
 
 
 def _names(text: str, slug: str) -> bool:

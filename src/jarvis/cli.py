@@ -9,9 +9,11 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.app import JarvisApp
+from jarvis.app.data_folder import DataFolder
 from jarvis.app.initializer import Initializer
 from jarvis.app.jarvis_app import RELOAD_CODE
-from jarvis.app.model_fetcher import DEFAULT_MODELS, MODEL_NAMES, ModelFetcher
+from jarvis.app.mac_permissions import MacPermissions
+from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
 from jarvis.brain.memory_seed import MemorySeed
 from jarvis.bus import EventBus
@@ -23,6 +25,7 @@ from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
+from jarvis.skills.skills import BUNDLED_PLUGIN
 
 PROJECT = Path(__file__).parents[2]
 DEFAULTS = PROJECT / "config" / "jarvis.yaml"
@@ -33,12 +36,14 @@ def main(argv: list[str] | None = None) -> int:
     """Runs Jarvis or one of its subcommands and returns the process exit code.
 
     `jarvis` starts voice mode, `jarvis --text` the brain alone with typed input,
-    `jarvis fetch-models [NAME ...]` downloads model weights,
+    `jarvis fetch-models [--list] [NAME ...]` downloads model weights, or with `--list` prints
+    each model's state and folder and downloads nothing,
     `jarvis memory-seed` writes `data/memory/MEMORY.md` from the old memories in the database
     when the file is absent, and exits 1 when it exists or the seed fails, and
     `jarvis init [--claude-md PATH] [--preset FILE]` adds the Jarvis section to `PATH` (default
     `~/.claude/CLAUDE.md`) once, then runs the `Initializer` steps with the preset `FILE`
-    (default `config/presets/jarvis.md`); a CLAUDE.md it cannot read or write gets one line
+    (default `config/presets/jarvis.md`), the first-install and upgrade path that a second run
+    leaves unchanged; a CLAUDE.md it cannot read or write gets one line
     naming the path and the reason and exit code 1. `init` skips the preflight and the log
     setup. Each refuses with exit code 1
     when its preflight reports errors: the full preflight for a run, the write locations for the
@@ -46,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     goes to `<data_dir>/logs/jarvis.log` at `logging.level`, rotated at 10 MB and kept for 7 files;
     a traceback carries no variable values. The override file is `--config` when given, else
     `config/local.yaml` in the project folder when it exists. `fetch-models` without names
-    downloads `DEFAULT_MODELS`; the optional models download by name.
+    downloads the models the configuration needs; the optional models download by name. A start
+    whose `DataFolder` steps are pending prints one line naming `jarvis init` and starts.
     """
     args = _parser().parse_args(argv)
     override = args.config or (LOCAL if LOCAL.exists() else None)
@@ -58,7 +64,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init":
         path = args.claude_md.expanduser()
         preset = args.preset or config.paths.config_dir / "presets" / "jarvis.md"
-        initializer = Initializer(config, path, preset)
+        initializer = Initializer(
+            config, path, preset, BUNDLED_PLUGIN, MacPermissions(), lambda: _seed_for_init(config)
+        )
         try:
             print(initializer.claude_md())
         except (OSError, UnicodeError) as exc:
@@ -75,6 +83,10 @@ def main(argv: list[str] | None = None) -> int:
         for line in lines:
             print(line)
         return 0
+    if args.command == "fetch-models" and args.list:
+        fetcher = ModelFetcher(config)
+        print("\n".join(fetcher.listing(args.names or fetcher.required())))
+        return 0
     mode = "text" if args.text else "voice"
     if args.command is None:
         errors = Preflight().check(config, mode)
@@ -86,10 +98,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     _log_to(config)
     if args.command == "fetch-models":
-        ModelFetcher(config).fetch(args.names or DEFAULT_MODELS)
+        fetcher = ModelFetcher(config)
+        fetcher.fetch(args.names or fetcher.required())
         return 0
     if args.command == "memory-seed":
         return asyncio.run(_memory_seed(config))
+    if pending := DataFolder(config).pending():
+        print(f"jarvis: init steps pending ({', '.join(pending)}); run `uv run jarvis init`")
     app = JarvisApp(config, mode)
     code = asyncio.run(app.run())
     if code == RELOAD_CODE:
@@ -100,7 +115,20 @@ def main(argv: list[str] | None = None) -> int:
     return code
 
 
+async def _seed_for_init(config: JarvisConfig) -> bool:
+    _log_to(config)
+    return await _write_seed(config)
+
+
 async def _memory_seed(config: JarvisConfig) -> int:
+    if not await _write_seed(config):
+        print("jarvis: the memory file exists or the seed failed; see the log", file=sys.stderr)
+        return 1
+    print(f"jarvis: wrote {config.paths.data_dir / 'memory' / 'MEMORY.md'}")
+    return 0
+
+
+async def _write_seed(config: JarvisConfig) -> bool:
     paths = config.paths
     bus = EventBus(asyncio.get_running_loop())
     memory = MemoryStore(config, bus, Embedder(config.memory.embed_model, paths.models_dir))
@@ -137,11 +165,7 @@ async def _memory_seed(config: JarvisConfig) -> int:
             config.listen.name,
             paths.data_dir / "jarvis.db",
         )
-        if not await seed.run():
-            print("jarvis: the memory file exists or the seed failed; see the log", file=sys.stderr)
-            return 1
-        print(f"jarvis: wrote {paths.data_dir / 'memory' / 'MEMORY.md'}")
-        return 0
+        return await seed.run()
     finally:
         await memory.close()
 
@@ -159,6 +183,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", type=Path, help="directory of the database and logs")
     commands = parser.add_subparsers(dest="command")
     fetch = commands.add_parser("fetch-models", help="download the local model weights")
+    fetch.add_argument(
+        "--list",
+        action="store_true",
+        help="print each model's state and folder; download nothing",
+    )
     fetch.add_argument(
         "names", nargs="*", choices=MODEL_NAMES, help="models to fetch; the default set if none"
     )
