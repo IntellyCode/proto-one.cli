@@ -127,13 +127,19 @@ async def test_safari_on_builds_the_safari_tools():
 async def test_terminal_on_builds_the_terminal_tools():
     mac = make_mac(automation(terminal=True))
     names = {definition.name for definition in mac.tools.tools()}
-    assert names == {"terminal_run", "terminal_type", "terminal_windows"}
+    assert names == {"terminal_run", "terminal_type", "terminal_windows", "show_app"}
 
 
 async def test_books_on_builds_the_books_tools():
     mac = make_mac(automation(books=True))
     names = {definition.name for definition in mac.tools.tools()}
-    assert names == {"books_search", "books_contents", "books_read", "books_highlights"}
+    assert names == {
+        "books_search",
+        "books_contents",
+        "books_read",
+        "books_highlights",
+        "show_app",
+    }
 
 
 async def test_iwork_on_builds_the_iwork_tools():
@@ -150,6 +156,7 @@ async def test_iwork_on_builds_the_iwork_tools():
         "pages_edit",
         "keynote_edit",
         "numbers_edit",
+        "show_app",
     }
 
 

@@ -16,7 +16,7 @@ from textual.widget import Widget
 from jarvis.contracts.literals import SPEAKING_STATES as THINKING
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_geometry import BITS, PRIORITY, DieGeometry, Interior
-from jarvis.ui.die_part import PARTS
+from jarvis.ui.die_part import PARTS, DiePart
 from jarvis.ui.die_stage import ENCLOSURE, LIT, Stages, stages, staging
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_line import HOLDING_STATES as HOLDING
@@ -49,7 +49,8 @@ class DiePlate(Widget, can_focus=True):
     and carries no overlay; while Jarvis
     speaks the audio DAC carries moving bands, brass on the bridge lane and steel on the answer
     lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per
-    running tool, the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
+    running tool and lights one core of its tile grid per running agent (Core 1, Core 2, ... in
+    start order), the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
     pulse runs along the leader of a function an event enters. The audio DAC carries its bands
     while audio reaches the device. The stages of `stages` set what each block shows: nothing,
     its name in grey, its name and enclosure in faint ink, or everything lit; a block whose
@@ -272,6 +273,7 @@ class DiePlate(Widget, can_focus=True):
             or state.playing
             or state.turn_state != "idle"
             or state.tool_running
+            or bool(state.running_agents)
             or any(now - ts < PULSE_S for ts in state.pulses.values())
         )
 
@@ -300,8 +302,10 @@ class DiePlate(Widget, can_focus=True):
                     _bands(interior, int(now * 10), color, put)
                 case "responder" if state.turn_state in THINKING:
                     _hatch(interior, int(now * 6), 5, -1, put)
-                case "hands" if state.tool_running:
-                    _hatch(interior, int(now * 4), 5, 1, put)
+                case "hands":
+                    if state.tool_running:
+                        _hatch(interior, int(now * 4), 5, 1, put)
+                    _cores(part, interior, len(state.running_agents), int(now * 3), put)
                 case "sleep" if state.closing:
                     _breath(interior, 0.5 + 0.5 * math.sin(now * 2 * math.pi / BREATH_S), put)
         for function, ts in state.pulses.items():
@@ -336,6 +340,16 @@ def _hatch(interior: Interior, phase: int, step: int, slope: int, put: Put) -> N
     for sx, sy, _, _ in interior:
         if (sx + slope * sy + phase) % step == 0:
             put(sx, sy, BRASS)
+
+
+def _cores(part: DiePart, interior: Interior, lit: int, phase: int, put: Put) -> None:
+    columns, rows = part.tiles or (1, 1)
+    x0, y0, x1, y1 = part.rect
+    for sx, sy, x, y in interior:
+        column = int((x - x0) / (x1 - x0) * columns)
+        row = int((y - y0) / (y1 - y0) * rows)
+        if row * columns + column < lit and (sx + sy + phase) % 3 == 0:
+            put(sx, sy, STEEL)
 
 
 def _breath(interior: Interior, depth: float, put: Put) -> None:

@@ -1,4 +1,5 @@
 from jarvis.contracts import (
+    AgentChanged,
     ClauseStarted,
     MindActivity,
     PartialTranscript,
@@ -180,3 +181,18 @@ def test_a_dictated_utterance_stays_off_the_screen_after_transcription_ends():
     provisional = TurnProvisional(ts=TS, utterance_id="U-1", text="the last", end_ts=TS)
     REDUCER.apply(state, provisional, 4.0)
     assert (state.partials, state.provisional) == ({}, {})
+
+
+def test_running_agents_keep_their_start_order_until_they_leave():
+    state = BrainState()
+    for agent_id, status, count in (
+        ("a", "starting", 1),
+        ("b", "starting", 2),
+        ("a", "running", 2),
+        ("a", "idle", 1),
+        ("c", "running", 2),
+    ):
+        REDUCER.apply(
+            state, AgentChanged(ts=TS, agent_id=agent_id, status=status, running_count=count), 5.0
+        )
+    assert state.running_agents == ["b", "c"] and state.agents == 2

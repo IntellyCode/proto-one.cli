@@ -15,6 +15,13 @@ ENTER = """on run argv
 		return "ok"
 	end tell
 end run"""
+RAISE = """on run argv
+	tell application "Terminal"
+		set index of window id ((item 1 of argv) as integer) to 1
+		activate
+		return "ok"
+	end tell
+end run"""
 WINDOWS = """tell application "Terminal"
 	set out to {}
 	repeat with w in windows
@@ -32,6 +39,8 @@ class TerminalApp:
     `open(folder, command)` opens a new window whose shell changes to `folder` and runs `command`
     when it is not empty, brings Terminal to the front and returns the window's id.
     `enter(window, text)` runs `text` as a line in the selected tab of the window with that id.
+    `raise_last()` puts the window Jarvis last opened or entered a line in at the front of
+    Terminal's windows and activates Terminal.
     `windows()` returns one `id<TAB>title<TAB>busy` line per window. Every call runs one fixed
     script of this module through `OsaRunner`, with its values as argv; Terminal's scripting
     needs the Automation permission only.
@@ -39,15 +48,24 @@ class TerminalApp:
 
     def __init__(self, runner: OsaRunner):
         self._runner = runner
+        self._window: int | None = None
 
     async def open(self, folder: str, command: str) -> int:
         """Opens a window in `folder`, runs `command` there and returns the window's id."""
-        return int(await self._runner.applescript(OPEN, folder, command))
+        self._window = int(await self._runner.applescript(OPEN, folder, command))
+        return self._window
 
     async def enter(self, window: int, text: str):
         """Runs `text` as a line in the selected tab of the window with id `window`."""
         await self._runner.applescript(ENTER, str(window), text)
+        self._window = window
 
     async def windows(self) -> list[str]:
         """Returns one `id<TAB>title<TAB>busy` line per Terminal window."""
         return (await self._runner.applescript(WINDOWS)).splitlines()
+
+    async def raise_last(self):
+        """Raises the window Jarvis last worked in and activates Terminal."""
+        if self._window is None:
+            raise ValueError("Jarvis has run nothing in Terminal yet; terminal_run opens a window.")
+        await self._runner.applescript(RAISE, str(self._window))

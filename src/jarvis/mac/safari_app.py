@@ -45,6 +45,9 @@ PAGE = WHERE + HEAD + """const [w,t]=where(s,a);const r=s.doJavaScript(a[2],{in:
 return (r===undefined||r===null)?"":String(r)}"""
 NAVIGATE = WHERE + HEAD + "const [w,t]=where(s,a);t.url=a[2];return JSON.stringify(info(w,t))}"
 CLOSE = WHERE + HEAD + 'const [w,t]=where(s,a);t.close();return "ok"}'
+RAISE = HEAD + """const w=s.windows.byId(parseInt(a[0]));
+if(!w.exists())throw new Error("Jarvis's Safari window is closed; safari_open opens a page.");
+w.index=1;s.activate();return "ok"}"""
 OPEN = HEAD + """let w=null;if(a[1]!==""){const m=s.windows.byId(parseInt(a[1]));if(m.exists())w=m;}
 if(w===null){const known=s.windows.id();s.documents.push(s.Document({url:a[0]}));
 const me=Application.currentApplication();me.includeStandardAdditions=true;
@@ -68,7 +71,8 @@ class SafariApp:
     `email(ref)` opens a Mail message with the tab's contents. `source`, `show`, `move` and
     `close_window` read and arrange tabs and windows. `owns(tab)` holds for the tabs of the
     windows Jarvis made. Reads of a closed Safari raise `AccessError`, as does Automation turned
-    off.
+    off. `raise_own()` puts Jarvis's own window at the front of Safari's windows and activates
+    Safari.
     """
 
     def __init__(self, runner: OsaRunner, launcher: AppLauncher, keeper: FocusKeeper):
@@ -152,6 +156,12 @@ class SafariApp:
         self._window = str(tab.window)
         self._windows.add(tab.window)
         return tab
+
+    async def raise_own(self):
+        """Raises Jarvis's own window and activates Safari."""
+        if not self._window:
+            raise ValueError("Jarvis has no Safari window of its own; safari_open opens a page.")
+        await self._ask(RAISE, self._window)
 
     def owns(self, tab: SafariTab) -> bool:
         """Returns whether `tab` lives in a window Jarvis made."""

@@ -7471,3 +7471,21 @@ lines and open fresh sessions, and nothing else reads System 1's transcripts.
 - Each transcription start while Input Monitoring is missing sends the helper
   `{"tap": "request"}`; the helper rechecks the grant and recreates the tap once it exists. The
   system prompt shows once under macOS's rules. (D-502)
+
+## D-511 Agents as GPU cores, `show_app`
+
+**Status:** accepted, 2026-11-27. Amends D-505 and D-507.
+
+**Decision:**
+- `agents.max_running` is 16, a guard against runaway parallelism; the responder prompt states no
+  count.
+- `BrainState.running_agents` lists the agents starting or running in start order, kept by
+  `BrainReducer` from `AgentChanged`. The GPU block of the brain view lights one tile per running
+  agent, Core 1, Core 2 and on, while the agent runs; its caption names the lit cores. The
+  transcript and the agent strip show the agents' short names.
+- `show_app(app)` (`mac/app_front.py`, `mac/app_front_tools.py`) brings forward the window Jarvis
+  worked in: Safari raises Jarvis's own window (`SafariApp.raise_own`) and activates Safari,
+  Terminal raises the window `TerminalApp` last opened or entered a line in, and Calendar,
+  Reminders, Mail, WhatsApp, Pages, Keynote, Numbers, Books, Music and Notes activate with their
+  front window. The tool is read-only, joins the Mac tools whenever a driven app is on and serves
+  the in-process server and the stdio server alike. `JARVIS_TOOLS` is unchanged.

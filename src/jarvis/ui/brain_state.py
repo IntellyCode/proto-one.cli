@@ -32,7 +32,8 @@ class BrainState(BaseModel):
     written, `typing` whether that reply is written, and
     `speech_active` whether the voice activity detector sees speech. `generating` is whether
     System 1 generates and `tool_running` whether one of its tool calls runs, as `MindActivity`
-    reports; `agents` is the number of agents starting or running, as `AgentChanged` reports;
+    reports; `agents` is the number of agents starting or running, as `AgentChanged` reports, and
+    `running_agents` lists their ids in start order, each one a GPU core of the plate;
     `transcribing` follows `TranscriptionChanged`, and `dictated` holds the utterances
     heard while it was on. `provisional` maps each
     utterance System 1 has started a reply on to its words until the recorded turn or a
@@ -71,6 +72,7 @@ class BrainState(BaseModel):
     generating: bool = False
     tool_running: bool = False
     agents: int = 0
+    running_agents: list[str] = []
     transcribing: bool = False
     dictated: set[str] = set()
     speech_active: bool = False

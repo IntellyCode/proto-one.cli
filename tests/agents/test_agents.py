@@ -90,8 +90,8 @@ async def test_a_stored_record_with_extra_fields_loads(rig: Rig):
     assert rig.agents.record("a" * 32).name == "old"
 
 
-def test_agents_run_two_at_once_by_default():
-    assert AgentsConfig().max_running == 2
+def test_agents_run_sixteen_at_once_by_default():
+    assert AgentsConfig().max_running == 16
 
 
 async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig):
