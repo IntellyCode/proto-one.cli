@@ -8,7 +8,7 @@ from textual.widgets import Static
 from jarvis.contracts import AgentRecord
 from jarvis.ui.agent_summary import AgentSummaries, wrap_words
 from jarvis.ui.palette import BAND, BAND_HI, BG, BRASS, FAILED, INK, INK_DIM, WARM
-from jarvis.ui.status_marks import humanize, mark
+from jarvis.ui.status_marks import mark
 
 UNLAID_WIDTH = 80
 WAITING = "waiting for a core"
@@ -87,14 +87,14 @@ class TaskRow(Static):
             body = self._summaries.full_result(record)
         else:
             body = self._summaries.result(record)
-        key = (record.name, record.status, when, body, selected, self.expanded, self.size.width)
+        key = (record.heading, record.status, when, body, selected, self.expanded, self.size.width)
         if key == self._shown and not force:
             return
         self._shown = key
         width = max((self.size.width or UNLAID_WIDTH) - 4, 8)
         glyph, _, color = mark(record, self._now)
         color = FAILED if record.status == "failed" else color
-        title = humanize(record.name)
+        title = record.heading
         head = Text(no_wrap=True)
         head.append(f"{glyph} ", style=color)
         head.append(title, style=f"bold {WARM if selected else INK}")

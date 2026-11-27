@@ -17,7 +17,7 @@ def look(name: str, args: str, result: str) -> tuple[str, str, str]:
     """
     core = re.match(r"agent_start · (Core \d+)", name)
     if core:
-        title = f"{core[1]} · {humanize(_field(args, 'name') or 'agent')}"
+        title = f"{core[1]} · {_field(args, 'title') or humanize(_field(args, 'name') or 'agent')}"
         for word, look_ in (
             ("finished", ("✓", STEEL)),
             ("asks", ("◐", BRASS)),

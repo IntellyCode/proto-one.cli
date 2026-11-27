@@ -132,6 +132,7 @@ class TaskPicker(VerticalScroll, can_focus=True):
         self._columns: list[list[str]] = [[]]
         self._recent_ids: list[str] = []
         self._selected: str | None = None
+        self._shown: tuple[list[AgentRecord], AgentSummaries, float] | None = None
 
     def compose(self) -> ComposeResult:
         """Yields the empty line, the live rows, the Recent heading and the recent rows."""
@@ -156,7 +157,7 @@ class TaskPicker(VerticalScroll, can_focus=True):
         return self._live_ids + self._recent_ids
 
     def on_resize(self) -> None:
-        """Sets the column count of the live section."""
+        """Sets the column count of the live section and places the rows in its columns."""
         columns = self.columns
         measure = columns * MEASURE + GUTTER * (columns - 1)
         for widget in (self.live, self.recent, self.empty, self.recent_head):
@@ -164,6 +165,8 @@ class TaskPicker(VerticalScroll, can_focus=True):
         self.live.stacks[0].styles.margin = (0, GUTTER if columns == 2 else 0, 0, 0)
         self.live.stacks[1].display = columns == 2
         self.recent.styles.grid_size_columns = columns
+        if self._shown is not None:
+            self.show(*self._shown)
 
     def show(self, records: list[AgentRecord], summaries: AgentSummaries, now: float) -> None:
         """Draws a row for every record of `records` for the wall-clock time `now`.
@@ -171,6 +174,7 @@ class TaskPicker(VerticalScroll, can_focus=True):
         The row of an agent that leaves the list is removed, and the row of an agent that
         becomes recent moves to the recent section.
         """
+        self._shown = (records, summaries, now)
         live = sorted((r for r in records if r.core is not None), key=lambda r: r.core)
         recent = sorted(
             (r for r in records if r.core is None),

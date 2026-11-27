@@ -7634,3 +7634,27 @@ callback, so their results read as before. `record_action` flattens and bounds e
 **Why:** a message is the one act that continues an agent; the owner's `claude --resume` lists for
 his home folder hold his own sessions only; a click that selects leaves the owner free to act on
 an agent without leaving the table.
+
+## D-517 The redesigned views; agents carry a title
+
+**Status:** accepted, 2026-11-27. Amends D-514 and D-516.
+
+**Decision:**
+- The Brain, Transcript and Tasks views share one visual language: stepped margins, labelled turns
+  in `TurnBlock`, tool lines with status marks (`tool_frame`), `terminal_text.clean` on every tool
+  text, a status bar that counts `working N` and `asks N`.
+- Tasks: a `TaskCard` is one slot tall (Ctrl-O doubles it) with `Core N · title` and the status on
+  its top edge; the cards of odd cores fill the left column and those of even cores the right one
+  from 120 cells; Recent is an inbox grouped by day with the status mark, title, finish time and
+  gist. A click selects, a double-click or Enter opens, Ctrl-O expands, Ctrl-X, Ctrl-K and Delete
+  act on the selection. The agent view carries `Now` and `Brief` blocks under the header.
+- `agent_start` takes `title`, a few words in the owner's terms on what the agent is for.
+  `AgentRecord.title` stores it and `AgentRecord.heading` returns it, or the humanised name for a
+  record stored without one. Cards, Recent items, the agent view header, the transcript's
+  `agent_start` line, the `agent_start` reply and `agent_list` show the heading; `name` stays the
+  agent's unique handle for the agent tools.
+- A turn of an agent that opens with tool calls shows its first tool line on the label's row.
+
+**Why:** the owner approved the redesign renders; a title in the owner's terms reads faster than a
+slug, and `name` keeps addressing stable.
+

@@ -40,11 +40,21 @@ async def settle(pilot: Pilot) -> None:
     await pilot._wait_for_screen()
 
 
+LAYOUT_PASSES = 50
+
+
 async def relayout(pilot: Pilot) -> None:
-    """Processes the messages and lays the screen out again after a view changed."""
-    pilot.app.refresh()
-    await pilot.app.screen.wait_for_refresh()
-    await settle(pilot)
+    """Processes the messages and lays the screen out again until the regions stop changing."""
+    last, stable = None, 0
+    for _ in range(LAYOUT_PASSES):
+        pilot.app.refresh()
+        await pilot.app.screen.wait_for_refresh()
+        await settle(pilot)
+        regions = tuple(widget.region for widget in pilot.app.screen.walk_children())
+        stable = stable + 1 if regions == last else 0
+        last = regions
+        if stable == 2:
+            return
 
 
 IDLE = TurnView(state="idle")

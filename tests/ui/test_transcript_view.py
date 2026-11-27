@@ -5,6 +5,7 @@ from textual.containers import Vertical
 from textual.widgets import Static
 
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
+from tests.ui.test_jarvis_tui import relayout
 
 LONG = "word " * 40
 
@@ -91,6 +92,18 @@ async def test_the_pane_follows_turns_that_arrive_while_the_live_area_changes_he
         await pilot.pause(0.4)
         await pilot.pause(0.4)
         assert view.max_scroll_y - view.scroll_y <= 1
+
+
+async def test_the_pane_keeps_the_tail_in_view_when_the_live_area_grows_and_shrinks():
+    app = Stacked()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        live = app.query_one("#live", Static)
+        for lines in (3, 1, 4, 0):
+            live.update("\n".join(f"partial {j}" for j in range(lines)))
+            await relayout(pilot)
+            assert view.following
+            assert view.max_scroll_y - view.scroll_y <= 1
 
 
 async def test_the_pane_holds_its_place_after_scrolling_up():
@@ -181,6 +194,19 @@ async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
         view.toggle_tool()
         await pilot.pause()
     assert view.printed[1].startswith("▸ mail_draft")
+
+
+async def test_a_labelled_tool_row_draws_label_tool_and_time_on_one_row():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_tool("Bash", "ls", "ok", "Core 1", "09:41")
+        view.add_tool("Read", "x", "ok")
+        await pilot.pause()
+        rows = [line.text.rstrip() for line in view.lines if line.text.strip()]
+    assert rows[0].lstrip().startswith("Core 1") and "Bash" in rows[0]
+    assert rows[0].endswith("09:41")
+    assert "09:41" not in rows[1] and "Read" in rows[1]
 
 
 async def test_a_long_tool_call_is_cut_to_one_line():

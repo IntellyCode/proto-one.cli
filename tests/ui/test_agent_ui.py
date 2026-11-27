@@ -3,6 +3,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from rich.text import Text
 from textual.pilot import Pilot
@@ -133,10 +134,16 @@ def row_of(app: JarvisTui, agent_id: str):
     return next(r for r in app.tasks.table.query("TaskCard, TaskRow") if r.agent_id == agent_id)
 
 
+async def quiet(app: JarvisTui, pilot: Pilot) -> None:
+    """Waits for the app's agent workers, then lays the screen out for what they drew."""
+    if pending := [w for w in app.workers if w.name != "bus"]:
+        await app.workers.wait_for_complete(pending)
+    await relayout(pilot)
+
+
 async def open_selected(app: JarvisTui, pilot: Pilot) -> None:
     await pilot.press("enter")
-    await settle(pilot)
-    await settle(pilot)
+    await quiet(app, pilot)
 
 
 def alpha_beta() -> FakeAgents:
@@ -174,8 +181,7 @@ async def test_a_card_shows_header_goal_and_the_latest_activity_lines():
             entry("text", text="Four found."),
         ):
             bus.publish(AgentOutput(ts=TS, agent_id=alpha, entry=entry_))
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         cards = card_text(app)
         assert len(cards) == 2
         first, beta = cards
@@ -204,8 +210,7 @@ async def test_a_card_click_selects_and_a_double_click_opens_the_agent():
         assert card.styles.border.top[1].hex.lower() == WARM.lower()
         assert not app.tasks.query_one("#agent-page").display
         await pilot.click(card, offset=(10, 1), times=2)
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert app.tasks.query_one("#agent-page").display
         assert app.query_one(MessageBox).placeholder == "type to Core 2"
         await pilot.press("escape")
@@ -215,12 +220,10 @@ async def test_a_card_click_selects_and_a_double_click_opens_the_agent():
 
 async def test_the_pane_has_two_columns_of_cards_from_120_cells_and_one_below():
     async with running(alpha_beta(), size=(140, 42)) as (_, app, pilot, _):
-        await relayout(pilot)
         first, second = app.tasks.table.query("TaskCard")
         assert app.tasks.table.columns == 2 and first.region.y == second.region.y
         assert first.region.x < second.region.x
     async with running(alpha_beta(), size=(110, 42)) as (_, app, pilot, _):
-        await relayout(pilot)
         first, second = app.tasks.table.query("TaskCard")
         assert app.tasks.table.columns == 1 and first.region.x == second.region.x
         assert first.region.y < second.region.y
@@ -307,8 +310,7 @@ async def test_the_summary_follows_the_agents_output():
                 entry=entry("text", text="First found. Second found. Third found."),
             )
         )
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         text = "\n".join(card_text(app))
         assert "Second found. Third found." in text and "First found" not in text
         bus.publish(
@@ -318,8 +320,7 @@ async def test_the_summary_follows_the_agents_output():
                 entry=entry("tool_call", tool="safari_read_page", arguments={"url": "https://t.co"}),
             )
         )
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert "▸ safari_read_page  https://t.co" in "\n".join(card_text(app))
 
 
@@ -331,8 +332,7 @@ async def test_keys_call_the_agents_methods_on_the_selected_row():
         await pilot.press("ctrl+x", "ctrl+k")
         await pilot.press("down")
         await pilot.press("ctrl+x")
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert agents.calls == [
             ("interrupt", alpha),
             ("stop", alpha),
@@ -350,8 +350,7 @@ async def test_a_recent_row_is_selected_by_a_click_and_acted_on_by_the_keys():
         assert selected(app) == old and row.has_class("-selected")
         assert app.tasks.query_one("#table-page").display
         await pilot.press("ctrl+x", "ctrl+k", "delete", "delete")
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert agents.calls == [("interrupt", old), ("stop", old), ("delete", old)]
 
 
@@ -360,8 +359,7 @@ async def test_a_double_click_on_a_recent_row_opens_it():
     old = agents.records[3].agent_id
     async with running(agents, size=(100, 60)) as (_, app, pilot, _):
         await pilot.click(row_of(app, old), offset=(20, 0), times=2)
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert app.tasks.query_one("#agent-page").display
 
 
@@ -370,6 +368,49 @@ async def test_a_waiting_recent_agent_reads_waiting_for_a_core():
     agents.records[3].waiting = True
     async with running(agents, size=(100, 60)) as (_, app, pilot, _):
         assert "waiting for a core" in str(row_of(app, agents.records[3].agent_id).render())
+
+
+async def test_a_speaker_block_of_tool_lines_opens_on_the_label_row():
+    agents = alpha_beta()
+    agents.entry_list = [
+        entry("message", text="go", sender="owner"),
+        entry("tool_call", tool="Bash", arguments={"command": "ls"}, call_id="c1"),
+        entry("tool_result", tool="Bash", text="file.txt", call_id="c1"),
+        entry("tool_call", tool="Read", arguments={"path": "x"}, call_id="c2"),
+        entry("tool_result", tool="Read", text="ok", call_id="c2"),
+    ]
+    async with running(agents) as (_, app, pilot, _):
+        await open_selected(app, pilot)
+        rows = [line.text.strip() for line in app.agent_view.lines if line.text.strip()]
+        assert rows[0].startswith("You")
+        assert rows[1].startswith("Core 1") and "▸ ✓ Bash" in rows[1]
+        assert re.search(r"\d\d:\d\d$", rows[1]) and not re.search(r"\d\d:\d\d$", rows[2])
+        assert rows[2].startswith("▸ ✓ Read")
+        assert not any(row == "Core 1" for row in rows)
+
+
+async def test_a_replayed_tool_first_turn_shows_its_own_time():
+    agents = alpha_beta()
+    then = datetime(2020, 3, 4, 7, 5).timestamp()
+    agents.entry_list = [
+        AgentEntry(ts=then, kind="tool_call", tool="Bash", arguments={}, call_id="c1"),
+        AgentEntry(ts=then, kind="tool_result", tool="Bash", text="ok", call_id="c1"),
+    ]
+    async with running(agents) as (_, app, pilot, _):
+        await open_selected(app, pilot)
+        rows = [line.text.strip() for line in app.agent_view.lines if line.text.strip()]
+        assert rows[0].startswith("Core 1") and "Bash" in rows[0] and rows[0].endswith("07:05")
+
+
+async def test_the_title_heads_the_card_and_the_agent_view():
+    agents = alpha_beta()
+    agents.records[0].title = "Tea prices"
+    async with running(agents) as (_, app, pilot, _):
+        card = row_of(app, agents.records[0].agent_id)
+        assert "Core 1 · Tea prices " in str(card.border_title)
+        await open_selected(app, pilot)
+        head = str(app.tasks.query_one("#agent-head").render())
+        assert "Core 1 · Tea prices ·" in head
 
 
 async def test_delete_asks_once_then_removes_the_agent():
@@ -385,8 +426,7 @@ async def test_delete_asks_once_then_removes_the_agent():
         await settle(pilot)
         assert "Delete Core" not in str(app.tasks.query_one("#table-hint").render())
         await pilot.press("backspace", "backspace")
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert agents.calls == [("delete", beta)]
         app._redraw()
         await settle(pilot)
@@ -602,10 +642,8 @@ async def test_the_agents_text_draws_as_markdown_and_the_owners_lines_stay_plain
 async def test_the_back_button_returns_to_the_table_and_the_placeholder():
     async with running(alpha_beta()) as (_, app, pilot, _):
         await open_selected(app, pilot)
-        await relayout(pilot)
         await pilot.click("#agent-back")
-        await settle(pilot)
-        await settle(pilot)
+        await quiet(app, pilot)
         assert app.tasks.query_one("#table-page").display
         assert not app.tasks.query_one("#agent-page").display
         assert app.query_one(MessageBox).placeholder.startswith("type to Jarvis")

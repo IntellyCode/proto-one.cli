@@ -1,11 +1,14 @@
 import re
+import time
 
 from jarvis.ui.status_bar import margin_for
 from jarvis.ui.task_card import CARD_LINES
 from tests.ui.test_agent_ui import FakeAgents, entry, record, running
+from tests.ui.test_jarvis_tui import relayout
 
 LONG = "word " * 60
 CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+AUDIT_WAIT_S = 5.0
 WIDTHS = (200, 150, 120, 100, 90, 60, 130, 200)
 
 
@@ -23,6 +26,16 @@ def audit(app, width: int) -> list[str]:
     return bad
 
 
+async def resized(app, pilot, width: int, height: int = 40) -> list[str]:
+    """Resizes the terminal and returns the audit once the screen holds still or after 5 s."""
+    await pilot.resize_terminal(width, height)
+    await relayout(pilot)
+    deadline = time.monotonic() + AUDIT_WAIT_S
+    while (bad := audit(app, width)) and time.monotonic() < deadline:
+        await pilot.pause(0.01)
+    return bad
+
+
 async def test_the_transcript_keeps_its_text_inside_the_column_while_the_window_resizes():
     async with running(FakeAgents([]), "transcript", (200, 40)) as (_, app, pilot, _):
         view = app.transcript
@@ -32,9 +45,7 @@ async def test_the_transcript_keeps_its_text_inside_the_column_while_the_window_
         view.add("system line " * 30, dim=True)
         view.toggle_all_tools()
         for width in WIDTHS:
-            await pilot.resize_terminal(width, 40)
-            await pilot.pause(0.3)
-            assert audit(app, width) == []
+            assert await resized(app, pilot, width) == []
 
 
 async def test_tasks_and_the_agent_view_keep_their_text_inside_the_column_on_resize():
@@ -42,14 +53,10 @@ async def test_tasks_and_the_agent_view_keep_their_text_inside_the_column_on_res
     agents.entry_list = [entry("text", text=LONG * 2), entry("message", text=LONG, sender="owner")]
     async with running(agents, "tasks", (200, 40)) as (_, app, pilot, _):
         for width in WIDTHS:
-            await pilot.resize_terminal(width, 40)
-            await pilot.pause(0.3)
-            assert audit(app, width) == []
+            assert await resized(app, pilot, width) == []
         await app._open_agent(agents.records[0].agent_id)
         for width in WIDTHS:
-            await pilot.resize_terminal(width, 40)
-            await pilot.pause(0.3)
-            assert audit(app, width) == []
+            assert await resized(app, pilot, width) == []
 
 
 async def test_an_expanded_card_pushes_down_only_its_own_column():
@@ -59,7 +66,7 @@ async def test_an_expanded_card_pushes_down_only_its_own_column():
     ids = {r.name: r.agent_id for r in agents.records}
     async with running(agents, "tasks", (200, 60)) as (_, app, pilot, _):
         app._summaries.note(ids["alpha"], entry("text", text="long thought. " * 80))
-        await pilot.pause(0.3)
+        await relayout(pilot)
         table = app.tasks.table
         by_id = {c.agent_id: c for c in table.query("TaskCard")}
         cards = {name: by_id[agent_id] for name, agent_id in ids.items()}
@@ -68,7 +75,7 @@ async def test_an_expanded_card_pushes_down_only_its_own_column():
         assert {c.region.height for c in cards.values()} == {CARD_LINES + 2}
         table._select(ids["alpha"])
         await pilot.press("ctrl+o")
-        await pilot.pause(0.3)
+        await relayout(pilot)
         after = {n: c.region.y for n, c in cards.items()}
         assert cards["alpha"].region.height == 2 * (CARD_LINES + 2)
         assert {cards[n].region.height for n in ("beta", "gamma", "delta")} == {CARD_LINES + 2}

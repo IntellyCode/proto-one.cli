@@ -149,7 +149,7 @@ async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path:
         piece("Look up the key alpha with the slow_lookup tool.", 0.0), "U-1", 1.0
     )
     await asyncio.wait_for(first.ready.wait(), 30)
-    await until_tool(responder)
+    await until_lookup()
     ran = list(LOOKUPS)
     units = [unit.text async for unit in responder.mind(voice_turn("Look up alpha."), 1.0)]
     answer = "".join(units)
@@ -160,9 +160,9 @@ async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path:
     assert "42" in answer or "FORTY" in answer.upper()
 
 
-async def until_tool(responder):
+async def until_lookup():
     async with asyncio.timeout(30):
-        while responder._handover.session is None or not responder._handover.session.tool_running:
+        while not LOOKUPS:
             await asyncio.sleep(0.02)
 
 

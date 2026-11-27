@@ -22,9 +22,14 @@ _START_SCHEMA = {
             "type": "string",
             "description": "The brief: the goal, the files involved, and what the agent returns.",
         },
+        "title": {
+            "type": "string",
+            "description": "A few words in the owner's terms on what the agent is for, such as "
+            "`Tea prices in Munich`; cards, lists and the transcript show it.",
+        },
         "name": {"type": "string", "description": "A short name; empty derives one from the task."},
     },
-    "required": ["task"],
+    "required": ["task", "title"],
 }
 _READ_SCHEMA = {
     "type": "object",
@@ -110,10 +115,12 @@ class AgentTools:
 
     async def _start(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
-            record = await self._agents.start(args["task"], args.get("name"))
+            record = await self._agents.start(
+                args["task"], args.get("name"), args["title"]
+            )
             if record.status == "failed":
                 return f"{record.label} failed to start: {record.error}"
-            return f"{record.label} (id {record.agent_id}) runs: {record.name}"
+            return f"{record.label} (id {record.agent_id}) runs: {record.heading}"
 
         return await _answer(run)
 
@@ -190,10 +197,10 @@ async def _answer(run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
 
 def _line(record: AgentRecord, now: float) -> str:
     if record.core is None:
-        return f"recent · {record.name} · finished {_ago(now - (record.ended_ts or now))} ago"
+        return f"recent · {record.heading} · finished {_ago(now - (record.ended_ts or now))} ago"
     open_questions = sum(question.answer is None for question in record.questions)
     questions = f"; {open_questions} open question(s)" if open_questions else ""
-    return f"{record.label} · {record.name} · {record.status} · {record.task[:80]}{questions}"
+    return f"{record.label} · {record.heading} · {record.status} · {record.task[:80]}{questions}"
 
 
 def _ago(seconds: float) -> str:

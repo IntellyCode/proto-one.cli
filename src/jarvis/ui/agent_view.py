@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from typing import Any
 
 from rich.text import Text
@@ -6,7 +7,7 @@ from rich.text import Text
 from jarvis.contracts import AgentEntry, AgentRecord
 from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import INK, INK_DIM, WARM
-from jarvis.ui.status_marks import humanize, mark
+from jarvis.ui.status_marks import mark
 from jarvis.ui.task_row import clock
 from jarvis.ui.transcript_view import JARVIS, TranscriptView
 
@@ -23,7 +24,8 @@ class AgentView(TranscriptView):
     and `Jarvis` for the messages of System 1. The agent's text draws as markdown with its LaTeX
     formulas as Unicode (`MarkdownWords`); the owner's and Jarvis's lines are plain text. A tool
     call is a collapsed block of the transcript's kind that shows `(running)` until its result
-    arrives and then the result. An entry already drawn from the list `show` received is
+    arrives and then the result; a block that opens the agent's turn carries the agent's label in
+    the label column of its first row. An entry already drawn from the list `show` received is
     skipped when its `AgentOutput` arrives afterwards. The page around the view leads its header
     line with a compact `← Back` button in WARM, whose click returns to the Tasks picker as Esc
     does.
@@ -58,20 +60,20 @@ class AgentView(TranscriptView):
         self._draw(entry)
 
     def _draw(self, entry: AgentEntry) -> None:
+        stamp = datetime.fromtimestamp(entry.ts).strftime("%H:%M")
         match entry.kind:
             case "text":
                 self._speaker = self.agent_name
-                self.add_turn(self.agent_name, MarkdownWords(entry.text))
+                self.add_turn(self.agent_name, MarkdownWords(entry.text), stamp=stamp)
             case "message":
                 label = OWNER if entry.sender == "owner" else JARVIS
                 self._speaker = label
-                self.add_turn(label, entry.text)
+                self.add_turn(label, entry.text, stamp=stamp)
             case "tool_call":
-                if self._speaker != self.agent_name:
-                    self._speaker = self.agent_name
-                    self.add_turn(self.agent_name, "")
+                label = "" if self._speaker == self.agent_name else self.agent_name
+                self._speaker = self.agent_name
                 self._calls[entry.call_id] = self.add_tool(
-                    entry.tool or "", _arguments(entry), RUNNING
+                    entry.tool or "", _arguments(entry), RUNNING, label, stamp
                 )
             case "tool_result":
                 self._finish(entry)
@@ -94,7 +96,7 @@ def header(record: AgentRecord, now: float) -> Text:
     line = Text(no_wrap=True, overflow="ellipsis")
     line.append(f"{record.label}", style=f"bold {WARM}")
     if record.core is not None:
-        line.append(f" · {humanize(record.name)}", style=f"bold {INK}")
+        line.append(f" · {record.heading}", style=f"bold {INK}")
     line.append(" · ", style=INK_DIM)
     line.append(f"{glyph} {word}", style=color)
     elapsed = clock((record.ended_ts or now) - record.started_ts)

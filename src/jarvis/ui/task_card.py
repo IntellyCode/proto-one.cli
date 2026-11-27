@@ -8,7 +8,7 @@ from textual.widgets import Static
 from jarvis.contracts import AgentRecord
 from jarvis.ui.agent_summary import AgentSummaries, wrap_words
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, WARM
-from jarvis.ui.status_marks import asking, humanize, mark
+from jarvis.ui.status_marks import asking, mark
 from jarvis.ui.task_row import clock
 
 CARD_LINES = 4
@@ -88,12 +88,12 @@ class TaskCard(Static):
         room = EXPANDED_LINES if self.expanded else CARD_LINES
         self.scroll = min(self.scroll, max(len(lines) - room, 0)) if self.expanded else 0
         self.set_class(asking(record), "-asking")
-        key = (record.core, record.name, color, word, timer, tuple(lines), self.expanded,
+        key = (record.core, record.heading, color, word, timer, tuple(lines), self.expanded,
                self.has_class("-selected"), width, self.scroll, room)
         if key == self._shown and not force:
             return
         self._shown = key
-        left = Text(f" {record.label} · {humanize(record.name)} ", style=f"bold {INK}")
+        left = Text(f" {record.label} · {record.heading} ", style=f"bold {INK}")
         right = Text.assemble(" ", (glyph, color), (f" {word}", color), (timer, INK_DIM), " ")
         edge = WARM if self.has_class("-selected") else (BRASS if asking(record) else INK_FAINT)
         fill = max((self.size.width or 50) - 3 - left.cell_len - right.cell_len, 1)

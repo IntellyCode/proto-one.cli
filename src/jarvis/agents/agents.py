@@ -221,8 +221,12 @@ class Agents:
             raise ValueError(f"{ref!r} names {len(matches)} agents")
         return matches[0]
 
-    async def start(self, task: str, name: str | None = None) -> AgentRecord:
+    async def start(
+        self, task: str, name: str | None = None, title: str = ""
+    ) -> AgentRecord:
         """Starts an agent on `task` on the configured model and effort and returns its record.
+
+        `title` is the few words that say what the agent is for.
 
         Raises:
             ValueError: `max_running` agents already run or the name is taken.
@@ -236,6 +240,7 @@ class Agents:
         record = AgentRecord(
             agent_id=secrets.token_hex(16),
             name=name,
+            title=title.strip(),
             task=task,
             model=self._config.model,
             effort=self._config.effort,

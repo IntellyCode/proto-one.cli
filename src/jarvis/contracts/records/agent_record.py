@@ -14,8 +14,9 @@ class AgentRecord(BaseModel):
     query and closed its process; `session_id` resumes it. `core` is the core the agent holds, held
     while the agent runs and until `agents.keep_s` seconds after it finishes; an agent without a
     core is recent; `waiting` is set while a message to a recent agent waits for a free core.
-    `label` reads `Core N` for an agent with a core and the name for a
-    recent one.
+    `title` is a few words in the owner's terms on what the agent is for; `heading` is the title,
+    or the humanised name for a record without one. `label` reads `Core N` for an agent with a
+    core and the heading for a recent one.
     """
 
     agent_id: str
@@ -32,13 +33,21 @@ class AgentRecord(BaseModel):
     report: str | None = None
     questions: list[AgentQuestion] = []
     error: str | None = None
-    waiting: bool = False
+    title: str = ""
     waiting: bool = False
 
     @property
     def label(self) -> str:
-        """The agent's display name: `Core N`, or its name while it is recent."""
-        return self.name if self.core is None else f"Core {self.core}"
+        """The agent's display name: `Core N`, or its heading while it is recent."""
+        return self.heading if self.core is None else f"Core {self.core}"
+
+    @property
+    def heading(self) -> str:
+        """The agent's title; a record without one reads its name with spaces and a capital."""
+        if self.title:
+            return self.title
+        words = self.name.replace("_", " ").replace("-", " ").strip()
+        return words[:1].upper() + words[1:]
 
     @property
     def short_id(self) -> str:

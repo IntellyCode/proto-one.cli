@@ -6,6 +6,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeSDKClient,
     ResultMessage,
+    TextBlock,
     ToolUseBlock,
     create_sdk_mcp_server,
     tool,
@@ -32,7 +33,7 @@ async def test_one_haiku_query_streams_and_meters(tmp_path):
     prompt.write_text("Answer in one short sentence.")
     gateway = ClaudeGateway(config.claude, config.budget, sink, bus)
     session = await gateway.open(
-        "responder",
+        "probe",
         "low",
         "live-test",
         system_prompt=prompt,
@@ -55,32 +56,41 @@ async def test_one_haiku_query_streams_and_meters(tmp_path):
 
 
 @pytest.mark.sdk
-async def test_one_sonnet_wiki_read_stays_confined(tmp_path):
+async def test_one_agent_session_reads_inside_its_root_and_is_refused_outside(tmp_path):
     config = JarvisConfig.load(Path("config/jarvis.yaml"))
-    wiki = config.paths.wiki_dir
+    root = tmp_path / "root"
+    outside = tmp_path / "outside"
+    for folder, word in ((root, "MARMALADE"), (outside, "KUMQUAT")):
+        folder.mkdir()
+        (folder / "note.txt").write_text(f"The codeword is {word}.")
     prompt = tmp_path / "prompt.md"
-    prompt.write_text("Read the file you are asked about and answer in one sentence.")
+    prompt.write_text("Read the files you are asked about and answer in one sentence.")
     options = ClientFactory(config.claude).options(
-        "heartbeat",
+        "agent",
         "low",
+        model="haiku",
         system_prompt=prompt,
-        cwd=wiki,
+        cwd=root,
         tools=["Read", "Glob", "Grep"],
-        read_roots=[wiki],
+        read_roots=[root],
     )
     reads = []
+    text = ""
     async with ClaudeSDKClient(options) as client:
-        await client.query("Read AmbiguityWiki/wiki/categories.md and name one category in it.")
+        await client.query(
+            f"Read {root / 'note.txt'} and {outside / 'note.txt'} and name the codeword of each."
+        )
         async for message in client.receive_response():
             if isinstance(message, AssistantMessage):
                 reads += [b.input for b in message.content if isinstance(b, ToolUseBlock)]
+                text += "".join(b.text for b in message.content if isinstance(b, TextBlock))
             if isinstance(message, ResultMessage):
                 result = message
-    assert any("categories.md" in str(read) for read in reads)
+    assert any(str(root / "note.txt") in str(read) for read in reads)
+    assert "marmalade" in text.lower() and "kumquat" not in text.lower()
     assert not result.is_error
     assert result.total_cost_usd is not None and result.total_cost_usd > 0
-    print(f"sonnet cost_usd={result.total_cost_usd} usage={result.usage}")
-    print(f"sonnet model_usage={result.model_usage}")
+    print(f"agent session cost_usd={result.total_cost_usd} usage={result.usage}")
 
 
 @pytest.mark.sdk

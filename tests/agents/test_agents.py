@@ -34,8 +34,9 @@ def events(rig: Rig, *types):
 async def test_a_started_agent_runs_reports_and_idles(rig: Rig):
     found = events(rig, AgentFinished, AgentChanged)
     rig.gateway.script(tool_query("Read", "The report."))
-    record = await rig.agents.start("Research tea", name="tea")
+    record = await rig.agents.start("Research tea", name="tea", title=" Tea prices ")
     await until(lambda: record.status == "idle")
+    assert (record.title, record.heading) == ("Tea prices", "Tea prices")
     assert record.report == "The report."
     assert record.session_id == SESSION_ID
     kinds = [entry.kind for entry in await rig.agents.entries(record.agent_id)]
@@ -504,7 +505,7 @@ async def test_cores_persist_across_a_reload_and_stored_records_without_one_are_
     rig.make()
     cores = {r.name: r.core for r in rig.agents.snapshot()}
     assert cores == {"held": held.core, "done": done.core, "old": None}
-    assert rig.agents.record("c" * 32).label == "old"
+    assert rig.agents.record("c" * 32).label == "Old"
 
 
 async def test_a_finished_agent_keeps_its_core_for_keep_s_then_moves_to_recent(rig: Rig):
@@ -569,7 +570,7 @@ async def test_a_message_gives_a_recent_agent_the_lowest_free_core(rig: Rig):
     await until(lambda: one.status == "idle")
     two = await rig.agents.start("Two", name="two")
     one.core = None
-    assert (two.core, one.label) == (2, "one")
+    assert (two.core, one.label) == (2, "One")
     await rig.agents.message(one.agent_id, "again")
     assert one.core == 1 and one.label == "Core 1"
     await until(lambda: one.report == "again")

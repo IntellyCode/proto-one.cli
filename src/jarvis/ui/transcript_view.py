@@ -13,7 +13,7 @@ from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.terminal_text import clean
 from jarvis.ui.tool_frame import look
-from jarvis.ui.turn_block import TurnBlock
+from jarvis.ui.turn_block import GAP, STAMP_WIDTH, TurnBlock
 
 LABEL_WIDTH = 10
 TOOL_INDENT = 4
@@ -71,14 +71,19 @@ class TranscriptView(FollowingLog):
         self._selected: int | None = None
         self._next_tool = 0
 
-    def add_tool(self, name: str, args: str, result: str) -> int:
+    def add_tool(
+        self, name: str, args: str, result: str, label: str = "", stamp: str | None = None
+    ) -> int:
         """Appends the collapsed block of the tool call `name` with its `args` and `result`.
 
-        The new block becomes the selected one; the call returns its number.
+        The new block becomes the selected one; the call returns its number. A `label` names the
+        speaker of a block that opens a turn and stands in the label column of its first row,
+        where the dim `stamp` closes the row at the right edge (the current `HH:MM` when None).
         """
+        stamp = (datetime.now().strftime("%H:%M") if stamp is None else stamp) if label else ""
         self._selected = self._next_tool
         self._next_tool += 1
-        self._entries.append(("tool", self._selected, name, args, result, False))
+        self._entries.append(("tool", self._selected, name, args, result, False, label, stamp))
         self._show_tool(self._entries[-1])
         return self._selected
 
@@ -86,14 +91,14 @@ class TranscriptView(FollowingLog):
         """Replaces the result of block `number` and redraws the pane."""
         for index, held in enumerate(self._entries):
             if held[:2] == ("tool", number):
-                self._entries[index] = (*held[:4], result, held[5])
+                self._entries[index] = (*held[:4], result, *held[5:])
         self._replay(lambda label, _: label)
 
     def toggle_tool(self) -> None:
         """Opens the selected block when it is collapsed and collapses it when it is open."""
         for index, entry in enumerate(self._entries):
             if entry[:2] == ("tool", self._selected):
-                self._entries[index] = (*entry[:5], not entry[5])
+                self._entries[index] = (*entry[:5], not entry[5], *entry[6:])
         self._replay(lambda label, _: label)
 
     def toggle_all_tools(self) -> None:
@@ -101,7 +106,8 @@ class TranscriptView(FollowingLog):
         tools = [entry for entry in self._entries if entry[0] == "tool"]
         opened = not all(entry[5] for entry in tools)
         self._entries = [
-            (*entry[:5], opened) if entry[0] == "tool" else entry for entry in self._entries
+            (*entry[:5], opened, *entry[6:]) if entry[0] == "tool" else entry
+            for entry in self._entries
         ]
         self._replay(lambda label, _: label)
 
@@ -114,7 +120,9 @@ class TranscriptView(FollowingLog):
         self.toggle_tool()
 
     def _is_block_row(self, row: int) -> bool:
-        return self.lines[row].text.lstrip()[:1] in ("▸", "▾")
+        width = self._render_width() or 0
+        glyph = max(width - MEASURE, 0) // 2 + LABEL_WIDTH + GAP
+        return self.lines[row].text[glyph : glyph + 1] in ("▸", "▾")
 
     def select_tool(self, delta: int) -> None:
         """Moves the selection `delta` blocks along the blocks of the transcript."""
@@ -132,18 +140,20 @@ class TranscriptView(FollowingLog):
         self.select_tool(delta)
 
     def _show_tool(self, entry: tuple[Any, ...]) -> None:
-        _, number, name, args, result, expanded = entry
+        _, number, name, args, result, expanded, label, stamp = entry
         args, result = clean(args), clean(result)
         glyph = "▾" if expanded else "▸"
         title, mark, color = look(name, args, result)
-        if self._turn_precedes():
+        if self._turn_precedes(label or None):
             self.write(Text(""), width=self._render_width())
+        if label:
+            self.printed.append(f"{label}:")
         head = Text(no_wrap=True, overflow="ellipsis")
         head.append(f"{glyph} ", style=BRASS if number == self._selected else INK_DIM)
         head.append(f"{mark} ", style=color)
         head.append(title, style=INK_DIM)
         self.printed.append(f"{glyph} {name}({args})")
-        self._write_measured(self._tool_row(head))
+        self._write_measured(self._tool_row(head, label=label, stamp=stamp))
         if expanded:
             shown = result or "(no result)"
             self.printed.append(shown)
@@ -159,13 +169,22 @@ class TranscriptView(FollowingLog):
             renderable = Padding(renderable, (0, right, 0, left))
         self.write(renderable, width=width, expand=True)
 
-    def _tool_row(self, text: Text, indent: int = 0) -> Table:
+    def _tool_row(
+        self, text: Text, indent: int = 0, label: str = "", stamp: str = ""
+    ) -> Table:
         grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
         grid.add_column(width=LABEL_WIDTH)
         if indent:
             grid.add_column(width=indent - 2)
         grid.add_column(ratio=1, overflow="fold", no_wrap=text.no_wrap)
-        grid.add_row("", *([""] if indent else []), text)
+        name = Text(label, style=f"bold {self._color(label)}", no_wrap=True, end="")
+        name.truncate(LABEL_WIDTH, overflow="ellipsis", pad=True)
+        if stamp:
+            grid.add_column(width=STAMP_WIDTH - 1, justify="right")
+        grid.add_row(
+            name, *([""] if indent else []), text,
+            *([Text(stamp, style=INK_DIM, no_wrap=True)] if stamp else []),
+        )
         return grid
 
     def add(self, line: str | Text, dim: bool = False) -> None:

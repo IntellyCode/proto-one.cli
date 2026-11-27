@@ -63,7 +63,7 @@ from jarvis.ui.message_box import MessageBox
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
 from jarvis.ui.status_bar import MARGIN, StatusBar, margin_for
 from jarvis.ui.status_line import PENDING, loading
-from jarvis.ui.status_marks import asking, humanize
+from jarvis.ui.status_marks import asking
 from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
@@ -701,7 +701,7 @@ class JarvisTui(App[None]):
         if self._agents is None:
             return
         records = self._agents.snapshot()
-        self.state.titles = {r.agent_id: humanize(r.name) for r in records}
+        self.state.titles = {r.agent_id: r.heading for r in records}
         self.state.asking = [r.agent_id for r in records if r.live and asking(r)]
         self.tasks.table.show(records, self._summaries, time.time())
         if self._confirm and self._confirm not in {record.agent_id for record in records}:

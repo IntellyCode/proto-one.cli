@@ -262,7 +262,7 @@ takes the lowest free core, or, while every core runs an agent, waits for a core
 `waiting for a core`) and wakes when one frees. Agents work in `data/run/agents`, so their Claude
 Code sessions stay out of your `claude --resume` lists, and they read anywhere under Jarvis's root. Every agent tool takes
 `Core 3`, the agent's name or its id, and `agent_list` shows the agents with a core as
-`Core N · name · status` and the recent ones as `recent · name · finished <time> ago`. A reload or restart stops the agents that were working; they return as stopped agents that
+`Core N · title · status` and the recent ones as `recent · title · finished <time> ago`. A reload or restart stops the agents that were working; they return as stopped agents that
 wake from their sessions on a message, and Jarvis hears at start which ones stopped mid-work. A message typed
 to a working agent joins its running turn, and a message typed while an agent starts goes in once
 it has opened.
@@ -332,26 +332,32 @@ bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
 the tool's name and its arguments; a click opens a block to show its result and collapses it
 again, and Ctrl-O opens every block, or collapses every block when all are open; the scroll
 position stays where it is. With the Transcript focused (Esc) Tab and Shift-Tab choose another
-block and Enter opens it. The Tasks page (Ctrl-G, the third tab) shows each agent with a core as a bordered card, two columns from a
-hundred cells wide and one below that. A card holds a status dot (brass running, steel idle, dim
-stopped, red failed), `Core N`, the short name, the status and the time, the goal over up to three
-lines, and the agent's latest two or three activity lines: its words and its tool calls as they
-arrive, its question in bold while it asks one. The whole card is the control: a click selects it and a
-double-click opens the agent, the border lights on hover and turns brass on the selected card. The agents that finished
-more than ten minutes ago sit under the heading Recent as rows (name, one-line result or last
-activity, status with the time since it finished, `▸`), newest first; a click on a row selects it, a double-click opens it,
-a click on its status column expands or folds it, and typing in its view wakes it. Esc moves focus
-between the prompt and the page; Up and Down select a card or a row, Left and Right move between the
-two cards of a line and fold a recent row, Enter opens the agent,
-Ctrl-X interrupts it, Ctrl-K stops it and Delete or Backspace deletes it after a second press. One
-dim hint line names the keys. An open agent fills the page like the feed of a worker: a header line
-(a `← Back` button, then Core N, name, status, model, time), the live conversation under the labels Core N, You and
-Jarvis, the agent's text as markdown with its LaTeX formulas as Unicode, and the input line
-`type to Core N`. The prompt writes to the agent; Ctrl-X interrupts it, Ctrl-K stops it and Esc or the `← Back` button returns to the page.
+block and Enter opens it. The Tasks page (Ctrl-G, the third tab) shows each agent with a core as a framed card one slot tall. The top edge
+carries `Core N · title` on the left and the status on the right (`● running 1m12s`, `◐ asks 40s`, `✓ done`); the
+inside holds the agent's latest thought or, once it is done, the first sentences of its result, then its current
+action (`▸ Tool  object`). From 120 cells wide the cards of odd cores stack in the left column and those of even cores in
+the right column, each column laid out on its own; below that one column holds them all. Ctrl-O doubles the selected
+card to two slots, showing the last steps and the whole thought or result, which scrolls inside the card. The frame
+brightens on hover, turns brass while the agent asks and bright ink on the selected card. A click selects a card and a
+double-click or Enter opens the agent. The agents that finished more than ten minutes ago sit under the heading Recent as
+an inbox grouped by Earlier today, Yesterday, This week and Older, newest first; an item holds the status mark, the
+title, the finish time and the first sentence of the result (`waiting for a core` while a message to it waits), and
+Ctrl-O shows the whole result. A click selects an item, a double-click or Enter opens it, and typing in its view wakes it.
+Esc moves focus between the prompt and the page; Up and Down select within a column of cards and then
+the items, Left and Right move to the card at the same height in the neighbouring column, Ctrl-X interrupts the
+selection, Ctrl-K stops it and Delete or Backspace deletes it after a second press. One dim hint line names the keys.
+An open agent fills the page: a header line (a `← Back` button, then Core N, title, status, model, time), a `Now` block
+with its current activity, a `Brief` block with its task (Ctrl-O unfolds it and the tool blocks), the live conversation
+under the labels Core N, You and Jarvis, the agent's text as markdown with its LaTeX formulas as Unicode, and the input
+line `type to Core N`. A turn of the agent that opens with tool calls shows its first tool line on the label's row. The
+prompt writes to the agent; Ctrl-X interrupts it, Ctrl-K stops it and Esc or the `← Back` button returns to the page.
+Every agent has a title, a few words in your terms that Jarvis writes when he starts it (`agent_start` takes `task`,
+`title` and `name`); cards, Recent items, the agent view's header, the Transcript and `agent_list` show it, and an agent
+stored without one shows its name with spaces and a capital.
 The Tasks tab turns brass while an agent runs. In the
-Transcript an agent shows as its `agent_start` block, headed with its core, which turns to
+Transcript an agent shows as its `agent_start` block, headed with its core and title, which turns to
 `Core N finished`, `asks`, `stopped` or `failed` as the agent proceeds. The status bar reads
-`working 2` while two agents run. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
+`working 2` while two agents run and `asks N` while N wait for an answer. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
 blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
 as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →
 keys move between views while the input line is empty, Esc moves between the input line and the

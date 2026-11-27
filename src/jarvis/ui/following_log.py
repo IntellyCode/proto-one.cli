@@ -9,9 +9,10 @@ class FollowingLog(RichLog):
     """A log that follows its tail while the owner is at the bottom and holds its place above.
 
     `following` is true from the start. Scrolling up releases it; reaching the bottom (within one
-    line) sets it again. Every `write` scrolls to the end while `following` is set, and
-    `redraw` rebuilds the content with the same following state and, above the bottom, the same
-    scroll position.
+    line) sets it again; a scroll position that a shorter content or a taller pane clamps to the
+    bottom keeps it. Every `write` and every change of the pane's size scrolls to the end while
+    `following` is set, and `redraw` rebuilds the content with the same following state and,
+    above the bottom, the same scroll position.
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -22,9 +23,14 @@ class FollowingLog(RichLog):
         """Releases following on a scroll up and sets it on reaching the bottom."""
         super().watch_scroll_y(old_value, new_value)
         if new_value < old_value:
-            self.following = False
+            self.following = new_value >= self.max_scroll_y
         elif self.max_scroll_y - new_value <= 1:
             self.following = True
+
+    def on_resize(self) -> None:
+        """Scrolls to the end after a change of the pane's size while `following` is set."""
+        if self.following:
+            self.call_after_refresh(self.scroll_end, animate=False)
 
     def write(
         self,
