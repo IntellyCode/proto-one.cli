@@ -103,8 +103,10 @@ def test_present_and_listing_read_the_folders_the_downloads_fill(
     config: JarvisConfig, monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
     monkeypatch.setattr(model_fetcher.constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
-    fetcher = ModelFetcher(config)
     models = config.paths.models_dir
+    tts = config.tts.model_copy(update={"qwen_small_model": models / "qwen-small"})
+    config = config.model_copy(update={"tts": tts})
+    fetcher = ModelFetcher(config)
     assert fetcher.required() == model_fetcher.DEFAULT_MODELS
     assert [fetcher.present(name) for name in MODEL_NAMES] == [False] * 4
     (models / "parakeet-tdt-0.6b-v3").mkdir(parents=True)
