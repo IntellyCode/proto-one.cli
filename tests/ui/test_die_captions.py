@@ -43,4 +43,4 @@ def test_the_mind_and_the_voice_think_then_the_voice_speaks():
 def test_the_gpu_names_a_core_for_each_running_agent():
     state = BrainState(running_agents=["a", "b"], cores={"a": 4, "b": 2, "c": 1}, agents=2)
     word, color, line = caption_text(state, 0.0)["hands"]
-    assert (word, color, line) == ("working", BRASS, "Core 2, Core 4")
+    assert (word, color, line) == ("working 2", BRASS, "Core 2\nCore 4")

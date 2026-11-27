@@ -64,7 +64,7 @@ def test_the_slots_name_the_audio_the_mind_and_the_hands():
     assert words(closing=True) == ("closing", "", "")
     assert set(WORD_LOOK) == {
         "closing", "speaking", "typing", "listening", "transcribing", "quiet", "thinking",
-        "working", "idle",
+        "working", "asks", "idle",
     }
 
 

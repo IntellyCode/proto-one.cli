@@ -34,8 +34,8 @@ class BrainState(BaseModel):
     System 1 generates and `tool_running` whether one of its tool calls runs, as `MindActivity`
     reports; `agents` is the number of agents starting or running, as `AgentChanged` reports, and
     `running_agents` lists their ids in start order and `cores` maps agent ids to their core numbers
-    (`AgentChanged.core`); `lit_cores` is the sorted core numbers of the running agents, the GPU
-    cores of the plate;
+    (`AgentChanged.core`) and `titles` maps them to their display titles; `lit_cores` is the
+    sorted core numbers of the running agents, the GPU cores of the plate;
     `transcribing` follows `TranscriptionChanged`, and `dictated` holds the utterances
     heard while it was on. `provisional` maps each
     utterance System 1 has started a reply on to its words until the recorded turn or a
@@ -76,6 +76,8 @@ class BrainState(BaseModel):
     agents: int = 0
     running_agents: list[str] = []
     cores: dict[str, int] = {}
+    titles: dict[str, str] = {}
+    asking: list[str] = []
     transcribing: bool = False
     dictated: set[str] = set()
     speech_active: bool = False
@@ -88,3 +90,15 @@ class BrainState(BaseModel):
     def lit_cores(self) -> list[int]:
         """The sorted core numbers of the running agents."""
         return sorted(self.cores[i] for i in self.running_agents if i in self.cores)
+
+    @property
+    def working_count(self) -> int:
+        """The running agents that wait for no answer, plus one while a tool runs."""
+        return max(self.agents - len(self.asking), 0) + int(self.tool_running)
+
+    @property
+    def lit_titles(self) -> list[str]:
+        """The `Core N · title` lines of the running agents, in core order."""
+        running = [i for i in self.running_agents if i in self.cores]
+        lit = [(self.cores[i], self.titles.get(i, "")) for i in running]
+        return [f"Core {n} · {t}" if t else f"Core {n}" for n, t in sorted(lit)]

@@ -19,17 +19,18 @@ LOOK = {
     "CLOSING": ("⠋", BRASS),
 }
 WORD_LOOK = {
-    "closing": ("⠋", BRASS),
-    "speaking": ("▶", STEEL),
-    "typing": ("▶", STEEL),
-    "listening": ("●", WARM),
-    "transcribing": ("▶", WARM),
+    "closing": ("●", BRASS),
+    "speaking": ("●", STEEL),
+    "typing": ("●", STEEL),
+    "listening": ("●", BRASS),
+    "transcribing": ("◐", BRASS),
     "quiet": ("○", INK_DIM),
-    "thinking": ("⠋", BRASS),
-    "working": ("◆", BRASS),
+    "thinking": ("●", BRASS),
+    "working": ("●", BRASS),
+    "asks": ("◐", BRASS),
     "idle": ("○", INK_DIM),
 }
-WORD_ANIMATED = frozenset({"closing", "thinking"})
+WORD_ANIMATED = frozenset({"closing", "thinking", "working"})
 LISTENING_STATES = frozenset({"user_speaking", "user_paused", "user_thinking"})
 
 

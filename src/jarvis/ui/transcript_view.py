@@ -1,6 +1,8 @@
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
+from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 from textual.binding import Binding
@@ -9,8 +11,14 @@ from textual.events import Click
 from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.terminal_text import clean
+from jarvis.ui.tool_frame import look
+from jarvis.ui.turn_block import TurnBlock
 
 LABEL_WIDTH = 10
+TOOL_INDENT = 4
+MEASURE = 140
+OWNER = "You"
 JARVIS = "Jarvis"
 JOIN_GAP_S = 5.0
 PEOPLE = (WARM, BRASS, "#a8b58a", "#b88a8a", "#9a8ab8", "#8ab8aa")
@@ -41,7 +49,11 @@ class TranscriptView(FollowingLog):
     """
 
     DEFAULT_CSS = f"""
-    TranscriptView {{ width: 1fr; background: {BG}; color: {INK}; scrollbar-size: 1 1; }}
+    TranscriptView {{
+        width: 1fr; background: {BG}; color: {INK}; scrollbar-size: 1 1;
+        scrollbar-background: {BG}; scrollbar-color: {INK_FAINT};
+        scrollbar-color-hover: {INK_DIM}; scrollbar-color-active: {BRASS};
+    }}
     """
 
     BINDINGS = [
@@ -53,7 +65,7 @@ class TranscriptView(FollowingLog):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(wrap=True, markup=False, highlight=False, min_width=1, **kwargs)
         self.printed: list[str] = []
-        self._colors: dict[str, str] = {JARVIS: STEEL}
+        self._colors: dict[str, str] = {JARVIS: STEEL, OWNER: INK}
         self._width = 0
         self._entries: list[tuple[Any, ...]] = []
         self._selected: int | None = None
@@ -121,25 +133,39 @@ class TranscriptView(FollowingLog):
 
     def _show_tool(self, entry: tuple[Any, ...]) -> None:
         _, number, name, args, result, expanded = entry
+        args, result = clean(args), clean(result)
         glyph = "▾" if expanded else "▸"
+        title, mark, color = look(name, args, result)
         if self._turn_precedes():
             self.write(Text(""), width=self._render_width())
         head = Text(no_wrap=True, overflow="ellipsis")
         head.append(f"{glyph} ", style=BRASS if number == self._selected else INK_DIM)
-        head.append(name, style=f"bold {INK_DIM}")
-        head.append(f"({args})", style=INK_FAINT)
+        head.append(f"{mark} ", style=color)
+        head.append(title, style=INK_DIM)
         self.printed.append(f"{glyph} {name}({args})")
-        self.write(self._indented(head), width=self._render_width(), expand=True)
+        self._write_measured(self._tool_row(head))
         if expanded:
-            body = Text(result or "(no result)", style=INK_DIM)
-            self.printed.append(body.plain)
-            self.write(self._indented(body), width=self._render_width(), expand=True)
+            shown = result or "(no result)"
+            self.printed.append(shown)
+            body = Text(shown, style=INK_DIM)
+            self._write_measured(self._tool_row(body, TOOL_INDENT))
 
-    def _indented(self, text: Text) -> Table:
+    def _write_measured(self, renderable: Any) -> None:
+        """Writes `renderable` in a column of at most `MEASURE` cells, centred in the pane."""
+        width = self._render_width()
+        if width:
+            left = max(width - MEASURE, 0) // 2
+            right = max(width - MEASURE, 0) - left
+            renderable = Padding(renderable, (0, right, 0, left))
+        self.write(renderable, width=width, expand=True)
+
+    def _tool_row(self, text: Text, indent: int = 0) -> Table:
         grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
         grid.add_column(width=LABEL_WIDTH)
+        if indent:
+            grid.add_column(width=indent - 2)
         grid.add_column(ratio=1, overflow="fold", no_wrap=text.no_wrap)
-        grid.add_row("", text)
+        grid.add_row("", *([""] if indent else []), text)
         return grid
 
     def add(self, line: str | Text, dim: bool = False) -> None:
@@ -149,11 +175,11 @@ class TranscriptView(FollowingLog):
         it carries.
         """
         self._entries.append(("line", line, dim))
-        text = line if isinstance(line, Text) else Text(
-            line, style=INK_DIM if dim else _style(line)
+        text = _clean_text(line) if isinstance(line, Text) else Text(
+            clean(line), style=INK_DIM if dim else _style(line)
         )
         self.printed.append(text.plain)
-        self.write(text, width=self._render_width())
+        self._write_measured(text)
 
     def relabel(self, turn_ids: list[str], display: str) -> None:
         """Shows `display` as the speaker of every entry holding a turn in `turn_ids`."""
@@ -173,12 +199,12 @@ class TranscriptView(FollowingLog):
                     self._show_tool(entry)
                 elif entry[0] == "provisional":
                     self._entries.append(entry)
-                    self._show_turn(entry[2], Text(entry[3], style=INK_DIM))
+                    self._show_turn(entry[2], Text(clean(entry[3]), style=INK_DIM))
                 else:
-                    _, label, words, turn_ids, t_end = entry
+                    _, label, words, turn_ids, t_end, stamp = entry
                     label = relabeled(label, turn_ids)
-                    self._entries.append(("turn", label, words, turn_ids, t_end))
-                    self._show_turn(label, words)
+                    self._entries.append(("turn", label, words, turn_ids, t_end, stamp))
+                    self._show_turn(label, words, stamp)
 
         self.redraw(draw)
 
@@ -191,7 +217,7 @@ class TranscriptView(FollowingLog):
         index = self._provisional_index(utterance_id)
         if index is None:
             self._entries.append(entry)
-            self._show_turn(label, Text(words, style=INK_DIM))
+            self._show_turn(label, Text(clean(words), style=INK_DIM))
             return
         self._entries[index] = entry
         self._replay(lambda shown, _: shown)
@@ -220,18 +246,21 @@ class TranscriptView(FollowingLog):
         turn_id: str | None = None,
         span: tuple[float, float] | None = None,
         utterance_id: str | None = None,
+        stamp: str | None = None,
     ) -> None:
         """Appends the turn of the speaker `label`; `words` may carry its own styles or be markdown.
 
         A `turn_id` keeps the turn findable by `relabel`. A `span` of start and end seconds lets
         the turn join the latest entry under the rule of the class. A turn of the utterance
-        `utterance_id` takes the place of that utterance's provisional turn.
+        `utterance_id` takes the place of that utterance's provisional turn. `stamp` is the dim
+        time at the right of the turn's first line, the current `HH:MM` when None.
         """
+        stamp = datetime.now().strftime("%H:%M") if stamp is None else stamp
         index = None if utterance_id is None else self._provisional_index(utterance_id)
         if index is not None and index < len(self._entries) - 1:
             self._entries[index] = (
                 "turn", label, words, [] if turn_id is None else [turn_id],
-                None if span is None else span[1],
+                None if span is None else span[1], stamp,
             )
             self._replay(lambda shown, _: shown)
             return
@@ -250,42 +279,36 @@ class TranscriptView(FollowingLog):
             and span[0] - last[4] < JOIN_GAP_S
         ):
             joined = Text.assemble(_text(last[2]), " ", _text(words))
-            self._entries[-1] = ("turn", label, joined, [*last[3], *ids], t_end)
+            self._entries[-1] = ("turn", label, joined, [*last[3], *ids], t_end, last[5])
             self._replay(lambda shown, _: shown)
             return
-        self._entries.append(("turn", label, words, ids, t_end))
-        self._show_turn(label, words)
+        self._entries.append(("turn", label, words, ids, t_end, stamp))
+        self._show_turn(label, words, stamp)
 
-    def _show_turn(self, label: str, words: str | Text | MarkdownWords) -> None:
+    def _show_turn(
+        self, label: str, words: str | Text | MarkdownWords, stamp: str = ""
+    ) -> None:
         text = _text(words)
         if self._turn_precedes(label):
             self.write(Text(""), width=self._render_width())
-        grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
-        grid.add_column(width=LABEL_WIDTH, overflow="fold")
-        grid.add_column(ratio=1, overflow="fold")
-        grid.add_row(Text(label, style=f"bold {self._color(label)}"), text)
         self.printed.append(f"{label}: {text.plain}")
-        self.write(grid, width=self._render_width(), expand=True)
+        block = TurnBlock(label, self._color(label), text, LABEL_WIDTH, stamp)
+        self._write_measured(block)
 
     def _turn_precedes(self, label: str | None = None) -> bool:
         """Tells whether a blank line separates the latest entry from the one before it.
 
-        A turn of speaker `label` follows an entry of another speaker; a tool block (no `label`)
-        follows a turn.
+        Every turn (`label` set) follows the entry above after a blank line; a tool line
+        (no `label`) sits tight under the entry above.
         """
-        if len(self._entries) < 2:
-            return False
-        previous = self._entries[-2]
-        if previous[0] == "turn":
-            speaker = previous[1]
-        elif previous[0] == "provisional":
-            speaker = previous[2]
-        else:
-            return label is not None and previous[0] == "tool"
-        return speaker != label
+        return label is not None and len(self._entries) >= 2
 
     def on_resize(self) -> None:
-        """Redraws every line at the pane's content width when that width changes."""
+        """Redraws every line at the pane's content width, again once the layout has settled."""
+        self._rewrap()
+        self.call_after_refresh(self._rewrap)
+
+    def _rewrap(self) -> None:
         width = self.scrollable_content_region.width
         if width and width != self._width:
             self._width = width
@@ -297,13 +320,24 @@ class TranscriptView(FollowingLog):
         return self._width or None
 
     def _color(self, label: str) -> str:
+        if label.startswith("Core "):
+            return BRASS
         if label not in self._colors:
             self._colors[label] = PEOPLE[(len(self._colors) - 1) % len(PEOPLE)]
         return self._colors[label]
 
 
 def _text(words: str | Text | MarkdownWords) -> Text | MarkdownWords:
-    return Text(words, style=INK) if isinstance(words, str) else words
+    if isinstance(words, str):
+        return Text(clean(words), style=INK)
+    if isinstance(words, Text):
+        return _clean_text(words)
+    return words
+
+
+def _clean_text(text: Text) -> Text:
+    plain = clean(text.plain)
+    return text if plain == text.plain else Text(plain, style=text.style)
 
 
 def _style(line: str) -> str:

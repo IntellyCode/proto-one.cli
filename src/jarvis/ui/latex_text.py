@@ -4,6 +4,7 @@ import unicodeit
 from rich.markdown import Markdown
 
 from jarvis.ui.palette import INK
+from jarvis.ui.terminal_text import clean
 
 CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
 DISPLAY = re.compile(r"\$\$(.+?)\$\$", re.DOTALL)
@@ -11,6 +12,7 @@ INLINE = re.compile(r"(?<![\\$])\$(?=\S)([^$\n]*?\S)\$(?!\d)")
 FRAC = re.compile(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
 SQRT = re.compile(r"\\sqrt\s*\{([^{}]*)\}")
 INDENT = "\u00a0" * 4
+HEADING = re.compile(r"^#{1,6}\s+(.+)$", re.MULTILINE)
 
 
 def _group(term: str) -> str:
@@ -45,9 +47,9 @@ def latex_to_unicode(text: str) -> str:
 class MarkdownWords(Markdown):
     """The markdown rendering of `source` with its LaTeX formulas as Unicode.
 
-    `plain` is the converted markup.
+    `plain` is the converted markup; a heading draws as a bold line.
     """
 
     def __init__(self, source: str) -> None:
-        self.plain = latex_to_unicode(source)
+        self.plain = HEADING.sub(r"**\1**", latex_to_unicode(clean(source)))
         super().__init__(self.plain, style=INK)
