@@ -58,9 +58,9 @@ class AgentTools:
     """System 1's tools for Jarvis's agents, served by the `jarvis` server.
 
     `agent_start` opens an agent on a brief, `agent_list` lists the agents, `agent_read` shows an
-    agent's status, report, open questions and latest entries, `agent_message` sends a message,
-    `agent_answer` answers a question of an agent, `agent_interrupt` cuts the running query,
-    `agent_stop` closes the process, `agent_resume` reopens a stopped agent with a message and
+    agent's status, report, open questions and latest entries, `agent_message` sends a
+    message and wakes an agent that is not live, `agent_answer` answers a question of an agent,
+    `agent_interrupt` cuts the running query, `agent_stop` closes the process and
     `agent_delete` drops an agent. A refusal of `Agents` answers as the tool's reply.
     """
 
@@ -90,7 +90,8 @@ class AgentTools:
             )(self._read),
             tool(
                 "agent_message",
-                "Sends a message to a running or idle agent.",
+                "Sends a message to an agent. An idle, finished, stopped, failed or recent agent "
+                "wakes with it on a free core, or waits for one while every core runs.",
                 _MESSAGE_SCHEMA,
             )(self._message),
             tool(
@@ -100,16 +101,10 @@ class AgentTools:
             )(self._answer),
             tool(
                 "agent_interrupt",
-                "Cuts the query an agent runs; the agent turns idle and resumes on a message.",
+                "Cuts the query an agent runs; the agent turns idle and wakes on a message.",
                 _AGENT_SCHEMA,
             )(self._interrupt),
             tool("agent_stop", "Closes an agent's process.", _AGENT_SCHEMA)(self._stop),
-            tool(
-                "agent_resume",
-                "Reopens a stopped, failed, idle or recent agent from its session, on a core, "
-                "and sends it a message.",
-                _MESSAGE_SCHEMA,
-            )(self._resume),
             tool("agent_delete", "Stops an agent and drops it.", _AGENT_SCHEMA)(self._delete),
         ]
 
@@ -150,7 +145,10 @@ class AgentTools:
 
     async def _message(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
-            await self._agents.message(self._agents.resolve(args["agent"]), args["text"], "jarvis")
+            agent_id = self._agents.resolve(args["agent"])
+            await self._agents.message(agent_id, args["text"], "jarvis")
+            if self._agents.record(agent_id).waiting:
+                return "Sent; the agent waits for a free core."
             return "Sent."
 
         return await _answer(run)
@@ -172,13 +170,6 @@ class AgentTools:
 
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         return await self._act(args, self._agents.delete, "Deleted.")
-
-    async def _resume(self, args: dict[str, Any]) -> dict[str, Any]:
-        async def run() -> str:
-            await self._agents.resume(self._agents.resolve(args["agent"]), args["text"], "jarvis")
-            return "Resumed."
-
-        return await _answer(run)
 
     async def _act(
         self, args: dict[str, Any], act: Callable[[str], Awaitable[None]], reply: str

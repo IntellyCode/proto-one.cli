@@ -12,13 +12,19 @@ class SessionFiles:
     Claude Code stores the sessions of a working folder `cwd` in its project folder,
     `<config dir>/projects/<sanitized cwd>/`, as `<session id>.jsonl` with a sibling folder
     `<session id>/` when the session wrote one. `delete(session_id)` removes that session's
-    file and folder and logs one INFO line per removal; `clear(keep)` removes every session
+    file and folder and logs one INFO line per removal; `has(session_id)` tells whether the
+    transcript file exists; `clear(keep)` removes every session
     transcript of the project folder except session `keep`. Only names that are UUIDs inside
     the project folder are removed, and both calls act on the project folder when it exists.
     """
 
     def __init__(self, cwd: Path):
         self._cwd = cwd
+
+    def has(self, session_id: str) -> bool:
+        """Returns whether the project folder holds the transcript of session `session_id`."""
+        folder = self._folder()
+        return folder is not None and (folder / f"{session_id}.jsonl").is_file()
 
     def delete(self, session_id: str):
         """Deletes the transcript of session `session_id`."""

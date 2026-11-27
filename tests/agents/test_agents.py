@@ -57,7 +57,8 @@ async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(
     assert opened["tools"] == SESSION_TOOLS
     assert {"mail_send", "safari_click", "whatsapp_send"} <= set(opened["fenced_tools"])
     assert opened["resume"] is None
-    assert opened["cwd"] == rig.paths.wiki_dir
+    assert opened["cwd"] == rig.paths.data_dir / "run" / "agents"
+    assert opened["read_roots"] == opened["add_dirs"] == [rig.paths.wiki_dir]
 
 
 async def test_an_agent_session_holds_no_write_roots(rig: Rig):
@@ -194,18 +195,14 @@ async def test_stop_closes_the_process_and_resume_reopens_the_session_id(rig: Ri
     await rig.agents.stop(record.agent_id)
     assert record.status == "stopped" and rig.gateway.sessions[0].closed
     assert record.ended_ts is not None
-    await rig.agents.resume(record.agent_id, "continue", sender="owner")
+    await rig.agents.message(record.agent_id, "continue", sender="owner")
     assert rig.gateway.opens[1]["resume"] == SESSION_ID
     assert rig.gateway.sessions[1].prompts == ["[Alex] continue"]
     await until(lambda: record.status == "idle" and record.report == "two")
 
 
-async def test_a_message_to_a_stopped_agent_is_refused(rig: Rig):
-    rig.gateway.script([HOLD])
-    record = await rig.agents.start("Task")
-    await rig.agents.stop(record.agent_id)
-    with pytest.raises(ValueError, match="resume it"):
-        await rig.agents.message(record.agent_id, "hello")
+async def test_agents_hold_no_resume_method(rig: Rig):
+    assert not hasattr(rig.agents, "resume")
 
 
 async def test_delete_stops_the_agent_and_drops_it(rig: Rig):
@@ -539,20 +536,32 @@ async def test_a_start_with_every_core_held_takes_the_core_of_the_longest_idle_a
     assert (first.core, second.core, third.core) == (1, None, 2)
 
 
-async def test_every_core_running_refuses_the_start_and_the_resume_of_a_recent_agent(tmp_path):
+async def test_every_core_running_refuses_the_start_and_a_message_to_a_recent_agent_waits(
+    tmp_path,
+):
     rig = Rig(tmp_path, max_running=1)
     rig.gateway.script(query("a"))
-    rig.gateway.script([HOLD])
+    rig.gateway.script([HOLD, *query("b")])
+    rig.gateway.script(query("woken"))
+    rig.gateway.script(query("woken"))
     first = await rig.agents.start("First", name="first")
     await until(lambda: first.status == "idle")
     first.core = None
     second = await rig.agents.start("Second", name="second")
     assert second.core == 1
     with pytest.raises(ValueError, match="1 of 1 agents run"):
-        await rig.agents.resume(first.agent_id, "go")
+        await rig.agents.start("Third")
+    await rig.agents.message(first.agent_id, "go")
+    assert first.waiting and first.core is None and first.status == "idle"
+    await rig.agents.message(first.agent_id, "and this")
+    assert len(rig.gateway.opens) == 2
+    rig.gateway.sessions[1].release()
+    await until(lambda: first.report == "woken")
+    assert not first.waiting and first.core == 1
+    assert rig.gateway.sessions[2].prompts[0] == "[Alex] go"
 
 
-async def test_a_recent_agent_takes_the_lowest_free_core_when_resumed(rig: Rig):
+async def test_a_message_gives_a_recent_agent_the_lowest_free_core(rig: Rig):
     rig.gateway.script(query("one"))
     rig.gateway.script([HOLD])
     rig.gateway.script(query("again"))
@@ -561,6 +570,6 @@ async def test_a_recent_agent_takes_the_lowest_free_core_when_resumed(rig: Rig):
     two = await rig.agents.start("Two", name="two")
     one.core = None
     assert (two.core, one.label) == (2, "one")
-    await rig.agents.resume(one.agent_id, "again")
+    await rig.agents.message(one.agent_id, "again")
     assert one.core == 1 and one.label == "Core 1"
     await until(lambda: one.report == "again")

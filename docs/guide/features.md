@@ -249,18 +249,21 @@ reads, runs and reports, and its work leaves every file as it found it. It works
 medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill and
 ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
 chats, and your skills, and it knows your facts and standing preferences. Up to sixteen agents run
-at once (`agents.max_running`), each holding one core (Core 1, Core 2, ...) and lighting its tile of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops, resumes and
+at once (`agents.max_running`), each holding one core (Core 1, Core 2, ...) and lighting its tile of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops and
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
 the assumption in its report. For a question that needs what Jarvis or you hold it calls
 `escalate`: a question that blocks nothing carries a default the agent continues on, and a
 blocking question waits for the answer. Agents and their reports and open questions are kept in
 `data/agents/agents.json`. An agent holds its core while it runs and for ten minutes after it finishes
 (`agents.keep_s`), then moves to Recent on the Tasks page and frees the core; with every core held,
-a new agent takes the core of the finished agent idle longest. A recent agent resumes on the lowest
-free core, by you on the Tasks page or by Jarvis through `agent_resume`. Every agent tool takes
+a new agent takes the core of the finished agent idle longest. A message to an agent that finished, stopped,
+failed or sits in Recent wakes it, from you in its view or from Jarvis through `agent_message`: it
+takes the lowest free core, or, while every core runs an agent, waits for a core (the row reads
+`waiting for a core`) and wakes when one frees. Agents work in `data/run/agents`, so their Claude
+Code sessions stay out of your `claude --resume` lists, and they read anywhere under Jarvis's root. Every agent tool takes
 `Core 3`, the agent's name or its id, and `agent_list` shows the agents with a core as
 `Core N · name · status` and the recent ones as `recent · name · finished <time> ago`. A reload or restart stops the agents that were working; they return as stopped agents that
-resume from their sessions, and Jarvis hears at start which ones stopped mid-work. A message typed
+wake from their sessions on a message, and Jarvis hears at start which ones stopped mid-work. A message typed
 to a working agent joins its running turn, and a message typed while an agent starts goes in once
 it has opened.
 
@@ -333,19 +336,18 @@ block and Enter opens it. The Tasks page (Ctrl-G, the third tab) shows each agen
 hundred cells wide and one below that. A card holds a status dot (brass running, steel idle, dim
 stopped, red failed), `Core N`, the short name, the status and the time, the goal over up to three
 lines, and the agent's latest two or three activity lines: its words and its tool calls as they
-arrive, its question in bold while it asks one. The whole card is the control: a click opens the
-agent, the border lights on hover and turns brass on the selected card. The agents that finished
+arrive, its question in bold while it asks one. The whole card is the control: a click selects it and a
+double-click opens the agent, the border lights on hover and turns brass on the selected card. The agents that finished
 more than ten minutes ago sit under the heading Recent as rows (name, one-line result or last
-activity, status with the time since it finished, `▸`), newest first; a click on a row opens it,
-a click on its status column expands or folds it, and typing in its view resumes it. Esc moves focus
+activity, status with the time since it finished, `▸`), newest first; a click on a row selects it, a double-click opens it,
+a click on its status column expands or folds it, and typing in its view wakes it. Esc moves focus
 between the prompt and the page; Up and Down select a card or a row, Left and Right move between the
-two cards of a line and fold a recent row, Enter opens the agent, `r` resumes it (`Continue.`),
+two cards of a line and fold a recent row, Enter opens the agent,
 Ctrl-X interrupts it, Ctrl-K stops it and Delete or Backspace deletes it after a second press. One
 dim hint line names the keys. An open agent fills the page like the feed of a worker: a header line
 (a `← Back` button, then Core N, name, status, model, time), the live conversation under the labels Core N, You and
 Jarvis, the agent's text as markdown with its LaTeX formulas as Unicode, and the input line
-`type to Core N`. The prompt writes to the agent; Ctrl-X interrupts it, Ctrl-K stops it, Ctrl-E
-resumes it with the prompt's text (`Continue.` for an empty prompt) and Esc or the `← Back` button returns to the page.
+`type to Core N`. The prompt writes to the agent; Ctrl-X interrupts it, Ctrl-K stops it and Esc or the `← Back` button returns to the page.
 The Tasks tab turns brass while an agent runs. In the
 Transcript an agent shows as its `agent_start` block, headed with its core, which turns to
 `Core N finished`, `asks`, `stopped` or `failed` as the agent proceeds. The status bar reads

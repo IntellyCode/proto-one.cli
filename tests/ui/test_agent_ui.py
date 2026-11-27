@@ -88,10 +88,6 @@ class FakeAgents:
         """Logs a stop."""
         self.calls.append(("stop", agent_id))
 
-    async def resume(self, agent_id: str, text: str, sender: str = "owner") -> None:
-        """Logs a resume."""
-        self.calls.append(("resume", agent_id, text, sender))
-
     async def delete(self, agent_id: str) -> None:
         """Logs a delete and drops the record."""
         self.calls.append(("delete", agent_id))
@@ -192,7 +188,7 @@ async def test_a_card_shows_header_goal_and_the_latest_activity_lines():
         assert "safari read page https://t.co" in first
 
 
-async def test_a_card_click_opens_the_agent_and_hover_and_selection_light_the_border():
+async def test_a_card_click_selects_and_a_double_click_opens_the_agent():
     agents = alpha_beta()
     alpha, beta = agents.records[0].agent_id, agents.records[1].agent_id
     async with running(agents, size=(90, 60)) as (_, app, pilot, _):
@@ -206,6 +202,10 @@ async def test_a_card_click_opens_the_agent_and_hover_and_selection_light_the_bo
         await settle(pilot)
         assert card.has_class("-selected")
         assert card.styles.border.top[1].hex.lower() == BRASS.lower()
+        assert app.tasks.query_one("#table-page").display
+        await pilot.click(card, offset=(10, 3), times=2)
+        await settle(pilot)
+        await settle(pilot)
         assert app.tasks.query_one("#agent-page").display
         assert app.query_one(MessageBox).placeholder == "type to Core 1"
         await pilot.press("escape")
@@ -325,17 +325,53 @@ async def test_keys_call_the_agents_methods_on_the_selected_row():
     alpha, beta = (agents.records[0].agent_id, agents.records[1].agent_id)
     async with running(agents, size=(90, 60)) as (_, app, pilot, _):
         assert selected(app) == beta
-        await pilot.press("ctrl+x", "ctrl+k", "r")
+        await pilot.press("ctrl+x", "ctrl+k")
         await pilot.press("down")
         await pilot.press("ctrl+x")
         await settle(pilot)
         await settle(pilot)
-        assert agents.calls == [
-            ("interrupt", beta),
-            ("stop", beta),
-            ("resume", beta, "Continue.", "owner"),
-            ("interrupt", alpha),
-        ]
+        assert agents.calls == [("interrupt", beta), ("stop", beta), ("interrupt", alpha)]
+
+
+async def test_a_recent_row_is_selected_by_a_click_and_acted_on_by_the_keys():
+    agents = five()
+    old = agents.records[3].agent_id
+    async with running(agents, size=(100, 60)) as (_, app, pilot, _):
+        row = row_of(app, old)
+        await pilot.click(row, offset=(20, 0))
+        await settle(pilot)
+        assert selected(app) == old and row.has_class("-selected")
+        assert app.tasks.query_one("#table-page").display
+        await pilot.press("ctrl+x", "ctrl+k", "delete", "delete")
+        await settle(pilot)
+        await settle(pilot)
+        assert agents.calls == [("interrupt", old), ("stop", old), ("delete", old)]
+
+
+async def test_a_double_click_on_a_recent_row_opens_it():
+    agents = five()
+    old = agents.records[3].agent_id
+    async with running(agents, size=(100, 60)) as (_, app, pilot, _):
+        await pilot.click(row_of(app, old), offset=(20, 0), times=2)
+        await settle(pilot)
+        await settle(pilot)
+        assert app.tasks.query_one("#agent-page").display
+
+
+async def test_enter_opens_the_selected_agent():
+    agents = alpha_beta()
+    async with running(agents) as (_, app, pilot, _):
+        await pilot.press("enter")
+        await settle(pilot)
+        await settle(pilot)
+        assert app.tasks.query_one("#agent-page").display
+
+
+async def test_a_waiting_recent_agent_reads_waiting_for_a_core():
+    agents = five()
+    agents.records[3].waiting = True
+    async with running(agents, size=(100, 60)) as (_, app, pilot, _):
+        assert "waiting for a core" in str(row_of(app, agents.records[3].agent_id).render())
 
 
 async def test_delete_asks_once_then_removes_the_agent():
@@ -363,12 +399,14 @@ async def test_delete_asks_once_then_removes_the_agent():
 async def test_the_hint_lines_name_the_keys_in_the_picker_and_the_agent_view():
     async with running(alpha_beta()) as (_, app, pilot, _):
         hint = str(app.tasks.query_one("#table-hint").render())
-        for word in ("select", "open", "fold", "resume", "delete", "ctrl+x", "ctrl+k"):
+        for word in ("select", "double-click", "fold", "delete", "ctrl+x", "ctrl+k"):
             assert word in hint
+        assert "resume" not in hint
         await open_selected(app, pilot)
         hint = str(app.tasks.query_one("#agent-hint").render())
-        for word in ("esc back", "ctrl+x", "ctrl+k", "ctrl+e"):
+        for word in ("esc back", "ctrl+x", "ctrl+k"):
             assert word in hint
+        assert "resume" not in hint and "ctrl+e" not in hint
 
 
 async def test_the_view_shows_core_labels_and_tools_and_esc_returns_to_the_table():
@@ -412,13 +450,13 @@ async def test_input_in_the_view_goes_to_the_agent_and_keys_act_on_it():
         await pilot.press(*"also check Y", "enter")
         await pilot.press("ctrl+x")
         await pilot.press("ctrl+k")
-        await pilot.press(*"go on", "ctrl+e")
+        await pilot.press(*"go on", "enter")
         await settle(pilot)
         assert agents.calls == [
             ("message", beta, "also check Y", "owner"),
             ("interrupt", beta),
             ("stop", beta),
-            ("resume", beta, "go on", "owner"),
+            ("message", beta, "go on", "owner"),
         ]
 
 

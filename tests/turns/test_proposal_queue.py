@@ -139,7 +139,8 @@ async def test_an_agent_stopped_by_a_restart_proposes_one_line_and_a_delivered_o
     made = proposals.from_agent_stopped(event, NOW)
     assert made.source_ref == f"agent-stopped@{'a' * 32}:5"
     assert made.injection.lines == [
-        "[Agent tea]: stopped by the restart while working on 'Read mails'"
+        "[Agent tea]: stopped by the restart while working on 'Read mails'; "
+        "a message continues it"
     ]
     await proposals.propose(made, NOW)
     proposals.delivered(made, NOW + 1)

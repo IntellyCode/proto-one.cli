@@ -5,6 +5,7 @@ from typing import Any
 from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server
 from loguru import logger
 
+from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_prompt import AgentPrompt
 from jarvis.agents.escalate_tool import EscalateTool
 from jarvis.agents.process_rss import ProcessRss
@@ -49,14 +50,15 @@ JARVIS_TOOLS = frozenset(
 class AgentOpener:
     """Opens the Claude Code session of an agent.
 
-    The session runs as role `agent` on the model and effort of the record, in `cwd`, with the
+    The session runs as role `agent` on the model and effort of the record, in the working folder
+    of `AgentFolders` (the run folder, or the legacy folder of a session that sits there), with the
     prompt of `AgentPrompt`, the tools `SESSION_TOOLS`, `ToolSearch` and `Skill` (the owner's
     skills), and the `jarvis` server: the tools of `mac_tools()` named in `JARVIS_TOOLS`, and
-    `escalate`. The folder-policy hook bounds the file tools to `cwd` and the policy's deny
-    list, and a `PreToolUse` hook denies the names in `SEND_TOOLS`. The session opens with
-    replay, so the CLI echoes each prompt it takes up. With `resume`, the session continues the
-    persisted session of the record. The log line of each open names the
-    resident size of the process the open added.
+    `escalate`. The root is an added directory, the folder-policy hook bounds the file tools
+    to the root and the policy's deny list, and a `PreToolUse` hook denies the names in
+    `SEND_TOOLS`. The session opens with replay, so the CLI echoes each prompt it takes up. With
+    `resume`, the session continues the persisted session of the record. The log line of each
+    open names the resident size of the process the open added.
     """
 
     def __init__(
@@ -68,7 +70,8 @@ class AgentOpener:
         policy: WorkerPolicy,
         mac_tools: Callable[[], list[SdkMcpTool[Any]]],
         ask: Callable[[str, str, bool, str], Awaitable[str]],
-        cwd: Path,
+        folders: AgentFolders,
+        root: Path,
     ):
         self._config = config
         self._gateway = gateway
@@ -77,17 +80,20 @@ class AgentOpener:
         self._policy = policy
         self._mac_tools = mac_tools
         self._ask = ask
-        self._cwd = cwd
+        self._folders = folders
+        self._root = root
         self._rss = ProcessRss()
 
     @property
     def cwd(self) -> Path:
-        """The working folder of every agent session."""
-        return self._cwd
+        """The run folder, the working folder of every new agent session."""
+        return self._folders.cwd
 
     async def open(self, record: AgentRecord, resume: bool) -> SdkSession:
         """Connects and returns the session of `record`."""
         before = await self._rss.children()
+        cwd = self._folders.of(record.session_id) if resume else self._folders.cwd
+        cwd.mkdir(parents=True, exist_ok=True)
         tools = [
             *(tool for tool in self._mac_tools() if tool.name in JARVIS_TOOLS),
             EscalateTool(record.agent_id, self._ask).definition,
@@ -98,11 +104,12 @@ class AgentOpener:
             f"agent-{record.short_id}",
             model=record.model,
             system_prompt=self._prompt.file(record),
-            cwd=self._cwd,
+            cwd=cwd,
             mcp=create_sdk_mcp_server("jarvis", tools=tools),
             mcp_tools=[tool.name for tool in tools],
             tools=SESSION_TOOLS,
-            read_roots=[self._cwd],
+            read_roots=[self._root],
+            add_dirs=[self._root],
             tool_search=self._config.tool_search,
             deny=self._policy.deny(),
             settings=self._policy.write(f"agent-{record.short_id}"),

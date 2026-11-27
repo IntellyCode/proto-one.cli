@@ -109,6 +109,7 @@ class ClientFactory:
         prompt_context: Callable[[], Awaitable[str]] | None = None,
         read_roots: list[Path] | None = None,
         write_roots: Sequence[Path] = (),
+        add_dirs: Sequence[Path] = (),
         deny: Sequence[str] = (),
         settings: Path | None = None,
         writes: bool = False,
@@ -142,6 +143,7 @@ class ClientFactory:
             read_roots: The roots the file tools read from; `None` opens the session without the
                 folder-policy hook.
             write_roots: The folders the file tools write to, passed to `add_dirs`.
+            add_dirs: Further folders the CLI process reads beside `cwd`.
             deny: The credential patterns the folder-policy hook denies.
             settings: The settings file that holds the session's deny rules.
             writes: Whether the auto session holds the mutating built-ins.
@@ -279,7 +281,7 @@ class ClientFactory:
             setting_sources=[],
             env=env,
             settings=str(settings) if settings else None,
-            add_dirs=list(write_roots),
+            add_dirs=[*write_roots, *add_dirs],
             extra_args=extra_args,
             hooks=hooks or None,
             max_budget_usd=max_budget_usd,

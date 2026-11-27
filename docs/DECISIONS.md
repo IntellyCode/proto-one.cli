@@ -7612,3 +7612,25 @@ itself, `agent` None) with its `ToolOutcome` by `tool_use_id` and passes name, i
 `Responder.record_action`. The `mcp__jarvis__` tools keep recording through the `JarvisTools`
 callback, so their results read as before. `record_action` flattens and bounds every result alike.
 
+## D-516 A message resumes an agent; selecting and opening are separate; agents work in the run folder
+
+**Status:** accepted, 2026-11-27. Amends D-514.
+
+**Decision:**
+- `Agents.message` wakes an agent that is idle, stopped, failed or recent with the message. The
+  agent takes the lowest free core; while every core runs an agent the message is kept, the record
+  shows `waiting` (`waiting for a core` on its row) and the agent wakes when a core frees. The
+  `resume` method, the `agent_resume` tool, the `r` key, Ctrl-E and the `Continue.` default are
+  gone. The owner's typing in an agent view takes the same path. The proposal for an agent a
+  restart stopped says a message continues it.
+- A click selects a card or a Recent row; a double-click or Enter opens it. Ctrl-X, Ctrl-K and
+  Delete (one confirmation press) act on the selection, Recent rows included. The status-column
+  click on a row folds it.
+- Agents run in `data/run/agents`, so their session files sit in that folder's project. The root
+  `paths.wiki_dir` is an added directory and the folder-policy hook's read root. `AgentFolders`
+  returns the legacy folder `paths.wiki_dir` for a session whose transcript sits only there;
+  `AgentOpener`, `AgentHistory` and `delete` follow it.
+
+**Why:** a message is the one act that continues an agent; the owner's `claude --resume` lists for
+his home folder hold his own sessions only; a click that selects leaves the owner free to act on
+an agent without leaving the table.

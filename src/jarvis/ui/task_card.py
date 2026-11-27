@@ -21,7 +21,8 @@ class TaskCard(Static):
     (counting up while the agent runs). The goal, the task's text, wraps over up to
     `GOAL_LINES` lines with an ellipsis after the last. The `ACTIVITY_LINES` lines under it hold
     the agent's latest activity from `AgentSummaries`, the newest in full ink, and its open
-    question in bold. The whole card is the control: a click posts `Clicked`, the border lights
+    question in bold. The whole card is the control: a click posts `Clicked` (`double` set on the
+    second click of a double-click), the border lights
     on hover and turns brass while the card is selected (the `-selected` class).
     """
 
@@ -35,11 +36,12 @@ class TaskCard(Static):
     """
 
     class Clicked(Message):
-        """The owner clicked the card of `agent_id`."""
+        """The owner clicked the card of `agent_id`; `double` is set on a double-click."""
 
-        def __init__(self, agent_id: str) -> None:
+        def __init__(self, agent_id: str, double: bool) -> None:
             super().__init__()
             self.agent_id = agent_id
+            self.double = double
 
     def __init__(self, agent_id: str) -> None:
         super().__init__()
@@ -92,4 +94,4 @@ class TaskCard(Static):
     def on_click(self, event: Click) -> None:
         """Posts `Clicked` for the card."""
         event.stop()
-        self.post_message(self.Clicked(self.agent_id))
+        self.post_message(self.Clicked(self.agent_id, event.chain > 1))

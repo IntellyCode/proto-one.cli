@@ -9,6 +9,7 @@ from claude_agent_sdk import SdkMcpTool
 from loguru import logger
 
 from jarvis.agents.agent import Agent
+from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_history import AgentHistory
 from jarvis.agents.agent_opener import AgentOpener
 from jarvis.agents.agent_prompt import AgentPrompt
@@ -48,19 +49,22 @@ class Agents:
     writes the store. A finished query publishes `AgentFinished` and an `escalate` call
     `AgentAsked`. A blocking question holds a future that `answer()` resolves; `stop()` and
     `delete()` resolve it with "The task was stopped". An answer to a question nobody waits
-    on reaches the agent as a message, and reopens a stopped agent. `entries()` returns an
+    on reaches the agent as a message. `message()` sends to a live agent and wakes an idle, stopped,
+    failed or recent agent with the message, on the lowest free core; while every core runs an
+    agent the message is kept, `record.waiting` is set, and the agent wakes when a core frees.
+    `entries()` returns an
     agent's conversation, rebuilt from its session transcript while the agent has none in memory.
     `unsettled()` returns the events of the stored reports, the open questions and the agents
     `load()` stopped mid-work, which the app publishes at start so System 1 receives what a
-    restart interrupted; a reload stops every working agent and `resume()` continues it. `tools`
+    restart interrupted; a reload stops every working agent and a message continues it. `tools`
     are the System 1 tools of `AgentTools`. An agent is named by its core (`Core 3` or `3`), its
     id, the first 8 characters of its id or its name. An agent holds the lowest free core from its
     start; it keeps the core while it runs and for `keep_s` seconds after it finishes, when it
-    becomes recent and the core is free (`snapshot` and every start and resume apply the expiry).
+    becomes recent and the core is free (`snapshot` and every start and wake apply the expiry).
     With every core held, a start moves the finished agent idle longest to recent and takes its
-    core; a recent agent takes the lowest free core when `resume`, `message` or `answer` reopens
-    it, and `load()` gives a core to each agent it stops mid-work. `close()` writes the store and
-    ends every process.
+    core; a recent agent takes the lowest free core when `message` or `answer` reopens
+    it, `load()` gives a core to each agent it stops mid-work. `close()` writes the store
+    and ends every process.
     """
 
     def __init__(
@@ -84,20 +88,25 @@ class Agents:
         self._conversation = conversation
         self._clock = clock
         self._store = AgentStore(paths.data_dir / "agents" / "agents.json")
+        run_dir = paths.data_dir / "run" / "agents"
+        self._folders = AgentFolders(run_dir, paths.wiki_dir)
         self._opener = AgentOpener(
             config,
             gateway,
-            AgentPrompt(prompts, skills, memory, paths.data_dir / "run" / "agents"),
+            AgentPrompt(prompts, skills, memory, run_dir),
             skills,
             policy,
             mac_tools,
             self.ask,
+            self._folders,
             paths.wiki_dir,
         )
-        self._history = AgentHistory(owner, assistant, paths.wiki_dir)
-        self._files = SessionFiles(paths.wiki_dir)
+        self._history = AgentHistory(owner, assistant, self._folders)
         self._agents: dict[str, Agent] = {}
-        self._announced: dict[str, tuple[AgentStatus, int | None]] = {}
+        self._announced: dict[str, tuple[AgentStatus, int | None, bool]] = {}
+        self._held: dict[str, list[tuple[str, AgentSender]]] = {}
+        self._draining = False
+        self._wakes: set[asyncio.Task[None]] = set()
         self._interrupted: list[AgentStopped] = []
         self._waiting: dict[tuple[str, str], asyncio.Future[str]] = {}
         self.tools = AgentTools(self, config).tools
@@ -106,6 +115,7 @@ class Agents:
         """Reads the stored records; every live agent comes back `stopped`."""
         for record in self._store.load():
             was_live = record.live
+            record.waiting = False
             if record.live:
                 record.status = "stopped"
                 record.ended_ts = record.ended_ts or self._clock()
@@ -119,7 +129,7 @@ class Agents:
                     )
                 )
             self._agents[record.agent_id] = self._agent(record, loaded=False)
-            self._announced[record.agent_id] = (record.status, record.core)
+            self._announced[record.agent_id] = (record.status, record.core, False)
             if was_live and record.core is None:
                 self._take_core(record)
         self._expire()
@@ -242,11 +252,8 @@ class Agents:
         return record
 
     async def message(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
-        """Sends `text` from `sender` to agent `agent_id`; an idle agent resumes with it."""
-        agent = self._get(agent_id)
-        if agent.record.status == "idle":
-            self._activate(agent.record)
-        await agent.message(text, sender)
+        """Sends `text` from `sender` to agent `agent_id`; an agent not live wakes with it."""
+        await self._deliver(self._get(agent_id), text, sender)
 
     async def interrupt(self, agent_id: str) -> None:
         """Cuts the query agent `agent_id` runs; the agent stays alive."""
@@ -256,21 +263,19 @@ class Agents:
         """Interrupts and closes agent `agent_id`."""
         await self._get(agent_id).stop()
 
-    async def resume(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
-        """Sends `text` to agent `agent_id`, reopening a stopped or failed agent first."""
-        agent = self._get(agent_id)
-        self._activate(agent.record)
-        await agent.resume(text, sender)
-
     async def delete(self, agent_id: str) -> None:
         """Stops agent `agent_id`, drops its record and entries and deletes its transcript."""
         agent = self._get(agent_id)
         await agent.stop()
-        if agent.record.session_id is not None:
-            self._files.delete(agent.record.session_id)
+        session_id = agent.record.session_id
+        if session_id is not None:
+            SessionFiles(self._folders.of(session_id)).delete(session_id)
         del self._agents[agent_id]
         del self._announced[agent_id]
+        self._held.pop(agent_id, None)
+        agent.record.waiting = False
         self._save()
+        self._drain()
 
     async def answer(self, agent_id: str, question_id: str, answer: str) -> None:
         """Answers question `question_id` of agent `agent_id`.
@@ -294,8 +299,9 @@ class Agents:
         if waiter is not None and not waiter.done():
             waiter.set_result(f"Answer: {answer}")
         else:
-            self._activate(agent.record)
-            await agent.resume(f"Answer to your question {question.question!r}: {answer}", "jarvis")
+            await self._deliver(
+                agent, f"Answer to your question {question.question!r}: {answer}", "jarvis"
+            )
 
     async def ask(self, agent_id: str, question: str, blocking: bool, default: str) -> str:
         """Records an agent's `escalate` call, publishes it and returns the tool reply."""
@@ -335,6 +341,52 @@ class Agents:
         if agent_id not in self._agents:
             raise ValueError(f"No agent {agent_id!r}")
         return self._agents[agent_id]
+
+    async def _deliver(self, agent: Agent, text: str, sender: AgentSender) -> None:
+        record = agent.record
+        if record.live:
+            await agent.message(text, sender)
+            return
+        if record.agent_id in self._held:
+            self._held[record.agent_id].append((text, sender))
+            return
+        try:
+            self._activate(record)
+        except ValueError:
+            self._held[record.agent_id] = [(text, sender)]
+            record.waiting = True
+            logger.info("Agent {} waits for a core", record.name)
+            self._changed(record)
+            return
+        await agent.resume(text, sender)
+
+    def _drain(self) -> None:
+        """Wakes the agents whose messages wait, in arrival order, while a core is free."""
+        if self._draining:
+            return
+        self._draining = True
+        try:
+            for agent_id in list(self._held):
+                agent = self._agents[agent_id]
+                try:
+                    self._activate(agent.record)
+                except ValueError:
+                    return
+                messages = self._held.pop(agent_id)
+                agent.record.waiting = False
+                self._changed(agent.record)
+                wake = asyncio.create_task(self._wake(agent, messages))
+                self._wakes.add(wake)
+                wake.add_done_callback(self._wakes.discard)
+        finally:
+            self._draining = False
+
+    async def _wake(self, agent: Agent, messages: list[tuple[str, AgentSender]]) -> None:
+        try:
+            for text, sender in messages:
+                await agent.resume(text, sender)
+        except Exception:
+            logger.exception("Agent {} failed to wake", agent.record.name)
 
     def _activate(self, record: AgentRecord) -> None:
         self._expire()
@@ -396,8 +448,9 @@ class Agents:
 
     def _changed(self, record: AgentRecord) -> None:
         self._save()
-        if self._announced.get(record.agent_id) != (record.status, record.core):
-            self._announced[record.agent_id] = (record.status, record.core)
+        waiting = record.waiting
+        if self._announced.get(record.agent_id) != (record.status, record.core, waiting):
+            self._announced[record.agent_id] = (record.status, record.core, waiting)
             self._bus.publish(
                 AgentChanged(
                     ts=self._clock(),
@@ -411,6 +464,7 @@ class Agents:
             for (agent_id, _), future in self._waiting.items():
                 if agent_id == record.agent_id and not future.done():
                     future.set_result(STOPPED)
+            self._drain()
 
     def _save(self) -> None:
         self._store.save([agent.record for agent in self._agents.values()])

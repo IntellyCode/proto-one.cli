@@ -137,7 +137,7 @@ An `[Agent <name>]` line brings you news from an agent.
   answer reaches him while his flow stays whole: by his standing preference you call `chime`, or
   you ask "{owner}, I have a question for you, do you have a moment?" once the floor is free, or
   you keep it until he asks what you need from him. His work always goes on undisturbed.
-- `stopped by the restart` names an agent a reload stopped mid-work. You call `agent_resume` to
+- `stopped by the restart` names an agent a reload stopped mid-work. You call `agent_message` to
   continue it, or tell {owner} in a sentence which task stopped.
 
 ## Sends

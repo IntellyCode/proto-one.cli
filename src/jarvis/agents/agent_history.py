@@ -1,9 +1,9 @@
 import asyncio
-from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import get_session_messages
 
+from jarvis.agents.agent_folders import AgentFolders
 from jarvis.contracts import AgentEntry, AgentSender
 from jarvis.personality.owner_name import OwnerName
 
@@ -15,15 +15,15 @@ class AgentHistory:
 
     `tagged` puts the sender's label in front of a message, `[<owner>] <text>` or
     `[<assistant>] <text>`, with the assistant's configured name. `entries` reads the main
-    thread of a persisted session from its jsonl file under `cwd` and returns its text, tool
-    calls, tool results and messages as entries; a message's sender is read from its tag, and the
-    opening message that starts the task is left out.
+    thread of a persisted session from its jsonl file in the working folder `AgentFolders` names
+    and returns its text, tool calls, tool results and messages as entries; a message's sender
+    is read from its tag, and the opening message that starts the task is left out.
     """
 
-    def __init__(self, owner: OwnerName, assistant: str, cwd: Path):
+    def __init__(self, owner: OwnerName, assistant: str, folders: AgentFolders):
         self._owner = owner
         self._assistant = assistant
-        self._cwd = cwd
+        self._folders = folders
 
     def tagged(self, sender: AgentSender, text: str) -> str:
         """Returns `text` led by the tag of `sender`."""
@@ -32,7 +32,7 @@ class AgentHistory:
     async def entries(self, session_id: str, ts: float) -> list[AgentEntry]:
         """Returns the entries of session `session_id`, each stamped `ts`."""
         messages = await asyncio.to_thread(
-            get_session_messages, session_id, str(self._cwd)
+            get_session_messages, session_id, str(self._folders.of(session_id))
         )
         entries: list[AgentEntry] = []
         tools: dict[str, str] = {}

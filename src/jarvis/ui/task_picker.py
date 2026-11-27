@@ -18,7 +18,7 @@ TWO_COLUMNS_FROM = 100
 EMPTY = "No agents yet. Ask Jarvis to hand something to a core and it appears here."
 RECENT_HEAD = Text.assemble(
     ("Recent", f"bold {WARM}"),
-    ("   click or enter opens · r resumes the selected agent · del deletes", INK_DIM),
+    ("   click selects · double-click or enter opens · del deletes", INK_DIM),
 )
 
 
@@ -43,9 +43,9 @@ class TaskPicker(VerticalScroll, can_focus=True):
     and one column below; a recent agent, one without a core, has a row under the `RECENT_HEAD`
     heading, newest finished first. One selection moves over both sections: Up and Down move a
     line of cards or a row. On a card Left and Right move to the neighbour in its line; on a row
-    Right expands it and Left folds it. Enter or a click on a card or a row posts `Operated`
-    with `open`, a click on a row's status column expands or folds that row, `r` posts
-    `resume`, Delete or Backspace `delete`; every selection change posts `Selected`.
+    Right expands it and Left folds it. A click on a card or a row selects it; Enter or a
+    double-click posts `Operated` with `open`, a click on a row's status column expands or folds
+    that row, Delete or Backspace posts `delete`; every selection change posts `Selected`.
     """
 
     DEFAULT_CSS = f"""
@@ -63,10 +63,9 @@ class TaskPicker(VerticalScroll, can_focus=True):
         Binding("enter", "operate('open')", show=False),
         Binding("right", "fold(1)", show=False),
         Binding("left", "fold(0)", show=False),
-        Binding("r", "operate('resume')", show=False),
         Binding("delete,backspace", "operate('delete')", show=False),
     ]
-    KEYS = ("up", "down", "left", "right", "enter", "r", "delete", "backspace")
+    KEYS = ("up", "down", "left", "right", "enter", "delete", "backspace")
 
     class Selected(Message):
         """The selection moved to another agent."""
@@ -145,8 +144,8 @@ class TaskPicker(VerticalScroll, can_focus=True):
         self._live_ids = [r.agent_id for r in live]
         self._recent_ids = [r.agent_id for r in recent]
         for grid, ids in ((self.live, self._live_ids), (self.recent, self._recent_ids)):
-            for index, agent_id in enumerate(ids):
-                row = self._rows[agent_id]
+            mounted = [self._rows[a] for a in ids if self._rows[a] in grid.children]
+            for index, row in enumerate(mounted):
                 if grid.children[index] is not row:
                     grid.move_child(row, before=index)
         for record in records:
@@ -204,22 +203,24 @@ class TaskPicker(VerticalScroll, can_focus=True):
             self.post_message(self.Operated(operation, self._selected))
 
     def on_task_card_clicked(self, event: TaskCard.Clicked) -> None:
-        """Selects the clicked card and posts `Operated` with `open`."""
+        """Selects the clicked card; a double-click posts `Operated` with `open`."""
         event.stop()
         self.focus()
         self._select(event.agent_id)
-        self.post_message(self.Operated("open", event.agent_id))
+        if event.double:
+            self.post_message(self.Operated("open", event.agent_id))
 
     def on_task_row_clicked(self, event: TaskRow.Clicked) -> None:
-        """Selects the clicked row, then expands or folds it or posts `Operated` with `open`."""
+        """Selects the clicked row; its status column folds it, a double-click elsewhere opens."""
         event.stop()
         self.focus()
         self._select(event.agent_id)
         if event.fold:
-            row = self._rows[event.agent_id]
-            row.expanded = not row.expanded
-            row.redraw()
-        else:
+            if not event.double:
+                row = self._rows[event.agent_id]
+                row.expanded = not row.expanded
+                row.redraw()
+        elif event.double:
             self.post_message(self.Operated("open", event.agent_id))
 
     def _select(self, agent_id: str) -> None:

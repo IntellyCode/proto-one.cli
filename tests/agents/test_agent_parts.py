@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_history import BEGIN, AgentHistory
 from jarvis.agents.agent_prompt import AgentPrompt
 from jarvis.agents.agent_store import AgentStore
@@ -104,7 +105,8 @@ async def test_history_rebuilds_entries_with_senders(monkeypatch, tmp_path):
         "jarvis.agents.agent_history.get_session_messages",
         lambda session_id, directory: seen.append((session_id, directory)) or messages,
     )
-    entries = await AgentHistory(owner(), "Jarvis", tmp_path).entries("s-1", 5.0)
+    history = AgentHistory(owner(), "Jarvis", AgentFolders(tmp_path, tmp_path / "old"))
+    entries = await history.entries("s-1", 5.0)
     assert seen == [("s-1", str(tmp_path))]
     assert [(e.kind, e.tool, e.sender) for e in entries] == [
         ("text", None, None),
@@ -130,6 +132,6 @@ async def test_process_rss_lists_a_child_process():
 
 
 def test_the_sender_tag_reads_the_assistants_configured_name(tmp_path):
-    history = AgentHistory(owner(), "Friday", tmp_path)
+    history = AgentHistory(owner(), "Friday", AgentFolders(tmp_path, tmp_path / "old"))
     assert history.tagged("jarvis", "hi") == "[Friday] hi"
     assert history.tagged("owner", "hi") == "[Alex] hi"

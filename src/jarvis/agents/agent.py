@@ -96,9 +96,7 @@ class Agent:
             await self.resume(text, sender)
             return
         if self._session is None or not self.record.live:
-            raise ValueError(
-                f"Agent {self.record.name} is {self.record.status}; resume it to continue."
-            )
+            raise ValueError(f"Agent {self.record.name} is {self.record.status}.")
         await self._send(self._history.tagged(sender, text), sender, text)
 
     async def interrupt(self) -> None:

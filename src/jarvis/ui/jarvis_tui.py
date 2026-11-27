@@ -101,7 +101,6 @@ EVENTS = (
     AgentFinished,
     AgentAsked,
 )
-CONTINUE = "Continue."
 QUEUE_SIZE = 1024
 POLL_S = 0.25
 KEYS = (
@@ -198,7 +197,6 @@ class JarvisTui(App[None]):
         Binding("ctrl+o", "toggle_all_tools", show=False, priority=True),
         Binding("ctrl+x", "agent('interrupt')", show=False, priority=True),
         Binding("ctrl+k", "agent('stop')", show=False, priority=True),
-        Binding("ctrl+e", "agent('resume')", show=False, priority=True),
         Binding("escape", "toggle_focus", show=False, priority=True),
         Binding("left", "step(-1)", show=False, priority=True),
         Binding("right", "step(1)", show=False, priority=True),
@@ -433,10 +431,7 @@ class JarvisTui(App[None]):
             self._bus.publish(StopRequested(ts=time.time(), source="key"))
 
     def action_agent(self, operation: str) -> None:
-        """Interrupts, stops or resumes the open agent or the selected row of the Tasks page.
-
-        Resume on the open agent sends the input line's text.
-        """
+        """Interrupts or stops the open agent or the selected card or row of the Tasks page."""
         agent_id = self._open if self._agent_shown() else self.tasks.table.selected_id
         if agent_id is None or (self.focused is not self.tasks.table and not self._agent_shown()):
             raise SkipAction()
@@ -470,13 +465,6 @@ class JarvisTui(App[None]):
             self.run_worker(
                 self._open_agent(agent_id), name="agent-open", group="agent-open", exclusive=True
             )
-        elif operation == "resume":
-            box = self.query_one(MessageBox)
-            text = CONTINUE
-            if self._agent_shown():
-                text = box.value.strip() or CONTINUE
-                box.clear()
-            self._act(self._agents.resume(agent_id, text, "owner"))
         else:
             self._act(getattr(self._agents, operation)(agent_id))
         self._confirm = None
@@ -636,6 +624,8 @@ class JarvisTui(App[None]):
             self._redraw()
 
     def _tick(self) -> None:
+        if not self.is_running:
+            return
         self._show_status()
         self._show_agents()
         if self.state.reply:

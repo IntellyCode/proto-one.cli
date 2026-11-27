@@ -61,7 +61,7 @@ def rig(tmp_path: Path):
 
 
 @pytest.mark.sdk
-async def test_a_haiku_agent_starts_takes_a_message_stops_and_resumes(tmp_path: Path):
+async def test_a_haiku_agent_starts_takes_a_message_stops_and_wakes_on_a_message(tmp_path: Path):
     _, sink, finished, _, build = rig(tmp_path)
     agents = build()
     record = await agents.start(
@@ -80,7 +80,7 @@ async def test_a_haiku_agent_starts_takes_a_message_stops_and_resumes(tmp_path: 
 
     await agents.stop(record.agent_id)
     assert record.status in ("idle", "stopped")
-    await agents.resume(record.agent_id, "Answer with the word: back.", sender="jarvis")
+    await agents.message(record.agent_id, "Answer with the word: back.", sender="jarvis")
     await until(lambda: "back" in (record.report or "").lower() and record.status == "idle")
     assert record.session_id == session_id
     assert len(finished._events) == 3
@@ -117,3 +117,22 @@ async def test_a_haiku_agent_escalates_without_blocking_and_continues(tmp_path: 
     assert any("Noted; continue on your default: blue" in text for text in results)
     await agents.close()
     assert sum(run_.cost_usd or 0.0 for run_ in sink.runs) < BUDGET_USD
+
+
+@pytest.mark.sdk
+async def test_an_agent_reads_a_file_under_the_root_from_the_run_folder(tmp_path: Path):
+    _, sink, _, _, build = rig(tmp_path)
+    agents = build()
+    (tmp_path / "root" / "secret.txt").write_text("The codeword is MARMALADE.")
+    record = await agents.start(
+        f"Read the file {tmp_path / 'root' / 'secret.txt'} and report its codeword in one word.",
+        name="reader",
+    )
+    await until(lambda: record.status in ("idle", "failed"))
+    assert record.status == "idle", record.error
+    assert "marmalade" in (record.report or "").lower()
+    assert (tmp_path / "data" / "run" / "agents").is_dir()
+    await agents.close()
+    spent = sum(run_.cost_usd or 0.0 for run_ in sink.runs)
+    print(f"agent read test cost_usd={spent:.4f}")
+    assert 0 < spent < 0.10

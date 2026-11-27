@@ -14,7 +14,7 @@ async def call(rig: Rig, tool: str, **args) -> str:
     return reply["content"][0]["text"]
 
 
-async def test_the_nine_tools_are_served(rig: Rig):
+async def test_the_eight_tools_are_served(rig: Rig):
     assert set(tools(rig)) == {
         "agent_start",
         "agent_list",
@@ -23,7 +23,6 @@ async def test_the_nine_tools_are_served(rig: Rig):
         "agent_answer",
         "agent_interrupt",
         "agent_stop",
-        "agent_resume",
         "agent_delete",
     }
 
@@ -33,7 +32,7 @@ async def test_agent_start_takes_a_task_and_a_name_only(rig: Rig):
     assert set(properties) == {"task", "name"}
 
 
-async def test_start_list_read_message_stop_resume_delete(rig: Rig):
+async def test_start_list_read_message_stop_wake_delete(rig: Rig):
     rig.gateway.script([HOLD, *query("one")], query("two"))
     reply = await call(rig, "agent_start", task="Research tea", name="tea")
     record_id = rig.agents.snapshot()[0].agent_id
@@ -47,7 +46,7 @@ async def test_start_list_read_message_stop_resume_delete(rig: Rig):
     assert "Report: two" in read and "message from jarvis: hurry" in read
     assert await call(rig, "agent_stop", agent="tea") == "Stopped."
     rig.gateway.script(query("three"))
-    assert await call(rig, "agent_resume", agent="tea", text="go on") == "Resumed."
+    assert await call(rig, "agent_message", agent="tea", text="go on") == "Sent."
     await until(lambda: record.report == "three")
     assert await call(rig, "agent_delete", agent=record.short_id) == "Deleted."
     assert await call(rig, "agent_list") == "No agents."

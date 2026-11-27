@@ -21,6 +21,7 @@ CORE_WIDTH = 14
 META_WIDTH = 22
 SENTENCE_LINES = 2
 UNLAID_WIDTH = 80
+WAITING = "waiting for a core"
 HOVER = "#181611"
 SELECTED = "#211d15"
 
@@ -43,8 +44,9 @@ class TaskRow(Static):
     holds the task's first sentences, the whole sentence and the model. The status column holds
     the status word and the time since the agent finished and ends in `▸`, or `▾` while
     expanded. `show` takes the record, the `AgentSummaries` and the wall-clock time and draws
-    when the text changed. A click on the status column posts `Clicked` with `fold` set, a click
-    elsewhere posts it with `fold` clear. The `-selected` class draws the
+    when the text changed. A click posts `Clicked` with `fold` set on the status column and
+    `double` set on the second click of a double-click. While the agent's message waits for a
+    core the sentence column reads `waiting for a core`. The `-selected` class draws the
     brass bar and the raised background.
     """
 
@@ -57,10 +59,11 @@ class TaskRow(Static):
     class Clicked(Message):
         """The owner clicked the row of `agent_id`; `fold` is set on the status column."""
 
-        def __init__(self, agent_id: str, fold: bool) -> None:
+        def __init__(self, agent_id: str, fold: bool, double: bool) -> None:
             super().__init__()
             self.agent_id = agent_id
             self.fold = fold
+            self.double = double
 
     def __init__(self, agent_id: str) -> None:
         super().__init__()
@@ -80,7 +83,7 @@ class TaskRow(Static):
         """Draws the row; an unchanged row stays as it is unless `force` is set."""
         record = self._record
         selected = self.has_class("-selected")
-        sentence = self._summaries.headline(record)
+        sentence = WAITING if record.waiting else self._summaries.headline(record)
         meta = self._meta(record)
         key = (record.core, record.name, record.model, sentence, meta, selected, self.expanded)
         if key == self._shown and not force:
@@ -108,7 +111,7 @@ class TaskRow(Static):
     def _sentence_lines(
         self, record: AgentRecord, sentence: str, width: int, selected: bool
     ) -> list[Text]:
-        asking = sentence.startswith("asks:")
+        asking = sentence.startswith("asks:") or sentence == WAITING
         style = f"bold {WARM}" if asking else (WARM if selected else INK)
         if not self.expanded:
             wrapped = textwrap.wrap(sentence, width, max_lines=SENTENCE_LINES, placeholder="…")
@@ -141,7 +144,7 @@ class TaskRow(Static):
         """Posts `Clicked` for the row."""
         event.stop()
         fold = event.x >= self.size.width - META_WIDTH - 2
-        self.post_message(self.Clicked(self.agent_id, fold))
+        self.post_message(self.Clicked(self.agent_id, fold, event.chain > 1))
 
 
 def _fit(text: Text, width: int) -> Text:

@@ -10,12 +10,11 @@ from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.task_row import FAILED, HOVER
 
 TABLE_HINT = (
-    "↑↓ select · enter or click opens · ←→ fold · r resume · del delete"
+    "↑↓ select · enter or double-click opens · ←→ fold · del delete"
     " · ctrl+x interrupt · ctrl+k stop"
 )
 AGENT_HINT = (
-    "esc back · enter sends · ctrl+e resume · ctrl+x interrupt · ctrl+k stop"
-    " · ctrl+o fold tools"
+    "esc back · enter sends · ctrl+x interrupt · ctrl+k stop · ctrl+o fold tools"
 )
 
 
