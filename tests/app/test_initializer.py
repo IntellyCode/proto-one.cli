@@ -31,6 +31,9 @@ def rig(config: JarvisConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         def check(self) -> dict[str, bool]:
             return {"Accessibility": rig.granted, "Screen Recording": True}
 
+        def automation_apps(self) -> list[str]:
+            return ["Mail"]
+
     async def seed() -> bool:
         rig.seeds += 1
         if rig.seed_result:
@@ -160,3 +163,4 @@ async def test_the_permissions_line_lists_what_the_terminal_lacks(rig):
     lines = await run(rig.initializer())
     line = next(line for line in lines if line.startswith("macOS permissions not yet granted"))
     assert "Accessibility" in line and "Screen Recording" not in line
+    assert line.endswith("Automation asks at the first use of Mail")

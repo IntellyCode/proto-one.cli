@@ -40,8 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     each model's state and folder and downloads nothing,
     `jarvis memory-seed` writes `data/memory/MEMORY.md` from the old memories in the database
     when the file is absent, and exits 1 when it exists or the seed fails, and
-    `jarvis init [--claude-md PATH] [--preset FILE]` adds the Jarvis section to `PATH` (default
-    `~/.claude/CLAUDE.md`) once, then runs the `Initializer` steps with the preset `FILE`
+    `jarvis init [--claude-md PATH] [--preset FILE] [--data-dir PATH]` adds the Jarvis section to
+    `PATH` (default `~/.claude/CLAUDE.md`) once, then runs the `Initializer` steps with the
+    preset `FILE`
     (default `config/presets/jarvis.md`), the first-install and upgrade path that a second run
     leaves unchanged; a CLAUDE.md it cannot read or write gets one line
     naming the path and the reason and exit code 1. `init` skips the preflight and the log
@@ -65,7 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         path = args.claude_md.expanduser()
         preset = args.preset or config.paths.config_dir / "presets" / "jarvis.md"
         initializer = Initializer(
-            config, path, preset, BUNDLED_PLUGIN, MacPermissions(), lambda: _seed_for_init(config)
+            config,
+            path,
+            preset,
+            BUNDLED_PLUGIN,
+            MacPermissions(config),
+            lambda: _seed_for_init(config),
         )
         try:
             print(initializer.claude_md())
@@ -198,6 +204,12 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("~/.claude/CLAUDE.md"),
         help="the CLAUDE.md that receives the Jarvis section",
+    )
+    init.add_argument(
+        "--data-dir",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="directory of the database and logs; config/jarvis.yaml's when left out",
     )
     init.add_argument(
         "--preset",

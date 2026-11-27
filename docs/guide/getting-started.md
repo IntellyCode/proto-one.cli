@@ -5,7 +5,10 @@ This page takes you from a fresh Mac to a first conversation, step by step.
 ## 1. Install
 
 You need Claude Code logged in with a Claude Pro or Max subscription, and `uv`. The links are in
-the [README](../../README.md).
+the [README](../../README.md). Jarvis runs on Python 3.13 or later; `uv sync` installs it.
+
+Jarvis uses the Claude Code login in `~/.claude`. A login in another folder is named in
+`claude.config_dir` in `config/local.yaml`, or in the environment variable `CLAUDE_CONFIG_DIR`.
 
 Open Terminal and run:
 
@@ -21,8 +24,9 @@ uv run jarvis
 `init` runs these steps and prints one line for each:
 
 1. It adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md`, which tells your Claude
-   Code sessions that a message from Jarvis carries your instructions; `--claude-md PATH` names
-   another file.
+   Code sessions that a message from Jarvis carries your instructions. The section is added
+   once and never rewritten. `--claude-md PATH` names another file; a scratch file keeps the
+   section out of `~/.claude`.
 2. It creates the folders Jarvis keeps: `data/`, `data/backups/`, `data/memory/` and the
    learned-skills folder `~/.claude/skills` (`memory_file.skills_dir`).
 3. With a database from an earlier Jarvis in `data/`, it copies the database and the memory files
@@ -34,11 +38,18 @@ uv run jarvis
 5. With a database from an earlier Jarvis and no `data/memory/MEMORY.md`, it writes that file from
    the old memories through one Claude call. An existing `MEMORY.md` stays as it is.
 6. It lists the missing models, checks the bundled skills in `plugin/` and lists the macOS
-   permissions the terminal still lacks, then names the next command.
+   permissions the terminal still lacks for the features switched on in `config/local.yaml`
+   (see [section 4](#4-the-macos-permission-prompts)).
 
-A second run changes nothing and ends with "Nothing changed.". Jarvis starts without `init` as
-well; while a folder, backup or memory step is pending he prints one line naming `jarvis init` and
-starts. A missing `core.md` stops the start with the same pointer.
+The last two lines say "Init finished." or "Nothing changed.", then "Next: run `uv run jarvis
+fetch-models`, then `uv run jarvis`." while models are missing, or "Next: run `uv run jarvis`."
+once they are present. A second run changes nothing.
+
+`uv run jarvis init --data-dir PATH` runs every step against the data folder `PATH`, the same
+option `jarvis` takes. Jarvis starts without `init` aswell; while a folder, backup or memory step is pending he prints one line naming `jarvis init` and
+starts. A missing `core.md` stops the start with the same pointer. A fresh install without an
+earlier database writes a small `data/memory/MEMORY.md` at its first start, from what Jarvis
+learns in the conversation.
 
 ### Upgrading from `main`
 
@@ -48,12 +59,13 @@ and `uv run jarvis`. Your `data/` folder stays in place: step 3 backs it up, ste
 Jarvis learns go to `~/.claude/skills`; the two skills the memory pass reads, `landau-thinking`
 and `skill-template`, come with Jarvis in `plugin/`.
 
-`fetch-models` downloads the default models for hearing, speaking and the turn log's search into
-`models/` (the Pocket TTS voice model lands in the Hugging Face cache, `~/.cache/huggingface`). It
-takes a while. `uv run jarvis fetch-models --list` prints what is present and what would
-download, and downloads nothing. The optional models download by name; see
-[Settings](settings.md#optional-models). If it stops halfway, run it again; it keeps what it
-already has.
+`fetch-models` downloads the default models, named `parakeet` (hearing), `embedder` (the turn
+log's search) and `pocket-tts` (speaking); the optional `qwen` voice downloads by name, see
+[Settings](settings.md#optional-models). Parakeet, the embedder and Qwen land in `models/` in the
+repository. Pocket TTS lands outside the repository, in `~/.cache/huggingface/hub` and
+`~/.cache/pocket_tts`. The download takes a while. `uv run jarvis fetch-models --list` prints
+each model's state, folder and source, and downloads nothing. If it stops halfway, run it again;
+it keeps what it already has.
 
 Jarvis uses your Claude subscription login. If your Terminal has the variable
 `ANTHROPIC_API_KEY` set, Jarvis tells you so and closes. Remove it with `unset ANTHROPIC_API_KEY`
@@ -62,8 +74,7 @@ and from the file that sets it.
 ## 2. Give Jarvis your files
 
 Jarvis reads files inside one folder, his root folder. Everything below that folder is open to
-him for reading: the folder itself, every subfolder, every file. Between conversations he also
-reads in it on his own and remembers what he found.
+him for reading: the folder itself, every subfolder, every file.
 
 You choose the root folder in a small file of your own settings, `config/local.yaml`. Jarvis
 loads it by itself at every start, on top of the defaults in `config/jarvis.yaml`, key by key. You write in
@@ -161,13 +172,15 @@ on in System Settings, Privacy & Security, then quit Terminal and open it again.
 | Microphone | Microphone | hearing you; asked at the first start |
 | Automation | Automation | Mail, Music, Spotify, Safari, Reminders, Pages, Keynote and Numbers |
 | Calendars, Reminders | Calendars, Reminders | reading and adding events and reminders |
-| Accessibility | Accessibility | typing where your cursor is, WhatsApp, and writing in Mail |
-| Screen Recording | Screen & System Audio Recording | looking at your screen |
+| Accessibility | Accessibility | transcription and typing where your cursor is (`automation.screen`), WhatsApp, and writing in Mail |
+| Screen Recording | Screen & System Audio Recording | looking at your screen (`look_at_screen`, `automation.screen`) |
 | Full Disk Access | Full Disk Access | reading your Safari bookmarks |
 
-You only meet the prompts for the features you switch on. [Features](features.md) lists what
-each one asks for. When a permission is missing, Jarvis
-tells you which one and where to turn it on.
+You only meet the prompts for the features you switch on, and `jarvis init` reports a permission
+only for those: Accessibility for `automation.screen` and the transcribe key, Screen Recording for
+`automation.screen`, Calendars and Reminders for `automation.calendar`, and, for Automation, the
+apps of each app switch. [Features](features.md) lists what each one asks for. When a permission
+is missing, Jarvis tells you which one and where to turn it on.
 
 Safari needs one more switch in Safari itself: "Allow JavaScript from Apple Events". The Develop menu holding it
 appears once Safari, Settings, Advanced, "Show features for web developers" is on; the switch
@@ -185,6 +198,11 @@ Jarvis checks everything at start and prints one line per problem, beginning `ja
 | `the Qwen speech model <path> is missing ...` | run `uv run jarvis fetch-models qwen` |
 | `Claude is logged out; ...` | run `claude` in a terminal and log in |
 | `data directory <path> is unwritable` | start Jarvis from a folder you own |
+| `the character essay <path> is missing; ...` | run `uv run jarvis init` |
+| `symlink <path> resolves to <path>, outside ...` | replace the link under `data/` or `models/` with the real folder, or point it inside them |
+| `file <path> has a second hard link` | copy the file over itself to break the link, or remove the other link |
+| `the Pocket voice '<name>' is missing ...` | set `tts.voice` to a name the message lists |
+| `the Qwen voice '<name>' is missing ...` | put `<name>.wav` and `<name>.txt` into `config/voices`, or set `tts.qwen_voice` to a voice the message lists |
 
 Jarvis removes his own voice from what the microphone hears, on any microphone and speaker,
 and leaves the volume of your music and calls as it is. If Jarvis hears nothing, check the Microphone permission of Terminal. If Claude refuses to

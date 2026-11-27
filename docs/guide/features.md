@@ -32,8 +32,7 @@ Asks for: the Microphone permission, asked at the first start. Always on.
 Jarvis reads everything inside his root folder, minus the closed places of the deny list
 ([Getting started](getting-started.md#2-give-jarvis-your-files) shows how to set both).
 
-- "Find my notes on the garden." He searches file names and contents through the Mac's own
-  search.
+- "Find my notes on the garden." He finds files by name and reads their contents.
 - "What's in my Downloads folder?" He lists it, newest first.
 
 Asks for: `paths.wiki_dir`, the root folder. Changing files also needs `claude.permissions: auto`.
@@ -209,17 +208,27 @@ Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resyn
 
 ## Skills
 
-Your own Claude Code skills are Jarvis's skills, loaded from your plugin folder, for him and for
-the subagents he starts. To share the skills of `~/.claude/skills` and nothing else from
-`~/.claude`, make a folder that holds one link, `skills`, to `~/.claude/skills`:
+Jarvis and the agents he starts load skills from two plugin folders, each a folder that holds a
+`skills` folder:
+
+- The bundled `plugin/` in the repository always loads: `landau-thinking` and `skill-template`.
+- `skills.owner_plugin_dir` adds your own plugin folder.
+
+`memory_file.skills_dir` (default `~/.claude/skills`) is the folder where the memory pass writes
+the skills it learns. Jarvis's sessions see those skills when that folder is inside your plugin
+folder. To share `~/.claude/skills` and nothing else from `~/.claude`, make a folder that holds
+one link, `skills`, to it:
 
 ```
 mkdir -p ~/JarvisPlugin && ln -s ~/.claude/skills ~/JarvisPlugin/skills
 ```
 
+Then set `skills.owner_plugin_dir` to that folder, such as `/Users/your-name/JarvisPlugin`. At each
+session open the log holds one line, `Skills loaded: ...`, with the plugin roots and the skills.
+
 - "Use my orchestrator skill for this."
 
-Asks for: `skills.owner_plugin_dir` set to that folder, such as `/Users/your-name/JarvisPlugin`.
+Asks for: `skills.owner_plugin_dir` for your own skills; the bundled skills need nothing.
 
 ## Long work in the background
 
@@ -268,7 +277,7 @@ it has opened.
 
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
 of every session and after each handover. His memory pass, a Sonnet session beside him that
-holds your landau-thinking and skill-template skills, reads the conversation at each quit, each
+holds the bundled plugin's `landau-thinking` and `skill-template` skills, reads the conversation at each quit, each
 handover and each normal start, and replies with edits: it replaces, appends to a section,
 deletes or rewrites a section of the file. A reload runs no pass; its turns wait for the next
 quit, handover or start. The file has five sections (`config/prompts/memory_shape.md` is the
@@ -281,12 +290,12 @@ conversation, and Jarvis acts first unless a standing preference says otherwise.
 without the file writes it from his old memories; `uv run jarvis memory-seed` does the same on
 demand.
 
-The same pass forms a skill, in your skill template in `~/.claude/skills/`, where every Claude
-Code session finds it, when a kind of task recurs across conversations (`config/prompts/memory_pass.md`
+The same pass forms a skill, in your skill template in `memory_file.skills_dir`
+(see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/memory_pass.md`
 holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
 entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
 drop it.
-When `~/.claude/skills` is a git repository, each pass first commits your uncommitted edits as
+When `memory_file.skills_dir` is a git repository, each pass first commits your uncommitted edits as
 `Owner edits`, then commits every skill it writes as its own commit by `Jarvis <jarvis@localhost>`
 with a one-line summary; the history shows who changed what.
 
@@ -295,9 +304,8 @@ with a one-line summary; the history shows who changed what.
 - "Add to my writing style skill: short sentences."
 
 The pass keeps a list of the skills it created in `data/memory/skills.json` and edits those
-freely; your own skills change only when you tell Jarvis to change one by name. Jarvis loads the
-shared skills through `skills.owner_plugin_dir`: a folder whose `skills` links to
-`~/.claude/skills`.
+freely; your own skills change only when you tell Jarvis to change one by name. [Skills](#skills)
+shows how his sessions load them.
 
 Asks for: nothing; `memory_file.enabled` switches it off.
 
@@ -317,8 +325,8 @@ that Jarvis answers with nothing, meant for someone else, stays out of memory as
 - Add names to `config/lexicon.yaml`, one `term` each, with the misheard forms under `aliases`;
   the lexicon corrects what he hears and recognises his own name.
 
-Telling Jarvis his name ("I'm Tavros", "call me Tavros") records it for the owner; every prompt
-carries it from the next session, after a reload or a handover.
+Telling Jarvis your name ("I'm Tavros") records it as the owner's name through the `owner_name`
+tool; every prompt carries it from the next session, after a reload or a handover.
 
 ## The screen and its keys
 

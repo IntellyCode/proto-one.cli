@@ -7,14 +7,15 @@ paths:
 
 access:
   # The folders and files Jarvis never reads on this Mac, by path pattern; every session's file
-  # tools and the file search leave them closed. Add a folder here to keep it private.
+  # tools (Claude Code's Read, Glob and Grep among them) leave them closed. Add a folder here to
+  # keep it private.
   deny_read: ["~/.ssh/**", "~/.aws/**", "~/.gnupg/**", "~/Library/Keychains/**", "**/.env",
               "**/.env.*", "~/.netrc", "~/.config/gh/**", "~/.docker/config.json", "~/.zshrc",
               "~/.bashrc", "~/.bash_profile", "~/.zprofile"]
 
 claude:
   config_dir: null
-  # auto: System 1 holds the Claude Code default tools (D-504), the classifier judges each call.
+  # auto: System 1 holds the Claude Code default tools, the classifier judges each call.
   permissions: safe
   request_timeout_s: 5
   request_retries: 1
@@ -25,8 +26,6 @@ claude:
     # The memory pass that keeps the owner's memory file and the learned skills.
     memory: sonnet
     probe: haiku
-    # Jarvis's research agents.
-    agent: sonnet
 
 audio:
   input_device: null
@@ -80,7 +79,7 @@ listen:
   wake_back_s: 10.0
   preroll_s: 0.5
   muted_pause_s: 1.0
-  # The longest stretch of unbroken muted speech one transcription covers; see D-168.
+  # The longest stretch of unbroken muted speech one transcription covers.
   muted_window_s: 120.0
   # The on cue: the name or the mute key opens listening, or transcription starts; null
   # switches both cues off.
@@ -246,10 +245,10 @@ sessions:
   approval_s: 600.0  # seconds a message System 1 sends on its own waits for the owner's yes
 
 agents:
-  # Jarvis's own agents: Claude Code research helpers Jarvis opens for long tasks (D-505, D-507).
+  # Jarvis's own agents: Claude Code research helpers Jarvis opens for long tasks.
   max_running: 16  # most agents starting or running at once, and the number of cores
   keep_s: 600  # seconds a finished agent keeps its card and core before it moves to Recent
-  model: sonnet  # the model of every agent
+  model: sonnet  # the model of every agent (the model key of agent sessions)
   effort: medium  # the effort of every agent
   tool_search: true  # the agent's jarvis tool schemas load on demand through ToolSearch
   read_count: 5  # entries agent_read shows by default

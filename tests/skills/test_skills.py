@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from loguru import logger
+
 from jarvis.skills.skills import BUNDLED_PLUGIN, SKILLS_HEADING, Skills
 
 
@@ -64,3 +66,18 @@ def test_a_description_holding_a_colon_still_lists(tmp_path: Path):
     assert Skills(tmp_path / "absent", root).listing() == (
         f"{SKILLS_HEADING}\n\n- plugins:orchestrator: Use when he names the orchestrator: plan."
     )
+
+
+def test_log_loaded_writes_one_line_with_the_roots_and_the_skills(tmp_path: Path):
+    bundled, owner = tmp_path / "bundled", tmp_path / "plugins"
+    add_skill(bundled, "core", "---\nname: core\ndescription: Does the core thing.\n---\n")
+    add_skill(owner, "alpha", "---\nname: alpha\ndescription: Does the first thing.\n---\n")
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    try:
+        Skills(bundled, owner).log_loaded()
+    finally:
+        logger.remove(sink)
+    assert lines == [
+        f"Skills loaded: bundled:core, plugins:alpha (plugin roots: {bundled}, {owner})"
+    ]

@@ -120,9 +120,7 @@ class Preflight:
 
         The locations are the data directory with the database file and its WAL journal, the
         backups, personality, show, artifacts and agents directories, the traits file, the agents
-        file, the
-        log directory with the log, native log and
-        panel log files, the panel directory that holds the content-rule store, the `run`
+        file, the log directory with the log and native log files, the `run`
         directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
         caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login
         directory and the Claude settings file. The login directory is
@@ -147,8 +145,6 @@ class Preflight:
             "log directory": data_dir / "logs",
             "log file": data_dir / "logs" / "jarvis.log",
             "native log file": data_dir / "logs" / "native.log",
-            "panel log file": data_dir / "logs" / "panel.log",
-            "panel directory": data_dir / "panel",
             "run directory": data_dir / "run",
             **{f"{name} run directory": data_dir / "run" / name for name in RUN_DIRS},
             "models directory": config.paths.models_dir,

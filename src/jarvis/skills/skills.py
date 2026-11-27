@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import yaml
+from loguru import logger
 
 BUNDLED_PLUGIN = Path(__file__).parents[3] / "plugin"
 SKILLS_HEADING = (
@@ -17,7 +18,8 @@ class Skills:
     Each plugin root holds a `skills` folder; `bundled_root` is `plugin/` in the repository and
     `owner_root` is the owner's optional `skills.owner_plugin_dir`. A plugin's name is the `name`
     of its `.claude-plugin/plugin.json`, or its folder's name when it has no manifest. `plugins`
-    lists the plugin roots a session loads; `listing` names the skills for a prompt.
+    lists the plugin roots a session loads; `listing` names the skills for a prompt;
+    `log_loaded` writes one INFO line with the plugin roots and the skills of that listing.
     """
 
     def __init__(self, bundled_root: Path, owner_root: Path | None):
@@ -34,15 +36,25 @@ class Skills:
         Each skill is a folder of a plugin's `skills` folder that holds a `SKILL.md`; the name and
         the description come from its front matter. Returns None while no skill is listed.
         """
-        lines = []
+        lines = [f"- {skill}: {description}" for skill, description in self._skills()]
+        return f"{SKILLS_HEADING}\n\n" + "\n".join(lines) if lines else None
+
+    def log_loaded(self) -> None:
+        """Writes one INFO line naming the plugin roots and the `<plugin>:<skill>` names loaded."""
+        roots = ", ".join(str(root) for root in self.plugins())
+        names = ", ".join(skill for skill, _ in self._skills())
+        logger.info("Skills loaded: {} (plugin roots: {})", names, roots)
+
+    def _skills(self) -> list[tuple[str, str]]:
+        skills = []
         for root in self.plugins():
             plugin = _plugin_name(root)
             for skill_file in sorted((root / "skills").glob("*/SKILL.md")):
                 meta = _front_matter(skill_file)
                 name, description = meta.get("name"), meta.get("description")
                 if isinstance(name, str) and isinstance(description, str):
-                    lines.append(f"- {plugin}:{name}: {' '.join(description.split())}")
-        return f"{SKILLS_HEADING}\n\n" + "\n".join(lines) if lines else None
+                    skills.append((f"{plugin}:{name}", " ".join(description.split())))
+        return skills
 
 
 def _exists(root: Path | None) -> bool:

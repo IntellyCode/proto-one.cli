@@ -194,3 +194,27 @@ def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_pa
     captured = capsys.readouterr()
     line = "jarvis: init failed at the character core core.md: Claude is logged out\n"
     assert captured.err == line
+
+
+def test_init_takes_its_own_data_dir(monkeypatch, tmp_path):
+    seen = []
+
+    class RecordingInitializer:
+        def __init__(self, config, claude_md, preset, plugin, permissions, seed):
+            seen.append(config.paths.data_dir)
+            self.step = "the folders"
+
+        def claude_md(self) -> str:
+            return "ok"
+
+        async def run(self) -> list[str]:
+            return []
+
+    monkeypatch.setattr(cli, "Initializer", RecordingInitializer)
+    scratch = tmp_path / "scratch"
+
+    md = str(tmp_path / "C.md")
+
+    assert main(["init", "--data-dir", str(scratch), "--claude-md", md]) == 0
+    assert main(["--data-dir", str(tmp_path / "top"), "init", "--claude-md", md]) == 0
+    assert seen == [scratch.resolve(), (tmp_path / "top").resolve()]

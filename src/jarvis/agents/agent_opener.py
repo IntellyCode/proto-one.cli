@@ -98,6 +98,7 @@ class AgentOpener:
             *(tool for tool in self._mac_tools() if tool.name in JARVIS_TOOLS),
             EscalateTool(record.agent_id, self._ask).definition,
         ]
+        self._skills.log_loaded()
         session = await self._gateway.open(
             "agent",
             record.effort,

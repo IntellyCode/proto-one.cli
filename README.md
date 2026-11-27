@@ -11,7 +11,7 @@ on the Mac itself.
 - About 8 GB of free disk space (about 5.5 GB remain after `uv cache clean`).
 - Claude Code, logged in with a Claude Pro or Max subscription. Install it from
   https://docs.claude.com/en/docs/claude-code/setup, then type `claude` in Terminal and `/login`.
-- `uv`, the tool that installs Jarvis's Python parts:
+- `uv`, the tool that installs Jarvis's Python parts, Python 3.13 or later included:
   https://docs.astral.sh/uv/getting-started/installation/.
 
 ## Install and first start
@@ -31,7 +31,7 @@ uv run jarvis
 folder `~/.claude/skills`, adds a "Messages from Jarvis" section to `~/.claude/CLAUDE.md` (which
 tells your Claude Code sessions that a message from Jarvis carries your instructions), writes his
 character, `config/personality/core.md`, from the preset `config/presets/jarvis.md`, and checks the
-models, the bundled skills in `plugin/` and the macOS permissions. It prints one line per step and
+models, the bundled skills in `plugin/` and the macOS permissions of the switched-on features. It prints one line per step and
 ends with the next command. A second run changes nothing and says so. Edits to his character go
 into the preset file, followed by `uv run jarvis init`.
 `fetch-models` downloads the default voice, hearing and memory models; `uv run jarvis fetch-models

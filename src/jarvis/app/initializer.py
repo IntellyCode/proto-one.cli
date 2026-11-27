@@ -144,9 +144,16 @@ class Initializer:
     def _macos(self) -> str:
         granted = self._permissions.check()
         missing = [name for name, ok in granted.items() if not ok]
-        if not missing:
-            return "macOS permissions granted: " + ", ".join(granted)
-        return (
-            f"macOS permissions not yet granted to this terminal: {', '.join(missing)}; each "
-            "feature asks when first used, and Microphone and Automation have no prompt-free check"
-        )
+        if not granted:
+            line = "No macOS permission is needed by the switched-on features"
+        elif not missing:
+            line = "macOS permissions granted: " + ", ".join(granted)
+        else:
+            line = (
+                f"macOS permissions not yet granted to this terminal: {', '.join(missing)}; "
+                "each feature asks when first used"
+            )
+        apps = self._permissions.automation_apps()
+        if apps:
+            line += f"; Automation asks at the first use of {', '.join(apps)}"
+        return line

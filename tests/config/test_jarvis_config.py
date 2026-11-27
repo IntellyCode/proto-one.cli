@@ -47,7 +47,6 @@ EXPECTED = {
             "summary": "sonnet",
             "memory": "sonnet",
             "probe": "haiku",
-            "agent": "sonnet",
         },
     },
     "audio": {
@@ -279,7 +278,6 @@ def test_override_changes_one_nested_value(tmp_path):
         "summary": "haiku",
         "memory": "sonnet",
         "probe": "haiku",
-        "agent": "sonnet",
     }
     claude = {**EXPECTED["claude"], "roles": config.claude.roles}
     assert config.model_dump() == {**EXPECTED, "claude": claude}
@@ -422,3 +420,9 @@ def test_an_owner_plugin_dir_beside_the_data_dir_loads(tmp_path):
     body = f"paths:\n  data_dir: {data}\nskills:\n  owner_plugin_dir: {plugins}\n"
     config = _load(tmp_path, body)
     assert config.skills.owner_plugin_dir == tmp_path.resolve() / "plugins"
+
+
+def test_agent_sessions_take_their_model_from_the_agents_section():
+    config = JarvisConfig.load(DEFAULTS, None)
+    assert "agent" not in config.claude.roles
+    assert config.agents.model == "sonnet"

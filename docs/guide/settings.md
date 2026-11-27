@@ -25,8 +25,6 @@ list, such as `access.deny_read`, replaces the default list whole.
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
 | `claude.permissions` | `safe` | `safe` reads only; `auto` lets Jarvis change files anywhere in the root outside the deny list |
 | `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}`, and its tools are his while Fusion runs |
-| `turns.interrupt_sentences` | `3` | the first sentences of what you say that each reach him at their pause; the count runs until his reply starts playing |
-| `turns.queue_sentences` | `5` | after those, the sentences that gather and reach him together, with the rest when you finish; they reach him sooner while a tool runs, and cut a reply that is already writing |
 
 ## Mac apps
 
@@ -79,8 +77,9 @@ or changed content, refuses with a line that says which.
 The server marks `mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`,
 `safari_submit` and `safari_click` with the MCP hints `destructiveHint` and `openWorldHint`.
 `safari_click` sends only when the click submits a form. Every other tool, delete included, runs
-at once. `terminal_run` and `terminal_type` run any command; add them to `ask` as well when a session
-should check with you first.
+at once. `terminal_run` and `terminal_type` run any command; `ask` is the `permissions.ask` list in
+the client's Claude Code settings, and a tool named there prompts before each call, so add them
+to `ask` when a session should check with you first.
 
 ## Listening and voice
 
@@ -93,6 +92,8 @@ should check with you first.
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
 | `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
 | `listen.transcribe_collect_s` | `30` | in transcription mode with something other than text clearly in focus, the pieces collect on the clipboard for one paste later; speech after this many quiet seconds starts a fresh collection |
+| `turns.interrupt_sentences` | `3` | the first sentences of what you say that each reach him at their pause; the count runs until his reply starts playing |
+| `turns.queue_sentences` | `5` | after those, the sentences that gather and reach him together, with the rest when you finish; they reach him sooner while a tool runs, and cut a reply that is already writing |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
@@ -135,7 +136,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `memory_file.enabled` | `true` | the memory pass runs at each quit, at each handover, and at a normal start in the background; a reload runs none |
-| `memory_file.skills_dir` | `~/.claude/skills` | the folder the pass writes the skills it learns into, shared by every Claude Code session; `jarvis init` creates it and the pass creates it when missing; a git repository there keeps the history of the owner's edits and the pass's writes |
+| `memory_file.skills_dir` | `~/.claude/skills` | the folder the pass writes the skills it learns into; Jarvis's sessions see them when it is inside the owner plugin folder, see [Skills](features.md#skills); `jarvis init` creates it and the pass creates it when missing; a git repository there keeps the history of the owner's edits and the pass's writes |
 | `memory_file.shutdown_timeout_s` | `300` | seconds the quit waits for the last pass, a guard against a hung connection |
 | `memory_file.max_chars` | `160000` | the size guard of `data/memory/MEMORY.md` (about 40k tokens); a pass result over it is refused |
 | `memory_file.max_turns` | `400` | the most recent turns one pass reads |
@@ -173,7 +174,7 @@ responder:
 | `agents.read_count` | `5` | the entries Jarvis reads from an agent by default |
 | `agents.read_max` | `30` | the most entries he reads from an agent at once |
 | `agents.read_chars` | `2000` | the characters of one agent entry he reads |
-| `skills.owner_plugin_dir` | `null` | the full path of your own Claude Code plugin folder, which holds a `skills` folder; Jarvis and his subagents load its skills beside the plugin bundled in `plugin/` (`landau-thinking`, `skill-template`), which always loads |
+| `skills.owner_plugin_dir` | `null` | the full path of your own Claude Code plugin folder, which holds a `skills` folder; see [Skills](features.md#skills) |
 | `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
 | `logging.tool_result_chars` | `2000` | the characters of each tool result that the `DEBUG` log keeps |
 
@@ -192,3 +193,8 @@ preset file, followed by `uv run jarvis init`, which rewrites `core.md` from the
 | `uv run jarvis --config other.yaml` | reads `other.yaml` in place of `config/local.yaml` |
 | `uv run jarvis --data-dir /Users/your-name/jarvis-data` | keeps his database and logs in that folder |
 | `uv run jarvis fetch-models` | downloads the models again, keeping what is there |
+| `uv run jarvis fetch-models --list` | prints each model's state, folder and source; downloads nothing |
+| `uv run jarvis memory-seed` | writes `data/memory/MEMORY.md` from the old memories in the database; exits 1 when the file exists |
+| `uv run jarvis init --data-dir PATH` | runs the first-install steps against the data folder `PATH` |
+
+Ctrl-D or Ctrl-C closes Jarvis.

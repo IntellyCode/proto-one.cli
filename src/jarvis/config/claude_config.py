@@ -18,7 +18,8 @@ class ClaudeConfig(BaseModel):
     gives up and `request_retries` the number of retries it makes; both apply to the responder
     session. A role's model is `haiku`, `sonnet`, `opus` or a full Claude model id such as
     `claude-sonnet-5`. The `responder` role runs System 1, the `summary` role the rolling summary of
-    a handover, the `memory` role the memory pass and the `probe` role the usage probe.
+    a handover, the `memory` role the memory pass and the `probe` role the usage
+    probe. Agent sessions run on `AgentsConfig.model`.
     """
 
     config_dir: AbsolutePath | None

@@ -152,5 +152,6 @@ class MindBuilder:
             write_roots=list(writes),
             plugins=parts.skills.plugins(),
         )
+        parts.skills.log_loaded()
         if parts.resume is not None:
             parts.brain.restore(parts.resume.mind, parts.resume.conversation_id)
