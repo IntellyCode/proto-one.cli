@@ -15,7 +15,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.events import Key
-from textual.widgets import ContentSwitcher, Static, Tab, Tabs
+from textual.widgets import Button, ContentSwitcher, Static, Tab, Tabs
 
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -441,6 +441,11 @@ class JarvisTui(App[None]):
         if agent_id is None or (self.focused is not self.tasks.table and not self._agent_shown()):
             raise SkipAction()
         self._operate(operation, agent_id)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Closes the open agent when its `← Back` button is pressed."""
+        if event.button.id == "agent-back":
+            self._close_agent()
 
     def on_task_picker_operated(self, event: TaskPicker.Operated) -> None:
         """Runs the operation the table asked for on its agent."""

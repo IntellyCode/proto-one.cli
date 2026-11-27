@@ -23,7 +23,9 @@ class AgentView(TranscriptView):
     formulas as Unicode (`MarkdownWords`); the owner's and Jarvis's lines are plain text. A tool
     call is a collapsed block of the transcript's kind that shows `(running)` until its result
     arrives and then the result. An entry already drawn from the list `show` received is
-    skipped when its `AgentOutput` arrives afterwards.
+    skipped when its `AgentOutput` arrives afterwards. The page around the view leads its header
+    line with a compact `← Back` button in WARM, whose click returns to the Tasks picker as Esc
+    does.
     """
 
     def __init__(self, **kwargs: Any) -> None:

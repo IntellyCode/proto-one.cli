@@ -342,10 +342,10 @@ between the prompt and the page; Up and Down select a card or a row, Left and Ri
 two cards of a line and fold a recent row, Enter opens the agent, `r` resumes it (`Continue.`),
 Ctrl-X interrupts it, Ctrl-K stops it and Delete or Backspace deletes it after a second press. One
 dim hint line names the keys. An open agent fills the page like the feed of a worker: a header line
-(Core N, name, status, model, time), the live conversation under the labels Core N, You and
+(a `← Back` button, then Core N, name, status, model, time), the live conversation under the labels Core N, You and
 Jarvis, the agent's text as markdown with its LaTeX formulas as Unicode, and the input line
 `type to Core N`. The prompt writes to the agent; Ctrl-X interrupts it, Ctrl-K stops it, Ctrl-E
-resumes it with the prompt's text (`Continue.` for an empty prompt) and Esc returns to the page.
+resumes it with the prompt's text (`Continue.` for an empty prompt) and Esc or the `← Back` button returns to the page.
 The Tasks tab turns brass while an agent runs. In the
 Transcript an agent shows as its `agent_start` block, headed with its core, which turns to
 `Core N finished`, `asks`, `stopped` or `failed` as the agent proceeds. The status bar reads

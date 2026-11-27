@@ -562,3 +562,13 @@ async def test_the_agents_text_draws_as_markdown_and_the_owners_lines_stay_plain
         assert "•" in text and "first item" in text and "- first item" not in text
         assert "ls -la" in text and "```" not in text
         assert "E = mc²" in text and "$" not in text
+
+
+async def test_the_back_button_returns_to_the_table_and_the_placeholder():
+    async with running(alpha_beta()) as (_, app, pilot, _):
+        await open_selected(app, pilot)
+        await pilot.click("#agent-back")
+        await settle(pilot)
+        assert app.tasks.query_one("#table-page").display
+        assert not app.tasks.query_one("#agent-page").display
+        assert app.query_one(MessageBox).placeholder.startswith("type to Jarvis")
