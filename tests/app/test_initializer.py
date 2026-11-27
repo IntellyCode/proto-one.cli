@@ -83,7 +83,7 @@ async def test_a_fresh_install_creates_the_folders_and_names_the_next_steps(rig,
     assert rig.seeds == 0
     assert lines[1].startswith("Created ")
     assert "No earlier database; nothing to back up" in lines
-    assert "No stored name; Jarvis asks for yours at the first start" in lines
+    assert "No stored name; tell Jarvis your name and he keeps it" in lines
     assert any(line.startswith("Models missing: parakeet, embedder, pocket-tts") for line in lines)
     assert any(line.startswith("Bundled plugin present") for line in lines)
     assert lines[-2] == "Init finished."

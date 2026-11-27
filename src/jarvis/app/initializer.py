@@ -89,7 +89,7 @@ class Initializer:
     def _owner(self) -> str:
         self.step = "the owner's name"
         if not self._data.has_database():
-            return "No stored name; Jarvis asks for yours at the first start"
+            return "No stored name; tell Jarvis your name and he keeps it"
         name = self._data.owner_name()
         if name is None:
             return "The database holds no owner's name; Jarvis asks for it at the first start"
